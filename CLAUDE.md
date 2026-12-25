@@ -23,9 +23,9 @@ spec your issue names.
 
 1. Read the guide sections, the spec for your milestone, `AGENTS.md`, and
    "Coding sessions" in `docs/agents/rules.md` first.
-2. One milestone at a time, in the order of the guide's table; the next starts only when the
-   current one's stabilisation ticket is closed. Research notes before code
-   (`docs/research/`); a new file format needs its decoder note first.
+2. Milestones in the order of the guide's table; the next starts when the current one's
+   stabilisation ticket is closed, or beside it (two at most) when they share no files.
+   Research notes before code (`docs/research/`); a new file format needs its decoder note first.
 3. Tests before implementation. Acceptance rows tagged with the milestone are the gates;
    benchmarks are gates; rows marked "owner" are listed, not gated.
 4. Never guess silently (guide rule 5): a blocking question is filed as an "Owner decision"

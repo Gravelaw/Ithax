@@ -39,7 +39,7 @@ record").
 
 ## In progress and next
 
-One milestone at a time, in the build order of the guide's table as the owner accepted it on
+In the build order of the guide's table as the owner accepted it on
 2026-12-17 (the replan, #550, merged as da615ff; `docs/decisions/2026-12-17-replan-milestone-order.md`), with M23i added on 2026-12-23. Each numbered row is a GitHub milestone of the same name, which holds all of its issues; a
 row here names the parent issue and the main ones, not every one. A milestone moves to the
 table above in its closing PR.
@@ -52,7 +52,7 @@ table above in its closing PR.
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
 | M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603 and the owner's #102. |
-| M24 Spec 5: reliability, calculators and workforce | Planned (#286). Unblocked by #430. |
+| M24 Spec 5: reliability, calculators and workforce | In progress since 2026-12-25, beside M23i (owner decision, `docs/decisions/2026-12-25-m24-beside-m23i.md`): #778 to #783 and #630. Parent: #286. |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |
 | M25 Spec 5: physical models | Planned (#287). |
 | M25a Spec 5: multibody models | Planned (#557). |

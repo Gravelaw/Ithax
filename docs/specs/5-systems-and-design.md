@@ -185,7 +185,19 @@ From `spec-5-reliability.md`; M24. **Specified.** The calculators are stateless,
 - **Life-data fitting.** `scipy.stats` `fit` with `CensoredData` (right-censored), in-process, for the spec 1 families `exponential`, `weibull`, `lognormal` and `normal`, as `src/ithax/model/fit.py` fits them today: `floc = 0` for `exponential`, `weibull` and `lognormal`, whose location is a threshold that life data starts from, and a free location for `normal`, whose location is its mean. It extends spec 3's distribution fit, and its result can fill a `failure` block's `time_to_failure`.
 - **Block diagrams.** Calculators for nested series, parallel and k-out-of-n blocks, from each block's reliability, or from its MTTF and MTTR for steady-state availability A = MTTF / (MTTF + MTTR). A diagram that does not reduce by those steps is E410 (NIST 8.1.8.6).
 - **Fault trees.** `faultree` 0.4 (BSD-3-Clause, in-process), for AND, OR and k-of-n gates: the exact top-event probability and the minimal cut sets, with the rare-event approximation and the cut-set upper bound shown beside them.
+- **MTTF of redundant units.** k-out-of-n units with one constant failure rate λ: MTTF = (1/λ) Σ 1/i for i from k to n (Rausand, chapter 4).
 - **Maintenance-policy comparison (#239; M19).** The `failure` and `schedule` blocks cannot renew a unit before it fails, so `failure` gains optional settings: a preventive replacement interval or age, with its own duration. It is a spec 2 and model format change that only adds, built with D13's failure process per unit at M19 (#357; spec 2 "Failure per unit and preventive replacement"). Its test against the age-replacement cost-rate formula waits for a published worked example, still to be found; until then the benchmark `failure_preventive` checks its availability by renewal-reward.
+
+## Inventory
+
+From `m24-calculators.md`; M24 (#630; owner decision, 2026-12-17, `docs/decisions/2026-12-17-planning-workbench.md`). **Specified.** Stateless calculators on the same routes, wrapped from stockpyl (MIT) except where a closed form is named. Costs and quantities are plain numbers; every rate, cost and time is over one period, the same throughout one calculation.
+
+- **Economic order quantity**: the order size that balances the fixed cost of an order with holding stock.
+- **Newsvendor**: the order for one period of normal demand, from the cost of an item left over and of one short.
+- **(r, Q)**: the reorder point and order quantity under normal demand and a fixed lead time, by the expected-inventory-level approximation, which the answer names.
+- **Safety stock for a service level**: z·σ·√L above the mean demand of the lead time, where z is the normal quantile of the share of cycles without a shortage. A closed form.
+- **Lot sizing** (Wagner–Whitin): the cheapest order periods for a demand known period by period.
+- **Guaranteed-service safety stock**: where to hold stock in a tree of stages, each quoting the next a service time.
 
 ## Combining engines
 
@@ -276,6 +288,12 @@ Expected values are closed forms computed by `docs/research/spec-5-trials/benchm
 | Learning curve, 80% | workforce | first unit 1000; units 1, 2, 3, 4, 5, 10, 50, 100, 500, 1000 | 1000, 800, 702, 640, 596, 477, 284, 227, 135, 108 | equal after rounding to whole numbers | ICEAA learning-curve table | M24 |
 | NIOSH lifting equation, example 1 | ergonomics | NIOSH Applications Manual (1994), example 1 | formulas: 16.03, 14.31, 34.93, 24.68 lb | each within 2% of the printed 16.3, 14.5, 35.1, 24.6 lb | NIOSH Applications Manual (1994) | M24 |
 | SPAR-H, examples 1 and 2 | human reliability | NUREG/CR-6883, examples 1 and 2 | 0.8016; 6.40E-5 by the worksheets' rule | equal to three significant figures; the printed 0.81 and 6.41E-5 are recorded beside the test | NUREG/CR-6883 | M24 |
+| Economic order quantity | inventory | fixed cost 8, holding cost 0.225, demand rate 1300 | Q 304.05; cost 68.41 | equal after rounding to two decimals | Snyder and Shen (2019), Example 3.1 | M24 |
+| Newsvendor, normal demand | inventory | holding 0.18, shortage 0.70, demand N(50, 8) | 56.60; cost 2.00 | equal after rounding to two decimals | Snyder and Shen (2019), Example 4.3 | M24 |
+| (r, Q), expected-inventory-level approximation | inventory | holding 0.225, shortage 7.5, fixed 8, demand 1300 with sd 150 a year, lead time 1/12 year | r 213.97, Q 318.59; cost 95.45 | equal after rounding to two decimals | Snyder and Shen (2019), Example 5.2 | M24 |
+| Lot sizing, Wagner–Whitin | inventory | demand 90, 120, 80, 70; fixed 500, holding 2 | order 210 in period 1 and 150 in period 3; cost 1380 | exact to 1e-9 | Snyder and Shen (2019), Example 3.9 | M24 |
+| Safety stock for a service level | inventory | weekly demand N(400, 80), lead time 2 weeks, 95% | reorder point 986 | within 1 (the lecture rounds z to 1.65) | MIT 15.760B (2004), lecture 6 | M24 |
+| Guaranteed-service safety stock on a tree | inventory | the four stages of the example | service times 0, 0, 0, 1; cost 8.2779 | equal after rounding to four decimals | Snyder and Shen (2019), Example 6.5 | M24 |
 
 ## Research before building
 
@@ -312,6 +330,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | A surrogate trained on the development machine loads on the low tier, gives the same predictions to 1e-9 of the output range on the same library versions, and its held-out RMSE on fresh runs is at most 2.5 × its stated error | M26 | agent, on a container capped to the low tier; the owner's check on a low-tier machine is listed, not gated | |
 | Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent | |
 | The learning curve and absenteeism settings pass their benchmarks | M24 | agent | |
+| Each inventory calculator reproduces its published worked example ("Benchmarks", domain inventory) | M24 | agent | |
+| No input makes a calculator raise, and none takes more time or memory than its stated limit | M24 | agent | |
+| Every calculator that `GET /v1/calculators` lists is answered through the route and through MCP's `calculate` with the same result | M24 | agent | |
+| A user fills in, runs and reads each calculator in the interface, with its citation | M24 | agent | |
 | Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent | Not met as written: no published worked example has been found. `benchmarks/failure_preventive` checks the availability, not the cost rate (#357) |
 | Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25, M25a), after M22 | agent | M23: `test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here` in `tests/runs/test_remote_sshd.py` (CI job `remote`) |
 | The bundled engines of spec 5 run under WSL 2, and OpenModelica installs there with the documented steps | M27 | agent or owner | |
@@ -319,6 +341,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, M24's calculators named with their examples (#778; `docs/research/m24-calculators.md`): "Inventory" is added, with six benchmarks; "Reliability and maintenance" adds the MTTF of redundant units, which the 1-out-of-2 benchmark checks; the acceptance table gains M24's inventory, never-raises, parity and interface rows.
 
 2026-12-24, version 0.15, M23h closed (#748):
 
