@@ -56,9 +56,13 @@ from ithax.model.data import (
 from ithax.model.data_files import (
     DELIMITERS,
     ENCODINGS,
+    PREVIEW_CELLS,
+    PREVIEW_RECORDS,
+    PREVIEW_TEXT_BYTES,
     Table,
     UnknownSheet,
     UnreadableData,
+    cut_preview,
     file_format,
     file_name_problem,
     normal_file_name,
@@ -70,7 +74,7 @@ from ithax.service.errors import MALFORMED, NOT_FOUND, PROJECT_FOLDER, ServiceEr
 from ithax.service.model_store import ModelStore
 from ithax.strict_json import read_json
 
-__all__ = ["DATA_FOLDER", "UNUSABLE", "DataStore", "parse_units"]
+__all__ = ["DATA_FOLDER", "MOST_RECORDS", "UNUSABLE", "DataStore", "parse_units", "read_columns"]
 
 _log = logging.getLogger(__name__)
 
@@ -78,6 +82,8 @@ _log = logging.getLogger(__name__)
 DATA_FOLDER = "data"
 #: Spec 1: a data file that cannot be imported, or a column that cannot be fitted (400).
 UNUSABLE = "E189"
+#: The most records of a file read into a calculator's lists, whose longest is as long (#951).
+MOST_RECORDS = 5000
 
 
 def _issue(code: str, path: str, message: str, hint: str) -> Issue:
@@ -161,7 +167,9 @@ def parse_options(
     return ReadOptions(encoding, delimiter, sheet)
 
 
-def _read_upload(name: str, raw: bytes, options: ReadOptions) -> Table:
+def _read_upload(
+    name: str, raw: bytes, options: ReadOptions, preview: int = PREVIEW_RECORDS
+) -> Table:
     """The upload ``raw`` of the file ``name`` read with ``options``: E189 at ``/file`` for
     content that cannot be used, E184 at ``/sheet`` for a worksheet the workbook lacks or
     a ``sheet`` sent with a CSV."""
@@ -179,12 +187,57 @@ def _read_upload(name: str, raw: bytes, options: ReadOptions) -> Table:
             encoding=options.encoding,
             delimiter=options.delimiter,
             sheet=options.sheet,
+            preview=preview,
         )
     except UnknownSheet as unknown:
         raise _listing(_bad("/sheet", unknown.message, unknown.hint), unknown) from None
     except UnreadableData as unreadable:
         refusal = _unusable("/file", unreadable.message, unreadable.hint)
         raise _listing(refusal, unreadable) from None
+
+
+def read_columns(name: str, raw: bytes, options: ReadOptions) -> dict[str, Any]:
+    """Every cell of the file ``name``, by column, for a calculator's lists (#951); E189 when it
+    has more than they take. Text too long is cut, which its column says: two names cut alike
+    are not one group. Nothing is kept."""
+    name = normal_file_name(name)
+    # Nothing is stored under the name, so only its ending matters: "times (1).csv" is read.
+    if file_name_problem(f"file{name[name.rfind('.') :]}" if "." in name else "file") is not None:
+        raise _bad(
+            "/file",
+            "The file is not a CSV, an Excel or a Parquet file: its name does not end in .csv, "
+            ".xlsx or .parquet.",
+            "Save it as one of them, for an older Excel workbook as .xlsx.",
+        )
+    table = _read_upload(name, raw, options, MOST_RECORDS)
+    cells = table.records * len(table.columns)
+    # A workbook's or a Parquet file's reader leaves out records its answer has no room for.
+    rows = cut_preview(table.preview, PREVIEW_TEXT_BYTES) if cells <= PREVIEW_CELLS else []
+    if table.records > MOST_RECORDS or len(rows) < table.records:
+        raise _unusable(
+            "/file",
+            f"The file has {table.records:,} records and {cells:,} cells: a "
+            f"calculator takes at most {MOST_RECORDS:,} records and {PREVIEW_CELLS:,} cells.",
+            "Keep only the rows and columns the calculator needs.",
+        )
+    cells_of = [[row[at] for row in rows] for at in range(len(table.columns))]
+    return {
+        "name": name,
+        "sheet": table.sheet,
+        "sheets": list(table.sheets),
+        "records": table.records,
+        "first": table.first,
+        "rows": list(table.rows),
+        "columns": [
+            {
+                "name": column.name,
+                "type": column.type,
+                "values": values,
+                "cut": any(isinstance(cell, str) and cell.endswith("…") for cell in values),
+            }
+            for column, values in zip(table.columns, cells_of, strict=True)
+        ],
+    }
 
 
 def _listing(error: ServiceError, refused: UnreadableData) -> ServiceError:
@@ -251,11 +304,8 @@ class DataStore:
         name = normal_file_name(name)
         problem = file_name_problem(name)
         if problem is not None:
-            raise _bad(
-                "/file",
-                problem,
-                "Rename the file, for example to 'arrivals.csv', and import it again.",
-            )
+            hint = "Rename the file, for example to 'arrivals.csv', and import it again."
+            raise _bad("/file", problem, hint)
         table = _read_upload(name, raw, options)
         _check_units(table, units)
         entry = new_entry(name, raw, table, units, _now())
