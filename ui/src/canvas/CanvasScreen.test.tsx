@@ -1269,6 +1269,40 @@ describe("the Parameters section", () => {
     expect(service.model.experiments?.[0]?.scenarios).toBeUndefined();
   });
 
+  it("gives a quantity a unit and clears it, one edit each (issue 584)", async () => {
+    const { fake, service, toolbar, user } = renderCanvas({
+      model: { ...coffeeShop(), parameters: { baristas: { type: "integer", value: 2 } } },
+    });
+    await drawn("till");
+    await settled(toolbar);
+    const row = (id: string) => within(screen.getByRole("group", { name: id }));
+    // Only a quantity takes a unit.
+    expect(row("baristas").queryByRole("textbox", { name: "Unit (optional)" })).toBeNull();
+    const form = within(screen.getByRole("form", { name: "Add parameter" }));
+    expect(form.queryByRole("textbox", { name: "Unit (optional)" })).toBeNull();
+    await user.type(form.getByRole("textbox", { name: "Id" }), "beta");
+    await user.selectOptions(form.getByRole("combobox", { name: "Type" }), "quantity");
+    await user.type(form.getByRole("textbox", { name: "Value" }), "0.5 1/d");
+    await user.type(form.getByRole("textbox", { name: "Unit (optional)" }), "1/d");
+    await user.click(form.getByRole("button", { name: "Add parameter" }));
+    await settled(toolbar);
+    expect(sentEdits(fake)).toEqual([
+      [{ edit: "set_parameter", id: "beta", type: "quantity", value: "0.5 1/d", unit: "1/d" }],
+    ]);
+    const unit = () => row("beta").getByRole("textbox", { name: "Unit (optional)" });
+    await user.clear(unit());
+    await user.type(unit(), "1/h{Enter}");
+    await settled(toolbar);
+    expect(sentEdits(fake)[1]).toEqual([{ edit: "set_parameter", id: "beta", unit: "1/h" }]);
+    await user.clear(unit());
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(sentEdits(fake)[2]).toEqual([
+      { edit: "remove_parameter_field", id: "beta", field: "unit" },
+    ]);
+    expect(service.model.parameters?.beta).toEqual({ type: "quantity", value: "0.5 1/d" });
+  });
+
   it("shows the service's refusal when a used parameter is removed", async () => {
     const { toolbar, user } = renderCanvas();
     await drawn("till");

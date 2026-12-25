@@ -164,6 +164,8 @@ export type ParameterType = "integer" | "number" | "quantity";
 export interface Parameter {
   value: unknown;
   type: ParameterType | string;
+  /** A `quantity`'s unit, such as `1/d`; without one it is a time (spec 5 "Parameters"). */
+  unit?: unknown;
   min?: unknown;
   max?: unknown;
   description?: string;

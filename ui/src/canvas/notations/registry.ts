@@ -24,11 +24,14 @@ export interface Notation {
   nouns: Readonly<Record<string, string>>;
   /** Why a model has no experiments, for the Experiment screen; `null` when it has them. */
   noExperiments: string | null;
+  /** Whether a run goes by a fixed `time_step` (spec 5 "Stepped domains"): its experiments
+   *  hold one, and no `search`. */
+  stepped: boolean;
   /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
   wholeModelMeasures: boolean;
 }
 
-const shared = { noExperiments: null, wholeModelMeasures: false } as const;
+const shared = { noExperiments: null, stepped: false, wholeModelMeasures: false } as const;
 
 /** The nouns of a model made of components. */
 const COMPONENT_NOUNS = nouns({
@@ -70,9 +73,17 @@ export const NOTATIONS: readonly Notation[] = [
     domain: "system_dynamics",
     words: "system dynamics",
     canvas: "outline",
+    stepped: true,
     nouns: COMPONENT_NOUNS,
   },
-  { ...shared, domain: "agent", words: "agent", canvas: "outline", nouns: COMPONENT_NOUNS },
+  {
+    ...shared,
+    domain: "agent",
+    words: "agent",
+    canvas: "outline",
+    stepped: true,
+    nouns: COMPONENT_NOUNS,
+  },
   {
     ...shared,
     domain: "chain",

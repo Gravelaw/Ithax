@@ -28,8 +28,8 @@ import {
   WAIT_MODEL,
 } from "../canvas/ModelFrame";
 import { experiments, parameterOf, shown, splitQuantity, TIME_UNITS } from "../canvas/model";
-import { notationOf } from "../canvas/notations/registry";
-import { own } from "../canvas/own";
+import { isDeterministic, notationOf } from "../canvas/notations/registry";
+import { hasOwn, own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
@@ -37,6 +37,7 @@ import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
 import {
+  addExperimentPlan,
   addScenarioPlan,
   addWrittenPlan,
   appendPlan,
@@ -45,7 +46,7 @@ import {
   type ExperimentField,
   experimentIn,
   experimentPointer,
-  FIELDS,
+  fieldsOf,
   idsOf,
   isAsWritten,
   listOf,
@@ -275,11 +276,7 @@ function Experiments({
           readOnly={readOnly}
           onAdd={(id) => {
             void writes
-              .edit(`add experiment ${id}`, (current) =>
-                experiments(current).some((item) => item.id === id)
-                  ? null
-                  : [{ edit: "set_experiment", id }],
-              )
+              .edit(`add experiment ${id}`, addExperimentPlan(id, experiment?.id))
               .then((result) => {
                 if (result?.kind === "ok") onChoose(id);
               });
@@ -328,8 +325,9 @@ function ExperimentForm({
 }) {
   const at = experimentPointer(model, experiment.id) ?? "";
   const scenarios = scenariosOf(experiment);
+  const fields = fieldsOf(model, experiment);
   const shownHere = [
-    ...FIELDS.map((field) => `${at}/${field.key}`),
+    ...fields.map((field) => `${at}/${field.key}`),
     `${at}/scenarios`,
     `${at}/search`,
   ];
@@ -343,8 +341,14 @@ function ExperimentForm({
       </h2>
       <FieldIssues issues={other} />
       <h3 className="heading">Run</h3>
+      {isDeterministic(model.domain) ? (
+        <p className="muted">
+          This model gives the same answer each time, so it needs no repeat runs.
+        </p>
+      ) : null}
       <div className="experiment-fields">
-        {FIELDS.map((field) => (
+        <TimeUnit model={model} issues={issues} readOnly={readOnly} writes={writes} />
+        {fields.map((field) => (
           <ExperimentFieldInput
             key={field.key}
             field={field}
@@ -367,6 +371,43 @@ function ExperimentForm({
       />
       <RunCount {...reader} model={model} experiment={experiment} />
     </section>
+  );
+}
+
+/** The unit of a model's `time_unit`, where it has one: what its rates are read in (spec 5). */
+function TimeUnit({ model, issues, readOnly, writes }: Parts) {
+  const busy = useBusy();
+  if (!hasOwn(model, "time_unit")) return null;
+  const unit = shown(own(model, "time_unit"));
+  const known = TIME_UNITS.includes(unit as (typeof TIME_UNITS)[number]);
+  return (
+    <div className="panel-field">
+      <label htmlFor="model-time-unit" className="field-label">
+        Time unit of the model
+      </label>
+      <select
+        id="model-time-unit"
+        value={unit}
+        aria-describedby="model-time-unit-hint"
+        {...lock(readOnly, busy)}
+        onChange={(event) =>
+          void writes.edit("set the model's time unit", [
+            { edit: "set_path", path: "/time_unit", value: event.target.value },
+          ])
+        }
+      >
+        {known ? null : <option value={unit}>{unit}</option>}
+        {TIME_UNITS.map((name) => (
+          <option key={name} value={name}>
+            {unitWords(name)}
+          </option>
+        ))}
+      </select>
+      <p className="hint" id="model-time-unit-hint">
+        Every rate in the model is per this unit, in every experiment
+      </p>
+      <FieldIssues issues={issuesAt(issues, "/time_unit")} />
+    </div>
   );
 }
 
@@ -955,7 +996,12 @@ function Optimization({
         Add constraint
       </button>
       <p className="hint">The metrics to choose from are those the model's blocks report.</p>
-      {experiment !== undefined ? (
+      {experiment === undefined ? null : notationOf(model.domain).stepped &&
+        !hasOwn(experiment, "search") ? (
+        <p className="muted">
+          An experiment of this kind of model cannot search. Compare scenarios instead.
+        </p>
+      ) : (
         <Search
           model={model}
           issues={issues}
@@ -963,7 +1009,7 @@ function Optimization({
           writes={writes}
           experiment={experiment}
         />
-      ) : null}
+      )}
     </Pane>
   );
 }
