@@ -32,7 +32,7 @@ describe("a pointer that moves", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
-  it("lets things move before its press, but not just after a key or a change of theme", () => {
+  it("lets things move before its press, but not just after a change of theme, nor after a key", () => {
     vi.stubGlobal("matchMedia", () => new EventTarget());
     watchPointer(window);
     vi.unstubAllGlobals();
@@ -44,9 +44,11 @@ describe("a pointer that moves", () => {
     move();
     expect(root.dataset.by).toBe("pointer");
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", bubbles: true }));
-    vi.advanceTimersByTime(SETTLE_LIMIT_MS - 1);
+    vi.advanceTimersByTime(SETTLE_LIMIT_MS * 10);
     move();
     expect(root.dataset.by).toBeUndefined();
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(root.dataset.by).toBe("pointer");
   });
 });
 

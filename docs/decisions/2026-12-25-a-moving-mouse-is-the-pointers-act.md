@@ -13,15 +13,15 @@ The nightly run measured the first press at 50.13 ms where 24.61 ms was recorded
 
 ## Decision
 
-A mouse that moves sets `data-by` too, once 500 ms have gone since a key, a change of theme or the
-start of the page, so that nothing they started is made to move. A press sets it at once, as
-before.
+A mouse that moves sets `data-by` too, once 500 ms have gone since the start of the page or a
+change of theme, unless a key was pressed since the last press of the pointer. After a key only a
+press sets it, as before: what the key started may take longer than any wait to be answered, and
+does not animate. A press sets it at once, as before.
 
 ## Consequences
 
-- The restyle is over before a mouse's first press. A finger, which does not move first, still
-  waits for it.
-- A run started from the keyboard may show its results in motion when the mouse has moved since.
+- The restyle is over before a mouse's first press. A finger, which does not move first, and the
+  first press after a key still wait for it.
 - `design-system.md` "Motion" says it. `ui/perf/canvas.perf.ts` moves the mouse onto the canvas
   before the first press that it times.
 
