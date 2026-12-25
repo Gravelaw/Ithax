@@ -698,6 +698,21 @@
   pointer-events: none;
 }
 
+/* A branch keeps its text clear of its routes' names, and is wider for long ones, up to what
+   the gap to the next block takes; a longer name ends in dots, and its port's title has it all. */
+.block-routes {
+  --route-width: min(var(--route-chars) * 0.45rem, 4.75rem);
+  width: calc(11rem + clamp(0rem, var(--route-width) - 2.25rem, 1.5rem));
+  padding-right: calc(var(--route-width) + 0.875rem);
+}
+
+.block-routes .port-label {
+  max-width: var(--route-width);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .react-flow__handle.ref-handle {
   visibility: hidden;
   pointer-events: none;

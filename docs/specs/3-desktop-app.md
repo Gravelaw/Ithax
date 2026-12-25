@@ -697,6 +697,7 @@ Each notation has its own rule below.
   A setting the type gives a default is left out, since an absent setting takes its default (spec 1), and a required setting with no default is left out too, so validation reports it (E122) until the user fills it in; a block therefore writes only what the model needs.
   While it is dragged the canvas shows where it will land.
   A `process` block with one input and one output that is let go on a connection joins it: the same batch adds the block and sends `connect` from the connection's `from` to the block's input and from the block's output to the connection's `to`, one undo step (M23i, #715; `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`).
+  Where the gap is too short for it, the same batch moves the blocks after it with `set_ui`, each no further than it must (`docs/decisions/2026-12-25-a-joining-block-makes-room.md`).
 - **To fill in** (planned for M21c; owner decision #600, option A, judge decision of 2026-12-17).
   Interface only: Add, `add_component`, the validation codes and messages of `/v1` and MCP, and the model file are unchanged, and nothing about the state is saved.
   It is derived from the last validation by one helper with one list of codes: an issue is "to fill in" when it is E122 and its path names a setting, or a required key of an object setting, that the file does not hold.

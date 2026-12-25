@@ -49,6 +49,16 @@ function distance(path: SVGPathElement, to: Point, reach: number, step: number):
   return nearest;
 }
 
+function endsOf({ source, sourceHandle, target, targetHandle }: Edge): Connection {
+  return { from: `${source}.${sourceHandle}`, to: `${target}.${targetHandle}` };
+}
+
+/** Whether `edge` still draws the connection `line`. */
+export function sameLine(line: Connection, edge: Edge): boolean {
+  const { from, to } = endsOf(edge);
+  return line.from === from && line.to === to;
+}
+
 /**
  * The connection whose drawn line is nearest to (x, y) and within reach on the screen; none
  * where a block lies there. `at` is the same point in the canvas's own units, which the lines
@@ -79,8 +89,7 @@ export function lineAt(
     const away = distance(path, at, reach, 1 / zoom);
     if (away > nearest) continue;
     nearest = away;
-    const { source, sourceHandle, target, targetHandle } = edge;
-    found = { edge: edge.id, from: `${source}.${sourceHandle}`, to: `${target}.${targetHandle}` };
+    found = { edge: edge.id, ...endsOf(edge) };
   }
   return found;
 }

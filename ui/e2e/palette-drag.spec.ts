@@ -38,6 +38,31 @@ async function carry(page: Page, type: string, x: number, y: number): Promise<Lo
   return item;
 }
 
+/** Where each block is in the model's own pixels, whatever the view. */
+const places = (page: Page): Promise<Record<string, string>> =>
+  page
+    .locator(".react-flow__node")
+    .evaluateAll((blocks) =>
+      Object.fromEntries(
+        blocks.map((each) => [
+          each.getAttribute("data-id") ?? "",
+          (each as HTMLElement).style.transform,
+        ]),
+      ),
+    );
+
+/** The pairs of blocks, the one being carried among them, that lie over each other. */
+const overlaps = (page: Page): Promise<string[]> =>
+  page.locator(".block").evaluateAll((blocks) => {
+    const boxes = blocks.map((each) => each.getBoundingClientRect());
+    return boxes.flatMap((a, at) =>
+      boxes
+        .slice(at + 1)
+        .filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+        .map((b) => `${a.left},${a.top} over ${b.left},${b.top}`),
+    );
+  });
+
 const ends = (service: Service, pid: string) => async () =>
   (
     (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
@@ -135,10 +160,14 @@ test("a block let go on a line joins it, in one undo step", async ({ page, servi
   const pid = await open(page, service, "full");
   const now = ends(service, pid);
   const before = await now();
+  const placed = await places(page);
   const line = page.locator('[aria-label="Connection from arrivals.out to till.in"]');
   const at = await middle(line);
   const item = await carry(page, "Queue", at.x, at.y);
   await expect(page.locator(".block-landing")).toContainText("Joins this line");
+  // The gap is too short for it, so the blocks after it are drawn where they will make room.
+  await expect.poll(() => overlaps(page)).toEqual([]);
+  const place = await places(page);
   await expect(line).toHaveClass(/joined/);
   await expect(item).toHaveClass(/carried/);
   await expect(item.locator("span").last()).toHaveCSS("opacity", "0.5");
@@ -158,6 +187,9 @@ test("a block let go on a line joins it, in one undo step", async ({ page, servi
   await expect(block(page, "queue_1")).toBeVisible();
   await expect(page.getByText("queue_1 now sits between arrivals.out and till.in.")).toBeVisible();
   await settled(page);
+  expect(await overlaps(page)).toEqual([]);
+  // The last block was out of view until then, and so not drawn.
+  expect(await places(page)).toMatchObject(place);
   expect(await now()).toEqual(
     [
       ...before.filter((each) => each !== "arrivals.out till.in"),
@@ -170,20 +202,25 @@ test("a block let go on a line joins it, in one undo step", async ({ page, servi
   const moves = await page.evaluate(() => (window as unknown as { moves: string[] }).moves);
   expect([...new Set(moves)].sort()).toEqual(["opacity", "scale"]);
   const gap = (id: string, line: string) => async () => {
-    const port = await middle(block(page, id).locator(".port.source"));
+    // From the block's edge: the thicker outline of its error moves the port itself by 1 px.
+    const box = await block(page, id).boundingBox();
     const start = await page
       .locator(`[aria-label="Connection from ${line}"] .react-flow__edge-path`)
       .evaluate((path: SVGPathElement) => {
         const { x } = path.getPointAtLength(0).matrixTransform(path.getScreenCTM() ?? undefined);
         return x;
       });
-    return start - port.x;
+    return start - (box === null ? 0 : box.x + box.width);
   };
-  const usual = await gap("till", "till.out to exit.in")();
-  await expect.poll(gap("queue_1", "queue_1.out to till.in")).toBeCloseTo(usual, 0);
+  // Against another line of the same view, which is fitted again round the longer row.
+  const usual = gap("till", "till.out to exit.in");
+  const joined = gap("queue_1", "queue_1.out to till.in");
+  await expect.poll(async () => (await joined()) - (await usual())).toBeCloseTo(0, 0);
+  await expect(block(page, "exit")).toBeInViewport({ ratio: 1 });
 
   await page.getByRole("button", { name: "Undo: add queue_1" }).click();
   await settled(page);
   await expect(block(page, "queue_1")).toHaveCount(0);
   expect(await now()).toEqual(before);
+  await expect.poll(() => places(page)).toEqual(placed);
 });

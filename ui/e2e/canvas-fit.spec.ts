@@ -128,3 +128,35 @@ test("a notice does not move a view the user has chosen", async ({ page, service
   await settled(page);
   expect(await view(page)).toBe(chosen);
 });
+
+test("a branch's text keeps clear of its routes' names", async ({ page, service }) => {
+  const pid = await make(service, "coffee_shop");
+  const branch = (id: string, routes: string[], y: number) => ({
+    edit: "add_component",
+    id,
+    type: "branch",
+    params: { rule: "shortest_queue", routes },
+    ui: { x: 40, y },
+  });
+  await edit(service, pid, [
+    branch("split", ["left", "middle", "right"], 160),
+    branch("reception", ["checkup", "dressing"], 320),
+    branch("sorting_desk", ["a_very_long_route_name", "b"], 480),
+  ]);
+  await open(page, service, pid);
+  const over = await page.locator(".block-routes").evaluateAll((branches) =>
+    branches.flatMap((block) => {
+      const right = Math.max(
+        ...[...block.querySelectorAll(".block-title, .block-type")].map((text) => {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          return range.getBoundingClientRect().right;
+        }),
+      );
+      return [...block.querySelectorAll(".port-label")]
+        .filter((name) => name.getBoundingClientRect().left < right)
+        .map((name) => name.textContent);
+    }),
+  );
+  expect(over).toEqual([]);
+});

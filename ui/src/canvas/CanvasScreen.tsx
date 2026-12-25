@@ -85,7 +85,7 @@ import type { Carried } from "./carry";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
 import { useFitOnce } from "./fitOnce";
 import { type Glide, useGlide } from "./glide";
-import { Landing, type LandingPlace, lineAt, onCanvas, throughPorts } from "./Landing";
+import { Landing, type LandingPlace, lineAt, onCanvas, sameLine, throughPorts } from "./Landing";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -95,6 +95,7 @@ import {
   experiments,
   freePlace,
   issueComponent,
+  movesIn,
   nextId,
   type Point,
   portsOf,
@@ -119,6 +120,7 @@ import {
   ReviewNotice,
 } from "./ReviewParts";
 import type { Change } from "./review";
+import { type Box, holds, lineRoom } from "./room";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
 import { clientsOf, marksOf, type SessionState } from "./session";
@@ -523,6 +525,8 @@ function ProcessCanvas({
   const [, findPlaceAgain] = useReducer((times: number) => times + 1, 0);
   // The block the pointer has just added, until it has settled where it landed.
   const landing = useRef<string | null>(null);
+  // Whether the view is fitted again then: the blocks that made room may have left it.
+  const refit = useRef(false);
   const updateInternals = useUpdateNodeInternals();
   // How many blocks of each type the model holds: the palette's "Most used" order.
   const typeCounts = useMemo(() => {
@@ -610,6 +614,10 @@ function ProcessCanvas({
       whenSettled(element ?? null, () => {
         landing.current = null;
         updateInternals(id);
+        if (!refit.current) return;
+        refit.current = false;
+        // In the same frame as that measuring, after it: it must not read a view that glides.
+        requestAnimationFrame(() => void glide.fit(area.current));
       });
     };
     const focus = () => {
@@ -623,7 +631,7 @@ function ProcessCanvas({
     };
     focus();
     return () => cancelAnimationFrame(frame);
-  }, [nodes, focusAfter, updateInternals]);
+  }, [nodes, focusAfter, updateInternals, glide]);
 
   // On opening, the view fits the whole model once its blocks are measured and it is checked. A
   // slow check is not waited for: the fit then leaves the room the problems list may take.
@@ -711,7 +719,23 @@ function ProcessCanvas({
     [session, free],
   );
 
-  /** Adds a block at `at`. `line` is the connection it was let go on, which it then joins. */
+  /** The blocks as they are at 100% text, the size their places are for. */
+  const boxes = useCallback((): Box[] => {
+    const scale = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+    return nodes
+      .filter((node) => node.type === "block")
+      .map(({ id, position, measured }) => ({
+        id,
+        ...position,
+        width: (measured?.width ?? BLOCK_WIDTH) / scale,
+        height: (measured?.height ?? BLOCK_HEIGHT) / scale,
+      }));
+  }, [nodes]);
+
+  /**
+   * Adds a block at `at`. `line` is the connection it was let go on, which it then joins; the
+   * blocks that are too close then make room. The whole model stays in view when it was.
+   */
   const add = useCallback(
     (type: string, at: Point, line: Connection | null = null, byPointer = false) => {
       setPlacing(null);
@@ -722,6 +746,8 @@ function ProcessCanvas({
         .write((current) => {
           made = nextId(current, type);
           landing.current = byPointer ? made : null;
+          const room = line === null ? null : lineRoom(line, at, boxes());
+          refit.current = byPointer && line !== null && glide.isFitted();
           const edits: Edit[] = [
             { edit: "add_component", id: made, type, params: {}, ui: { x: at.x, y: at.y } },
           ];
@@ -729,6 +755,7 @@ function ProcessCanvas({
             edits.push(
               { edit: "connect", from: line.from, to: `${made}.${ports.input}` },
               { edit: "connect", from: `${made}.${ports.output}`, to: line.to },
+              ...movesIn(current, room?.moves ?? new Map()),
             );
           }
           return { kind: "edits", label: `add ${made}`, edits };
@@ -743,7 +770,7 @@ function ProcessCanvas({
           } else landing.current = null;
         });
     },
-    [session, selectBlocks, free, types],
+    [session, selectBlocks, free, types, boxes, glide],
   );
 
   const addAtCentre = useCallback(
@@ -757,23 +784,29 @@ function ProcessCanvas({
     [add, flow, model],
   );
 
-  /** Where a block let go at the pointer lands, centred on it; `null` without a usable pointer. */
+  // The place shown for the block being carried.
+  const held = useRef<LandingPlace | null>(null);
+
+  /**
+   * Where a block let go at the pointer lands, centred on it; `null` without a usable pointer.
+   * On a line it is where there will be room, and it stays there while the pointer is over it.
+   */
   const placeAt = (type: string, x: number, y: number): LandingPlace | null => {
     const at = flow.screenToFlowPosition({ x, y });
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
-    return {
-      at: { x: snap(at.x - BLOCK_WIDTH / 2), y: snap(at.y - BLOCK_HEIGHT / 2) },
-      joins:
-        throughPorts(type, own(types, type)) === null
-          ? null
-          : lineAt(
-              x,
-              y,
-              flow.screenToFlowPosition({ x, y }, { snapToGrid: false }),
-              flow.getZoom(),
-              edges,
-            ),
-    };
+    const free = { x: snap(at.x - BLOCK_WIDTH / 2), y: snap(at.y - BLOCK_HEIGHT / 2) };
+    const before = held.current;
+    // The line may have gone since, or go elsewhere: another program changed the model.
+    const still = edges.find((edge) => edge.id === before?.joins?.edge);
+    if (before?.joins && still && sameLine(before.joins, still) && holds(before.at, at)) {
+      return before;
+    }
+    const exact = flow.screenToFlowPosition({ x, y }, { snapToGrid: false });
+    const joins =
+      throughPorts(type, own(types, type)) === null
+        ? null
+        : lineAt(x, y, exact, flow.getZoom(), edges);
+    return { at: joins === null ? free : (lineRoom(joins, free, boxes())?.at ?? free), joins };
   };
 
   const addAtPointer = (type: string, x: number, y: number) => {
@@ -791,6 +824,9 @@ function ProcessCanvas({
     carried !== null && onCanvas(carried.x, carried.y)
       ? placeAt(carried.type, carried.x, carried.y)
       : null;
+  useEffect(() => {
+    held.current = place;
+  });
 
   const drop = ({ type, x, y }: Carried) => {
     if (onCanvas(x, y)) addAtPointer(type, x, y);
@@ -948,6 +984,13 @@ function ProcessCanvas({
     if (placing === null || locked) return;
     addAtPointer(placing, event.clientX, event.clientY);
   };
+
+  // While a block is held over a line, the others are drawn where they will make room for it.
+  const shownNodes = useMemo(() => {
+    const room = place?.joins ? lineRoom(place.joins, place.at, boxes()) : null;
+    if (room === null || room.moves.size === 0) return nodes;
+    return nodes.map((node) => ({ ...node, position: room.moves.get(node.id) ?? node.position }));
+  }, [nodes, place, boxes]);
 
   const joined = place?.joins?.edge;
   const shownEdges = useMemo(
@@ -1294,7 +1337,7 @@ function ProcessCanvas({
               >
                 {components(model).length === 0 ? <BlankCanvas /> : null}
                 <ReactFlow
-                  nodes={nodes}
+                  nodes={shownNodes}
                   edges={shownEdges}
                   nodeTypes={nodeTypes}
                   edgeTypes={edgeTypes}
