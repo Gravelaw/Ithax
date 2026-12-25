@@ -1,3 +1,21 @@
+/**
+ * The frame of a screen other than the Canvas that changes the model (the Data and
+ * Experiment screens, AKS-120): the same `CanvasSession` class and the same rules as the
+ * Canvas (spec 3 "Canvas behaviour", Save and External edits; the AKS-136 and AKS-137
+ * readings).
+ *
+ * 1. One write at a time: while a write or a reload awaits its answer, every control that
+ *    changes the model is unavailable (`BusyContext`), and a change tried anyway is not
+ *    made and a notice says so.
+ * 2. Every action is a plan the session builds from the model shown.
+ * 3. No draft outlives a change to the model shown (`RevisionContext`, `useDraft`).
+ * 4. Names the model holds are read through `own.ts`.
+ * 5. Nothing is queued or kept to be sent later.
+ * 6. Another client's write reloads the model, names the client and lists the changes to
+ *    review with Accept and Reject, as the Canvas does.
+ *
+ * The top bar holds the save state, "N changes to review", Undo, Redo and what the screen adds.
+ */
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
