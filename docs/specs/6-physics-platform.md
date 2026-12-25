@@ -317,7 +317,7 @@ The libraries #307 allows are imported only in worker processes: Gmsh in the pre
 
 ## Engine installation (Proposed, #308)
 
-Decided by #308 (2026-12-04, option A with conditions). The environment manager installs an engine on demand, when a model first needs it, never when Ithax is installed; Ithax ships no engine binary. No work on it for the physics engines starts before the Phase 2 release (#942 asks the owner whether it may). Spec 9 says how an add-on is installed, checked and removed, and M51 builds it.
+Decided by #308 (2026-12-04, option A with conditions). The environment manager installs an engine on demand, when a model first needs it, never when Ithax is installed; Ithax ships no engine binary. Work on it may start before the Phase 2 release when release 1.0 does not need the place (#942). Spec 9 says how an add-on is installed, checked and removed, and M51 builds it.
 
 | Route | Engines | How pinned | Run in this research |
 | --- | --- | --- | --- |
@@ -493,11 +493,11 @@ Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-1
 | Q7 | Licences for material data and standards | **Decided 2026-12-04 (A, narrowed):** CC0, CC BY 4.0, ODbL 1.0 with DbCL 1.0, NIST non-SRD; CC BY-SA not admitted until a template needs it; NIST SRD, self-use, unread terms and paywalled tables refused; calculators re-derive formulas, copy no table, and claim no compliance with a standard | Material library; annex E; machine-element calculators | #312 |
 | Q8 | The physics model file, the prepare step and the adapter contract | **Decided 2026-12-04 (A with conditions):** prepare runs before the run as a manager-owned job; no sixth adapter method; fidelity stays `run.fidelity`; the conditions are in the sections named | Every physics milestone | #313 |
 | Q9 | Result format and the viewer's `/v1` routes | **Decided 2026-12-04 (a variant of A):** VTU in SI; fields in `runs/<rid>/fields/`; the array route under `fields/arrays/`; MCP tools for the index and probe only | Results and viewer | #314 |
-| Q10 | Phase 3 milestones and order | **Decided 2026-12-04 (a variant of A):** placeholders P3-1 rolling calculators and the Sketch rolling template (after #234 item 6 and M26); P3-2 geometry, regions, meshing and the prepare step; P3-3 annex A with a student template; P3-4 results and viewer, with profiles, signals and spectra; P3-5 rolling at Standard; then an unordered backlog: annexes B to I, spec 5's Phase 3 items (the multibody preview among them), precipitation after annex E, the deferred domains. No Phase 3 milestone starts before M29 closes. The guide's M37 and M45 to M47 are proposed in place of P3-1 to P3-4 (#942) | Phase 3's milestone table | #315 |
+| Q10 | Phase 3 milestones and order | **Decided 2026-12-04 (a variant of A):** placeholders P3-1 rolling calculators and the Sketch rolling template (after #234 item 6 and M26); P3-2 geometry, regions, meshing and the prepare step; P3-3 annex A with a student template; P3-4 results and viewer, with profiles, signals and spectra; P3-5 rolling at Standard; then an unordered backlog: annexes B to I, spec 5's Phase 3 items (the multibody preview among them), precipitation after annex E, the deferred domains. No Phase 3 milestone starts before M29 closes. **Changed 2026-12-25 (#942):** the guide's M37 and M45 to M47 replace P3-1 to P3-4, and they may start before M29 closes | Phase 3's milestone table | #315 |
 
 ## Acceptance tests
 
-The milestones are the build guide's, proposed until the owner answers #942. M37 was P3-1, M45 holds P3-2 and the first of annex A's benchmarks from P3-3 (M47 and M48 hold the rest), M46 holds the STEP import and the viewer of P3-4, and P3-5 waits on #941 with the profiles and spectra of P3-4 (`docs/decisions/2026-12-25-every-domain-planned.md`).
+The milestones are the build guide's, approved by the owner (#942). M37 was P3-1, M45 holds P3-2 and the first of annex A's benchmarks from P3-3 (M47 and M48 hold the rest), M46 holds the STEP import and the viewer of P3-4, and P3-5 waits on #941 with the profiles and spectra of P3-4 (`docs/decisions/2026-12-25-every-domain-planned.md`).
 
 - [ ] (M37) Each rolling calculator reproduces a published worked example. An implicit one names its unknown and its bracket, and reports no sign change as an issue (rule 7).
 - [ ] (M37) The Sketch rolling template runs a single-stand cold flat pass, its what-ifs and a pass-schedule optimisation, and states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. It ships no third-party flow-stress table until #312 is decided; the user enters the values.
@@ -538,6 +538,7 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 Unreleased:
 
+- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): the guide's milestones replace #315's placeholders, and M51 may start before the Phase 2 release.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
