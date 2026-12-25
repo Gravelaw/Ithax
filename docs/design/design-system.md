@@ -248,7 +248,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 
 | Where | Item | Icon |
 | --- | --- | --- |
-| Navigation rail | Home, Canvas, Data, Experiment, Run monitor, Results, Settings | `House`, `FlowArrow`, `Table`, `Flask`, `Pulse`, `ChartBar`, `GearSix` |
+| Navigation rail | Home, Canvas, Data, Experiment, Run monitor, Results, Calculators, Settings | `House`, `FlowArrow`, `Table`, `Flask`, `Pulse`, `ChartBar`, `Calculator`, `GearSix` |
 | Canvas buttons | Zoom in, Zoom out, Fit, Undo, Redo, Run, Delete, Connect, Find | `MagnifyingGlassPlus`, `MagnifyingGlassMinus`, `CornersOut`, `ArrowUUpLeft`, `ArrowUUpRight`, `Play`, `Trash`, `PlugsConnected`, `MagnifyingGlass` |
 | Flow blocks | `source`, `sink`, `delay`, `branch` | `SignIn`, `SignOut`, `Timer`, `ArrowsSplit` |
 | Work blocks | `server`, `queue`, `batch`, `unbatch`, `store` | `UserGear`, `Rows`, `BoxArrowDown`, `BoxArrowUp`, `Warehouse` |
@@ -270,7 +270,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
-| Navigation rail | 76 px wide, left | The seven screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
+| Navigation rail | 76 px wide, left | The eight screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
 | Top bar | 52 px high | Project name, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run with its reason text |
 | Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |

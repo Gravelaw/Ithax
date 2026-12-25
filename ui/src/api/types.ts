@@ -485,6 +485,60 @@ export interface LicencedPart {
   authors?: string;
 }
 
+/** The part of JSON Schema that a calculator's inputs are described in. */
+export interface CalculatorSchema {
+  type?: string;
+  title?: string;
+  description?: string;
+  default?: number | string;
+  examples?: string[];
+  properties?: Record<string, CalculatorSchema>;
+  required?: string[];
+  items?: CalculatorSchema;
+  maxItems?: number;
+  oneOf?: { const: string; title: string }[];
+  anyOf?: CalculatorSchema[];
+}
+
+/** Where a calculator's formula is published, and the worked example it is tested against. */
+export interface Citation {
+  formula: string;
+  example: string;
+  url: string | null;
+}
+
+/** An entry of `GET /v1/calculators`. */
+export interface Calculator {
+  kind: string;
+  title: string;
+  summary: string;
+  domain: string;
+  inputs: CalculatorSchema;
+  citation: Citation;
+  /** The inputs of the published worked example. */
+  example: Record<string, unknown>;
+}
+
+export type CalculatedCell = number | string | null;
+
+export interface CalculatedTable {
+  name: string;
+  title: string;
+  columns: { name: string; title: string; unit: string | null }[];
+  rows: CalculatedCell[][];
+}
+
+/** The body of `POST /v1/calculators/{kind}`; `answer` is null when an issue is an error. */
+export interface Calculated {
+  kind: string;
+  answer: {
+    values: { name: string; title: string; value: CalculatedCell; unit: string | null }[];
+    tables: CalculatedTable[];
+  } | null;
+  citation: Citation;
+  issues: Issue[];
+}
+
 /** `GET /v1/licences`: everything the service runs on, with its licence and authors. */
 export interface Licences {
   product: { name: string; version: string; licence: string; source: string };

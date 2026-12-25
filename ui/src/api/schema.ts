@@ -31,7 +31,7 @@ export interface CalculatedTable {
   name: string;
   title: string;
   columns: CalculatedColumn[];
-  rows: ((number | string | null)[])[];
+  rows: (number | string | null)[][];
 }
 
 /**

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, SettingsBody } from "../api/types";
+import { CalculatorsScreen } from "../calculators/CalculatorsScreen";
 import { CanvasLoader } from "../canvas/CanvasLoader";
 import { ProjectSession, undoSteps } from "../canvas/useSession";
 import { Presence } from "../components/Presence";
@@ -165,6 +166,7 @@ export function App({ client }: { client: ApiClient }) {
   const title =
     route.screen === "home" ||
     route.screen === "build" ||
+    route.screen === "calculators" ||
     route.screen === "settings" ||
     route.screen === "help"
       ? screenTitle(route)
@@ -231,6 +233,7 @@ export function App({ client }: { client: ApiClient }) {
             {route.screen === "results" ? (
               <ResultsScreen client={client} project={shownProject} runId={route.runId} onGo={go} />
             ) : null}
+            {route.screen === "calculators" ? <CalculatorsScreen client={client} /> : null}
             {route.screen === "settings" ? <SettingsScreen client={client} /> : null}
             {route.screen === "help" ? <HelpScreen client={client} /> : null}
           </ScreenBoundary>
