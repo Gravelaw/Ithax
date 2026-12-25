@@ -361,7 +361,7 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 - **`idle_capacity`** is judged among servers; "no `schedule`" means none on the server or on the pool it names.
   A server with a `failure` is judged and is "idle {idle} of the time it was available".
 - **`pool_use`** (M19, #257) reuses the two utilization thresholds, so `finding_thresholds` keeps its five keys.
-  `{servers}` are the servers whose `pool` names it, in model order (a pool no server names ends after "of the time"); a pool a `schedule` changes is "busy {utilization} of the time it was available" and is not judged idle, as `idle_capacity` treats a scheduled server.
+  `{servers}` are the servers whose `pool` names it, in model order (a pool no server names ends after "of the time"); a pool a `schedule` changes is "busy {utilization} of the time it was available" and is not judged idle, as `idle_capacity` treats a scheduled server; a pool with `absenteeism` and no schedule has the same words, busy or idle, and is judged for both, since its utilization is over the units that came (#782).
   `bottleneck`, `idle_capacity` and the key metrics still judge servers only.
   On the clinic template the nurses (0.80) are silent: `tests/findings/fixtures/pool_use_silent.json`; with patients every 4.5 min they are at 0.889 and it fires: `pool_use_fires.json`.
 - **`not_enough_runs`.** Key metrics are taken in the order the table names them, each once, the busiest server as `bottleneck` picks it.
@@ -550,6 +550,10 @@ If a finding contradicts this spec, update the spec first.
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, absenteeism (#782, M24): "Finding rules", `pool_use`, gives a pool with `absenteeism` the words "of the time it was available" and judges it idle too.
 
 2026-11-05, version 0.3, spec review council:
 

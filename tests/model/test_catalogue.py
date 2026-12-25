@@ -139,9 +139,11 @@ SETTINGS = [
     ("source", "attributes", SettingKind.OBJECT, False),
     ("server", "priority_attribute", SettingKind.IDENTIFIER, False),
     ("queue", "priority_attribute", SettingKind.IDENTIFIER, False),
+    ("server", "learning_rate", SettingKind.NUMBER, False),
     ("branch", "attribute", SettingKind.IDENTIFIER, False),
     ("branch", "matches", SettingKind.OBJECT, False),
     ("resource_pool", "capacity", SettingKind.NUMBER, True),
+    ("resource_pool", "absenteeism", SettingKind.OBJECT, False),
     ("schedule", "target", SettingKind.IDENTIFIER, True),
     ("schedule", "shifts", SettingKind.OBJECT, True),
     ("schedule", "period", SettingKind.QUANTITY, False),
@@ -215,6 +217,7 @@ MINIMUMS = [
     ("source", "max_items", 1, False),
     ("server", "capacity", 1, False),
     ("server", "queue_capacity", 0, False),
+    ("server", "learning_rate", 0, True),
     ("queue", "capacity", 1, False),
     ("batch", "size", 1, False),
     ("batch", "timeout", 0, True),
@@ -464,14 +467,16 @@ def test_every_process_type_has_a_one_sentence_description() -> None:
         assert block.description.count(". ") == 0, name
 
 
-def test_a_failure_speed_is_below_1() -> None:
-    """#356: the only setting with a largest value, which it may not reach."""
+def test_a_failure_speed_is_below_1_and_a_learning_rate_at_most_1() -> None:
+    """#356, #781: the only settings with a largest value; a speed may not reach it."""
     found = spec("failure", "speed")
     assert (found.maximum, found.exclusive_maximum) == (1, True)
+    found = spec("server", "learning_rate")
+    assert (found.maximum, found.exclusive_maximum) == (1, False)
     others = [
         (block.name, setting.name)
         for block in PROCESS_TYPES.values()
         for setting in block.settings
         if setting.maximum is not None
     ]
-    assert others == [("failure", "speed")]
+    assert others == [("server", "learning_rate"), ("failure", "speed")]
