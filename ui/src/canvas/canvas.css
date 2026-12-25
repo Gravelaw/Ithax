@@ -242,6 +242,34 @@
   color: var(--color-text);
   cursor: grab;
   text-align: left;
+  /* A finger scrolls the list up and down, and carries a block sideways. */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.palette-item.carried {
+  cursor: grabbing;
+}
+
+.palette-item.carried > * {
+  opacity: 0.5;
+}
+
+/* A block carried from the palette, before it is over the canvas. */
+.palette-ghost {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  border: 1px solid var(--overlay-border);
+  border-radius: 999px;
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-text);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .palette-item[aria-pressed="true"] {
@@ -499,6 +527,21 @@
 
 .block.block-error {
   border: 2px solid var(--color-error);
+}
+
+/* Where a carried block will land, and the line it will join. */
+.block-landing {
+  position: absolute;
+  z-index: 1;
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 3px;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.react-flow__edge.joined .react-flow__edge-path {
+  stroke: var(--color-accent);
+  stroke-width: 4;
 }
 
 .block-disc {

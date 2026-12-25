@@ -693,6 +693,8 @@ Each notation has its own rule below.
   An item is added as its notation says: for most, one `add_component`.
   How (AKS-136, owner to confirm): the id is `<type>_<n>`, `n` one more than the highest number any component id of that form holds (so a deleted block's id is not given to the next, and a renamed block's is not taken); the edit is `add_component` with `params` `{}` and `ui` `{"x", "y"}` at the drop point.
   A setting the type gives a default is left out, since an absent setting takes its default (spec 1), and a required setting with no default is left out too, so validation reports it (E122) until the user fills it in; a block therefore writes only what the model needs.
+  While it is dragged the canvas shows where it will land.
+  A `process` block with one input and one output that is let go on a connection joins it: the same batch adds the block and sends `connect` from the connection's `from` to the block's input and from the block's output to the connection's `to`, one undo step (M23i, #715; `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`).
 - **To fill in** (planned for M21c; owner decision #600, option A, judge decision of 2026-12-17).
   Interface only: Add, `add_component`, the validation codes and messages of `/v1` and MCP, and the model file are unchanged, and nothing about the state is saved.
   It is derived from the last validation by one helper with one list of codes: an issue is "to fill in" when it is E122 and its path names a setting, or a required key of an object setting, that the file does not hold.
@@ -1135,6 +1137,7 @@ Unreleased:
 - 2026-12-25, a plan with many decisions (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Run monitor, Results and Settings" (Results) says that an optimization's headline is one sentence, that its chart draws the largest decisions that fit, and that its tables hold a page of rows with decisions at 0 behind "Show all".
 - 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
 - 2026-12-24, resizable panes (#714, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-panes-as-built.md`): "Service rules" adds Panes, the optional `panes` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts nine keys and says that `panes` is merged by pane.
+- 2026-12-24, a block lands where it is shown (#715, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`): "Canvas behaviour", Add, says that a block dragged from the palette shows where it will land, and that one with one input and one output joins the connection it is let go on, in one undo step.
 
 2026-11-05, version 0.3, spec review council:
 

@@ -404,7 +404,7 @@ Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a 
 | `ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
 | `shift`, `scale-in`, `scale-press` | 8 px, 0.96, 0.97 | Travel, start size, pressed size |
 
-With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. Still to be built (v3): the palette drag and the dropped block (#715).
+With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. The palette drag and the dropped block are built (#715).
 
 - Only `opacity`, `translate`, `scale` and `rotate` move, with the exceptions that table names; the tint of a state changes by `background-color`, `color` and `border-color`, not by `filter`. Never width, height or a shadow.
 - Nothing waits for motion: focus, loading and the next click work from the first frame.
@@ -424,3 +424,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: the chart theme is built (#713, `docs/decisions/2026-12-24-one-chart-theme.md`).
 - 2026-12-25: Results places each chart on a card, and a plan's chart draws as many decisions as fit (#693).
 - 2026-12-24: the panes are built (#714, `docs/decisions/2026-12-24-panes-as-built.md`). An empty problems list takes one line, and the palette's order "Most used in this model" is "Most used", which fits at 11 rem (#697).
+- 2026-12-24: a block dragged from the palette shows where it will land, and joins the connection it is let go on (#715).

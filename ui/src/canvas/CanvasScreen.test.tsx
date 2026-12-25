@@ -14,7 +14,6 @@ import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
-import { BLOCK_MIME } from "./Palette";
 import type { SessionState } from "./session";
 import { EMPTY_MODEL } from "./Toolbar";
 
@@ -124,25 +123,108 @@ describe("adding a block", () => {
     await waitFor(() => expect(node("server_3")).toHaveFocus());
   });
 
-  it("adds by dropping a palette type on the canvas", async () => {
+  /** Presses `type` in the palette and carries it to (300, 200), over `target`. */
+  function carry(type: string, target: Element | null) {
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(target);
+    const item = screen.getByRole("button", { name: type });
+    fireEvent.pointerDown(item, { button: 0, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(item, { clientX: 300, clientY: 200 });
+    return item;
+  }
+  const canvas = () => screen.getByRole("region", { name: "Canvas" });
+  const landing = () => document.querySelector(".block-landing");
+
+  it("shows where a carried type will land, and adds it there when it is let go", async () => {
     const { fake, toolbar } = renderCanvas({ model: emptyModel() });
     await settled(toolbar);
-    const area = screen.getByRole("region", { name: "Canvas" });
-    const data = { types: [BLOCK_MIME], getData: () => "sink", dropEffect: "" };
-    fireEvent.dragOver(area, { dataTransfer: data });
-    fireEvent.drop(area, { dataTransfer: data, clientX: 300, clientY: 200 });
+    const item = carry("Sink", document.body);
+    // Over anything but the canvas its name follows the pointer.
+    expect(landing()).toBeNull();
+    expect(document.querySelector(".palette-ghost")).toHaveTextContent("Sink");
+    expect(item).toHaveClass("carried");
+    carry("Sink", canvas());
+    const at = landing() as HTMLElement;
+    expect(at).toHaveTextContent("Sink");
+    expect(document.querySelector(".palette-ghost")).toBeNull();
+    const shown = { x: Number.parseFloat(at.style.left), y: Number.parseFloat(at.style.top) };
+    expect([shown.x % 8, shown.y % 8].map(Math.abs)).toEqual([0, 0]);
+    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    // The click that ends a drag does not start placing.
+    fireEvent.click(item, { detail: 1 });
+    expect(item).toHaveAttribute("aria-pressed", "false");
     await drawn("sink_1");
+    expect(landing()).toBeNull();
+    expect(sentEdits(fake)).toEqual([
+      [{ edit: "add_component", id: "sink_1", type: "sink", params: {}, ui: shown }],
+    ]);
+  });
+
+  it("puts a carried type back on Escape, on a lost pointer and outside the canvas", async () => {
+    const { fake, toolbar, user } = renderCanvas({ model: emptyModel() });
+    await settled(toolbar);
+    let item = carry("Sink", canvas());
+    await user.keyboard("{Escape}");
+    expect(landing()).toBeNull();
+    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    item = carry("Sink", canvas());
+    fireEvent.pointerCancel(item);
+    expect(landing()).toBeNull();
+    item = carry("Sink", document.body);
+    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    expect(document.querySelector(".palette-ghost")).toBeNull();
+    expect(sentEdits(fake)).toEqual([]);
+    // The keyboard still chooses the type to place.
+    item.focus();
+    await user.keyboard(" ");
+    expect(item).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("joins the line a type with one input and one output is let go on, in one step", async () => {
+    const { fake, service, toolbar, user } = renderCanvas();
+    await drawn("till");
+    await settled(toolbar);
+    const before = structuredClone(service.model);
+    const line = document.querySelector('[aria-label="Connection from arrivals.out to till.in"]');
+    expect(line).not.toBeNull();
+    // A sink has no output to go on by: it lands beside the line and joins nothing.
+    const sink = carry("Sink", line);
+    expect(landing()).toHaveTextContent(/^Sink$/);
+    fireEvent.pointerCancel(sink);
+    const item = carry("Queue", line);
+    expect(landing()).toHaveTextContent("QueueJoins this line");
+    expect(document.querySelector(".react-flow__edge.joined")).toBe(line);
+    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    await drawn("queue_1");
     expect(sentEdits(fake)).toEqual([
       [
-        {
-          edit: "add_component",
-          id: "sink_1",
-          type: "sink",
-          params: {},
-          ui: { x: expect.any(Number), y: expect.any(Number) },
-        },
+        expect.objectContaining({ edit: "add_component", id: "queue_1", type: "queue" }),
+        { edit: "connect", from: "arrivals.out", to: "queue_1.in" },
+        { edit: "connect", from: "queue_1.out", to: "till.in" },
       ],
     ]);
+    expect(screen.getByText("queue_1 now sits between arrivals.out and till.in.")).toBeVisible();
+    await settled(toolbar);
+    await user.click(within(toolbar).getByRole("button", { name: "Undo: add queue_1" }));
+    await settled(toolbar);
+    expect(service.model).toEqual(before);
+  });
+
+  it("joins a line by clicking a type, then the line", async () => {
+    const { fake, toolbar, user } = renderCanvas();
+    await drawn("till");
+    await settled(toolbar);
+    const line = document.querySelector(
+      '[aria-label="Connection from till.out to exit.in"]',
+    ) as Element;
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(line);
+    await user.click(screen.getByRole("button", { name: "Delay" }));
+    fireEvent.click(line, { clientX: 300, clientY: 200 });
+    await drawn("delay_1");
+    expect(sentEdits(fake)[0]).toContainEqual({
+      edit: "connect",
+      from: "delay_1.out",
+      to: "exit.in",
+    });
   });
 
   it("adds by clicking a type then the canvas; Escape stops placing", async () => {

@@ -101,6 +101,25 @@
   }
 }
 
+/* "Palette drag": the item carried dims. */
+.palette-item > * {
+  transition: opacity var(--duration-press) var(--ease-enter);
+}
+
+/* "Block dropped": it settles where it was let go. */
+.react-flow__node.landing > .block {
+  transition:
+    scale var(--duration-fast) var(--ease-enter),
+    opacity var(--duration-fast) var(--ease-enter);
+}
+
+@starting-style {
+  .react-flow__node.landing > .block {
+    scale: var(--scale-in);
+    opacity: 0;
+  }
+}
+
 /* "Connection drawn": from its output to its input. */
 .new-line .react-flow__edge-path {
   stroke-dasharray: 1;

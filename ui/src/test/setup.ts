@@ -46,3 +46,6 @@ Object.defineProperties(HTMLElement.prototype, {
 });
 (SVGElement.prototype as unknown as { getBBox: () => DOMRect }).getBBox = () =>
   ({ x: 0, y: 0, width: 0, height: 0 }) as DOMRect;
+// jsdom has no layout to find an element by, and captures no pointer.
+document.elementFromPoint = () => null;
+HTMLElement.prototype.setPointerCapture = () => {};
