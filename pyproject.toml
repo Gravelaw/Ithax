@@ -72,6 +72,11 @@ dev = [
     "import-linter>=2.18",
 ]
 
+# The app's commands, where it is installed from the wheel (spec 3 "Packaging"; #833).
+[project.scripts]
+ithax = "ithax.launcher.launch:main"
+ithax-mcp = "ithax.mcp.server:main"
+
 # Spec 1 "Engine contract": adapters are discovered through this group; the entry-point name
 # is the adapter's name, which run.engine refers to.
 [project.entry-points."ithax.engines"]
@@ -87,6 +92,10 @@ path = "src/ithax/__init__.py"
 [tool.hatch.build.targets.wheel]
 # The SCIP driver is a separate, MIT-licensed program (src/ithax_scip_driver/LICENSE; #348).
 packages = ["src/ithax", "src/ithax_scip_driver"]
+
+# With ITHAX_WHEEL_SHARE set, the interface and the templates too (scripts/package_wheel.py).
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -171,7 +180,7 @@ known-third-party = ["mcp"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", "scripts/package_linux.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py", "scripts/mutation_report.py", "scripts/mutation_run.py", "scripts/sd_rename_cases.py", "scripts/knowledge_tree.py", "scripts/coverage_packages.py", "scripts/run_estimates.py", "scripts/reflow_specs.py"]
+files = ["src", "tests", "scripts/package_linux.py", "scripts/package_wheel.py", "scripts/installed_pins.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py", "scripts/mutation_report.py", "scripts/mutation_run.py", "scripts/sd_rename_cases.py", "scripts/knowledge_tree.py", "scripts/coverage_packages.py", "scripts/run_estimates.py", "scripts/reflow_specs.py"]
 
 # pyarrow 26.0.1 ships no type information (no py.typed, no stubs); pyarrow-stubs follows
 # pyarrow 20. Its tables are typed as Any (docs/DECISIONS.md, AKS-97).

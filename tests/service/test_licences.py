@@ -19,6 +19,7 @@ from engine_names import ENGINE_NAMES
 from ithax import __version__
 from ithax.engines.registry import installed_adapters
 from ithax.files import atomic_write
+from ithax.service import config
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig, default_licences_file
 from ithax.service.licences import (
@@ -33,7 +34,6 @@ from ithax.service.licences import (
     runtime_distributions,
 )
 from ithax.strict_json import encode_json, read_json_object_file
-from platforms import posix_only
 from service.service_support import AUTH, BASE_URL
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,10 +80,11 @@ def test_the_product_and_its_engines_are_listed(client: TestClient) -> None:
     assert "Ontje" in rows["simpy"]["authors"]
 
 
-@posix_only("the list is the Linux package's: Windows also needs colorama and pywin32")
 def test_every_run_time_package_is_listed_with_the_recorded_licence(client: TestClient) -> None:
     body = client.get("/v1/licences").json()
-    record = read_json_object_file(RECORD)["distributions"]
+    lists = read_json_object_file(RECORD)
+    # The Linux package holds the first; native Windows runs on both (#833).
+    record = lists["distributions"] | (lists["windows_distributions"] if os.name == "nt" else {})
     recorded = {normalise(name): entry for name, entry in record.items()}
     rows = {normalise(row["name"]): row for row in body["packages"]}
     # Every run-time requirement is in the package's licence list, so none can be shipped
@@ -141,12 +142,21 @@ def test_a_list_that_cannot_be_read_leaves_the_licences_to_the_metadata(
     assert body["python"]["licence"] == "PSF-2.0"
 
 
-def test_the_list_is_the_checkout_s_or_else_the_installed_one(tmp_path: Path) -> None:
+def test_the_list_is_the_checkout_s_or_else_the_installed_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert default_licences_file() == RECORD
     share = tmp_path / "prefix" / "share" / "ithax"
     share.mkdir(parents=True)
     assert default_licences_file(tmp_path / "none", str(tmp_path / "prefix")) == (
         tmp_path / "none" / "packaging" / "linux" / "licences.json"
+    )
+    in_the_wheel = tmp_path / "ithax" / "_share"
+    in_the_wheel.mkdir(parents=True)
+    atomic_write(in_the_wheel / "licences.json", b"{}")
+    monkeypatch.setattr(config, "_IN_THE_WHEEL", in_the_wheel)
+    assert default_licences_file(tmp_path / "none", str(tmp_path / "prefix")) == (
+        in_the_wheel / "licences.json"
     )
     atomic_write(share / "licences.json", b"{}")
     assert default_licences_file(tmp_path / "none", str(tmp_path / "prefix")) == (
