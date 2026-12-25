@@ -2,24 +2,39 @@
  * What the motion tokens need from the page (docs/design/design-system.md "Motion").
  *
  * Only an answer to the pointer moves. While `data-by` on the root is not `pointer`, every
- * duration is 0 (`tokens.ts`): from a key press until the next press of the pointer, before
- * the first one, and when the theme or another preference changes.
+ * duration is 0 (`tokens.ts`): from a key press until the pointer is next used, before its
+ * first use, and when the theme or another preference changes.
+ *
+ * The tokens are inherited, so a change of `data-by` restyles the whole page. A mouse that
+ * moves is about to press: the change is made then, and the press does not wait for it (issue 890).
  */
 
 const MODIFIERS = ["Alt", "Control", "Meta", "Shift"];
 
-/** Makes every motion token still until the pointer is pressed again. */
+/** Past this, an animation that has not ended is not waited for. */
+export const SETTLE_LIMIT_MS = 500;
+
+/** When the tokens were last held still, on the clock of an event's time stamp. */
+let heldAt = Number.NEGATIVE_INFINITY;
+
+/** Makes every motion token still until the pointer is used again. */
 export function holdStill(root: HTMLElement): void {
+  heldAt = performance.now();
   delete root.dataset.by;
 }
 
 /** Follows whether the last act was the pointer's. */
 export function watchPointer(window: Window): void {
   const root = window.document.documentElement;
+  const follow = () => {
+    if (root.dataset.by !== "pointer") root.dataset.by = "pointer";
+  };
+  window.addEventListener("pointerdown", follow, { capture: true, passive: true });
   window.addEventListener(
-    "pointerdown",
+    "pointermove",
     () => {
-      root.dataset.by = "pointer";
+      // Not while what a key or a change of theme started could still be made to move.
+      if (performance.now() - heldAt >= SETTLE_LIMIT_MS) follow();
     },
     { capture: true, passive: true },
   );
@@ -40,9 +55,6 @@ export function duration(name: "press" | "fast" | "base" | "slow"): number {
   const style = getComputedStyle(document.documentElement);
   return Number.parseFloat(style.getPropertyValue(`--duration-${name}`)) || 0;
 }
-
-/** Past this, an animation that has not ended is not waited for. */
-export const SETTLE_LIMIT_MS = 500;
 
 /**
  * Calls `done` when everything moving in `element` has ended, or at the limit; at once when

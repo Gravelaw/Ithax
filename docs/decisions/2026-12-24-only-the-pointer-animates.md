@@ -34,6 +34,11 @@ The interface has no menu or tooltip of its own, only the browser's, so there is
 - Every end-to-end test but `ui/e2e/motion.spec.ts` runs with reduced motion, so that no
   accessibility check reads half-faded text.
 - A block at the very top of the view can lie under a notice until it is dismissed.
+- 2026-12-25 (#890): a mouse that moves counts as the pointer's act, not its press alone, once
+  500 ms have gone since the key, the change of theme or the start of the page. The tokens are
+  inherited, so `data-by` restyles the whole page (4,732 elements with 200 blocks, about 21 ms),
+  and the first press waited for it. What follows: a run started from the keyboard may show its
+  results in motion when the mouse has moved since.
 
 ## Dependencies added
 
