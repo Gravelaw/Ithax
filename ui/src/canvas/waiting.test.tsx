@@ -11,6 +11,8 @@ import { drawn } from "../test/canvas";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { CanvasScreen } from "./CanvasScreen";
+import type { RowKeys } from "./rows";
+import { type Commit, planField, stillUnsaved, unsaved } from "./waiting";
 
 const PROJECT = { id: PID, name: "Mix", path: "/p1", available: true } as Project;
 const EDITS = `/v1/projects/${PID}/model/edits`;
@@ -299,6 +301,23 @@ describe("a value typed while another is saved", () => {
     expect(screen.getByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
   });
 
+  it("is still told when another value is saved in one of two rows that could not be followed", async () => {
+    const { fake, outside, service, user } = await open(twoOfOneName());
+    const release = fake.holdWrites();
+    await typeLimit(user, 0, "77");
+    await typeLimit(user, 1, "88");
+    outside((model) => {
+      (model.constraints as Record<string, unknown>[])[2] = { id: "x", op: "<=", rhs: 1 };
+    });
+    release();
+    expect(await screen.findByText(/^Not saved: Limit of wood, "88"/)).toBeVisible();
+    await saved();
+    await typeLimit(user, 1, "88");
+    await waitFor(() => expect(entry(service.model, "constraints", 1)?.rhs).toBe(88));
+    await waitFor(() => expect(screen.queryByText(/^Not saved: Limit of wood, "88"/)).toBeNull());
+    expect(screen.getByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
+  });
+
   it("is told with the service's reason when refused, and the ones after it are saved", async () => {
     const { fake, service, user } = await open(mix());
     const release = fake.holdWrites();
@@ -530,5 +549,71 @@ describe("a value still being typed when its row goes", () => {
     await waitFor(() => expect(service.model.parameters?.tills).toMatchObject({ value: 3 }));
     expect(screen.queryByRole("group", { name: "tills" })).toBeNull();
     expect(screen.queryByText(/Not saved/)).toBeNull();
+  });
+});
+
+describe("the notice a saved value answers", () => {
+  // Decisions d1, d2 and limits c1, c2 were shown when 77 was typed for d1 in c1.
+  const before: RowKeys = {
+    components: [],
+    variables: ["d1", "d2"],
+    constraints: ["c1", "c2"],
+    lost: new Set(),
+  };
+  const cell = (keys: RowKeys, variables: number, constraints: number, typed: string): Commit => ({
+    field: planField(keys, "/constraints/0/linear/chairs", "Coefficient", {
+      variables,
+      constraints,
+    }),
+    typed,
+    plan: () => null,
+    gone: () => null,
+  });
+  const told = unsaved(cell(before, 0, 0, "77").field, "77", "Why.");
+  const back = (variables: string[], constraints: string[]): RowKeys => ({
+    ...before,
+    variables,
+    constraints,
+  });
+
+  it.each([
+    ["the same field", before, 0, 0, "88", true],
+    ["another limit", before, 0, 1, "77", false],
+    ["another decision", before, 1, 0, "77", false],
+    ["the decision back", back(["d3", "d2"], ["c1", "c2"]), 0, 0, "77", true],
+    ["the limit back", back(["d1", "d2"], ["c3", "c2"]), 0, 0, "77", true],
+    ["both back", back(["d3", "d2"], ["c3", "c2"]), 0, 0, "77", true],
+    ["the decision back, another value", back(["d3", "d2"], ["c1", "c2"]), 0, 0, "88", false],
+    ["the decision back, another limit", back(["d3", "d2"], ["c1", "c2"]), 0, 1, "77", false],
+    ["the limit back, another decision", back(["d1", "d2"], ["c3", "c2"]), 1, 0, "77", false],
+    ["the other limit, its own gone", back(["d1", "d2"], ["c2"]), 0, 0, "77", false],
+    ["a new limit beside it", back(["d1", "d2"], ["c1", "c2", "c3"]), 0, 2, "77", false],
+  ] as const)("%s", (_, keys, variable, limit, typed, answered) => {
+    const left = stillUnsaved(cell(keys, variable, limit, typed), [told], keys);
+    expect(left).toEqual(answered ? [] : [told]);
+  });
+
+  it("is one of two that read alike", () => {
+    const other = unsaved(cell(before, 0, 1, "77").field, "77", "Why.");
+    const keys = back(["d1", "d2"], ["c3", "c4"]);
+    expect(stillUnsaved(cell(keys, 0, 1, "77"), [told, other], keys)).toHaveLength(1);
+    expect(stillUnsaved(cell(before, 0, 1, "77"), [told, other], before)).toEqual([told]);
+  });
+
+  it("is not the goal's for a limit named the goal that has gone, or another way round", () => {
+    const words = "Coefficient of chairs in the goal";
+    const after = back(["d1", "d2"], ["c3", "c2"]);
+    const goal = (keys: RowKeys) =>
+      planField(keys, "/objective/linear/chairs", words, { variables: 0 });
+    const limit = (keys: RowKeys) =>
+      planField(keys, "/constraints/0/linear/chairs", words, { variables: 0, constraints: 0 });
+    for (const [kept, field] of [
+      [limit(before), goal(after)],
+      [goal(before), limit(after)],
+    ] as const) {
+      const notice = unsaved(kept, "77", "Why.");
+      const saved = { ...cell(after, 0, 0, "77"), field };
+      expect(stillUnsaved(saved, [notice], after)).toEqual([notice]);
+    }
   });
 });

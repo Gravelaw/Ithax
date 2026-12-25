@@ -56,6 +56,8 @@ A field that is taken off the screen while it is typed in counts as left: its va
 told with the true reason when its row was removed or another client changed the model.
 A notice is likewise kept and cleared by the row's key and the field, not by the field's words, which
 two rows of one name share.
+In the place of a row that has gone, only the same value answers it: another may be meant for the other
+row of that name, and a notice that stays can be dismissed, but a lost value nobody tells of cannot be seen.
 
 ## Dependencies added
 
