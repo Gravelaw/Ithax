@@ -192,6 +192,16 @@ describe("Lists filled from a file", () => {
     };
     expect(emptied({ failed: [3], running: [500, 500] })).toEqual(["Running"]);
     expect(emptied({ failed: [3] })).toEqual([]);
+    // A row added to the factors and left blank held nothing.
+    const rowed = (factors: unknown) => {
+      const from = fieldsOf(MODEL.inputs, { factors });
+      const result = filled(MODEL, from, inFile([column("x", [1, 2])]), {
+        outcome: { columns: [0], by: null },
+      });
+      return result.is === "filled" ? result.emptied : null;
+    };
+    expect(rowed([{}])).toEqual([]);
+    expect(rowed([{ name: "heat" }])).toEqual(["Factors"]);
   });
 
   it("refuses a gap where each row is a period, and names its row in the file", () => {

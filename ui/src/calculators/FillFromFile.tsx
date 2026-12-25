@@ -161,10 +161,10 @@ function saidOf(
   if (missing.length > 0)
     said.push(`No number, so no list: ${listed(missing.map((one) => `‘${one}’`))}.`);
   if (emptied.length > 0) {
-    said.push(`Emptied, since no column was chosen for it: ${emptied.join(", ")}.`);
+    said.push(`Emptied, with no column chosen: ${emptied.join(", ")}.`);
   }
   if (cleared.length > 0) {
-    said.push(`Emptied, since it was still the worked example's: ${cleared.join(", ")}.`);
+    said.push(`Emptied, as still the worked example's: ${cleared.join(", ")}.`);
   }
   return said.join(" ");
 }
@@ -180,12 +180,16 @@ function NotNumbers({ columns, naming }: { columns: readonly FileColumn[]; namin
     const first = type === "text" ? values.find((cell) => typeof cell === "string") : undefined;
     return first === undefined ? [] : [`‘${name}’ (‘${first}’)`];
   });
+  const words = columns
+    .filter((column) => column.type === "text" && names(column))
+    .map(({ name }) => `‘${name}’`);
   return (
     <>
       {texts.length === 0 ? null : (
         <p className="small muted">
           No list can take a column that holds text: {listed(texts)}. A number has a point for its
-          decimals, and no comma. {naming ? "It can still name groups." : null}
+          decimals, and no comma.{" "}
+          {naming && words.length > 0 ? `Still able to name groups: ${listed(words)}.` : null}
         </p>
       )}
       {empty.length === 0 ? null : (

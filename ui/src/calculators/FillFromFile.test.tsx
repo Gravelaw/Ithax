@@ -71,6 +71,34 @@ async function opened() {
 }
 
 describe("Fill from a file", () => {
+  it("names the columns that can name groups, and the list emptied for want of a column", async () => {
+    const list = { type: "array", items: { type: "number" } };
+    const named = { type: "object", properties: { name: { type: "string" }, values: list } };
+    const properties = {
+      groups: { title: "Groups", type: "array", items: named, maxItems: 5 },
+      others: { title: "Others", ...list },
+    };
+    const calculator = { ...COSTS, inputs: { type: "object", properties } } as Calculator;
+    const service = new FakeService();
+    const found = read("a.csv", [3, 4]);
+    const coded = { name: "code", type: "text", values: ["1.1b", 1.1], cut: false } as const;
+    service.answer(ROUTE, { ...found, columns: [...found.columns, coded] });
+    const from = fieldsOf(calculator.inputs, { others: [5] });
+    const client = service.client();
+    const user = userEvent.setup();
+    const { rerender } = render(<p />);
+    const show = (fields: Fields) =>
+      rerender(
+        <FillFromFile client={client} calculator={calculator} fields={fields} onFill={show} />,
+      );
+    show(from);
+    await user.upload(picker(), file("a.csv"));
+    expect(await screen.findByText(/Still able to name groups: ‘euro’\.$/)).toBeVisible();
+    await user.click(screen.getByRole("checkbox", { name: "flow" }));
+    await user.click(screen.getByRole("button", { name: "Fill the form" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Emptied, with no column chosen: Others.");
+  });
+
   it("says what was taken and emptied, until the form is changed otherwise", async () => {
     const { user } = await opened();
     expect(screen.getByText(/No list can take a column that holds text: ‘euro’/)).toBeVisible();

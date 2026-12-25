@@ -132,6 +132,13 @@ function withoutExample(
 /** The numbers of the file's records, and of the row they may start on. */
 type Rows = Pick<FileColumns, "first" | "rows">;
 
+/** Whether there is a number or a word anywhere in an entry; a row added and left blank has none. */
+function holds(entry: unknown): boolean {
+  if (typeof entry === "string") return entry.trim() !== "";
+  if (typeof entry === "object" && entry !== null) return Object.values(entry).some(holds);
+  return entry != null;
+}
+
 /** Which row of the file a column has no number in before its last, or `null`. */
 function gap(column: FileColumn, { first, rows }: Rows): number | null {
   const last = column.values.findLastIndex((cell) => cell !== null);
@@ -183,14 +190,12 @@ export function filled(
   const missing: string[] = [];
   const emptied: string[] = [];
   const held = inputsOf(calculator.inputs, fields);
-  const none = inputsOf(calculator.inputs, fieldsOf(calculator.inputs, {}));
   let moved = false;
   for (const target of targets) {
     const own = chosen(target);
     const by = columns[choices[target.field]?.by ?? -1];
     const first = own[0];
-    const had = JSON.stringify(held[target.field]) !== JSON.stringify(none[target.field]);
-    if (had && first === undefined) emptied.push(target.title);
+    if (first === undefined && holds(held[target.field])) emptied.push(target.title);
     const lists: Named[] =
       by !== undefined && first !== undefined
         ? divided(first, by, kept)
