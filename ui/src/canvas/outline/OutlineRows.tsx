@@ -1,18 +1,23 @@
 /** The rows of an outline (`outline.ts`), a page at a time, and the models inside them. */
-import { useEffect, useRef, useState } from "react";
-import { PageButtons, placeText, usePages } from "../../components/pages";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { PAGE, PageButtons, placeText, usePages } from "../../components/pages";
 import { singular } from "../model";
 import { MarkChip } from "../ReviewParts";
 import { type Change, changeKind } from "../review";
 import type { Fact, Outline, Row, Section } from "./outline";
 
-/** The row selected; a new object each time one is chosen, so that it is shown again. */
+/** What is selected, by its `key`: a row, or a fact of the model (`factKey`). */
 export interface Chosen {
-  path: string;
+  key: string;
 }
 
 interface Shown {
   chosen: Chosen | null;
+  /**
+   * The choice that is still to be brought into view: its page turned to, the models that hold
+   * it opened and the focus moved to it, once. A row drawn again later takes no focus.
+   */
+  asked: RefObject<Chosen | null>;
   marks: readonly Change[];
   onShow: (path: string) => void;
 }
@@ -65,6 +70,69 @@ export function Facts({
   );
 }
 
+/** The key of a fact of the model itself, and of its name, which are parts of a top-level key. */
+export function factKey(of: string): string {
+  return `/${of}`;
+}
+
+/** Moves the focus to `element` when its choice is the one asked for. */
+export function useAsked(
+  { chosen, asked }: Pick<Shown, "chosen" | "asked">,
+  key: string,
+  element: RefObject<HTMLElement | null>,
+): void {
+  useEffect(() => {
+    if (chosen?.key !== key || asked.current !== chosen) return;
+    asked.current = null;
+    element.current?.focus({ preventScroll: true });
+    (element.current?.closest("li") ?? element.current)?.scrollIntoView?.({ block: "nearest" });
+  }, [chosen, asked, key, element]);
+}
+
+/** The model's own single values, each with its mark after an outside change. */
+export function ModelFacts({ facts, marks, ...shown }: Shown & { facts: readonly Fact[] }) {
+  if (facts.length === 0) return null;
+  return (
+    <dl className="outline-facts">
+      {facts.map((fact, place) => {
+        const of = fact.of ?? "";
+        const isFirst = facts.findIndex((other) => other.of === of) === place;
+        const mark = isFirst ? topMark(marks, of) : undefined;
+        // biome-ignore lint/suspicious/noArrayIndexKey: two names of a broken file can read alike
+        return <ModelFact key={place} fact={fact} of={of} mark={mark} {...shown} />;
+      })}
+    </dl>
+  );
+}
+
+function ModelFact({
+  fact,
+  of,
+  mark,
+  ...shown
+}: Omit<Shown, "marks"> & { fact: Fact; of: string; mark: Change | undefined }) {
+  const value = useRef<HTMLElement>(null);
+  useAsked(shown, factKey(of), value);
+  return (
+    <div>
+      <dt>{fact.name}</dt>
+      <dd ref={value} tabIndex={-1}>
+        {fact.value.map(({ text }) => text).join("")}
+      </dd>
+      {mark === undefined ? null : (
+        <dd>
+          <MarkChip kind={changeKind(mark)} />
+        </dd>
+      )}
+    </div>
+  );
+}
+
+/** The change of the model's whole top-level `key`. */
+export function topMark(marks: readonly Change[], key: string): Change | undefined {
+  return marks.find(({ ref }) => ref.kind === "top" && ref.key === key);
+}
+
 export function OutlineSections({
   outline,
   level,
@@ -72,7 +140,7 @@ export function OutlineSections({
 }: Shown & { outline: Outline; level: 3 | 4 }) {
   return outline.sections.map((section) => (
     <SectionRows
-      key={`${section.key} ${section.title}`}
+      key={`${section.key} ${section.kind ?? ""}`}
       section={section}
       level={level}
       {...shown}
@@ -82,19 +150,17 @@ export function OutlineSections({
 
 function SectionRows({ section, level, ...shown }: Shown & { section: Section; level: 3 | 4 }) {
   const { key, title, rows } = section;
-  const { chosen, marks } = shown;
+  const { chosen, asked, marks } = shown;
   const at = usePages(rows.length);
   const { turn, first, end } = at;
   // A row chosen from elsewhere is on the page shown.
-  const seen = useRef(chosen);
   useEffect(() => {
-    if (seen.current === chosen) return;
-    seen.current = chosen;
-    const index = rows.findIndex(({ path }) => holds(path, chosen));
-    if (index >= 0 && (index < first || index >= end)) turn(Math.floor(index / (end - first)));
-  }, [chosen, rows, first, end, turn]);
+    if (chosen === null || asked.current !== chosen) return;
+    const index = rows.findIndex((row) => holds(row.key, chosen));
+    if (index >= 0 && (index < first || index >= end)) turn(Math.floor(index / PAGE));
+  }, [chosen, asked, rows, first, end, turn]);
   const Heading = `h${level}` as const;
-  const whole = marks.find(({ ref }) => ref.kind === "top" && ref.key === key);
+  const whole = topMark(marks, key);
   return (
     <section className="outline-section" aria-label={title}>
       <div className="table-tools">
@@ -106,10 +172,10 @@ function SectionRows({ section, level, ...shown }: Shown & { section: Section; l
       <ul className="outline-rows">
         {rows.slice(first, end).map((row) => (
           <OutlineRow
-            key={row.path}
+            key={row.key}
             row={row}
             mark={marks.find(
-              ({ ref }) => ref.kind !== "top" && ref.key === key && ref.id === row.id,
+              ({ ref }) => ref.kind !== "top" && ref.key === key && ref.id === row.reviewed,
             )}
             {...shown}
           />
@@ -119,22 +185,21 @@ function SectionRows({ section, level, ...shown }: Shown & { section: Section; l
   );
 }
 
-/** Whether the row at `path` is the one chosen, or holds it in the model inside it. */
-function holds(path: string, chosen: Chosen | null): boolean {
-  return chosen !== null && (chosen.path === path || chosen.path.startsWith(`${path}/`));
+/** Whether the row `key` is the one chosen, or holds it in the model inside it. */
+function holds(key: string, chosen: Chosen): boolean {
+  return chosen.key === key || chosen.key.startsWith(`${key}/`);
 }
 
 function OutlineRow({ row, mark, ...shown }: Shown & { row: Row; mark: Change | undefined }) {
-  const { chosen, onShow } = shown;
+  const { chosen, asked, onShow } = shown;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const isChosen = chosen?.path === row.path;
+  const isChosen = chosen?.key === row.key;
+  useAsked(shown, row.key, button);
   useEffect(() => {
-    if (isChosen && chosen !== null) {
-      button.current?.focus({ preventScroll: true });
-      button.current?.closest("li")?.scrollIntoView?.({ block: "nearest" });
-    } else if (holds(row.path, chosen)) setOpen(true);
-  }, [isChosen, chosen, row.path]);
+    if (isChosen || chosen === null || asked.current !== chosen) return;
+    if (holds(row.key, chosen)) setOpen(true);
+  }, [isChosen, chosen, asked, row.key]);
   return (
     <li className={`outline-row${isChosen ? " chosen" : ""}`}>
       <div className="outline-row-name">

@@ -67,6 +67,14 @@ const LISTS: Readonly<Record<string, string>> = Object.assign(record<string>(), 
 });
 const MAPS: readonly string[] = ["parameters"];
 
+/** What a change calls an entry of the model's top-level `key`: its `ItemRef`'s `id`. */
+export function reviewId(key: string, index: string | number, entry: unknown): string | null {
+  if (typeof index === "string") return MAPS.includes(key) ? index : null;
+  const field = own<string>(LISTS, key);
+  const id = field === undefined ? undefined : own(entry, field);
+  return typeof id === "string" ? id : null;
+}
+
 type Plain = Record<string, unknown>;
 
 function isPlain(value: unknown): value is Plain {

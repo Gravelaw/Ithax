@@ -18,6 +18,8 @@ import {
 } from "../model";
 import { notationOf, nounOf } from "../notations/registry";
 import { hasOwn, own } from "../own";
+import { reviewId } from "../review";
+import { usesIn } from "../sdExpression";
 
 /** A piece of a value's text; with `to`, the path of the row it names. */
 export interface Part {
@@ -26,6 +28,8 @@ export interface Part {
 }
 
 export interface Fact {
+  /** The model's top-level key it is, or is a part of, for a fact of the model itself. */
+  of?: string;
   name: string;
   value: Part[];
 }
@@ -33,6 +37,10 @@ export interface Fact {
 export interface Row {
   /** Its place in the file, a JSON pointer: `/components/0`. */
   path: string;
+  /** What tells it from the others while the file changes: its id, not its place, if it can. */
+  key: string;
+  /** What the review calls it (`reviewId`); `null` for an entry that is not reviewed alone. */
+  reviewed: string | null;
   /** Its name; an entry without one is called by its place, "Link 1". */
   id: string;
   named: boolean;
@@ -46,6 +54,8 @@ export interface Row {
 export interface Section {
   /** The model's top-level key its rows are entries of. */
   key: string;
+  /** The component type its rows are of, in words. */
+  kind?: string;
   title: string;
   rows: Row[];
 }
@@ -63,6 +73,8 @@ type Types = Readonly<Record<string, ComponentType>>;
 /** Where in an entry a value is: its field's name, and the setting it is of, if known. */
 interface Place {
   field: string;
+  /** Whether the text is a parameter's name. */
+  parameter?: boolean;
   setting?: SettingDescription | undefined;
 }
 /** The path of the row a text names, at its place. */
@@ -86,16 +98,35 @@ function joined(parts: Part[][]): Part[] {
   return all.flatMap((part, index) => (index === 0 ? part : [{ text: ", " }, ...part]));
 }
 
+function linked(text: string, to: string | undefined): Part {
+  return to === undefined ? { text } : { text, to };
+}
+
+/** An expression as written, each component and parameter it names a link to its row. */
+function expressionParts(text: string, link: Link, place: Place): Part[] {
+  const parts: Part[] = [];
+  let done = 0;
+  for (const { id, parameter, start, end } of usesIn(text)) {
+    const to = link(id, { ...place, parameter });
+    if (to === undefined) continue;
+    if (start > done) parts.push({ text: text.slice(done, start) });
+    parts.push({ text: text.slice(start, end), to });
+    done = end;
+  }
+  if (done < text.length || text === "") parts.push({ text: text.slice(done) || "empty" });
+  return parts;
+}
+
 /** A value in words, as "exponential, mean 2 min". A key inside it is as written, since a user
  * may have named it. */
 function said(value: unknown, link: Link, place: Place, inner = false): Part[] {
   if (value === null || value === undefined) return [{ text: "none" }];
   if (typeof value === "boolean") return [{ text: value ? "yes" : "no" }];
   const param = paramOf(value);
-  if (param !== null) return [{ text: `$${param}` }];
+  if (param !== null) return [linked(`$${param}`, link(param, { ...place, parameter: true }))];
   if (typeof value === "string") {
-    const to = link(value, place);
-    return [to === undefined ? { text: value === "" ? "empty" : value } : { text: value, to }];
+    if (place.setting?.kind === "expression") return expressionParts(value, link, place);
+    return [linked(value === "" ? "empty" : value, link(value, place))];
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return [{ text: "none" }];
@@ -109,7 +140,10 @@ function said(value: unknown, link: Link, place: Place, inner = false): Part[] {
       const { setting } = place;
       const of = setting?.fields?.find(({ name }) => name === key) ?? setting?.values;
       const text = said(entry, link, { field: key, setting: of }, true);
-      return key === "dist" ? text : [{ text: `${key} ` }, ...text];
+      // A distribution is called by its name; elsewhere `dist` can be a name a user gave.
+      return key === "dist" && setting?.kind === "distribution"
+        ? text
+        : [{ text: `${key} ` }, ...text];
     }),
   );
   return inner ? [{ text: "(" }, ...parts, { text: ")" }] : parts;
@@ -137,9 +171,11 @@ function named(model: Model, at: string): Map<string, Map<string, string>> {
   return found;
 }
 
-export function outlineOf(model: Model, types: Types, at = ""): Outline {
+/** The outline of `model`, which stands at the place `at` in the file, in the row `within`. */
+export function outlineOf(model: Model, types: Types, at = "", within = ""): Outline {
   const rows = named(model, at);
   const component = (id: string) => rows.get("components")?.get(id);
+  const parameter = (id: string) => rows.get("parameters")?.get(id);
   const meta = own(model, "meta");
   const text = (key: string) => {
     const value = own(meta, key);
@@ -151,19 +187,21 @@ export function outlineOf(model: Model, types: Types, at = ""): Outline {
     const key = formatKey;
     const title = words(formatKey);
     if (key === "domain") {
-      facts.push({ name: "Domain", value: [{ text: notationOf(value).words }] });
+      facts.push({ of: key, name: "Domain", value: [{ text: notationOf(value).words }] });
       continue;
     }
     if (key === "meta") {
       const other = Object.entries(isPlain(value) ? value : {}).filter(
         ([name]) => text(name) === null || (name !== "name" && name !== "description"),
       );
-      facts.push(...other.map(([name, entry]) => fact(name, entry, () => undefined)));
+      facts.push(
+        ...other.map(([name, entry]) => ({ ...fact(name, entry, () => undefined), of: key })),
+      );
       continue;
     }
     const entries = entriesOf(value);
     if (entries === null) {
-      facts.push(fact(key, value, () => undefined));
+      facts.push({ ...fact(key, value, () => undefined), of: key });
       continue;
     }
     const noun = entryNoun(model, key);
@@ -173,20 +211,32 @@ export function outlineOf(model: Model, types: Types, at = ""): Outline {
     const byFormat = Array.isArray(value) || key === "parameters";
     const all = entries.map(([index, entry]) => {
       const path = at + pointer([key, index]);
+      const id = typeof index === "string" ? index : own(entry, "id");
+      // The first entry with an id keeps it as its key; its place is all another one has.
+      const isFirst = typeof id === "string" && rows.get(key)?.get(id) === path;
+      const place = {
+        path,
+        key: within + pointer([key, isFirst ? `=${id}` : index]),
+        reviewed: reviewId(key, index, entry),
+      };
       const read = key === "components" ? readComponent(entry) : null;
-      if (read !== null) return componentRow(read, path, types, component);
+      if (read !== null) return componentRow(read, place, types, { component, parameter });
       // A field called `model` names one of `models`, and a connection's end a component's port.
-      const link: Link = (id, { field }) => {
+      const link: Link = (id, { field, parameter: isParameter }) => {
+        if (isParameter) return parameter(id);
         if (key === "connections") return component(splitEnd(id)?.[0] ?? id);
+        // A goal's or a limit's metric is a component's: `till.wait.mean`.
+        if (field === "metric" && key !== "links") return component(id.split(".")[0] ?? id);
         return [...rows].find(([list]) => list !== field && singular(list) === field)?.[1].get(id);
       };
-      return entryRow(entry, index, { path, kind, types, link, byFormat });
+      return entryRow(entry, index, { place, kind, types, link, byFormat });
     });
     if (key !== "components") sections.push(...(all.length > 0 ? [{ key, title, rows: all }] : []));
     else {
       for (const type of new Set(all.map((row) => row.kind))) {
         const ofType = all.filter((row) => row.kind === type);
-        sections.push({ key, title: `${title}: ${type.toLowerCase()}`, rows: ofType });
+        const called = `${type.charAt(0).toLowerCase()}${type.slice(1)}`;
+        sections.push({ key, kind: type, title: `${title}: ${called}`, rows: ofType });
       }
     }
   }
@@ -204,15 +254,22 @@ function fact(formatKey: string, value: unknown, link: Link): Fact {
   return { name: words(formatKey), value: said(value, link, { field: formatKey }) };
 }
 
+/** What a row holds of where it is. */
+type RowPlace = Pick<Row, "path" | "key" | "reviewed">;
+
 function componentRow(
   item: NonNullable<ReturnType<typeof readComponent>>,
-  path: string,
+  place: RowPlace,
   types: Types,
-  component: (id: string) => string | undefined,
+  rows: Record<"component" | "parameter", (id: string) => string | undefined>,
 ): Row {
   const { id, type, params, ui: _, ...rest } = item;
   const settings = own<ComponentType>(types, type)?.settings ?? [];
-  const link: Link = (text, { setting }) => (setting?.refers_to ? component(text) : undefined);
+  const link: Link = (text, { setting, parameter }) => {
+    if (parameter) return rows.parameter(text);
+    const names = setting?.refers_to !== undefined || setting?.kind === "expression";
+    return names ? rows.component(text) : undefined;
+  };
   const facts = [
     ...Object.entries(rest).map(([name, value]) => fact(name, value, link)),
     ...Object.entries(params).map(([name, value]): Fact => {
@@ -221,18 +278,18 @@ function componentRow(
       return { name: label, value: said(value, link, { field: name, setting }) };
     }),
   ];
-  return { path, id, named: true, kind: typeName(type), facts };
+  return { ...place, id, named: true, kind: typeName(type), facts };
 }
 
 function entryRow(
   entry: unknown,
   index: string | number,
-  about: { path: string; kind: string; types: Types; link: Link; byFormat: boolean },
+  about: { place: RowPlace; kind: string; types: Types; link: Link; byFormat: boolean },
 ): Row {
-  const { path, kind, types, link, byFormat } = about;
+  const { place, kind, types, link, byFormat } = about;
   const id = typeof index === "string" ? index : own(entry, "id");
   const row = {
-    path,
+    ...place,
     id: typeof id === "string" ? id : `${kind} ${Number(index) + 1}`,
     named: typeof id === "string",
     kind,
@@ -246,7 +303,7 @@ function entryRow(
       ? fact(name, value, link)
       : { name, value: said(value, link, { field: name }) };
     if (isModel(value) && inside === undefined) {
-      inside = outlineOf(value, types, path + pointer([name]));
+      inside = outlineOf(value, types, place.path + pointer([name]), place.key + pointer([name]));
       const held = components(value).length;
       const text = `${notationOf(own(value, "domain")).words}, ${plural(held, "component")}`;
       facts.push({ ...called, value: [{ text }] });
