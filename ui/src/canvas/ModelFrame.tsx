@@ -161,6 +161,7 @@ export function ModelFrame({
   reason,
   tools: added,
   onShow,
+  shows,
   children,
 }: FrameParts & {
   state: SessionState;
@@ -169,6 +170,8 @@ export function ModelFrame({
   toolbar: HTMLElement | null;
   /** Shows a change of the review list, where the screen can (`ReviewList`). */
   onShow?: (item: Change) => void;
+  /** Whether `onShow` can show a change (`ReviewList`). */
+  shows?: (item: Change) => boolean;
 }) {
   const frame = useFrame(session, state.failing, WAIT_MODEL);
   const { free, say } = frame;
@@ -225,7 +228,12 @@ export function ModelFrame({
             </div>
             {marks.length > 0 ? (
               <div className="screen-review">
-                <ReviewList marks={marks} model={model} {...(onShow ? { onShow } : {})} />
+                <ReviewList
+                  marks={marks}
+                  model={model}
+                  {...(onShow ? { onShow } : {})}
+                  {...(shows ? { shows } : {})}
+                />
               </div>
             ) : null}
             {children({ state, model, session, writes })}

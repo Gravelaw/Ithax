@@ -929,12 +929,13 @@ Each notation has its own rule below.
   A model whose `domain` has no notation (a `chain`; a `system_dynamics` or `agent` model until its notation is built in M23a; and any domain an adapter brings before its notation) is shown as an outline, read-only, never in another domain's notation.
   - A notice that stays says: "Ithax cannot draw <domain> models yet. This is the model as it is written. To change it, ask an assistant or edit the model file. You can still run it and see its results."
   - The outline lists, in the file's order: the model's name and description; its parameters; its components by type, each with its id, label and every setting in the words the side panel uses; its connections where it has them; and each other top-level list (`models`, `links`) as rows.
-    A setting that names another component is a link that selects that component's row, and so is a link's name of a model of the chain.
+    A name is a link that selects the row it names: a component a setting refers to, a component or parameter in an expression, a parameter a value uses (`$name`), the component of an objective's or constraint's metric, a parameter a scenario sets or a search varies, and a link's name of a model of the chain.
     A model inside another, as each model of a chain is, is listed the same way inside its row, once that is opened.
     A single value, such as the time unit, stands under the description; a value of over 100 entries is written up to there and the rest counted; and a list of over 25 rows is read a page at a time.
-  - The side panel repeats the row selected, each setting on its own line, with the rows that name it.
+  - The side panel repeats the row selected, each setting on its own line, with the rows that name it in one of these ways.
+    The selection stays on its entry, by id, when an outside change moves it in the file.
   - It has no palette and no field that changes the model.
-    Validation, the problems list (an entry selects its row), the review of outside changes with Accept and Reject, Undo and Redo, the experiment picker and Run work as in any view; the Data and Experiment screens are as for any model.
+    Validation, the problems list (an entry selects its row, or the part of the model it is about), the review of outside changes with Accept and Reject and a mark on each row or value changed, Undo and Redo, the experiment picker and Run work as in any view; the Data and Experiment screens are as for any model.
   - Planned (#582): a component of a `process` model whose type no installed adapter has is listed the same way beside the canvas, and is not drawn as a block.
   - Home's gallery does not list a template whose domain is shown only this way: a lesson needs the picture (`docs/decisions/2026-12-17-canvas-notations.md`, as #537 decided).
 
@@ -1208,7 +1209,7 @@ Unreleased:
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
-- 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; the review lists a change of one model of a chain by its id.
+- 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; which names are links, and that an outside change is marked and leaves the selection on its entry; the review lists a change of one model of a chain by its id.
 - 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.
 - 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
   "Reverse" also exchanges the clouds' places.
