@@ -101,7 +101,7 @@ class Number:
             )
             wanted = f"{kind} {least} {_shown(self.maximum)}"
             problems.add(place, f"{quoted(title)} must be {wanted}.", f"Give {wanted}.")
-        return found
+        return None if found is None else found + 0  # -0.0 is 0.0
 
 
 @dataclass(frozen=True)
