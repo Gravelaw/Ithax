@@ -533,7 +533,7 @@ Notes on the rows:
   The message says what is known: that the run has no file for the table, that the system would not open the file and why, that no worker could be started, or that its turn to be read did not come (#655), none of which is called damage.
   A read that a stop of the service ends is not one of these answers: it says nothing of the table (#638).
   The run's `summary.json` is not affected and still shows its key numbers.
-  Reading such a table by pages (`offset` and `limit`, additive) and a thinned `timeseries` for charts come with M25a; until then a run that long has no table through this route.
+  Reading such a table by pages (`offset` and `limit`, additive) and a thinned `timeseries` for charts come with M21a (#606); until then a run that long has no table through this route.
 
 `tests/service/test_routes.py` lists the application's routes and asserts the set equals this table, both ways; each row also has at least one request test.
 How it is checked (AKS-114, owner to confirm): the test reads this table from this file when it runs; the application's routes are listed with a WebSocket route as `GET`, as the table writes it.
@@ -708,6 +708,7 @@ Each notation has its own rule below.
   A setting the type gives a default is left out, since an absent setting takes its default (spec 1), and a required setting with no default is left out too, so validation reports it (E122) until the user fills it in; a block therefore writes only what the model needs.
   While it is dragged the canvas shows where it will land.
   A `process` block with one input and one output that is let go on a connection joins it: the same batch adds the block and sends `connect` from the connection's `from` to the block's input and from the block's output to the connection's `to`, one undo step (M23i, #715; `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`).
+  Where the gap is too short for it, the same batch moves the blocks after it with `set_ui`, each no further than it must (`docs/decisions/2026-12-25-a-joining-block-makes-room.md`).
 - **To fill in** (planned for M21c; owner decision #600, option A, judge decision of 2026-12-17).
   Interface only: Add, `add_component`, the validation codes and messages of `/v1` and MCP, and the model file are unchanged, and nothing about the state is saved.
   It is derived from the last validation by one helper with one list of codes: an issue is "to fill in" when it is E122 and its path names a setting, or a required key of an object setting, that the file does not hold.
@@ -725,6 +726,7 @@ Each notation has its own rule below.
   A node that is not a component (an agent state, the cloud at a flow's open end) has its place under the `ui` of the component it belongs to (spec 1 "Components and ports"; owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
   A model whose components hold no place is laid out by its notation: the same model always gives the same picture, no two nodes share a place, and nothing is written until the user moves a node, which then writes that node's place only.
   The layout is a layered placement the interface holds itself (ranks from the flows or transitions, order from the model); no layout library is added.
+- **View.** The opening view, the "Fit" button and Ctrl+0 are one fit: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap, as far as the canvas has the room (M23i, #753; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
 - **Connect.** A line is made by dragging from one end to the other, or by choosing one end and then the other; only ends the notation allows are offered.
   What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).
   In a `process` model, dragging from an output port to an input port sends `connect`, and dragging from an output port that is already connected replaces its connection.
@@ -749,8 +751,10 @@ Each notation has its own rule below.
   There is no save button.
   One write at a time: while a write (or a reload of the model) awaits its answer, the canvas takes no other change, so every action is computed from the model shown, which holds every accepted write; its model-changing controls are unavailable but keep the focus, a text field's commit is refused, the field shows the saved value again and a notice says the change was not saved because the canvas was saving and to make it again (nothing is kept or sent later), and the save state shows "Saving…" (AKS-136, review of PR #45, owner to confirm).
   While a write gets no answer from the service, the canvas is read-only and the same write is retried every 2 seconds (owner design review, choice 8; AKS-136).
+  A wait of more than one second, to save, to check, to load the model or to read the results, shows the seconds it has taken beside what is awaited (M23i, #696).
 - **Validate.** Runs half a second after the last edit.
   Issues appear as a marker on the block and in a list; selecting a list entry selects the block.
+  The list holds 25 issues at a time, and so does the Parameters panel its parameters, which with more than 25 has a filter by id; an entry about a parameter turns to it and focuses the field it names, and a parameter just added is turned to (M23i, #752).
 - **Run.** Disabled while errors exist, or while a write or validation is pending, with the reason shown (owner design review, choice 9; AKS-136); and while the last validation gives W204, a `process` model with no blocks, with the reason "Add a block to run the model."
   Validation gives W204 only for a `process` model, and an empty `system_dynamics` or `agent` model loads with no issue ("Endpoints"), so for those the interface holds Run back itself while the model has no components, whatever validation says, with the reason in its notation's words ("Add a stock to run the model.", "Add a population to run the model."; planned for M23a).
   Run sends the experiment chosen in the top bar for every domain that has experiments, and none for an `optimization` model or a chain.
@@ -1035,19 +1039,31 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
 
 All proposed, to be measured on the low tier (proposed; measured per the Build guide protocol, confirmed by the owner).
 Every phase keeps cheap performance budgets and regression checks (C4); the dedicated performance work, low- and mid-tier optimization among it, is Phase 3a (C4, F6).
-The values measured are baselines, not gates, until targets are set after Phase 3 (#206):
+The values measured are baselines, not gates, until targets are set after Phase 3 (#206), but for those of large models:
 
 - Service ready within 5 seconds of start.
 - Canvas stays responsive with 200 components: an end-to-end test adds 200 components by API and selecting a block paints within 100 ms (proposed).
   The same holds in every notation that draws a graph, each measured on a 200-component model of its own domain.
 - Validation of a 200-component model within 200 milliseconds.
 - Service uses under 300 MB of memory when idle.
+- Large models (M23i, #696, #752), each a gate, the largest of three from the press to the frame painted with everything drawn:
+
+| Step | Budget |
+| --- | --- |
+| Open a plan of 100,100 decisions from Home, until it is checked | 3 s |
+| Save one changed field of it, until "Saved" | 3 s |
+| Open its Results from Home | 5 s |
+| Open a model of 9,001 parameters, until its 5,873 problems are listed | 2 s |
 
 How the three service targets are measured (AKS-114, owner to confirm; `tests/perf/test_service.py`): "ready" is the first 200 from `GET /v1/system`, timed from just before `python -m ithax.service` is started; validation is `POST .../validate` of a model of 200 components (a source, 198 servers in a line and a sink) timed from request to response over loopback HTTP, the largest of 20 calls; idle memory is the resident memory of the service and every process it started, after 5 seconds with no request, both just after the start and after a run has ended, with 300 MB read as 300,000,000 bytes.
 Measured at M6 on 4 cores (`docs/research/perf-M6.md`; not the low tier, owner to confirm): on Python 3.13, ready in at most 1.4 seconds, validation in at most 0.16 seconds (median 0.08), idle at 178 MiB after the start and 249 MiB (261 MB) after a run; on Python 3.11 within 5% of these, idle at 257 MiB (269 MB) after a run.
 
 How the canvas target is measured (AKS-121, owner to confirm; `tests/perf/test_interface.py`, which starts the service with the built interface and runs `ui/perf/canvas.perf.ts` in Chromium): a model of 200 components (a source, 198 servers in a line and a sink, placed in a grid of 20 columns) is written with `PUT .../model`, the Canvas opens on it at 1,280 × 800, fitted to the view, and 12 drawn blocks are clicked in turn; one selection is timed from the click's `pointerdown` to the first frame painted after the block is drawn selected and the side panel names it, and the largest of the 12 is the measurement.
 Measured at M9 on 4 cores, Python 3.13 and Chromium 153 (`docs/research/perf-M9.md`; not the low tier, owner to confirm): at most 30 to 36 ms in four runs, median 20 to 22 ms, against 100 ms; the Canvas opened in about 2 s; with the interface served the service was ready in at most 1.4 s and idled at 183 MiB (192 MB) after the page had loaded the canvas; the interface's JavaScript is 1,283 kB (396 kB gzipped) and its CSS 54 kB.
+
+How the budgets of large models are measured (M23i; `tests/perf/test_large_models.py`, which runs `ui/perf/large.perf.ts` as above): the plan ships from 100 sites to 1,000 customers as an indexed model, each step is done three times with each opening in a page of its own, and a screen holds at most 3,000 page elements.
+Measured on 4 cores (`docs/research/perf-large-models.md`; not the low tier, owner to confirm): at most 1.3 s, 1.1 s, 2.5 s and 0.9 s in two runs.
+The budgets are about twice that or more, for the slower cores of a low-tier laptop.
 
 For a notation added after M9 (#538, M23a) the same script runs on that domain's model: for `system_dynamics`, 67 stocks in a line joined by 67 flows, with 66 auxiliaries that each name two stocks; for `agent`, 10 populations of 6 states with 190 transitions among them (a state is an entry of `states`, not a component, so that is 200 components).
 The measure is the same: 12 nodes chosen in turn, the largest time from `pointerdown` to the first frame with the node drawn selected and the side panel naming it.
@@ -1158,10 +1174,13 @@ Unreleased:
 
 - 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
 - 2026-12-25, calculators (#430, #779, M24): "Endpoints" adds `GET /v1/calculators` and `POST /v1/calculators/{kind}` with their note.
+- 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
+- 2026-12-25, large models (#696, #752, M23i; `docs/decisions/2026-12-25-large-models.md`): "Performance targets" gives a plan of 100,100 decisions and a model of 9,001 parameters time budgets, each a gate; "Canvas behaviour", Save, shows the seconds of a wait over one second, and Validate says that the problems list and the Parameters panel hold 25 rows at a time.
 - 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.
 - 2026-12-25, an experiment run where it is set up (#695, M23i; `docs/decisions/2026-12-25-the-model-as-written-is-a-scenario.md`): "Canvas behaviour", Data and Experiment screens, and "Run monitor, Results and Settings", Starting a run, give the Experiment screen a Run and say how it shows whether the model as written is one of the scenarios, and adds it.
 - 2026-12-25, which column to fit (#694, M23i; `docs/decisions/2026-12-25-a-column-that-looks-like-an-id.md`): "Endpoints" (the data notes) adds `evenly_rising` to a column of `GET .../data`, an additive `/v1` change; "Canvas behaviour", Data and Experiment screens, says which column is fitted by default, how one is chosen, and that a missing unit is offered where it is missed.
 - 2026-12-25, a plan with many decisions (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Run monitor, Results and Settings" (Results) says that an optimization's headline is one sentence, that its chart draws the largest decisions that fit, and that its tables hold a page of rows with decisions at 0 behind "Show all".
+- 2026-12-25, the order of release 1.0 (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`; no behaviour changes): paged run tables come with M21a, since M25a now follows 1.0.
 - 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
 - 2026-12-24, resizable panes (#714, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-panes-as-built.md`): "Service rules" adds Panes, the optional `panes` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts nine keys and says that `panes` is merged by pane.
 - 2026-12-24, a block lands where it is shown (#715, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`): "Canvas behaviour", Add, says that a block dragged from the palette shows where it will land, and that one with one input and one output joins the connection it is let go on, in one undo step.

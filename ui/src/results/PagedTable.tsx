@@ -6,10 +6,9 @@
 
 import { useId, useMemo, useState } from "react";
 import type { RowLight } from "../charts/RowLight";
-import { counted, plural } from "../components/counts";
+import { counted } from "../components/counts";
+import { PageButtons, placeText, usePages } from "../components/pages";
 
-/** How many rows a page holds. */
-export const PAGE = 25;
 /** A table of no more rows than this is read whole: it has no filter. */
 const SHORT = 10;
 
@@ -71,7 +70,6 @@ export function PagedTable<Row extends { name: string }>({
   const [filter, setFilter] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);
-  const [asked, setPage] = useState(0);
 
   const zeros = useMemo(
     () => new Set(rows.flatMap((r, at) => (atZero?.(r) ? [at] : []))),
@@ -101,29 +99,13 @@ export function PagedTable<Row extends { name: string }>({
       : sorted(kept, rows, column, order.ascending);
   }, [matching, zeros, showAll, rows, every, order]);
 
-  const pages = Math.max(Math.ceil(shown.length / PAGE), 1);
-  const page = Math.min(asked, pages - 1);
-  const first = page * PAGE;
+  const at = usePages(shown.length);
   const sortBy = (column: number) => {
     // A name goes from A, a number from the largest.
     const start = column === 0;
     setOrder((now) => ({ column, ascending: now?.column === column ? !now.ascending : start }));
-    setPage(0);
+    at.turn(0);
   };
-  const turn = (to: number) => {
-    if (to >= 0 && to < pages) setPage(to);
-  };
-  const turnButton = (word: string, to: number) => (
-    <button
-      type="button"
-      className="secondary small-button"
-      aria-label={`${word} ${noun}s`}
-      aria-disabled={to < 0 || to >= pages || undefined}
-      onClick={() => turn(to)}
-    >
-      {word}
-    </button>
-  );
 
   return (
     <div className="paged-table">
@@ -138,7 +120,7 @@ export function PagedTable<Row extends { name: string }>({
                 value={filter}
                 onChange={(event) => {
                   setFilter(event.target.value);
-                  setPage(0);
+                  at.turn(0);
                 }}
               />
             </>
@@ -149,7 +131,7 @@ export function PagedTable<Row extends { name: string }>({
               className="secondary small-button"
               onClick={() => {
                 setShowAll((now) => !now);
-                setPage(0);
+                at.turn(0);
               }}
             >
               {showAll
@@ -160,20 +142,14 @@ export function PagedTable<Row extends { name: string }>({
           <span role="status">
             {statusText({
               noun,
-              from: first + 1,
-              to: Math.min(first + PAGE, shown.length),
+              place: placeText(at, shown.length, noun),
               shown: shown.length,
               hidden: matching.length - shown.length,
               filtered: wanted !== "",
               zeros: zeros.size > 0 && !showAll,
             })}
           </span>
-          {pages > 1 ? (
-            <>
-              {turnButton("Previous", page - 1)}
-              {turnButton("Next", page + 1)}
-            </>
-          ) : null}
+          <PageButtons at={at} noun={noun} />
         </div>
       ) : null}
       {shown.length > 0 ? (
@@ -199,10 +175,10 @@ export function PagedTable<Row extends { name: string }>({
               </tr>
             </thead>
             <tbody {...light?.body}>
-              {shown.slice(first, first + PAGE).map((at) => {
-                const row = rows[at] as Row;
+              {shown.slice(at.first, at.end).map((index) => {
+                const row = rows[index] as Row;
                 return (
-                  <tr key={at} data-row={at}>
+                  <tr key={index} data-row={index}>
                     <th scope="row" className="mono">
                       {row.name}
                     </th>
@@ -223,8 +199,8 @@ export function PagedTable<Row extends { name: string }>({
 /** "1 to 50 of 67 decisions not at 0"; what a filter finds only at 0 is said, never hidden. */
 function statusText(of: {
   noun: string;
-  from: number;
-  to: number;
+  /** Where its page is among the rows shown (`placeText`). */
+  place: string;
   shown: number;
   /** Rows at 0 that the filter keeps and "Show all" would show. */
   hidden: number;
@@ -238,6 +214,5 @@ function statusText(of: {
     if (!of.filtered) return `Every ${of.noun} is at 0`;
     return `No ${of.noun}${kind} matches${more === "" ? "" : `; ${counted(of.hidden)} at 0 ${of.hidden === 1 ? "does" : "do"}`}`;
   }
-  const part = of.shown > PAGE ? `${counted(of.from)} to ${counted(of.to)} of ` : "";
-  return `${part}${plural(of.shown, of.noun)}${kind}${match}${more}`;
+  return `${of.place}${kind}${match}${more}`;
 }
