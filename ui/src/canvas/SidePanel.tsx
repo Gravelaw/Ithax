@@ -39,7 +39,8 @@ export interface PanelActions extends FieldActions, ParameterActions {
   /** Sends one batch and gives the service's answer. */
   send(label: string, edits: EditPlan): Promise<ApiResult<unknown> | null>;
   select(blocks: string[]): void;
-  remove(): void;
+  /** Deletes the selection, or the items named, after the question the Delete key asks. */
+  remove(items?: string[]): void;
   connect(from: string, to: string): void;
 }
 

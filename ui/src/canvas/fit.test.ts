@@ -37,6 +37,22 @@ const meets = (box: ReturnType<typeof on>, over: Rect) =>
   box.bottom > over.y;
 
 describe("the one fit", () => {
+  it("shows a large model whole at 200% text too, its drawing twice the size", () => {
+    const blocks = grid(12, 2);
+    document.documentElement.style.fontSize = "16px";
+    const { zoom } = fitView(blocks, ROOM);
+    document.documentElement.style.fontSize = "32px";
+    const double = blocks.map(({ x, y, width, height }) => ({
+      x: x * 2,
+      y: y * 2,
+      width: width * 2,
+      height: height * 2,
+    }));
+    const large = fitView(double, ROOM);
+    document.documentElement.style.fontSize = "";
+    expect(large.zoom).toBeCloseTo(zoom / 2);
+  });
+
   it("shows a model no larger than 100%, in the middle", () => {
     const view = fitView(grid(1, 1), ROOM);
     expect(view.zoom).toBe(1);

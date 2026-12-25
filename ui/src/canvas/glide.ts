@@ -13,7 +13,8 @@ import {
 import { useMemo, useRef } from "react";
 import { duration } from "../theme/motion";
 import { fitView, inClear, roomOf, underNotice } from "./fit";
-import { MAX_ZOOM, MIN_ZOOM } from "./zoom";
+import { textScale } from "./graph/textScale";
+import { leastZoom, MAX_ZOOM } from "./zoom";
 
 /** What "Zoom in" and "Zoom out" multiply and divide by. */
 const STEP = 1.2;
@@ -68,7 +69,7 @@ export function useGlide() {
     const zoomTo = (zoom: number) => {
       const { width, height } = store.getState();
       const from = view();
-      const held = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
+      const held = Math.min(Math.max(zoom, leastZoom(textScale())), MAX_ZOOM);
       const about = (middle: number, at: number) => middle - ((middle - at) * held) / from.zoom;
       void to({ x: about(width / 2, from.x), y: about(height / 2, from.y), zoom: held });
     };
