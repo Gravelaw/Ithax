@@ -33,6 +33,12 @@ jobs:
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Two halves side by side, each with the limits below (#891): every other test file, so a
+    # new file is in one of them. Both report on the one issue.
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0, 1]
     permissions:
       contents: read
       issues: write
@@ -50,8 +56,10 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: .hypothesis
-          key: fuzz-hypothesis-${{ github.run_id }}
-          restore-keys: fuzz-hypothesis-
+          key: fuzz-hypothesis-${{ matrix.half }}-${{ github.run_id }}
+          restore-keys: |
+            fuzz-hypothesis-${{ matrix.half }}-
+            fuzz-hypothesis-
       # Stopped cleanly before the job's limit, so the report below still runs (review of
       # PR #331): `timeout` sends SIGINT, which pytest ends on, after 20 minutes, and
       # SIGKILL 2 minutes later. A test still running after 10 minutes has every thread's
@@ -62,18 +70,24 @@ jobs:
         timeout-minutes: 25
         env:
           HYPOTHESIS_PROFILE: nightly
+          HALF: ${{ matrix.half }}
           # The input each worker is trying, for one that dies (tests/properties/last_input.py).
           FUZZ_INPUTS: ${{ runner.temp }}/fuzz-inputs
         run: |
           set -o pipefail
           mkdir -p "$FUZZ_INPUTS"
+          files=(tests/properties/test_*.py)
+          mine=()
+          for i in "${!files[@]}"; do
+            if (( i % 2 == HALF )); then mine+=("${files[i]}"); fi
+          done
           timeout --signal=INT --kill-after=2m 20m \
-            pytest tests/properties -n 4 -o faulthandler_timeout=600 --durations=10 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
+            pytest "${mine[@]}" -n 4 -o faulthandler_timeout=600 --durations=10 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
       - if: always()
         uses: actions/cache/save@v4
         with:
           path: .hypothesis
-          key: fuzz-hypothesis-${{ github.run_id }}
+          key: fuzz-hypothesis-${{ matrix.half }}-${{ github.run_id }}
       - name: Open or update the fuzz issue
         if: failure() || cancelled()
         env:

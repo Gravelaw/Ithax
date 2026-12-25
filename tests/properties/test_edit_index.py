@@ -769,7 +769,7 @@ ANYTHING = st.sampled_from(
 )
 
 
-@settings(max_examples=examples(400, at_most=10_000), deadline=None)
+@settings(max_examples=examples(400), deadline=None)
 @given(st.data())
 def test_a_change_at_any_place_changes_the_count_by_that_of_its_part(data: st.DataObject) -> None:
     """Of any key the format names and any it does not, in a file of any minor."""
@@ -816,7 +816,7 @@ def check_as_walked(model: Json, edits: list[Json]) -> None:
     assert json.dumps(model) == before
 
 
-@settings(max_examples=examples(200, at_most=10_000), deadline=None)
+@settings(max_examples=examples(200), deadline=None)
 @given(models(broken=False) | models(broken=True), SHORT)
 def test_a_batch_gives_the_model_or_the_issues_the_walk_gave(
     model: Json, edits: list[Json]

@@ -99,7 +99,7 @@ def run(
     return kn.eliminated, kn.selected, kn.r
 
 
-@settings(max_examples=examples(300, at_most=10_000), deadline=None)
+@settings(max_examples=examples(300), deadline=None)
 @given(k=st.integers(2, 4), n0=st.integers(2, 4), data=st.data(), delta=ZONES, alpha=ALPHAS)
 def test_kn_decides_as_the_published_procedure(
     k: int, n0: int, data: st.DataObject, delta: float, alpha: float
