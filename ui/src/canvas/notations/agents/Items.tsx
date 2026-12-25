@@ -17,6 +17,7 @@ import {
   strangeType,
 } from "../../graph/ItemMarks";
 import { useItemActions } from "../../graph/itemActions";
+import { textScale } from "../../graph/textScale";
 import { shown, typeName } from "../../model";
 import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
@@ -139,9 +140,7 @@ function useResize(id: string, size: PopulationData["size"]) {
         if (event.button !== 0) return;
         event.stopPropagation();
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        // The text size of the settings scales a population as it does every item.
-        const text = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-        from.current = { x: event.clientX, y: event.clientY, scale: getZoom() * (text || 1) };
+        from.current = { x: event.clientX, y: event.clientY, scale: getZoom() * textScale() };
       },
       onPointerMove: (event: PointerEvent) => {
         if (from.current !== null) setDragged(sizeAt(event));

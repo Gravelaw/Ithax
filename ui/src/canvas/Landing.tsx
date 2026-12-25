@@ -148,6 +148,7 @@ export function throughPorts(
 export function Landing({
   carried,
   place,
+  scale,
   nodes,
   edges,
   onRedrawn,
@@ -155,6 +156,8 @@ export function Landing({
 }: {
   carried: Carried;
   place: LandingPlace | null;
+  /** How large the drawing is for the text size. */
+  scale: number;
   nodes: readonly Node[];
   edges: readonly Edge[];
   /** What lies under a still pointer may be another now: the place is to be found again. */
@@ -192,7 +195,7 @@ export function Landing({
     <ViewportPortal>
       <div
         className="item-landing"
-        style={{ left: place.at.x, top: place.at.y }}
+        style={{ left: place.at.x * scale, top: place.at.y * scale }}
         aria-hidden="true"
       >
         <Item type={carried.type} joins={place.joins !== null} />

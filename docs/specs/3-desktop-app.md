@@ -743,7 +743,8 @@ Each notation has its own rule below.
   Pressing Run in that state is the first Run attempt: from then, until the fields are filled or the screen is reloaded, the same fields are shown with error emphasis.
   That latch is view state and is not saved.
   Starting values on add (option B) were not taken; the verdict on #600 says what would reopen it.
-- **Positions.** A node's place is its component's `ui` `{"x", "y"}`, in canvas pixels at 100% zoom, written with `set_ui`.
+- **Positions.** A node's place is its component's `ui` `{"x", "y"}`, in canvas pixels at 100% zoom and 100% text, written with `set_ui`.
+  The whole drawing grows with the text size: places and sizes alike, so no two items come to overlap (`docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`).
   That edit replaces the component's `ui` whole, so the interface sends the whole object: the keys the component holds, copied, with the one place changed.
   A client that sends only `{"x", "y"}` drops every other key, a population's `states` among them.
   A node that is not a component (an agent state, the cloud at a flow's open end) has its place under the `ui` of the component it belongs to (spec 1 "Components and ports"; owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
@@ -1220,6 +1221,7 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
+- 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.
 - 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.
 - 2026-12-25, a file's columns for a calculator (#951): "Endpoints" adds `POST /v1/calculators/columns`, and "Service rules" lets it take a file as large as an import's and `POST /v1/calculators/{kind}` 8 MiB.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
