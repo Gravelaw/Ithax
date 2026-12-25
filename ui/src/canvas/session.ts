@@ -62,10 +62,10 @@ import {
 } from "./review";
 import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from "./rows";
 import {
-  answers,
   type Commit,
   OUTSIDE_WHY,
   refusedWhy,
+  stillUnsaved,
   UNREAD_WHY,
   type Unsaved,
   unsaved,
@@ -383,12 +383,6 @@ export class CanvasSession {
     this.set({ unsaved: this.state.unsaved.filter((item) => item.field.place !== place) });
   }
 
-  /** The notices left once `saved` is: those of its own field go. */
-  private stillUnsaved(saved: Commit | undefined): readonly Unsaved[] {
-    if (saved === undefined) return this.state.unsaved;
-    return this.state.unsaved.filter((told) => !answers(saved, told, this.state.rowKeys));
-  }
-
   private gone(change: Commit): string | null {
     return this.state.model === null ? null : change.gone(this.state.model, this.state.rowKeys);
   }
@@ -599,7 +593,9 @@ export class CanvasSession {
         ...this.refusalGone(),
         ...(taken.length === 0 ? {} : this.reviewNotice(takenInText(renames, added))),
         writers: this.keptWriters(result.data.revision),
-        unsaved: this.stillUnsaved(commit),
+        unsaved: commit
+          ? stillUnsaved(commit, this.state.unsaved, this.state.rowKeys)
+          : this.state.unsaved,
       });
       this.loseGone();
     } else if (result.kind === "refused" && result.error.code === "E181") {

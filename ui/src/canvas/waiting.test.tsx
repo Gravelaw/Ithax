@@ -12,7 +12,7 @@ import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { CanvasScreen } from "./CanvasScreen";
 import type { RowKeys } from "./rows";
-import { answers, type Commit, planField, unsaved } from "./waiting";
+import { type Commit, planField, stillUnsaved, unsaved } from "./waiting";
 
 const PROJECT = { id: PID, name: "Mix", path: "/p1", available: true } as Project;
 const EDITS = `/v1/projects/${PID}/model/edits`;
@@ -589,6 +589,31 @@ describe("the notice a saved value answers", () => {
     ["the other limit, its own gone", back(["d1", "d2"], ["c2"]), 0, 0, "77", false],
     ["a new limit beside it", back(["d1", "d2"], ["c1", "c2", "c3"]), 0, 2, "77", false],
   ] as const)("%s", (_, keys, variable, limit, typed, answered) => {
-    expect(answers(cell(keys, variable, limit, typed), told, keys)).toBe(answered);
+    const left = stillUnsaved(cell(keys, variable, limit, typed), [told], keys);
+    expect(left).toEqual(answered ? [] : [told]);
+  });
+
+  it("is one of two that read alike", () => {
+    const other = unsaved(cell(before, 0, 1, "77").field, "77", "Why.");
+    const keys = back(["d1", "d2"], ["c3", "c4"]);
+    expect(stillUnsaved(cell(keys, 0, 1, "77"), [told, other], keys)).toHaveLength(1);
+    expect(stillUnsaved(cell(before, 0, 1, "77"), [told, other], before)).toEqual([told]);
+  });
+
+  it("is not the goal's for a limit named the goal that has gone, or another way round", () => {
+    const words = "Coefficient of chairs in the goal";
+    const after = back(["d1", "d2"], ["c3", "c2"]);
+    const goal = (keys: RowKeys) =>
+      planField(keys, "/objective/linear/chairs", words, { variables: 0 });
+    const limit = (keys: RowKeys) =>
+      planField(keys, "/constraints/0/linear/chairs", words, { variables: 0, constraints: 0 });
+    for (const [kept, field] of [
+      [limit(before), goal(after)],
+      [goal(before), limit(after)],
+    ] as const) {
+      const notice = unsaved(kept, "77", "Why.");
+      const saved = { ...cell(after, 0, 0, "77"), field };
+      expect(stillUnsaved(saved, [notice], after)).toEqual([notice]);
+    }
   });
 });
