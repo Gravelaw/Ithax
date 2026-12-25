@@ -80,7 +80,7 @@ Two passes, both run before any engine starts:
 
 The JSON Schema checks only the top-level keys, the JSON type of each top-level value, and that every component, connection, parameter and experiment entry is an object with its required keys of the right JSON type.
 Identifiers and names (`domain`, a component's `type`, `metric`, `run.engine`) are typed as plain strings and component settings (`params`) as a plain object, with no patterns and no per-type required lists; quantities, plain numbers and the enumerated words (a parameter's or variable's `type`, `sense`, `op`, `run.target` and `run.fidelity`) may be any JSON value in the schema.
-This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W500) and the run codes E172 and E173 are reported with their specific codes.
+This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
 The schema is `src/ithax/model/schema.json`; `GET /v1/schema` serves it (spec 3).
 Component type descriptions (settings, ports) come from the adapter's `Capabilities`; the model layer carries a type catalogue for each domain that has components (`process` from spec 2's block reference, the others from spec 5), and the adapter's `capabilities()` must equal it (tested).
 Flow rates for W201 are propagated from sources: a probability branch multiplies by weight/total, a batch divides by `size`, an unbatch multiplies by it, merges add; where a rate cannot be propagated (shortest-queue branches, stores, timeouts, and loss points: a `queue` with `on_full: discard`, or a source whose next block has a finite capacity, since either admits less than the offered rate) the check is skipped for every server downstream.
@@ -89,7 +89,7 @@ A block no source reaches gets rate zero, and a server or pool that no item reac
 Only the first connection from an output port, with both ends valid, carries items.
 The mean of a distribution is its theoretical mean from the sampling test under "Distributions", except that a `normal` is sampled clipped at zero, so its mean is mean·Φ(mean/sd) + sd·φ(mean/sd), which equals `mean` to within one part in 10⁷ when `mean` ≥ 5 `sd`.
 Rates are compared with the capacity exactly.
-The warnings W201 and W202 are checked with each parameter at its `value` and in each scenario, and name the first case that fails; not at `min` and `max`, since a search tries values the modeller may expect to be poor.
+The warnings W201, W202 and W206 are checked with each parameter at its `value` and in each scenario, and name the first case that fails; not at `min` and `max`, since a search tries values the modeller may expect to be poor.
 
 Errors name the component and the key, in plain language.
 
@@ -367,7 +367,7 @@ A `{"$param": "id"}` object may appear anywhere a component setting takes a numb
 - A setting or distribution field that refers to a parameter is checked, by the error rules for that setting or field, against every value the model gives the parameter: its `value`, its `min` and `max` (the range a search explores), and each scenario's value.
   Where several parameters feed one check (two weights, a `min` and a `max`), every combination of their bounds is also checked, since a search varies them together.
   An issue names the first case that fails.
-  Warnings W201 and W202 are checked only at the `value` and each scenario's value (see "Validation").
+  Warnings W201, W202 and W206 are checked only at the `value` and each scenario's value (see "Validation").
 
 ### Components and ports
 
@@ -569,16 +569,18 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E197 | meaning | A whole number in an `optimization` model that a float cannot hold exactly: in a coefficient (`linear` or a term's), a bound, an `rhs`, a table value or a number in an `expression`, such as 2**53 + 1 or 10**400, at that value; or the coefficients of one expanded variable that add up to such a number, at the term's `coefficient`. HiGHS solves in floats, so the model would not be the one written. A whole number a float holds exactly, such as 2**60, loads; numbers in a `process` model are not checked, since SimPy counts in Python integers (#259; AKS-108 "Left", M20) |
 | E198 | meaning | Two shifts of one `schedule`, or two pieces of one `arrival_rate` (#352), overlap: one starts before the other ends and ends after it starts, for some value the model gives a parameter; reported at the later shift's `start`, against the first earlier shift it overlaps. Shifts that touch do not overlap, and a shift with its own E123 is not compared (spec 2 "Schedule"; M4-29, #256) |
 | W200 | meaning | Component with an `in` port cannot be reached from any source (over connections whose two ends are valid, the first from each output port) |
-| W201 | meaning | Mean arrival rate at a server (from a source with an `arrival_rate`, its expected arrivals per period over the period, #352) times its mean service time is at least its mean available capacity (its capacity, or under a schedule or failure its time average; a failure with `per_unit` is one process per unit, and with `preventive` a cycle ends at a failure or at the replacement age, judged for a constant, uniform or exponential `time_to_failure` and not judged otherwise, nor for `per_unit` under a schedule, #357; a unit slowed by a failure with `speed` gives that fraction of a unit, not judged under a schedule or with `preventive`, #356), and its queue is unlimited, so the queue will grow without limit; or the servers that use a pool together need at least its mean available capacity, one of them with an unlimited queue (#73) |
+| W201 | meaning | Mean arrival rate at a server (from a source with an `arrival_rate`, its expected arrivals per period over the period, or over the longest experiment when shorter, #352) times its mean service time is at least its mean available capacity (its capacity, or under a schedule or failure its time average; a failure with `per_unit` is one process per unit, and with `preventive` a cycle ends at a failure or at the replacement age, judged for a constant, uniform or exponential `time_to_failure` and not judged otherwise, nor for `per_unit` under a schedule, #357; a unit slowed by a failure with `speed` gives that fraction of a unit, not judged under a schedule or with `preventive`, #356), and its queue is unlimited, so the queue will grow without limit; or the servers that use a pool together need at least its mean available capacity, one of them with an unlimited queue (#73). The hint names the setting to raise: the target's `capacity`, that of the shifts, or both together, since the units on shift are the smaller of the two (#803) |
 | W202 | meaning | Normal distribution will clip more than 1% of its samples at zero (`mean` < 2.326 × `sd`; #69) |
 | W203 | meaning | A `failure` targets a server whose `capacity` is above 1: one failure takes one unit down at a time, so the other units keep working while it is down; checked at each parameter's `value` and in each scenario (#84; D13, M4-34); silent for a failure with `per_unit` `true`, which runs one process per unit (#357) |
 | W204 | meaning | A `process` model with no components, or a `chain` with no `models` (at `/models`; #445): it loads, and a new project of either starts this way, but a run has nothing to simulate. A warning, so a run of it is not refused; for a process model the Canvas disables Run instead (spec 3), and the interface does not open a chain. W204 is not in the run response; carrying warnings there is deferred to #191 (Phase 3) (#95; owner decision #188, option A) |
 | W205 | all | More warnings than a model's issues may hold, none of those left out an error ("Validation"); at the whole file (#702) |
+| W206 | meaning | A `schedule` and its target disagree on how many units there are: the target's `capacity` is above that of every shift, so some units never work, or a shift's is above the target's, so the shift gets fewer than it asks for (spec 2 "Schedule"); at the schedule's `shifts`, with both numbers (#803). Silent when the fullest shift uses exactly the target's `capacity`; how long an experiment runs is not read |
 | W210 | run | Results were still changing after warm-up; lengthen `warmup` |
 | W211 | run | An optimization's plan is one of several that reach the same objective: the HiGHS adapter found a second (spec 2 "Mathematical optimization in the model file", alternate optima; #176, owner option B) |
 | W220 | service | A finding threshold in `settings.json` cannot be used: a value that is not a number in its range, a key that is not one of the five thresholds, `finding_thresholds` that is not an object, or a `settings.json` that is not a JSON object the service can read; or the idle timeout `idle_timeout_minutes` cannot be used: a value that is not a whole number from 1 to 10,080 (M11, AKS-141). The default is used for what is refused, and `GET /v1/settings` lists the issue in `issues`, as `GET .../summary` does for a threshold, with `path` the place in `settings.json` (spec 3 "Service rules"; AKS-135, AKS-119, owner to confirm) |
 | W500 | meaning | A source's `arrival_rate` has every `rate` 0, so it creates no items (#352; judge decision on #359) |
 | W501 | meaning | No source gives the attribute that a `priority_attribute` or a branch's `attribute` names, so every item reads it as 0 (#358, M19's block); at that setting |
+| W520 | meaning | A constraint of an `optimization` model whose largest coefficient is 10⁷ times its smallest one that is not 0, or more, or is 10¹⁵ or more, in size: too large or too far apart for a solver, which may find no plan that meets it (E524) or miss a better one; at the constraint's `linear`, or its `terms` when it has them, once for each constraint the file declares, with the first member that does so; numbers inside an `expression` are not judged (#787, M20's block) |
 
 Codes E400 to E449 are spec 5's model-layer codes, listed in spec 5 "Issue codes" (E401 and E407 for a stepped experiment's grid from format 0.17; #437).
 Codes E300 to E399 are reserved for engine-specific issues from `validate(model)`; each adapter documents its own.
@@ -718,7 +720,7 @@ How the experiment manager fills `summary.json` for a process run (AKS-102, prop
 - **Differences.** `differences` holds the paired scenario differences of spec 2 "Between scenarios": one entry for each pair of scenarios, in the experiment's order (the first with the second, the first with the third and so on, then the second with the third), written `{"scenario": <later id>, "against": <earlier id>, "metrics": {<metric>: {mean, half_width, unit, n, separated}}}`.
   Each difference is `scenario` minus `against`; `separated` is `true` when the interval excludes zero.
   With one scenario, `differences` is empty.
-- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204 and W500; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
+- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206, W500 and W520; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
 - **Fidelity label.** "<fidelity, capitalised>: <replications> replications of <length>, <confidence × 100>% confidence".
   The length is written as a whole number in the largest Phase 1 time unit that gives one (`d`, `h`, `min`, `s`), and otherwise in seconds; `200 h` is "200 h" and `48 h` is "2 d".
   The percentage drops a trailing `.0` ("95%", "97.5%").
@@ -874,6 +876,8 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, numbers too far apart for a solver (#787, M23i; `docs/decisions/2026-12-25-a-warning-for-numbers-far-apart.md`): "Validation issues" adds W520.
+- 2026-12-25, a capacity and its shifts (#803, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Validation issues" adds W206, and W201's hint names the setting that holds the block back; its arrivals are averaged over the run when that is shorter than a period, as the capacity already was.
 - 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.
 
 2026-11-05, version 0.3, spec review council:
