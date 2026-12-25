@@ -24,8 +24,9 @@ const shownRows = (keys: RowKeys): ReadonlySet<string> =>
 export interface FieldName {
   place: string;
   words: string;
-  /** The keys of the rows it stands in, and of all the rows drawn with it. */
-  rows?: { keys: readonly string[]; known: ReadonlySet<string> };
+  /** The rows of a plan it stands in, by their keys (`""` for no decision, or no limit), its
+   * column in them, and the keys of all the rows drawn with it. */
+  rows?: { keys: readonly string[]; column: string; known: ReadonlySet<string> };
 }
 
 export interface Commit {
@@ -56,22 +57,34 @@ export function unsaved(field: FieldName, typed: string, why: string): Unsaved {
   return { field, typed: typed.trim(), text: `Not saved: ${field.words}, ${value}. ${why}` };
 }
 
-/**
- * Whether saving `saved` answers the notice `told`: it is the same field; or it has the same name
- * and the same value, and stands in the place of a row that has gone, as an undo brings a row back
- * or a write of a whole model leaves one that could not be followed. A row that was there when the
- * value was typed is not in the place of another. Another value may be meant for another row of
- * the name, so its notice stays until it is dismissed.
- */
-export function answers(saved: Commit, told: Unsaved, keys: RowKeys): boolean {
-  if (saved.field.place === told.field.place) return true;
+/** Whether `saved` has the name, the column and the value of `told`, and each of its rows is the
+ * same or in the place of one that has gone, not one there when the value was typed. */
+function inPlaceOf(saved: Commit, told: Unsaved, now: ReadonlySet<string>): boolean {
+  const [at, was] = [saved.field.rows, told.field.rows];
+  if (at === undefined || was === undefined || at.column !== was.column) return false;
   if (saved.field.words !== told.field.words || saved.typed.trim() !== told.typed) return false;
-  const now = shownRows(keys);
-  const { keys: gone, known } = told.field.rows ?? { keys: [], known: now };
-  return (saved.field.rows?.keys ?? []).every((key, at) => {
-    const was = gone[at] ?? "";
-    return key === was || (!now.has(was) && !known.has(key));
+  return at.keys.every((key, list) => {
+    const before = was.keys[list] ?? "";
+    return key === before || (!now.has(before) && !was.known.has(key));
   });
+}
+
+/**
+ * The notices left once `saved` is. It answers one at most: its own field's; or that of a field
+ * whose row has gone and whose place it took, as an undo brings a row back or a write of a whole
+ * model leaves one that could not be followed. Another value may be meant for another row of the
+ * name, so its notice stays until it is dismissed.
+ */
+export function stillUnsaved(
+  saved: Commit,
+  notices: readonly Unsaved[],
+  keys: RowKeys,
+): readonly Unsaved[] {
+  const now = shownRows(keys);
+  const answered =
+    notices.find((told) => told.field.place === saved.field.place) ??
+    notices.find((told) => inPlaceOf(saved, told, now));
+  return notices.filter((told) => told !== answered);
 }
 
 /** Why the service refused a write, in its own words. */
@@ -100,7 +113,7 @@ export function planField(
   return {
     place: [...keys, inRow].join(" "),
     words,
-    rows: { keys: keys.filter((key) => key !== ""), known: shownRows(drawn) },
+    rows: { keys, column: inRow, known: shownRows(drawn) },
   };
 }
 
