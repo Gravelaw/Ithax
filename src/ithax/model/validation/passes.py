@@ -25,6 +25,7 @@ from ithax.model.validation.program import (
     program_issues,
 )
 from ithax.model.validation.structure import (
+    absenteeism_issues,
     connection_issues,
     identifier_issues,
     setting_issues,
@@ -82,6 +83,7 @@ def _row(check: Callable[[Model], list[Issue]], stepped: str) -> Pass:
 PASSES: tuple[Pass, ...] = (
     _row(identifier_issues, APPLIED),
     _row(setting_issues, APPLIED),
+    _row(absenteeism_issues, _NO_BLOCKS + "; a pool's 'absenteeism' and its schedule"),
     _row(
         connection_issues,
         "spec 5 'Model file for the new domains': 'connections' is not allowed in "

@@ -1,0 +1,23 @@
+[
+  {
+    "metric": "exit.cycle_time.mean",
+    "value": 158.6709229568393,
+    "method": "exact",
+    "source": "Crawford's unit form, T_n = T_1 n^b with b = log2(0.8) = -0.3219 (G. K. Mislick, ICEAA 2016 training TRN 03, slide '80% Learning Rate Example'; docs/research/spec-5-people-methods.md, 'Workforce settings'): the sum of 1000 n^b s over n = 1 to 1000 is 158670.9230 s, and no item waits (one every 1000 s, none served longer), so the mean cycle time is a thousandth of it.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "till.utilization",
+    "value": 0.14691752125633267,
+    "method": "exact",
+    "source": "Crawford's unit form, T_n = T_1 n^b with b = log2(0.8) = -0.3219 (G. K. Mislick, ICEAA 2016 training TRN 03, slide '80% Learning Rate Example'; docs/research/spec-5-people-methods.md, 'Workforce settings'): the sum of 1000 n^b s over n = 1 to 1000 is 158670.9230 s, over the run of 300 h, 1,080,000 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit.count",
+    "value": 1000.0,
+    "method": "exact",
+    "source": "All 1000 items: the last arrives at 999,000 s and leaves before the end, 1,080,000 s.",
+    "milestone": "M24"
+  }
+]
