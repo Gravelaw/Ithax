@@ -188,9 +188,11 @@ for (const [name, textSize, size] of [
     await expect(divider(page, "problems list")).toBeVisible();
     const half = (await height(page.locator(".canvas-centre"))) / 2;
     expect(half).toBeLessThan((size * 16 * textSize) / 100);
-    // The three blocks in a line are as wide as the canvas allows: 0.2 when no room was left.
+    // The three blocks in a line are as wide as the canvas allows: 0.2 when no room was left. The
+    // drawing grows with the text, so its zoom is counted with it.
     const view = await page.locator(".react-flow__viewport").getAttribute("style");
-    expect(Number(/scale\(([\d.]+)\)/.exec(view ?? "")?.[1])).toBeGreaterThan(0.8);
+    const zoom = Number(/scale\(([\d.]+)\)/.exec(view ?? "")?.[1]);
+    expect((zoom * textSize) / 100).toBeGreaterThan(0.8);
     if (textSize > 100) return; // The top bar takes another line with the errors' link.
     const outside = await flow.evaluate((canvas) => {
       const whole = canvas.getBoundingClientRect();
