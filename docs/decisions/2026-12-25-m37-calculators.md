@@ -20,8 +20,9 @@ Spec 7 lists more machine elements (bearings, springs, belts) and more rolling r
 - **Inputs are in N, N·m, MPa, mm, kW and rpm**, named in each title. A choice of US units can be added later.
 - **The strengths and the factors of a standard's tables are the user's to give**, and no answer claims
   that a standard is met (#312).
-- **A verdict compares with a factor of safety the user gives.** The answer is *yes* or *no* against it, with what
-  decides, and `not_shown` says what was left out.
+- **The verdict on a shaft, a joint and gear teeth compares with a factor of safety the user gives**: *yes* or *no*
+  against it. A cold pass is held against the mill's force and power, where given, and the life of gears is a life,
+  with no verdict. `not_shown` says what was left out of each.
 - **A shaft's factor of safety is on the bending moments**, as NASA RP-1123 has it, not on the steady torque.
 - **The load enters a bolted joint where the user says**, since it decides both the bolt's share and when the joint
   opens.

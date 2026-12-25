@@ -40,7 +40,7 @@ Every source was read on 2026-12-25, at the address under "Sources".
   reproduced with a material factor of 1.
 - **Lecture 9, problem 2,** prints a power of 3.51 kW for 931 N at 4.051 m/s. The product is
   3.77 kW, so its load is the known answer and its power is not. The load follows from a contact strength of
-  954 MPa, which it uses without deriving: its own formula, 2.8 times 340 less 69, gives 883 MPa, and the
+  954 MPa, a slip of arithmetic: its own formula, 2.8 times 340 less 69, gives 883 MPa, and the
   life factor of 0.9 it names is not applied. The strength is an input here, so the example gives 954.
 - **ME 206** prints a flow stress of 778.96 MPa where its formula gives 782.15, so force and power
   differ by 0.4%. Its slide 22 puts the lever arm of the torque at half the length of contact for hot rolling
