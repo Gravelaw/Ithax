@@ -865,6 +865,8 @@ function scrollWords(words: HTMLElement | null, key: string): boolean {
   const step = own<number>(steps, key);
   if (step === undefined) return false;
   words.scrollTop += step;
+  // In a low window the words may lie partly under the diagram's edge, which no key would move.
+  words.scrollIntoView({ block: "nearest", inline: "nearest" });
   return true;
 }
 
@@ -945,7 +947,8 @@ function PlanCard({
           style={{ [side]: "100%", [edge]: 0, width: rem(gap - 16) }}
         >
           <strong className={name === null ? undefined : "mono"}>{name ?? "Goal"}</strong>
-          <span ref={shownWords} className="plan-card-words">
+          {/* Not a stop of its own, as Chromium makes a box that scrolls: the card's keys scroll it. */}
+          <span ref={shownWords} className="plan-card-words" tabIndex={-1}>
             {words}
           </span>
         </span>
