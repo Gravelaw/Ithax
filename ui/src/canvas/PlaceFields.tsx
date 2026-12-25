@@ -1,5 +1,8 @@
 /** The fields for a place and a size, which say in numbers what a drag does. */
+
+import { useId, useState } from "react";
 import type { Box } from "./graph/box";
+import { readNumber } from "./model";
 import { CommitInput } from "./SettingFields";
 
 function Pair<Name extends string>({
@@ -8,6 +11,8 @@ function Pair<Name extends string>({
   fieldOf,
   numberOf,
   readOnly,
+  isRight,
+  need,
   onCommit,
 }: {
   words: string;
@@ -15,10 +20,34 @@ function Pair<Name extends string>({
   fieldOf: (name: Name) => string;
   numberOf: (name: Name) => number | undefined;
   readOnly: boolean;
+  /** Whether a number can be one of these. */
+  isRight: (value: number) => boolean;
+  /** What to type, told when something else was. */
+  need: string;
   onCommit: (name: Name, text: string) => void;
 }) {
+  const id = useId();
+  const [wrong, setWrong] = useState<{ name: Name; shown: string } | null>(null);
+  // The words are of what was typed: they go once the place changes or something else is typed.
+  const shown = names.map(numberOf).join();
+  if (wrong !== null && wrong.shown !== shown) setWrong(null);
+  const wrongName = wrong?.shown === shown ? wrong.name : null;
+  /** Text that is no such number is not sent: the box shows what is saved, and why. */
+  const commit = (name: Name, text: string) => {
+    const value = readNumber(text);
+    const isFit = typeof value === "number" && isRight(value);
+    setWrong(isFit ? null : { name, shown });
+    if (!isFit) return false;
+    onCommit(name, text);
+  };
   return (
-    <fieldset className="group">
+    <fieldset
+      className="group"
+      onInput={() => setWrong(null)}
+      onKeyDown={({ key }) => {
+        if (key === "Escape") setWrong(null);
+      }}
+    >
       <legend className="field-label">{words}</legend>
       <div className="panel-pair">
         {names.map((name) => (
@@ -30,11 +59,17 @@ function Pair<Name extends string>({
               id={fieldOf(name)}
               value={String(numberOf(name) ?? "")}
               readOnly={readOnly}
-              onCommit={(text) => onCommit(name, text)}
+              {...(wrongName === name ? { invalid: true, describedBy: id } : {})}
+              onCommit={(text) => commit(name, text)}
             />
           </div>
         ))}
       </div>
+      {wrongName === null ? null : (
+        <p className="field-issue error" id={id} role="alert">
+          {need}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -58,6 +93,8 @@ export function PlaceFields({
       names={["x", "y"]}
       fieldOf={(axis) => (nth === 0 ? `block-${axis}` : `block-${axis}-${nth}`)}
       numberOf={(axis) => at?.[axis]}
+      isRight={() => true}
+      need="Type a number: the place stays as it was."
       {...rest}
     />
   );
@@ -77,6 +114,8 @@ export function SizeFields({
       names={["width", "height"]}
       fieldOf={(side) => `block-${side}`}
       numberOf={(side) => box?.[side]}
+      isRight={(value) => value > 0}
+      need="Type a number above 0: the size stays as it was."
       {...rest}
     />
   );

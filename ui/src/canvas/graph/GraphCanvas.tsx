@@ -74,6 +74,7 @@ import {
   experiments,
   fieldOf,
   freePlace,
+  GRID,
   issueParameter,
   nextId,
   type Point,
@@ -92,11 +93,12 @@ import { ShowPanel, SideSheet, useSheet } from "../SideSheet";
 import { marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
-import { MAX_ZOOM, MIN_ZOOM } from "../zoom";
+import { leastZoom, MAX_ZOOM } from "../zoom";
 import { useEnds } from "./ends";
 import { focusedSelection } from "./focused";
 import { ItemActionsContext } from "./itemActions";
 import { useNaming } from "./naming";
+import { drawnAt, placeOf, useTextScale } from "./textScale";
 import { tidied } from "./tidy";
 import type { BlockDelete, Drawing, End, Ends, GraphNotation } from "./types";
 
@@ -206,6 +208,7 @@ export function GraphCanvas({
   const flow = useReactFlow();
   const { nodesStore } = useReactFlowStoreApi();
   const glide = useGlide();
+  const scale = useTextScale();
   const readOnly = state.failing;
   // While a write (or a reload) awaits its answer no change is taken: every action is
   // computed from the model shown, which then holds every accepted write.
@@ -275,24 +278,29 @@ export function GraphCanvas({
   useEffect(() => {
     const want = wanted.current;
     setNodes((previous) =>
-      graph.nodes(
-        model,
-        types,
-        state.issues,
-        previous,
-        want,
-        locked,
-        state.renamed,
-        marked,
-        learn,
-        landing.current?.id ?? null,
-      ),
+      graph
+        .nodes(
+          model,
+          types,
+          state.issues,
+          previous,
+          want,
+          locked,
+          state.renamed,
+          marked,
+          learn,
+          landing.current?.id ?? null,
+        )
+        // One being dragged is where the pointer has it, in the drawing already.
+        .map((node) =>
+          node.dragging ? node : { ...node, position: drawnAt(node.position, scale) },
+        ),
     );
     setEdges((previous) => graph.edges(model, types, previous, want !== null, marked, drawing));
     if (want?.every((id) => graph.places(model).has(id))) {
       wanted.current = null;
     }
-  }, [graph, model, types, state.issues, locked, state.renamed, marked, learn, drawing]);
+  }, [graph, model, types, state.issues, locked, state.renamed, marked, learn, drawing, scale]);
 
   // A block just added or renamed takes the keyboard focus once it is drawn.
   // React Flow shows a node only once it is measured, so focusing is tried for a few frames.
@@ -407,16 +415,15 @@ export function GraphCanvas({
 
   /** The blocks as they are at 100% text, the size their places are for. */
   const boxes = useCallback((): Box[] => {
-    const scale = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
     return nodes
       .filter((node) => node.type === "block")
       .map(({ id, position, measured }) => ({
         id,
-        ...position,
+        ...placeOf(position, scale),
         width: (measured?.width ?? BLOCK_WIDTH) / scale,
         height: (measured?.height ?? BLOCK_HEIGHT) / scale,
       }));
-  }, [nodes]);
+  }, [nodes, scale]);
 
   /**
    * Adds a block at its place. It joins the connection it was let go on, and the blocks that
@@ -504,16 +511,16 @@ export function GraphCanvas({
     [graph, model, send, selectBlocks, setNotice],
   );
   const addPartAt = (x: number, y: number) => {
-    const at = flow.screenToFlowPosition({ x, y }, { snapToGrid: false });
+    const at = placeOf(flow.screenToFlowPosition({ x, y }, { snapToGrid: false }), scale);
     addPart(graph.parts?.ownerAt(model, at) ?? null, at);
   };
 
   const centre = useCallback((): Point => {
     const box = area.current?.getBoundingClientRect();
-    return box
-      ? flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
-      : { x: 0, y: 0 };
-  }, [flow]);
+    if (!box) return { x: 0, y: 0 };
+    const middle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    return placeOf(flow.screenToFlowPosition(middle), scale);
+  }, [flow, scale]);
 
   const addAtCentre = useCallback(
     (type: string) => {
@@ -545,7 +552,7 @@ export function GraphCanvas({
    * and another is looked for only once the lines are drawn as the model has them.
    */
   const placeAt = (type: string, x: number, y: number): LandingPlace | null => {
-    const at = flow.screenToFlowPosition({ x, y });
+    const at = placeOf(flow.screenToFlowPosition({ x, y }), scale);
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
     const { width, height } = graph.sizeOf(type);
     const free = { x: snap(at.x - width / 2), y: snap(at.y - height / 2) };
@@ -590,35 +597,42 @@ export function GraphCanvas({
   const doDelete = useCallback(
     (plan: BlockDelete, detach = true) => {
       const { label, edits } = graph.remove(model, plan, detach);
+      const gone = new Set([...plan.blocks, ...(plan.also ?? [])]);
       const order = components(model).map((item) => item.id);
-      const next = order.find(
-        (id, index) =>
-          !plan.blocks.includes(id) && index > order.indexOf(plan.blocks[0] ?? order[0] ?? ""),
+      const [first = order[0] ?? ""] = plan.blocks;
+      // What stays selected, as the item a part was removed from; else what holds the part.
+      const kept = selection.blocks.filter(
+        (id) => !gone.has(id) && !gone.has(graph.parts?.ownerOf(model, id) ?? ""),
       );
+      const holder = order.includes(first) ? null : (graph.parts?.ownerOf(model, first) ?? null);
+      const next =
+        kept[0] ??
+        holder ??
+        order.find((id, index) => !gone.has(id) && index > order.indexOf(first));
       void send(label, edits).then((result) => {
         if (result?.kind !== "ok") return;
         if (plan.blocks.length > 0) {
           setNotice(`Deleted ${deleted(plan)}. Undo (Ctrl+Z).`);
         }
-        selectBlocks([]);
+        selectBlocks(kept);
         if (next !== undefined) setFocusAfter(next);
         else area.current?.focus();
       });
     },
-    [graph, model, send, selectBlocks, setNotice],
+    [graph, model, selection, send, selectBlocks, setNotice],
   );
 
-  const deleteItems = useCallback(
-    (items: Selection) => {
-      if (readOnly || !free()) return;
-      const plan = graph.planDelete(model, items);
-      if (plan === null) return;
-      if (plan.blocks.length > 0 && settings.interface.ask_before_deleting) setDeleting(plan);
-      else doDelete(plan);
-    },
-    [readOnly, free, graph, model, settings.interface.ask_before_deleting, doDelete],
-  );
-  const requestDelete = useCallback(() => deleteItems(selection), [deleteItems, selection]);
+  /** Deletes these, once the user has confirmed what goes. */
+  const deleteItems = (items: Selection) => {
+    if (readOnly || !free()) return;
+    const plan = graph.planDelete(model, items);
+    if (plan === null) return;
+    if (plan.blocks.length > 0 && settings.interface.ask_before_deleting) setDeleting(plan);
+    else doDelete(plan);
+  };
+  /** Deletes the selection, or the items named. */
+  const requestDelete = (items?: string[]) =>
+    deleteItems(items === undefined ? selection : { blocks: items, connections: [] });
 
   const confirmDelete = (dontAskAgain: boolean, detach: boolean) => {
     const plan = deleting;
@@ -650,8 +664,11 @@ export function GraphCanvas({
    */
   const moveBlocks = (ids: string[], dx: number, dy: number) => {
     const positions = new Map<string, Point>();
-    for (const id of ids) {
-      const from = places.get(id);
+    const moved = new Set(ids);
+    for (const { id, parentId } of nodes) {
+      // What stands in an item that moves goes with it.
+      const isCarried = parentId !== undefined && moved.has(parentId);
+      const from = moved.has(id) && !isCarried ? places.get(id) : undefined;
       if (from !== undefined) positions.set(id, { x: from.x + dx, y: from.y + dy });
     }
     void movePlaces(positions, true);
@@ -686,14 +703,15 @@ export function GraphCanvas({
       for (const node of dragged) {
         const was = places.get(node.id);
         if (was === undefined) continue;
-        const at = { x: snap(node.position.x), y: snap(node.position.y) };
+        const drawn = placeOf(node.position, scale);
+        const at = { x: snap(drawn.x), y: snap(drawn.y) };
         const component = components(model).find((item) => item.id === node.id);
         const isNew = component !== undefined && component.ui === undefined;
         if (was.x !== at.x || was.y !== at.y || isNew) positions.set(node.id, at);
       }
       if (positions.size > 0 && free()) void movePlaces(positions, false);
     },
-    [model, places, movePlaces, free],
+    [model, places, movePlaces, free, scale],
   );
 
   /** `connect`; when it replaces a connection, a notice says so (canvas-interactions.md). */
@@ -744,8 +762,11 @@ export function GraphCanvas({
   const shownNodes = useMemo(() => {
     const moves = place?.moves;
     if (moves === undefined || moves.size === 0) return nodes;
-    return nodes.map((node) => ({ ...node, position: moves.get(node.id) ?? node.position }));
-  }, [nodes, place]);
+    return nodes.map((node) => {
+      const to = moves.get(node.id);
+      return to === undefined ? node : { ...node, position: drawnAt(to, scale) };
+    });
+  }, [nodes, place, scale]);
 
   const joined = place?.joins?.edge;
   const shownEdges = useMemo(
@@ -914,6 +935,7 @@ export function GraphCanvas({
   const ends = useEnds({
     between: graph.between,
     model,
+    scale,
     choosing: isChoosing,
     locked,
     onAdd: addBetween,
@@ -1069,10 +1091,10 @@ export function GraphCanvas({
                 onPaneClick={onPaneClick}
                 onNodeClick={onNodeClick}
                 onEdgeClick={onEdgeClick}
-                minZoom={MIN_ZOOM}
+                minZoom={leastZoom(scale)}
                 maxZoom={MAX_ZOOM}
                 snapToGrid
-                snapGrid={[8, 8]}
+                snapGrid={[GRID * scale, GRID * scale]}
                 deleteKeyCode={null}
                 onlyRenderVisibleElements
                 nodesDraggable={!locked}
@@ -1082,11 +1104,12 @@ export function GraphCanvas({
                 elevateEdgesOnSelect={false}
                 connectOnClick
               >
-                <Background variant={BackgroundVariant.Dots} gap={16} />
+                <Background variant={BackgroundVariant.Dots} gap={16 * scale} />
                 {carried !== null ? (
                   <Landing
                     carried={carried}
                     place={place}
+                    scale={scale}
                     nodes={nodes}
                     edges={edges}
                     onRedrawn={findPlaceAgain}

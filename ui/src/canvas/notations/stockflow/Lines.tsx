@@ -31,6 +31,7 @@ function PipeView({ id, source, target, data }: EdgeProps<PipeEdgeType>) {
     <g id={id} className={`sf-pipe${flowNode?.selected ? " selected" : ""}`}>
       <path d={line} className="sf-pipe-walls" />
       <path d={line} className="sf-pipe-inside" />
+      {isInto ? <path d={headPath(pipe, scale)} className="sf-pipe-head" /> : null}
       {flowNode?.selected ? (
         <circle
           className="sf-pipe-end"
@@ -38,12 +39,11 @@ function PipeView({ id, source, target, data }: EdgeProps<PipeEdgeType>) {
           data-end={data?.end}
           cx={end.x}
           cy={end.y}
-          r={GRIP / 2}
+          r={(GRIP * scale) / 2}
         >
           <title>Drag this end to a stock, or to empty canvas</title>
         </circle>
       ) : null}
-      {isInto ? <path d={headPath(pipe, scale)} className="sf-pipe-head" /> : null}
     </g>
   );
 }

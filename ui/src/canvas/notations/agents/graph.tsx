@@ -161,7 +161,7 @@ const LINE = {
 
 function buildEdges(model: Model): Edge[] {
   const { transitions } = drawingOf(model);
-  const { bends } = agentPlaces(model);
+  const { bends, words } = agentPlaces(model);
   return transitions.flatMap(({ component: { id }, ends }): Edge[] => {
     const { from, to, contact } = ends;
     const bend = bends.get(id);
@@ -178,10 +178,20 @@ function buildEdges(model: Model): Edge[] {
               data: { transition: id, bend },
             },
           ];
+    const at = words.get(id);
     const line: ContactEdgeType[] =
       contact === undefined
         ? []
-        : [{ ...LINE, id: `contact:${id}`, type: "contact", source: contact, target: id }];
+        : [
+            {
+              ...LINE,
+              id: `contact:${id}`,
+              type: "contact",
+              source: contact,
+              target: id,
+              data: { words: at ?? null },
+            },
+          ];
     return [...arrow, ...line];
   });
 }

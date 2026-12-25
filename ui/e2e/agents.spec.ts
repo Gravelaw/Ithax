@@ -41,8 +41,13 @@ const epidemic = (): Written => {
 };
 
 /** Makes a project of `model` and opens its Canvas. */
-async function open(page: Page, service: Service, model: Written): Promise<string> {
-  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+async function open(
+  page: Page,
+  service: Service,
+  model: Written,
+  text_size = 100,
+): Promise<string> {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true, text_size } });
   const made = await service.api("POST", "/v1/projects", {
     name: "Epidemic",
     domain: model.domain,
@@ -109,6 +114,27 @@ test("the epidemic template is drawn as it is written", async ({ page, service }
   await expect(page.locator(".ag-arrow")).toHaveCount(2);
   await expect(page.locator(".ag-contact")).toHaveCount(1);
   await expect(page.locator(".ag-contact-words")).toHaveText("by contact with");
+  // Drawn over the population's fill: the words are what lies on top at their middle.
+  const words = page.locator(".ag-contact-words");
+  const isOnTop = () =>
+    words.evaluate((element: HTMLElement) => {
+      element.style.pointerEvents = "auto";
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const top = document.elementFromPoint(x + width / 2, y + height / 2);
+      element.style.pointerEvents = "";
+      return top === element;
+    });
+  expect(await isOnTop()).toBe(true);
+  // No larger than the room the layout keeps for them.
+  const room = await words.evaluate(({ offsetWidth, offsetHeight }: HTMLElement) => ({
+    width: offsetWidth,
+    height: offsetHeight,
+  }));
+  expect(room.width).toBeLessThanOrEqual(108);
+  expect(room.height).toBeLessThanOrEqual(20);
+  await node(page, "people").locator(".ag-title").click();
+  await expect(node(page, "people")).toHaveClass(/selected/);
+  expect(await isOnTop()).toBe(true);
   await expect(page.locator(".palette-item")).toHaveText(["Population", "Transition", "State"]);
 });
 
@@ -314,6 +340,128 @@ test("a state and the population are moved and resized", async ({ page, service 
   expect(ui.width).toBe(800);
   expect(ui.height).toBeGreaterThan(200);
 });
+
+test("the side panel's Remove asks first, and the population stays selected", async ({
+  page,
+  service,
+}) => {
+  const id = await open(page, service, epidemic());
+  await node(page, "people").locator(".ag-title").click();
+  await page.getByRole("button", { name: "Remove infected" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("infected, with 2 transitions (infection, recovery)");
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(node(page, at("infected"))).toHaveCount(0);
+  await saved(page);
+  await expect(node(page, "people")).toHaveClass(/selected/);
+  await expect(node(page, "people")).toBeFocused();
+  expect((await held(service, id)).components.map((part) => part.id)).toEqual(["people"]);
+});
+
+test("the canvas has the focus once a population is deleted with its transitions", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, epidemic());
+  await node(page, "people").locator(".ag-title").click();
+  await page.keyboard.press("Delete");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(node(page, "people")).toHaveCount(0);
+  await expect(page.locator(".canvas-flow")).toBeFocused();
+});
+
+test("arrow keys move a population and its selected state once", async ({ page, service }) => {
+  const id = await open(page, service, epidemic());
+  await node(page, "people").locator(".ag-title").click();
+  await node(page, at("recovered")).click({ modifiers: ["ControlOrMeta"] });
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+  await page.keyboard.press("ArrowRight");
+  await saved(page);
+  await expect.poll(async () => (await partOf(service, id, "people"))?.ui).toBeDefined();
+  expect((await partOf(service, id, "people"))?.ui).not.toHaveProperty("states");
+});
+
+test("a place or a size that is no number is refused in its field", async ({ page, service }) => {
+  const id = await open(page, service, epidemic());
+  await node(page, at("recovered")).click();
+  await page.getByRole("textbox", { name: "x" }).fill("abc");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Type a number" })).toBeVisible();
+  await page.getByRole("textbox", { name: "x" }).press("Escape");
+  await expect(page.getByRole("alert").filter({ hasText: "Type a number" })).toHaveCount(0);
+  await node(page, "people").locator(".ag-title").click();
+  await page.getByRole("textbox", { name: "width" }).fill("-50");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "above 0" })).toBeVisible();
+  expect((await held(service, id)).components).toEqual(epidemic().components);
+});
+
+for (const text of [150, 200]) {
+  test(`the drawing grows as a whole at ${text}% text`, async ({ page, service }) => {
+    const model = epidemic();
+    const [people] = model.components;
+    if (people !== undefined) people.ui = { x: 40, y: 40, width: 648, height: 400 };
+    const id = await open(page, service, model, text);
+    const drawn = [at("susceptible"), at("infected"), at("recovered"), "infection", "recovery"];
+    const boxes = await Promise.all(
+      drawn.map(async (item) => {
+        const box = await node(page, item).boundingBox();
+        if (box === null) throw new Error(`${item} is not drawn`);
+        return box;
+      }),
+    );
+    for (const [index, a] of boxes.entries()) {
+      for (const [other, b] of boxes.slice(index + 1).entries()) {
+        const across = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const down = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        expect(across > 0 && down > 0, `${drawn[index]}, ${drawn[index + 1 + other]}`).toBe(false);
+      }
+    }
+    // A place is one of 100% text: the tool puts a state where it is used, far corner and all.
+    const parts = async () => {
+      const box = await node(page, "people").boundingBox();
+      const [x, y] = await middle(page, at("state_1"));
+      if (box === null) throw new Error("no population");
+      return [(x - box.x) / box.width, (y - box.y) / box.height] as const;
+    };
+    await palette(page, "State").click();
+    const box = await node(page, "people").boundingBox();
+    if (box === null) throw new Error("no population");
+    await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.8);
+    await expect(node(page, at("state_1"))).toBeVisible();
+    await saved(page);
+    const [x, y] = await parts();
+    expect(Math.abs(x - 0.75)).toBeLessThan(0.02);
+    expect(Math.abs(y - 0.8)).toBeLessThan(0.02);
+    // And a drag leaves it where it is let go, to a step of the grid. The view fits the canvas
+    // anew as the panel closes, so the drag is measured against the population.
+    await page.getByRole("button", { name: "Close the panel" }).click();
+    await expect(page.getByRole("button", { name: "Show the panel" })).toBeVisible();
+    let last = "";
+    await expect
+      .poll(async () => {
+        const now = JSON.stringify(await node(page, "people").boundingBox());
+        const isStill = now === last;
+        last = now;
+        return isStill;
+      })
+      .toBe(true);
+    const width = (await node(page, "people").boundingBox())?.width ?? 0;
+    const from = await middle(page, at("state_1"));
+    // As a hand does it: the first small move is what begins the drag.
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(from[0] - 2, from[1]);
+    await page.mouse.move(from[0] - width / 4, from[1], { steps: 8 });
+    await page.mouse.up();
+    await saved(page);
+    const [left, down] = await parts();
+    expect(Math.abs(left - (x - 0.25))).toBeLessThan(0.03);
+    expect(Math.abs(down - y)).toBeLessThan(0.03);
+    const ui = (await partOf(service, id, "people"))?.ui as { states: Record<string, unknown> };
+    expect(Object.keys(ui.states)).toEqual(["state_1"]);
+  });
+}
 
 test("states and a transition are added from the keyboard", async ({ page, service }) => {
   const { components, ...rest } = epidemic();
