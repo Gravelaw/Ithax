@@ -220,11 +220,24 @@ export interface Use {
   end: number;
 }
 
+/** The names read from the texts seen last, so that an edit reads only what it changed. */
+const read = new Map<string, readonly Use[]>();
+const READ_MAX = 5000;
+
 /**
  * Each component and parameter that `text` names, in the order written; none for a text that
  * does not parse, which the service reports (E404).
  */
-export function usesIn(text: string): Use[] {
+export function usesIn(text: string): readonly Use[] {
+  const known = read.get(text);
+  if (known !== undefined) return known;
+  const uses = readUses(text);
+  if (read.size >= READ_MAX) read.clear();
+  read.set(text, uses);
+  return uses;
+}
+
+function readUses(text: string): Use[] {
   const reader = readerOf(text);
   if (reader === null) return [];
   const names = reader.names.map(({ id, position }) => {
