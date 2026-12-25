@@ -254,39 +254,39 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
         - [ ] #844 One folder that does not answer stops the whole app
-    - **M23i Interface feel: panes, motion and charts** (open; 13 open, 15 closed issues)
+    - **M23i Interface feel: panes, motion and charts** (open; 8 open, 20 closed issues)
       - Chores (1 open, 1 closed)
         - [ ] #801 The guard of the docs job misses a document read in two rare ways
         - [x] #775 Docs-only pull requests that touch the specs or the design still run every check
-      - Features (2 open, 6 closed)
-        - [ ] #696 Large indexed plans are slow to edit and to read in the interface
+      - Features (1 open, 7 closed)
         - [ ] #716 M23i: Interface feel: panes, motion and charts (parent)
         - [x] #695 Experiment: no Run button, and adding a scenario drops the model as written
+        - [x] #696 Large indexed plans are slow to edit and to read in the interface
         - [x] #711 States and elevation: hover, pressed, selected and three levels
         - [x] #712 Motion for dialogs, menus and the side panel
         - [x] #713 One chart theme: tooltips, transitions and a dot with its likely range
         - [x] #714 Resizable and collapsible panes that are remembered
         - [x] #715 Drag and drop: a palette preview, files onto Data, and row reordering
-      - Fixes and bugs (2 open, 5 closed)
-        - [ ] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
+      - Fixes and bugs (1 open, 6 closed)
         - [ ] #787 An optimization plan can be reported optimal while it breaks its own constraints (large fixed-charge limits)
         - [x] #693 Results: a plan with more than a few decisions cannot be read
         - [x] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
+        - [x] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
         - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [x] #769 The weekly mutation run never finishes: its runner is lost partway
         - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
-      - Other (8 open, 3 closed)
-        - [ ] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
-        - [ ] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
+      - Other (5 open, 6 closed)
         - [ ] #795 Typing on in a plan can lose or misplace a value: focus after a rename, and edits made during a save
         - [ ] #796 Plan: the table and the diagram cannot be read with more than a few decisions
         - [ ] #797 Data: the waiting question falls outside its card, and Use it looks as if it failed
         - [ ] #798 Experiment: a scenario named "3 agents" is accepted and then blocks Run, with no way to rename it
         - [ ] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
-        - [ ] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
+        - [x] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
+        - [x] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
         - [x] #754 Small wording gaps: a refused import does not name its file, and a cancelled run still promises averages
         - [x] #758 The other screens read a hand-edited model file as if it kept the schema
+        - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
     - **M23f Answers you can trust** (open; 8 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
@@ -342,7 +342,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
-  - **Backlog** (24 open issues with no milestone)
+  - **Backlog** (23 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -350,8 +350,6 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #322 Phase 3 follow-ups from the spec 6 and 7 research (tracking)
       - [ ] #659 Move type aliases and generic functions to PEP 695 syntax (ruff UP040, UP047; left from #571)
       - [ ] #843 Each milestone walks four ordinary failures: full disk, upgrade, outside edit, second copy
-    - Decisions and change requests (1 open, 0 closed)
-      - [ ] #849 Owner decision: what must be in release 1.0?
     - Features (13 open, 0 closed)
       - [ ] #65 Phase 2: spec 5 (systems, people, design studies) and the SSH target
       - [ ] #66 Phase 3: physics platform (specs 6 and 7)
