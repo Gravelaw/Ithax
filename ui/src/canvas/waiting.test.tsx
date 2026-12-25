@@ -243,19 +243,46 @@ describe("a value typed while another is saved", () => {
     await waitFor(() => expect(screen.queryByText(/^Not saved/)).toBeNull());
   });
 
-  it("is told no more once it is saved, though its row could not be followed", async () => {
-    const { fake, outside, service, user } = await open(twoOfOneName());
+  it.each(["being saved", "waiting", "still typed"])(
+    "is told no more once it is saved, though its row could not be followed (%s)",
+    async (how) => {
+      const { fake, outside, service, user } = await open(twoOfOneName());
+      const release = fake.holdWrites();
+      if (how !== "being saved") await user.type(box("Time limit (optional)"), "10 min{Enter}");
+      if (how === "still typed") await typeIn(user, limits()[0] as HTMLElement, "77");
+      else await typeLimit(user, 0, "77");
+      outside((model) => {
+        (model.constraints as Record<string, unknown>[]).splice(1, 1, { id: "wood", op: "<=" });
+      });
+      release();
+      expect(await screen.findByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
+      await saved();
+      await typeLimit(user, 0, "77");
+      await waitFor(() => expect(entry(service.model, "constraints", 0)?.rhs).toBe(77));
+      await waitFor(() => expect(screen.queryByText(/^Not saved: Limit of wood/)).toBeNull());
+    },
+  );
+
+  it("is still told when a new row takes its name and is saved", async () => {
+    const { fake, outside, user } = await open(mix());
     const release = fake.holdWrites();
     await typeLimit(user, 0, "77");
     outside((model) => {
-      (model.constraints as Record<string, unknown>[]).splice(1, 1, { id: "wood", op: "<=" });
+      model.objective = { sense: "minimize", linear: {} };
     });
     release();
     expect(await screen.findByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
     await saved();
-    await typeLimit(user, 0, "77");
-    await waitFor(() => expect(entry(service.model, "constraints", 0)?.rhs).toBe(77));
-    await waitFor(() => expect(screen.queryByText(/^Not saved/)).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Add limit" }));
+    await saved();
+    const name = box("Name of limit 3");
+    await user.clear(name);
+    await user.type(name, "wood{Enter}");
+    await waitFor(() => expect(limits()).toHaveLength(2));
+    await saved();
+    await typeLimit(user, 1, "88");
+    await saved();
+    expect(screen.getByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
   });
 
   it("is told for each of two rows of one name", async () => {

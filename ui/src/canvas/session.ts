@@ -374,8 +374,7 @@ export class CanvasSession {
     if (changes.length === 0) return;
     // The last value given in a field is the one told.
     const told = new Map(this.state.unsaved.map((item) => [item.field.place, item]));
-    for (const { field, typed } of changes)
-      told.set(field.place, unsaved(field, typed, why, this.state.rowKeys));
+    for (const { field, typed } of changes) told.set(field.place, unsaved(field, typed, why));
     this.set({ unsaved: [...told.values()] });
   }
 
@@ -387,7 +386,9 @@ export class CanvasSession {
   /** The notices left once `saved` is: those of its own field go. */
   private stillUnsaved(saved: Commit | undefined): readonly Unsaved[] {
     if (saved === undefined) return this.state.unsaved;
-    return this.state.unsaved.filter((told) => !answers(saved.field, told));
+    return this.state.unsaved.filter(
+      ({ field }) => !answers(saved.field, field, this.state.rowKeys),
+    );
   }
 
   private gone(change: Commit): string | null {

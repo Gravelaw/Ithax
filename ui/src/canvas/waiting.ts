@@ -15,13 +15,17 @@ import type { Write } from "./session";
 
 const PLAN_LISTS = ["variables", "constraints"] as const;
 
+/** The keys of every row shown. */
+const shownRows = (keys: RowKeys): ReadonlySet<string> =>
+  new Set(PLAN_LISTS.flatMap((list) => keys[list]));
+
 /** A field of the model's: `words` name it in a notice, and may be another's too (two rows of
  * one name); `place` is its own. */
 export interface FieldName {
   place: string;
   words: string;
-  /** The keys of the rows it stands in; none for a field in no row. */
-  rows?: readonly string[];
+  /** The keys of the rows it stands in, and of all the rows drawn with it. */
+  rows?: { keys: readonly string[]; known: ReadonlySet<string> };
 }
 
 export interface Commit {
@@ -37,8 +41,6 @@ export interface Commit {
 /** A value that was not saved, and what the notice says of it. */
 export interface Unsaved {
   field: FieldName;
-  /** The rows shown when it was told, by their keys. */
-  known: ReadonlySet<string>;
   text: string;
 }
 
@@ -48,21 +50,25 @@ export const LOST_WHY =
   "Another has the same name, so its place is not known. Make the change again.";
 export const UNREAD_WHY = "The service's answer could not be read. Make the change again.";
 
-export function unsaved(field: FieldName, typed: string, why: string, keys: RowKeys): Unsaved {
+export function unsaved(field: FieldName, typed: string, why: string): Unsaved {
   const value = typed.trim() === "" ? "emptied" : `"${typed.trim()}"`;
-  const known = new Set(PLAN_LISTS.flatMap((list) => keys[list]));
-  return { field, known, text: `Not saved: ${field.words}, ${value}. ${why}` };
+  return { field, text: `Not saved: ${field.words}, ${value}. ${why}` };
 }
 
 /**
- * Whether saving `saved` answers the notice `told`: it is the same field, or one of the same name
- * in a row that came after the notice, as a row does that an undo brings back or that could not be
- * followed. Another row of that name, there all along, does not.
+ * Whether saving `saved` answers the notice of `told`: it is the same field, or one of the same
+ * name in the place of a row that has gone, as an undo brings a row back or a write of a whole
+ * model leaves one that could not be followed. Another row of that name, there when the value was
+ * typed, does not answer it.
  */
-export function answers(saved: FieldName, told: Unsaved): boolean {
-  if (saved.place === told.field.place) return true;
-  if (saved.words !== told.field.words) return false;
-  return (saved.rows ?? []).some((key) => !told.known.has(key));
+export function answers(saved: FieldName, told: FieldName, keys: RowKeys): boolean {
+  if (saved.place === told.place) return true;
+  if (saved.words !== told.words || !saved.rows || !told.rows) return false;
+  const now = shownRows(keys);
+  const { known } = told.rows;
+  return (
+    !told.rows.keys.every((key) => now.has(key)) && !saved.rows.keys.every((key) => known.has(key))
+  );
 }
 
 /** Why the service refused a write, in its own words. */
@@ -88,7 +94,11 @@ export function planField(
   const keys = PLAN_LISTS.map((list) => drawn[list][rows[list] ?? -1] ?? "");
   const column = path.replace(/^\/(variables|constraints)\/\d+/, "/$1");
   const inRow = keys[0] === "" ? column : column.replace(/\/linear\/.*$/, "/linear");
-  return { place: [...keys, inRow].join(" "), words, rows: keys.filter((key) => key !== "") };
+  return {
+    place: [...keys, inRow].join(" "),
+    words,
+    rows: { keys: keys.filter((key) => key !== ""), known: shownRows(drawn) },
+  };
 }
 
 /**
