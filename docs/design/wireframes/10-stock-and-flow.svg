@@ -98,14 +98,12 @@
   <rect x="693.6" y="340" width="116.8" height="20" rx="10" fill="#F7EEDC" stroke="#CABD9E" stroke-width="1"/>
   <text x="752" y="354" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">uses elimination</text>
   <path d="M640 250C660 205 725 205 746 262" fill="none" stroke="#547076" stroke-width="1.2" marker-end="url(#arrow)"/>
-  <text x="694" y="206" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">body is in the rate</text>
   <path d="M464 479a9 9 0 0 1 1 -17a11 11 0 0 1 20 -3a9 9 0 0 1 10 20z" fill="#FDFAF4" stroke="#547076" stroke-width="1.5"/>
   <path d="M500 463H619V326M500 469H625V326" fill="none" stroke="#547076" stroke-width="1.5"/>
   <path d="M614 325L622 315L630 325Z" fill="#547076" stroke="#547076" stroke-width="1"/>
   <path d="M550 457L570 475V457L550 475Z" fill="#FDFAF4" stroke="#547076" stroke-width="1.5"/>
   <text x="560" y="500" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">booster</text>
   <text x="560" y="516" font-family="monospace" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">dose</text>
-  <text x="462" y="446" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">outside the model</text>
   <circle cx="760" cy="480" r="38" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1.5"/>
   <text x="760" y="478" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">dose</text>
   <text x="760" y="495" font-family="monospace" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">body / 50</text>

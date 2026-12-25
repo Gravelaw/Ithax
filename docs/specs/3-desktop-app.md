@@ -1103,9 +1103,9 @@ Produced by a session:
 - [x] A small design system: colours, type, spacing, block and port styles, light and dark themes: `docs/design/design-system.md`.
 - [x] A check against accessibility guidelines: keyboard use, contrast, text size: `docs/design/accessibility.md`.
   The interface is mouse-first for now: the keyboard support built is kept, and new keyboard work is deferred (owner decision C5, 2026-11-13).
-- [ ] Wireframes for the stock-and-flow canvas, the agents canvas and the outline of a domain the Canvas cannot draw: `docs/design/wireframes/` (#538).
-- [ ] Node and line styles for both notations, each kind told apart by shape or pattern and a word: `docs/design/design-system.md`.
-- [ ] The action tables of both notations (pointer, keyboard, edit sent): `docs/design/canvas-interactions.md`; their rows in the keyboard map and the pointer alternatives: `docs/design/accessibility.md`.
+- [x] Wireframes for the stock-and-flow canvas, the agents canvas and the outline of a domain the Canvas cannot draw: `docs/design/wireframes/` (#538).
+- [x] Node and line styles for both notations, each kind told apart by shape or pattern and a word: `docs/design/design-system.md`.
+- [x] The action tables of both notations (pointer, keyboard, edit sent): `docs/design/canvas-interactions.md`; their rows in the keyboard map and the pointer alternatives: `docs/design/accessibility.md`.
 
 The design the three items draw from is `docs/design/canvas-redesign.md` (#538).
 
@@ -1191,7 +1191,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles and action tables of the stock-and-flow canvas, the agents canvas and the outline.
+- 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
   No behaviour changes.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.

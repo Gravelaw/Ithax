@@ -49,6 +49,12 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Add a block | Focus the palette (F6 to reach it), arrow to a block type, Enter | Add |
 | Connect | Select a block, press C, choose output port, choose input port, Enter | Connect |
 | Connect (alternative) | In the side panel, the output port's picker | Connect |
+| Add a flow (system dynamics; M23a, planned) | Focus Flow in the palette, Enter; choose each end, a stock or "Outside the model", in the Link dialog | Connect |
+| Add a transition (agents; M23a, planned) | Select a state, press C, choose the other state, Enter | Connect |
+| Change what a flow, a transition or a contact names (M23a, planned) | In the side panel, the From, To and "By contact with" pickers | Connect |
+| Use one item in another's expression (M23a, planned) | Tab to the expression, then "Insert a name" | Connect |
+| Add a state (M23a, planned) | Select the population, Tab to "Add state" | Add |
+| Move a cloud, resize a population (M23a, planned) | In the side panel, the "Position" and size fields | |
 | Disconnect | Select the connection, Delete; or the picker's "Not connected" | Connect |
 | Move the selection | Arrow keys (8 px), Shift+arrow (40 px) | |
 | Delete the selection | Delete or Backspace; in the confirmation dialog, focus starts on Cancel, Tab to Delete and Enter, Escape cancels | Delete |
@@ -79,6 +85,12 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 | Drop a data file on the Data screen | The Import button |
 | Drag from an output port to an input port | Click the output port, then click the input port; or the side panel's picker |
 | Drag a block to move it | The side panel's "Position" fields (x, y); or the context menu's "Move to…" which then takes one click on the canvas |
+| Drag from one stock, or empty canvas, to another to add a flow (M23a, planned) | Choose Flow, then click each end |
+| Drag a pipe's end or a transition's end (M23a, planned) | The side panel's From and To pickers |
+| Drag from an item's grip to use it in another's expression (M23a, planned) | Click into the expression, then click the item; or "Insert a name" |
+| Drag from a state's grip to another state (M23a, planned) | Choose Transition, then click each state |
+| Drag from a state's grip to a transition's label (M23a, planned) | The side panel's "By contact with" picker |
+| Drag a cloud, a state or a population's corner (M23a, planned) | The side panel's "Position" and size fields |
 | Drag the canvas to pan | Click in the minimap (not in a canvas lower than 20 rem); zoom buttons and "Fit" |
 | Shift+drag to box-select | Ctrl+click each block |
 | Resize a pane | The size menu: Narrow, Standard, Wide (Short, Standard, Tall for the problems list). Where a pane collapses, "Collapse" and "Expand" buttons |

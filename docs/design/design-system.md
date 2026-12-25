@@ -416,6 +416,8 @@ The nodes and lines of the other domains (M23a, #538; `wireframes/10-stock-and-f
 | Transition | Solid 2.5 px | `edge`; selected 3 px `accent` | Arrowhead at `to` | Its label card |
 | Contact | Long dashes, 1.5 px | `cat-resource` | Round dot on the transition's label | Pill: "by contact with" |
 
+An item's grip, where a line starts, is a port's circle in a port's 24 × 24 px target.
+
 A long text is cut with dots inside its shape, and the item's tooltip and the side panel have it whole. An end that names a missing item is drawn as a gap with a "!" badge on the item that holds it.
 
 ## Motion
