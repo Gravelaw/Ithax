@@ -39,7 +39,11 @@ export function CalculatorsScreen({ client }: { client: ApiClient }) {
   useEffect(() => {
     let open = true;
     void client.listCalculators().then((result) => {
-      if (open) setListed(result);
+      if (!open) return;
+      setListed(result);
+      if (result.kind === "ok") {
+        setWork(Object.fromEntries(result.data.map((item) => [item.kind, opened(item)])));
+      }
     });
     return () => {
       open = false;
@@ -48,6 +52,7 @@ export function CalculatorsScreen({ client }: { client: ApiClient }) {
 
   const calculators = listed?.kind === "ok" ? listed.data : [];
   const chosen = calculators.find((item) => item.kind === kind) ?? calculators[0];
+  const chosenWork = chosen === undefined ? undefined : work[chosen.kind];
   const domains = [...new Set(calculators.map((item) => item.domain))];
   return (
     <section className="calculators-screen" aria-labelledby="screen-heading">
@@ -55,7 +60,7 @@ export function CalculatorsScreen({ client }: { client: ApiClient }) {
         Calculators
       </h1>
       <ServiceProblem result={listed} />
-      {chosen === undefined ? null : (
+      {chosen === undefined || chosenWork === undefined ? null : (
         <>
           <nav className="calculator-list" aria-label="Calculators">
             {domains.map((domain) => (
@@ -84,7 +89,7 @@ export function CalculatorsScreen({ client }: { client: ApiClient }) {
             key={chosen.kind}
             client={client}
             calculator={chosen}
-            work={work[chosen.kind] ?? opened(chosen)}
+            work={chosenWork}
             onWork={(next) => setWork((now) => ({ ...now, [chosen.kind]: next }))}
           />
         </>
@@ -225,7 +230,9 @@ function Answer({ title, answer }: { title: string; answer: NonNullable<Calculat
 
 function AnswerTable({ table }: { table: CalculatedTable }) {
   return (
-    <div className="table-wrap">
+    // A wide table scrolls by the arrow keys too (WCAG 2.1.1).
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls takes the focus.
+    <section className="table-wrap" tabIndex={0} aria-label={table.title}>
       <table className="data-table">
         <caption>{table.title}</caption>
         <thead>
@@ -248,7 +255,7 @@ function AnswerTable({ table }: { table: CalculatedTable }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </section>
   );
 }
 
@@ -260,7 +267,9 @@ function Source({ citation }: { citation: CalculatorCitation }) {
       <p>Worked example: {citation.example}</p>
       {citation.url === null ? null : (
         <p>
-          <a href={citation.url}>{citation.url}</a>
+          <a href={citation.url} target="_blank" rel="noopener noreferrer">
+            {citation.url} (opens your browser)
+          </a>
         </p>
       )}
     </section>

@@ -10,6 +10,7 @@ import type { Calculated, Calculator, CalculatorIssue } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { FakeService } from "../test/fakes";
 import { CalculatorsScreen } from "./CalculatorsScreen";
+import { cellText } from "./draft";
 import { OWN_NUMBER } from "./fields";
 
 const CITATION = { formula: "A formula", example: "Its example 3.1", url: "https://example.org/a" };
@@ -138,7 +139,9 @@ describe("Calculators", () => {
       "0 when left empty.",
     );
     expect(screen.getByText("Worked example: Its example 3.1")).toBeVisible();
-    expect(screen.getByRole("link", { name: CITATION.url })).toHaveAttribute("href", CITATION.url);
+    expect(
+      screen.getByRole("link", { name: `${CITATION.url} (opens your browser)` }),
+    ).toHaveAttribute("href", CITATION.url);
   });
 
   it("sends numbers as numbers, leaves out what is empty, and shows the answer", async () => {
@@ -227,6 +230,58 @@ describe("Calculators", () => {
     await calculate(user);
     await waitFor(() => expect(sent(fake)).toHaveLength(2));
     expect(sent(fake)[1]).toEqual({ inputs: { events: [{ id: "valve" }] } });
+  });
+
+  it("keeps the focus in a list that was full, when a row goes", async () => {
+    const user = await shown(new FakeService());
+    await user.click(screen.getByRole("button", { name: "Fault tree" }));
+    const add = screen.getByRole("button", { name: "Add a row to Events" });
+    await user.click(add);
+    await user.click(add);
+    expect(add).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Remove row 1" }));
+    expect(add).toHaveFocus();
+  });
+
+  it("keeps the fields, and a pending answer, when the screen is drawn again", async () => {
+    const fake = new FakeService()
+      .answer("GET /v1/calculators", [TREE])
+      .answer("POST /v1/calculators/tree", answer("tree"));
+    const release = fake.hold("POST /v1/calculators/tree");
+    const client = fake.client();
+    const view = render(<CalculatorsScreen client={client} />);
+    const name = await screen.findByRole("textbox", { name: "Name 1" });
+    await calculate(userEvent.setup());
+    view.rerender(<CalculatorsScreen client={client} />);
+    release();
+    expect(await screen.findByRole("region", { name: "Answer" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Name 1" })).toBe(name);
+  });
+
+  it.each([
+    [1e-120, "1 × 10⁻¹²⁰"],
+    [5e-324, "4.94066 × 10⁻³²⁴"],
+    [-2.5e-7, "-2.5 × 10⁻⁷"],
+    [0.0000142, "0.0000142"],
+    [0.99999995, "0.99999995"],
+    [1 - 2 ** -53, "0.9999999999999999"],
+    [1, "1"],
+    [0, "0"],
+    [1040444.375, "1,040,444.375"],
+    [null, "none"],
+  ])("shows %s as %s", (value, text) => {
+    expect(cellText(value)).toBe(text);
+  });
+
+  it("sends a number too small to hold as its text, never as 0", async () => {
+    const fake = new FakeService().answer("POST /v1/calculators/stock", answer("stock"));
+    const user = await shown(fake);
+    const cost = screen.getByRole("textbox", { name: "Cost" });
+    await user.clear(cost);
+    await user.type(cost, "1e-400");
+    await calculate(user);
+    await screen.findByRole("region", { name: "Answer" });
+    expect(sent(fake)).toEqual([{ inputs: { cost: "1e-400", demand: [90, 120] } }]);
   });
 
   it("sends an own number that was not typed, so the service names it", async () => {

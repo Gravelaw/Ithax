@@ -96,7 +96,9 @@ const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 /** A number as typed, or the text itself when it is none. */
 function numberOf(text: string): number | string {
   const value = DECIMAL.test(text) ? Number(text) : Number.NaN;
-  return Number.isFinite(value) ? value : text;
+  // Too small for a number is not 0: the service refuses the text and says so.
+  const lost = value === 0 && /[1-9]/.test(text.split(/e/i)[0] ?? "");
+  return Number.isFinite(value) && !lost ? value : text;
 }
 
 /** What a field sends; `undefined` where it was left empty. */
@@ -167,10 +169,28 @@ export function placeOf(schema: CalculatorSchema, fields: Fields, path: string):
   return place;
 }
 
-/** A cell of an answer, a number with at least six figures and never an exponent. */
+const RAISED = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+/** A number below a millionth as `2.5 × 10⁻²¹`, where its zeros could not be counted. */
+function tinyText(value: number): string {
+  const [figures = "", power = ""] = value.toExponential(5).split("e-");
+  const raised = Array.from(power, (digit) => RAISED[Number(digit)]).join("");
+  return `${Number(figures)} × 10⁻${raised}`;
+}
+
+/** A number just below 1, a reliability say, with the figures that tell it from 1. */
+function nearOneText(value: number): string {
+  let figures = 6;
+  while (figures < 17 && Number(value.toPrecision(figures)) === 1) figures += 1;
+  return String(Number(value.toPrecision(Math.min(figures + 2, 17))));
+}
+
+/** A cell of an answer: a number with at least six figures, and never rounded to 0 or 1. */
 export function cellText(value: number | string | null): string {
   if (value === null) return "none";
   if (typeof value === "string") return value;
+  if (value !== 0 && Math.abs(value) < 1e-6) return tinyText(value);
+  if (value < 1 && Number(value.toPrecision(6)) === 1) return nearOneText(value);
   return planNumber(value);
 }
 

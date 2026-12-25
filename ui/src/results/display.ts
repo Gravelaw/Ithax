@@ -107,7 +107,8 @@ export function planNumber(value: number, noise = 0): string {
   const power = Number(value.toExponential().split("e")[1]);
   const digits = Math.min(Math.max(6, power + 4), 15);
   return Number(value.toPrecision(digits)).toLocaleString("en-US", {
-    maximumFractionDigits: Math.max(digits - 1 - power, 0),
+    // `toLocaleString` takes no more than 100.
+    maximumFractionDigits: Math.min(Math.max(digits - 1 - power, 0), 100),
     useGrouping: true,
   });
 }

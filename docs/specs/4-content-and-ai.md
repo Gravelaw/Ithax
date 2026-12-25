@@ -512,7 +512,7 @@ Pass criteria, independent of ids: the project validates with zero errors; the r
 
 Planned for M28 (`docs/decisions/2026-12-17-ux-redesigns.md`).
 The interface tells the user in several places to make a change "with an assistant", and nothing in the app says how.
-Help gains the page "Connect an assistant" (spec 3 "Screens", item 7):
+Help gains the page "Connect an assistant" (spec 3 "Screens", item 8):
 
 - what an assistant can do here, in three sentences: it builds, changes and runs models through the same checks, and its changes to an open model are shown for review;
 - the command that starts the MCP server, `ithax-mcp`, with its full path on this installation, and the configuration to copy for the common desktop assistants, each a text block with a Copy button; nothing is installed or written for the user;

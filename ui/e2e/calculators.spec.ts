@@ -10,8 +10,10 @@ import type { Service } from "./service";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-async function open(page: Page, service: Service): Promise<void> {
-  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+async function open(page: Page, service: Service, textSize = 100): Promise<void> {
+  await service.api("PUT", "/v1/settings", {
+    interface: { first_start_seen: true, text_size: textSize },
+  });
   await page.goto(service.url);
   await page
     .getByRole("navigation", { name: "Screens" })
@@ -58,6 +60,18 @@ test("a problem shows at its field, and the corrected form answers", async ({ pa
   await page.getByRole("button", { name: "Add a row to Basic events" }).click();
   await page.getByRole("button", { name: "Calculate" }).click();
   await expect(page.getByRole("textbox", { name: "Name 7" })).toHaveAccessibleDescription(/needs/);
+});
+
+test("a wide answer meets WCAG 2.2 AA in a small window with large text", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await open(page, service, 200);
+  await choose(page, "Safety stock in a supply chain (guaranteed service)");
+  await page.getByRole("button", { name: "Calculate" }).click();
+  await expect(page.getByRole("region", { name: "Answer" })).toBeVisible({ timeout: 25_000 });
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
 for (const scheme of ["light", "dark"] as const) {

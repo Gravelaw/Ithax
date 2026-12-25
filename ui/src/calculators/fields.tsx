@@ -2,7 +2,7 @@
  * The fields of a calculator's form, drawn from the JSON Schema of its inputs, each with the
  * service's issues beside it (issue 783). `draft.ts` holds what they show.
  */
-import { createContext, type ReactNode, useContext, useId, useRef } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useId, useRef } from "react";
 import type { CalculatorSchema, Issue } from "../api/types";
 import { IssueList } from "../components/ServiceProblem";
 import {
@@ -211,8 +211,15 @@ function Part({ schema, draft, path, required, onChange }: FieldProps) {
 function Rows({ schema, draft, path, onChange }: FieldProps) {
   const { issues, id } = useIssues(path);
   const add = useRef<HTMLButtonElement>(null);
-  const body = useRef<HTMLTableSectionElement>(null);
+  const removed = useRef(false);
   const heads = useId();
+  // The button pressed goes with its row; the focus stays in the list, on a button that a list
+  // full until then has only now enabled.
+  useEffect(() => {
+    if (!removed.current) return;
+    removed.current = false;
+    add.current?.focus();
+  });
   if (draft.is !== "rows") return null;
   const { rows } = draft;
   const change = (next: DraftRow[]) => onChange({ is: "rows", rows: next });
@@ -244,7 +251,7 @@ function Rows({ schema, draft, path, onChange }: FieldProps) {
                 <td />
               </tr>
             </thead>
-            <tbody ref={body}>
+            <tbody>
               {rows.map((row, at) => (
                 <Row
                   key={row.key}
@@ -258,8 +265,7 @@ function Rows({ schema, draft, path, onChange }: FieldProps) {
                   }
                   onRemove={() => {
                     change(rows.filter((one) => one !== row));
-                    // The button pressed goes with its row; the focus stays in the list.
-                    add.current?.focus();
+                    removed.current = true;
                   }}
                 />
               ))}
