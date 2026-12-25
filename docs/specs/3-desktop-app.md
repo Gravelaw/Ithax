@@ -969,7 +969,8 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   It shows the run's state, progress fraction and the service's message from `GET /v1/runs/{rid}/events`, which starts with the state and the latest progress ("Progress events"); a stream that closes before a final state says contact was lost and offers to connect again.
   Live key numbers are not shown: no Phase 1 adapter sends `metrics` events, and the screen says so while the run goes on; with nothing else updating, it has no "Pause updates".
   That the key numbers come to Results is said only of a run that can still end `done`, in words that hold for a plan and a deterministic run too, which have no averages or likely ranges; a run that was cancelled or failed is said to have none (M23i, #754).
-  From M21a it shows the time the run has taken since `started`, and the time left: the time taken divided by the progress fraction, less the time taken, shown once the fraction is at least 0.05 and 5 s have passed, rounded to 5 s below a minute and to the minute above, with "about"; a search or a chain, whose fraction does not move evenly, shows the time taken only.
+  While the run is `running` it tells the time since `started`, and `run_time_limit_s`, after which a run is stopped (M23i, #799; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`).
+  From M21a it shows the time a run has taken in every state, and the time left: the time taken divided by the progress fraction, less the time taken, shown once the fraction is at least 0.05 and 5 s have passed, rounded to 5 s below a minute and to the minute above, with "about"; a search or a chain, whose fraction does not move evenly, shows the time taken only.
   While a run of the open project is `queued` or `running`, the rail's Run monitor item carries a mark and the word "running" on every screen.
   When the run shown ends `done` while the screen is open, "See the results" takes the focus; nothing opens by itself.
   Cancel sends `POST /v1/runs/{rid}/cancel` for the run shown (a 409 with E188 is shown as the service's issue); what the run does next is read from its events.
@@ -1167,6 +1168,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the time a run has run (#799, M23i; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`): "Run monitor, Results and Settings", Run monitor, tells the time since the run started and the limit that stops it.
 - 2026-12-25, names refused where they are typed (#798, M23i): "Canvas behaviour", Data and Experiment screens, says that the Experiment screen sends no name the model would refuse, and renames a scenario.
 - 2026-12-25, what "Use it" set is said where it was pressed (#797, M23i): "Canvas behaviour", Data and Experiment screens.
 - 2026-12-25, plans with many decisions (#796, M23i; `docs/decisions/2026-12-25-a-plan-with-many-decisions.md`): "Canvas behaviour", Optimization models, says that the tables scroll in their own boxes under their header and beside their names, that no coefficient of the Diagram view lies over another, and that what a card cuts is shown on hover and on focus.

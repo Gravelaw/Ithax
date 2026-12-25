@@ -112,7 +112,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 10 open, 0 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 11 open, 0 closed issues)
       - Decisions and change requests (2 open, 0 closed)
         - [ ] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [ ] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
@@ -125,6 +125,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
         - [ ] #593 Results page: one comparison table, quiet trivial numbers, consistent units
         - [ ] #679 Results show the key numbers before the tables have loaded
+      - Other (1 open, 0 closed)
+        - [ ] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
     - **M21b Editing indexed models, and the review follow-ups** (open; 6 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
@@ -155,12 +157,22 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #127 Measure and optimize on low- and mid-tier hardware
         - [ ] #602 Spike: the AppImage under WSL 2, and a WebGL page in its window
-    - **M24 Spec 5: reliability, calculators and workforce** (open; 3 open, 0 closed issues)
+    - **M24 Spec 5: reliability, calculators and workforce** (open; 11 open, 0 closed issues)
+      - Chores (2 open, 0 closed)
+        - [ ] #777 Milestones may run in parallel when they do not share files; M24 runs beside M23i
+        - [ ] #784 M24: Stabilisation (fix-only)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #766 Owner decision: what spec 5's preventive-replacement row checks, since no published cost-rate example was found (#239)
-      - Features (2 open, 0 closed)
+      - Features (7 open, 0 closed)
         - [ ] #286 M24: Spec 5 reliability, calculators and workforce
         - [ ] #630 M24: inventory calculators on stockpyl
+        - [ ] #779 Calculators: the routes, the MCP tools, and the NIOSH and SPAR-H calculators
+        - [ ] #780 Reliability calculators: life data, block diagrams, redundant MTTF and fault trees
+        - [ ] #781 Learning curve on `server`
+        - [ ] #782 Absenteeism on `resource_pool`
+        - [ ] #783 Calculator screen: a form for each calculator, with the answer and its citation
+      - Research (1 open, 0 closed)
+        - [ ] #778 M24 research note: a formula and a published worked example for each calculator
     - **M26 Spec 5: design studies and surrogates** (open; 3 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
@@ -202,27 +214,35 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #614 Layout and visual defects at 1280 wide
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
-    - **M23i Interface feel: panes, motion and charts** (open; 16 open, 2 closed issues)
-      - Features (8 open, 0 closed)
+    - **M23i Interface feel: panes, motion and charts** (open; 20 open, 5 closed issues)
+      - Chores (2 open, 0 closed)
+        - [ ] #775 Docs-only pull requests that touch the specs or the design still run every check
+        - [ ] #801 The guard of the docs job misses a document read in two rare ways
+      - Features (6 open, 2 closed)
         - [ ] #695 Experiment: no Run button, and adding a scenario drops the model as written
         - [ ] #696 Large indexed plans are slow to edit and to read in the interface
-        - [ ] #711 States and elevation: hover, pressed, selected and three levels
-        - [ ] #712 Motion for dialogs, menus and the side panel
         - [ ] #713 One chart theme: tooltips, transitions and a dot with its likely range
         - [ ] #714 Resizable and collapsible panes that are remembered
         - [ ] #715 Drag and drop: a palette preview, files onto Data, and row reordering
         - [ ] #716 M23i: Interface feel: panes, motion and charts (parent)
-      - Fixes and bugs (4 open, 1 closed)
+        - [x] #711 States and elevation: hover, pressed, selected and three levels
+        - [x] #712 Motion for dialogs, menus and the side panel
+      - Fixes and bugs (3 open, 2 closed)
         - [ ] #693 Results: a plan with more than a few decisions cannot be read
         - [ ] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
         - [ ] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
-        - [ ] #769 The weekly mutation run never finishes: its runner is lost partway
         - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
-      - Other (4 open, 1 closed)
+        - [x] #769 The weekly mutation run never finishes: its runner is lost partway
+      - Other (9 open, 1 closed)
         - [ ] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [ ] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
         - [ ] #754 Small wording gaps: a refused import does not name its file, and a cancelled run still promises averages
         - [ ] #758 The other screens read a hand-edited model file as if it kept the schema
+        - [ ] #795 Typing on in a plan can lose or misplace a value: focus after a rename, and edits made during a save
+        - [ ] #796 Plan: the table and the diagram cannot be read with more than a few decisions
+        - [ ] #797 Data: the waiting question falls outside its card, and Use it looks as if it failed
+        - [ ] #798 Experiment: a scenario named "3 agents" is accepted and then blocks Run, with no way to rename it
+        - [ ] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
   - **Planning workbench**
     - **M30 Planning: templates on today's engines** (open; 3 open, 0 closed issues)
@@ -244,7 +264,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
-  - **Backlog** (21 open issues with no milestone)
+  - **Backlog** (23 open issues with no milestone)
     - Chores (5 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -264,8 +284,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #191 Carry validation warnings in the run response, as part of the Phase 3 API review
       - [ ] #273 M23–M26: Spec 5's models (parent of the four milestones' issues)
       - [ ] #616 Process constructs left by M19: an assign block, preemptive priority, per-class metrics
-    - Fixes and bugs (1 open, 0 closed)
+    - Fixes and bugs (3 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
+      - [ ] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
+      - [ ] #787 An optimization plan can be reported optimal while it breaks its own constraints (large fixed-charge limits)
     - Other (1 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
     - Research (2 open, 0 closed)

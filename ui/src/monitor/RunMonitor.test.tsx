@@ -7,7 +7,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Project } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
-import { FakeService, type FakeSocket } from "../test/fakes";
+import { SettingsProvider } from "../settings/SettingsContext";
+import { FakeService, type FakeSocket, SETTINGS } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
 import { CANCEL_WAIT, chooseRun, NO_LIVE_NUMBERS, RunMonitor } from "./RunMonitor";
 
@@ -31,6 +32,17 @@ function monitor(fake: FakeService, runId?: string) {
   const go = vi.fn();
   const view = render(
     <RunMonitor client={fake.client()} project={PROJECT} runId={runId} onGo={go} />,
+    {
+      wrapper: ({ children }) => (
+        <SettingsProvider
+          client={fake.client()}
+          initial={{ ...SETTINGS, run_time_limit_s: 90 }}
+          root={document.documentElement}
+        >
+          {children}
+        </SettingsProvider>
+      ),
+    },
   );
   return { go, view, user: userEvent.setup() };
 }
@@ -50,6 +62,26 @@ function projectSocket(fake: FakeService): FakeSocket {
   if (socket === undefined) throw new Error("no project socket");
   return socket;
 }
+
+describe("how long a run has run (issue 799)", () => {
+  it("says it, and the limit that stops it, only while the run runs", async () => {
+    const started = new Date(Date.now() - 65_000).toISOString();
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ state: "running", fraction: 0, started, ended: null }),
+    ]);
+    monitor(fake);
+    const socket = await runSocket(fake);
+    socket.open();
+    expect(screen.queryByRole("timer")).toBeNull();
+    act(() => socket.emit({ type: "state", state: "running" }));
+    expect((await screen.findByRole("timer")).textContent).toMatch(/^1 min [5-9] s$/);
+    expect(
+      screen.getByText(/A run is stopped after 1 min 30 s, the limit in Settings\./),
+    ).toBeVisible();
+    act(() => socket.emit({ type: "state", state: "done" }));
+    expect(screen.queryByRole("timer")).toBeNull();
+  });
+});
 
 describe("which run the monitor shows", () => {
   it("takes the most recent unfinished run, else the most recent", () => {
