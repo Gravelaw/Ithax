@@ -8,6 +8,7 @@ raises: what is wrong with one is an issue at its place.
 
 from ithax.calculators.calculator import Answer, Calculation, Calculator, Citation, Table, Value
 from ithax.calculators.comparing import COMPARE_GROUPS
+from ithax.calculators.decisions import DECISION_TREE
 from ithax.calculators.ergonomics import NIOSH_LIFTING
 from ithax.calculators.fault_trees import FAULT_TREE
 from ithax.calculators.human_reliability import SPAR_H
@@ -50,5 +51,6 @@ _LISTED = (
     DEFECTIVES_CHART,
     LOAN,
     INVESTMENT,
+    DECISION_TREE,
 )
 CALCULATORS: dict[str, Calculator] = {item.kind: item for item in _LISTED}
