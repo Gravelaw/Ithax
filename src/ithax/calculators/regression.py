@@ -17,15 +17,24 @@ from ithax.calculators.answers import Answer, Cell, Column, Table, Value, figure
 from ithax.calculators.bounded import CALCULATOR_LIMITS
 from ithax.calculators.calculator import Calculator, Citation
 from ithax.calculators.comparing import CONFIDENCE, MEASUREMENTS, names_differ
-from ithax.calculators.fields import Field, Group, Name, Place, Problems, Rows
+from ithax.calculators.fields import (
+    Field,
+    Group,
+    Name,
+    Place,
+    Problems,
+    Rows,
+    alike,
+    rounding,
+)
 from ithax.model.issues import quoted
 
 __all__ = ["LINEAR_REGRESSION"]
 
 #: The share of a factor, left by the others, below which least squares loses its effect's digits.
 _LEAST_SHARE = 1e-8
-#: The share of the outcome's size below which what the fit leaves of it is rounding.
-_EXACT = 1e-10
+#: How many roundings of the numbers given may be all that is left of a column.
+_ROUNDINGS = 4
 #: The variance inflation above which a factor's own effect cannot be told from the others'.
 _INFLATED = 10
 _FEW_ROWS_A_FACTOR = 10
@@ -57,13 +66,12 @@ def _scaled(values: Sequence[float]) -> _Scaled:
     import numpy
 
     column = numpy.array(values, float)
-    rounding = float(numpy.spacing(numpy.abs(column).max()))
     first = column[0]
     column -= first  # first, so that a mean far from 0 loses no digits
     middle = column.mean()
     column -= middle
     size = float(numpy.abs(column).max())
-    return _Scaled(float(first + middle), size, rounding / size, column / size)
+    return _Scaled(float(first + middle), size, rounding(values) / size, column / size)
 
 
 def _fits(values: Mapping[str, Any], problems: Problems) -> bool:
@@ -81,7 +89,7 @@ def _fits(values: Mapping[str, Any], problems: Problems) -> bool:
         if len(given) != len(outcome):
             message = f"{name} has {len(given):,} values and the outcome {len(outcome):,}."
             problems.add(place, message, "Give one value for each row, in the same order.")
-        elif min(given) == max(given):
+        elif alike(given):
             message = f"The values of {name} are all alike, so no effect can be seen in them."
             problems.add(place, message, "Leave it out, or give rows where it varies.")
     if len(problems.issues) == before and len(outcome) < len(factors) + 2:
@@ -96,8 +104,7 @@ def _inflation(factors: Sequence[_Scaled]) -> list[float | None]:
     time of day leaves of the time since the start."""
     import numpy
 
-    least = max(_LEAST_SHARE, *(4 * one.rounding for one in factors))
-
+    least = max(_LEAST_SHARE, *(_ROUNDINGS * one.rounding for one in factors))
     found: list[float | None] = []
     for at, factor in enumerate(factors):
         others = [one.values for place, one in enumerate(factors) if place != at]
@@ -110,6 +117,19 @@ def _inflation(factors: Sequence[_Scaled]) -> list[float | None]:
     return found
 
 
+def _exact(outcome: _Scaled, factors: Sequence[_Scaled], columns: Any) -> bool:  # noqa: ANN401
+    """Whether the fit leaves no more of ``outcome`` than the numbers given are rounded by: its own,
+    and each factor's as far as its slope carries it into the outcome."""
+    import numpy
+
+    slopes = numpy.linalg.lstsq(columns, outcome.values)[0]
+    left = float(numpy.sqrt(numpy.mean((outcome.values - columns @ slopes) ** 2)))
+    carried = sum(
+        abs(slope) * one.rounding for slope, one in zip(slopes[1:].tolist(), factors, strict=True)
+    )
+    return left <= _ROUNDINGS * (outcome.rounding + carried)
+
+
 def _fitted(
     outcome: _Scaled, factors: Sequence[_Scaled], inflation: Sequence[float | None], alpha: float
 ) -> _Fit:
@@ -120,8 +140,10 @@ def _fitted(
         warnings.simplefilter("ignore")  # its imports, and a residual of 0 where the fit is exact
         from statsmodels.regression.linear_model import OLS
 
-        columns = [numpy.ones(len(outcome.values)), *(one.values for one in factors)]
-        fit = OLS(outcome.values, numpy.column_stack(columns)).fit(method="pinv")
+        columns = numpy.column_stack(
+            [numpy.ones(len(outcome.values)), *(one.values for one in factors)]
+        )
+        fit = OLS(outcome.values, columns).fit(method="pinv")
         # The constant in the units given, and each slope still in scaled ones: ``units`` turns them
         # back at the end, so that no unit makes a square overflow or vanish on the way. The errors
         # are lengths of rows, not sums of variances that cancel where factors are nearly alike.
@@ -130,7 +152,7 @@ def _fitted(
         units = numpy.array([outcome.size, *(outcome.size / one.size for one in factors)])
         effects = back @ fit.params
         effects[0] += outcome.middle / outcome.size
-        if fit.ssr <= _EXACT**2 * fit.centered_tss:
+        if _exact(outcome, factors, columns):
             rows = [(one, 0.0, one, one, None, None) for one in (effects * units).tolist()]
             return _Fit(_with(rows, inflation), None, None, 1.0, 0.0, int(fit.df_resid))
         errors = numpy.linalg.norm(back @ fit.model.pinv_wexog, axis=1) * fit.mse_resid**0.5

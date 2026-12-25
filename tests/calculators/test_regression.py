@@ -232,3 +232,53 @@ def test_a_range_is_said_with_every_figure() -> None:
     serial = [1234567.0 + at for at in range(12)]
     told = " ".join(answered([float(at % 5) for at in range(12)], {"serial": serial}).not_shown)
     assert "'serial' below 1,234,567 or above 1,234,578" in told
+
+
+NOISE = [5.0, -7, 3, 8, -6, -4, 9, -2, -8, 2]
+
+
+@pytest.mark.parametrize("slope", [1.0, 1e6, 1e11])
+def test_scatter_small_beside_the_slope_is_still_scatter(slope: float) -> None:
+    """The scatter is a ten-thousand-millionth of the outcome in the last."""
+    line = [slope * at + one for at, one in enumerate(NOISE)]
+    answer = answered(line, {"x": [float(at) for at in range(10)]})
+    assert value(answer, "residual_sd") == pytest.approx(6.549177573, rel=1e-3)
+    assert not any("exactly" in one for one in answer.not_shown)
+
+
+def exact_cases() -> list[tuple[list[float], dict[str, list[float]]]]:
+    at = [float(one) for one in range(2000)]
+    wave = [math.sin(one) for one in at]
+    near = [a + 1e-4 * b for a, b in zip(at, wave, strict=True)]
+    return [
+        ([1.7e9 + 0.1 * one for one in range(10)], {"x": [float(one) for one in range(10)]}),
+        ([0.1 * one + 0.7 for one in at], {"x": at}),
+        ([0.3 * a - 1e5 * b + 7 for a, b in zip(at, wave, strict=True)], {"a": at, "b": wave}),
+        ([3.0 * one for one in near], {"near": near, "a": at}),
+        ([0.1 + 1e3 * one for one in near], {"near": near, "a": at}),
+    ]
+
+
+@pytest.mark.parametrize("case", range(5))
+def test_what_only_rounding_leaves_has_no_p_value(case: int) -> None:
+    outcome, factors = exact_cases()[case]
+    answer = answered(outcome, factors)
+    assert (value(answer, "residual_sd"), value(answer, "p")) == (0, None)
+
+
+ROUNDED = [0.3, 0.1 + 0.2, 0.3, 0.1 + 0.2, 0.3, 0.3]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "factors", "path"),
+    [
+        ([3, 1, 4, 1, 5, 9], {"a": ROUNDED, "b": [1, 5, 2, 8, 3, 4]}, "/inputs/factors/0/values"),
+        ([3, 1, 4, 1, 5, 9], {"a": ROUNDED}, "/inputs/factors/0/values"),
+        (ROUNDED, {"b": [1, 5, 2, 8, 3, 4]}, "/inputs/outcome/values"),
+    ],
+)
+def test_a_list_that_only_rounding_moves_is_constant(
+    outcome: list[float], factors: dict[str, list[float]], path: str
+) -> None:
+    (issue,) = REGRESSION.calculate_here(asked(outcome, factors)).issues
+    assert (issue.code, issue.path) == ("E412", path) and "all alike" in issue.message

@@ -20,7 +20,16 @@ from typing import Any
 from ithax.calculators.answers import Answer, Column, Table, Value
 from ithax.calculators.bounded import CALCULATOR_LIMITS
 from ithax.calculators.calculator import Calculator, Citation
-from ithax.calculators.fields import Choice, Field, Group, Name, Number, Problems, Rows
+from ithax.calculators.fields import (
+    Choice,
+    Field,
+    Group,
+    Name,
+    Number,
+    Problems,
+    Rows,
+    alike,
+)
 from ithax.model.issues import quoted
 
 __all__ = ["COMPARE_GROUPS", "CONFIDENCE", "MEASUREMENTS", "names_differ"]
@@ -87,9 +96,7 @@ def _comparable(groups: Sequence[Mapping[str, Any]], own: bool, problems: Proble
         hint = "Give fewer groups, or choose the same spread if they vary alike."
         problems.add(("inputs", "groups"), message, hint)
         return False
-    constant = [
-        at for at, group in enumerate(groups) if min(group["values"]) == max(group["values"])
-    ]
+    constant = [at for at, group in enumerate(groups) if alike(group["values"])]
     if not own and len(constant) == len(groups):
         message = "No group's values vary, so nothing shows how far chance moves a mean."
         problems.add(("inputs", "groups"), message, "Give values measured more finely.")

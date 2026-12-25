@@ -11,6 +11,7 @@ Reading never raises.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeAlias
@@ -33,7 +34,9 @@ __all__ = [
     "Problems",
     "QuantityOf",
     "Rows",
+    "alike",
     "read_inputs",
+    "rounding",
 ]
 
 #: An input of a calculator is missing, unknown, of the wrong kind or outside its range.
@@ -291,6 +294,17 @@ class Rows:
                 return None
             read.append(self.kind.read(item, f"{title}, item {at + 1}", (*place, at), problems))
         return read if len(problems.issues) == before else None
+
+
+def rounding(values: Sequence[float]) -> float:
+    """How finely the largest of ``values`` can be told from the next number."""
+    return math.ulp(max(abs(one) for one in values))
+
+
+def alike(values: Sequence[float]) -> bool:
+    """Whether ``values`` differ by no more than rounding, as 0.3 does from 0.1 + 0.2: such a
+    difference says nothing of how they vary."""
+    return max(values) - min(values) <= 8 * rounding(values)
 
 
 def read_inputs(
