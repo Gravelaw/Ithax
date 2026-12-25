@@ -101,9 +101,28 @@ def test_cut_sets_too_many_to_list_leave_the_exact_value() -> None:
     below = math.fsum(math.comb(100, k) * 0.01**k * 0.99 ** (100 - k) for k in range(3))
     assert values["probability"] == pytest.approx(1 - below, rel=1e-10)
     assert (values["cut_sets"], values["rare_event"], values["upper_bound"]) == (
-        *("the smallest", None, None),
+        *("not all: those of up to 2 events, and only some of the larger ones", None, None),
     )
     assert len(answer.tables[0].rows) == 1000
+
+
+def test_a_list_that_may_miss_the_most_probable_cut_set_says_so() -> None:
+    """33 gates of three events, the last by far the most probable, past what is tried."""
+    basic = events(*[0.001] * 96, *[0.5] * 3)
+    trios = [gate(f"g{at}", "and", *(f"e{3 * at + one}" for one in range(3))) for at in range(33)]
+    top = gate("top", "or", *(trio["id"] for trio in trios))
+    values, answer = answered({"events": basic, "groups": [*trios, top]})
+    assert values["probability"] == pytest.approx(0.125, rel=1e-6)
+    assert values["cut_sets"].startswith("not all: those of up to 2 events")
+    assert len(answer.tables[0].rows) < 33
+
+
+def test_a_large_vote_is_answered_without_its_cut_sets() -> None:
+    vote = gate("vote", "k_of_n", *(f"e{at}" for at in range(60)), needed=30)
+    values, answer = answered({"events": events(*[0.5] * 60), "groups": [vote]})
+    assert values["probability"] == pytest.approx(0.5 + math.comb(60, 30) / 2**61, rel=1e-12)
+    assert values["cut_sets"] == "none: each has more than 3 events, too many to try"
+    assert not answer.tables
 
 
 def test_a_tree_that_does_not_fit_together_is_e412() -> None:
