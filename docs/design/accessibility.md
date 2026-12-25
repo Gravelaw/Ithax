@@ -52,7 +52,7 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Add a flow (system dynamics) | Focus Flow in the palette, Enter; choose each end, a stock or "Outside the model", in the Link dialog | Connect |
 | Add a transition (agents) | Select a state, press C, choose the other state, Enter | Connect |
 | Change what a flow, a transition or a contact names | In the side panel, the From, To and "By contact with" pickers | Connect |
-| Use one item in another's expression | Tab to the expression, then "Insert a name" | Connect |
+| Use one item in another's expression | Tab to the expression, then "Name to insert" and Insert | Connect |
 | Add a state | Select the population, Tab to "Add state" | Add |
 | Move a cloud, resize a population | In the side panel, the "Position" and size fields | |
 | Disconnect | Select the connection, Delete; or the picker's "Not connected" | Connect |
@@ -87,7 +87,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 | Drag a block to move it | The side panel's "Position" fields (x, y); or the context menu's "Move to…" which then takes one click on the canvas |
 | Drag from one stock, or empty canvas, to another to add a flow | Choose Flow, then click each end |
 | Drag a pipe's end or a transition's end | The side panel's From and To pickers |
-| Drag from an item's grip to use it in another's expression (not built) | Click into the expression, then click the item; or "Insert a name" |
+| Drag from an item's grip to use it in another's expression (not built) | Click into the expression, then click the item; or "Name to insert" and Insert |
 | Drag from a state's grip to another state | Choose Transition, then click each state |
 | Drag from a state's grip to a transition's label | The side panel's "By contact with" picker |
 | Drag a cloud, a state or a population's corner | The side panel's "Position" and size fields |

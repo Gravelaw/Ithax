@@ -32,11 +32,11 @@ function show(setting: SettingDescription, issues: Issue[] = []) {
   });
   const component = MODEL.components?.[2];
   if (component === undefined) throw new Error("no flow");
-  render(
+  const field = (model: Model) => (
     <>
       <SettingField
         ctx={{
-          model: MODEL,
+          model,
           component,
           issues: new Map([[`/${setting.name}`, issues]].filter(([, list]) => list?.length) as []),
           readOnly: false,
@@ -46,21 +46,33 @@ function show(setting: SettingDescription, issues: Issue[] = []) {
         segments={[setting.name]}
       />
       <button type="button">Elsewhere</button>
-    </>,
+    </>
   );
-  return { sent, user: userEvent.setup() };
+  const { rerender } = render(field(MODEL));
+  return {
+    sent,
+    user: userEvent.setup(),
+    change: (model: Model) => rerender(field(model)),
+  };
 }
 
 const RATE_BOX = () => screen.getByRole("textbox", { name: "Rate" });
-const NAMES = () => screen.getByRole("combobox", { name: "Insert a name into Rate" });
+const NAMES = () => screen.getByRole("combobox", { name: "Name to insert into Rate" });
+const INSERT = () => screen.getByRole("button", { name: "Insert" });
 
 describe("an expression setting", () => {
   it("puts a chosen name in the draft at the caret, and sends it once it is committed", async () => {
     const { sent, user } = show(RATE);
     await user.click(RATE_BOX());
     (RATE_BOX() as HTMLInputElement).setSelectionRange(0, 1);
+    // The arrow keys choose each name they pass, so choosing one puts nothing in.
+    expect(INSERT()).toBeDisabled();
+    await user.selectOptions(NAMES(), "body");
     await user.selectOptions(NAMES(), "$rate");
+    expect(RATE_BOX()).toHaveValue("2 * bag");
+    await user.click(INSERT());
     expect(RATE_BOX()).toHaveValue("$rate * bag");
+    expect(NAMES()).toHaveValue("");
     expect(RATE_BOX()).toHaveFocus();
     expect((RATE_BOX() as HTMLInputElement).selectionStart).toBe("$rate".length);
     expect(sent).toEqual([]);
@@ -73,6 +85,29 @@ describe("an expression setting", () => {
   it("says what unit of time a rate is per", () => {
     show(RATE);
     expect(RATE_BOX()).toHaveAccessibleDescription("per h");
+  });
+
+  it("adds the name at the end when the keyboard has selected the whole text", async () => {
+    const { sent, user } = show(RATE);
+    await user.tab();
+    expect(RATE_BOX()).toHaveFocus();
+    (RATE_BOX() as HTMLInputElement).select();
+    await user.tab();
+    await user.selectOptions(NAMES(), "body");
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(RATE_BOX()).toHaveValue("2 * bag body");
+    expect(RATE_BOX()).toHaveFocus();
+    expect(sent).toEqual([]);
+  });
+
+  it("forgets a chosen name that has gone from the model", async () => {
+    const { change, user } = show(RATE);
+    await user.selectOptions(NAMES(), "$rate");
+    expect(INSERT()).toBeEnabled();
+    change({ ...MODEL, parameters: {} });
+    expect(NAMES()).toHaveValue("");
+    expect(INSERT()).toBeDisabled();
   });
 
   it("offers the other items, the parameters and time, not the item itself", () => {

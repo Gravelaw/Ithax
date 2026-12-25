@@ -116,20 +116,17 @@ const STEPPED_EMPTY =
 const FOR_CHANCE: readonly string[] = ["warmup", "replications"];
 
 /**
- * The fields of an experiment of `model`. One its domain does not allow is left out, unless the
- * experiment holds it: then the service's issue shows there, and it can be cleared.
+ * The fields of an experiment of `model`: those its domain allows. The service takes no edit of a
+ * file that holds another (E186), so one is named by its issue and has no field.
  */
-export function fieldsOf(model: Model, experiment: Experiment): readonly ExperimentField[] {
-  const { stepped } = notationOf(model.domain);
-  if (!stepped && !hasOwn(experiment, "time_step")) return FIELDS;
-  const step = { ...TIME_STEP, required: stepped };
+export function fieldsOf(model: Model): readonly ExperimentField[] {
+  if (!notationOf(model.domain).stepped) return FIELDS;
   const all = FIELDS.flatMap((field) =>
     field.key === "length"
-      ? [field, step]
-      : [stepped && field.key === "record_interval" ? { ...field, empty: STEPPED_EMPTY } : field],
+      ? [field, TIME_STEP]
+      : [field.key === "record_interval" ? { ...field, empty: STEPPED_EMPTY } : field],
   );
-  if (!isDeterministic(model.domain)) return all;
-  return all.filter(({ key }) => !FOR_CHANCE.includes(key) || hasOwn(experiment, key));
+  return isDeterministic(model.domain) ? all.filter(({ key }) => !FOR_CHANCE.includes(key)) : all;
 }
 
 /**

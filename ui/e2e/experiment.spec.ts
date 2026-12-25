@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import type { Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -244,3 +245,74 @@ test("the experiment is run where it is set up, with today's model among its opt
   // Each option is compared with today's: the later one minus the baseline.
   await expect(page.getByText(/tills_3.*baseline/).first()).toBeVisible();
 });
+
+/** A project of the template, opened on its Experiment screen. */
+async function openTemplate(page: Page, service: Service, template: string): Promise<string> {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const made = await service.api("POST", "/v1/projects", { name: "Steps", template });
+  const { id } = made.body as { id: string };
+  await page.goto(service.url);
+  await page.getByRole("heading", { name: "Projects" }).waitFor();
+  await page.evaluate((pid) => {
+    window.location.hash = `#/experiment/${pid}`;
+  }, id);
+  await expect(page.getByRole("heading", { name: "base", exact: true })).toBeVisible();
+  await settled(page);
+  return id;
+}
+
+for (const [template, domain, repeats, step] of [
+  ["drug_infusion", "system_dynamics", 0, "0.5"],
+  ["epidemic_agents", "agent", 1, "0.05"],
+] as const) {
+  test(`a new experiment that runs by steps has no problem, and shows its results (${domain})`, async ({
+    page,
+    service,
+  }) => {
+    const pid = await openTemplate(page, service, template);
+    const held = async () =>
+      (
+        (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+          model: { time_unit?: string; experiments: Record<string, unknown>[] };
+        }
+      ).model;
+    const [base] = (await held()).experiments;
+    // Where every run is the same, nothing asks for repeats or a warm-up.
+    await expect(page.getByRole("textbox", { name: "Repeat runs" })).toHaveCount(repeats);
+    await expect(page.getByRole("textbox", { name: "Settling-in time" })).toHaveCount(repeats);
+    const id = page.getByRole("textbox", { name: "New experiment id" });
+    await id.fill("short");
+    await page.getByRole("button", { name: "Add experiment" }).click();
+    await expect(page.getByRole("heading", { name: "short", exact: true })).toBeVisible();
+    await settled(page);
+    const { length, time_step } = base ?? {};
+    // The service gives a model with chance in it a number of repeats.
+    const given = repeats === 0 ? {} : { replications: 30 };
+    expect((await held()).experiments[1]).toEqual({ id: "short", length, time_step, ...given });
+    await enter(page, "Time step", step);
+    if (repeats > 0) await enter(page, "Repeat runs", "3");
+    const checked = await service.api("POST", `/v1/projects/${pid}/validate`);
+    expect((checked.body as { issues: unknown[] }).issues).toEqual([]);
+
+    const unit = page.getByRole("combobox", { name: "Time unit of the model" });
+    await expect(unit).toHaveCount(repeats === 0 ? 1 : 0);
+    if (repeats === 0) {
+      await unit.selectOption("d");
+      await settled(page);
+      expect((await held()).time_unit).toBe("d");
+      await page.getByRole("button", { name: /^Undo/ }).click();
+      await expect(unit).toHaveValue("h");
+      await settled(page);
+    }
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+    }
+
+    await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
+    await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
+    await page.getByRole("button", { name: "See the results" }).click();
+    await expect(page.locator(".headline-card")).toBeVisible();
+    await expect(page.locator("#main, main").first()).not.toContainText("NaN");
+  });
+}

@@ -36,7 +36,7 @@ import {
   timeUnit,
 } from "../canvas/model";
 import { isDeterministic, notationOf } from "../canvas/notations/registry";
-import { hasOwn, own } from "../canvas/own";
+import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
@@ -332,11 +332,11 @@ function ExperimentForm({
 }) {
   const at = experimentPointer(model, experiment.id) ?? "";
   const scenarios = scenariosOf(experiment);
-  const fields = fieldsOf(model, experiment);
+  const fields = fieldsOf(model);
   const shownHere = [
     ...fields.map((field) => `${at}/${field.key}`),
     `${at}/scenarios`,
-    `${at}/search`,
+    ...(notationOf(model.domain).stepped ? [] : [`${at}/search`]),
   ];
   const other = issuesAt(issues, at).filter(
     (issue) => !shownHere.some((path) => issue.path === path || issue.path.startsWith(`${path}/`)),
@@ -381,9 +381,10 @@ function ExperimentForm({
   );
 }
 
+/** A model's `time_unit`, in a domain that has one: what its rates are read in (spec 5). */
 function TimeUnit({ model, issues, readOnly, writes }: Parts) {
   const busy = useBusy();
-  const unit = timeUnit(model);
+  const unit = notationOf(model.domain).hasTimeUnit ? timeUnit(model) : null;
   if (unit === null) return null;
   const known = TIME_UNITS.includes(unit as (typeof TIME_UNITS)[number]);
   return (
@@ -1002,8 +1003,7 @@ function Optimization({
         Add constraint
       </button>
       <p className="hint">The metrics to choose from are those the model's blocks report.</p>
-      {experiment === undefined ? null : notationOf(model.domain).stepped &&
-        !hasOwn(experiment, "search") ? (
+      {experiment === undefined ? null : notationOf(model.domain).stepped ? (
         <p className="muted">
           An experiment of this kind of model cannot search. Compare scenarios instead.
         </p>
