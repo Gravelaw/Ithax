@@ -1521,9 +1521,10 @@ li[data-held] {
   overflow-wrap: anywhere;
 }
 
-/* A goal of a hundred coefficients scrolls here, by the wheel or the card's keys. */
+/* A goal of a hundred coefficients scrolls here, by the wheel or the card's keys. A few lines
+   stay in a low window with large text, where the diagram scrolls to them. */
 .plan-card-words {
-  max-height: min(18rem, calc(100cqh - 8rem));
+  max-height: max(5rem, min(18rem, 100cqh - 8rem));
   overflow-y: auto;
   overscroll-behavior: contain;
 }

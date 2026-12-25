@@ -238,6 +238,16 @@ for (const text_size of [100, 200]) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.keyboard.press("End");
     await expect.poll(seen).toEqual([false, true]);
+    // A low window leaves the words a few lines.
+    await page.setViewportSize({ width: 1280, height: 500 });
+    const lines = () =>
+      page
+        .locator(".plan-card-words")
+        .evaluate(
+          (words) => words.clientHeight / Number.parseFloat(getComputedStyle(words).fontSize),
+        );
+    await expect.poll(lines).toBeGreaterThan(4);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.keyboard.press("Home");
     await expect.poll(seen).toEqual([true, false]);
     for (let press = 0; press < 200; press += 1) await page.keyboard.press("ArrowDown");
