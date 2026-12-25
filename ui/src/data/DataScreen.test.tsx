@@ -401,6 +401,33 @@ describe("files", () => {
     expect(screen.queryByText(/was not imported/)).toBeNull();
   });
 
+  const pressed = (name: string) => screen.getByRole("button", { name });
+  it.each<[string, string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>]>([
+    ["a fit", `POST ${DATA}/old.csv/fit`, (user) => user.click(pressed("Fit a distribution"))],
+    [
+      "a unit change",
+      `PATCH ${DATA}/old.csv`,
+      (user) =>
+        user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min"),
+    ],
+    [
+      "a removal",
+      `DELETE ${DATA}/old.csv`,
+      async (user) => {
+        await user.click(pressed("Remove old.csv"));
+        await user.click(pressed("Remove"));
+      },
+    ],
+  ])("says a file is no longer imported when %s does not find it (issue 754)", async (...row) => {
+    const [, route, act] = row;
+    const { fake, user } = renderScreen({ files: [entry("old.csv")] });
+    await screen.findByRole("heading", { name: "old.csv" });
+    fake.answer(route, errorBody("E185", "The project has no imported file 'old.csv'."), 404);
+    await act(user);
+    expect(await screen.findByText("old.csv is no longer imported.")).toBeVisible();
+    expect(screen.queryByText(/has no fit|keeps the unit|was not removed/)).toBeNull();
+  });
+
   it("lists a file imported in another window when the data event comes (issue 266)", async () => {
     const { fake } = renderScreen();
     await screen.findByText("No files imported yet.");

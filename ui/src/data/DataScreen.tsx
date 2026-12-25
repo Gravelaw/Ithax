@@ -432,7 +432,7 @@ function DataParts({
     unit: string | null,
   ): DataFile[] | null => {
     if (result.kind !== "ok") {
-      setProblem({ file: target.name, refused: `keeps the unit of ${name} it had`, result });
+      setProblem(listedProblem(target.name, `keeps the unit of ${name} it had`, result));
       return files;
     }
     setProblem(null);
@@ -512,7 +512,7 @@ function DataParts({
       () => client.deleteData(pid, name),
       (result) => {
         if (result.kind !== "ok") {
-          setProblem({ file: name, refused: "was not removed", result });
+          setProblem(listedProblem(name, "was not removed", result));
           return;
         }
         setProblem(null);
@@ -533,8 +533,7 @@ function DataParts({
     file: string,
     name: string,
   ) => {
-    const refused = `has no fit of ${name}`;
-    setProblem(result.kind === "ok" ? null : { file, refused, result });
+    setProblem(result.kind === "ok" ? null : listedProblem(file, `has no fit of ${name}`, result));
     setFit(result.kind === "ok" && listing !== null ? { listing, body: result.data } : null);
   };
 
@@ -1082,6 +1081,13 @@ interface FileProblem {
   file: string;
   refused: string;
   result: ApiResult<unknown>;
+}
+
+/** The problem of a request about a file listed here: one the service no longer finds (E185) was
+ * removed elsewhere, so `refused` is not true of it (issue 754). */
+function listedProblem(file: string, refused: string, result: ApiResult<unknown>): FileProblem {
+  const gone = result.kind === "refused" && result.status === 404 && result.error.code === "E185";
+  return { file, refused: gone ? "is no longer imported" : refused, result };
 }
 
 /** The file a problem is about, first: it may be another than the one shown below it. With no
