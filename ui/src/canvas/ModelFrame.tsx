@@ -1,49 +1,20 @@
-/**
- * The frame of a screen other than the Canvas that changes the model (the Data and
- * Experiment screens, AKS-120): the same `CanvasSession` class and the same rules as the
- * Canvas (spec 3 "Canvas behaviour", Save and External edits; the AKS-136 and AKS-137
- * readings).
- *
- * 1. One write at a time: while a write or a reload awaits its answer, every control that
- *    changes the model is unavailable (`BusyContext`), and a change tried anyway is not
- *    made and a notice says so.
- * 2. Every action is a plan the session builds from the model shown.
- * 3. No draft outlives a change to the model shown (`RevisionContext`, `useDraft`).
- * 4. Names the model holds are read through `own.ts`.
- * 5. Nothing is queued or kept to be sent later.
- * 6. Another client's write reloads the model, names the client and lists the changes to
- *    review with Accept and Reject, as the Canvas does.
- *
- * The top bar holds the save state, "N changes to review", Undo, Redo and what the screen adds.
- */
-import { ArrowUUpLeftIcon, ArrowUUpRightIcon } from "@phosphor-icons/react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Model, ModelWriteBody, Project, SchemaBody } from "../api/types";
-import { Notice } from "../components/Notice";
-import { Presence } from "../components/Presence";
-import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
+import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
 import { useSettings } from "../settings/SettingsContext";
 import { BusyContext, RevisionContext } from "./busy";
 
 export { useDraft } from "./busy";
 
+import { ModelNotices, ModelTools, useFrame } from "./frame";
 import { type EditPlan, editsWrite } from "./plans";
-import {
-  OutsideNotice,
-  type ReviewActions,
-  ReviewContext,
-  ReviewCount,
-  ReviewList,
-  ReviewNotice,
-  UnsavedNotices,
-} from "./ReviewParts";
+import { ReviewContext, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
-import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
+import { type CanvasSession, marksOf, type SessionState } from "./session";
 import "./screens.css";
-import { NOTICE_MS, SaveState } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
 
 /** Said when a change is tried while a write awaits its answer: it is not made. */
@@ -199,126 +170,58 @@ export function ModelFrame({
   /** Shows a change of the review list, where the screen can (`ReviewList`). */
   onShow?: (item: Change) => void;
 }) {
-  const [notice, setNotice] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(0);
+  const frame = useFrame(session, state.failing, WAIT_MODEL);
+  const { free, say } = frame;
   const [openReview, setOpenReview] = useState(0);
-
-  useEffect(() => {
-    if (notice === null) return;
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [notice]);
 
   // "N changes to review" moves the focus to the list.
   useLayoutEffect(() => {
     if (openReview > 0) document.getElementById("review-heading")?.focus();
   }, [openReview]);
 
-  const free = useCallback(() => {
-    if (session.getState().busy) setNotice(WAIT_MODEL);
-    return session.canWrite();
-  }, [session]);
-
   const writes: ModelWrites = useMemo(
     () => ({
       free,
       edit: (label, edits) =>
         free() ? session.write(editsWrite(label, edits)) : Promise.resolve(null),
-      say: setNotice,
+      say,
     }),
-    [free, session],
-  );
-
-  const review: ReviewActions = useMemo(
-    () => ({
-      accept: (key) => {
-        if (free()) session.accept(key);
-      },
-      reject: (key) => {
-        if (free()) void session.reject(key);
-      },
-      acceptAll: () => {
-        if (free()) session.acceptAll();
-      },
-      rejectAll: () => {
-        if (free()) void session.rejectAll();
-      },
-      readOnly: state.failing,
-    }),
-    [free, session, state.failing],
+    [free, say, session],
   );
 
   const marks = useMemo(() => marksOf(state), [state]);
 
   const busy = state.busy;
-  const locked = state.failing;
 
   const tools = (
-    <div className="canvas-tools">
-      <SaveState state={state} reason={reason?.(state) ?? null} />
-      <ReviewCount count={marks.length} onOpen={() => setOpenReview((count) => count + 1)} />
-      <button
-        type="button"
-        className="secondary tool"
-        aria-label={state.undoLabel ? `Undo: ${state.undoLabel}` : "Undo"}
-        title={state.undoLabel ? `Undo: ${state.undoLabel}` : "Nothing to undo"}
-        disabled={state.undoLabel === null || locked}
-        aria-disabled={busy || undefined}
-        onClick={() => {
-          if (free()) void session.undo();
-        }}
-      >
-        <ArrowUUpLeftIcon aria-hidden="true" size={16} />
-        Undo
-      </button>
-      <button
-        type="button"
-        className="secondary tool"
-        aria-label={state.redoLabel ? `Redo: ${state.redoLabel}` : "Redo"}
-        title={state.redoLabel ? `Redo: ${state.redoLabel}` : "Nothing to redo"}
-        disabled={state.redoLabel === null || locked}
-        aria-disabled={busy || undefined}
-        onClick={() => {
-          if (free()) void session.redo();
-        }}
-      >
-        <ArrowUUpRightIcon aria-hidden="true" size={16} />
-        Redo
-      </button>
+    <ModelTools
+      state={state}
+      reason={reason?.(state) ?? null}
+      changes={marks.length}
+      onReview={() => setOpenReview((count) => count + 1)}
+      undo={() => {
+        if (free()) void session.undo();
+      }}
+      redo={() => {
+        if (free()) void session.redo();
+      }}
+    >
       {added?.({ state, session, writes })}
-    </div>
+    </ModelTools>
   );
 
   return (
     <BusyContext.Provider value={busy}>
       <RevisionContext.Provider value={state.revision}>
-        <ReviewContext.Provider value={review}>
+        <ReviewContext.Provider value={frame.review}>
           <div className="model-screen" aria-busy={busy}>
             {toolbar ? createPortal(tools, toolbar) : tools}
             <h1 className="visually-hidden">{heading}</h1>
             <div className="screen-notices" aria-live="polite">
-              {state.failing ? (
-                <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
-              ) : null}
-              {state.eventsClosed !== null ? <Notice kind="error">{LOST_CONTACT}</Notice> : null}
-              <Presence>
-                {state.outside !== null && state.outside.seq !== dismissed ? (
-                  <OutsideNotice
-                    outside={state.outside}
-                    clients={clientsOf(state)}
-                    reloaded="The model has been reloaded; undo history was cleared."
-                    onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
-                  />
-                ) : null}
-              </Presence>
-              <ReviewNotice notice={state.reviewNotice} session={session} />
-              <UnsavedNotices state={state} session={session} />
-              <ServiceProblem result={state.refusal} />
-              <Presence>
-                {notice !== null ? (
-                  <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>
-                ) : null}
-              </Presence>
+              <ModelNotices
+                {...{ state, session, frame }}
+                reloaded="The model has been reloaded; undo history was cleared."
+              />
             </div>
             {marks.length > 0 ? (
               <div className="screen-review">

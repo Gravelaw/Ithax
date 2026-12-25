@@ -12,8 +12,6 @@
  * write awaits its answer no button changes the plan, and a field's change waits its turn.
  */
 import {
-  ArrowUUpLeftIcon,
-  ArrowUUpRightIcon,
   GaugeIcon,
   GraphIcon,
   PlusIcon,
@@ -34,13 +32,11 @@ import {
 import { createPortal } from "react-dom";
 import type { Edit, Issue, LinearConstraint, Model, Project, Variable } from "../api/types";
 import type { Route } from "../app/router";
-import { Notice } from "../components/Notice";
-import { Presence } from "../components/Presence";
-import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
-import { lock, RevisionContext, useBusy, usePicked } from "./busy";
+import { lock, useBusy, usePicked } from "./busy";
 import { hasExpression } from "./expression";
+import { ModelContexts, ModelNotices, ModelTools, useFrame } from "./frame";
 import { pointer, shown } from "./model";
 import { useModelKeys } from "./modelKeys";
 import { own } from "./own";
@@ -70,23 +66,12 @@ import {
 } from "./plan";
 import { CARD_HEIGHT, CARD_WIDTH, LABEL_HEIGHT, placeLabels } from "./planLabels";
 import { editsWrite } from "./plans";
-import {
-  MarkButtons,
-  MarkChip,
-  OutsideNotice,
-  type ReviewActions,
-  ReviewContext,
-  ReviewCount,
-  ReviewList,
-  ReviewNotice,
-  Saving,
-  UnsavedNotices,
-} from "./ReviewParts";
+import { MarkButtons, MarkChip, ReviewList } from "./ReviewParts";
 import { type Change, changeKind } from "./review";
 import type { RowKeys } from "./rows";
 import { CommitInput, FieldIssues } from "./SettingFields";
-import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
-import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
+import { type CanvasSession, marksOf, type SessionState } from "./session";
+import { RunButton, useRun, WAIT } from "./Toolbar";
 import { type FieldName, type PlanRows, planCommit, planField } from "./waiting";
 
 type View = "table" | "diagram";
@@ -1089,8 +1074,8 @@ export function PlanScreen({
   const busy = state.busy;
   const locked = readOnly || busy;
   const [view, setView] = useState<View>("table");
-  const [notice, setNotice] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(0);
+  const frame = useFrame(session, readOnly, WAIT);
+  const { free } = frame;
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const marks = useMemo(
     () => marksOf({ baseline: state.baseline, model, types: state.types }),
@@ -1112,12 +1097,6 @@ export function PlanScreen({
     );
     return () => cancelAnimationFrame(frame);
   }, [stepKey]);
-
-  useEffect(() => {
-    if (notice === null) return;
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [notice]);
 
   // Opens a field (from the Diagram view, the problems list or a new row) once it is drawn:
   // the field its path names, else the nearest one above it.
@@ -1142,12 +1121,6 @@ export function PlanScreen({
     });
     return () => cancelAnimationFrame(frame);
   }, [focusPath, view]);
-
-  /** Whether a change can be made now; while a write awaits its answer, says to wait. */
-  const free = useCallback(() => {
-    if (session.getState().busy) setNotice(WAIT);
-    return session.canWrite();
-  }, [session]);
 
   const edit = useCallback(
     (label: string, change: Build) => {
@@ -1175,25 +1148,6 @@ export function PlanScreen({
     [session, state.rowKeys],
   );
 
-  const review: ReviewActions = useMemo(
-    () => ({
-      accept: (key) => {
-        if (free()) session.accept(key);
-      },
-      reject: (key) => {
-        if (free()) void session.reject(key);
-      },
-      acceptAll: () => {
-        if (free()) session.acceptAll();
-      },
-      rejectAll: () => {
-        if (free()) void session.rejectAll();
-      },
-      readOnly,
-    }),
-    [free, session, readOnly],
-  );
-
   // An optimization model's run takes no experiment (spec 3 `POST .../runs`).
   const run = useRun(session, project.id, null, onGo);
   const undo = useCallback(() => {
@@ -1211,40 +1165,18 @@ export function PlanScreen({
   };
 
   const tools = (
-    <div className="canvas-tools">
-      <SaveState state={state} />
-      <ReviewCount
-        count={marks.length}
-        onOpen={() => {
-          requestAnimationFrame(() => document.getElementById("review-heading")?.focus());
-        }}
-      />
-      <button
-        type="button"
-        className="secondary tool"
-        aria-label={state.undoLabel ? `Undo: ${state.undoLabel}` : "Undo"}
-        title={state.undoLabel ? `Undo: ${state.undoLabel} (Ctrl+Z)` : "Nothing to undo"}
-        disabled={state.undoLabel === null || readOnly}
-        aria-disabled={busy || undefined}
-        onClick={undo}
-      >
-        <ArrowUUpLeftIcon aria-hidden="true" size={16} />
-        Undo
-      </button>
-      <button
-        type="button"
-        className="secondary tool"
-        aria-label={state.redoLabel ? `Redo: ${state.redoLabel}` : "Redo"}
-        title={state.redoLabel ? `Redo: ${state.redoLabel} (Ctrl+Shift+Z)` : "Nothing to redo"}
-        disabled={state.redoLabel === null || readOnly}
-        aria-disabled={busy || undefined}
-        onClick={redo}
-      >
-        <ArrowUUpRightIcon aria-hidden="true" size={16} />
-        Redo
-      </button>
+    <ModelTools
+      state={state}
+      changes={marks.length}
+      onReview={() => {
+        requestAnimationFrame(() => document.getElementById("review-heading")?.focus());
+      }}
+      undo={undo}
+      redo={redo}
+      keys
+    >
       <RunButton state={state} onRun={run} />
-    </div>
+    </ModelTools>
   );
 
   const indexed = isIndexed(model);
@@ -1283,126 +1215,101 @@ export function PlanScreen({
     );
 
   return (
-    <Saving state={state} session={session}>
-      <RevisionContext.Provider value={state.revision}>
-        <ReviewContext.Provider value={review}>
-          <div className={`plan-screen${learning ? " plan-learning" : ""}`} aria-busy={busy}>
-            {toolbar ? createPortal(tools, toolbar) : tools}
-            <h1 className="visually-hidden">Canvas</h1>
-            <div className="plan-centre">
-              <div className="canvas-notices" aria-live="polite">
-                {state.failing ? (
-                  <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
-                ) : null}
-                {state.eventsClosed !== null ? <Notice kind="error">{LOST_CONTACT}</Notice> : null}
-                <Presence>
-                  {state.outside !== null && state.outside.seq !== dismissed ? (
-                    <OutsideNotice
-                      outside={state.outside}
-                      clients={clientsOf(state)}
-                      onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
-                    />
-                  ) : null}
-                </Presence>
-                <ReviewNotice notice={state.reviewNotice} session={session} />
-                <UnsavedNotices state={state} session={session} />
-                <ServiceProblem result={state.refusal} />
-                <Presence>
-                  {notice !== null ? (
-                    <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>
-                  ) : null}
-                </Presence>
-              </div>
-              <section
-                className="plan-main"
-                data-region="plan"
-                aria-labelledby="plan-heading"
-                tabIndex={-1}
-              >
-                <div className="plan-head">
-                  <h2 className="title" id="plan-heading">
-                    Plan: decisions, a goal and limits
-                  </h2>
-                  <WarningMark messages={everyNothingToDecide(state.issues)} />
-                  <fieldset className="view-switch">
-                    <legend className="visually-hidden">View</legend>
-                    <button
-                      type="button"
-                      aria-pressed={view === "table"}
-                      onClick={() => setView("table")}
-                    >
-                      <TableIcon aria-hidden="true" size={16} />
-                      Table
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={view === "diagram"}
-                      onClick={() => setView("diagram")}
-                    >
-                      <GraphIcon aria-hidden="true" size={16} />
-                      Diagram
-                    </button>
-                  </fieldset>
-                </div>
-                {nonlinear ? (
-                  <p className="notice" data-testid="nonlinear-notice">
-                    This plan is nonlinear: its goal or some limits are expressions, read out beside
-                    them. Change an expression in the model file or with an assistant.
-                  </p>
-                ) : null}
-                {indexed ? (
-                  <p className="notice" data-testid="indexed-notice">
-                    This plan is indexed: some decisions and limits repeat over sets, with numbers
-                    from tables. The views show them as written; change their sets, tables and terms
-                    in the model file or with an assistant. A run solves every repeat, and Results
-                    names each one, as in ship[north,city].
-                  </p>
-                ) : null}
-                <ReviewList
-                  marks={marks}
-                  model={model}
-                  shows={(item) =>
-                    item.after !== undefined &&
-                    ((item.ref.kind === "top" && item.ref.key === "objective") ||
-                      (item.ref.kind === "list" &&
-                        (item.ref.key === "variables" || item.ref.key === "constraints")))
-                  }
-                  onShow={(item) => {
-                    const ref = item.ref;
-                    if (ref.kind === "top") open("/objective/sense");
-                    else if (ref.kind === "list") {
-                      const rows =
-                        ref.key === "variables" ? variablesOf(model) : constraintsOf(model);
-                      const found = rows.find((row) => row.item.id === ref.id);
-                      if (found) open(`/${ref.key}/${found.index}/id`);
-                    }
-                  }}
-                />
-                {views}
-              </section>
-              <ProblemsList
-                model={model}
-                issues={state.issues}
-                checking={state.checking}
-                onChoose={(issue) => open(issue.path)}
-              />
-            </div>
-            {learning ? (
-              <div className="side-column">
-                <StepCard
-                  learning={learning}
-                  model={model}
-                  state={state}
-                  session={session}
-                  present={present}
-                  what="part of the plan"
-                  onGo={onGo}
-                />
-              </div>
-            ) : null}
+    <ModelContexts state={state} session={session} review={frame.review}>
+      <div className={`plan-screen${learning ? " plan-learning" : ""}`} aria-busy={busy}>
+        {toolbar ? createPortal(tools, toolbar) : tools}
+        <h1 className="visually-hidden">Canvas</h1>
+        <div className="plan-centre">
+          <div className="canvas-notices" aria-live="polite">
+            <ModelNotices {...{ state, session, frame }} />
           </div>
-        </ReviewContext.Provider>
-      </RevisionContext.Provider>
-    </Saving>
+          <section
+            className="plan-main"
+            data-region="plan"
+            aria-labelledby="plan-heading"
+            tabIndex={-1}
+          >
+            <div className="plan-head">
+              <h2 className="title" id="plan-heading">
+                Plan: decisions, a goal and limits
+              </h2>
+              <WarningMark messages={everyNothingToDecide(state.issues)} />
+              <fieldset className="view-switch">
+                <legend className="visually-hidden">View</legend>
+                <button
+                  type="button"
+                  aria-pressed={view === "table"}
+                  onClick={() => setView("table")}
+                >
+                  <TableIcon aria-hidden="true" size={16} />
+                  Table
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={view === "diagram"}
+                  onClick={() => setView("diagram")}
+                >
+                  <GraphIcon aria-hidden="true" size={16} />
+                  Diagram
+                </button>
+              </fieldset>
+            </div>
+            {nonlinear ? (
+              <p className="notice" data-testid="nonlinear-notice">
+                This plan is nonlinear: its goal or some limits are expressions, read out beside
+                them. Change an expression in the model file or with an assistant.
+              </p>
+            ) : null}
+            {indexed ? (
+              <p className="notice" data-testid="indexed-notice">
+                This plan is indexed: some decisions and limits repeat over sets, with numbers from
+                tables. The views show them as written; change their sets, tables and terms in the
+                model file or with an assistant. A run solves every repeat, and Results names each
+                one, as in ship[north,city].
+              </p>
+            ) : null}
+            <ReviewList
+              marks={marks}
+              model={model}
+              shows={(item) =>
+                item.after !== undefined &&
+                ((item.ref.kind === "top" && item.ref.key === "objective") ||
+                  (item.ref.kind === "list" &&
+                    (item.ref.key === "variables" || item.ref.key === "constraints")))
+              }
+              onShow={(item) => {
+                const ref = item.ref;
+                if (ref.kind === "top") open("/objective/sense");
+                else if (ref.kind === "list") {
+                  const rows = ref.key === "variables" ? variablesOf(model) : constraintsOf(model);
+                  const found = rows.find((row) => row.item.id === ref.id);
+                  if (found) open(`/${ref.key}/${found.index}/id`);
+                }
+              }}
+            />
+            {views}
+          </section>
+          <ProblemsList
+            model={model}
+            issues={state.issues}
+            checking={state.checking}
+            onChoose={(issue) => open(issue.path)}
+          />
+        </div>
+        {learning ? (
+          <div className="side-column">
+            <StepCard
+              learning={learning}
+              model={model}
+              state={state}
+              session={session}
+              present={present}
+              what="part of the plan"
+              onGo={onGo}
+            />
+          </div>
+        ) : null}
+      </div>
+    </ModelContexts>
   );
 }

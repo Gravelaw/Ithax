@@ -15,8 +15,6 @@
  * with Accept and Reject; the side panel lists the marks when nothing is selected.
  */
 import {
-  ArrowUUpLeftIcon,
-  ArrowUUpRightIcon,
   CornersOutIcon,
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
@@ -54,19 +52,17 @@ import type { ComponentType, Issue, Model, Project } from "../../api/types";
 import { useNarrow } from "../../app/narrow";
 import type { Route } from "../../app/router";
 import { plural } from "../../components/counts";
-import { Notice } from "../../components/Notice";
 import { Presence } from "../../components/Presence";
-import { LOST_CONTACT, ServiceProblem } from "../../components/ServiceProblem";
 import { useLessonFor } from "../../learn/LearnContext";
 import { StepCard } from "../../learn/StepCard";
 import { expanded, limitsOf } from "../../panes/sizes";
 import { useSettings } from "../../settings/SettingsContext";
 import { SETTLE_LIMIT_MS, whenSettled } from "../../theme/motion";
-import { RevisionContext } from "../busy";
 import type { Carried } from "../carry";
 import { DeleteDialog } from "../Dialogs";
 import { ExperimentPicker, experimentShown } from "../ExperimentPicker";
 import { useFitOnce } from "../fitOnce";
+import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../frame";
 import { type Glide, useGlide } from "../glide";
 import { Landing, type LandingPlace, lineAt, onCanvas, stillOver } from "../Landing";
 import {
@@ -87,21 +83,12 @@ import { Palette } from "../Palette";
 import { type AskedParameter, issueField } from "../Parameters";
 import { ProblemsList } from "../ProblemsList";
 import { type EditPlan, editsWrite } from "../plans";
-import {
-  OutsideNotice,
-  type ReviewActions,
-  ReviewContext,
-  ReviewCount,
-  ReviewNotice,
-  Saving,
-  UnsavedNotices,
-} from "../ReviewParts";
 import type { Change } from "../review";
 import { type Box, lineRoom } from "../room";
 import { type PanelActions, type Selection, SidePanel } from "../SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "../SideSheet";
-import { clientsOf, marksOf, type SessionState } from "../session";
-import { NOTICE_MS, RunButton, RunReason, SaveState, useRun, WAIT } from "../Toolbar";
+import { marksOf, type SessionState } from "../session";
+import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
 import { MAX_ZOOM, MIN_ZOOM } from "../zoom";
 import type { BlockDelete, Drawing, GraphNotation } from "./types";
@@ -211,7 +198,8 @@ export function GraphCanvas({
     }
     return counts;
   }, [model]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const frame = useFrame(session, readOnly, WAIT);
+  const { free, say: setNotice } = frame;
   const [deleting, setDeleting] = useState<BlockDelete | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [experiment, setExperiment] = useState<string>("");
@@ -236,7 +224,6 @@ export function GraphCanvas({
     [state.baseline, model, state.types],
   );
   const marked = useMemo(() => graph.marks(marks), [graph, marks]);
-  const [dismissed, setDismissed] = useState(0);
   const [openReview, setOpenReview] = useState(0);
   // A Learn lesson on this project: the step card, and the block its step highlights.
   const { learning } = useLessonFor(project.id);
@@ -336,13 +323,6 @@ export function GraphCanvas({
     return () => watch.disconnect();
   }, [glide]);
 
-  // Notices go after 8 seconds (or at the next one).
-  useEffect(() => {
-    if (notice === null) return;
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
   const choices = experiments(model);
   const chosenExperiment = experimentShown(choices, experiment)?.id ?? "";
 
@@ -379,12 +359,6 @@ export function GraphCanvas({
   }, []);
 
   /** Sends one action, built from the model shown; refused while a write awaits its answer. */
-  /** Whether a change can be made now; while a write awaits its answer, says to wait. */
-  const free = useCallback(() => {
-    if (session.getState().busy) setNotice(WAIT);
-    return session.canWrite();
-  }, [session]);
-
   const send = useCallback(
     (label: string, edits: EditPlan) =>
       (free()
@@ -433,7 +407,7 @@ export function GraphCanvas({
           } else landing.current = null;
         });
     },
-    [graph, session, selectBlocks, free, types],
+    [graph, session, selectBlocks, free, types, setNotice],
   );
 
   const addAtCentre = useCallback(
@@ -519,7 +493,7 @@ export function GraphCanvas({
         else area.current?.focus();
       });
     },
-    [graph, model, send, selectBlocks],
+    [graph, model, send, selectBlocks, setNotice],
   );
 
   const requestDelete = useCallback(() => {
@@ -592,7 +566,7 @@ export function GraphCanvas({
         if (replaced !== null) setNotice(replaced);
       });
     },
-    [graph, model, send],
+    [graph, model, send, setNotice],
   );
 
   const onConnect = useCallback(
@@ -755,25 +729,6 @@ export function GraphCanvas({
     }
   };
 
-  const review: ReviewActions = useMemo(
-    () => ({
-      accept: (key) => {
-        if (free()) session.accept(key);
-      },
-      reject: (key) => {
-        if (free()) void session.reject(key);
-      },
-      acceptAll: () => {
-        if (free()) session.acceptAll();
-      },
-      rejectAll: () => {
-        if (free()) void session.rejectAll();
-      },
-      readOnly,
-    }),
-    [free, session, readOnly],
-  );
-
   /** A row of the changes list selects its block, when the change is a block's. */
   const showChange = (item: Change) => {
     const { ref } = item;
@@ -805,51 +760,27 @@ export function GraphCanvas({
     connecting === null ? undefined : components(model).find((item) => item.id === connecting);
 
   const tools = (
-    <div className="canvas-tools">
-      <SaveState
-        state={state}
-        reason={
-          <RunReason
-            state={state}
-            onErrors={() => {
-              setPane("problems", expanded);
-              problems.current?.focus();
-            }}
-          />
-        }
-      />
-      {narrow && !sheet.open ? <ShowPanel onShow={() => sheet.setOpen(true)} /> : null}
-      <ReviewCount
-        count={marks.length}
-        onOpen={() => {
-          selectBlocks([]);
-          setOpenReview((count) => count + 1);
-        }}
-      />
-      <button
-        type="button"
-        className="secondary tool"
-        aria-label={state.undoLabel ? `Undo: ${state.undoLabel}` : "Undo"}
-        title={state.undoLabel ? `Undo: ${state.undoLabel} (Ctrl+Z)` : "Nothing to undo"}
-        disabled={state.undoLabel === null || readOnly}
-        aria-disabled={busy || undefined}
-        onClick={undo}
-      >
-        <ArrowUUpLeftIcon aria-hidden="true" size={16} />
-        Undo
-      </button>
-      <button
-        type="button"
-        className="secondary tool"
-        aria-label={state.redoLabel ? `Redo: ${state.redoLabel}` : "Redo"}
-        title={state.redoLabel ? `Redo: ${state.redoLabel} (Ctrl+Shift+Z)` : "Nothing to redo"}
-        disabled={state.redoLabel === null || readOnly}
-        aria-disabled={busy || undefined}
-        onClick={redo}
-      >
-        <ArrowUUpRightIcon aria-hidden="true" size={16} />
-        Redo
-      </button>
+    <ModelTools
+      state={state}
+      reason={
+        <RunReason
+          state={state}
+          onErrors={() => {
+            setPane("problems", expanded);
+            problems.current?.focus();
+          }}
+        />
+      }
+      before={narrow && !sheet.open ? <ShowPanel onShow={() => sheet.setOpen(true)} /> : null}
+      changes={marks.length}
+      onReview={() => {
+        selectBlocks([]);
+        setOpenReview((count) => count + 1);
+      }}
+      undo={undo}
+      redo={redo}
+      keys
+    >
       <ExperimentPicker
         listed={choices}
         shown={chosenExperiment || undefined}
@@ -857,7 +788,7 @@ export function GraphCanvas({
       />
       {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
       <RunButton state={state} onRun={run} />
-    </div>
+    </ModelTools>
   );
 
   const refusal = state.refusal !== shownLocally.current ? state.refusal : null;
@@ -878,152 +809,128 @@ export function GraphCanvas({
   );
 
   return (
-    <Saving state={state} session={session}>
-      <RevisionContext.Provider value={state.revision}>
-        <ReviewContext.Provider value={review}>
-          <div
-            className={`canvas-screen${placing !== null ? " placing" : ""}${narrow ? " narrow" : ""}`}
-            aria-busy={busy}
-          >
-            {toolbar ? createPortal(tools, toolbar) : tools}
-            <h1 className="visually-hidden">Canvas</h1>
-            <Palette
-              types={types}
-              domain={notationOf(model.domain).domain}
-              counts={typeCounts}
-              placing={placing}
-              carrying={carried?.type ?? null}
-              readOnly={readOnly}
-              onPlace={setPlacing}
-              onCarry={carry}
-              onDrop={drop}
-              onAdd={addAtCentre}
-            />
-            <div className="canvas-centre">
-              <div ref={notices} className="canvas-notices" aria-live="polite">
-                {state.failing ? (
-                  <Notice kind="error">Not saved: the service is not answering. Retrying.</Notice>
-                ) : null}
-                {state.eventsClosed !== null ? <Notice kind="error">{LOST_CONTACT}</Notice> : null}
-                <Presence>
-                  {state.outside !== null && state.outside.seq !== dismissed ? (
-                    <OutsideNotice
-                      outside={state.outside}
-                      clients={clientsOf(state)}
-                      onDismiss={() => setDismissed(state.outside?.seq ?? 0)}
-                    />
-                  ) : null}
-                </Presence>
-                <ReviewNotice notice={state.reviewNotice} session={session} />
-                <UnsavedNotices state={state} session={session} />
-                <ServiceProblem result={refusal} />
-                <Presence>
-                  {notice !== null ? (
-                    <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>
-                  ) : null}
-                </Presence>
-              </div>
-              <section
-                ref={area}
-                className="canvas-flow"
-                data-region="canvas"
-                data-fitted={fitted}
-                aria-label="Canvas"
-                tabIndex={-1}
-                onKeyDownCapture={onCanvasKey}
-              >
-                {components(model).length === 0 ? <graph.Blank /> : null}
-                <ReactFlow
-                  nodes={shownNodes}
-                  edges={shownEdges}
-                  nodeTypes={graph.nodeTypes}
-                  edgeTypes={graph.edgeTypes}
-                  onNodesChange={onNodesChange}
-                  onEdgesChange={onEdgesChange}
-                  onNodeDragStop={onNodeDragStop}
-                  onConnect={onConnect}
-                  isValidConnection={graph.canLink}
-                  onPaneClick={onPaneClick}
-                  onEdgeClick={onPaneClick}
-                  minZoom={MIN_ZOOM}
-                  maxZoom={MAX_ZOOM}
-                  snapToGrid
-                  snapGrid={[8, 8]}
-                  deleteKeyCode={null}
-                  onlyRenderVisibleElements
-                  nodesDraggable={!locked}
-                  nodesConnectable={!locked}
-                  elementsSelectable
-                  // A selected line stays under the blocks it passes, as every line does.
-                  elevateEdgesOnSelect={false}
-                  connectOnClick
-                >
-                  <Background variant={BackgroundVariant.Dots} gap={16} />
-                  {carried !== null ? (
-                    <Landing
-                      carried={carried}
-                      place={place}
-                      nodes={nodes}
-                      edges={edges}
-                      onRedrawn={findPlaceAgain}
-                    />
-                  ) : null}
-                  <ZoomControls glide={glide} onFit={() => void glide.fit(area.current)} />
-                  <MiniMap pannable zoomable ariaLabel="Overview of the model" />
-                </ReactFlow>
-              </section>
-              <ProblemsList
-                ref={problems}
-                model={model}
-                issues={state.issues}
-                checking={state.checking}
-                onChoose={chooseProblem}
-              />
-            </div>
-            <SideSheet narrow={narrow} open={sheet.open} onClose={() => sheet.setOpen(false)}>
-              {learning ? (
-                <div className="side-column">
-                  <StepCard
-                    learning={learning}
-                    model={model}
-                    state={state}
-                    session={session}
-                    present={components(model).some((item) => item.id === learnTarget)}
-                    what={graph.noun}
-                    onGo={onGo}
-                  />
-                  {panel}
-                </div>
-              ) : (
-                panel
-              )}
-            </SideSheet>
-            <Presence>
-              {deleting !== null ? (
-                <DeleteDialog
-                  plan={deleting}
-                  onCancel={() => setDeleting(null)}
-                  onDelete={confirmDelete}
-                />
-              ) : null}
-            </Presence>
-            <Presence>
-              {connectingBlock !== undefined ? (
-                <graph.LinkDialog
-                  model={model}
-                  types={types}
-                  from={connectingBlock}
-                  onCancel={() => setConnecting(null)}
-                  onLink={(from, to) => {
-                    setConnecting(null);
-                    connectEnds(from, to);
-                  }}
-                />
-              ) : null}
-            </Presence>
+    <ModelContexts state={state} session={session} review={frame.review}>
+      <div
+        className={`canvas-screen${placing !== null ? " placing" : ""}${narrow ? " narrow" : ""}`}
+        aria-busy={busy}
+      >
+        {toolbar ? createPortal(tools, toolbar) : tools}
+        <h1 className="visually-hidden">Canvas</h1>
+        <Palette
+          types={types}
+          domain={notationOf(model.domain).domain}
+          counts={typeCounts}
+          placing={placing}
+          carrying={carried?.type ?? null}
+          readOnly={readOnly}
+          onPlace={setPlacing}
+          onCarry={carry}
+          onDrop={drop}
+          onAdd={addAtCentre}
+        />
+        <div className="canvas-centre">
+          <div ref={notices} className="canvas-notices" aria-live="polite">
+            <ModelNotices {...{ state, session, frame, refusal }} />
           </div>
-        </ReviewContext.Provider>
-      </RevisionContext.Provider>
-    </Saving>
+          <section
+            ref={area}
+            className="canvas-flow"
+            data-region="canvas"
+            data-fitted={fitted}
+            aria-label="Canvas"
+            tabIndex={-1}
+            onKeyDownCapture={onCanvasKey}
+          >
+            {components(model).length === 0 ? <graph.Blank /> : null}
+            <ReactFlow
+              nodes={shownNodes}
+              edges={shownEdges}
+              nodeTypes={graph.nodeTypes}
+              edgeTypes={graph.edgeTypes}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onNodeDragStop={onNodeDragStop}
+              onConnect={onConnect}
+              isValidConnection={graph.canLink}
+              onPaneClick={onPaneClick}
+              onEdgeClick={onPaneClick}
+              minZoom={MIN_ZOOM}
+              maxZoom={MAX_ZOOM}
+              snapToGrid
+              snapGrid={[8, 8]}
+              deleteKeyCode={null}
+              onlyRenderVisibleElements
+              nodesDraggable={!locked}
+              nodesConnectable={!locked}
+              elementsSelectable
+              // A selected line stays under the blocks it passes, as every line does.
+              elevateEdgesOnSelect={false}
+              connectOnClick
+            >
+              <Background variant={BackgroundVariant.Dots} gap={16} />
+              {carried !== null ? (
+                <Landing
+                  carried={carried}
+                  place={place}
+                  nodes={nodes}
+                  edges={edges}
+                  onRedrawn={findPlaceAgain}
+                />
+              ) : null}
+              <ZoomControls glide={glide} onFit={() => void glide.fit(area.current)} />
+              <MiniMap pannable zoomable ariaLabel="Overview of the model" />
+            </ReactFlow>
+          </section>
+          <ProblemsList
+            ref={problems}
+            model={model}
+            issues={state.issues}
+            checking={state.checking}
+            onChoose={chooseProblem}
+          />
+        </div>
+        <SideSheet narrow={narrow} open={sheet.open} onClose={() => sheet.setOpen(false)}>
+          {learning ? (
+            <div className="side-column">
+              <StepCard
+                learning={learning}
+                model={model}
+                state={state}
+                session={session}
+                present={components(model).some((item) => item.id === learnTarget)}
+                what={graph.noun}
+                onGo={onGo}
+              />
+              {panel}
+            </div>
+          ) : (
+            panel
+          )}
+        </SideSheet>
+        <Presence>
+          {deleting !== null ? (
+            <DeleteDialog
+              plan={deleting}
+              onCancel={() => setDeleting(null)}
+              onDelete={confirmDelete}
+            />
+          ) : null}
+        </Presence>
+        <Presence>
+          {connectingBlock !== undefined ? (
+            <graph.LinkDialog
+              model={model}
+              types={types}
+              from={connectingBlock}
+              onCancel={() => setConnecting(null)}
+              onLink={(from, to) => {
+                setConnecting(null);
+                connectEnds(from, to);
+              }}
+            />
+          ) : null}
+        </Presence>
+      </div>
+    </ModelContexts>
   );
 }
