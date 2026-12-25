@@ -5,8 +5,8 @@
 and returns the findings: short statements in plain language, made by fixed rules, so the
 same input always gives the same findings, offline, with no model, network, solver or
 random number involved. Nothing is recomputed from the replications: every number is the
-summary's, and ``unstable`` restates the W201 issues the summary already carries (spec 4:
-"one computation, not two").
+summary's, and ``unstable`` comes from the check that makes W201 (spec 4: "one computation,
+not two").
 
 The rules, in spec 4's order (``RULES``):
 
@@ -15,8 +15,9 @@ The rules, in spec 4's order (``RULES``):
   ``bottleneck_utilization``. Utilization is relative to available capacity (spec 2
   "Statistic definitions"); for a server whose capacity a ``schedule`` (on it or its pool)
   or a ``failure`` changes, the text says "of the time it was available".
-- ``unstable``: one finding for each server named by a W201 issue in ``warnings``; when their
-  last one says that some were left out (W205, #702), by the check that makes W201.
+- ``unstable``: in each scenario, each server or pool that the check behind W201 finds
+  overloaded with the values the scenario ran with (#804). A W201 of the file as written, or
+  of a scenario that did not run, gives none.
 - ``idle_capacity``: in each scenario, each server below ``idle_utilization`` that no
   ``schedule`` changes (on the server or on its pool).
 - ``pool_use``: in each scenario, each resource pool whose utilization is at least
@@ -34,7 +35,7 @@ The rules, in spec 4's order (``RULES``):
   optimization") or a mathematical optimization's solution.
 
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
-``unstable``, then for each scenario in the summary's order ``bottleneck``,
+``unstable`` for each scenario, then for each scenario in the summary's order ``bottleneck``,
 ``idle_capacity`` (servers in model order), ``pool_use`` (pools in model order) and
 ``not_enough_runs``, then the scenario pairs in the summary's ``differences`` order.
 
@@ -45,7 +46,7 @@ The readings of spec 4 these rules make are proposed defaults, owner to confirm
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
@@ -58,8 +59,8 @@ from ithax.findings.display import (
     scaled,
     value_text,
 )
-from ithax.model.issues import MORE_WARNINGS
-from ithax.model.model import JsonValue, Model, ParameterType
+from ithax.model.model import JsonValue, Model, ParameterType, ParameterValue
+from ithax.model.units import Quantity
 from ithax.model.validation import load_issues
 from ithax.strict_json import is_finite_real, is_number
 
@@ -310,27 +311,37 @@ def _bottleneck(
     return [Finding("bottleneck", "info", server, scenario, text, evidence)]
 
 
-def _unstable(warnings: Iterable[Mapping[str, Any]], model: Model) -> list[Finding]:
-    warnings = list(warnings)
-    if any(issue.get("code") == MORE_WARNINGS for issue in warnings):
-        warnings = [issue.as_dict() for issue in load_issues(model)]
-    found: list[Finding] = []
-    seen: set[str] = set()
-    for issue in warnings:
-        server = issue.get("component")
-        if issue.get("code") != "W201" or not isinstance(server, str) or server in seen:
+def _values_ran(results: Mapping[str, Any], model: Model) -> dict[str, ParameterValue]:
+    """The parameters a scenario's results say it set, read back from their SI numbers."""
+    values: dict[str, ParameterValue] = {}
+    for name, value in results.get("set", {}).items():
+        parameter = model.parameters.get(name)
+        if parameter is None or not is_number(value):
             continue
-        seen.add(server)
+        written = parameter.value
+        values[name] = (
+            Quantity(value, written.dimension) if isinstance(written, Quantity) else value
+        )
+    return values
+
+
+def _unstable(scenario: str, results: Mapping[str, Any], model: Model) -> list[Finding]:
+    """Each server or pool that W201's check finds overloaded with the values this scenario
+    ran with (#804), whatever the values as written or another scenario would give."""
+    if model.domain != "process":
+        return []
+    found: list[Finding] = []
+    for issue in load_issues(model, _values_ran(results, model)):
         text = (
-            f"{server} cannot keep up. Work arrives faster than it can be done, so the queue "
-            "will keep growing."
+            f"{issue.component} cannot keep up. Work arrives faster than it can be done, so "
+            "the queue will keep growing."
         )
         evidence: dict[str, JsonValue] = {
-            "warning": "W201",
-            "path": issue.get("path"),
-            "message": issue.get("message"),
+            "warning": issue.code,
+            "path": issue.path,
+            "message": issue.message,
         }
-        found.append(Finding("unstable", "warning", server, None, text, evidence))
+        found.append(Finding("unstable", "warning", issue.component, scenario, text, evidence))
     return found
 
 
@@ -718,8 +729,9 @@ def find(
         return _program_result(summary, model)
     found += _sketch_preview(summary)
     found += _search_results(summary, model)
-    found += _unstable(summary["warnings"], model)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
+    for scenario, results in scenarios.items():
+        found += _unstable(scenario, results, model)
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)
