@@ -12,6 +12,7 @@ import {
   markWords,
   namesOf,
   stateClasses,
+  strangeType,
 } from "../../graph/ItemMarks";
 import { typeName } from "../../model";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
@@ -92,7 +93,7 @@ export function itemName(data: StockFlowData): string {
 
 /** What an item is, in words. */
 function kindOf({ shape, component }: StockFlowData): string {
-  return shape === "other" ? `${component.type}, a type this model cannot have` : shape;
+  return shape === "other" ? strangeType(component.type) : shape;
 }
 
 /** What the item holds, if anything: "starts at 1000", or the expression. */

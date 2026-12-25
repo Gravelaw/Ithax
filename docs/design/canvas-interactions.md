@@ -119,7 +119,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 | Pan | Drag on empty canvas; or Space+drag anywhere; or drag in the minimap | Arrow keys when nothing is selected (40 px per press) |
 | Overview | Minimap at the bottom right: click or drag to move the view | |
 
-- **Range:** 20% to 200% **(design choice; React Flow's default is 50% to 200%, too narrow to fit 200 blocks on one screen; `spec-3-node-editor-patterns.md`)**.
+- **Range:** 20% to 200% (at larger text the least zoom is 20% divided by the text size, since the drawing grows with it) **(design choice; React Flow's default is 50% to 200%, too narrow to fit 200 blocks on one screen; `spec-3-node-editor-patterns.md`)**.
 - **One fit** (#753): the opening view, "Fit" and Ctrl+0 give the same view: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap. A canvas lower than 20 rem has no minimap (`docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
 - **On opening** a project the view fits the whole model. Zoom and pan are not saved in the model and are not undoable.
 - **Below 50%** blocks show only their stripe, icon and badges (`design-system.md`), so markers stay visible.
@@ -232,7 +232,8 @@ Layout: `wireframes/11-agents.svg`.
 | Set or clear the contact | Drag from the state's grip to the transition's label; or the "By contact with" picker | The "By contact with" picker | `set_setting` or `remove_setting` at `/contact` |
 | Set a starting count | The count field of the state | Same | `set_setting` at `/initial/<state>`, or at `/initial` for the first |
 | Rename a state | The name field of the state | F2 on the state | The batch of spec 3 "Renaming a state" |
-| Remove a state | Delete; the dialog lists the transitions that go with it | Delete | The batch of spec 3 "Removing a state" |
+| Remove a state | Delete, or "Remove" beside it in the population's side panel; the dialog lists the transitions that go with it | Delete, or the same "Remove" | The batch of spec 3 "Removing a state" |
+| Remove a population | Delete; the dialog lists its transitions, which go with it | Delete | `remove_component` for each of them and for the population |
 | Move a state | Drag it inside its population; or type x and y in its "Position" fields | Arrow keys | `set_ui` on the population, the whole object |
 | Resize a population | Drag its corner; or type its width and height in the side panel | Width and Height in the side panel | `set_ui` on the population |
 

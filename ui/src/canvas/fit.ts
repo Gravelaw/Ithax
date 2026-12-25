@@ -5,7 +5,8 @@
  * them only when a block would be under them, so most models keep the whole canvas.
  */
 import { getViewportForBounds, type Rect, type Viewport } from "@xyflow/react";
-import { MIN_ZOOM } from "./zoom";
+import { textScale } from "./graph/textScale";
+import { leastZoom } from "./zoom";
 
 /** The room around the model on each side, as a share of the canvas. */
 const MARGIN = 1 / 22;
@@ -81,8 +82,9 @@ export function fitView(blocks: readonly Rect[], room: Room): Viewport {
   const { width, height, corners } = room;
   const edge = height * MARGIN;
   const bounds = boundsOf(blocks);
+  const least = leastZoom(textScale());
   const view = (top: number, bottom: number) =>
-    getViewportForBounds(bounds, width, height, MIN_ZOOM, 1, {
+    getViewportForBounds(bounds, width, height, least, 1, {
       x: `${100 * MARGIN}%`,
       top: `${Math.round(top)}px`,
       bottom: `${Math.round(bottom)}px`,

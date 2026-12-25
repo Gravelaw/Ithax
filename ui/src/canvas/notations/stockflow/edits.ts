@@ -80,14 +80,14 @@ function setEnd(id: string, end: EndName, value: string | null): Edit {
   return { edit: "set_setting", id, path: pointer([end]), value };
 }
 
-/** Moves one end of a flow to a stock, or outside the model to a place of its own; `null` where
+/** Moves one end of a flow to a stock, or outside the model to a place of its own; "same" where
  * it would run from a stock to itself. */
 export function moveEnd(model: Model, id: string, end: EndName, to: End) {
   const label = `set ${end} of ${id}`;
   const flow = components(model).find((component) => component.id === id);
   if (flow === undefined) return { label, edits: [] };
   if ("item" in to) {
-    if (own(flow.params, end === "from" ? "to" : "from") === to.item) return null;
+    if (own(flow.params, end === "from" ? "to" : "from") === to.item) return "same";
     if (isThere(flow, end, to.item)) return { label, edits: [] };
   }
   const { [`${end}_at`]: was, ...rest } = (flow.ui ?? {}) as Record<string, Json>;

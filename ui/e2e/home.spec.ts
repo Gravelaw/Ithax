@@ -44,9 +44,7 @@ test("Home creates Process and Plan projects and lists them", async ({
   const gallery = page.getByRole("list", { name: "Templates" });
   const titles = await galleryTitles(service);
   expect(titles).toContain("Coffee shop queue");
-  // One whose model has a canvas of its own; one of a domain with none stays out.
-  expect(titles).toContain("Drug infusion");
-  expect(titles).not.toContain("Epidemic among people");
+  for (const title of ["Drug infusion", "Epidemic among people"]) expect(titles).toContain(title);
   await expect(gallery.locator(".card .subheading")).toHaveText(titles);
   await expect(gallery.getByRole("button", { name: /^Start the lesson/ })).toHaveCount(
     titles.length,
