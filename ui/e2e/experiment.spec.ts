@@ -96,6 +96,30 @@ test("the coffee shop's base experiment set by pointer equals the example's", as
   await page.getByRole("button", { name: "Undo: remove scenario busy_day" }).click();
   await settled(page);
   await expect(page.getByRole("rowheader", { name: "busy_day" })).toBeVisible();
+
+  // The service that refuses "3 agents" (E111) takes the name offered, and a rename (#798).
+  await expect(page.getByText(/Add one in the Parameters panel of the canvas/)).toBeVisible();
+  await added.fill("3 agents");
+  await added.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("“3 agents” cannot be the name");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: "Use scenario_3_agents" }).click();
+  await settled(page);
+  const name = page.getByRole("textbox", { name: "Name of scenario busy_day" });
+  await name.fill("quiet_day");
+  await name.press("Enter");
+  await settled(page);
+  const renamed = (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+    model: { experiments: { scenarios: unknown[] }[] };
+  };
+  expect(renamed.model.experiments[0]?.scenarios).toEqual([
+    { id: "quiet_day", set: {} },
+    { id: "scenario_3_agents", set: {} },
+  ]);
+  const after = await service.api("POST", `/v1/projects/${pid}/validate`);
+  expect((after.body as { issues: { code: string }[] }).issues.map((issue) => issue.code)).toEqual([
+    "W204",
+  ]);
 });
 
 test("scenarios are put in order by dragging and by keyboard (#715)", async ({ page, service }) => {

@@ -13,9 +13,12 @@ import {
   experimentPointer,
   isAsWritten,
   metricNames,
+  moveScenarioPlan,
   nextName,
   parameterKind,
   renameObjectivePlan,
+  renameScenarioPlan,
+  roundedIn,
   scenarioColumns,
   scenariosOf,
   scenarioValuePlan,
@@ -148,6 +151,29 @@ describe("scenarios", () => {
     expect(JSON.parse(JSON.stringify(named))).toEqual([
       { edit: "set_scenario", experiment_id: "busy", id: "one", set: { tills: 1, constructor: 4 } },
     ]);
+  });
+
+  it("finds the value a batch would send back rounded, and no other (review)", () => {
+    const model = withScenarios();
+    const busy = model.experiments?.[1] as unknown as { scenarios: unknown[] };
+    const large = { id: "large", set: { tills: 2 ** 53 } };
+    busy.scenarios = [
+      { id: "one", set: { tills: 2 ** 53 - 1, service: "9007199254740993 s" } },
+      large,
+      { id: "last", set: {} },
+    ];
+    expect(roundedIn(renameScenarioPlan("busy", "one", "uno")(model))).toBe("tills");
+    expect(roundedIn(moveScenarioPlan("busy", 0, 2)(model))).toBe("tills");
+    expect(roundedIn(addWrittenPlan("busy")(model))).toBe("tills");
+    expect(roundedIn(scenarioValuePlan("busy", "large", "service", "1 min")(model))).toBe("tills");
+    // The value typed is not one sent back, and a scenario not sent again keeps its own.
+    expect(
+      roundedIn(scenarioValuePlan("busy", "large", "tills", 1e300)(model), "tills"),
+    ).toBeNull();
+    expect(roundedIn(renameScenarioPlan("busy", "last", "end")(model))).toBeNull();
+    expect(roundedIn(null)).toBeNull();
+    large.set.tills = -(2 ** 53);
+    expect(roundedIn(addWrittenPlan("busy")(model))).toBe("tills");
   });
 
   it("adds a scenario with an empty set, never over one of the same id", () => {

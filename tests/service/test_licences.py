@@ -1,6 +1,7 @@
 """``GET /v1/licences``: the Help screen's "Open source licences" (#89; owner decisions B4,
 C7 and F4)."""
 
+import gc
 import os
 import platform
 from collections import Counter
@@ -192,10 +193,15 @@ def test_authors_are_names_without_addresses() -> None:
     )
     assert named(Author_email="only@mail.org", Maintainer_email="Pallets <c@p.com>") == "Pallets"
     assert named(Author_email="only@mail.org") == NOT_GIVEN
-    # Nested deeper than Python's reader of addresses can go (#743).
-    for nested in ("(" * 1500 + ")" * 1500, "a:" * 1500):
-        assert named(Author_email=nested, Maintainer_email="Pallets <c@p.com>") == "Pallets"
     assert named() == NOT_GIVEN
+    # Nested deeper than Python's reader of addresses can go (#743). The collector is off: at the
+    # end of the stack it would run the finalisers of what other tests left, and those would fail.
+    gc.disable()
+    try:
+        for nested in ("(" * 1500 + ")" * 1500, "a:" * 1500):
+            assert named(Author_email=nested, Maintainer_email="Pallets <c@p.com>") == "Pallets"
+    finally:
+        gc.enable()
 
 
 def test_a_pointer_to_a_file_gives_way_to_the_licence_s_holder() -> None:

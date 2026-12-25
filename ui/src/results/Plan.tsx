@@ -38,6 +38,13 @@ const limitColumns = (noise: number): PagedColumn<Limit>[] => [
   },
 ];
 
+/** The plan's heading, which claims no more than the headline does: a solve that stopped at its
+ * limit found a plan, not proven the best, and one without a solution found none (issue 799). */
+export function planHeading(status: string): string {
+  if (status === "optimal") return "The best plan";
+  return status === "feasible" ? "The plan found" : "The plan";
+}
+
 export function Plan({ summary }: { summary: Summary }) {
   const light = useRowLight();
   const solution = useMemo(() => solutionOf(summary), [summary]);
@@ -59,7 +66,7 @@ export function Plan({ summary }: { summary: Summary }) {
   const leftOut = leftOutText(drawn);
   return (
     <>
-      <h2 className="heading">The best plan</h2>
+      <h2 className="heading">{planHeading(solution.status)}</h2>
       <p>
         Status: <span className="mono">{solution.status}</span>. Goal:{" "}
         {solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}.

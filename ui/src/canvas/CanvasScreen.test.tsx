@@ -14,6 +14,7 @@ import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
+import { NO_ROWS } from "./rows";
 import type { SessionState } from "./session";
 import { EMPTY_MODEL } from "./Toolbar";
 
@@ -259,6 +260,24 @@ describe("adding a block", () => {
     expect(landing()).toBeNull();
     fireEvent.pointerUp(item, { ...MOUSE, button: 2, clientX: 310, clientY: 200 });
     expect(sentEdits(fake)).toEqual([]);
+  });
+
+  it("carries on when a finger taps another type, which places nothing", async () => {
+    const { fake, toolbar } = renderCanvas({ model: emptyModel() });
+    await settled(toolbar);
+    const item = carry("Sink", canvas());
+    const other = screen.getByRole("button", { name: "Delay" });
+    const finger = { pointerId: 2, isPrimary: true, pointerType: "touch", button: 0 };
+    fireEvent.pointerDown(other, { ...finger, buttons: 1 });
+    fireEvent.pointerUp(other, finger);
+    fireEvent.click(other, { detail: 1 });
+    expect(other).toHaveAttribute("aria-pressed", "false");
+    expect(landing()).toHaveTextContent("Sink");
+    fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
+    fireEvent.click(item, { detail: 1 });
+    expect(item).toHaveAttribute("aria-pressed", "false");
+    await drawn("sink_1");
+    expect(sentEdits(fake)).toHaveLength(1);
   });
 
   it("joins a line by clicking a type, then the line", async () => {
@@ -1325,12 +1344,14 @@ describe("why Run waits", () => {
     types: null,
     loadProblem: null,
     model: emptyModel(),
+    rowKeys: NO_ROWS,
     revision: 1,
     issues: [],
     checking: false,
     saving: false,
     failing: false,
     refusal: null,
+    unsaved: [],
     undoLabel: null,
     redoLabel: null,
     reloads: 0,

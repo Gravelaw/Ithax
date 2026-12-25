@@ -271,7 +271,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | The seven screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
-| Top bar | 52 px high | Project name, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run with its reason text |
+| Top bar | 52 px high | Project name, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run; what comes and goes stands before Undo, so that no button moves |
 | Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |
 | Side panel | 320 px wide, right, resizable (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |
@@ -316,6 +316,7 @@ Only where the order means something: an experiment's scenarios, and a branch's 
 | Distribution field | A type picker and the fields that type needs (spec 1 distribution list) |
 | Parameter link | A toggle "Use parameter" beside a number or quantity field. Next to it, a "Try a change" button creates the parameter and a scenario in one step (`canvas-interactions.md`, "Trying a change") |
 | Tabs, lists, tables | Row height 32 px; selected row `selected` with a 3 px `accent` marker at the left |
+| Table wider or taller than its page | Scrolls in its own box (`surface`, `hairline` edge, 14 px radius), never the page. The header and the first column stay, and a field that takes the focus is not left under them (the plan's Decisions and Limits, #796) |
 | Notice (one line) | `surface` with a 4 px stripe in `accent`, `warning` or `error`, an icon, the text, and a close button |
 | Chip | Pill, Small text, an icon and a word: "Bottleneck", "Queue avg 4.5 min", "Added", "Changed", "Removed" |
 | Confirmation dialog | 14 px radius card on the scrim; title, one sentence saying what will happen, optional "Don't ask me again" tick box, Cancel and the action; focus starts on Cancel |
@@ -435,3 +436,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: the Data screen is a drop area for one data file (#715, `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`).
 - 2026-12-24: rows whose order means something can be dragged by a handle, or moved with two buttons (#715, `docs/decisions/2026-12-24-rows-whose-order-matters.md`).
 - 2026-12-25: a branch's text keeps clear of its routes' names, and its type line gives the rule in words (#753).
+- 2026-12-25: a table wider or taller than its page scrolls in its own box, its header and first column in view (#796).

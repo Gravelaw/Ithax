@@ -41,3 +41,36 @@ export function identifier(text: string, taken: readonly string[], fallback: str
     if (!taken.includes(candidate)) return candidate;
   }
 }
+
+/** Spec 1 "Identifiers" (E111); `identifiers.test.ts` holds it to the model's own pattern. */
+export const IDENTIFIER = /^[a-z][a-z0-9_]{0,63}$/;
+
+/** A typed name the model would refuse (E111, E112, E110): why, and one it takes. */
+export interface NameRefusal {
+  why: string;
+  suggestion: string;
+}
+
+/**
+ * Why `typed` cannot be the id of a new or renamed `what` ("scenario") among `taken`, with
+ * the nearest id that can; `null` when it can. `default` is a scenario's reserved id.
+ */
+export function nameRefusal(
+  typed: string,
+  taken: readonly string[],
+  what: string,
+): NameRefusal | null {
+  const reserved = what === "scenario" ? ["default"] : [];
+  const one = `${/^[aeiou]/.test(what) ? "an" : "a"} ${what}`;
+  const suggestion = identifier(typed, [...reserved, ...taken], what);
+  if (!IDENTIFIER.test(typed)) {
+    const why = `“${typed}” cannot be the name of ${one}. A name is a lower-case letter, then lower-case letters, digits or _, ${MAX_IDENTIFIER} characters at most.`;
+    return { why, suggestion };
+  }
+  if (reserved.includes(typed)) {
+    return { why: `“${typed}” is the name of a run without scenarios.`, suggestion };
+  }
+  return taken.includes(typed)
+    ? { why: `There is already ${one} named “${typed}”.`, suggestion }
+    : null;
+}

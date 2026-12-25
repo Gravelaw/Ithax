@@ -7,7 +7,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Project } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
-import { FakeService, type FakeSocket } from "../test/fakes";
+import { SettingsProvider } from "../settings/SettingsContext";
+import { FakeService, type FakeSocket, SETTINGS } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
 import { CANCEL_WAIT, chooseRun, NO_LIVE_NUMBERS, RunMonitor } from "./RunMonitor";
 
@@ -31,6 +32,17 @@ function monitor(fake: FakeService, runId?: string) {
   const go = vi.fn();
   const view = render(
     <RunMonitor client={fake.client()} project={PROJECT} runId={runId} onGo={go} />,
+    {
+      wrapper: ({ children }) => (
+        <SettingsProvider
+          client={fake.client()}
+          initial={{ ...SETTINGS, run_time_limit_s: 90 }}
+          root={document.documentElement}
+        >
+          {children}
+        </SettingsProvider>
+      ),
+    },
   );
   return { go, view, user: userEvent.setup() };
 }
@@ -50,6 +62,41 @@ function projectSocket(fake: FakeService): FakeSocket {
   if (socket === undefined) throw new Error("no project socket");
   return socket;
 }
+
+describe("how long a run has run (issue 799)", () => {
+  const started = new Date(Date.now() - 65_000).toISOString();
+
+  it("says it, and the limit in force, only while the run runs", async () => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ state: "running", fraction: 0, started, ended: null, time_limit_s: 600 }),
+    ]);
+    monitor(fake);
+    const socket = await runSocket(fake);
+    socket.open();
+    expect(screen.queryByRole("timer")).toBeNull();
+    act(() => socket.emit({ type: "state", state: "running" }));
+    expect((await screen.findByRole("timer")).textContent).toMatch(/^1 min [5-9] s$/);
+    // The run's own limit, not the one Settings holds now, which is 90 s here.
+    expect(screen.getByText(/It is stopped after 10 min\.$/)).toBeVisible();
+    expect(screen.queryByText(/1 min 30 s/)).toBeNull();
+    act(() => socket.emit({ type: "state", state: "done" }));
+    expect(screen.queryByRole("timer")).toBeNull();
+  });
+
+  it.each([
+    ["of a service that does not give it", {}],
+    ["of a chain, whose members each have it", { time_limit_s: null, chain: { members: [] } }],
+  ])("names no limit %s", async (_, change) => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ state: "running", started, ended: null, ...change }),
+    ]);
+    monitor(fake);
+    const socket = await runSocket(fake);
+    act(() => socket.emit({ type: "state", state: "running" }));
+    expect(await screen.findByRole("timer")).toBeVisible();
+    expect(screen.queryByText(/is stopped after/)).toBeNull();
+  });
+});
 
 describe("which run the monitor shows", () => {
   it("takes the most recent unfinished run, else the most recent", () => {

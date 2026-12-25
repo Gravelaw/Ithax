@@ -275,7 +275,12 @@ export function overTimeOption(data: OverTime): Draw {
           return { text: `${line.scenario}: ${text}`, series };
         }),
       }),
-      xAxis: theme.along({ unit: data.timeSymbol, min: 0, max: data.times.at(-1) ?? 1 }),
+      xAxis: theme.along({
+        unit: data.timeSymbol,
+        min: 0,
+        max: data.times.at(-1) ?? 1,
+        endInside: several,
+      }),
       yAxis: theme.up({ unit: data.unit }),
       // Room for the names, and for the last tick's label.
       right: several ? nameRoom(data.lines.map((line) => line.scenario)) : 24,
