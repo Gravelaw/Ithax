@@ -878,7 +878,7 @@ Each notation has its own rule below.
     The place of a cloud is kept as `from_at` or `to_at` in the flow's `ui`.
   - *Changing a flow's ends.*
     Dragging a pipe's end onto a stock, or choosing the stock in the side panel's From or To, sends `set_setting` at `/from` or `/to`; dragging it to empty canvas, or choosing "Outside the model", sends `null`.
-    "Reverse" sends both in one batch.
+    "Reverse" sends both in one batch, with `set_ui` exchanging `from_at` and `to_at` where the flow holds either.
   - *Information links* are read from the expressions each time the model changes, by whole names, and never stored (owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
     The interface does not judge an expression (it parses one only to rename inside it, as the review below does, #642): an unknown name, a syntax error and a loop are the service's issues (E403, E404, E405), shown on the field and the item.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.
@@ -1192,7 +1192,8 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
-  No behaviour changes.
+  "Reverse" also exchanges the clouds' places.
+  Nothing built changes.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.

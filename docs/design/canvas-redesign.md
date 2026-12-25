@@ -221,8 +221,8 @@ The question in #538: can a flow's arrows be drawn and edited without changing t
 | Add an inflow or outflow | The same, starting or ending on empty canvas | `"from": null` or `"to": null`. The cloud is drawn at the click, kept as `ui.from_at` or `ui.to_at` |
 | Move a pipe end to another stock | Drag the end; or the side panel's From or To picker | `set_setting` `/from` or `/to` |
 | Detach a pipe end | Drag the end to empty canvas; or choose "Outside the model" in the picker | `set_setting` `/from` to `null` |
-| Reverse a flow | Context menu, "Reverse" | `set_setting` `/from` and `/to`, one batch |
-| Make B depend on A | Drag from A to B with the Link tool; or focus B's expression and click A | Nothing yet. B's expression field opens with `a` put at the caret, as a draft. Committing the field sends `set_setting` `/rate` (or `/equation`, `/initial`) |
+| Reverse a flow | "Reverse" in the side panel | `set_setting` `/from` and `/to`, and `set_ui` exchanging the clouds' places, one batch |
+| Make B depend on A | Drag from A's grip to B; or focus B's expression and click A | Nothing yet. B's expression field opens with `a` put at the caret, as a draft. Committing the field sends `set_setting` `/rate` (or `/equation`, `/initial`) |
 | Remove a dependency | Edit the expression | `set_setting` |
 | Delete a stock | Delete | `remove_component`. Flows that name it are not removed: validation reports E124 on each, and the pipe end is drawn broken. The confirmation lists them and offers "Detach these flows", which adds a `set_setting` to `null` for each, in the same batch |
 | Rename | F2 or the Id field | `rename_component`. The service rewrites `from`, `to` and every expression (`ithax.model.references`) |
