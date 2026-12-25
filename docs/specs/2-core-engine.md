@@ -35,6 +35,14 @@ The first two, with the experiment manager, made Phase 1 a complete product.
 
 Distributions: exponential, normal, lognormal, triangular, uniform, Weibull, constant, and empirical from imported data.
 
+**Planned process features** (the study of AnyLogic, FlexSim and Simul8, 2026-12-25, `docs/research/council-2026-12-25/coverage/tools-process.md`).
+Each issue holds its known answer, and this spec gains the rule before the code:
+
+- M24a: costs and profit (#921), a repair that needs a person (#922), a line that stops when a station does (#923), a resource kept through several steps (#924), arrivals in groups and from a list (#925).
+- M24b: travel, conveyors, tanks and routes from a table (#904).
+- M26: runs added to a finished run (#926), and a search's steps, starting guesses and time limit (#927).
+- Not placed: holidays and shift ends (#928), results by hour of day (#929), items already waiting (#930).
+
 ## Outputs
 
 Throughput, cycle time, waiting time and queue length per queue, utilization per server and pool, work in progress, stock level and stock-outs per store.
@@ -911,6 +919,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
 - 2026-12-25, checks that would have caught the wrong answers of #786 and #787 (#846, M23f; `docs/decisions/2026-12-25-what-a-benchmark-does-not-check.md`): "Benchmark definitions" adds the cases "Features that share capacity" and "Linked decision", `not_checked.json` and the check of each engine's answer against its own model.
 - 2026-12-25, a server's learning curve (#781; spec 5 "People in models" (a), M24): "Block reference" gives `server` the optional `learning_rate` (format 0.19); the new rule "Learning curve" says what is counted; "Benchmark definitions" adds the learning curve case.
 - 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24): "Block reference" gives `resource_pool` the optional `absenteeism` (format 0.20); the new rule "Absenteeism" says what a shift is, when absences are drawn and what happens to units in use; `<pool>.utilization` and its time series leave the absent units out; "Benchmark definitions" adds the absenteeism case.
