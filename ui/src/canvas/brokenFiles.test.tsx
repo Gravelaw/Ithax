@@ -77,6 +77,8 @@ async function failure(revision: number, block: number | null): Promise<string |
   const listed = [...document.querySelectorAll(".blocks-table button")].map((button) =>
     button.getAttribute("aria-label"),
   );
+  // An outline's rows, each with its details beside them.
+  for (const row of document.querySelectorAll(".outline-name")) fireEvent.click(row);
   // The second names a parameter and others' ids, and its panel lists every block's ports.
   for (const name of new Set([listed[block ?? 1], listed[1] ?? listed[0]])) {
     const buttons = [...document.querySelectorAll(".blocks-table button")];
@@ -115,6 +117,8 @@ async function rejected(name: RegExp, sent: () => number): Promise<string | null
     return `${name} left the Canvas waiting`;
   }
   if (said() !== null) return `${name}: ${said()}`;
+  // An outline makes no edit of its own.
+  if (document.querySelector(".outline-screen") !== null) return null;
   const before = sent();
   const fidelity = screen.queryByLabelText<HTMLSelectElement>("Fidelity");
   if (fidelity !== null) {

@@ -144,6 +144,25 @@ describe("changesBetween compares item by item", () => {
 });
 
 describe("Reject and Accept move one item", () => {
+  it("compares a chain's models one by one, and its links as one item", () => {
+    const chain = {
+      domain: "chain",
+      models: [{ id: "training", experiment: "base" }, { id: "shop" }],
+      links: [{ unit: "min" }],
+    };
+    const after = {
+      ...chain,
+      models: [{ id: "training", experiment: "long" }, { id: "shop" }],
+      links: [{ unit: "h" }],
+    };
+    const changes = changesBetween(chain, after);
+    expect(changes.map((item) => describeChange(item, "chain"))).toEqual([
+      "Changed: model training (experiment: base → long)",
+      'Changed: link (value: [{"unit":"min"}] → [{"unit":"h"}])',
+    ]);
+    expect(restore(after, changes[0] as Change)).toEqual({ ...after, models: chain.models });
+  });
+
   it("restores a changed, an added and a removed component, and a removed connection", () => {
     const before = coffeeShop();
     const after = edited((model) => {

@@ -42,6 +42,7 @@ import { StepCard } from "../learn/StepCard";
 import { lock, RevisionContext, useBusy, usePicked } from "./busy";
 import { hasExpression } from "./expression";
 import { pointer, shown } from "./model";
+import { useModelKeys } from "./modelKeys";
 import { own } from "./own";
 import { ProblemsList } from "./ProblemsList";
 import {
@@ -1202,29 +1203,7 @@ export function PlanScreen({
     if (!locked) void session.redo();
   }, [session, locked]);
 
-  // Undo, redo and Run work from anywhere on the screen, except while typing in a field.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName))
-        return;
-      if (document.querySelector(".scrim:not(.leaving)") !== null) return;
-      const key = event.key.toLowerCase();
-      if (key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        undo();
-      } else if ((key === "z" && event.shiftKey) || key === "y") {
-        event.preventDefault();
-        redo();
-      } else if (key === "enter") {
-        event.preventDefault();
-        run();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [undo, redo, run]);
+  useModelKeys(undo, redo, run);
 
   const open = (path: string) => {
     setView("table");

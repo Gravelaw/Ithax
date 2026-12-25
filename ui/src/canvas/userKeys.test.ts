@@ -139,6 +139,8 @@ const WORDS_TAKES = new Set([
   "edit.edit", // an edit's kind
   "setting.name", // a setting's name from its component type
   "field.name", // a distribution's field: mean, min, max
+  "formatKey", // the outline: a top-level part of the model format, or a field of its entries
+  "noun", // the outline: the registry's word for an entry
   'setting.keyed_by ?? ""', // the setting a keyed one follows
 ]);
 
@@ -166,13 +168,13 @@ function importLists(code: string): [number, number][] {
 /**
  * Each use of `words` in `code`: a call's argument, to its matching parenthesis, or
  * "(as a value)" where it is passed or kept without a call (`.map(words)`, `const w = words`).
- * Its declaration and the import lists that name it are not uses.
+ * Its declaration, the import lists that name it and another object's `words` are not uses.
  */
 function wordsUses(source: string): string[] {
   const code = withoutComments(source).replace(/\bfunction\s+words\s*\(/g, "function declared(");
   const imports = importLists(code);
   const found: string[] = [];
-  for (const match of code.matchAll(/\bwords\b/g)) {
+  for (const match of code.matchAll(/(?<![\w$)\]]\.)\bwords\b/g)) {
     const at = match.index ?? 0;
     if (imports.some(([from, to]) => at >= from && at < to)) {
       // An alias in an import list (`words as label`) is a use under another name.
@@ -233,6 +235,7 @@ describe("words() takes no key a user named", () => {
     expect(read.map((path) => path.split("src/")[1]).sort()).toEqual([
       "canvas/SettingFields.tsx",
       "canvas/model.ts",
+      "canvas/outline/outline.ts",
       "learn/lesson.ts",
     ]);
   });
