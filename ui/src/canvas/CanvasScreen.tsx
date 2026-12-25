@@ -50,6 +50,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -544,7 +545,8 @@ function ProcessCanvas({
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [placing, setPlacing] = useState<string | null>(null);
-  const [carried, setCarried] = useState<(Carried & { place: LandingPlace | null }) | null>(null);
+  const [carried, setCarried] = useState<Carried | null>(null);
+  const [, findPlaceAgain] = useReducer((times: number) => times + 1, 0);
   // The block the pointer has just added, until it has settled where it landed.
   const landing = useRef<string | null>(null);
   const updateInternals = useUpdateNodeInternals();
@@ -777,7 +779,16 @@ function ProcessCanvas({
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
     return {
       at: { x: snap(at.x - BLOCK_WIDTH / 2), y: snap(at.y - BLOCK_HEIGHT / 2) },
-      joins: throughPorts(type, own(types, type)) === null ? null : lineAt(x, y, edges),
+      joins:
+        throughPorts(type, own(types, type)) === null
+          ? null
+          : lineAt(
+              x,
+              y,
+              flow.screenToFlowPosition({ x, y }, { snapToGrid: false }),
+              flow.getZoom(),
+              edges,
+            ),
     };
   };
 
@@ -789,8 +800,13 @@ function ProcessCanvas({
 
   const carry = (at: Carried | null) => {
     if (at !== null) setPlacing(null);
-    setCarried(at && { ...at, place: onCanvas(at.x, at.y) ? placeAt(at.type, at.x, at.y) : null });
+    setCarried(at);
   };
+  // Found at each drawing, since the model may change under a pointer that keeps still.
+  const place =
+    carried !== null && onCanvas(carried.x, carried.y)
+      ? placeAt(carried.type, carried.x, carried.y)
+      : null;
 
   const drop = ({ type, x, y }: Carried) => {
     if (onCanvas(x, y)) addAtPointer(type, x, y);
@@ -949,7 +965,7 @@ function ProcessCanvas({
     addAtPointer(placing, event.clientX, event.clientY);
   };
 
-  const joined = carried?.place?.joins?.edge;
+  const joined = place?.joins?.edge;
   const shownEdges = useMemo(
     () =>
       joined === undefined
@@ -1354,7 +1370,15 @@ function ProcessCanvas({
                   connectOnClick
                 >
                   <Background variant={BackgroundVariant.Dots} gap={16} />
-                  {carried !== null ? <Landing carried={carried} place={carried.place} /> : null}
+                  {carried !== null ? (
+                    <Landing
+                      carried={carried}
+                      place={place}
+                      nodes={nodes}
+                      edges={edges}
+                      onRedrawn={findPlaceAgain}
+                    />
+                  ) : null}
                   <ZoomControls glide={glide} />
                   <MiniMap pannable zoomable ariaLabel="Overview of the model" />
                 </ReactFlow>

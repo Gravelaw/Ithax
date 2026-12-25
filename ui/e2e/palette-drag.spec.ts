@@ -86,6 +86,51 @@ test("a carried block lands where it was shown", async ({ page, service }) => {
   );
 });
 
+test("a block joins a line within 8 px of it on the screen, at any zoom", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, "off");
+  const path = page.locator(
+    '[aria-label="Connection from arrivals.out to till.in"] .react-flow__edge-path',
+  );
+  const landing = page.locator(".block-landing");
+  /** The middle of the line on the screen, and how many screen pixels one of its units takes. */
+  const drawn = () =>
+    path.evaluate((line: SVGPathElement) => {
+      const toScreen = line.getScreenCTM();
+      if (toScreen === null) throw new Error("the line is not drawn");
+      const { x, y } = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(toScreen);
+      return { x, y, zoom: toScreen.a };
+    });
+  const zooms: number[] = [];
+  for (const clicks of [0, 1, 2]) {
+    const wanted = (zooms.at(-1) ?? 0) * 1.1;
+    for (let click = 0; click < clicks; click += 1) {
+      await page.getByRole("button", { name: "Zoom in" }).click();
+    }
+    await expect.poll(async () => (await drawn()).zoom).toBeGreaterThan(wanted);
+    const { x, y, zoom } = await drawn();
+    zooms.push(zoom);
+    await carry(page, "Queue", x, y);
+    for (const [by, joins] of [
+      [0, true],
+      [7, true],
+      [9, false],
+      [16, false],
+      [-7, true],
+      [-9, false],
+    ] as const) {
+      await page.mouse.move(x, y + by);
+      await expect(landing, `${by} px away at zoom ${zoom}`).toHaveText(
+        joins ? "QueueJoins this line" : "Queue",
+      );
+    }
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  }
+});
+
 test("a block let go on a line joins it, in one undo step", async ({ page, service }) => {
   const pid = await open(page, service, "full");
   const now = ends(service, pid);

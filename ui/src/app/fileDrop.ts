@@ -1,4 +1,4 @@
-import { type HTMLAttributes, type InputHTMLAttributes, useState } from "react";
+import { type InputHTMLAttributes, type RefObject, useEffect, useRef, useState } from "react";
 
 /** Whether an event is on a file input that is on, which takes a dropped file by itself. */
 const onFileInput = (event: Event) =>
@@ -22,6 +22,9 @@ export function ignoreDroppedFiles(target: Window): void {
     event.preventDefault();
     drag.dropEffect = "none";
   };
+  // Entering is answered too: where the page changes under a still pointer, the element dropped
+  // on may have been entered by the drop itself, with no `dragover` before it.
+  target.addEventListener("dragenter", ignore);
   target.addEventListener("dragover", ignore);
   target.addEventListener("drop", ignore);
 }
@@ -36,35 +39,80 @@ export function ignoreDroppedFiles(target: Window): void {
  * address shows the cover too; the input takes nothing from it. The input covers all the area,
  * so a drag that passes from one child to the next does not look like one that leaves. It stays
  * in the page, since its files come after the drop. While `take` is `null` it is no drop area.
+ *
+ * A cover that stayed after the drag would take every click. So the whole window is listened to:
+ * a drag is over the area while the element it entered last is in the area's own part of the
+ * page, whether or not it ever reached the input, and a dialog the area opened is not in it.
+ *
+ * `take` also gets the names of the folders dropped, where the engine tells them (WebKitGTK does
+ * not); no file is taken then. A file input ignores a folder without a word.
  */
-export function useFileDrop(take: ((files: File[]) => void) | null): {
+export function useFileDrop<T extends HTMLElement>(
+  take: ((files: File[], folders: string[]) => void) | null,
+): {
   over: boolean;
-  area: Pick<HTMLAttributes<HTMLElement>, "onDragEnter">;
+  area: { ref: RefObject<T | null> };
   input: InputHTMLAttributes<HTMLInputElement>;
 } {
   const [over, setOver] = useState(false);
-  const leave = () => setOver(false);
+  const area = useRef<T>(null);
+  const on = take !== null;
+  useEffect(() => {
+    if (!on) return;
+    let entered: EventTarget | null = null;
+    const enter = (event: DragEvent) => {
+      entered = event.target;
+      const types = event.dataTransfer?.types ?? [];
+      const held = types.includes("Files") || types.includes("text/uri-list");
+      setOver(held && entered instanceof Node && area.current?.contains(entered) === true);
+    };
+    // The next element is entered before the last is left, so this is the end of the drag, or
+    // its way out of the window.
+    const leave = (event: DragEvent) => {
+      if (event.target === entered) setOver(false);
+    };
+    // A press is a mouse at work again, whatever was heard of the drag.
+    const end = () => setOver(false);
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", end);
+    window.addEventListener("pointerdown", end);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", end);
+      window.removeEventListener("pointerdown", end);
+      // The end of a drag may come while it is no drop area.
+      setOver(false);
+    };
+  }, [on]);
   return {
-    over: over && take !== null,
-    area: {
-      onDragEnter: ({ dataTransfer: { types } }) => {
-        if (types.includes("Files") || types.includes("text/uri-list")) setOver(take !== null);
-      },
-    },
+    over: over && on,
+    area: { ref: area },
     input: {
       type: "file",
       // Every file dropped is told, so that what is not taken can be said.
       multiple: true,
-      disabled: take === null,
+      disabled: !on,
       tabIndex: -1,
       "aria-hidden": true,
-      onDragLeave: leave,
-      onDrop: leave,
+      onDrop: (event) => {
+        const folders = foldersIn(event.dataTransfer);
+        if (folders.length === 0) return;
+        event.preventDefault();
+        take?.([], folders);
+      },
       onChange: (event) => {
         const files = [...(event.target.files ?? [])];
         event.target.value = "";
-        if (files.length > 0) take?.(files);
+        if (files.length > 0) take?.(files, []);
       },
     },
   };
+}
+
+function foldersIn({ items }: DataTransfer): string[] {
+  return [...(items ?? [])]
+    .map((item) => item.webkitGetAsEntry?.())
+    .flatMap((entry) => (entry?.isDirectory ? [entry.name] : []));
 }

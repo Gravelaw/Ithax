@@ -5,7 +5,8 @@
  * with one input and one output that is held over a connection lands in it: `lineAt` finds
  * the connection and `throughPorts` says which ports would join it.
  */
-import { type Edge, ViewportPortal } from "@xyflow/react";
+import { type Edge, type Node, useViewport, ViewportPortal } from "@xyflow/react";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { ComponentType, Connection } from "../api/types";
 import { iconOf } from "./BlockNode";
@@ -31,22 +32,57 @@ export function onCanvas(x: number, y: number): boolean {
   return Boolean(element?.closest(".canvas-flow") && !element.closest(".react-flow__panel"));
 }
 
-/** The connection whose line is at (x, y); none where a block lies there. */
-export function lineAt(x: number, y: number, edges: readonly Edge[]): LandingPlace["joins"] {
-  if (under(x, y)?.closest(".react-flow__node")) return null;
-  const near = [0, -REACH_PX, REACH_PX].flatMap((by) => [
-    [x + by, y],
-    [x, y + by],
-  ]) as [number, number][];
-  for (const [atX, atY] of near) {
-    const id = under(atX, atY)?.closest(".react-flow__edge")?.getAttribute("data-id");
-    // A reference line and the ghost of a removed connection have no index in the model.
-    const edge = edges.find((item) => item.id === id && item.data?.index !== undefined);
-    if (edge === undefined) continue;
-    const { source, sourceHandle, target, targetHandle } = edge;
-    return { edge: edge.id, from: `${source}.${sourceHandle}`, to: `${target}.${targetHandle}` };
+/**
+ * How far `path` runs from `to`, exact when it is within `reach` and more than that otherwise.
+ * The distance changes by no more than the length walked, so a far line takes a few steps.
+ */
+function distance(path: SVGPathElement, to: Point, reach: number, step: number): number {
+  const length = path.getTotalLength();
+  let nearest = Number.POSITIVE_INFINITY;
+  let along = 0;
+  while (along <= length) {
+    const at = path.getPointAtLength(along);
+    const away = Math.hypot(at.x - to.x, at.y - to.y);
+    nearest = Math.min(nearest, away);
+    along += Math.max(step, away - reach);
   }
-  return null;
+  return nearest;
+}
+
+/**
+ * The connection whose drawn line is nearest to (x, y) and within reach on the screen; none
+ * where a block lies there. `at` is the same point in the canvas's own units, which the lines
+ * are drawn in: not `elementFromPoint`, which finds React Flow's unseen wide line, whose
+ * width on the screen changes with the zoom.
+ */
+export function lineAt(
+  x: number,
+  y: number,
+  at: Point,
+  zoom: number,
+  edges: readonly Edge[],
+): LandingPlace["joins"] {
+  if (under(x, y)?.closest(".react-flow__node")) return null;
+  const paths = new Map(
+    [...document.querySelectorAll(".canvas-flow .react-flow__edge")].map((line) => [
+      line.getAttribute("data-id"),
+      line.querySelector<SVGPathElement>(".react-flow__edge-path"),
+    ]),
+  );
+  const reach = REACH_PX / zoom;
+  let nearest = reach;
+  let found: LandingPlace["joins"] = null;
+  for (const edge of edges) {
+    // A reference line and the ghost of a removed connection have no index in the model.
+    const path = edge.data?.index === undefined ? null : paths.get(edge.id);
+    if (!path) continue;
+    const away = distance(path, at, reach, 1 / zoom);
+    if (away > nearest) continue;
+    nearest = away;
+    const { source, sourceHandle, target, targetHandle } = edge;
+    found = { edge: edge.id, from: `${source}.${sourceHandle}`, to: `${target}.${targetHandle}` };
+  }
+  return found;
 }
 
 /** The input and output a new block of `type` would join a line by; `null` unless it has
@@ -62,7 +98,27 @@ export function throughPorts(
   return input === undefined || output === undefined ? null : { input, output };
 }
 
-export function Landing({ carried, place }: { carried: Carried; place: LandingPlace | null }) {
+export function Landing({
+  carried,
+  place,
+  nodes,
+  edges,
+  onRedrawn,
+}: {
+  carried: Carried;
+  place: LandingPlace | null;
+  nodes: readonly Node[];
+  edges: readonly Edge[];
+  /** What lies under a still pointer may be another now: the place is to be found again. */
+  onRedrawn: () => void;
+}) {
+  const { x, y, zoom } = useViewport();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each is a reason to look again
+  useEffect(() => {
+    // React Flow draws a change of these after this effect.
+    const frame = requestAnimationFrame(onRedrawn);
+    return () => cancelAnimationFrame(frame);
+  }, [nodes, edges, x, y, zoom, onRedrawn]);
   const Glyph = iconOf(carried.type);
   const category = categoryOf(carried.type);
   if (place === null) {

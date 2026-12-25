@@ -46,6 +46,11 @@ Object.defineProperties(HTMLElement.prototype, {
 });
 (SVGElement.prototype as unknown as { getBBox: () => DOMRect }).getBBox = () =>
   ({ x: 0, y: 0, width: 0, height: 0 }) as DOMRect;
+// Nor does it measure a line: each is out of reach until a test says where it runs.
+Object.assign(SVGElement.prototype, {
+  getTotalLength: () => 0,
+  getPointAtLength: () => ({ x: Number.POSITIVE_INFINITY, y: 0 }),
+});
 // jsdom has no layout to find an element by, and captures no pointer.
 document.elementFromPoint = () => null;
 HTMLElement.prototype.setPointerCapture = () => {};

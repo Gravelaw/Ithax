@@ -288,6 +288,7 @@ function ExperimentForm({
         ))}
       </div>
       <Scenarios
+        key={experiment.id}
         model={model}
         issues={issuesAt(issues, `${at}/scenarios`)}
         readOnly={readOnly}

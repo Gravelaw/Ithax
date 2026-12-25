@@ -123,12 +123,22 @@ describe("adding a block", () => {
     await waitFor(() => expect(node("server_3")).toHaveFocus());
   });
 
+  const MOUSE = { pointerId: 1, isPrimary: true };
+  /** Runs `line`, a connection, flat across the screen, `below` px under (300, 200). */
+  function runs(line: Element | null, below: number) {
+    const path = line?.querySelector(".react-flow__edge-path") as SVGPathElement;
+    const view = document.querySelector<HTMLElement>(".react-flow__viewport")?.style.transform;
+    const [x = 0, y = 0, zoom = 1] = (view?.match(/-?[\d.]+/g) ?? []).map(Number);
+    path.getTotalLength = () => 400 / zoom;
+    path.getPointAtLength = (along) =>
+      ({ x: (100 - x) / zoom + along, y: (200 + below - y) / zoom }) as DOMPoint;
+  }
   /** Presses `type` in the palette and carries it to (300, 200), over `target`. */
   function carry(type: string, target: Element | null) {
     vi.spyOn(document, "elementFromPoint").mockReturnValue(target);
     const item = screen.getByRole("button", { name: type });
-    fireEvent.pointerDown(item, { button: 0, clientX: 20, clientY: 20 });
-    fireEvent.pointerMove(item, { clientX: 300, clientY: 200 });
+    fireEvent.pointerDown(item, { ...MOUSE, button: 0, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(item, { ...MOUSE, buttons: 1, clientX: 300, clientY: 200 });
     return item;
   }
   const canvas = () => screen.getByRole("region", { name: "Canvas" });
@@ -148,7 +158,7 @@ describe("adding a block", () => {
     expect(document.querySelector(".palette-ghost")).toBeNull();
     const shown = { x: Number.parseFloat(at.style.left), y: Number.parseFloat(at.style.top) };
     expect([shown.x % 8, shown.y % 8].map(Math.abs)).toEqual([0, 0]);
-    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
     // The click that ends a drag does not start placing.
     fireEvent.click(item, { detail: 1 });
     expect(item).toHaveAttribute("aria-pressed", "false");
@@ -165,12 +175,12 @@ describe("adding a block", () => {
     let item = carry("Sink", canvas());
     await user.keyboard("{Escape}");
     expect(landing()).toBeNull();
-    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
     item = carry("Sink", canvas());
-    fireEvent.pointerCancel(item);
+    fireEvent.pointerCancel(item, MOUSE);
     expect(landing()).toBeNull();
     item = carry("Sink", document.body);
-    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
     expect(document.querySelector(".palette-ghost")).toBeNull();
     expect(sentEdits(fake)).toEqual([]);
     // The keyboard still chooses the type to place.
@@ -186,14 +196,15 @@ describe("adding a block", () => {
     const before = structuredClone(service.model);
     const line = document.querySelector('[aria-label="Connection from arrivals.out to till.in"]');
     expect(line).not.toBeNull();
+    runs(line, 5);
     // A sink has no output to go on by: it lands beside the line and joins nothing.
     const sink = carry("Sink", line);
     expect(landing()).toHaveTextContent(/^Sink$/);
-    fireEvent.pointerCancel(sink);
+    fireEvent.pointerCancel(sink, MOUSE);
     const item = carry("Queue", line);
     expect(landing()).toHaveTextContent("QueueJoins this line");
     expect(document.querySelector(".react-flow__edge.joined")).toBe(line);
-    fireEvent.pointerUp(item, { clientX: 300, clientY: 200 });
+    fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
     await drawn("queue_1");
     expect(sentEdits(fake)).toEqual([
       [
@@ -209,6 +220,47 @@ describe("adding a block", () => {
     expect(service.model).toEqual(before);
   });
 
+  it("looks again at what lies under a pointer that keeps still", async () => {
+    const { fake, service, toolbar } = renderCanvas();
+    await drawn("till");
+    await settled(toolbar);
+    const line = document.querySelector('[aria-label="Connection from arrivals.out to till.in"]');
+    runs(line, 0);
+    carry("Queue", canvas());
+    expect(landing()).toHaveTextContent("QueueJoins this line");
+    // Another program removes the line.
+    service.outsideWrite((model) => {
+      model.connections = model.connections?.filter((item) => item.to !== "till.in");
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    await waitFor(() => expect(landing()).toHaveTextContent(/^Queue$/));
+    // Another line is drawn there.
+    const other = document.querySelector('[aria-label="Connection from till.out to exit.in"]');
+    runs(other, 0);
+    service.outsideWrite((model) => {
+      (model.components?.[0] as { label?: string }).label = "In";
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    await waitFor(() => expect(landing()).toHaveTextContent("QueueJoins this line"));
+  });
+
+  it("carries a type for the pointer that pressed it, while its button is down", async () => {
+    const { fake, toolbar } = renderCanvas({ model: emptyModel() });
+    await settled(toolbar);
+    const item = carry("Sink", canvas());
+    const finger = { pointerId: 2, clientX: 500, clientY: 300 };
+    const at = landing()?.getAttribute("style");
+    fireEvent.pointerMove(item, { ...finger, buttons: 1 });
+    expect(landing()?.getAttribute("style")).toBe(at);
+    fireEvent.pointerUp(item, finger);
+    expect(landing()).not.toBeNull();
+    // Its release was not heard of: the next move ends it, and no later release adds a block.
+    fireEvent.pointerMove(item, { ...MOUSE, buttons: 0, clientX: 310, clientY: 200 });
+    expect(landing()).toBeNull();
+    fireEvent.pointerUp(item, { ...MOUSE, button: 2, clientX: 310, clientY: 200 });
+    expect(sentEdits(fake)).toEqual([]);
+  });
+
   it("joins a line by clicking a type, then the line", async () => {
     const { fake, toolbar, user } = renderCanvas();
     await drawn("till");
@@ -217,6 +269,7 @@ describe("adding a block", () => {
       '[aria-label="Connection from till.out to exit.in"]',
     ) as Element;
     vi.spyOn(document, "elementFromPoint").mockReturnValue(line);
+    runs(line, 0);
     await user.click(screen.getByRole("button", { name: "Delay" }));
     fireEvent.click(line, { clientX: 300, clientY: 200 });
     await drawn("delay_1");
@@ -930,7 +983,7 @@ describe("the properties panel", () => {
     const model = coffeeShop();
     const params = { rule: "attribute", attribute: "kind", routes: ["left", "middle", "right"] };
     model.components?.push({ id: "split", type: "branch", params, ui: { x: 0, y: 200 } });
-    const { fake, toolbar, user } = renderCanvas({ model });
+    const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "split");
     await settled(toolbar);
     const order = () => within(screen.getByRole("group", { name: "Order of the routes" }));
@@ -951,6 +1004,25 @@ describe("the properties panel", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Rule" }), "shortest_queue");
     await settled(toolbar);
     expect(order().getByText(/takes the first of these routes/)).toBeVisible();
+    // Another program changes the routes while one is dragged: the drag is over.
+    const handle = () =>
+      order().getByText("middle").closest("li")?.querySelector(".row-handle") as HTMLElement;
+    const row = () => order().getByText("middle").closest("li");
+    const mouse = { pointerId: 1, isPrimary: true };
+    fireEvent.pointerDown(handle(), { ...mouse, button: 0 });
+    expect(row()).toHaveAttribute("data-held");
+    service.outsideWrite((model) => {
+      const split = model.components?.find((item) => item.id === "split");
+      if (split) split.params.routes = ["first", "middle", "left", "right"];
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    await waitFor(() => expect(order().getByText("first")).toBeVisible());
+    expect(document.querySelector("[data-held]")).toBeNull();
+    await settled(toolbar);
+    const sent = sentEdits(fake).length;
+    fireEvent.pointerMove(handle(), { ...mouse, buttons: 1, clientY: 500 });
+    fireEvent.pointerUp(handle(), { ...mouse, clientY: 500 });
+    expect(sentEdits(fake)).toHaveLength(sent);
     // By probability each route has its share, whatever its place.
     await user.selectOptions(screen.getByRole("combobox", { name: "Rule" }), "probability");
     await settled(toolbar);

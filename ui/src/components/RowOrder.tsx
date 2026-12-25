@@ -2,11 +2,13 @@
  * Rows whose order means something, and can be changed (issue 715): each row has a handle to
  * drag it by, and "Move up" and "Move down" buttons that do the same without dragging, for the
  * keyboard and for one press of a pointer (WCAG 2.5.7). While a row is dragged a line shows
- * where it will land; Escape puts it back. A list whose order changes nothing gets none of this.
+ * where it will land; Escape puts it back, and so does a change of the rows by another program.
+ * A list whose order changes nothing gets none of this.
  */
 import { CaretDownIcon, CaretUpIcon, DotsSixVerticalIcon } from "@phosphor-icons/react";
 import { type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { counted } from "./counts";
+import { dragMove, startsDrag } from "./pointer";
 
 /** `list` with its item `from` moved to be item `to`. */
 export function moved<T>(list: readonly T[], from: number, to: number): T[] {
@@ -20,6 +22,9 @@ export function landing(middles: readonly number[], from: number, y: number): nu
   const above = middles.filter((middle) => middle < y).length;
   return above > from ? above - 1 : above;
 }
+
+const sameNames = (one: readonly string[], other: readonly string[]) =>
+  one.length === other.length && one.every((name, index) => name === other[index]);
 
 interface RowProps {
   "data-order-row": true;
@@ -46,7 +51,17 @@ export function useRowOrder({
   said: ReactNode;
 } {
   const id = useId();
-  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  // The row held and where it would land, among the rows as they were at the press.
+  const [held, setDrag] = useState<{
+    from: number;
+    to: number;
+    names: readonly string[];
+    pointer: number;
+  } | null>(null);
+  // Other rows, from another program or an undo: the numbers no longer name the same rows.
+  const stale = held !== null && !sameNames(held.names, names);
+  if (stale) setDrag(null);
+  const drag = stale ? null : held;
   // The row just moved: until it is drawn in its new place, then the words that say so.
   const pending = useRef<{ name: string; to: number; button: string | null } | null>(null);
   const [words, setWords] = useState("");
@@ -77,6 +92,9 @@ export function useRowOrder({
   }, [dragging]);
   const over = (event: PointerEvent) => {
     if (drag === null) return;
+    const step = dragMove(event, drag.pointer);
+    if (step === "over") setDrag(null);
+    if (step !== "held") return;
     const rows = event.currentTarget.closest("[data-order-row]")?.parentElement?.children ?? [];
     const middles = [...rows]
       .filter((each) => each.matches("[data-order-row]"))
@@ -118,17 +136,20 @@ export function useRowOrder({
           aria-hidden="true"
           title="Drag to change the order"
           onPointerDown={(event) => {
-            if (event.button !== 0 || off) return;
+            if (!startsDrag(event) || off) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
-            setDrag({ from: index, to: index });
+            setDrag({ from: index, to: index, names, pointer: event.pointerId });
           }}
           onPointerMove={over}
-          onPointerUp={() => {
+          onPointerUp={(event) => {
+            if (event.pointerId !== drag?.pointer) return;
             setDrag(null);
-            if (drag !== null) move(drag.from, drag.to);
+            if (event.button === 0) move(drag.from, drag.to);
           }}
-          onLostPointerCapture={() => setDrag(null)}
+          onLostPointerCapture={(event) => {
+            if (event.pointerId === drag?.pointer) setDrag(null);
+          }}
         >
           <DotsSixVerticalIcon size={16} weight="bold" />
         </span>

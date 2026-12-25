@@ -214,9 +214,24 @@ describe("files", () => {
     await settled(toolbar);
     enter();
     expect(cover()).toBeVisible();
+    fireEvent.dragEnter(dropInput(), { dataTransfer: { types: ["Files"] } });
     fireEvent.dragLeave(dropInput());
     expect(cover()).toBeNull();
+    // Off again when the drag goes on, or out, without ever reaching the input.
+    const files = { dataTransfer: { types: ["Files"] } };
     enter();
+    fireEvent.dragEnter(document.body, files);
+    fireEvent.dragLeave(screenArea(), files);
+    expect(cover()).toBeNull();
+    enter();
+    fireEvent.dragLeave(screenArea(), files);
+    expect(cover()).toBeNull();
+    // On while it goes from one child to the next.
+    enter();
+    fireEvent.dragEnter(screen.getByText("No files imported yet."), files);
+    fireEvent.dragLeave(screenArea(), files);
+    expect(cover()).toBeVisible();
+    fireEvent.dragEnter(dropInput(), files);
     drop(csv());
     expect(cover()).toBeNull();
     // One request at a time, as with the button: no drop is taken until it is answered.
@@ -245,6 +260,11 @@ describe("files", () => {
       await screen.findByText(
         "Nothing was imported: 2 files were dropped. Drop one file at a time.",
       ),
+    ).toBeVisible();
+    const folder = { webkitGetAsEntry: () => ({ isDirectory: true, name: "2026" }) };
+    fireEvent.drop(dropInput(), { dataTransfer: { types: ["Files"], items: [folder] } });
+    expect(
+      await screen.findByText("Nothing was imported: 2026 is a folder. Drop one file at a time."),
     ).toBeVisible();
     enter(["text/plain"]);
     expect(cover()).toBeNull();

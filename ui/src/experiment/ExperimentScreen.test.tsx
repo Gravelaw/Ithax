@@ -240,6 +240,7 @@ describe("scenarios", () => {
       );
     return { ...shown, order };
   }
+  const MOUSE = { pointerId: 1, isPrimary: true };
   const handle = (name: string) =>
     screen
       .getByRole("rowheader", { name })
@@ -280,22 +281,90 @@ describe("scenarios", () => {
     await screen.findByRole("rowheader", { name: "busy" });
     await settled(toolbar);
     const row = (name: string) => screen.getByRole("rowheader", { name }).closest("tr");
-    fireEvent.pointerDown(handle("quiet"), { button: 0, clientY: 20 });
-    fireEvent.pointerMove(handle("quiet"), { clientY: 110 });
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
     expect(row("quiet")).toHaveAttribute("data-held");
     expect(row("busy")).toHaveAttribute("data-lands", "after");
     await user.keyboard("{Escape}");
     expect(row("busy")).not.toHaveAttribute("data-lands");
-    fireEvent.pointerUp(handle("quiet"), { clientY: 110 });
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, clientY: 110 });
     expect(fake.requested("POST", EDITS)).toEqual([]);
 
-    fireEvent.pointerDown(handle("busy"), { button: 0, clientY: 100 });
-    fireEvent.pointerMove(handle("busy"), { clientY: 5 });
+    fireEvent.pointerDown(handle("busy"), { ...MOUSE, button: 0, clientY: 100 });
+    fireEvent.pointerMove(handle("busy"), { ...MOUSE, buttons: 1, clientY: 5 });
     expect(row("quiet")).toHaveAttribute("data-lands", "before");
-    fireEvent.pointerUp(handle("busy"), { clientY: 5 });
+    fireEvent.pointerUp(handle("busy"), { ...MOUSE, clientY: 5 });
     await settled(toolbar);
     await waitFor(() => expect(order()).toEqual(["busy", "quiet", "usual"]));
     expect(fake.requested("POST", EDITS)).toHaveLength(1);
+  });
+
+  it("ends a drag when another program changes the rows, and not when it changes others", async () => {
+    const { fake, service, toolbar, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const outside = async (change: Parameters<typeof service.outsideWrite>[0]) => {
+      service.outsideWrite(change);
+      act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "x" }));
+    };
+    const scenarios = (model: Model) =>
+      model.experiments?.[0]?.scenarios as { id: string; set: object }[];
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    // The same rows, with another value in one: the drag goes on.
+    await outside((model) => {
+      (scenarios(model)[1] as { set: object }).set = { tills: 7 };
+    });
+    await waitFor(() => expect(box("tills in usual")).toHaveValue("7"));
+    expect(document.querySelector("[data-held]")).not.toBeNull();
+    // A new first row: row 0 is not the row that is held.
+    await outside((model) => scenarios(model).unshift({ id: "first", set: {} }));
+    await screen.findByRole("rowheader", { name: "first" });
+    await settled(toolbar);
+    expect(document.querySelector("[data-held], [data-lands]")).toBeNull();
+    for (const name of ["first", "quiet"]) {
+      fireEvent.pointerUp(handle(name), { ...MOUSE, clientY: 110 });
+      fireEvent.pointerUp(handle(name), { ...MOUSE, button: 2, clientY: 110 });
+    }
+    // The experiment goes, and the next one has scenarios of the same names.
+    await outside((model) => {
+      const [base] = model.experiments ?? [];
+      if (base) model.experiments?.splice(1, 0, { ...structuredClone(base), id: "copy" });
+    });
+    await screen.findByRole("button", { name: "copy" });
+    await settled(toolbar);
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 60 });
+    expect(document.querySelector("[data-held]")).not.toBeNull();
+    await outside((model) => void model.experiments?.shift());
+    await screen.findByRole("heading", { name: "copy" });
+    expect(document.querySelector("[data-held]")).toBeNull();
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+    expect(order()).toEqual(["first", "quiet", "usual", "busy"]);
+  });
+
+  it("drags for the pointer that pressed, while its button is down", async () => {
+    const { fake, toolbar } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const held = () => document.querySelector("[data-held]");
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    const finger = { pointerId: 2, clientY: 110 };
+    fireEvent.pointerDown(handle("busy"), { ...finger, button: 0 });
+    fireEvent.pointerMove(handle("quiet"), { ...finger, buttons: 1 });
+    expect(document.querySelector("[data-lands]")).toBeNull();
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    expect(document.querySelector("[data-lands]")).not.toBeNull();
+    fireEvent.pointerUp(handle("quiet"), finger);
+    fireEvent.lostPointerCapture(handle("quiet"), finger);
+    expect(held()).toContainElement(handle("quiet"));
+    // The release was not heard of: the next move ends the drag, and a right click writes nothing.
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 0, clientY: 110 });
+    expect(held()).toBeNull();
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, button: 2, clientY: 110 });
+    expect(held()).toBeNull();
+    expect(fake.requested("POST", EDITS)).toEqual([]);
   });
 
   it("offers no order where it means nothing or cannot be told apart", async () => {

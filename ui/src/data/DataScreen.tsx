@@ -406,12 +406,12 @@ function DataParts({
 
   // The whole screen takes a file, by the button's own route (issue 715); not while a request
   // is waited for, when the button is off too.
-  const importDropped = (dropped: File[]) => {
-    const refusal = dropRefusal(dropped);
+  const importDropped = (dropped: File[], folders: string[]) => {
+    const refusal = dropRefusal(dropped, folders);
     if (refusal !== null) writes.say(refusal);
     else if (dropped[0] !== undefined) importFile(dropped[0]);
   };
-  const { over, area, input } = useFileDrop(pending.busy ? null : importDropped);
+  const { over, area, input } = useFileDrop<HTMLDivElement>(pending.busy ? null : importDropped);
 
   // A unit is changed in the column index alone (issue 261): the file is not imported
   // again, so it need not be picked in this window. The change can be undone.

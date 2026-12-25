@@ -12,6 +12,7 @@ import {
   type PointerEventHandler,
   useRef,
 } from "react";
+import { dragMove, startsDrag } from "../components/pointer";
 
 /** A block type on its way, and where the pointer is in the window. */
 export interface Carried {
@@ -27,8 +28,8 @@ interface Carrying {
   onPointerDown: PointerEventHandler<HTMLButtonElement>;
   onPointerMove: PointerEventHandler;
   onPointerUp: PointerEventHandler;
-  onPointerCancel: () => void;
-  onLostPointerCapture: () => void;
+  onPointerCancel: PointerEventHandler;
+  onLostPointerCapture: PointerEventHandler;
 }
 
 export function useCarry(
@@ -42,13 +43,16 @@ export function useCarry(
   /** Whether a click is only the end of a carry, which places nothing. */
   endsCarry: (event: MouseEvent) => boolean;
 } {
-  const press = useRef<(Carried & { moved: boolean }) | null>(null);
+  const press = useRef<(Carried & { pointer: number; moved: boolean }) | null>(null);
   const carriedLast = useRef(false);
   const stop = (): boolean => {
     const moved = press.current?.moved === true;
     press.current = null;
     if (moved) onCarry(null);
     return moved;
+  };
+  const lose = (event: PointerEvent) => {
+    if (event.pointerId === press.current?.pointer) stop();
   };
   const move = (held: Carried, event: PointerEvent): Carried => ({
     type: held.type,
@@ -59,14 +63,24 @@ export function useCarry(
     carries: (type, locked) => ({
       onPointerDown: (event) => {
         carriedLast.current = false;
-        if (event.button !== 0 || locked) return;
-        press.current = { type, x: event.clientX, y: event.clientY, moved: false };
+        if (!startsDrag(event) || locked) return;
+        stop();
+        press.current = {
+          type,
+          x: event.clientX,
+          y: event.clientY,
+          pointer: event.pointerId,
+          moved: false,
+        };
         // From the press, since the first move of a quick hand is already off the button.
         event.currentTarget.setPointerCapture(event.pointerId);
       },
       onPointerMove: (event) => {
         const held = press.current;
         if (held === null) return;
+        const step = dragMove(event, held.pointer);
+        if (step === "over") stop();
+        if (step !== "held") return;
         if (!held.moved) {
           if (Math.hypot(event.clientX - held.x, event.clientY - held.y) < DRAG_PX) return;
           held.moved = true;
@@ -78,10 +92,11 @@ export function useCarry(
       },
       onPointerUp: (event) => {
         const held = press.current;
-        if (stop() && held !== null) onDrop(move(held, event));
+        if (held?.pointer !== event.pointerId) return;
+        if (stop() && event.button === 0) onDrop(move(held, event));
       },
-      onPointerCancel: stop,
-      onLostPointerCapture: stop,
+      onPointerCancel: lose,
+      onLostPointerCapture: lose,
     }),
     putBack: (event) => {
       if (event.key !== "Escape" || !stop()) return false;

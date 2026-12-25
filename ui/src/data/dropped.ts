@@ -8,8 +8,15 @@ import { counted } from "../components/counts";
 /** The names' endings the service imports (spec 3 `POST .../data`). */
 export const FILE_TYPES: readonly string[] = [".csv", ".xlsx", ".parquet"];
 
-/** Why these dropped files are not imported; `null` when they are. */
-export function dropRefusal(files: readonly Pick<File, "name">[]): string | null {
+/** Why these dropped files, or folders, are not imported; `null` when they are. */
+export function dropRefusal(
+  files: readonly Pick<File, "name">[],
+  folders: readonly string[] = [],
+): string | null {
+  const [folder] = folders;
+  if (folder !== undefined) {
+    return `Nothing was imported: ${folder} is a folder. Drop one file at a time.`;
+  }
   const [file, second] = files;
   if (file === undefined) return null;
   if (second !== undefined) {
