@@ -136,7 +136,7 @@ Rules that apply across blocks:
   The priority and attribute routing benchmarks check it.
 - **Blocking.** If the next block cannot accept an item, the item stays where it is and keeps holding its capacity.
   In M2 only a server with `queue_capacity` can refuse: it accepts an item while a unit is free or fewer than `queue_capacity` items wait (so `queue_capacity` 0 accepts only into a free unit).
-  A server whose finished item is refused keeps it on its unit, which stays busy (and counts as busy in `utilization`) until the item moves; a delay always accepts and holds a refused item past its sampled time; a branch always accepts and keeps a refused item itself, so the unit upstream of a branch is freed.
+  A server whose finished item is refused keeps it on its unit, which stays busy (and counts as busy in `utilization`) until the item moves, or until the unit fails ("Failure"); a delay always accepts and holds a refused item past its sampled time; a branch always accepts and keeps a refused item itself, so the unit upstream of a branch is freed.
   A blocked item moves as soon as space frees at the block that refused it, at that same instant and before any other event due then, blocked items going in the order they were refused (first in, first out).
   A source never blocks (see "Source when blocked"); since a branch always accepts, a source feeding a branch never discards.
   Default (AKS-99), confirmed for Phase 1 (2026-11-09 B3).
@@ -848,7 +848,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item; the benchmark "Capacity under failures" is added.
+- 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
 
 2026-11-05, version 0.3, spec review council:
 
