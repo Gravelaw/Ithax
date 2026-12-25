@@ -1,10 +1,10 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.15 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.16 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.15 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** Version 0.16 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
@@ -332,12 +332,12 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | A design study optimizes a process model and a system dynamics model with the same interface | M26 (with M20's Pareto search) | agent | |
 | The same study interface optimizes a physical system model | M25, which is built after M26 | agent | |
 | A surrogate trained on the development machine loads on the low tier, gives the same predictions to 1e-9 of the output range on the same library versions, and its held-out RMSE on fresh runs is at most 2.5 × its stated error | M26 | agent, on a container capped to the low tier; the owner's check on a low-tier machine is listed, not gated | |
-| Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent | |
-| The learning curve and absenteeism settings pass their benchmarks | M24 | agent | |
-| Each inventory calculator reproduces its published worked example ("Benchmarks", domain inventory) | M24 | agent | |
-| No input makes a calculator raise, and none takes more time or memory than its stated limit ("Reliability and maintenance", Limits) | M24 | agent | |
-| Every calculator that `GET /v1/calculators` lists is answered through the route and through MCP's `calculate` with the same result | M24 | agent | |
-| A user fills in, runs and reads each calculator in the interface, with its citation | M24 | agent | |
+| Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent | `tests/calculators/test_ergonomics.py` (`test_example_1_of_the_manual`), `test_human_reliability.py` (`test_examples_1_and_2_of_the_report`), `test_reliability.py` (`test_the_series_and_parallel_example`, `test_two_out_of_three`, `test_the_availability_of_two_repaired_units`, `test_the_mean_life_of_redundant_units`), `test_fault_trees.py` (`test_the_published_safety_function`) and `test_life_data.py` (`test_the_weibull_example_of_nist`). The block diagram is checked against the published formulas and the fault tree against published cut sets, both with inputs chosen here ("Benchmarks") |
+| The learning curve and absenteeism settings pass their benchmarks | M24 | agent | `benchmarks/learning_curve` and `benchmarks/absenteeism`, run by `test_benchmark` in `tests/benchmarks/test_benchmarks.py`; the published unit times in `test_the_unit_times_are_the_published_table` of `tests/engines/process/test_learning_curve.py` |
+| Each inventory calculator reproduces its published worked example ("Benchmarks", domain inventory) | M24 | agent | `tests/calculators/test_inventory.py`: `test_the_books_examples`, `test_the_books_plan_and_service_times` and `test_the_lectures_reorder_point` |
+| No input makes a calculator raise, and none takes more time or memory than its stated limit ("Reliability and maintenance", Limits) | M24 | agent | `tests/properties/test_calculators_never_raise.py`; `tests/calculators/test_bounded.py` (`test_a_child_past_its_time_is_ended`, `test_a_child_past_its_memory_is_ended`) |
+| Every calculator that `GET /v1/calculators` lists is answered through the route and through MCP's `calculate` with the same result | M24 | agent | `test_each_calculator_answers_the_same_through_the_route_and_through_mcp` in `tests/mcp/test_mcp_write_tools.py` |
+| A user fills in, runs and reads each calculator in the interface, with its citation | M24 | agent | `ui/e2e/calculators.spec.ts` (`every calculator answers its published worked example`) and `ui/src/calculators/CalculatorsScreen.test.tsx` |
 | Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent | Not met as written: no published worked example has been found. `benchmarks/failure_preventive` checks the availability, not the cost rate (#357) |
 | Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25, M25a), after M22 | agent | M23: `test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here` in `tests/runs/test_remote_sshd.py` (CI job `remote`) |
 | The bundled engines of spec 5 run under WSL 2, and OpenModelica installs there with the documented steps | M27 | agent or owner | |
@@ -346,8 +346,9 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 ## Changes in this version
 
-Unreleased:
+2026-12-25, version 0.16, M24 closed (#784):
 
+- 2026-12-25, M24 closed (#784): the acceptance rows of M24 name their tests.
 - 2026-12-25, the inventory calculators (#630): "Inventory" gives each its kind, says which are closed forms, and states the inputs of `service_times` and the limits of `lot_sizing`.
 - 2026-12-25, `life_data` and `fault_tree` (#780): "Reliability and maintenance" states their inputs and answers, and that both run in a child process; "Service and MCP" states its limits.
 - 2026-12-25, `block_diagram` and `redundant_mttf` (#780): "Reliability and maintenance" states their inputs.

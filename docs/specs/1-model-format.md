@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.51 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.52 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -876,11 +876,6 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-25, a server's learning curve (#781; spec 5 "People in models" (a), M24; `docs/decisions/2026-12-25-learning-curve-counts-services-started.md`): format 0.19, the next minor after 0.18; "Versioning" makes this reader 0.19, whose addition is a server's `learning_rate`, above 0 and at most 1; the W201 row says how a server that learns is counted.
-- 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24; `docs/decisions/2026-12-25-absenteeism-is-drawn-per-shift.md`): format 0.20, the next minor after 0.19; "Versioning" makes this reader 0.20, whose addition is a pool's `absenteeism`; the E123 row adds its `shift` beside a schedule; the W201 row takes the mean capacity of such a pool less its absent units.
-
 2026-11-05, version 0.3, spec review council:
 
 - C1 (SIM-1, ARCH-20, TEST-4, SIM-8): random stream key and generator named; "identical run" defined.
@@ -1177,3 +1172,7 @@ Unreleased:
   Version 1.51.
 - 2026-12-25, numbers too far apart for a solver (#787, M23i; `docs/decisions/2026-12-25-a-warning-for-numbers-far-apart.md`): "Validation issues" adds W520.
   Version 1.51.
+- 2026-12-25, a server's learning curve (#781; spec 5 "People in models" (a), M24; `docs/decisions/2026-12-25-learning-curve-counts-services-started.md`): format 0.19, the next minor after 0.18; "Versioning" makes this reader 0.19, whose addition is a server's `learning_rate`, above 0 and at most 1; the W201 row says how a server that learns is counted.
+  Version 1.52.
+- 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24; `docs/decisions/2026-12-25-absenteeism-is-drawn-per-shift.md`): format 0.20, the next minor after 0.19; "Versioning" makes this reader 0.20, whose addition is a pool's `absenteeism`; the E123 row adds its `shift` beside a schedule; the W201 row takes the mean capacity of such a pool less its absent units.
+  Version 1.52.
