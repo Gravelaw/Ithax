@@ -318,7 +318,8 @@ def wide(count: int, cell: str) -> data_files.Table:
     (six bytes each in JSON), and 10 records of ``cell``."""
     names = [f"{i:06d}" + "\x01" * (data_files.MAX_COLUMN_NAME - 6) for i in range(count)]
     columns = tuple(data_files.ColumnValues(name, "text", numpy.empty(0)) for name in names)
-    return data_files.Table("parquet", None, columns, 10, ((cell,) * count,) * 10)
+    rows = tuple(range(1, 11))
+    return data_files.Table("parquet", None, columns, 10, ((cell,) * count,) * 10, rows=rows)
 
 
 @pytest.mark.parametrize("cell", ["\x01" * 300, "x" * 300])
@@ -355,13 +356,15 @@ def test_the_answer_line_is_refused_only_for_its_names_and_kept_within_its_bound
         for row in range(10)
     )
     columns = tuple(data_files.ColumnValues(name, "text", numpy.empty(0)) for name in names)
-    table = data_files.Table("parquet", None, columns, 10, rows)
+    table = data_files.Table("parquet", None, columns, 10, rows, rows=tuple(range(1, 11)))
     head = {
         "records": 10,
         "columns": [{"name": name, "type": "text", "numbers": 0} for name in names],
         "preview": [],
         "sheet": None,
         "sheets": [],
+        "first": 1,
+        "rows": [],
     }
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(data_child, "ANSWER_LINE_BYTES", bound)
