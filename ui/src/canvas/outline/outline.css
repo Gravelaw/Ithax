@@ -129,6 +129,15 @@
   margin: 0;
 }
 
+/* The rows of a model inside a row, on the page's colour. */
+.outline-inside h4 {
+  margin: 0;
+}
+
+.outline-inside .outline-row:not(.chosen) {
+  background: var(--color-canvas);
+}
+
 /* In the details each is on a line of its own. */
 .outline-side .outline-facts {
   flex-direction: column;
@@ -142,6 +151,11 @@
 @container window (width < 64rem) {
   .model-screen:has(> .outline-screen) {
     height: auto;
+  }
+
+  .outline-screen,
+  .outline-body {
+    flex: none;
   }
 
   .outline-body {
