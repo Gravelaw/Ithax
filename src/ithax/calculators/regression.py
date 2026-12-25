@@ -126,21 +126,26 @@ def _size(column: Any) -> float:  # noqa: ANN401
     return float(numpy.sqrt(numpy.mean(column**2)))
 
 
-def _inflation(factors: Sequence[_Scaled]) -> list[float | None]:
-    """The variance inflation of each factor: its squares over those the other factors leave;
-    ``None`` where they leave next to nothing, or only the rounding of the numbers given, as a
-    time of day leaves of the time since the start."""
-    found: list[float | None] = []
+def _shares(factors: Sequence[_Scaled]) -> tuple[list[float], int | None]:
+    """The share of each factor that the others leave, and the factor to leave out: one of which
+    they leave next to nothing, or only the rounding of the numbers given, as a time of day leaves
+    of the time since the start."""
+    shares, lost = [], []
     for at, factor in enumerate(factors):
         left, rounded = _left(factor, [*factors[:at], *factors[at + 1 :]], constant=False)
-        share = left / _size(factor.values)
-        lost = share < _LEAST_SHARE or left <= _ROUNDINGS * rounded
-        found.append(None if lost else share**-2)
-    return found
+        shares.append(left / _size(factor.values))
+        if shares[at] < _LEAST_SHARE or left <= _ROUNDINGS * rounded:
+            lost.append(at)
+    if not lost:
+        return shares, None
+    # Two factors that repeat each other may take any slope in the fit of a third, whose rounding
+    # then looks large too: the one meant is among those of which least is left, and the last.
+    least = max(_LEAST_SHARE, 100 * min(shares[at] for at in lost))
+    return shares, max(at for at in lost if shares[at] <= least)
 
 
 def _fitted(
-    outcome: _Scaled, factors: Sequence[_Scaled], inflation: Sequence[float | None], alpha: float
+    outcome: _Scaled, factors: Sequence[_Scaled], shares: Sequence[float], alpha: float
 ) -> _Fit:
     import numpy
     import scipy.stats
@@ -164,7 +169,7 @@ def _fitted(
         left, rounded = _left(outcome, factors, constant=True)
         if left <= rounded:
             rows = [(one, 0.0, one, one, None, None) for one in (effects * units).tolist()]
-            return _Fit(_with(rows, inflation), None, None, 1.0, 0.0, int(fit.df_resid))
+            return _Fit(_with(rows, shares), None, None, 1.0, 0.0, int(fit.df_resid))
         errors = numpy.linalg.norm(back @ fit.model.pinv_wexog, axis=1) * fit.mse_resid**0.5
         reach = scipy.stats.t.ppf(1 - alpha / 2, fit.df_resid) * errors
         ends = ((effects - reach) * units, (effects + reach) * units)
@@ -174,13 +179,15 @@ def _fitted(
         sd = float(fit.mse_resid) ** 0.5 * outcome.size
         shared = max(0.0, float(fit.rsquared))  # below 0 by rounding, where nothing is explained
         overall = (max(0.0, float(fit.fvalue)), min(1.0, float(fit.f_pvalue)), shared)
-        return _Fit(_with(rows, inflation), *overall, sd, int(fit.df_resid))
+        return _Fit(_with(rows, shares), *overall, sd, int(fit.df_resid))
 
 
 def _with(
-    rows: Sequence[tuple[Cell, ...]], inflation: Sequence[float | None]
+    rows: Sequence[tuple[Cell, ...]], shares: Sequence[float]
 ) -> tuple[tuple[Cell, ...], ...]:
-    return tuple((*row, one) for row, one in zip(rows, (None, *inflation), strict=True))
+    """``rows`` with the variance inflation of each factor: its squares over those left of it."""
+    inflation = (None, *(share**-2 for share in shares))
+    return tuple((*row, one) for row, one in zip(rows, inflation, strict=True))
 
 
 def _named(names: Sequence[str]) -> str:
@@ -240,14 +247,13 @@ def _regress(values: Mapping[str, Any], problems: Problems) -> Answer | None:
         return None
     factors, alpha = values["factors"], 1 - values["confidence"] / 100
     scaled = [_scaled(one["values"]) for one in factors]
-    inflation = _inflation(scaled)
-    if None in inflation:
-        at = len(inflation) - 1 - inflation[::-1].index(None)
+    shares, at = _shares(scaled)
+    if at is not None:
         message = f"The other factors give the values of {quoted(factors[at]['name'])}."
         hint = "Leave it out: its effect cannot be told from theirs."
         problems.add(("inputs", "factors", at, "values"), message, hint)
         return None
-    fit = _fitted(_scaled(values["outcome"]["values"]), scaled, inflation, alpha)
+    fit = _fitted(_scaled(values["outcome"]["values"]), scaled, shares, alpha)
     ends = f"of the {values['confidence']:g}% interval"
     names = ("Constant", *(one["name"] for one in factors))
     return Answer(

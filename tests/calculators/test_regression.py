@@ -269,6 +269,18 @@ def test_a_factor_rounded_coarsely_does_not_refuse_the_others() -> None:
     assert rows[2]["inflation"] == pytest.approx(279, rel=0.05)
 
 
+def test_of_factors_that_repeat_each_other_one_is_named_and_not_a_sound_one() -> None:
+    seconds = [round(30000 + 0.1 * at, 1) for at in range(12)]
+    factors = {
+        "seconds": seconds,
+        "stamp": [1766620800 + one for one in seconds],
+        "temp": [18.2, 24.1, 20.5, 29.3, 22.7, 27.8, 19.6, 25.4, 21.9, 28.5, 23.3, 26.6],
+    }
+    y = [37.1, 47.5, 42.2, 58.0, 45.9, 55.1, 38.8, 51.6, 43.1, 57.7, 46.0, 53.9]
+    (issue,) = REGRESSION.calculate_here(asked(y, factors)).issues
+    assert issue.path in {f"/inputs/factors/{at}/values" for at in (0, 1)}
+
+
 def exact_cases() -> list[tuple[list[float], dict[str, list[float]]]]:
     at = [float(one) for one in range(2000)]
     wave = [math.sin(one) for one in at]
