@@ -99,7 +99,7 @@ def _solve(
     options: Mapping[str, object],
     stop: Callable[[], bool],
 ) -> Outcome | None:
-    """One solve, or ``None`` for an objective a float cannot hold for a solve whose plans
+    """One solve, or ``None`` for an objective a float cannot hold, for a solve whose plans
     all break one of the model's limits (#787), and when ``stop`` ends it before another."""
     if linear is None:
         return None

@@ -261,6 +261,51 @@ def test_a_balance_in_a_small_unit_beside_a_large_limit(unit: float) -> None:
     assert found.objective == pytest.approx(sum(value or 0 for value in apart))
 
 
+def test_a_strict_plan_that_leaves_a_coefficient_out_is_not_called_optimal() -> None:
+    """Fourth review of PR #866: beside the balance and the large limit, a cheap quantity
+    whose coefficient HiGHS takes as 0. The plan holds and costs 18% too much."""
+    flows, two = transport(1e-6), sites(1e8, (500.0, 400.0), (2.0, 3.0))
+    rows = [
+        replace(row, linear={**row.linear, "z": 1e-9}) if row.id in ("s1", "d1") else row
+        for row in flows.constraints
+    ]
+    costs = {**flows.objective.linear, **two.objective.linear, "z": 1e-5}
+    variables = (*flows.variables, *two.variables, Variable("z", "continuous", 0, None))
+    goal = LinearObjective("minimize", costs)
+    found = solve(LinearProgram(variables, goal, (*rows, *two.constraints)))
+    assert (found.status, found.gap) == ("feasible", None)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-6, 2e-7, 1.05e-7, 1e-8])
+def test_a_step_within_the_integer_tolerance_is_seen(unit: float) -> None:
+    """Just above 1e-7, HiGHS gave 192 for the best plan of 163."""
+    rows = (
+        LinearConstraint("room", {"x": 8 * unit}, "<=", 24 * unit),
+        LinearConstraint("need", {"n": 6 * unit, "x": 6 * unit}, ">=", 48 * unit),
+    )
+    variables = (Variable("n", "integer", 0, 6), Variable("x", "continuous", 0, 39))
+    goal = LinearObjective("minimize", {"n": 29, "x": 6})
+    found = solve(LinearProgram(variables, goal, rows))
+    assert (found.status, found.values["n"]) == ("optimal", 5)
+    assert found.objective == pytest.approx(163)
+
+
+def test_a_time_limit_of_the_second_solve_leaves_infeasible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = solver._attempt
+
+    def attempt(*args: Any, small: float) -> Any:
+        if small:
+            raise SolverStopped("maxTimeLimit")
+        return real(*args, small=small)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    row = one_row(1e-5, ">=", 1e-5)
+    bounded = replace(row, variables=(Variable("x", "continuous", 0, 0.5),))
+    assert solve(bounded).status == "infeasible"
+
+
 def test_a_gain_within_the_tolerance_is_still_unbounded() -> None:
     made = LinearConstraint("room", {"made": 1}, "<=", 50)
     goal = LinearObjective("maximize", {"sold": 5e-8, "made": -2e-8})
