@@ -75,6 +75,10 @@ def installed_share_dir(prefix: str | None = None) -> Path:
     return Path(sys.prefix if prefix is None else prefix) / "share" / APP_FOLDER
 
 
+#: Where the wheel carries them (``hatch_build.py``; #833).
+_IN_THE_WHEEL = Path(__file__).resolve().parents[1] / "_share"
+
+
 def _first_folder(*candidates: Path) -> Path:
     """The first of ``candidates`` that is a folder, else the first one."""
     return next((candidate for candidate in candidates if candidate.is_dir()), candidates[0])
@@ -84,33 +88,41 @@ def default_ui_dir(checkout: Path | None = None, prefix: str | None = None) -> P
     """The built interface the service serves by default: ``ui/dist`` of the source
     checkout, which a checkout has once the interface is built (``npm run build`` in
     ``ui/``), or else ``share/ithax/ui`` under the Python prefix, where the Linux package
-    puts it (``installed_share_dir``). When neither exists, the checkout's folder is named
+    puts it (``installed_share_dir``), or else in the package itself, where the wheel carries it
+    (#833). When none exists, the checkout's folder is named
     and ``/v1/ui/`` is 404 (AKS-119, AKS-127, owner to confirm).
 
     ``checkout`` and ``prefix`` default to this checkout and ``sys.prefix``."""
     root = _CHECKOUT if checkout is None else checkout
-    return _first_folder(root / "ui" / "dist", installed_share_dir(prefix) / "ui")
+    return _first_folder(
+        root / "ui" / "dist", installed_share_dir(prefix) / "ui", _IN_THE_WHEEL / "ui"
+    )
 
 
 def default_templates_dir(checkout: Path | None = None, prefix: str | None = None) -> Path:
     """The template packages the service serves by default: ``templates`` of the source
     checkout, or else ``share/ithax/templates`` under the Python prefix, where the Linux
-    package puts them; when neither exists, the checkout's folder is named and no template
-    is served (AKS-122, AKS-127, owner to confirm). The arguments are as for
+    package puts them, or else in the package itself (#833); when none exists,
+    the checkout's folder is named and no template is served (AKS-122, AKS-127, owner to
+    confirm). The arguments are as for
     ``default_ui_dir``."""
     root = _CHECKOUT if checkout is None else checkout
-    return _first_folder(root / "templates", installed_share_dir(prefix) / "templates")
+    return _first_folder(
+        root / "templates", installed_share_dir(prefix) / "templates", _IN_THE_WHEEL / "templates"
+    )
 
 
 def default_licences_file(checkout: Path | None = None, prefix: str | None = None) -> Path:
     """The package's licence list that ``GET /v1/licences`` reads (#89):
     ``packaging/linux/licences.json`` of the source checkout, or else ``licences.json`` in
     ``share/ithax`` under the Python prefix, where the Linux package puts it with the desktop
-    shell's crates. The arguments are as for ``default_ui_dir``."""
+    shell's crates, or else in the package itself (#833). The arguments are as for
+    ``default_ui_dir``."""
     root = _CHECKOUT if checkout is None else checkout
     candidates = (
         root / "packaging" / "linux" / "licences.json",
         installed_share_dir(prefix) / "licences.json",
+        _IN_THE_WHEEL / "licences.json",
     )
     return next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
 

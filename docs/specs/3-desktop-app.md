@@ -156,8 +156,13 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
     The archive stays, for an installed menu entry and commands.
 - **Windows:** natively (owner decision of 2026-12-25 on #848, `docs/decisions/2026-12-25-native-windows.md`).
   The preview, before the beta, is the Python wheel with the interface in it, started with one command in the browser (#833).
-  M27 adds an installer and the desktop window; code signing is decided before it (B5).
-  WSL 2, with the Linux package or the AppImage, is the fallback.
+  - **The wheel.** `scripts/package_wheel.py` builds `ithax-<version>-py3-none-any.whl`, with the built interface, the templates and the licence list in the package itself (`ithax/_share`), where the service looks after the checkout's folders and the Python prefix's `share/ithax`, and beside it `ithax-<version>-pins.txt`, the versions `uv.lock` holds and CI tests, with the extras asked of each.
+    A plain build of the wheel carries none of them, so a developer's install needs no Node.
+  - **Install.** `uv tool install --python 3.13 --overrides ithax-<version>-pins.txt <the wheel>` puts Ithax in an environment of its own, with uv's own Python, and two commands on the path: `ithax`, the launcher, which opens the interface in the default browser, and `ithax-mcp`, the MCP server.
+    It needs no administrator rights; it downloads the dependencies, so unlike the Linux package it needs a network to install, and none to run.
+  - **Checked** in CI on Windows: the install, its versions against the pins, its engines, the MCP server's start, a first template result through the command `ithax`, and the removal.
+    M27 adds an installer and the desktop window; code signing is decided before it (B5).
+    WSL 2, with the Linux package or the AppImage, is the fallback.
 - **Engines:** Phase 1 engines are bundled; an environment manager is introduced with the first Phase 3 engine, so later physics engines can be added without reinstalling the app.
 
 ## Detailed specification
@@ -398,7 +403,7 @@ Notes on the rows:
   A write keeps any other key `settings.json` holds and replaces the file through a temporary file and a rename, one write at a time; a `settings.json` that cannot be read is replaced, as at first start, and that is logged.
   The response is the body of `GET /v1/settings` after the write.
   A change to the thresholds takes effect at the next summary, to the tier, the run settings and the idle timeout at the next start, and to the preferences when the interface reads them.
-- `GET /v1/ui/{path}` (AKS-119, owner to confirm): a file of the built interface from the folder given by `python -m ithax.service --ui-dir`, by default `ui/dist` beside the package's source folder `src/ithax`, which a source checkout has once the interface is built, or, when that folder does not exist, `share/ithax/ui` under the Python installation's prefix (`sys.prefix`), where the Linux package puts it (M11, AKS-127, owner to confirm); `/v1/ui/` and a `path` ending in `/` give that folder's `index.html`.
+- `GET /v1/ui/{path}` (AKS-119, owner to confirm): a file of the built interface from the folder given by `python -m ithax.service --ui-dir`, by default `ui/dist` beside the package's source folder `src/ithax`, which a source checkout has once the interface is built, or, when that folder does not exist, `share/ithax/ui` under the Python installation's prefix (`sys.prefix`), where the Linux package puts it (M11, AKS-127, owner to confirm), or else `ithax/_share/ui` in the package itself, where the wheel carries it ("Packaging", Windows; #833); `/v1/ui/` and a `path` ending in `/` give that folder's `index.html`.
   `path` is taken as `/`-separated names: one that is empty, `.` or `..`, holds a `\`, a `:` or a control character, or a file that resolves outside the folder (through a link), is refused as not found.
   A missing folder or file is 404 with E185.
   The response has the file's media type, `Cache-Control: no-cache`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that lets the page load and connect only to the service itself (`default-src 'self'`, `connect-src 'self'` and the service's `ws://` addresses, inline styles allowed, `frame-ancestors 'none'`), so nothing is fetched from the network at run time (spec 0 principle 6).
@@ -413,7 +418,7 @@ Notes on the rows:
   `packages` lists, by name, the installed distributions that the package's licence list records and every run-time requirement of the installed `ithax` distribution, followed through theirs with the extras each asks for (mcp's `pyjwt[crypto]` brings cryptography), as `{name, version, licence, authors}`: the installed version, the licence the list records (or else the metadata's `License-Expression`, or "not given"), and the authors the metadata names without e-mail addresses (`Author`, else the names in `Author-email`, else `Maintainer`, else `Maintainer-email`; when none, or only a pointer such as "See AUTHORS.txt", the copyright holder its licence file names).
   `python` is the running interpreter, `{name, version, licence, bundled}`, `bundled` the libraries the list records for the package's Python when this is that Python.
   `crates` are the desktop shell's Rust crates as the package records them, empty in a checkout.
-  The licence list is `packaging/linux/licences.json` of the source checkout, or else `share/ithax/licences.json` under the Python prefix, which the package build writes with the crates; a list that cannot be read leaves each licence to the metadata, with no bundled library and no crate.
+  The licence list is `packaging/linux/licences.json` of the source checkout, or else `share/ithax/licences.json` under the Python prefix, which the package build writes with the crates, or else `ithax/_share/licences.json` in the package itself, where the wheel carries it ("Packaging", Windows; #833); a list that cannot be read leaves each licence to the metadata, with no bundled library and no crate.
   It is not an MCP tool: it reads nothing a model needs.
   The interface's own npm packages are not here: its build writes them, with their licences and authors (the `package.json` author, contributors or maintainers, else the copyright holder of the licence or notice), as `third-party.json` beside `THIRD-PARTY-NOTICES.txt`, which Help reads through `GET /v1/ui/{path}`.
 - `GET /v1/schema`: spec 1's static schema (`src/ithax/model/schema.json`), with the words and bounds the meaning pass checks filled in where the static schema leaves `{}` (#98, Reviewer B finding 8).
@@ -426,7 +431,7 @@ Notes on the rows:
   `description` is one sentence summarising the type's Behaviour in spec 2's "Block reference"; `outputs_from` names the setting whose entries are the output ports (`routes` for a branch) or is `null`, and `inputs_from` the setting whose keys are the input ports (`parts` for an assemble, #354) or is `null`; each setting is `{name, kind, required, ...}` with the keys of the model layer's catalogue that apply to it (`dimension`, `integer`, `many`, `choices`, `refers_to`, `fields`, `keyed_by`, `values`, `required_when`, `minimum`, `exclusive_minimum`, `maximum`, `exclusive_maximum`, `min_items`, `default`), a time default written as a quantity in seconds (`"86400 s"`).
   A type no installed adapter has is 404 with E185 (AKS-110).
 - Templates (AKS-122, owner to confirm; spec 4 "Template package").
-  The service serves the template packages of the folder given by `python -m ithax.service --templates-dir`, by default `templates` beside the package's source folder `src/ithax`, which a source checkout has, or, when that folder does not exist, `share/ithax/templates` under `sys.prefix`, where the Linux package puts it (M11, AKS-127, owner to confirm; as for `--ui-dir`).
+  The service serves the template packages of the folder given by `python -m ithax.service --templates-dir`, by default `templates` beside the package's source folder `src/ithax`, which a source checkout has, or, when that folder does not exist, `share/ithax/templates` under `sys.prefix`, where the Linux package puts it (M11, AKS-127, owner to confirm; as for `--ui-dir`), or else `ithax/_share/templates` in the package itself, where the wheel carries it ("Packaging", Windows; #833).
   It reads the folder at each request, so a package added or changed is served without a restart.
   Each subfolder whose name does not start with `.` is a package, loaded by `ithax.templates`; a package with any issue (E195, or its model's own issues) is not served and its issues are logged.
   `GET /v1/templates` is an array of the served packages' `template.json` objects as written, each with one key added, `domain`, its model's domain (#537), in the order of their `id`; `[]` when there are none.
@@ -1199,6 +1204,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
