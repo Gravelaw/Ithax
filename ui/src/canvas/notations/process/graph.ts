@@ -6,6 +6,7 @@
  */
 import { type Edge, MarkerType, type Node } from "@xyflow/react";
 import type { ComponentType, Issue, Model } from "../../../api/types";
+import type { Box } from "../../graph/box";
 import { itemData } from "../../graph/ItemMarks";
 import { graphMarks } from "../../graph/marks";
 import { isSelected, itemFlags, knownNodes, placed, STILL } from "../../graph/nodes";
@@ -34,7 +35,6 @@ import {
   blockName,
   GhostNode,
   type GhostNodeType,
-  heightOf,
   portShare,
 } from "./BlockNode";
 import { ConnectionLine } from "./ConnectionLine";
@@ -105,10 +105,15 @@ function buildNodes(
   return [...blocks, ...ghosts];
 }
 
+/** The last answer of `reviewed` for each model: the nodes, lines and places each ask for it. */
+const reviews = new WeakMap<Model, { marks: GraphMarks; earlier: Model }>();
+
 /** The model with what a change under review took out of it, so that the blocks without places
  * stand as they stood, and a removed one where it was. */
 function reviewed(model: Model, marks: GraphMarks): Model {
   if (marks.removed.length === 0) return model;
+  const last = reviews.get(model);
+  if (last?.marks === marks) return last.earlier;
   const all = [...components(model)];
   for (const item of marks.removed) {
     const component = readComponent(item.before);
@@ -116,8 +121,21 @@ function reviewed(model: Model, marks: GraphMarks): Model {
     all.splice(item.index ?? all.length, 0, component);
   }
   const gone = marks.gone.flatMap(({ before }) => connections({ connections: [before] } as Model));
-  return { ...model, components: all, connections: [...connections(model), ...gone] };
+  // A connection that now leads elsewhere, as it was.
+  const stood = connections(model).map((connection) => {
+    const was = marks.connections.get(connection.from)?.before;
+    return connections({ connections: [was] } as Model)[0] ?? connection;
+  });
+  const earlier = { ...model, components: all, connections: [...stood, ...gone] };
+  reviews.set(model, { marks, earlier });
+  return earlier;
 }
+
+/** The last turns of the lines between the boxes of a model: a selection finds them again. */
+const ways = new WeakMap<
+  ReadonlyMap<string, Box>,
+  { types: Record<string, ComponentType>; turns: ReturnType<typeof turnsOf> }
+>();
 
 /** The connections and the reference lines as React Flow edges. */
 function buildEdges(
@@ -131,15 +149,17 @@ function buildEdges(
   const selected = new Set(previous.filter((edge) => edge.selected).map((edge) => edge.id));
   const all = components(model);
   const byId = new Map(all.map((component) => [component.id, component]));
+  const boxes = processBoxes(reviewed(model, marks));
   const portAt: PortAt = (id, side, port) => {
     const component = byId.get(id);
     if (component === undefined) return 0;
     const ports = portsOf(component, own(types, component.type));
-    const height = heightOf(component.type === "branch" ? ports.outputs.length : 0);
+    const height = boxes.get(id)?.height ?? BLOCK_HEIGHT;
     return height * portShare(Math.max(0, ports[side].indexOf(port)), ports[side].length);
   };
-  const boxes = processBoxes(reviewed(model, marks));
-  const turns = turnsOf(model, boxes, portAt);
+  const last = ways.get(boxes);
+  const turns = last?.types === types ? last.turns : turnsOf(model, boxes, portAt);
+  ways.set(boxes, { types, turns });
   const round = roundOf(model, boxes);
   const edges: Edge[] = [];
   connections(model).forEach((connection, index) => {
@@ -234,7 +254,7 @@ const BLOCK = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
 export const processGraph: GraphNotation = {
   noun: "block",
   hasNames: false,
-  places: processBoxes,
+  places: (model, marks) => processBoxes(marks === undefined ? model : reviewed(model, marks)),
   moves: movesIn,
   placesOf: ({ id }) => [{ id, words: "Position" }],
   sizeOf: () => BLOCK,

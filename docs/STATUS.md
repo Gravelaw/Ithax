@@ -65,7 +65,7 @@ table above in its closing PR.
 | M29 Phase 2 release | Planned (#276). |
 | M25 Spec 5: physical models | Planned (#287). |
 | M25a Spec 5: multibody models | Planned (#557). |
-| M37 to M51 | Every other domain, added by the council's second round on 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`), in lanes in the guide's "Milestones", approved by the owner (#942). M36 is done; M37 (machine parts) is next, beside release 1.0's milestones. |
+| M37 to M51 | Every other domain, added by the council's second round on 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`), in lanes in the guide's "Milestones", approved by the owner (#942). M36 is done; M37 (machine parts, #906) is being built, beside release 1.0's milestones. |
 
 Released: the pre-releases `v0.2.0-alpha.1` on 79bf9af, published 2026-12-17, and
 `v0.2.0-alpha.2` on d9d5a39 (M21's close), published 2026-12-22 (read from

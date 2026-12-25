@@ -405,7 +405,7 @@ The owner's prototype, PhysicRollModel (commit `b531427`, Apache-2.0), screens s
   - the friction–speed closure, a placeholder;
   - the foil bites, which are order of magnitude only.
 - **In Ithax:** a "single-stand cold rolling pass" template for engineers, modelled on the prototype's case (#315). It states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. Until #312 is decided it ships no third-party flow-stress table, and the user enters the values.
-  - Its first form (M37) is spec 7's Rolling calculators: force, torque, slip, contact length, the roll-bite inlet film, and the margins to the mill's limits. Each cites a formula and a published worked example. Lenard (2014) and Roberts (1978) were named from memory and are verified first. Whether Hitchcock with Bland–Ford–Hill reduces to a quadratic in √R′, so needing no root finder, is checked against a published derivation.
+  - Its first form (M37) is spec 7's Rolling calculators: force, torque, slip, contact length, the flattened roll, and the margins to the mill's limits. Each cites a formula and a published worked example. The roll-bite inlet film waits for an example that reproduces (`m37-machine-parts.md`).
   - Its Standard form (P3-5) is a 2D plane-strain bite and an axisymmetric roll heat model with spray convection on named regions, both on annex A, and the roll stack as beams with contact (annex A).
   - Stand chatter and stand dynamics are a spec 5 physical system. The prototype's 6 × 6 chatter matrix is not a calculator: dense linear algebra goes to an engine (rule 7).
   - Scenarios vary reduction, speed, tension and friction.
@@ -500,7 +500,7 @@ Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-1
 The milestones are the build guide's, approved by the owner (#942). M37 was P3-1, M45 holds P3-2 and the first of annex A's benchmarks from P3-3 (M47 and M48 hold the rest), M46 holds the STEP import and the viewer of P3-4, and P3-5 waits on #941 with the profiles and spectra of P3-4 (`docs/decisions/2026-12-25-every-domain-planned.md`).
 
 - [ ] (M37) Each rolling calculator reproduces a published worked example. An implicit one names its unknown and its bracket, and reports no sign change as an issue (rule 7).
-- [ ] (M37) The Sketch rolling template runs a single-stand cold flat pass, its what-ifs and a pass-schedule optimisation, and states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. It ships no third-party flow-stress table until #312 is decided; the user enters the values.
+- [ ] (#993, after M26) The Sketch rolling template runs a single-stand cold flat pass, its what-ifs and a pass-schedule optimisation, and states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. It ships no third-party flow-stress table until #312 is decided; the user enters the values.
 
 - [ ] (M46) A STEP part is imported, regions named, meshed and viewed without leaving the app.
 - [ ] (M45) Region names survive a remesh at a different size and a change of a shape parameter.
@@ -538,6 +538,7 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 Unreleased:
 
+- 2026-12-25, M37 (#987; `docs/decisions/2026-12-25-m37-calculators.md`): the first form of the rolling case has the flattened roll and not the inlet film; the Sketch rolling template's row is #993's, after M26.
 - 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): the guide's milestones replace #315's placeholders, and M51 may start before the Phase 2 release.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
