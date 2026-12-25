@@ -1,0 +1,17 @@
+$ object
+$.answer object
+$.answer.tables array
+$.answer.values array
+$.answer.values[] object
+$.answer.values[].name string
+$.answer.values[].title string
+$.answer.values[].unit null
+$.answer.values[].unit string
+$.answer.values[].value number
+$.answer.values[].value string
+$.citation object
+$.citation.example string
+$.citation.formula string
+$.citation.url string
+$.issues array
+$.kind string
