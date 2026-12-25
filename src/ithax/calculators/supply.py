@@ -35,10 +35,17 @@ def _stockpyl(module: str) -> Any:  # noqa: ANN401 - stockpyl has no types
 
 
 def _reorder_point(values: Mapping[str, Any], problems: Problems) -> Answer | None:
-    given = [values[name] for name in ("holding_cost", "shortage_cost", "fixed_cost")]
-    demand = [values[name] for name in ("demand_mean", "demand_sd", "lead_time")]
-    found = _stockpyl("rq").r_q_eil_approximation(*given, *demand)
+    holding, short, fixed = (
+        values[name] for name in ("holding_cost", "shortage_cost", "fixed_cost")
+    )
+    mean, spread = values["demand_mean"], values["demand_sd"]
+    # stockpyl stops at a step of 1e-6 items, whatever the size of the order. Counted in economic
+    # order quantities, Q is about 1 and that is a millionth of it.
+    unit = math.sqrt(2 * fixed * mean / holding)
+    scaled = (holding * unit, short * unit, fixed, mean / unit, spread / unit)
+    found = _stockpyl("rq").r_q_eil_approximation(*scaled, values["lead_time"])
     point, quantity, cost = (float(number) for number in found)
+    point, quantity = point * unit, quantity * unit
     return Answer(
         (
             Value("reorder_point", "Reorder point (r)", point),
@@ -89,10 +96,14 @@ def _lot_sizing(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     orders, cost, _, _ = _stockpyl("wagner_whitin").wagner_whitin(
         len(demand), values["holding_cost"], values["fixed_cost"], demand
     )
-    rows, stock = [], 0.0
-    for period, (order, need) in enumerate(zip(orders[1:], demand, strict=True), start=1):
-        stock = max(stock + float(order) - need, 0.0)
-        rows.append((period, need, float(order), stock))
+    # An order covers the periods up to the next one: its sizes and stocks are sums of their
+    # demands, so that nothing is left over by rounding.
+    starts = [at for at, order in enumerate(orders[1:]) if order > 0]
+    rows = []
+    for at, need in enumerate(demand):
+        until = min((start for start in starts if start > at), default=len(demand))
+        order = math.fsum(demand[at:until]) if at in starts else 0.0
+        rows.append((at + 1, need, order, math.fsum(demand[at + 1 : until]) if starts else 0.0))
     columns = (
         Column("period", "Period"),
         Column("demand", "Demand"),
@@ -183,6 +194,10 @@ def _service_times(values: Mapping[str, Any], problems: Problems) -> Answer | No
             message = f"{quoted(stage['id'])} supplies no other stage, so it needs a 'demand_sd'."
             hint = "Give the standard deviation of its customers' demand per period."
             problems.add(("inputs", "stages", at, "demand_sd"), message, hint)
+        elif stage["service_time"] is not None and stage["demand_sd"] is None:
+            message = f"{quoted(stage['id'])} has a 'service_time' for customers of its own."
+            hint = "Give their 'demand_sd' too, or leave 'service_time' out."
+            problems.add(("inputs", "stages", at, "demand_sd"), message, hint)
     if problems.issues:
         return None
     network = _stockpyl("supply_chain_network").SupplyChainNetwork()
@@ -192,7 +207,7 @@ def _service_times(values: Mapping[str, Any], problems: Problems) -> Answer | No
         own: dict[str, Any] = {}
         if stage["demand_sd"] is not None:
             own["demand_source"] = source(type="N", mean=0, standard_deviation=stage["demand_sd"])
-            own["external_outbound_cst"] = stage["service_time"]
+            own["external_outbound_cst"] = stage["service_time"] or 0
         network.add_node(
             node(
                 at,
@@ -295,9 +310,8 @@ SERVICE_TIMES = Calculator(
                             "service_time",
                             "Longest time its customers wait, in periods",
                             _PERIODS,
-                            "For a stage that serves customers.",
+                            "For a stage that serves customers: 0 when left out.",
                             required=False,
-                            default=0,
                         ),
                     )
                 ),

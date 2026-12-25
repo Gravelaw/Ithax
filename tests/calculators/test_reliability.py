@@ -68,6 +68,18 @@ def test_a_small_probability_of_failure_keeps_its_digits() -> None:
     assert pair["fails"] == pytest.approx(1e-18, rel=1e-8)
 
 
+def test_a_probability_that_rounds_to_1_keeps_the_other_sides_digits() -> None:
+    """Parallel groups in a parallel group, down to 1e-21, and a series that hardly ever works."""
+    four = [f"b{at}" for at in range(4)]
+    units = blocks(*[0.99999] * 4, 0.9)
+    groups = [group("p", "parallel", *four), group("top", "parallel", "p", "b4")]
+    assert answer({"blocks": units, "groups": groups})["fails"] == pytest.approx(1e-21, rel=1e-9)
+    groups[1] = group("top", "k_of_n", "p", "b4", needed=1)
+    assert answer({"blocks": units, "groups": groups})["fails"] == pytest.approx(1e-21, rel=1e-9)
+    rare = {"blocks": blocks(1e-20, 0.5), "groups": [group("line", "series", "b0", "b1")]}
+    assert answer(rare)["works"] == pytest.approx(5e-21, rel=1e-12)
+
+
 KINDS = st.sampled_from(["series", "parallel", "k_of_n"])
 
 
