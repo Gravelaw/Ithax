@@ -47,6 +47,8 @@ An assistant sees the same issue and cannot install by itself.
 
 ## Acceptance tests
 
+No domain uses an add-on when M51 is built, so the rows about runs and models use a small test domain with a real add-on.
+
 - [ ] (M51) Every hostile catalogue or carried file is refused and installs nothing: a changed byte, a short file, an unknown or path-like id, missing or extra files, duplicate names, links, a size that lies, very long or deeply nested text, a full disk.
 - [ ] (M51) A kill at each step, then a restart, never leaves a half-installed add-on that counts as installed.
 - [ ] (M51) A wrong hash is refused for a wheel and for a conda package, online and carried.

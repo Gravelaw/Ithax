@@ -41,7 +41,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 | Optimization through Pyomo and HiGHS; Optuna for simulation-based search | Spec 2 | OR-Tools; SciPy |
 | Engine service in Python with FastAPI | Spec 3 | Any local service framework |
 | Interface in React with React Flow, packaged with Tauri | Spec 3 | Electron; a Qt desktop interface in Python |
-| Linux first (owner decision B4, 2026-11-09). Windows runs the Linux package or the AppImage under WSL 2 until after Phase 3, and a native Windows build comes after Phase 3 (owner decision of 2026-11-16 on #207) | Specs 0 and 3 | A native Windows build from Phase 2 |
+| Linux first (owner decision B4, 2026-11-09). Windows runs natively: a preview before the beta, an installer in M27, and WSL 2 as the fallback (owner decision of 2026-12-25 on #848) | Specs 0 and 3 | WSL 2 only |
 | Ten Phase 1 templates, listed by name | Spec 4 | Your own priority list |
 | Findings written by fixed rules, not by a language model | Spec 4 | Assistant-written findings |
 | Design studies on `scipy.stats.qmc`, SALib, Optuna TPE and `scipy.optimize`, with pymoo for NSGA-II (#233) | Spec 5 | OpenMDAO; Dakota |
@@ -60,6 +60,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 ## Changes in this version
 
 - 2026-12-25: spec 9, add-ons, is added as a first draft, and the physics row names the guide's milestones (`docs/decisions/2026-12-25-every-domain-planned.md`).
+- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the platform row says that Windows runs natively.
 - 2026-12-25: spec 8, blending, generic modules and industry packs, is added as a first draft (expert council, `docs/research/council-2026-12-25/README.md`).
 - 2026-12-24 (#577): "What is here" no longer repeats each spec's version, which its own title line holds, and says that the owner decisions of specs 6 and 7 are made.
 - 2026-12-03, specs 6 and 7 version 0.3 (#121): the version line; the limits on detail and on spec 7's engine assignments; the physics engine row; the domains once not researched.

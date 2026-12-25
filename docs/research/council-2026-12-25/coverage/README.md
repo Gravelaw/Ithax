@@ -25,7 +25,7 @@ were AI agents, and `/tmp` paths in the reports no longer exist.
 | First round | Now |
 |---|---|
 | "Can it exceed existing products in every domain? No, and the plan should not depend on that." | Every domain is planned. What cannot be matched is named for each in [coverage](coverage.md), section 3 |
-| Packages "add when needed" | scikit-learn, pyDOE, SALib, OR-Tools, PyVRP, FMPy, MuJoCo and statsmodels go in the base, each with its milestone. Six fit in about 200 MB once trimmed; the sizes are in [addons](addons.md) |
+| Packages "add when needed" | scikit-learn, pyDOE, SALib, OR-Tools, PyVRP, FMPy, MuJoCo and statsmodels go in the base, each with its milestone. The first seven add 196 MB once trimmed, and statsmodels 44 MB; the sizes are in [addons](addons.md) |
 | "Do not bundle" PyTorch tools | An add-on later: BoTorch on PyTorch's CPU build, 843 MB unpacked. Not Ax, not BoFire for now |
 | FMPy's licence "still to be read" | It is BSD-2-Clause, and `spec-5-fmpy.md` already said so |
 | statsforecast "cannot install beside today's pandas" | Version 2.0.1 can and 2.1.1 cannot, which makes it a dead end. Forecasting uses statsmodels |
@@ -55,14 +55,17 @@ already in Ithax or had an issue. What had none:
 | M24b | Travel, conveyors, tanks, and routes from a table (#904) |
 | M26, M26a | Adding runs to a finished run (#926), search steps and time limits (#927), units in a plan (#939) |
 | M25, M42 | Inputs that change with time (#932), why a model cannot start (#934), an accuracy check (#935), saving an FMU (#937), controllers and events (#933) |
-| M34, M44, later | A curve passed along a chain (#938), agents that stay a set time (#931), holidays (#928), results by hour (#929), items already waiting (#930), the best schedule over time (#936) |
+| M44, later | A curve passed along a chain (#938), agents that stay a set time (#931), holidays (#928), results by hour (#929), items already waiting (#930), the best schedule over time (#936) |
 
 **Skipped, with reasons in the reports:** 3D layout and vehicles that avoid each other, script inside blocks,
 model text written by users, live plant control, and OptQuest, which is proprietary.
 
 ## Not settled
 
-- **When the new domains start** beside release 1.0 is the owner's choice (#942).
+- **The plan itself and when the new domains start** are the owner's choice (#942). Until then the lanes, the replaced
+  placeholders of #315 and the exception to #308 are proposals.
+- **Release 1.0 keeps its four subjects and grows by up to one milestone** through #921 to #927 and #939. Moving
+  conveyors after 1.0 is the first cut if that is too much.
 - Building energy, cutting and packing, product footprint and road traffic need a research note each (#940).
 - Several milestones name a known answer that must first be read at its source. None starts without it.
 - Nothing was run on Windows. None of the other products was run; their public pages were read.
