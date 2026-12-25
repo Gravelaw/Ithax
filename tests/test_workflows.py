@@ -126,7 +126,8 @@ NOT_FOLLOWED = frozenset({"tests/xdist_routes.py"})
 
 def readers_of(files: dict[str, str], name: str) -> set[str]:
     """``name`` if pytest runs it itself, else every such file that imports the helper ``name``
-    or runs it by its file name, straight or through other helpers. A ``conftest.py`` counts: it acts on its whole folder."""
+    or runs it by its file name, straight or through other helpers. A ``conftest.py`` counts: it
+    acts on its whole folder."""
     readers: set[str] = set()
     seen, left = {name, *NOT_FOLLOWED}, [name]
     while left:
