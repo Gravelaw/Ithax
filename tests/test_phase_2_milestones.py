@@ -86,13 +86,15 @@ def test_no_milestone_closes_by_listing_or_a_catch_all() -> None:
 #: Phase 2's milestones in build order: M17 to M23 as approved on 2026-11-16 and 2026-11-18,
 #: then the order the owner accepted on 2026-12-17
 #: (``docs/decisions/2026-12-17-replan-milestone-order.md``), with M23i added on 2026-12-23
-#: (``docs/decisions/2026-12-23-interface-feel.md``).
+#: (``docs/decisions/2026-12-23-interface-feel.md``) and M23f, M24a, M26a, M23b, M26b and M26c
+#: on 2026-12-25 (``docs/decisions/2026-12-25-expert-council.md``).
 PHASE_2 = (
-    "M17 M18 M19 M20 M21 M22 M23 M23h M23i M23a M21a M21b M21c M24 M26 M25 M25a M27 M28 M29"
+    "M17 M18 M19 M20 M21 M22 M23 M23h M23i M23f M23a M21a M21b M21c "
+    "M24 M24a M26a M30 M23b M26b M26 M26c M31 M27 M28 M29"
 ).split()
-#: The planning workbench, after M29 (owner decision, 2026-12-17,
-#: ``docs/decisions/2026-12-17-planning-workbench.md``).
-PLANNING = "M30 M31 M32 M33 M34".split()
+#: What follows release 1.0, which M29 closes (owner decision, 2026-12-25,
+#: ``docs/decisions/2026-12-25-what-release-1-0-holds.md``).
+AFTER_1_0 = "M34 M33 M32 M25 M25a".split()
 
 
 def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
@@ -100,11 +102,12 @@ def test_the_guide_holds_the_phase_2_milestones_in_build_order() -> None:
     on 2026-11-18, and the owner's replan of 2026-12-17 cut, split and reordered it. A row
     added, dropped or moved changes ``PHASE_2`` here, with a decision record."""
     names = [line.split("|")[1].strip() for line in milestone_rows().splitlines()]
-    assert names == PHASE_2 + PLANNING
+    assert names == PHASE_2 + AFTER_1_0
 
 
-#: The parent issue of each row the replan of 2026-12-17 cut or added, of M23i, and of the beta
-#: checkpoint (``docs/decisions/2026-12-17-replan-tracking.md``). These rows carry no code of
+#: The parent issue of each row the replan of 2026-12-17 cut or added, of M23i, of the rows the
+#: expert council added on 2026-12-25 (M23f has none), and of the beta checkpoint
+#: (``docs/decisions/2026-12-17-replan-tracking.md``). These rows carry no code of
 #: "What Phase 2 holds", so nothing else here would notice one emptied or dropped.
 PARENTS = {
     "M21": 551,
@@ -116,6 +119,11 @@ PARENTS = {
     "M21c": 555,
     "Beta": 556,
     "M25a": 557,
+    "M23b": 850,
+    "M24a": 851,
+    "M26a": 852,
+    "M26b": 855,
+    "M26c": 857,
 }
 
 

@@ -48,18 +48,21 @@ table above in its closing PR.
 | Milestone | State |
 | --- | --- |
 | M23i Interface feel: panes, motion and charts | In progress (owner decision, 2026-12-23; `docs/decisions/2026-12-23-interface-feel.md`): version 3 of the design system (#710 to #715), what the journeys on harder data found (#693 to #697), what M23h's screens showed (#752, #753, #754, #758), and React Flow 13 (#704). Parent: #716. |
+| M23f Answers you can trust | Fixes for the wrong answers the expert council reproduced (#803 to #808, #811, #846), beside #786 and #787 in M23i. A fix sub-milestone worked as part of M23i, not a third milestone (`docs/decisions/2026-12-25-expert-council.md`). |
 | M23a Canvas for every model domain | Planned. Steps 0 to 9 under #538 (#579 to #588, with #589 and #590). Until it closes, the interface misdraws a `system_dynamics`, `agent` or `chain` model, and Home hides the two M23 templates (#537). |
 | M21a Run monitor, results and the remote target in the app | Planned. #116 (decided by #545), #269 (decided by #548, option A), #270, the remote target in the app (#591), and #592 and #593. Parent: #553. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
 | M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603 and the owner's #102. |
 | M24 Spec 5: reliability, calculators and workforce | In progress since 2026-12-25, beside M23i (owner decision, `docs/decisions/2026-12-25-m24-beside-m23i.md`): #778 to #783 and #630. Parent: #286. |
+| M24a, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |
-| M25 Spec 5: physical models | Planned (#287). |
-| M25a Spec 5: multibody models | Planned (#557). |
+| M26c Industry packs: metals, then paint | Planned (#857), after M26b. |
 | M27 Windows through WSL 2 | Planned (#106, with #271). |
 | M28 MCP hardening | Planned (#275, with #274, #119, #608 and #609). |
 | M29 Phase 2 release | Planned (#276). |
+| M25 Spec 5: physical models | Planned (#287). |
+| M25a Spec 5: multibody models | Planned (#557). |
 
 Released: the pre-releases `v0.2.0-alpha.1` on 79bf9af, published 2026-12-17, and
 `v0.2.0-alpha.2` on d9d5a39 (M21's close), published 2026-12-22 (read from
@@ -67,6 +70,6 @@ Released: the pre-releases `v0.2.0-alpha.1` on 79bf9af, published 2026-12-17, an
 and #103 are the owner's). Issue numbers and merge commits in this section were read from
 `gh api repos/Gravelaw/Ithax/issues` and `git log origin/main` on 2026-12-17.
 
-After M29, by the owner's decision of 2026-12-17: the planning workbench, M30 to M34 (templates on
-today's engines, scheduling, larger indexed models, routing, forecasting), as the guide's table
-holds them (`docs/decisions/2026-12-17-planning-workbench.md`).
+Release 1.0 holds queues, plans, blending and schedules (owner decision, 2026-12-25,
+`docs/decisions/2026-12-25-what-release-1-0-holds.md`): M30 (#624) and M31 (#625) come before M29, which
+closes it. M34, M33, M32, M25, M25a and then Phase 3 follow, one at a time, in the guide's order.
