@@ -29,9 +29,10 @@ worker, product or run", and calls a floor (a plateau) optional.
   a failure suspends and resumes is not a new unit. Starts are counted, not completions, so
   that n is known when the time is drawn and two services in progress have different numbers.
 - **No floor.** The spec text does not ask for one; it would be a further optional setting.
-- **W201 is not judged** for a server with a rate below 1, nor for a pool such a server uses:
-  its service times fall towards 0, so "the queue will grow without limit" is not true of it,
-  however overloaded it starts.
+- **W201 counts a server with a rate below 1 with a mean service time of 0**, the limit its
+  times fall towards, for itself and in its pool: "the queue will grow without limit" is not
+  true of it, however overloaded it starts. What the pool's other servers need still counts, and
+  so does a schedule that leaves no unit, since a server that serves nothing learns nothing.
 
 ## Consequences
 
