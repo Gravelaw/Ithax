@@ -64,10 +64,11 @@ function projectSocket(fake: FakeService): FakeSocket {
 }
 
 describe("how long a run has run (issue 799)", () => {
-  it("says it, and the limit that stops it, only while the run runs", async () => {
-    const started = new Date(Date.now() - 65_000).toISOString();
+  const started = new Date(Date.now() - 65_000).toISOString();
+
+  it("says it, and the limit in force, only while the run runs", async () => {
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
-      aRun({ state: "running", fraction: 0, started, ended: null }),
+      aRun({ state: "running", fraction: 0, started, ended: null, time_limit_s: 600 }),
     ]);
     monitor(fake);
     const socket = await runSocket(fake);
@@ -75,11 +76,25 @@ describe("how long a run has run (issue 799)", () => {
     expect(screen.queryByRole("timer")).toBeNull();
     act(() => socket.emit({ type: "state", state: "running" }));
     expect((await screen.findByRole("timer")).textContent).toMatch(/^1 min [5-9] s$/);
-    expect(
-      screen.getByText(/A run is stopped after 1 min 30 s, the limit in Settings\./),
-    ).toBeVisible();
+    // The run's own limit, not the one Settings holds now, which is 90 s here.
+    expect(screen.getByText(/It is stopped after 10 min\.$/)).toBeVisible();
+    expect(screen.queryByText(/1 min 30 s/)).toBeNull();
     act(() => socket.emit({ type: "state", state: "done" }));
     expect(screen.queryByRole("timer")).toBeNull();
+  });
+
+  it.each([
+    ["of a service that does not give it", {}],
+    ["of a chain, whose members each have it", { time_limit_s: null, chain: { members: [] } }],
+  ])("names no limit %s", async (_, change) => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ state: "running", started, ended: null, ...change }),
+    ]);
+    monitor(fake);
+    const socket = await runSocket(fake);
+    act(() => socket.emit({ type: "state", state: "running" }));
+    expect(await screen.findByRole("timer")).toBeVisible();
+    expect(screen.queryByText(/is stopped after/)).toBeNull();
   });
 });
 

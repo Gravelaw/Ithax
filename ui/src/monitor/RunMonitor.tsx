@@ -20,8 +20,7 @@ import type { Route } from "../app/router";
 import { IssueList, LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { TOLD_MS } from "../components/Waiting";
-import { clockText, whenText } from "../results/display";
-import { useSettings } from "../settings/SettingsContext";
+import { clockText, quantity, whenText } from "../results/display";
 import "../results/results.css";
 
 /** Said in place of live key numbers (AKS-138, logged fallback). */
@@ -325,7 +324,7 @@ function RunView({
     };
   }, [client, rid, attempt]);
 
-  const limit = useSettings().settings.run_time_limit_s;
+  const limit = run?.time_limit_s ?? null;
   const percent = Math.round(progress.fraction * 100);
   const going = progress.state === "queued" || progress.state === "running";
   return (
@@ -375,8 +374,8 @@ function RunView({
       </p>
       {progress.state === "running" && run?.started ? (
         <p className="muted">
-          Running for <Elapsed since={run.started} />. A run is stopped after {clockText(limit)},
-          the limit in Settings.
+          Running for <Elapsed since={run.started} />.
+          {limit === null ? "" : ` It is stopped after ${quantity(limit, "s")}.`}
         </p>
       ) : null}
       <div className="button-row">
