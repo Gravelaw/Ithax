@@ -949,7 +949,7 @@ Each notation has its own rule below.
     The selection stays on its entry, by id, when an outside change moves it in the file.
   - It has no palette and no field that changes the model.
     Validation, the problems list (an entry selects its row, or the part of the model it is about), the review of outside changes with Accept and Reject and a mark on each row or value changed, Undo and Redo, the experiment picker and Run work as in any view; the Data and Experiment screens are as for any model.
-  - Planned (#582): a component of a `process` model whose type no installed adapter has is listed the same way beside the canvas, and is not drawn as a block.
+  - A component of a type its domain has not is no reason for this view: each canvas draws it with its id and type, so that it can be chosen, changed and deleted (`docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`).
   - Home's gallery does not list a template whose domain is shown only this way: a lesson needs the picture (`docs/decisions/2026-12-17-canvas-notations.md`, as #537 decided).
 
 ### Words, starting state and layout
@@ -1218,6 +1218,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.
 - 2026-12-25, a file's columns for a calculator (#951): "Endpoints" adds `POST /v1/calculators/columns`, and "Service rules" lets it take a file as large as an import's and `POST /v1/calculators/{kind}` 8 MiB.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
