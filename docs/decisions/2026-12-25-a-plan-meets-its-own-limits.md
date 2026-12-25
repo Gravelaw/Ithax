@@ -24,12 +24,14 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
 - When no plan holds, the run fails with a new code, E524. A plan known to be wrong is not
   shown, not even with a warning.
 - A linear constraint whose coefficients are all below 1e-3 is judged multiplied by a power of
-  two, and SCIP is given it so. HiGHS is given it as written, and multiplied when that finds no
-  plan or a broken one: always multiplied, a balance of 1e-6 t per gram and totals of 1,000 t
-  became "infeasible" by its own rounding (review of PR #866).
-- With a coefficient of 1e-7 or less, HiGHS's tolerance, the order is the other way round, since
-  HiGHS then missed better plans without breaking a limit. A plan found only as written is
-  reported as `feasible`, not `optimal`.
+  two, and SCIP is given it so, with a linear objective in such numbers multiplied as well.
+- HiGHS is given the model as written, and once more multiplied when that finds no plan or when
+  its absolute tolerances could hide a better one. The better plan that holds is reported.
+  Neither way is right alone (reviews of PR #866): multiplied, a balance of 1e-6 t per gram and
+  totals of 1,000 t became "infeasible" by its own rounding; as written, 1e-8 beside whole
+  numbers gave 300 for a best plan of 210.
+- A plan found only as written, from a coefficient of 1e-9 or less, is `feasible`, not `optimal`:
+  HiGHS took that number as 0.
 - Any other model whose first plan holds is solved as before, so its result does not change.
 - A strict solve that finds no plan after a broken one proves nothing, since rounded data can
   meet a limit within 1e-6 and not within 1e-9. The run then ends with E524, not `infeasible`.
@@ -41,6 +43,8 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
 - The check proves that a plan meets the limits, not that the solver missed no better one. At
   a limit of 1e9, SCIP called a sound FT06 plan of 58 optimal. A warning at load about numbers
   that far apart is the next step of #787.
+- SCIP's tolerance grows with the right-hand side, so a whole-number model with a total near
+  1e9 can end with E524 where a sound plan exists.
 - #631 stays open: 54.999999 is within the tolerance.
 
 ## Dependencies added

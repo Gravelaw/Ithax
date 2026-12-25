@@ -203,12 +203,45 @@ def test_a_small_unit_does_not_make_a_balance_infeasible() -> None:
     assert found.objective == pytest.approx(3_125_280_000)
 
 
-def test_a_plan_found_only_with_a_coefficient_lost_is_not_called_optimal() -> None:
-    """The same at 1e-8, within HiGHS's tolerance: the rows are scaled first, have no plan, and
-    are solved as written."""
-    found = solve(transport(1e-8))
-    assert (found.status, found.gap, found.duals) == ("feasible", None, None)
-    assert found.objective == pytest.approx(312_528_000_000)
+@pytest.mark.parametrize(
+    ("unit", "status"), [(1e-8, "optimal"), (1e-9, "feasible"), (1e-10, "feasible")]
+)
+def test_a_plan_found_only_as_written_is_optimal_when_highs_read_every_number(
+    monkeypatch: pytest.MonkeyPatch, unit: float, status: str
+) -> None:
+    """The scaled rows have no plan here; from 1e-9 down HiGHS reads a coefficient as 0."""
+    real = solver._attempt
+
+    def attempt(*args: Any, small: float) -> Any:
+        if small:
+            return replace(real(*args, small=small), outcome=solver._nothing("infeasible"))
+        return real(*args, small=1.0)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    found = solve(one_row(unit, ">=", 100 * unit), probe=False)
+    assert found.status == status
+    assert found.objective == pytest.approx(100)
+    assert (found.gap is None) is (found.duals is None) is (status == "feasible")
+
+
+@pytest.mark.parametrize("sense", ["minimize", "maximize"])
+@pytest.mark.parametrize(("unit", "cost"), [(1e-8, 1e-8), (1e-7, 1e-8), (1e-8, 1e-9), (1, 1e-8)])
+def test_costs_in_small_numbers_still_give_the_best_plan(
+    unit: float, cost: float, sense: str
+) -> None:
+    """Second review of PR #866: scaled rows beside costs of 1e-8 hid a saving of a quarter
+    within HiGHS's tolerance on a reduced cost."""
+    op = ">=" if sense == "minimize" else "<="
+    better = 3 if sense == "minimize" else 4
+    row = LinearConstraint("need", {"a": unit, "b": unit}, op, 1000)  # type: ignore[arg-type]
+    goal = LinearObjective(sense, {"a": 4 * cost, "b": 3 * cost})  # type: ignore[arg-type]
+    variables = tuple(Variable(name, "continuous", 0, None) for name in "ab")
+    found = solve(LinearProgram(variables, goal, (row,)))
+    assert found.status == "optimal"
+    assert not found.alternate
+    assert found.objective == pytest.approx(better * 1000 * cost / unit)
+    assert found.duals is not None
+    assert found.duals["need"] == pytest.approx(better * cost / unit)
 
 
 def test_the_first_solve_is_asked_both_ways_before_it_stops_or_is_cancelled(

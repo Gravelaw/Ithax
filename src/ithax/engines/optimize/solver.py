@@ -45,7 +45,8 @@ A plan is reported only when it meets the model's own limits at the values repor
 such as ``ship <= 1e8 open``. ``_checked`` solves such a program again with small tolerances
 (``_STRICT``) and each row of coefficients below 1 scaled up by a power of two, then with the
 whole variables fixed at their values. ``_first`` says when rows below ``SMALL_ROW`` are
-scaled. When none of these plans holds, the solve ends with ``PlanBroken`` (E524), never with a status.
+scaled. When none of these plans holds, the solve ends with ``PlanBroken`` (E524),
+never with a status.
 
 Two cases never reach HiGHS, because Pyomo cannot express them: a constraint with no
 terms, whose left-hand side is the constant 0, is judged here (a violated one makes the
@@ -67,7 +68,7 @@ import pyomo.environ as pyo
 from pyomo.contrib.solver.common.factory import SolverFactory
 from pyomo.contrib.solver.common.results import Results, TerminationCondition
 
-from ithax.engines.optimize.plan_check import SMALL_ROW, PlanBroken, plan_holds, row_scale
+from ithax.engines.optimize.plan_check import SMALL_ROW, PlanBroken, plan_holds, rounding, row_scale
 from ithax.engines.optimize.values import NOISE_ULPS, TIGHT_TOLERANCE, clean, is_tight
 from ithax.model.exact import reported
 from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings
@@ -175,12 +176,14 @@ def solver_version() -> str:
 @dataclass(frozen=True)
 class _Built:
     """A Pyomo model of a program, with its variables and its constraints that have terms,
-    by id. ``scales`` holds the factor of each constraint that is not 1."""
+    by id. ``scales`` holds the factor of each constraint that is not 1, and ``cost`` that of the
+    objective."""
 
     model: _PyomoModel
     variables: dict[str, Any]
     constraints: dict[str, Any]
     scales: dict[str, float]
+    cost: float
 
 
 def _constant_slack(constraint: LinearConstraint) -> float:
@@ -216,9 +219,10 @@ def _pyomo_model(program: LinearProgram, small: float = 0.0) -> _Built:
         model.add_component(f"v_{len(variables)}", var)
         variables[variable.id] = var
     coefficients = program.objective.linear
+    cost = _cost_scale(program, small)
     model.objective = pyo.Objective(
         expr=pyo.quicksum(
-            float(coefficients.get(name, 0)) * var for name, var in variables.items()
+            float(coefficients.get(name, 0)) * cost * var for name, var in variables.items()
         ),
         sense=_SENSES[program.objective.sense],
     )
@@ -248,7 +252,7 @@ def _pyomo_model(program: LinearProgram, small: float = 0.0) -> _Built:
             # #377); every generated name comes from generated_name, so this never happens.
             raise ValueError(f"the program names the constraint {constraint.id!r} twice")
         constraints[constraint.id] = component
-    return _Built(model, variables, constraints, scales)
+    return _Built(model, variables, constraints, scales, cost)
 
 
 def generated_name(label: str) -> str:
@@ -415,50 +419,85 @@ def _first(
     given: Mapping[str, object],
     stop: Callable[[], bool],
 ) -> _Answer:
-    """HiGHS's answer to the rows as written; to the rows in small numbers scaled where they
-    hold a coefficient within its tolerance (``_lost``). When that has no plan, the other way
-    of the two is tried, and a sound plan it finds is believed: unscaled, a small row can be
+    """HiGHS's answer to the program as written, and to the program with its rows and
+    objective in small numbers scaled (``small`` of ``_pyomo_model``) when the first has no
+    plan or a number is so small that HiGHS's absolute tolerances can hide a better one. The better
+    sound plan is taken, the one as written when they are as good. As written, a small row is
     lost in a tolerance; scaled, a large right-hand side can pass what a tolerance leaves for
-    rounding (review of PR #866). A plan of rows as written that hold such a coefficient is
-    sound but maybe not the best, so it is only ``feasible``, with no gap."""
-    scaled = [row for row in program.constraints if _row_scale(row, SMALL_ROW) != 1.0]
-    lost = any(map(_lost, scaled))
-    ways = ((SMALL_ROW, 0.0) if lost else (0.0, SMALL_ROW)) if scaled else (0.0,)
-    answers: dict[float, _Answer] = {}
-    stopped: SolverStopped | None = None
-    for small in ways:
-        if (answers or stopped) and stop():
-            raise SolverStopped("cancelled")
-        try:
-            answer = _attempt(program, continuous, given, small=small)
-        except SolverStopped as error:
-            if error.condition in {limit.name for limit in _LIMITS}:
-                raise
-            stopped = stopped or error
-            continue
-        if answer.planned and (small == ways[0] or _sound(program, answer)):
-            if not lost or small != 0.0:
-                return answer
-            outcome = replace(answer.outcome, status="feasible", gap=None, duals=None)
-            return replace(answer, outcome=outcome)
-        if not answer.planned:
-            answers[small] = answer
-    # Neither has a plan: the scaled rows are the closer reading.
-    for small in (SMALL_ROW, 0.0):
-        if small in answers:
-            return answers[small]
-    assert stopped is not None
-    raise stopped
+    rounding (reviews of PR #866), so neither is believed alone."""
+    cheap = _cost_scale(program, SMALL_ROW) != 1.0  # a saving can be within 1e-7 as well
+    small = cheap or any(_row_scale(row, SMALL_ROW) != 1.0 for row in program.constraints)
+    first = _asked(program, continuous, given, 0.0)
+    planned = isinstance(first, _Answer) and first.planned
+    if not small or _at_a_limit(first) or (planned and not cheap and not _hidden(program, 1e-7)):
+        return _told(first)
+    second: _Answer | SolverStopped = SolverStopped("cancelled")
+    if not stop():
+        second = _asked(program, continuous, given, SMALL_ROW)
+    sound = [
+        answer
+        for answer in (first, second)
+        if isinstance(answer, _Answer) and answer.planned and _sound(program, answer)
+    ]
+    if len(sound) == 2:
+        return sound[1] if _better(program, sound[1], sound[0]) else sound[0]
+    if sound and sound[0] is first and _hidden(program, 1e-9):
+        # HiGHS took a coefficient as 0, so the plan holds but may not be the best.
+        outcome = replace(sound[0].outcome, status="feasible", gap=None, duals=None)
+        return replace(sound[0], outcome=outcome)
+    if sound:
+        return sound[0]
+    # Neither has a sound plan: the scaled program is the closer reading.
+    unread = isinstance(second, SolverStopped) and second.condition == "unknown"
+    return _told(first if unread else second)
+
+
+def _asked(
+    program: LinearProgram, continuous: bool, given: Mapping[str, object], small: float
+) -> _Answer | SolverStopped:
+    try:
+        return _attempt(program, continuous, given, small=small)
+    except SolverStopped as stopped:
+        return stopped
+
+
+def _told(found: _Answer | SolverStopped) -> _Answer:
+    if isinstance(found, SolverStopped):
+        raise found
+    return found
+
+
+def _at_a_limit(found: _Answer | SolverStopped) -> bool:
+    return isinstance(found, SolverStopped) and found.condition in {c.name for c in _LIMITS}
+
+
+def _better(program: LinearProgram, one: _Answer, other: _Answer) -> bool:
+    """Whether the plan of ``one`` is better than ``other``'s by more than ``TIGHT_TOLERANCE``
+    of it, which is above what the tolerances leave between two answers for one plan."""
+    mine, theirs = one.outcome.objective, other.outcome.objective
+    assert mine is not None and theirs is not None
+    gained = theirs - mine if program.objective.sense == "minimize" else mine - theirs
+    return gained > TIGHT_TOLERANCE * abs(theirs)
+
+
+def _hidden(program: LinearProgram, tolerance: float) -> bool:
+    """Whether a row that scaling changes has a coefficient within HiGHS's ``tolerance``: 1e-7
+    on a row, so that a step of 1 in its variable does not show, or 1e-9, from which down it
+    takes a coefficient as 0."""
+    return any(
+        0 < abs(value) <= tolerance
+        for row in program.constraints
+        if _row_scale(row, SMALL_ROW) != 1.0
+        for value in row.linear.values()
+    )
+
+
+def _cost_scale(program: LinearProgram, small: float) -> float:
+    return row_scale(map(float, program.objective.linear.values()), 0.0, small)
 
 
 def _row_scale(row: LinearConstraint, small: float) -> float:
     return row_scale(map(float, row.linear.values()), float(row.rhs), small)
-
-
-def _lost(row: LinearConstraint) -> bool:
-    """Whether a coefficient is within HiGHS's tolerance on a row, 1e-7, so that a step of 1 in
-    its variable does not show; from 1e-9 down HiGHS takes it as 0."""
-    return any(0 < abs(coefficient) <= 1e-7 for coefficient in row.linear.values())
 
 
 def _sound(program: LinearProgram, answer: _Answer) -> bool:
@@ -530,7 +569,9 @@ def _attempt(
         # An integer program has none: get_duals() raises NoDualsError for it.
         found = loader.get_duals()
         raw = {
-            item.id: float(found[built.constraints[item.id]]) * built.scales.get(item.id, 1.0)
+            item.id: float(found[built.constraints[item.id]])
+            * built.scales.get(item.id, 1.0)
+            / built.cost
             if item.linear
             else 0.0
             for item in program.constraints
@@ -539,10 +580,11 @@ def _attempt(
             raise PlanBroken("HiGHS")
         duals = {name: clean(value) for name, value in raw.items()}
     objective = clean(
-        float(pyo.value(built.model.objective)), size(program.objective.linear, values)
+        float(pyo.value(built.model.objective)) / built.cost, size(program.objective.linear, values)
     )
     outcome = Outcome(status, objective, values, slacks, duals, gap=reported(exact))
-    return _Answer(outcome, options, small, results.objective_bound)
+    bound = results.objective_bound
+    return _Answer(outcome, options, small, None if bound is None else bound / built.cost)
 
 
 def _reported_values(program: LinearProgram, built: _Built) -> dict[str, float]:
@@ -591,18 +633,20 @@ def is_alternate(program: LinearProgram, outcome: Outcome, values: Mapping[str, 
     """Whether ``values`` are a second plan of ``outcome``'s objective: the objective at
     them within ``TIGHT_TOLERANCE`` of it (relative above 1; a strictly better plan is not
     an alternate), and some variable different, an integer or binary one by its rounded
-    value, a continuous one by more than ``TIGHT_TOLERANCE`` (relative above 1)."""
+    value, a continuous one by more than ``TIGHT_TOLERANCE`` (relative above 1) and the
+    rounding of the plan's largest value (``rounding``)."""
     assert outcome.objective is not None
     linear = program.objective.linear
     reached = math.fsum(float(linear.get(name, 0)) * value for name, value in values.items())
     if abs(reached - outcome.objective) > TIGHT_TOLERANCE * max(1.0, abs(outcome.objective)):
         return False
+    noise = rounding(values)
     for variable in program.variables:
         mine, other = outcome.values[variable.id], values[variable.id]
         if variable.type != "continuous":
             if round(other) != round(mine):
                 return True
-        elif abs(other - mine) > TIGHT_TOLERANCE * max(1.0, abs(mine)):
+        elif abs(other - mine) > TIGHT_TOLERANCE * max(1.0, abs(mine)) + noise:
             return True
     return False
 
@@ -619,9 +663,10 @@ def _has_alternate(program: LinearProgram, answer: _Answer, stop: Callable[[], b
     built = _pyomo_model(program, answer.small)
     model = built.model
     goal = pyo.quicksum(
-        float(program.objective.linear.get(name, 0)) * var for name, var in built.variables.items()
+        float(program.objective.linear.get(name, 0)) * built.cost * var
+        for name, var in built.variables.items()
     )
-    worst = outcome.objective
+    worst = outcome.objective * built.cost
     model.optimal = pyo.Constraint(
         expr=goal <= worst if program.objective.sense == "minimize" else goal >= worst
     )

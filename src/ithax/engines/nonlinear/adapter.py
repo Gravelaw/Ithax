@@ -138,21 +138,40 @@ def _linear_part(part: JsonValue) -> tuple[float, JsonValue] | None:
     return None
 
 
-def _row(item: LinearConstraint) -> dict[str, JsonValue]:
-    """The driver's row for a constraint. One in tiny numbers whose every part is a number
-    times a variable, also when written as an ``expression``, is multiplied by
-    ``row_scale``, given as ``scale``, which the driver does not read (#787)."""
-    node = _expression(item.linear, item.expression)
-    rhs = float(item.rhs)
-    row: dict[str, JsonValue] = {"name": item.id, "expression": node, "op": item.op, "rhs": rhs}
+def _scaled(node: JsonValue, rhs: float) -> tuple[JsonValue, float]:
+    """``node`` with its coefficients multiplied by ``row_scale``, and that factor, when it is
+    in tiny numbers and its every part is a number times a variable (#787); else as it is."""
     parts = node.get("sum") if isinstance(node, dict) else None
     linear = [_linear_part(part) for part in parts] if isinstance(parts, list) else []
     known = [part for part in linear if part is not None]
     scale = row_scale((factor for factor, _ in known), rhs) if len(known) == len(linear) else 1.0
     if scale == 1.0:
-        return row
+        return node, scale
     scaled: list[JsonValue] = [{"product": [factor * scale, other]} for factor, other in known]
-    return {**row, "expression": {"sum": scaled}, "rhs": rhs * scale, "scale": scale}
+    return {"sum": scaled}, scale
+
+
+def _row(item: LinearConstraint) -> dict[str, JsonValue]:
+    """The driver's row for a constraint, with its ``scale`` when it is not 1, which the
+    driver does not read."""
+    rhs = float(item.rhs)
+    node, scale = _scaled(_expression(item.linear, item.expression), rhs)
+    row: dict[str, JsonValue] = {
+        "name": item.id,
+        "expression": node,
+        "op": item.op,
+        "rhs": rhs * scale,
+    }
+    return row if scale == 1.0 else {**row, "scale": scale}
+
+
+def _goal(program: LinearProgram) -> dict[str, JsonValue]:
+    """The driver's objective, scaled as a row is: a better plan does not show within SCIP's
+    tolerance on costs in tiny numbers."""
+    goal = program.objective
+    node, scale = _scaled(_expression(goal.linear, goal.expression), 0.0)
+    given: dict[str, JsonValue] = {"sense": goal.sense, "expression": node}
+    return given if scale == 1.0 else {**given, "scale": scale}
 
 
 def driver_input(program: LinearProgram) -> dict[str, Any]:
@@ -167,10 +186,7 @@ def driver_input(program: LinearProgram) -> dict[str, Any]:
             }
             for item in program.variables
         ],
-        "objective": {
-            "sense": program.objective.sense,
-            "expression": _expression(program.objective.linear, program.objective.expression),
-        },
+        "objective": _goal(program),
         "constraints": [_row(item) for item in program.constraints],
         # The model's solver settings, which SCIP takes as limits/time and limits/gap.
         "limits": {
@@ -372,7 +388,10 @@ class ScipAdapter:
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
             atomic_write(workdir / STRICT_INPUT_FILE, encode_json(strict))
             on_progress(Progress(0.5, "The plan breaks a limit: solving again, strictly"))
-            found = self._solved(workdir, STRICT_INPUT_FILE, cancel)
+            try:
+                found = self._solved(workdir, STRICT_INPUT_FILE, cancel)
+            except RuntimeError as error:  # SCIP can end in an error so strictly
+                raise PlanBroken("SCIP") from error
             if found is None:
                 return
             # The first solve found a plan, so none from the strict one proves nothing.
@@ -436,6 +455,8 @@ class ScipAdapter:
                 "dual": None,
             }
         objective = found["objective"]
+        if objective is not None:
+            objective /= given["objective"].get("scale", 1.0)
         solution: dict[str, Any] = {
             "status": status,
             "objective": None if objective is None else clean(objective),

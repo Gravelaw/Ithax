@@ -649,13 +649,14 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 - **Plan check** (#787; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`).
   A plan is `optimal` or `feasible` only when it meets every bound and every constraint at the values reported, on HiGHS, on SCIP and for each point of a trade-off.
   A constraint is broken when it is missed by more than 10⁻⁶, or 10⁻⁶ times its largest term with a `continuous` variable when that is larger, beside 64 units in the last place of its largest number.
-  A bound is broken when it is missed by more than 10⁻⁶, relative above 1.
+  A bound is broken when it is missed by more than 10⁻⁶, relative above 1, beside 64 units in the last place of the plan's largest value.
   So a very large coefficient buys no room: with `ship <= 100000000 * open`, HiGHS takes `open` = 2.9 × 10⁻⁷ as 0 within its tolerance, and 29 units shipped with `open` reported as 0 break the constraint.
   - **A linear constraint in small numbers**, whose coefficients are all below 10⁻³, is judged multiplied by the power of two that brings its largest one between 1 and 2, unless its right-hand side would reach 10²⁰; its `slack` and `dual` are given in the model's own numbers.
     Unscaled, `1e-10 x >= 1e-8` was met by `x` = 0.
-    SCIP is given it multiplied so.
-    HiGHS is given it as written first, or multiplied first when it holds a coefficient of 10⁻⁷ or less, HiGHS's tolerance; when that solve finds no plan, the other way is tried, and a plan that meets the limits is reported.
-    A plan found only with such a coefficient as written is `feasible`, with no gap, since HiGHS may have missed a better one.
+    A linear objective whose coefficients are all below 10⁻³ is multiplied in the same way where a constraint is, since a saving can be within a solver's tolerance too, and `objective` is given in the model's own numbers.
+    SCIP is given both multiplied.
+    HiGHS is given the model as written, and once more multiplied when that finds no plan, when the objective is in small numbers, or when such a constraint holds a coefficient of 10⁻⁷ or less, HiGHS's tolerance; the better of the plans that meet the limits is reported.
+    When only the model as written has one, and holds a coefficient of 10⁻⁹ or less, which HiGHS takes as 0, the plan is `feasible`, with no gap.
     A constraint in small numbers with a nonlinear term is judged as written.
   - **A broken plan is solved for again**, with feasibility tolerances of 10⁻⁹ and, on HiGHS, each constraint whose coefficients are all below 1 multiplied so.
   - **Then, on HiGHS,** with the `integer` and `binary` variables fixed at the values found.

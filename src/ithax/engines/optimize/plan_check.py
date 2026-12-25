@@ -33,6 +33,7 @@ __all__ = [
     "Term",
     "bounds_hold",
     "plan_holds",
+    "rounding",
     "row_holds",
     "row_scale",
 ]
@@ -113,12 +114,16 @@ def row_holds(terms: Sequence[Term], op: str, rhs: float) -> bool:
     return missed - noise <= Fraction(PLAN_TOLERANCE) * max((1 / Fraction(scale), *drawn))
 
 
+def rounding(values: Mapping[str, float]) -> float:
+    """``NOISE_ULPS`` units in the last place of a plan's largest value: a solver finds a small
+    value as the difference of the large ones."""
+    return max(map(abs, values.values()), default=0.0) * NOISE_ULPS * sys.float_info.epsilon
+
+
 def bounds_hold(variables: Iterable[Variable], values: Mapping[str, float]) -> bool:
     """Whether each variable is within its bounds, to ``PLAN_TOLERANCE`` of the bound
-    (relative above 1) and ``NOISE_ULPS`` units in the last place of the plan's largest value:
-    a solver finds a small value as the difference of the large ones."""
-    largest = max(map(abs, values.values()), default=0.0)
-    noise = largest * NOISE_ULPS * sys.float_info.epsilon
+    (relative above 1) and the plan's ``rounding``."""
+    noise = rounding(values)
     for variable in variables:
         value = values[variable.id]
         for bound, sign in ((variable.lower, -1.0), (variable.upper, 1.0)):

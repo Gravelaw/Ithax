@@ -116,11 +116,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 16 open, 0 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 17 open, 0 closed issues)
       - Decisions and change requests (2 open, 0 closed)
         - [ ] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [ ] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (11 open, 0 closed)
+      - Features (12 open, 0 closed)
         - [ ] #116 Live key numbers on the Run monitor
         - [ ] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
         - [ ] #270 M21: Embedded fonts and charts in the PDF report
@@ -128,6 +128,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #591 The remote target cannot be set or chosen in the app
         - [ ] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
         - [ ] #593 Results page: one comparison table, quiet trivial numbers, consistent units
+        - [ ] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
         - [ ] #679 Results show the key numbers before the tables have loaded
         - [ ] #819 Percentiles, service levels and what is left unfinished, beside every mean
         - [ ] #820 Show how a station spends its time: working, blocked, starved, down or off shift
@@ -188,10 +189,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #127 Measure and optimize on low- and mid-tier hardware
         - [ ] #602 Spike: the AppImage under WSL 2, and a WebGL page in its window
-    - **M24 Spec 5: reliability, calculators and workforce** (open; 11 open, 0 closed issues)
-      - Chores (2 open, 0 closed)
-        - [ ] #777 Milestones may run in parallel when they do not share files; M24 runs beside M23i
+    - **M24 Spec 5: reliability, calculators and workforce** (open; 9 open, 2 closed issues)
+      - Chores (1 open, 1 closed)
         - [ ] #784 M24: Stabilisation (fix-only)
+        - [x] #777 Milestones may run in parallel when they do not share files; M24 runs beside M23i
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #766 Owner decision: what spec 5's preventive-replacement row checks, since no published cost-rate example was found (#239)
       - Features (7 open, 0 closed)
@@ -202,8 +203,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #781 Learning curve on `server`
         - [ ] #782 Absenteeism on `resource_pool`
         - [ ] #783 Calculator screen: a form for each calculator, with the answer and its citation
-      - Research (1 open, 0 closed)
-        - [ ] #778 M24 research note: a formula and a published worked example for each calculator
+      - Research (0 open, 1 closed)
+        - [x] #778 M24 research note: a formula and a published worked example for each calculator
     - **M26 Spec 5: design studies and surrogates** (open; 9 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
@@ -216,16 +217,14 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #839 The everyday words of system dynamics: lookup, delay, smooth, pulse, step, units, and import from Vensim or Stella
         - [ ] #858 Learn a mixing rule from a table of trials
         - [ ] #859 Plan the next trials
-    - **M25 Spec 5: physical models** (open; 3 open, 0 closed issues)
-      - Chores (2 open, 0 closed)
-        - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
+    - **M25 Spec 5: physical models** (open; 2 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
         - [ ] #605 A SteppedAdapter base for the stepped engines
       - Features (1 open, 0 closed)
         - [ ] #287 M25: Spec 5 physical and multibody models
-    - **M25a Spec 5: multibody models** (open; 2 open, 0 closed issues)
-      - Features (2 open, 0 closed)
+    - **M25a Spec 5: multibody models** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
         - [ ] #557 M25a: Spec 5 multibody models (parent)
-        - [ ] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
     - **M27 Windows through WSL 2** (open; 3 open, 0 closed issues)
       - Features (3 open, 0 closed)
         - [ ] #106 Windows through WSL 2: a documented install that reaches a first template result
@@ -255,32 +254,30 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
         - [ ] #844 One folder that does not answer stops the whole app
-    - **M23i Interface feel: panes, motion and charts** (open; 20 open, 8 closed issues)
+    - **M23i Interface feel: panes, motion and charts** (open; 13 open, 15 closed issues)
       - Chores (1 open, 1 closed)
         - [ ] #801 The guard of the docs job misses a document read in two rare ways
         - [x] #775 Docs-only pull requests that touch the specs or the design still run every check
-      - Features (5 open, 3 closed)
-        - [ ] #695 Experiment: no Run button, and adding a scenario drops the model as written
+      - Features (2 open, 6 closed)
         - [ ] #696 Large indexed plans are slow to edit and to read in the interface
-        - [ ] #714 Resizable and collapsible panes that are remembered
-        - [ ] #715 Drag and drop: a palette preview, files onto Data, and row reordering
         - [ ] #716 M23i: Interface feel: panes, motion and charts (parent)
+        - [x] #695 Experiment: no Run button, and adding a scenario drops the model as written
         - [x] #711 States and elevation: hover, pressed, selected and three levels
         - [x] #712 Motion for dialogs, menus and the side panel
         - [x] #713 One chart theme: tooltips, transitions and a dot with its likely range
-      - Fixes and bugs (4 open, 3 closed)
-        - [ ] #693 Results: a plan with more than a few decisions cannot be read
-        - [ ] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
+        - [x] #714 Resizable and collapsible panes that are remembered
+        - [x] #715 Drag and drop: a palette preview, files onto Data, and row reordering
+      - Fixes and bugs (2 open, 5 closed)
         - [ ] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
         - [ ] #787 An optimization plan can be reported optimal while it breaks its own constraints (large fixed-charge limits)
+        - [x] #693 Results: a plan with more than a few decisions cannot be read
+        - [x] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
         - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [x] #769 The weekly mutation run never finishes: its runner is lost partway
         - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
-      - Other (10 open, 1 closed)
+      - Other (8 open, 3 closed)
         - [ ] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [ ] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
-        - [ ] #754 Small wording gaps: a refused import does not name its file, and a cancelled run still promises averages
-        - [ ] #758 The other screens read a hand-edited model file as if it kept the schema
         - [ ] #795 Typing on in a plan can lose or misplace a value: focus after a rename, and edits made during a save
         - [ ] #796 Plan: the table and the diagram cannot be read with more than a few decisions
         - [ ] #797 Data: the waiting question falls outside its card, and Use it looks as if it failed
@@ -288,6 +285,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [ ] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
+        - [x] #754 Small wording gaps: a refused import does not name its file, and a cancelled run still promises averages
+        - [x] #758 The other screens read a hand-edited model file as if it kept the schema
     - **M23f Answers you can trust** (open; 8 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
@@ -329,7 +328,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #624 M30: Planning templates on today's engines
       - Research (1 open, 0 closed)
         - [ ] #629 Detail the planning spec: research notes, council and owner decisions
-    - **M31 Planning: scheduling** (open; 1 open, 0 closed issues)
+    - **M31 Planning: scheduling** (open; 2 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
       - Features (1 open, 0 closed)
         - [ ] #625 M31: Scheduling: a `scheduling` domain on CP-SAT, with a Gantt view
     - **M32 Planning: larger indexed models** (open; 1 open, 0 closed issues)
