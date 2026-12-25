@@ -19,9 +19,11 @@ option that ran kept up.
   as in a warehouse with a smaller night shift.
 - It is checked for the values as written and for each scenario, as W201 is, and not for a
   search's `min` and `max`.
-- The hint of W201 names the setting to raise: the block's capacity, the shifts', or both.
-- The finding `unstable` runs W201's check again with the values of each scenario that ran, and
-  names the scenario. It no longer reads the summary's warnings. For a search, it is judged for
+- The hint of W201 names the setting to raise: the block's capacity, the shifts', or both, or
+  says to add a shift when there is none. A server and its pool each have a warning of their own.
+- W206 does not read how long an experiment is: a shift that starts after the run ends counts.
+- The finding `unstable` runs W201's check again with the values of each scenario that ran and
+  the length of that run, and names the scenario. It no longer reads the summary's warnings. For a search, it is judged for
   the best plan found, which is what the results show.
 
 ## Consequences

@@ -87,13 +87,17 @@ def test_an_indexed_constraint_names_its_first_member_that_does_so() -> None:
         {"id": "room", "for": ["plant"], "terms": room, "op": "<=", "rhs": 0},
     ]
     issues = load_document(document).issues
-    assert [(issue.code, issue.path) for issue in issues] == [("W520", "/constraints/1/linear")]
+    assert [(issue.code, issue.path) for issue in issues] == [("W520", "/constraints/1/terms")]
     assert "In constraint 'room[b]'" in issues[0].message
 
 
 @pytest.mark.parametrize(
     "path",
-    sorted(ROOT.glob("templates/*/model.json")) + sorted(ROOT.glob("examples/*.json")),
+    [
+        *sorted(ROOT.glob("templates/*/model.json")),
+        *sorted(ROOT.glob("examples/*.json")),
+        *sorted(ROOT.glob("benchmarks/*/model.json")),
+    ],
     ids=lambda path: f"{path.parent.name}-{path.stem}",
 )
 def test_the_shipped_models_give_no_w520_and_no_w206(path: Path) -> None:

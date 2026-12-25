@@ -131,9 +131,10 @@ def _run_cases(model: Model) -> list[_Case]:
     return cases
 
 
-def _ran(values: Mapping[str, ParameterValue]) -> _Case:
-    """The one case of a run that has ended, with ``values`` in place of the written ones."""
-    return _Case(values, " with the values that ran" if values else "")
+def ran_case(values: Mapping[str, ParameterValue], length: Fraction | None) -> _Case:
+    """The case of a run of ``length`` seconds that has ended, with ``values`` in place of the
+    written ones."""
+    return _Case(values, " with the values that ran" if values else "", length)
 
 
 def _exact(
@@ -512,7 +513,7 @@ def flow_rates(
     }
 
 
-def load_issues(model: Model, values: Mapping[str, ParameterValue] | None = None) -> list[Issue]:
+def load_issues(model: Model, ran: _Case | None = None) -> list[Issue]:
     """W201 for a server whose mean arrival rate times its mean service time is at least
     its mean available capacity while its queue is unlimited (no ``queue_capacity``), so
     the queue will grow without limit (spec 1 "Validation issues"); and for a pool whose
@@ -523,12 +524,12 @@ def load_issues(model: Model, values: Mapping[str, ParameterValue] | None = None
     ``capacity``, or under a schedule and failures its time average (``_mean_capacity``);
     a server or pool whose rate or capacity cannot be known is not checked. Each is
     checked with the parameters at their ``value`` and in each scenario; the first case
-    that fails is named. With ``values``, only the case of a run that used them is checked
-    (the finding ``unstable``, #804).
+    that fails is named. With ``ran``, only the case of that run is checked (the finding
+    ``unstable``, #804).
     """
     graph = _graph(model)
     found: dict[int, Issue] = {}
-    cases = _run_cases(model) if values is None else [_ran(values)]
+    cases = _run_cases(model) if ran is None else [ran]
     for case in cases:
         inflow = _inflows(model, graph, case)
         for index, component in graph.nodes:
@@ -547,11 +548,11 @@ def load_issues(model: Model, values: Mapping[str, ParameterValue] | None = None
 def _schedule_segments(
     model: Model, schedule: Component, nominal: Fraction, case: _Case
 ) -> list[tuple[Fraction, Fraction]] | None:
-    """The scheduled capacity as (share of the time, capacity) pieces over the first
-    ``period`` of the run, or over the longest experiment when that is shorter (a day
-    shift in a run of one shift is never off): the sum of the shifts covering each
-    instant, at most ``nominal`` (spec 2 "Schedule"). ``None`` when a value cannot be read
-    or the shifts do not lie within a period above 0 s (E123 then)."""
+    """The scheduled capacity as (share of the time, capacity) pieces over the first ``period``
+    of the run, or over the run when that is shorter (a day shift in a run of one shift is
+    never off), which is the longest experiment unless the case names one: the sum of the
+    shifts covering each instant, at most ``nominal`` (spec 2 "Schedule"). ``None`` when a
+    value cannot be read or the shifts do not lie within a period above 0 s (E123 then)."""
     period_spec = PROCESS_TYPES["schedule"].setting("period")
     assert period_spec is not None and isinstance(period_spec.default, Quantity)
     period = _exact(
@@ -577,7 +578,8 @@ def _schedule_segments(
     if period is None or period <= 0:
         return None
     lengths = [Fraction(experiment.length.magnitude) for experiment in model.experiments]
-    horizon = min(period, max(lengths)) if lengths else period
+    longest = max(lengths, default=period) if case.length is None else case.length
+    horizon = min(period, longest)
     cuts = {e for s, f, _ in spans for e in (s, f) if e < horizon}
     edges = sorted({Fraction(0), horizon, *cuts})
     return [
@@ -790,7 +792,7 @@ def _shift_units(
         if found is None:
             return None
         units.append(found)
-    return (schedules[0], units) if units else None
+    return schedules[0], units
 
 
 def _more_capacity(model: Model, graph: _Graph, component: Component, case: _Case) -> str:
@@ -799,17 +801,20 @@ def _more_capacity(model: Model, graph: _Graph, component: Component, case: _Cas
     name = _quote(component.id)
     capacity = _exact(model, _scalar(component.settings["capacity"]), "integer", case, None)
     found = _shift_units(model, graph, component, case)
-    if found is None or capacity is None or max(found[1]) > capacity:
+    if found is None or capacity is None or max(found[1], default=capacity) > capacity:
         return f"Raise the 'capacity' of {name}"
     schedule = _quote(found[0].id)
+    if not found[1]:
+        return f"Add a shift to schedule {schedule}"
+    segments = _schedule_segments(model, found[0], capacity, case) or []
+    longer = ", make the shifts longer" if any(units == 0 for _, units in segments) else ""
     if min(found[1]) < capacity:
         return (
             f"Raise the 'capacity' of the shifts in schedule {schedule} that are below "
-            f"{_figures(capacity, 15)}, make the shifts longer"
+            f"{_figures(capacity, 15)}{longer}"
         )
     return (
-        f"Raise the 'capacity' of {name} and of the shifts in schedule {schedule} together, "
-        "make the shifts longer"
+        f"Raise the 'capacity' of {name} and of the shifts in schedule {schedule} together{longer}"
     )
 
 
@@ -843,8 +848,10 @@ def _shift_capacity_issue(
     if capacity is None or found is None:
         return None
     schedule, units = found
-    most = max(units)
-    if most == capacity or capacity < 1 or min(units) < 0:  # E123 below those
+    most = max(units, default=Fraction(0))
+    if most == capacity or capacity < 1 or min(units, default=0) < 0:  # E123 below those
+        return None
+    if to_float(most) is None or to_float(capacity) is None:  # E123 beyond the floats
         return None
     name, shifts = _quote(block.id), f"the shifts in schedule {_quote(schedule.id)}"
     if most < capacity:
@@ -853,6 +860,8 @@ def _shift_capacity_issue(
             f"{_figures(most, 15)} to work{case.text}, so the rest never work."
         )
         hint = f"Raise the 'capacity' of the shifts, or lower that of {name}."
+        if not units:
+            hint = f"Add a shift to schedule {_quote(schedule.id)}."
     else:
         message = (
             f"One of {shifts} asks for {_figures(most, 15)}, but the 'capacity' of {name} is "

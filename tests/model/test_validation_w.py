@@ -1106,8 +1106,9 @@ def oven(capacity: int, *shifts: int, kind: str = "server") -> dict[str, Any]:
         till["pool"] = target = "bakers"
         pool = {"id": target, "type": kind, "params": {"capacity": capacity}}
         document["components"].append(pool)
+    start = 6 if len(shifts) < 3 else 0
     spans = [
-        {"start": f"{6 + 8 * at} h", "end": f"{14 + 8 * at} h", "capacity": units}
+        {"start": f"{start + 8 * at} h", "end": f"{start + 8 + 8 * at} h", "capacity": units}
         for at, units in enumerate(shifts)
     ]
     rota = {"id": "rota", "type": "schedule", "params": {"target": target, "shifts": spans}}
@@ -1149,6 +1150,18 @@ def test_w206_is_silent_when_the_fullest_shift_uses_every_unit(shifts: tuple[int
     assert shift_capacity_issues(built(oven(2, *shifts))) == []
 
 
+def test_w206_a_schedule_without_shifts() -> None:
+    (issue,) = shift_capacity_issues(built(oven(2)))
+    assert "put at most 0 to work" in issue.message
+    assert issue.hint == "Add a shift to schedule 'rota'."
+    assert_plain(issue)
+
+
+def test_w206_is_silent_for_numbers_beyond_a_float() -> None:
+    """E123 names them."""
+    assert shift_capacity_issues(built(oven(10**400, 10**401))) == []
+
+
 def test_w206_names_the_scenario_that_raises_one_number_alone() -> None:
     document = oven(1, 1)
     document["components"][1]["params"]["capacity"] = {"$param": "tills"}
@@ -1187,6 +1200,12 @@ def test_w206_leaves_what_an_error_reports() -> None:
             "Raise the 'capacity' of 'till' and of the shifts in schedule 'rota' together, "
             "make the shifts longer, shorten",
         ),
+        (
+            1,
+            (1, 1, 1),  # the whole day: a shift cannot be longer
+            "Raise the 'capacity' of 'till' and of the shifts in schedule 'rota' together, shorten",
+        ),
+        (1, (), "Add a shift to schedule 'rota', shorten"),
     ],
 )
 @pytest.mark.parametrize("kind", ["server", "resource_pool"])

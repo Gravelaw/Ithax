@@ -355,6 +355,27 @@ def test_unstable_reads_a_time_an_option_set() -> None:
     assert unstable(summary, model) == [("slower", "till")]
 
 
+def test_unstable_reads_how_long_the_run_was() -> None:
+    """Review of #804: a till with one 8 h shift a day kept up in a run of 8 h, though another
+    experiment of the file is ten days long, where it does not."""
+
+    def write(document: dict[str, Any]) -> None:
+        document["parameters"]["tills"]["value"] = 2
+        shifts = [{"start": "0 h", "end": "8 h", "capacity": 2}]
+        rota = {"id": "rota", "type": "schedule", "params": {"target": "till", "shifts": shifts}}
+        document["components"].append(rota)
+        base = document["experiments"][0]
+        document["experiments"].append({**base, "id": "long", "length": "240 h", "warmup": "0 h"})
+
+    summary, model = read_run("unstable_fires", write)
+    summary["length"] = 8 * 3600
+    assert unstable(summary, model) == []
+    summary["length"] = 240 * 3600
+    assert unstable(summary, model) == [("default", "till")]
+    del summary["length"]
+    assert unstable(summary, model) == [("default", "till")]
+
+
 def test_unstable_passes_over_a_set_it_cannot_read() -> None:
     summary, model = tills_run(2, 2)
     summary["scenarios"]["t2"]["set"] = {"gone": 1, "tills": "many"}

@@ -62,7 +62,7 @@ from ithax.findings.display import (
 )
 from ithax.model.model import JsonValue, Model, ParameterType, ParameterValue
 from ithax.model.units import Quantity
-from ithax.model.validation import load_issues
+from ithax.model.validation import load_issues, ran_case
 from ithax.model.zero import goal_noise, noise_among
 from ithax.strict_json import is_finite_real, is_number
 
@@ -327,13 +327,17 @@ def _values_ran(results: Mapping[str, Any], model: Model) -> dict[str, Parameter
     return values
 
 
-def _unstable(scenario: str, results: Mapping[str, Any], model: Model) -> list[Finding]:
+def _unstable(
+    scenario: str, results: Mapping[str, Any], length: object, model: Model
+) -> list[Finding]:
     """Each server or pool that W201's check finds overloaded with the values this scenario
-    ran with (#804), whatever the values as written or another scenario would give."""
+    ran with (#804) for ``length`` seconds, whatever the values as written, another scenario
+    or a longer experiment of the file would give."""
     if model.domain != "process":
         return []
     found: list[Finding] = []
-    for issue in load_issues(model, _values_ran(results, model)):
+    seconds = Fraction(length) if is_number(length) and length > 0 else None
+    for issue in load_issues(model, ran_case(_values_ran(results, model), seconds)):
         text = (
             f"{issue.component} cannot keep up. Work arrives faster than it can be done, so "
             "the queue will keep growing."
@@ -725,7 +729,7 @@ def find(
     found += _search_results(summary, model)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():
-        found += _unstable(scenario, results, model)
+        found += _unstable(scenario, results, summary.get("length"), model)
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)

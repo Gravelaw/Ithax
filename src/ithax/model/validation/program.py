@@ -242,7 +242,8 @@ def coefficient_issues(model: Model) -> list[Issue]:
         members = [next(rows) for _ in combinations(declared.sets, constraint.over)]
         found = next((row for row in members if _too_far_apart(row.linear)), None)
         if found is not None:
-            issues.append(_coefficient_issue(index, found))
+            written = "terms" if constraint.terms else "linear"
+            issues.append(_coefficient_issue((index, written), found))
     return issues
 
 
@@ -255,13 +256,13 @@ def _too_far_apart(linear: Mapping[str, int | float]) -> bool:
     return bool(sizes) and (max(sizes) >= TOO_LARGE or max(sizes) / APART >= min(sizes))
 
 
-def _coefficient_issue(index: int, row: LinearConstraint) -> Issue:
+def _coefficient_issue(at: tuple[int, str], row: LinearConstraint) -> Issue:
     sizes = _sizes(row.linear)
     (large, many), (small, few) = max(sizes), min(sizes)
     beside = f" and that of {_quote(few)} is {_figures(Fraction(small))}" if few != many else ""
     return _issue(
         "W520",
-        ("constraints", index, "linear"),
+        ("constraints", *at),
         f"In constraint {_quote(row.id)} the coefficient of {_quote(many)} is "
         f"{_figures(Fraction(large))}{beside}, in size: numbers too large or too far apart for "
         "a solver, which may find no plan or miss a better one.",
