@@ -54,6 +54,8 @@ followed by ids that one row has.
 A value names its row by that key, and the screen draws the row by it.
 A field that is taken off the screen while it is typed in counts as left: its value is saved, or
 told with the true reason when its row was removed or another client changed the model.
+A notice is likewise kept and cleared by the row's key and the field, not by the field's words, which
+two rows of one name share.
 
 ## Dependencies added
 

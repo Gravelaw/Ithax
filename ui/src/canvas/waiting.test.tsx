@@ -201,6 +201,46 @@ describe("a value typed while another is saved", () => {
     ).toBeVisible();
   });
 
+  /** Two limits of one name, `wood`, before a third. */
+  function twoOfOneName(): Model {
+    const model = mix();
+    const [wood, labour] = model.constraints as Record<string, unknown>[];
+    model.constraints = [wood, { ...labour, id: "wood" }, { ...labour, id: "x" }];
+    return model;
+  }
+  const limits = () => screen.getAllByRole("textbox", { name: "Limit of wood" });
+  async function typeLimit(user: ReturnType<typeof userEvent.setup>, at: number, value: string) {
+    const field = limits()[at] as HTMLElement;
+    await user.clear(field);
+    await user.type(field, `${value}{Enter}`);
+  }
+
+  it("is still told when the field of another row of that name is saved after it", async () => {
+    const { fake, service, user } = await open(twoOfOneName());
+    const release = fake.holdWrites();
+    await user.click(screen.getAllByRole("button", { name: "Remove limit wood" })[0] as Element);
+    await typeLimit(user, 0, "77");
+    await typeLimit(user, 1, "88");
+    release();
+    await waitFor(() => expect(entry(service.model, "constraints", 0)?.rhs).toBe(88));
+    await saved();
+    expect(screen.getByText('Not saved: Limit of wood, "77". It was removed.')).toBeVisible();
+  });
+
+  it("is told for each of two rows of one name", async () => {
+    const { fake, outside, user } = await open(twoOfOneName());
+    const release = fake.holdWrites();
+    await typeLimit(user, 0, "77");
+    await typeLimit(user, 1, "88");
+    outside((model) => {
+      model.objective = { sense: "minimize", linear: {} };
+    });
+    release();
+    expect(await screen.findByText(/^Not saved: Limit of wood, "88"/)).toBeVisible();
+    await saved();
+    expect(screen.getByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
+  });
+
   it("is told with the service's reason when refused, and the ones after it are saved", async () => {
     const { fake, service, user } = await open(mix());
     const release = fake.holdWrites();

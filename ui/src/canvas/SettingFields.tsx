@@ -50,6 +50,7 @@ import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
 import { type ParameterKind, tryChangeEdits } from "./tryChange";
+import type { FieldName } from "./waiting";
 
 export type { EditPlan } from "./plans";
 
@@ -125,11 +126,11 @@ export function CommitInput({
   /** Shown while the box is empty, such as the value used when it is left empty. */
   placeholder?: string;
   /**
-   * The field's name in a notice, for a field whose `onCommit` waits its turn while a write
+   * The field a notice names, for a field whose `onCommit` waits its turn while a write
    * is answered (`CanvasSession.commit`; issue 795). Such a box keeps what is being typed in
    * it while the canvas's own writes change the model.
    */
-  keeps?: string;
+  keeps?: FieldName;
 }) {
   const busy = useBusy();
   const revision = useRevision();
