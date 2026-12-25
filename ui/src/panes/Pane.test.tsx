@@ -116,11 +116,12 @@ describe("a pane (#714)", () => {
   });
 
   describe("a drag whose end is not seen", () => {
+    const MOUSE = { pointerId: 1, isPrimary: true };
     const drag = (to: number) => {
       const divider = screen.getByRole("separator");
       divider.setPointerCapture = () => {};
-      fireEvent.pointerDown(divider, { button: 0, buttons: 1, clientX: 0 });
-      fireEvent.pointerMove(divider, { buttons: 1, clientX: to });
+      fireEvent.pointerDown(divider, { ...MOUSE, button: 0, buttons: 1, clientX: 0 });
+      fireEvent.pointerMove(divider, { ...MOUSE, buttons: 1, clientX: to });
       return divider;
     };
 
@@ -132,7 +133,7 @@ describe("a pane (#714)", () => {
       expect(screen.queryByRole("separator")).toBeNull();
       again({});
       expect(size()).toBe(16);
-      fireEvent.pointerMove(screen.getByRole("separator"), { buttons: 1, clientX: 48 });
+      fireEvent.pointerMove(screen.getByRole("separator"), { ...MOUSE, buttons: 1, clientX: 48 });
       expect(size()).toBe(16);
       await saved({ palette: { size: 16 } });
     });
@@ -140,8 +141,34 @@ describe("a pane (#714)", () => {
     it("ends where it was at the first move with no button pressed", async () => {
       const { saved } = open({ palette: { size: 16 } });
       const divider = drag(32);
-      fireEvent.pointerMove(divider, { buttons: 0, clientX: 64 });
-      fireEvent.pointerMove(divider, { buttons: 0, clientX: 48 });
+      fireEvent.pointerMove(divider, { ...MOUSE, buttons: 0, clientX: 64 });
+      fireEvent.pointerMove(divider, { ...MOUSE, buttons: 0, clientX: 48 });
+      expect(size()).toBe(18);
+      await saved({ palette: { size: 18 } });
+    });
+
+    it("goes on for the pointer that pressed, whatever a second finger does", async () => {
+      const { saved } = open({ palette: { size: 16 } });
+      const divider = drag(32);
+      const finger = { pointerId: 2, isPrimary: false, clientX: 80 };
+      fireEvent.pointerDown(divider, { ...finger, button: 0, buttons: 1 });
+      fireEvent.pointerMove(divider, { ...finger, buttons: 1 });
+      expect(size()).toBe(18);
+      fireEvent.pointerUp(divider, finger);
+      fireEvent.lostPointerCapture(divider, finger);
+      expect(size()).toBe(18);
+      fireEvent.pointerMove(divider, { ...MOUSE, buttons: 1, clientX: 48 });
+      expect(size()).toBe(19);
+      fireEvent.pointerUp(divider, { ...MOUSE, button: 0, clientX: 48 });
+      await saved({ palette: { size: 19 } });
+    });
+
+    it("ends when the main button is let go, though the right one is still down", async () => {
+      const { saved } = open({ palette: { size: 16 } });
+      const divider = drag(32);
+      fireEvent.pointerMove(divider, { ...MOUSE, buttons: 2, clientX: 64 });
+      fireEvent.pointerMove(divider, { ...MOUSE, buttons: 2, clientX: 80 });
+      fireEvent.pointerUp(divider, { ...MOUSE, button: 2, clientX: 80 });
       expect(size()).toBe(18);
       await saved({ palette: { size: 18 } });
     });

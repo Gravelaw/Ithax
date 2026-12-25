@@ -6,7 +6,8 @@
  * Its bar holds the pane's heading, a size menu and the collapse button; its divider lies on
  * the edge that meets the main view, and follows the ARIA window splitter pattern. The size
  * and the collapse are the user's (`setPane`), written when a drag ends, not while it moves.
- * A drag ends when the button is let go, seen or not, or when the divider goes away.
+ * A drag ends when the button is let go, seen or not, or when the divider goes away; it listens
+ * only to the pointer that pressed (`pointer.ts`).
  * A drag draws only the pane: what it holds is not drawn again. A collapsed pane keeps its
  * content, so a draft in it is not lost, and leaves its bar with the button that opens it.
  */
@@ -33,6 +34,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { PaneName, PaneState } from "../api/types";
+import { dragMove, startsDrag } from "../components/pointer";
 import { useSettings } from "../settings/SettingsContext";
 import {
   dragged,
@@ -100,7 +102,12 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
   const { standard, ...limits } = limitsOf(name);
   const root = useRef<HTMLElement>(null);
   useImperativeHandle(ref, () => root.current as HTMLElement);
-  const drag = useRef<{ from: number; size: number; now: PaneState | null } | null>(null);
+  const drag = useRef<{
+    pointer: number;
+    from: number;
+    size: number;
+    now: PaneState | null;
+  } | null>(null);
   const [moving, setMoving] = useState<PaneState | null>(null);
   const kept = settings.panes?.[name] ?? {};
   const now = moving ?? kept;
@@ -153,25 +160,37 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
 
   const at = (event: PointerEvent) => (upright ? event.clientX : event.clientY);
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+    if (!startsDrag(event)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     // So that Escape reaches the divider while it is dragged, in every engine.
     event.currentTarget.focus({ preventScroll: true });
-    drag.current = { from: at(event), size: drawn() ?? size, now: null };
+    drag.current = {
+      pointer: event.pointerId,
+      from: at(event),
+      size: drawn() ?? size,
+      now: null,
+    };
   };
-  const onPointerMove = (event: PointerEvent) => {
+  /** Draws the pane at the size the drag's pointer asks for. */
+  const follow = (event: PointerEvent) => {
     const held = drag.current;
     if (held === null) return;
-    // The button was let go where the divider did not hear of it.
-    if (event.type === "pointermove" && event.buttons === 0) return endDrag(true);
     const by = (at(event) - held.from) / remPx();
     held.now = dragged(held.size + (side === "left" ? by : -by), range(), collapses, kept);
     setMoving(held.now);
   };
+  const onPointerMove = (event: PointerEvent) => {
+    if (drag.current === null) return;
+    const step = dragMove(event, drag.current.pointer);
+    // Over: the button was let go where the divider did not hear of it.
+    if (step === "over") endDrag(true);
+    else if (step === "held") follow(event);
+  };
   const onPointerUp = (event: PointerEvent) => {
+    const held = drag.current;
+    if (held === null || event.pointerId !== held.pointer) return;
     // It may be let go past the last move, but a press alone asks for no size.
-    if (drag.current !== null && (drag.current.now !== null || at(event) !== drag.current.from))
-      onPointerMove(event);
+    if (event.button === 0 && (held.now !== null || at(event) !== held.from)) follow(event);
     endDrag(true);
   };
   const endDrag = (take: boolean) => {
@@ -290,7 +309,9 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onLostPointerCapture={() => endDrag(false)}
+          onLostPointerCapture={(event) => {
+            if (event.pointerId === drag.current?.pointer) endDrag(false);
+          }}
           onDoubleClick={() => keep({})}
           onKeyDown={onKeyDown}
         />
