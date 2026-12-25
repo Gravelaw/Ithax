@@ -136,7 +136,7 @@ Rules that apply across blocks:
   The priority and attribute routing benchmarks check it.
 - **Blocking.** If the next block cannot accept an item, the item stays where it is and keeps holding its capacity.
   In M2 only a server with `queue_capacity` can refuse: it accepts an item while a unit is free or fewer than `queue_capacity` items wait (so `queue_capacity` 0 accepts only into a free unit).
-  A server whose finished item is refused keeps it on its unit, which stays busy (and counts as busy in `utilization`) until the item moves; a delay always accepts and holds a refused item past its sampled time; a branch always accepts and keeps a refused item itself, so the unit upstream of a branch is freed.
+  A server whose finished item is refused keeps it on its unit, which stays busy (and counts as busy in `utilization`) until the item moves, or until the unit fails ("Failure"); a delay always accepts and holds a refused item past its sampled time; a branch always accepts and keeps a refused item itself, so the unit upstream of a branch is freed.
   A blocked item moves as soon as space frees at the block that refused it, at that same instant and before any other event due then, blocked items going in the order they were refused (first in, first out).
   A source never blocks (see "Source when blocked"); since a branch always accepts, a source feeding a branch never discards.
   Default (AKS-99), confirmed for Phase 1 (2026-11-09 B3).
@@ -241,6 +241,7 @@ Rules that apply across blocks:
   The available capacity is the scheduled capacity minus the failed units, at least 0, so the failed unit counts against the units on shift.
   The unit that fails is an available unit holding no item if there is one; otherwise the unit of the item in service that started service last, and that item is suspended: it keeps its remaining service time, is not busy and not waiting while suspended, and resumes on the repaired unit with that remaining time, at the repair, even if its shift has ended; otherwise a unit holding a finished item that the next block refused, which still moves when space frees there; otherwise a unit whose item waits for a pool unit, and that item's service then begins only after the repair (it may hold the pool unit meanwhile).
   A unit freed while failed stays out of service until the repair.
+  The other units go on: an item on a failed unit, suspended, refused or waiting for the pool, does not count among the units in use, so an available unit takes the next waiting item (#786).
   Proposed default (AKS-107), owner to confirm.
 - **Failure per unit and preventive replacement** (#357, D13, #239; judge decision on #359).
   With `per_unit` `true` a `failure` runs one process as "Failure" describes for each unit of its target's nominal `capacity`; the processes are counters, not tied to units: each failure takes a unit by the rule above, and the available capacity is the scheduled capacity minus the failed units, at least 0.
@@ -290,7 +291,7 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | Statistic | Definition |
 | --- | --- |
 | `<server>.wait.mean` | Mean time from arrival at the server to start of service, over items whose service starts after warm-up |
-| `<server>.utilization` | Busy time in the observed period divided by the integral over the period of available capacity (scheduled capacity minus failed units); without schedule or failure this equals busy time over capacity times the period. Busy time counts at each instant at most the available capacity: a unit finishing its item after scheduled capacity falls (see "Schedule") adds nothing, so utilization never exceeds 1. A unit holding an item its next block refused is busy (see "Blocking"; AKS-99, owner to confirm). A unit whose item waits for a pool unit, and the unit of an item suspended by a failure, are not busy; a server whose available capacity is 0 over the whole observed period has no utilization (NaN, like a mean over no items). Confirmed at M4 with a schedule and a failure (AKS-107; owner to confirm) |
+| `<server>.utilization` | Busy time in the observed period divided by the integral over the period of available capacity (scheduled capacity minus failed units); without schedule or failure this equals busy time over capacity times the period. Busy time counts at each instant at most the available capacity: a unit finishing its item after scheduled capacity falls (see "Schedule") adds nothing, so utilization never exceeds 1. A unit holding an item its next block refused is busy (see "Blocking"; AKS-99, owner to confirm). A unit whose item waits for a pool unit, and a failed unit, whatever item it holds, are not busy (#786); a server whose available capacity is 0 over the whole observed period has no utilization (NaN, like a mean over no items). Confirmed at M4 with a schedule and a failure (AKS-107; owner to confirm) |
 | `<sink>.throughput` | Items reaching the sink after warm-up, divided by the observed period |
 | `<sink>.cycle_time.mean` | Mean time from creation to sink, over items reaching the sink after warm-up |
 | `<server>.availability` | Time at least one unit is not failed (a unit slowed by a failure with `speed` counts as failed, #356), over the period; 1 without a failure. Time-weighted over the observed period like the other time-weighted statistics. One `failure` without `per_unit` fails one unit at a time ("Failure"), so a server of capacity 2 or more then always has availability 1 (confirmed at M4, AKS-107; owner to confirm) |
@@ -386,6 +387,7 @@ Each benchmark is a folder `benchmarks/<case>/` holding `model.json` (fixed `see
 | M/M/1+M (reneging) | Exponential arrivals, mean 1 min; one server, exponential service, mean 1 min; `patience` exponential, mean 2 min (θ = 0.5/min) | `reneged` 0.313035/min (P(abandon) 0.313035), `queue_length.mean` 0.626071, throughput 0.686965/min (Palm's model; Mandelbaum and Zeltyn 2005, sections 3 and 4.5–4.6) | M19 |
 | Assembly, deterministic | Source `a` every 1 min and `b` every 1.5 min, both from 0, into `assemble` with `parts` a 2 and b 1 → sink; 2 replications of 100 h, no warm-up | `exit.count` 3,000 (item k is made at 2k + 1 min); `b.created` 4,000 (1,000 left waiting) | M19 |
 | Failure per unit | The M/M/2 model with a `failure` of `time_to_failure` exponential mean 100 min, `time_to_repair` exponential mean 25 min and `per_unit` `true` | `availability` 0.96 (each unit up 0.8, at least one of two up 1 − 0.2²) | M19 |
+| Capacity under failures | Three units that always have items waiting (one every 0.5 min, `queue_capacity` 100), service exponential mean 3 min, with a `failure` of `time_to_failure` exponential mean 100 min, `time_to_repair` exponential mean 25 min and `per_unit` `true` | Throughput c·A·μ = 3 × 0.8 / 3 min = 0.8 per min; `utilization` 1 (#786) | M23 |
 | Preventive replacement | One unit, lightly loaded; `time_to_failure` uniform 0 h to 10 h, `time_to_repair` constant 2 h, `preventive` age 6 h and duration constant 1 h | `availability` 4.2/5.8 = 0.724138 (renewal-reward: E[min(X, 6 h)] = 4.2 h up, 0.6 × 2 h + 0.4 × 1 h down) | M19 |
 | Partial availability | A saturated server (items every 0.5 min, `queue_capacity` 1, service constant 1 min) with a `failure` up constant 90 min, then slowed to `speed` 0.5 for constant 30 min; 100 h | `exit.count` 5,249 (renewal-reward: (90 · 1 + 30 · 0.5)/120 = 0.875 of the nominal rate, 105 items per 120 min cycle, 50 cycles, the completion at the run's end not counted); `availability` 0.75 | M19 |
 | Product mix | Maximize 45 chairs + 80 tables; wood 5 and 20 per unit, 400 available; labour 10 and 15 per unit, 450 available | 24 chairs, 14 tables, profit 2,200 (unique: dual values 1 and 4 both positive) | M5 |
@@ -644,6 +646,22 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   The slacks and the objective are read at the values reported.
   Other values are not rounded; the interface chooses the display.
   For `infeasible` and `unbounded`, `objective` is `null` and `variables` and `constraints` are empty objects: an unbounded program has no optimum to report.
+- **Plan check** (#787; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`).
+  A plan is `optimal` or `feasible` only when it meets every bound and every constraint at the values reported, on HiGHS, on SCIP and for each point of a trade-off.
+  A constraint is broken when it is missed by more than 10⁻⁶, or 10⁻⁶ times its largest term with a `continuous` variable when that is larger, beside 64 units in the last place of its largest number.
+  A bound is broken when it is missed by more than 10⁻⁶, relative above 1.
+  So a very large coefficient buys no room: with `ship <= 100000000 * open`, HiGHS takes `open` = 2.9 × 10⁻⁷ as 0 within its tolerance, and 29 units shipped with `open` reported as 0 break the constraint.
+  - **A constraint in small numbers**, whose coefficients are all below 10⁻³, is multiplied by the power of two that brings its largest one between 1 and 2, for both solvers and for the check, unless its right-hand side would reach 10²⁰.
+    Its `slack` and `dual` are given in the model's own numbers.
+    Unscaled, `1e-10 x >= 1e-8` was met by `x` = 0, and other such models were called infeasible or unbounded.
+  - **A broken plan is solved for again**, with feasibility tolerances of 10⁻⁹ and, on HiGHS, each constraint whose coefficients are all below 1 multiplied so.
+  - **Then, on HiGHS,** with the `integer` and `binary` variables fixed at the values found.
+    That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
+  - **When no plan holds** the run fails with E524 (spec 1); a point of a trade-off is left out.
+    A strict solve that finds no plan after a broken one does not make the model `infeasible`: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
+    A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
+  - Each of these solves has the model's `time_limit`, as each probe for other plans has.
+    Such a probe's plan counts only when it meets the limits too.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above).
   A constraint is `tight` when |`slack`| ≤ 10⁻⁶, at least as loose as HiGHS's default feasibility tolerances (10⁻⁷ for a linear program, 10⁻⁶ for an integer one).
 - **Edge cases.** A constraint whose `linear` is empty has the left-hand side 0 and is judged without the solver, exactly: one that does not hold makes the model `infeasible`.
@@ -697,6 +715,9 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 - **Never approximated** (guide rule 7).
   Every node spec 1 allows is one SCIP's expression handlers take; anything else is E520 at load.
   HiGHS refuses an `expression` with E523 ("Features an engine supports").
+- **Plan check.** As "Mathematical optimization in the model file" says, for expressions too: a term that is not a coefficient times a variable counts as one with the coefficient 1, and an expression with no value at the plan breaks its constraint.
+  A broken plan is solved for once more, with SCIP's `numerics/feastol` at 10⁻⁹; when that plan is broken too, the run fails with E524.
+  A plan with an infinite value is not checked.
 - **Benchmarks.** HS71 (Hock and Schittkowski 1981), the six-hump camel (Dixon and Szegő 1978), a server-count MINLP and a two-of-three-sites MINLP (both enumerated); `pytest -m package` solves HS71 and the server count with the package's own SCIP, offline.
 
 ### Features an engine supports
@@ -843,6 +864,11 @@ If a finding contradicts this spec, update the spec first.
 | The machine-count test finds `tills` = 2 and equals the enumerated best | M5 | agent | `tests/runs/test_search.py`: `test_the_machine_count_search_finds_2_tills_equal_to_the_enumerated_best` (budget 10, the exhaustive path, against all five `tills` run as scenarios) and `test_the_machine_count_search_on_the_optuna_path_is_feasible_and_repeats` (budget 3); `benchmarks/machine_count` (AKS-109) |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
+- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Mathematical optimization in the model file" and "Nonlinear optimization" add the plan check, the solves after a broken plan and E524; before, such a plan was reported `optimal`.
 
 2026-11-05, version 0.3, spec review council:
 

@@ -30,7 +30,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from types import MappingProxyType
 
-from ithax.engines.optimize.solver import Outcome, clean, generated_name, solve
+from ithax.engines.optimize.plan_check import PlanBroken
+from ithax.engines.optimize.solver import Outcome, SolverStopped, clean, generated_name, solve
 from ithax.model.exact import reported
 from ithax.model.model import Goal, LinearConstraint, LinearObjective, LinearProgram
 
@@ -89,8 +90,10 @@ def _solve(
     linear: Mapping[str, float] | None,
     extra: Sequence[LinearConstraint],
     options: Mapping[str, object],
+    stop: Callable[[], bool],
 ) -> Outcome | None:
-    """One solve, or ``None`` for an objective a float cannot hold."""
+    """One solve, or ``None`` for an objective a float cannot hold for a solve whose plans
+    all break one of the model's limits (#787), and when ``stop`` ends it before another."""
     if linear is None:
         return None
     built = LinearProgram(
@@ -98,7 +101,14 @@ def _solve(
         objective=LinearObjective("minimize", MappingProxyType(dict(linear))),
         constraints=(*program.constraints, *extra),
     )
-    return solve(built, options=options, probe=False)
+    try:
+        return solve(built, options=options, stop=stop, probe=False)
+    except PlanBroken:
+        return None
+    except SolverStopped:
+        if stop():
+            return None
+        raise
 
 
 def _point(goals: Sequence[Goal], outcome: Outcome) -> Point:
@@ -116,14 +126,14 @@ def _payoff(
     for goal in goals:
         if stop():  # review of PR #377: no solve starts once the run is cancelled
             return []
-        best = _solve(program, _combined([(Fraction(1), goal)]), (), options)
+        best = _solve(program, _combined([(Fraction(1), goal)]), (), options, stop)
         if best is None or best.status != "optimal":
             continue
         others = [(Fraction(1), other) for other in goals if other is not goal]
         hold = _limit("trade_off_hold", goal, _value(goal.linear, best.values))
         if stop():
             return []
-        lexicographic = _solve(program, _combined(others), (hold,), options)
+        lexicographic = _solve(program, _combined(others), (hold,), options, stop)
         # The first solve's plan is one of many when the others can still improve on its
         # optimal face; unless the tie-break settles it, it is no Pareto point (review of
         # PR #377), so the row is left out.
@@ -188,7 +198,7 @@ def _candidates(
     for parts, extra in plans:
         if stop():
             return
-        outcome = _solve(program, _combined(parts), extra, options)
+        outcome = _solve(program, _combined(parts), extra, options, stop)
         if outcome is not None and outcome.status == "optimal":
             yield _point(goals, outcome)
 

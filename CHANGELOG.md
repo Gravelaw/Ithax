@@ -14,6 +14,17 @@ Python package (owner decision F7, 2026-11-13).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Wrong results in earlier versions: a server with two or more units and a failure.** An item
+  on the failed unit kept a good unit idle too, so waits were too long and throughput too low
+  (a model of three busy units passed 0.65 items per min where 0.8 is right). Run such models
+  again (#786).
+- **Wrong plans in earlier versions: a yes/no decision linked to a quantity by a very large
+  limit** (10,000,000 or more), or a limit in very small numbers. A plan could be called
+  optimal while it broke its own limits. Every plan is now checked against them and solved for
+  again when it breaks one; when no plan holds, the run says so (E524) (#787).
+
 ## [0.1.0] - not yet released
 
 The first release: Phase 1 (milestones M1 to M11) and Phase 1a (M12 to M16). It runs on Linux

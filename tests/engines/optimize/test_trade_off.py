@@ -287,6 +287,6 @@ def test_a_combined_objective_beyond_a_float_is_not_solved() -> None:
     goal = Goal("g", "maximize", MappingProxyType({"x": 1e300, "y": 2}))
     assert front_module._combined([(Fraction(10**10), goal)]) is None
     assert front_module._combined([(Fraction(1, 2), goal)]) == {"x": -5e299, "y": -1.0}
-    assert front_module._solve(None, None, (), {}) is None  # type: ignore[arg-type]
+    assert front_module._solve(None, None, (), {}, lambda: False) is None  # type: ignore[arg-type]
     assert front_module._range(1.0, 1.0) == 1 and front_module._range(0.0, math.inf) == 1
     assert front_module._range(3.0, 1.0) == 2
