@@ -28,7 +28,8 @@ export interface Part {
 }
 
 export interface Fact {
-  /** The model's top-level key it is, or is a part of, for a fact of the model itself. */
+  /** The model's top-level key it is, for a fact of the model itself; none for part of `meta`,
+   * whose changes the heading shows. */
   of?: string;
   name: string;
   value: Part[];
@@ -73,6 +74,10 @@ type Types = Readonly<Record<string, ComponentType>>;
 /** Where in an entry a value is: its field's name, and the setting it is of, if known. */
 interface Place {
   field: string;
+  /** The name of the field that holds that field, inside an entry. */
+  holder?: string;
+  /** Whether the text is a key of the field's value, not the value. */
+  isKey?: boolean;
   /** Whether the text is a parameter's name. */
   parameter?: boolean;
   setting?: SettingDescription | undefined;
@@ -139,11 +144,14 @@ function said(value: unknown, link: Link, place: Place, inner = false): Part[] {
     entries.map(([key, entry]) => {
       const { setting } = place;
       const of = setting?.fields?.find(({ name }) => name === key) ?? setting?.values;
-      const text = said(entry, link, { field: key, setting: of }, true);
+      const text = said(entry, link, { field: key, holder: place.field, setting: of }, true);
+      const called = linked(key, link(key, { ...place, isKey: true }));
       // A distribution is called by its name; elsewhere `dist` can be a name a user gave.
       return key === "dist" && setting?.kind === "distribution"
         ? text
-        : [{ text: `${key} ` }, ...text];
+        : called.to === undefined
+          ? [{ text: `${key} ` }, ...text]
+          : [called, { text: " " }, ...text];
     }),
   );
   return inner ? [{ text: "(" }, ...parts, { text: ")" }] : parts;
@@ -194,9 +202,7 @@ export function outlineOf(model: Model, types: Types, at = "", within = ""): Out
       const other = Object.entries(isPlain(value) ? value : {}).filter(
         ([name]) => text(name) === null || (name !== "name" && name !== "description"),
       );
-      facts.push(
-        ...other.map(([name, entry]) => ({ ...fact(name, entry, () => undefined), of: key })),
-      );
+      facts.push(...other.map(([name, entry]) => fact(name, entry, () => undefined)));
       continue;
     }
     const entries = entriesOf(value);
@@ -222,8 +228,12 @@ export function outlineOf(model: Model, types: Types, at = "", within = ""): Out
       const read = key === "components" ? readComponent(entry) : null;
       if (read !== null) return componentRow(read, place, types, { component, parameter });
       // A field called `model` names one of `models`, and a connection's end a component's port.
-      const link: Link = (id, { field, parameter: isParameter }) => {
-        if (isParameter) return parameter(id);
+      const link: Link = (id, { field, holder, isKey, parameter: isParameter }) => {
+        // A scenario sets parameters by name, and a search varies them.
+        const sets = isKey && field === "set" && holder === "scenarios";
+        const varies = !isKey && field === "variables" && holder === "search";
+        if (isParameter || (key === "experiments" && (sets || varies))) return parameter(id);
+        if (isKey) return undefined;
         if (key === "connections") return component(splitEnd(id)?.[0] ?? id);
         // A goal's or a limit's metric is a component's: `till.wait.mean`.
         if (field === "metric" && key !== "links") return component(id.split(".")[0] ?? id);
@@ -265,8 +275,9 @@ function componentRow(
 ): Row {
   const { id, type, params, ui: _, ...rest } = item;
   const settings = own<ComponentType>(types, type)?.settings ?? [];
-  const link: Link = (text, { setting, parameter }) => {
+  const link: Link = (text, { setting, parameter, isKey }) => {
     if (parameter) return rows.parameter(text);
+    if (isKey) return undefined;
     const names = setting?.refers_to !== undefined || setting?.kind === "expression";
     return names ? rows.component(text) : undefined;
   };

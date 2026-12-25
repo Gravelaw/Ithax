@@ -70,7 +70,7 @@ export function Facts({
   );
 }
 
-/** The key of a fact of the model itself, and of its name, which are parts of a top-level key. */
+/** The key of what shows the model's top-level key `of`: a single value, or for `meta` the name. */
 export function factKey(of: string): string {
   return `/${of}`;
 }
@@ -78,11 +78,11 @@ export function factKey(of: string): string {
 /** Moves the focus to `element` when its choice is the one asked for. */
 export function useAsked(
   { chosen, asked }: Pick<Shown, "chosen" | "asked">,
-  key: string,
+  key: string | null,
   element: RefObject<HTMLElement | null>,
 ): void {
   useEffect(() => {
-    if (chosen?.key !== key || asked.current !== chosen) return;
+    if (chosen === null || chosen.key !== key || asked.current !== chosen) return;
     asked.current = null;
     element.current?.focus({ preventScroll: true });
     (element.current?.closest("li") ?? element.current)?.scrollIntoView?.({ block: "nearest" });
@@ -95,11 +95,9 @@ export function ModelFacts({ facts, marks, ...shown }: Shown & { facts: readonly
   return (
     <dl className="outline-facts">
       {facts.map((fact, place) => {
-        const of = fact.of ?? "";
-        const isFirst = facts.findIndex((other) => other.of === of) === place;
-        const mark = isFirst ? topMark(marks, of) : undefined;
+        const mark = fact.of === undefined ? undefined : topMark(marks, fact.of);
         // biome-ignore lint/suspicious/noArrayIndexKey: two names of a broken file can read alike
-        return <ModelFact key={place} fact={fact} of={of} mark={mark} {...shown} />;
+        return <ModelFact key={place} fact={fact} mark={mark} {...shown} />;
       })}
     </dl>
   );
@@ -107,12 +105,11 @@ export function ModelFacts({ facts, marks, ...shown }: Shown & { facts: readonly
 
 function ModelFact({
   fact,
-  of,
   mark,
   ...shown
-}: Omit<Shown, "marks"> & { fact: Fact; of: string; mark: Change | undefined }) {
+}: Omit<Shown, "marks"> & { fact: Fact; mark: Change | undefined }) {
   const value = useRef<HTMLElement>(null);
-  useAsked(shown, factKey(of), value);
+  useAsked(shown, fact.of === undefined ? null : factKey(fact.of), value);
   return (
     <div>
       <dt>{fact.name}</dt>

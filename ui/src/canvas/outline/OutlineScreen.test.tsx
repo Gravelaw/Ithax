@@ -131,6 +131,36 @@ describe("a change made by a script", () => {
   });
 });
 
+describe("a change the outline shows in one place, or in none", () => {
+  it("marks the name alone when it changed, in a project made from a template", async () => {
+    const { outsideWrite, user } = await open(
+      tank({ meta: { name: "Tank", template: "basin" }, components: stocks(1) }),
+    );
+    outsideWrite((model) => {
+      model.meta = { name: "Vat", template: "basin" };
+    });
+    const main = await screen.findByRole("region", { name: "Vat" });
+    expect(within(main).getAllByText("Changed")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: /^Changed: meta/ }));
+    expect(screen.getByRole("heading", { name: "Vat" })).toHaveFocus();
+  });
+
+  it("offers no way to a list that was emptied", async () => {
+    const chain = {
+      meta: { name: "Tank" },
+      domain: "chain",
+      models: [{ id: "one", model: tank({ components: stocks(1) }) }],
+      links: [{ from: { model: "one" }, to: { model: "one" } }],
+    } as unknown as Model;
+    const { outsideWrite } = await open(chain);
+    outsideWrite((model) => {
+      Object.assign(model, { links: [] });
+    });
+    expect(await screen.findByText(/^Changed: link /)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Changed: link / })).toBeNull();
+  });
+});
+
 describe("the details of a row", () => {
   it("say which rows use it, in an expression too", async () => {
     const { user } = await open(
