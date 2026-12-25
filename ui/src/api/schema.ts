@@ -36,6 +36,7 @@ export interface CalculatedTable {
   title: string;
   columns: CalculatedColumn[];
   rows: (number | string | null)[][];
+  chart: "control" | null;
 }
 
 /**

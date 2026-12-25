@@ -176,12 +176,12 @@ def test_a_tiny_deviation_still_has_its_stock() -> None:
     stage = {"id": "s", "processing_time": 1, "holding_cost": 1, "demand_sd": 1e-170}
     inputs = {"stages": [{**stage, "supply_time": 0, "service_time": 0}], "safety_factor": 1}
     values, _ = answered("service_times", inputs)
-    assert values["cost"] == pytest.approx(1e-170)
+    assert values["cost"] == pytest.approx(1e-170, abs=0)
     first = {"id": "a", "processing_time": 2, "holding_cost": 1, "supply_time": 0}
     last = {**stage, "id": "b", "holding_cost": 3, "supply_time": 0, "service_time": 1}
     inputs |= {"stages": [first, last], "links": [{"from": "a", "to": "b"}]}
     values, _ = answered("service_times", inputs)
-    assert values["cost"] == pytest.approx(math.sqrt(2) * 1e-170)
+    assert values["cost"] == pytest.approx(math.sqrt(2) * 1e-170, abs=0)
 
 
 def test_a_newsvendor_never_says_to_order_less_than_nothing() -> None:

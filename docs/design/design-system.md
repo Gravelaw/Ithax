@@ -73,6 +73,7 @@ One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart 
 | Average with its likely range | A dot on a rounded bar: the bar is the series colour at 30% with a full-strength edge, and the dot has a 2 px ring of `surface`, so that it stands out from the bar in every series colour (without the ring, some are under 3:1). A range narrower than the dot is hidden by it, and the caption says so |
 | Bar | Solid series colour, no gradient, 4 px corners at the value end. A plan's chart draws the largest decisions that fit in 32 rem and says how many it left out (#693). A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
 | Reference line | Dashed `text-muted`, always labelled |
+| Limits of a control chart | As a reference line, a step where they change from point to point; one that stops before the last point has no word at its end, and the tooltip and the table name it; a point that signals has a larger diamond of the second series colour over its dot, named in the legend (#951) |
 | Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats a row of the table, never the only copy, so the table is the keyboard's way to it |
 | Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row. In a chart it is the row the tooltip says: the nearest along the axis. The focused row is lit again when the pointer leaves |
 | Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change, nor with Reduced or Off |
@@ -465,3 +466,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-25: a branch's text keeps clear of its routes' names, and its type line gives the rule in words (#753).
 - 2026-12-25: a table wider or taller than its page scrolls in its own box, its header and first column in view (#796).
 - 2026-12-25: "Notation styles" for stocks, flows, populations, states and transitions (#579); built with #585 and #586.
+- 2026-12-25: "Limits of a control chart" in the chart theme (#951).

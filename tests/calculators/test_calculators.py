@@ -113,3 +113,18 @@ def test_what_a_row_of_a_file_is_to_each_calculator() -> None:
         "defectives_chart": "together",
         "investment": "periods",
     }
+
+
+def test_a_control_chart_names_the_columns_that_its_drawing_needs() -> None:
+    drawn = 0
+    for calculator in CALCULATORS.values():
+        answer = calculator.calculate(copy.deepcopy(dict(calculator.example))).answer
+        assert answer is not None
+        for table in answer.tables:
+            if table.chart is None:
+                continue
+            drawn += 1
+            names = {column.name for column in table.columns}
+            assert table.chart == "control"
+            assert {"value", "lower", "centre", "upper", "signal"} <= names
+    assert drawn == 3
