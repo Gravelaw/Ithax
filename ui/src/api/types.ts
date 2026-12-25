@@ -420,6 +420,10 @@ export interface Run {
   error: Issue | null;
   /** A chain run's members in order (spec 5 "Combining engines"), `null` for any other run. */
   chain?: { members: ChainMember[] } | null;
+  /** The time after which the service stops the run, in seconds: the limit the service started
+   * with. `null` once the run has ended and for a chain, whose members each have it; absent from
+   * a service older than issue 799. */
+  time_limit_s?: number | null;
 }
 
 /** One member of a chain run: an ordinary run of the project, `run_id` `null` until made. */

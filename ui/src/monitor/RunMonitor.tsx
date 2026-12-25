@@ -8,7 +8,8 @@
  * message come from `GET /v1/runs/{rid}/events`, which starts with the state and the
  * latest progress; the view of one run is keyed by its id, so nothing of one run is shown
  * for another. The project's runs are read when the screen opens and again at each `run`
- * event of the project. One cancel at a time, its controls inert meanwhile; a refusal is
+ * event of the project. A running run says how long it has run and the limit that stops it: a plan
+ * reports no progress until it is solved (issue 799; the time left is issue 592's). One cancel at a time, its controls inert meanwhile; a refusal is
  * the service's issue. Live key numbers are not available (no Phase 1 adapter sends
  * `metrics` events), which the screen says.
  */
@@ -18,7 +19,8 @@ import { FINAL_STATES, type Project, type Run, type RunState } from "../api/type
 import type { Route } from "../app/router";
 import { IssueList, LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
-import { whenText } from "../results/display";
+import { TOLD_MS } from "../components/Waiting";
+import { clockText, quantity, whenText } from "../results/display";
 import "../results/results.css";
 
 /** Said in place of live key numbers (AKS-138, logged fallback). */
@@ -249,6 +251,21 @@ interface Progress {
   message: string;
 }
 
+/** The time since `since`, a time the service gave, told second by second. A screen reader reads
+ * it when it comes to it, and is not told each second. */
+function Elapsed({ since }: { since: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), TOLD_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span role="timer" className="elapsed">
+      {clockText((now - Date.parse(since)) / 1000)}
+    </span>
+  );
+}
+
 /** One run's progress, from its events; `key` it by the run id. */
 function RunView({
   client,
@@ -307,6 +324,7 @@ function RunView({
     };
   }, [client, rid, attempt]);
 
+  const limit = run?.time_limit_s ?? null;
   const percent = Math.round(progress.fraction * 100);
   const going = progress.state === "queued" || progress.state === "running";
   return (
@@ -354,6 +372,12 @@ function RunView({
       <p className="progress-text">
         <span className="progress-percent">{percent}%</span> {progress.message}
       </p>
+      {progress.state === "running" && run?.started ? (
+        <p className="muted">
+          Running for <Elapsed since={run.started} />.
+          {limit === null ? "" : ` It is stopped after ${quantity(limit, "s")}.`}
+        </p>
+      ) : null}
       <div className="button-row">
         {going ? (
           <button
