@@ -14,17 +14,23 @@
  * (`"200 h"`); the service's issues say what is wrong with one.
  */
 import { MinusCircleIcon, PlusIcon } from "@phosphor-icons/react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
-import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/ModelFrame";
+import {
+  ModelScreen,
+  type ModelWrites,
+  useDraft,
+  useSchema,
+  WAIT_MODEL,
+} from "../canvas/ModelFrame";
 import { experiments, parameterOf, shown, splitQuantity, TIME_UNITS } from "../canvas/model";
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
-import { RUN_WAIT, RunButton, runBlocked, useRun } from "../canvas/Toolbar";
+import { NOTICE_MS, RUN_WAIT, RunButton, runBlocked, useRun } from "../canvas/Toolbar";
 import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
@@ -77,10 +83,30 @@ export function ExperimentScreen(props: ScreenProps) {
   return <ProjectExperiments key={props.project?.id} {...props} />;
 }
 
+/** The changes not made as the model was saving, and when the notice that says so goes. */
+type Unsaved = Map<string, number>;
+
+/** `writes`, which also keeps in `unsaved` each change it did not take, until it is made. */
+function keeping(
+  writes: ModelWrites,
+  session: CanvasSession,
+  unsaved: RefObject<Unsaved>,
+): ModelWrites {
+  return {
+    ...writes,
+    edit: (label, edits) => {
+      if (session.getState().busy) unsaved.current.set(label, Date.now() + NOTICE_MS);
+      else unsaved.current.delete(label);
+      return writes.edit(label, edits);
+    },
+  };
+}
+
 function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
   const schema = useSchema(client);
   const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? {}) : {};
   const [chosen, setChosen] = useState<string | null>(null);
+  const unsaved = useRef<Unsaved>(new Map());
   return (
     <ModelScreen
       client={client}
@@ -94,6 +120,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
             state={state}
             session={session}
             writes={writes}
+            unsaved={unsaved}
             projectId={project.id}
             experiment={shown.id}
             onGo={onGo}
@@ -101,7 +128,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
         );
       }}
     >
-      {({ state, model, writes }) =>
+      {({ state, model, session, writes }) =>
         model.domain === "optimization" ? (
           <section className="screen-body plan-experiment" aria-labelledby="experiment-heading">
             <h2 className="title" id="experiment-heading">
@@ -124,7 +151,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
             model={model}
             issues={state.issues}
             readOnly={state.failing}
-            writes={writes}
+            writes={keeping(writes, session, unsaved)}
             types={types}
             reader={{ client, projectId: project?.id ?? null }}
             chosen={chosen}
@@ -148,11 +175,13 @@ function shownExperiment(model: Model, chosen: string | null): Experiment | unde
 }
 
 /** Run, for the experiment shown; its errors are listed on the Canvas. Pressed just after a
- * value is typed, it finds the model saving, and says so. */
+ * value is typed, it finds the model saving, and says so, after the notice of a value that was
+ * not saved, which it would replace. */
 function RunExperiment({
   state,
   session,
   writes,
+  unsaved,
   projectId,
   experiment,
   onGo,
@@ -160,17 +189,22 @@ function RunExperiment({
   state: SessionState;
   session: CanvasSession;
   writes: ModelWrites;
+  unsaved: RefObject<Unsaved>;
   projectId: string;
   experiment: string;
   onGo: (route: Route) => void;
 }) {
   const run = useRun(session, projectId, experiment, onGo);
+  const wait = () => {
+    const lost = [...unsaved.current.values()].some((until) => until > Date.now());
+    writes.say(lost ? `${WAIT_MODEL} ${RUN_WAIT}` : RUN_WAIT);
+  };
   return (
     <RunButton
       state={state}
       what={`Run experiment ${experiment}`}
       onRun={() => {
-        if (runBlocked(session.getState())?.pointer === "busy") writes.say(RUN_WAIT);
+        if (runBlocked(session.getState())?.pointer === "busy") wait();
         else run();
       }}
       onErrors={() => onGo({ screen: "canvas", projectId })}

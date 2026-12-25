@@ -265,6 +265,31 @@ describe("Run", () => {
     expect(fake.requested("POST", RUNS)).toEqual([]);
   });
 
+  it("goes on saying that a typed value was not saved, until it is typed again", async () => {
+    const { fake, toolbar, user } = renderScreen();
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    const release = fake.holdWrites();
+    const run = within(toolbar).getByRole("button", { name: "Run" });
+    await user.type(box("Seed"), "7");
+    await user.type(box("Repeat runs"), "4");
+    await user.click(run);
+    // The second value found the first one saving, and its box shows the saved value again.
+    expect(await screen.findByText(`${WAIT_MODEL} ${RUN_WAIT}`)).toBeVisible();
+    expect(box("Repeat runs")).not.toHaveValue("4");
+    release();
+    await settled(toolbar);
+    const again = fake.holdWrites();
+    await user.clear(box("Repeat runs"));
+    await user.type(box("Repeat runs"), "4");
+    await user.click(run);
+    expect(await screen.findByText(RUN_WAIT)).toBeVisible();
+    again();
+    await settled(toolbar);
+    expect(fake.requested("POST", EDITS)).toHaveLength(2);
+    expect(fake.requested("POST", RUNS)).toEqual([]);
+  });
+
   it("is not offered with no experiment to run", async () => {
     const { toolbar } = renderScreen({ ...coffeeShop(), experiments: [] });
     await screen.findByText(/No experiments yet/);

@@ -952,7 +952,7 @@ How the last three screens work (AKS-138, owner to confirm).
 The rules of "Canvas behaviour", Save, hold for every request that changes something: one at a time per screen, the controls that would send another inert while it awaits its answer, a refused one shown as the service's issue objects; every action is computed from what is shown; nothing is queued, kept for later or held only in the interface.
 
 - **Starting a run.** The Canvas's Run sends `POST .../runs` with the experiment chosen in the top bar for a `process` model and no `experiment_id` for an `optimization` model, under the Canvas's Run rule.
-  The Experiment screen's Run sends the experiment shown; pressed while the model is saved or checked it starts nothing and says so, and its count of errors goes to the Canvas, which lists them (M23i, #695).
+  The Experiment screen's Run sends the experiment shown; pressed while the model is saved or checked it starts nothing and says so, together with a notice still shown that a typed value was not saved, and its count of errors goes to the Canvas, which lists them (M23i, #695).
   While the request awaits its answer, Run is unavailable.
   A `202` opens the Run monitor at the new run (`#/monitor/<pid>/<run id>`); a refusal (the 422 of a model with errors, E172, a 400) shows the service's issues on the Canvas and starts nothing.
 - **Run monitor.** It shows the run its address names, or else the project's most recently accepted run that is `queued` or `running`, or else its most recent run, so a page opened or reloaded while a run goes on finds that run.
