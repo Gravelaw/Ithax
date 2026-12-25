@@ -81,8 +81,10 @@ def _place(values: Mapping[str, Any], name: str, place: Mapping[str, Any]) -> tu
     height, far, turn = place["vertical"], place["horizontal"], place["asymmetry"]
     distance = abs(values["destination"]["vertical"] - values["origin"]["vertical"])
     starts_high = values["origin"]["vertical"] >= units.knuckle
-    # Both ends must be within reach, also when only the origin's limit is worked out.
-    highest = max(values["origin"]["vertical"], values["destination"]["vertical"])
+    # Each end answers for its own height. A destination without a limit of its own has no other
+    # place to say that it is out of reach, so the origin's says it.
+    alone = values["destination"]["horizontal"] is None
+    highest = max(height, values["destination"]["vertical"]) if alone else height
     multipliers = (
         0.0 if far > units.far else units.close / max(far, units.close),
         0.0 if highest > units.reach else 1 - units.slope * abs(height - units.knuckle),
