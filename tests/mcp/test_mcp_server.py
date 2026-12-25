@@ -7,6 +7,7 @@ lets it start the engine service on demand.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -193,7 +194,10 @@ def test_python_dash_m_ithax_mcp_starts_the_service_on_demand(tmp_path: Path) ->
         assert seen["during"] is not None
         # The service outlives the MCP server that started it (spec 3 "Lifetime").
         info = read_service_file(config_dir)
-        assert info is not None and info == seen["during"] and probe(info)
+        assert info is not None and info == seen["during"]
+        # On Windows this client's library ends all its server started, the service included
+        # (docs/decisions/2026-12-25-windows-limits.md).
+        assert os.name == "nt" or probe(info)
         assert len(seen["tools"]) == 15
     finally:
         stop_started(config_dir)

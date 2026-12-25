@@ -24,6 +24,9 @@ memory limit, a decode worker had no limit of its own, and a process that an eng
 - **A rename waits, for at most 2 s, while another program has the file open** (`ithax.files.move`). Windows
   refuses to rename an open file, and virus scanners open each new one for a moment. A read of a file that is
   being replaced waits the same way (`ithax.files.open_read`), and so does a removal (`ithax.files.remove`).
+- **The service can end with an assistant there.** It outlives the MCP server that started it, unless the
+  assistant runs that server in a job that ends all it holds, as the MCP library for Python does; Windows lets
+  no program leave such a job. Opening Ithax first avoids it.
 - **Left out there:** a run on a remote host is tested on Linux only.
 
 ## Consequences

@@ -428,12 +428,11 @@ jobs:
           ITHAX_REQUIRE_REMOTE: "1"
 
   # Native Windows (#833; docs/decisions/2026-12-25-native-windows.md): the unit and service
-  # shards on a Windows runner. Allowed to fail, and left out of all-green, until both pass.
+  # shards on a Windows runner.
   windows:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -482,7 +481,7 @@ jobs:
   # as a failure here, so a red or missing job can never be merged past.
   all-green:
     if: always()
-    needs: [changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote]
+    needs: [changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -491,7 +490,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           DOCS: ${{ needs.docs.result }}
           DECISIONS: ${{ needs.decisions.result }}
-          HEAVY: ${{ needs.lint.result }} ${{ needs.checks.result }} ${{ needs.coverage.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }}
+          HEAVY: ${{ needs.lint.result }} ${{ needs.checks.result }} ${{ needs.coverage.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }} ${{ needs.windows.result }}
         run: |
           echo "code=$CODE changes=$CHANGES docs=$DOCS decisions=$DECISIONS heavy=$HEAVY"
           fail() { echo "::error::$1"; exit 1; }

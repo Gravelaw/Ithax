@@ -119,6 +119,7 @@ shard() {
     esac
     if [[ "${OS:-}" == Windows_NT ]]; then
         for path in "${LINUX_TESTS[@]}"; do selection+=("--ignore=$path"); done
+        selection+=("--deselect=$ROUTE_COVERAGE") # of the tests, not of the system
     fi
     local -a measure=()
     if [[ "$coverage" == "--cov" ]]; then
