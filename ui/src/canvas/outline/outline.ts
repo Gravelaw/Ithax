@@ -28,11 +28,15 @@ export interface Part {
 }
 
 export interface Fact {
-  /** The model's top-level key it is, for a fact of the model itself; none for part of `meta`,
-   * whose changes the heading shows. */
-  of?: string;
   name: string;
   value: Part[];
+  /** The paths of the rows its whole value names, those past what is written out too. */
+  names: ReadonlySet<string>;
+}
+
+/** A single value of the model itself, with its place: `/time_unit`, `/meta/template`. */
+export interface ModelFact extends Fact {
+  at: string;
 }
 
 export interface Row {
@@ -65,7 +69,7 @@ export interface Outline {
   name: string | null;
   description: string | null;
   /** The parts of the model that are single values: its time unit, its format version. */
-  facts: Fact[];
+  facts: ModelFact[];
   sections: Section[];
 }
 
@@ -189,25 +193,31 @@ export function outlineOf(model: Model, types: Types, at = "", within = ""): Out
     const value = own(meta, key);
     return typeof value === "string" && value !== "" ? value : null;
   };
-  const facts: Fact[] = [];
+  const facts: ModelFact[] = [];
   const sections: Section[] = [];
   for (const [formatKey, value] of Object.entries(model)) {
     const key = formatKey;
     const title = words(formatKey);
     if (key === "domain") {
-      facts.push({ of: key, name: "Domain", value: [{ text: notationOf(value).words }] });
+      const text = notationOf(value).words;
+      facts.push({ at: pointer([key]), name: "Domain", value: [{ text }], names: new Set() });
       continue;
     }
     if (key === "meta") {
       const other = Object.entries(isPlain(value) ? value : {}).filter(
         ([name]) => text(name) === null || (name !== "name" && name !== "description"),
       );
-      facts.push(...other.map(([name, entry]) => fact(name, entry, () => undefined)));
+      facts.push(
+        ...other.map(([name, entry]) => ({
+          ...fact(name, entry, () => undefined),
+          at: pointer([key, name]),
+        })),
+      );
       continue;
     }
     const entries = entriesOf(value);
     if (entries === null) {
-      facts.push({ ...fact(key, value, () => undefined), of: key });
+      facts.push({ ...fact(key, value, () => undefined), at: pointer([key]) });
       continue;
     }
     const noun = entryNoun(model, key);
@@ -261,7 +271,18 @@ function entryNoun(model: Model, key: string): string {
 
 /** A field whose name is the model format's, as `time_step` is. */
 function fact(formatKey: string, value: unknown, link: Link): Fact {
-  return { name: words(formatKey), value: said(value, link, { field: formatKey }) };
+  return factOf(words(formatKey), value, link, { field: formatKey });
+}
+
+/** A value called `name`, in words, with every row it names, however much of it is written. */
+function factOf(name: string, value: unknown, link: Link, place: Place): Fact {
+  const names = new Set<string>();
+  const noting: Link = (text, at) => {
+    const to = link(text, at);
+    if (to !== undefined) names.add(to);
+    return to;
+  };
+  return { name, value: said(value, noting, place), names };
 }
 
 /** What a row holds of where it is. */
@@ -286,7 +307,7 @@ function componentRow(
     ...Object.entries(params).map(([name, value]): Fact => {
       const setting = settings.find((one) => one.name === name);
       const label = setting === undefined ? name : words(setting.name);
-      return { name: label, value: said(value, link, { field: name, setting }) };
+      return factOf(label, value, link, { field: name, setting });
     }),
   ];
   return { ...place, id, named: true, kind: typeName(type), facts };
@@ -310,14 +331,12 @@ function entryRow(
   let inside: Outline | undefined;
   for (const [name, value] of Object.entries(entry)) {
     if (name === "id" && row.named) continue;
-    const called = byFormat
-      ? fact(name, value, link)
-      : { name, value: said(value, link, { field: name }) };
+    const called = byFormat ? fact(name, value, link) : factOf(name, value, link, { field: name });
     if (isModel(value) && inside === undefined) {
       inside = outlineOf(value, types, place.path + pointer([name]), place.key + pointer([name]));
       const held = components(value).length;
       const text = `${notationOf(own(value, "domain")).words}, ${plural(held, "component")}`;
-      facts.push({ ...called, value: [{ text }] });
+      facts.push({ ...called, value: [{ text }], names: new Set() });
       continue;
     }
     facts.push(called);
@@ -344,5 +363,5 @@ export function rowAt(rows: readonly Row[], path: string): Row | undefined {
 
 /** The rows that name the row at `path`. */
 export function namedBy(rows: readonly Row[], path: string): Row[] {
-  return rows.filter((row) => row.facts.some(({ value }) => value.some(({ to }) => to === path)));
+  return rows.filter((row) => row.facts.some(({ names }) => names.has(path)));
 }
