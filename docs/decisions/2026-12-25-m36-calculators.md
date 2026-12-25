@@ -24,16 +24,21 @@ map's row 53 asks for "yes, no or not enough data". `docs/research/m36-statistic
   thumb there, is said beside the answer and does not withhold it.
 - **The moving range uses 1.128, as the handbook prints it**, not 2/√π, so that the limits are the
   published ones.
+- **Under its own spread, a group whose values are all alike is refused**: Welch's weights divide by its
+  variance. Under one spread for all, only groups that all fail to vary are.
 - **A decision tree is a tree**: a node is entered by one branch at most. The answer gives the
   spread of outcomes of the best plan beside its expected value.
 - **An investment whose flows change sign more than once has no rate of return shown**, since there
   may be several; the net present value stands, and `not_shown` says why the rate is missing. With
-  one change of sign there is exactly one rate, and SciPy's bracketing root finder gives it (guide rule 7).
+  one change of sign there is exactly one rate, and SciPy's bracketing root finder gives it (guide rule 7),
+  between −99.99% and 1,000,000% a period; one beyond is E413.
+- **An investment has paid back once what came in covers what went out and always will after**, in whole
+  periods, as Handbook 135 counts them, which also warns of a later cost that undoes it.
 - **Money is a plain number**, with no currency, and a payment is not rounded to the cent.
 
 ## Consequences
 
-- `POST /v1/calculators/{kind}` gains `not_shown` in every answer, empty for M24's calculators.
+- An answer of `POST /v1/calculators/{kind}` gains `not_shown`, a list of sentences, empty for M24's calculators.
 - Paired measurements, an X̄ chart and a logistic regression are not built.
 
 ## Dependencies added

@@ -404,7 +404,7 @@ Notes on the rows:
 - `GET /v1/engines`: an array, by adapter name, of `{name, version, domains, component_types, hardware, parallel_modes, licence, invocation}`, the adapter's `Capabilities` (spec 1) with `component_types` as the list of type names.
 - `GET /v1/calculators` and `POST /v1/calculators/{kind}` (#430, #779): formulas answered without a project; nothing is stored (spec 5 "Service and MCP", Calculators).
   `citation` is `{formula, example, url}` and `example` the inputs of the published worked example.
-  `answer` is `{values, tables}`: a value is `{name, title, value, unit}` and a table `{name, title, columns, rows}`, a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
+  `answer` is `{values, tables, not_shown}`, `not_shown` a list of sentences that say what the answer does not show (M36, #948): a value is `{name, title, value, unit}` and a table `{name, title, columns, rows}`, a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
   Inputs that cannot be answered are 200 with `answer` `null` and the issues (spec 5 "Issue codes", E410, E412 and E413), whose `path` points into the request's body; a `kind` that does not exist is 404 with E185.
 - `GET /v1/licences` (#89, owner to confirm): `product` is `{name, version, licence, source}` (Ithax, AGPL-3.0-only, its repository).
   `engines` lists the installed adapters by name as `{name, version, licence, distribution, authors}`, `licence` and `distribution` from their `Capabilities` (spec 1).

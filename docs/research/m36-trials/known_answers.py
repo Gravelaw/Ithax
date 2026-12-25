@@ -76,3 +76,22 @@ for years in (5, 4):
             10,
         ),
     )
+
+FOUR = [*LEVELS, [5.8, 3.8, 6.1, 5.6, 6.2]]
+spread = math.sqrt(math.fsum(square(group) for group in FOUR) / 16 / 5)
+reach = float(scipy.stats.studentized_range.ppf(0.95, 4, 16)) * spread
+apart = mean(FOUR[1]) - mean(FOUR[0])
+print("7.4.7.1 groups 2 and 1", apart - reach, apart + reach)
+
+# Newsom: means 6, 9, 6 and variances 4, 1, 0.5, five in each group.
+for (a, b), (c, d) in (((9, 1), (6, 4)), ((6, 0.5), (6, 4)), ((9, 1), (6, 0.5))):
+    freedom = (b + d) ** 2 / ((b**2 + d**2) / 4)
+    error = math.sqrt((b + d) / 5)
+    reach = float(scipy.stats.studentized_range.ppf(0.95, 3, freedom)) * error / math.sqrt(2)
+    p = scipy.stats.studentized_range.sf((a - c) / error * math.sqrt(2), 3, freedom)
+    print("Games-Howell", a - c - reach, a - c + reach, "p", p)
+
+SAVED = [-27000, 4820, 4760, 4700, 4700, 4700, 4760, 4820, 4820, 4820, 4760]
+for yearly in (0, 0.03):
+    so_far = list(itertools.accumulate(flow / (1 + yearly) ** at for at, flow in enumerate(SAVED)))
+    print("Handbook 135 payback at", yearly, next(at for at, net in enumerate(so_far) if net >= 0))
