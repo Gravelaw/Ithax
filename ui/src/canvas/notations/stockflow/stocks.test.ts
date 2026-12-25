@@ -155,19 +155,65 @@ describe("stockFlowPlaces", () => {
     expect(overlapping(model)).toEqual([]);
   });
 
-  it("moves no other item when a cloud gets a place", () => {
-    const before = placesIn(flow("f", [null, "a"]), stock("a"));
-    const after = placesIn(flow("f", [null, "a"], { from_at: { x: 48, y: 96 } }), stock("a"));
-    expect(after).toEqual({ ...before, [cloudId("f", "from")]: { x: 48, y: 96 } });
+  it("reads the flow's other end where it is laid out, and where it is a cloud with a place", () => {
+    const laid = placesIn(stock("a"), flow("f", [null, "a"], { x: 900, y: 40 }));
+    expect(laid[cloudId("f", "from")]?.x).toBeGreaterThan(900);
+    const back = { x: 1800, y: 1500, to_at: { x: 1600, y: 1508 } };
+    expect(placesIn(flow("f", [null, null], back))[cloudId("f", "from")]?.x).toBeGreaterThan(1800);
+    // A flow without a place turns its cloud too, when its stock is put on the other side.
+    const turned = placesIn(flow("f", [null, "a"]), { ...stock("a"), ui: { x: 40, y: 900 } });
+    expect(turned[cloudId("f", "from")]?.x).toBeGreaterThan(turned.f?.x ?? 5000);
   });
 
-  it("never lays an item on another, among items and clouds that have places", () => {
-    let state = 976;
-    const below = (limit: number) => {
+  it("keeps a flow's two clouds apart when one has a place where the other was", () => {
+    const model = sd(flow("f", [null, null], { to_at: { x: 42, y: 50 } }));
+    expect(overlapping(model)).toEqual([]);
+  });
+
+  /** A small repeatable generator (mulberry32's step), so a failure shows the same again. */
+  function generator(seed: number): (limit: number) => number {
+    let state = seed;
+    return (limit) => {
       state = (state + 0x6d2b79f5) | 0;
       const mixed = Math.imul(state ^ (state >>> 15), 1 | state);
       return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
     };
+  }
+
+  it("moves only what gets a place, whichever item or cloud that is", () => {
+    const below = generator(977);
+    const end = () => (below(3) === 0 ? null : `s${below(4)}`);
+    for (let round = 0; round < 200; round += 1) {
+      const parts = [
+        ...[0, 1, 2, 3].map((index) => stock(`s${index}`)),
+        ...[0, 1, 2, 3].map((index) => flow(`f${index}`, [end(), end()])),
+      ];
+      const before = placesIn(...parts);
+      /** The model's items after `id` gets the place `at`, without the clouds that have none. */
+      const itemsWith = (id: string, name: "from" | "to" | null, at: { x: number; y: number }) => {
+        const places = placesIn(
+          ...parts.map((part) =>
+            part.id === id ? { ...part, ui: name ? { [`${name}_at`]: at } : at } : part,
+          ),
+        );
+        return Object.fromEntries(parts.map((part) => [part.id, places[part.id]]));
+      };
+      const items = Object.fromEntries(parts.map(({ id }) => [id, before[id]]));
+      const far = { x: 5000, y: 5000 };
+      for (const { id, type, params } of parts) {
+        expect(itemsWith(id, null, before[id] ?? far)).toEqual(items);
+        expect(itemsWith(id, null, far)).toEqual({ ...items, [id]: far });
+        for (const name of type === "flow" ? END_NAMES : []) {
+          if (params?.[name] !== null) continue;
+          expect(itemsWith(id, name, before[cloudId(id, name)] ?? far)).toEqual(items);
+          expect(itemsWith(id, name, far)).toEqual(items);
+        }
+      }
+    }
+  });
+
+  it("never lays an item on another, among items and clouds that have places", () => {
+    const below = generator(976);
     const place = () => ({ x: below(900), y: below(500) });
     for (let round = 0; round < 300; round += 1) {
       const held = new Set<string>();
@@ -189,13 +235,9 @@ describe("stockFlowPlaces", () => {
         return flow(id, [end(), end()], { ...own, ...clouds });
       });
       const laid = overlapping(sd(...stocks, ...flows)).filter(
-        ([a, b]) => !(held.has(a) && held.has(b)) && !isOwnCloud(a, b) && !isOwnCloud(b, a),
+        ([a, b]) => !(held.has(a) && held.has(b)),
       );
       expect(laid).toEqual([]);
-    }
-    /** A user can put a cloud on its own flow, which does not make room for it. */
-    function isOwnCloud(item: string, other: string): boolean {
-      return END_NAMES.some((name) => other === cloudId(item, name));
     }
   });
 

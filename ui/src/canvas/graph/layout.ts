@@ -12,8 +12,6 @@ export interface Item {
   height: number;
   /** The place the model holds, which is kept as it is. */
   at?: Point;
-  /** The item it goes with, which need not make room for it. */
-  of?: string;
 }
 
 /** A line from one item to another, which stands one rank further on. */
@@ -78,8 +76,9 @@ function firstBelow(placed: readonly Box[], y: number): number {
   return low;
 }
 
-/** A place for every item: the model's own where it holds one. */
-export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<string, Point> {
+/** Where every item goes as if the model held no places, so that the item a user moves is the
+ * only one that moves. */
+export function layered(items: readonly Item[], lines: readonly Line[]): Map<string, Point> {
   const byId = new Map(items.map((item) => [item.id, item]));
   const after = new Map<string, string[]>();
   for (const [from, to] of lines) {
@@ -93,8 +92,6 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
     const rank = ranks.get(item.id) ?? 0;
     columns.set(rank, [...(columns.get(rank) ?? []), item]);
   }
-  // The whole layout is worked out as if no place were held, so that the item a user moves is
-  // the only one that moves.
   const laid = new Map<string, Point>();
   let x = START;
   for (const rank of [...columns.keys()].sort((a, b) => a - b)) {
@@ -106,25 +103,31 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
     }
     x += Math.max(...column.map((item) => item.width)) + ACROSS;
   }
+  return laid;
+}
+
+/** The places the model holds, as they are, and those `laid` out for the other items: one that a
+ * held place has come to stand on makes room downwards. */
+export function besideHeld(
+  items: readonly Item[],
+  laid: ReadonlyMap<string, Point>,
+): Map<string, Point> {
   const places = new Map<string, Point>();
   // By their tops, so that one pass from the top down finds the room for an item.
-  const placed: (Box & Pick<Item, "of">)[] = [];
-  const place = ({ id, width, height, of }: Item, at: Point) => {
+  const placed: Box[] = [];
+  const place = ({ id, width, height }: Item, at: Point) => {
     places.set(id, at);
-    const next = firstBelow(placed, at.y);
-    placed.splice(next, 0, { ...at, width, height, of });
+    placed.splice(firstBelow(placed, at.y), 0, { ...at, width, height });
   };
-  for (const item of byId.values()) {
+  for (const item of items) {
     if (item.at !== undefined) place(item, item.at);
   }
-  // One that a held place has come to stand on makes room downwards.
-  for (const item of byId.values()) {
+  for (const item of items) {
     if (item.at !== undefined) continue;
     const { x, y } = laid.get(item.id) ?? { x: START, y: START };
     let top = y;
     for (const other of placed) {
       if (other.y >= top + item.height) break;
-      if (other.of === item.id) continue;
       if (other.x >= x + item.width || x >= other.x + other.width) continue;
       const under = other.y + other.height;
       // Once it has to move, it keeps the gap to all it goes under.
@@ -133,4 +136,12 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
     place(item, { x, y: top });
   }
   return places;
+}
+
+/** A place for every item: the model's own where it holds one. */
+export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<string, Point> {
+  return besideHeld(
+    [...new Map(items.map((item) => [item.id, item])).values()],
+    layered(items, lines),
+  );
 }
