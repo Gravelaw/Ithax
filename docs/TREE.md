@@ -92,11 +92,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 16 open, 3 closed issues)
-      - Chores (3 open, 0 closed)
+    - **M23a Canvas for every model domain** (open; 15 open, 4 closed issues)
+      - Chores (2 open, 1 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
-        - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
         - [ ] #589 One request-ordering primitive for the interface's screens
+        - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
       - Features (10 open, 2 closed)
