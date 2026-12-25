@@ -31,6 +31,8 @@ _TORQUE = math.sqrt(77.8)
 _LIMIT_AT = 6
 #: RP-1123: the true fracture strength is about the tensile strength and 345 MPa.
 _ABOVE_TENSILE = 345
+#: Below about so many cycles notches yield, and the line is not for them (RP-1123, page 16).
+_SHORT = 1000
 #: A schedule that repeats more often than ten to this power is not counted.
 _MOST_REPEATS = 15
 #: The share by which a factor of safety may miss the one asked for, by rounding alone.
@@ -84,9 +86,9 @@ class _Shaft:
     def smallest(self, safety: float) -> float | None:
         """The smallest diameter with ``safety`` on the bending moments and against yielding."""
         against_yielding = math.cbrt(safety / self.yielding(1))
-        if self.torque == 0:
-            return max(against_yielding, math.cbrt(safety / self.strength(self.limit)))
         low = self.no_limit_at
+        if low == 0:  # no torque, or one too small to count
+            return max(against_yielding, math.cbrt(safety / self.strength(self.limit)))
         # From here up at least half of the limit is left, so its diameter is enough.
         half = math.cbrt(safety / self.strength(self.limit / 2))
         high = max(low * (4 / 3) ** (1 / 6), half) * (1 + _ROUNDING)
@@ -133,11 +135,17 @@ def _not_shown(shaft: _Shaft, repeats: float | None, limit: float) -> tuple[str,
     ]
     if limit == 0:
         told.append("The torque alone leaves this diameter no fatigue limit.")
+    turns = math.fsum(n for _, n in shaft.schedule)
+    if min(turns, turns if repeats is None else repeats * turns) < _SHORT:
+        told.append(
+            f"Below about {_SHORT:,} cycles the steel yields at its notches: so short a life asks "
+            "for an analysis of the strain there, which this is not."
+        )
     if repeats is None:
         told.append(
             f"The schedule can be repeated more than 10^{_MOST_REPEATS} times; it is not counted."
         )
-    elif repeats * math.fsum(n for _, n in shaft.schedule) > 10**_LIMIT_AT:
+    elif repeats * turns > 10**_LIMIT_AT:
         told.append(
             "Past a million cycles the line goes on falling, as damaged steel has no limit it is "
             "safe below; tests of such long lives are few."

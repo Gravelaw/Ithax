@@ -123,6 +123,20 @@ def test_a_life_beyond_counting_is_left_out_and_said() -> None:
     assert any("more than 10^15 times" in one for one in answer.not_shown)
 
 
+def test_a_torque_too_small_to_count_is_none() -> None:
+    steel = {"tensile": 1e5, "yield_strength": 1e5}
+    assert shaft(torque=5e-324, **steel) == shaft(torque=0, **steel)
+
+
+def test_a_short_life_is_qualified() -> None:
+    def told(answer: Answer) -> bool:
+        return any("Below about 1,000 cycles" in one for one in answer.not_shown)
+
+    assert told(shaft(schedule=[{"moment": 1000, "cycles": 100}]))  # asked for so few
+    assert told(shaft(diameter=35))  # lasts for so few
+    assert not told(shaft())
+
+
 def test_no_standard_is_claimed_and_a_long_life_is_qualified() -> None:
     assert any("nor that a design standard is met" in one for one in shaft().not_shown)
     assert any("Past a million cycles" in one for one in shaft().not_shown)
