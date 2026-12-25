@@ -2,8 +2,8 @@
  * The Data screen (spec 3 "Screens" 3; `docs/design/flows.md` B5b to B7b;
  * `docs/design/wireframes/03-data.svg`).
  *
- * - **Files.** Import a CSV, Excel or Parquet file (`POST .../data`, multipart), list them
- *   (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
+ * - **Files.** Import a CSV, Excel or Parquet file, picked with the button or dropped on the
+ *   screen (issue 715), with `POST .../data` (multipart), list them (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
  *   is chosen in the columns table; choosing one changes it in the column index
  *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can
  *   be undone. The preview is the import's answer, so it is shown for files imported in
@@ -51,6 +51,7 @@ import type {
   Project,
   ReadAs,
 } from "../api/types";
+import { useFileDrop } from "../app/fileDrop";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
 import { distributionSlots } from "../canvas/distributionSlots";
@@ -77,6 +78,7 @@ import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { Pane } from "../panes/Pane";
 import { unitWords } from "../results/display";
+import { dropRefusal, FILE_TYPES } from "./dropped";
 import { useFileDraft, useFileDraftMap } from "./fileDraft";
 import { DELIMITERS, ENCODINGS } from "./readAs";
 
@@ -387,7 +389,11 @@ function DataParts({
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0];
     event.target.value = "";
-    if (picked === undefined) return;
+    if (picked !== undefined) importFile(picked);
+  };
+
+  /** Imports a file, whether it was picked or dropped. */
+  const importFile = (picked: File) => {
     const progress = progressOf(picked);
     void act(
       () => client.importData(pid, picked, picked.name, undefined, {}, progress),
@@ -397,6 +403,15 @@ function DataParts({
       },
     );
   };
+
+  // The whole screen takes a file, by the button's own route (issue 715); not while a request
+  // is waited for, when the button is off too.
+  const importDropped = (dropped: File[], folders: string[]) => {
+    const refusal = dropRefusal(dropped, folders);
+    if (refusal !== null) writes.say(refusal);
+    else if (dropped[0] !== undefined) importFile(dropped[0]);
+  };
+  const { over, area, input } = useFileDrop<HTMLDivElement>(pending.busy ? null : importDropped);
 
   // A unit is changed in the column index alone (issue 261): the file is not imported
   // again, so it need not be picked in this window. The change can be undone.
@@ -533,7 +548,16 @@ function DataParts({
   const preview = file === null ? undefined : ownImports.get(file.name)?.preview;
 
   return (
-    <div className="screen-body data-screen">
+    <div className="screen-body data-screen" {...area}>
+      <div className={`drop-cover${over ? " over" : ""}`}>
+        <input {...input} />
+        {over ? (
+          <p className="subheading">
+            <UploadSimpleIcon aria-hidden="true" size={20} />
+            Drop a CSV, Excel or Parquet file to import it
+          </p>
+        ) : null}
+      </div>
       <nav className="screen-list" aria-labelledby="files-heading" data-region="list">
         <h2 className="heading" id="files-heading">
           Files
@@ -542,7 +566,7 @@ function DataParts({
           id={inputId}
           type="file"
           className="file-input"
-          accept=".csv,.xlsx,.parquet,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept={`${FILE_TYPES.join(",")},text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`}
           disabled={pending.busy}
           onChange={importPicked}
         />

@@ -43,7 +43,7 @@ async function show(page: Page, screen: string, pid: string): Promise<void> {
 /** Imports a file, so the Data screen's three columns all have their content. */
 async function importFile(page: Page): Promise<void> {
   const rows = Array.from({ length: 40 }, (_, index) => `Mon,${1 + (index % 7) / 4}`);
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "service_times.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(`day,service_min\n${rows.join("\n")}\n`),

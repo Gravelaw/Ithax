@@ -332,7 +332,7 @@ test("Data's and Experiment's panes resize, and their middle column gives no tab
 }) => {
   const pid = await open(page, service);
   await show(page, "data", pid);
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "calls.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("call_id,queue_length,service_min\n1,4,2.5\n2,3,1.5\n3,6,2.25\n"),

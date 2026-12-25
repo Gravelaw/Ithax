@@ -47,6 +47,7 @@ import {
 } from "./model";
 import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
+import { RouteOrder, routeOrder } from "./RouteOrder";
 import { type ParameterKind, tryChangeEdits } from "./tryChange";
 
 export type { EditPlan } from "./plans";
@@ -1065,8 +1066,17 @@ export function SettingField({
   }
   if (setting.kind === "identifier") {
     if (setting.many) {
+      const order = setting.name === "routes" ? routeOrder(ctx.component) : null;
       return (
-        <ListField ctx={ctx} segments={segments} label={words(setting.name)} required={required} />
+        <>
+          <ListField
+            ctx={ctx}
+            segments={segments}
+            label={words(setting.name)}
+            required={required}
+          />
+          {order === null ? null : <RouteOrder ctx={ctx} {...order} />}
+        </>
       );
     }
     if (setting.choices) {

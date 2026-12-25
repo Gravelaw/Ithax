@@ -4,7 +4,7 @@
  * the Canvas's rules (one write at a time, drafts gone with the model shown, outside
  * changes reviewed).
  */
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Engine, Model, Project, Run, Settings } from "../api/types";
@@ -219,6 +219,171 @@ describe("the experiments list", () => {
 });
 
 describe("scenarios", () => {
+  /** Three scenarios in the base experiment, whose rows are drawn 40 px apart from y = 0. */
+  function withScenarios() {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    base.scenarios = ["quiet", "usual", "busy"].map((id, tills) => ({
+      id,
+      set: { tills: tills + 1 },
+    }));
+    const shown = renderScreen(model);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+      return { top: at * 40, height: 40 } as DOMRect;
+    });
+    const order = () =>
+      ((shown.service.model.experiments?.[0]?.scenarios ?? []) as { id: string }[]).map(
+        ({ id }) => id,
+      );
+    return { ...shown, order };
+  }
+  const MOUSE = { pointerId: 1, isPrimary: true };
+  const handle = (name: string) =>
+    screen
+      .getByRole("rowheader", { name })
+      .closest("tr")
+      ?.querySelector(".row-handle") as HTMLElement;
+
+  it("moves a scenario by its buttons, in one step, and keeps the focus on it", async () => {
+    const { fake, toolbar, user, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    expect(screen.getByText(/the order sets the sign of a difference/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Move quiet up" })).toHaveAttribute("aria-disabled");
+    screen.getByRole("button", { name: "Move busy up" }).focus();
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(order()).toEqual(["quiet", "busy", "usual"]);
+    const named = { experiment_id: "base" };
+    expect(lastEdits(fake)).toEqual([
+      { edit: "remove_scenario", ...named, id: "busy" },
+      { edit: "remove_scenario", ...named, id: "usual" },
+      { edit: "set_scenario", ...named, id: "busy", set: { tills: 3 } },
+      { edit: "set_scenario", ...named, id: "usual", set: { tills: 2 } },
+    ]);
+    expect(screen.getByText("busy is now 2 of 3.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move busy up" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(order()).toEqual(["busy", "quiet", "usual"]);
+    // First now: the button is off and keeps the focus.
+    expect(screen.getByRole("button", { name: "Move busy up" })).toHaveFocus();
+    await user.click(within(toolbar).getByRole("button", { name: "Undo: move scenario busy" }));
+    await settled(toolbar);
+    expect(order()).toEqual(["quiet", "busy", "usual"]);
+  });
+
+  it("moves a scenario by its handle to the line shown; Escape puts it back", async () => {
+    const { fake, toolbar, user, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const row = (name: string) => screen.getByRole("rowheader", { name }).closest("tr");
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    expect(row("quiet")).toHaveAttribute("data-held");
+    expect(row("busy")).toHaveAttribute("data-lands", "after");
+    await user.keyboard("{Escape}");
+    expect(row("busy")).not.toHaveAttribute("data-lands");
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, clientY: 110 });
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+
+    fireEvent.pointerDown(handle("busy"), { ...MOUSE, button: 0, clientY: 100 });
+    fireEvent.pointerMove(handle("busy"), { ...MOUSE, buttons: 1, clientY: 5 });
+    expect(row("quiet")).toHaveAttribute("data-lands", "before");
+    fireEvent.pointerUp(handle("busy"), { ...MOUSE, clientY: 5 });
+    await settled(toolbar);
+    await waitFor(() => expect(order()).toEqual(["busy", "quiet", "usual"]));
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+  });
+
+  it("ends a drag when another program changes the rows, and not when it changes others", async () => {
+    const { fake, service, toolbar, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const outside = async (change: Parameters<typeof service.outsideWrite>[0]) => {
+      service.outsideWrite(change);
+      act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "x" }));
+    };
+    const scenarios = (model: Model) =>
+      model.experiments?.[0]?.scenarios as { id: string; set: object }[];
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    // The same rows, with another value in one: the drag goes on.
+    await outside((model) => {
+      (scenarios(model)[1] as { set: object }).set = { tills: 7 };
+    });
+    await waitFor(() => expect(box("tills in usual")).toHaveValue("7"));
+    expect(document.querySelector("[data-held]")).not.toBeNull();
+    // A new first row: row 0 is not the row that is held.
+    await outside((model) => scenarios(model).unshift({ id: "first", set: {} }));
+    await screen.findByRole("rowheader", { name: "first" });
+    await settled(toolbar);
+    expect(document.querySelector("[data-held], [data-lands]")).toBeNull();
+    for (const name of ["first", "quiet"]) {
+      fireEvent.pointerUp(handle(name), { ...MOUSE, clientY: 110 });
+      fireEvent.pointerUp(handle(name), { ...MOUSE, button: 2, clientY: 110 });
+    }
+    // The experiment goes, and the next one has scenarios of the same names.
+    await outside((model) => {
+      const [base] = model.experiments ?? [];
+      if (base) model.experiments?.splice(1, 0, { ...structuredClone(base), id: "copy" });
+    });
+    await screen.findByRole("button", { name: "copy" });
+    await settled(toolbar);
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 60 });
+    expect(document.querySelector("[data-held]")).not.toBeNull();
+    await outside((model) => void model.experiments?.shift());
+    await screen.findByRole("heading", { name: "copy" });
+    expect(document.querySelector("[data-held]")).toBeNull();
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+    expect(order()).toEqual(["first", "quiet", "usual", "busy"]);
+  });
+
+  it("drags for the pointer that pressed, while its button is down", async () => {
+    const { fake, toolbar } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const held = () => document.querySelector("[data-held]");
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    const finger = { pointerId: 2, clientY: 110 };
+    fireEvent.pointerDown(handle("busy"), { ...finger, button: 0 });
+    fireEvent.pointerMove(handle("quiet"), { ...finger, buttons: 1 });
+    expect(document.querySelector("[data-lands]")).toBeNull();
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    expect(document.querySelector("[data-lands]")).not.toBeNull();
+    fireEvent.pointerUp(handle("quiet"), finger);
+    fireEvent.lostPointerCapture(handle("quiet"), finger);
+    expect(held()).toContainElement(handle("quiet"));
+    // The release was not heard of: the next move ends the drag, and a right click writes nothing.
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 0, clientY: 110 });
+    expect(held()).toBeNull();
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, button: 2, clientY: 110 });
+    expect(held()).toBeNull();
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+  });
+
+  it("offers no order where it means nothing or cannot be told apart", async () => {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    base.scenarios = [
+      { id: "twice", set: {} },
+      { id: "twice", set: {} },
+    ];
+    model.constraints = [
+      { id: "one", metric: "till.wait.mean", op: "<=", value: 1 },
+      { id: "two", metric: "till.wait.mean", op: "<=", value: 2 },
+    ] as never;
+    const { toolbar } = renderScreen(model);
+    await screen.findAllByRole("rowheader", { name: "twice" });
+    await settled(toolbar);
+    expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+  });
+
   it("adds a scenario, sets a parameter in it, clears it and removes the scenario", async () => {
     const { fake, service, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });
