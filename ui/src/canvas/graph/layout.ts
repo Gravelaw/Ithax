@@ -1,0 +1,127 @@
+/**
+ * Where the items of a drawing go when the model holds no place for them (spec 3 "Canvas
+ * behaviour", Positions): a layered placement, ranks from the lines and order from the model.
+ * Pure: the same items and lines always give the same picture, and no two items overlap.
+ */
+import type { Point } from "../model";
+
+export interface Item {
+  id: string;
+  width: number;
+  height: number;
+  /** The place the model holds, which is kept as it is. */
+  at?: Point;
+}
+
+/** A line from one item to another, which stands one rank further on. */
+export type Line = readonly [from: string, to: string];
+
+/** The space between ranks, and between the items of one rank. */
+const ACROSS = 64;
+const DOWN = 40;
+const START = 40;
+
+/** The rank of each item: one more than the highest before it, lines that close a loop aside. */
+function ranksOf(ids: readonly string[], after: ReadonlyMap<string, string[]>) {
+  const order: string[] = [];
+  const state = new Map<string, "open" | "done">();
+  const kept = new Map<string, string[]>();
+  for (const start of ids) {
+    if (state.has(start)) continue;
+    // Depth first with its own stack: a chain of thousands of items is not a deep call.
+    const stack: { id: string; next: number }[] = [{ id: start, next: 0 }];
+    state.set(start, "open");
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1] as { id: string; next: number };
+      const to = after.get(top.id)?.[top.next];
+      top.next += 1;
+      if (to === undefined) {
+        state.set(top.id, "done");
+        order.push(top.id);
+        stack.pop();
+      } else if (state.get(to) !== "open") {
+        kept.set(top.id, [...(kept.get(top.id) ?? []), to]);
+        if (!state.has(to)) {
+          state.set(to, "open");
+          stack.push({ id: to, next: 0 });
+        }
+      }
+    }
+  }
+  const ranks = new Map(ids.map((id) => [id, 0]));
+  for (const id of order.reverse()) {
+    const rank = ranks.get(id) ?? 0;
+    for (const to of kept.get(id) ?? []) ranks.set(to, Math.max(ranks.get(to) ?? 0, rank + 1));
+  }
+  // An item nothing comes before stands beside the first it leads to, not far behind it.
+  const led = new Set([...kept.values()].flat());
+  for (const id of ids) {
+    const next = kept.get(id) ?? [];
+    if (led.has(id) || next.length === 0) continue;
+    ranks.set(id, Math.min(...next.map((to) => ranks.get(to) ?? 0)) - 1);
+  }
+  return ranks;
+}
+
+function overlap(one: Item, a: Point, other: Item, b: Point): boolean {
+  return (
+    a.x < b.x + other.width &&
+    b.x < a.x + one.width &&
+    a.y < b.y + other.height &&
+    b.y < a.y + one.height
+  );
+}
+
+/** A place for every item: the model's own where it holds one. */
+export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<string, Point> {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const after = new Map<string, string[]>();
+  for (const [from, to] of lines) {
+    if (from !== to && byId.has(from) && byId.has(to)) {
+      after.set(from, [...(after.get(from) ?? []), to]);
+    }
+  }
+  const ranks = ranksOf([...byId.keys()], after);
+  const columns = new Map<number, Item[]>();
+  for (const item of byId.values()) {
+    const rank = ranks.get(item.id) ?? 0;
+    columns.set(rank, [...(columns.get(rank) ?? []), item]);
+  }
+  // The whole layout is worked out as if no place were held, so that the item a user moves is
+  // the only one that moves.
+  const laid = new Map<string, Point>();
+  let x = START;
+  for (const rank of [...columns.keys()].sort((a, b) => a - b)) {
+    const column = columns.get(rank) ?? [];
+    let y = START;
+    for (const item of column) {
+      laid.set(item.id, { x, y });
+      y += item.height + DOWN;
+    }
+    x += Math.max(...column.map((item) => item.width)) + ACROSS;
+  }
+  const placed: Item[] = [];
+  const places = new Map<string, Point>();
+  for (const item of byId.values()) {
+    if (item.at === undefined) continue;
+    places.set(item.id, item.at);
+    placed.push(item);
+  }
+  // One that a held place has come to stand on makes room downwards.
+  for (const item of byId.values()) {
+    if (item.at !== undefined) continue;
+    let at = laid.get(item.id) ?? { x: START, y: START };
+    // bound: each pass moves below one of the items placed, and never up.
+    for (;;) {
+      const under = at;
+      const hit = placed.find((other) =>
+        overlap(item, under, other, places.get(other.id) as Point),
+      );
+      if (hit === undefined) break;
+      at = { x: at.x, y: (places.get(hit.id) as Point).y + hit.height + DOWN };
+    }
+    places.set(item.id, at);
+    placed.push(item);
+  }
+  return places;
+}
