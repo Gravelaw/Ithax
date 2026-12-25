@@ -1,6 +1,6 @@
 # Ithax project tree
 
-Generated on 2026-12-24 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
+Generated on 2026-12-25 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
 do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-guide.md`.
 
 - **Ithax**
@@ -202,7 +202,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #614 Layout and visual defects at 1280 wide
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
-    - **M23i Interface feel: panes, motion and charts** (open; 17 open, 1 closed issues)
+    - **M23i Interface feel: panes, motion and charts** (open; 16 open, 2 closed issues)
       - Features (8 open, 0 closed)
         - [ ] #695 Experiment: no Run button, and adding a scenario drops the model as written
         - [ ] #696 Large indexed plans are slow to edit and to read in the interface
@@ -212,12 +212,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #714 Resizable and collapsible panes that are remembered
         - [ ] #715 Drag and drop: a palette preview, files onto Data, and row reordering
         - [ ] #716 M23i: Interface feel: panes, motion and charts (parent)
-      - Fixes and bugs (5 open, 0 closed)
+      - Fixes and bugs (4 open, 1 closed)
         - [ ] #693 Results: a plan with more than a few decisions cannot be read
         - [ ] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
         - [ ] #697 Canvas at 1280 x 800: palette filters are clipped, and a lesson's choices show as a sliver
-        - [ ] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [ ] #769 The weekly mutation run never finishes: its runner is lost partway
+        - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
       - Other (4 open, 1 closed)
         - [ ] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [ ] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
