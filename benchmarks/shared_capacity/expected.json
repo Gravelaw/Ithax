@@ -1,0 +1,86 @@
+[
+  {
+    "metric": "failure_shift.wait.mean",
+    "value": 540.0,
+    "method": "exact",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; two units on shift until 15, then one; a unit fails at 5 and is repaired at 25. a is served 0-10. b starts at 1 and is suspended at 5 with 6 left, resumes at the repair, 25, though its unit's shift has ended, and ends at 31. c takes the good unit at 10 and ends at 20. At 20 no unit is on shift and good, and from 25 b holds the only one, so d starts at 31 and ends at 41. Waits 0, 0, 8, 28 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "failure_shift_out.cycle_time.mean",
+    "value": 1440.0,
+    "method": "exact",
+    "source": "The same hand calculation: times in the model 10, 30, 18, 38 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "failure_pool.wait.mean",
+    "value": 375.0,
+    "method": "exact",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; three units and two pool units; a unit fails at 5 and is repaired at 25. a is served 0-10. b starts at 1 and is suspended at 5 with 6 left, keeps its pool unit, resumes at 25 and ends at 31. c holds a unit from 2, takes a's pool unit at 10 and ends at 20. d takes a's unit at 10 and c's pool unit at 20 and ends at 30. Waits 0, 0, 8, 17 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "failure_pool_out.cycle_time.mean",
+    "value": 1275.0,
+    "method": "exact",
+    "source": "The same hand calculation: times in the model 10, 30, 18, 27 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "failure_blocking.wait.mean",
+    "value": 450.0,
+    "method": "exact",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; two units before a pack server of one unit, 15 min each and no queue; a unit fails at 12 and is repaired at 45. a is served 0-10 and packed 10-25. b ends at 11 and is refused until 25, packed 25-40. c starts at 10, is suspended at 12 with 8 left, goes on 45-53 and is packed 55-70. b's unit is free at 25, so d is served 25-35, refused, and packed 40-55. Waits 0, 0, 8, 22 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "failure_blocking_out.cycle_time.mean",
+    "value": 2760.0,
+    "method": "exact",
+    "source": "The same hand calculation: times in the model 25, 39, 68, 52 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "shift_pool.wait.mean",
+    "value": 360.0,
+    "method": "exact",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; three units and a pool of two units until 5, one until 18, then two. a is served 0-10 and b 1-11, since a unit in use finishes its item. At 10 the pool's one unit is b's, so c starts at 11 and ends at 21. The second pool unit is back at 18, so d is served 18-28. Waits 0, 0, 9, 15 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "shift_pool_out.cycle_time.mean",
+    "value": 960.0,
+    "method": "exact",
+    "source": "The same hand calculation: times in the model 10, 10, 19, 25 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "shift_blocking.wait.mean",
+    "value": 675.0,
+    "method": "exact",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; two units until 12, then one, before a pack server of one unit, 15 min each and no queue. a is served 0-10 and packed 10-25. b ends at 11 and is refused until 25, packed 25-40. c is served 10-20 and refused until 40, packed 40-55. At 25 the one unit on shift is c's, so d starts at 40, ends at 50 and is packed 55-70. Waits 0, 0, 8, 37 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "shift_blocking_out.cycle_time.mean",
+    "value": 2760.0,
+    "method": "exact",
+    "source": "The same hand calculation: times in the model 25, 39, 53, 67 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "pool_blocking.wait.mean",
+    "value": 450.0,
+    "method": "exact",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; three units and two pool units before a pack server of one unit, 15 min each and no queue; a refused item keeps its pool unit. a is served 0-10 and packed 10-25. b ends at 11 and is refused until 25, packed 25-40. c takes a's pool unit, is served 10-20 and is refused until 40, packed 40-55. d waits for b's pool unit until 25, ends at 35 and is packed 55-70. Waits 0, 0, 8, 22 min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "pool_blocking_out.cycle_time.mean",
+    "value": 2760.0,
+    "method": "exact",
+    "source": "The same hand calculation: times in the model 25, 39, 53, 67 min.",
+    "milestone": "M23"
+  }
+]

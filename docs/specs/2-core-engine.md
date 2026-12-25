@@ -380,6 +380,9 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 
 Each benchmark is a folder `benchmarks/<case>/` holding `model.json` (fixed `seed`) and `expected.json`: a list of `{metric, value, method, source, milestone}` where method is `three_se` (stochastic simulation), `exact` (deterministic, four significant figures) or `sig_figs_4` (optimization).
 `tests/benchmarks/test_benchmarks.py` is parametrized over these folders, carries marker `benchmark`, and runs in `bash scripts/check.sh`; cases whose milestone is later than the current one are skipped.
+`benchmarks/not_checked.json` says for every case, those of spec 5 too, what it does not check; a case it leaves out fails (#846).
+Features that share capacity (failure, shift, pool, blocking) have a known wait for each pair, and a new one of them is checked against each of the others.
+Each engine's answer is also checked against its own model, with no known answer needed (`tests/benchmarks/test_own_model.py`, which fails for an installed engine without such a check): a plan meets its bounds and limits, a stepped answer stays at half the step, and a simulation's waits agree with the length of its queue (Little's law).
 
 | Case | Settings | Known answer | Milestone |
 | --- | --- | --- | --- |
@@ -404,6 +407,7 @@ Each benchmark is a folder `benchmarks/<case>/` holding `model.json` (fixed `see
 | Assembly, deterministic | Source `a` every 1 min and `b` every 1.5 min, both from 0, into `assemble` with `parts` a 2 and b 1 → sink; 2 replications of 100 h, no warm-up | `exit.count` 3,000 (item k is made at 2k + 1 min); `b.created` 4,000 (1,000 left waiting) | M19 |
 | Failure per unit | The M/M/2 model with a `failure` of `time_to_failure` exponential mean 100 min, `time_to_repair` exponential mean 25 min and `per_unit` `true` | `availability` 0.96 (each unit up 0.8, at least one of two up 1 − 0.2²) | M19 |
 | Capacity under failures | Three units that always have items waiting (one every 0.5 min, `queue_capacity` 100), service exponential mean 3 min, with a `failure` of `time_to_failure` exponential mean 100 min, `time_to_repair` exponential mean 25 min and `per_unit` `true` | Throughput c·A·μ = 3 × 0.8 / 3 min = 0.8 per min; `utilization` 1 (#786) | M23 |
+| Features that share capacity | Six lines of four items, at 60, 61, 62 and 63 min, constant service 10 min, one line for each pair of failure, shift, pool and blocking (a next server of one unit, no queue and 15 min) | `wait.mean` and `cycle_time.mean` of each line, worked by hand item by item in `expected.json`: failure and shift 9 and 24 min, failure and pool 6.25 and 21.25, failure and blocking 7.5 and 46, shift and pool 6 and 16, shift and blocking 11.25 and 46, pool and blocking 7.5 and 46 (#846) | M23 |
 | Preventive replacement | One unit, lightly loaded; `time_to_failure` uniform 0 h to 10 h, `time_to_repair` constant 2 h, `preventive` age 6 h and duration constant 1 h | `availability` 4.2/5.8 = 0.724138 (renewal-reward: E[min(X, 6 h)] = 4.2 h up, 0.6 × 2 h + 0.4 × 1 h down) | M19 |
 | Partial availability | A saturated server (items every 0.5 min, `queue_capacity` 1, service constant 1 min) with a `failure` up constant 90 min, then slowed to `speed` 0.5 for constant 30 min; 100 h | `exit.count` 5,249 (renewal-reward: (90 · 1 + 30 · 0.5)/120 = 0.875 of the nominal rate, 105 items per 120 min cycle, 50 cycles, the completion at the run's end not counted); `availability` 0.75 | M19 |
 | Learning curve, 80% | 1,000 items, one every 1,000 s, into a server of capacity 1 with constant `service` 1,000 s and `learning_rate` 0.8; 2 replications of 300 h, no warm-up | Unit times 1, 2, 3, 4, 5, 10, 50, 100, 500, 1000: 1000, 800, 702, 640, 596, 477, 284, 227, 135, 108 s after rounding (ICEAA table, spec 5 "Benchmarks"); `cycle_time.mean` 158.67 s, the mean of 1000 n^b over the 1,000 units; `utilization` 0.14692; `exit.count` 1,000 | M24 |
@@ -906,6 +910,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, checks that would have caught the wrong answers of #786 and #787 (#846, M23f; `docs/decisions/2026-12-25-what-a-benchmark-does-not-check.md`): "Benchmark definitions" adds the case "Features that share capacity", `not_checked.json` and the check of each engine's answer against its own model.
 - 2026-12-25, a server's learning curve (#781; spec 5 "People in models" (a), M24): "Block reference" gives `server` the optional `learning_rate` (format 0.19); the new rule "Learning curve" says what is counted; "Benchmark definitions" adds the learning curve case.
 - 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24): "Block reference" gives `resource_pool` the optional `absenteeism` (format 0.20); the new rule "Absenteeism" says what a shift is, when absences are drawn and what happens to units in use; `<pool>.utilization` and its time series leave the absent units out; "Benchmark definitions" adds the absenteeism case.
 

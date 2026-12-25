@@ -32,6 +32,7 @@ the evidence spec 2's seed-change rule asks for.
 """
 
 import copy
+import itertools
 import json
 import math
 import os
@@ -123,7 +124,13 @@ STATED_SETTINGS = {
     "store_multiples": (2, 1002, 2),
     # "Learning curve" (#781): 1,000 units, one every 1,000 s, all served within 300 h.
     "learning_curve": (2, 300, 0),
+    # "Features that share capacity" (#846): four items a line, from 1 h on.
+    "shared_capacity": (2, 140 / 60, 0),
 }
+
+#: The warnings a model is meant to load with, by its name: one unit of several failing is
+#: what the lines with a failure are about (W203).
+STATED_WARNINGS = {"Features that share capacity benchmark": {"W203"}}
 
 MILESTONE = re.compile(r"^M(\d+)$")
 
@@ -201,10 +208,11 @@ def case_milestone(expected: Sequence[Expected]) -> str:
     return max((row.milestone for row in expected), key=milestone_number)
 
 
-def load(document: object) -> Model:
-    """The loaded model; a benchmark file must load with zero issues."""
+def load(document: Mapping[str, Any]) -> Model:
+    """The loaded model; a benchmark file must load with zero issues but ``STATED_WARNINGS``."""
     result = load_document(document)
-    assert result.issues == (), [issue.code for issue in result.issues]
+    stated = STATED_WARNINGS.get(document["meta"]["name"], set())
+    assert {issue.code for issue in result.issues} == stated
     assert result.model is not None
     return result.model
 
@@ -514,6 +522,41 @@ def test_each_expected_row_is_well_formed_and_names_an_emitted_metric(case: str)
         assert all(metric.startswith("search.best.") for metric in one_value)
     if is_search(document):
         assert {row.metric for row in expected if row.method == "sig_figs_4"}
+
+
+def test_each_benchmark_names_what_it_does_not_check() -> None:
+    """#846: ``failure_per_unit`` checked availability only, and nothing said so."""
+    named = json.loads((BENCHMARKS / "not_checked.json").read_text(encoding="utf-8"))
+    spec_5 = {f"spec_5/{path.parent.name}" for path in BENCHMARKS.glob("spec_5/*/model.json")}
+    assert set(named) == set(CASES) | spec_5
+    assert all(text.endswith(".") and len(text) > 20 for text in named.values())
+
+
+@pytest.mark.parametrize(
+    ("one", "other"), list(itertools.combinations(("failure", "shift", "pool", "blocking"), 2))
+)
+def test_each_pair_that_shares_capacity_has_a_known_wait(one: str, other: str) -> None:
+    """#846: the wrong waits of #786 passed every benchmark. The line named for a pair has both
+    features, and its row a wait worked by hand."""
+    document, expected = read_case("shared_capacity")
+    line = f"{one}_{other}"
+    parts = {item["id"]: item for item in document["components"]}
+    server = parts[line]
+    has = {
+        "failure": any(
+            item["type"] == "failure" and item["params"]["target"] == line
+            for item in parts.values()
+        ),
+        "shift": any(
+            item["type"] == "schedule"
+            and item["params"]["target"] in (line, server["params"].get("pool"))
+            for item in parts.values()
+        ),
+        "pool": "pool" in server["params"],
+        "blocking": f"{line}_pack" in parts,
+    }
+    assert {name for name, there in has.items() if there} == {one, other}
+    assert f"{line}.wait.mean" in {row.metric for row in expected}
 
 
 def test_every_m2_block_appears_in_an_m2_benchmark() -> None:
