@@ -233,6 +233,7 @@
   margin-top: var(--space-3);
 }
 
+.data-main > * + .title,
 .data-main > .heading,
 .data-main > .read-as {
   margin-top: var(--space-5);

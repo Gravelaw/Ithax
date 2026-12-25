@@ -375,6 +375,32 @@ describe("files", () => {
     expect(screen.getByText("No files imported yet.")).toBeVisible();
   });
 
+  it("names the file a problem is about, over the one shown (issue 754)", async () => {
+    const { fake, user } = renderScreen({ files: [entry("old.csv")] });
+    await screen.findByRole("heading", { name: "old.csv" });
+    const refusal = errorBody("E189", "It has no rows.", [
+      issue("E189", "It has no rows.", "/file"),
+    ]);
+    fake.answer(`POST ${DATA}`, refusal, 400);
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
+    expect(await screen.findByText("times.csv was not imported.")).toBeVisible();
+    fake.answer(`POST ${DATA}/old.csv/fit`, refusal, 400);
+    await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    expect(await screen.findByText("old.csv has no fit of minutes.")).toBeVisible();
+    fake.answer(`PATCH ${DATA}/old.csv`, refusal, 400);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByText("old.csv keeps the unit of minutes it had.")).toBeVisible();
+    fake.answer(`DELETE ${DATA}/old.csv`, refusal, 400);
+    await user.click(screen.getByRole("button", { name: "Remove old.csv" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("old.csv was not removed.")).toBeVisible();
+    // With no answer, what became of the file is not known, and is not said.
+    fake.on(`POST ${DATA}`, () => "unreachable");
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
+    expect(await screen.findByText("The service did not answer about times.csv.")).toBeVisible();
+    expect(screen.queryByText(/was not imported/)).toBeNull();
+  });
+
   it("lists a file imported in another window when the data event comes (issue 266)", async () => {
     const { fake } = renderScreen();
     await screen.findByText("No files imported yet.");
@@ -666,6 +692,7 @@ describe("files", () => {
     // The read was applied: the listing shows how it was read, and no re-read is offered.
     expect(screen.getByRole("combobox", { name: "Delimiter" })).toHaveValue(";");
     expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
+    expect(screen.getByText("times.csv was read without its units.")).toBeVisible();
   });
 
   it("clears the offer of a decomposed file name when the file is listed composed", async () => {

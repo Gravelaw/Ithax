@@ -230,6 +230,21 @@ describe("following the run", () => {
 });
 
 describe("cancel", () => {
+  it.each([
+    ["done", "The averages and their likely ranges are on Results."],
+    ["cancelled", "The run was cancelled before its end, so it has no averages."],
+    ["failed", "The run failed before its end, so it has no averages."],
+  ])("promises averages only while they can come: %s (issue 754)", async (state, words) => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ state: "running" })]);
+    monitor(fake, RID);
+    const socket = await runSocket(fake);
+    act(() => socket.emit({ type: "state", state: "running" }));
+    expect(screen.getByText(/on Results once the run is done/)).toBeVisible();
+    act(() => socket.emit({ type: "state", state }));
+    expect(screen.getByText(words)).toBeVisible();
+    expect(screen.queryByText(/once the run is done|when the run is done/)).toBeNull();
+  });
+
   it("cancels the run shown, one cancel at a time, and shows a refusal", async () => {
     const fake = new FakeService()
       .answer("GET /v1/projects/p1/runs", [

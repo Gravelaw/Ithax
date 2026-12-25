@@ -233,7 +233,7 @@ function DataParts({
   const pending = usePendingRequest();
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [listProblem, setListProblem] = useState<ApiResult<unknown> | null>(null);
-  const [problem, setProblem] = useState<ApiResult<unknown> | null>(null);
+  const [problem, setProblem] = useState<FileProblem | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [column, setColumn] = useState<string | null>(null);
   const [fit, setFit] = useState<FitShown | null>(null);
@@ -341,7 +341,9 @@ function DataParts({
   const imported = useCallback(
     (result: ApiResult<ImportedFile>, picked: File, read?: ReadAs) => {
       if (result.kind !== "ok") {
-        setProblem(result);
+        // A read that sent no choice at all is the units' step of `readAgain`.
+        const refused = read === undefined ? "was read without its units" : "was not imported";
+        setProblem({ file: picked.name, refused, result });
         // Only a refused read offers to read again, with the choice it sent; a refused
         // unit change is about the units (review of pull request 488).
         if (read !== undefined) {
@@ -430,7 +432,7 @@ function DataParts({
     unit: string | null,
   ): DataFile[] | null => {
     if (result.kind !== "ok") {
-      setProblem(result);
+      setProblem({ file: target.name, refused: `keeps the unit of ${name} it had`, result });
       return files;
     }
     setProblem(null);
@@ -510,7 +512,7 @@ function DataParts({
       () => client.deleteData(pid, name),
       (result) => {
         if (result.kind !== "ok") {
-          setProblem(result);
+          setProblem({ file: name, refused: "was not removed", result });
           return;
         }
         setProblem(null);
@@ -525,15 +527,21 @@ function DataParts({
   };
 
   /** Shows the answer of a fit asked against `listing`; a later listing does not show it. */
-  const fitted = (result: ApiResult<FitBody>, listing: DataFile[] | null) => {
-    setProblem(result.kind === "ok" ? null : result);
+  const fitted = (
+    result: ApiResult<FitBody>,
+    listing: DataFile[] | null,
+    file: string,
+    name: string,
+  ) => {
+    const refused = `has no fit of ${name}`;
+    setProblem(result.kind === "ok" ? null : { file, refused, result });
     setFit(result.kind === "ok" && listing !== null ? { listing, body: result.data } : null);
   };
 
   const runFit = (target: DataFile, name: string) =>
     void act(
       () => client.fitData(pid, target.name, name),
-      (result) => fitted(result, files),
+      (result) => fitted(result, files, target.name, name),
     );
 
   /** Changes a column's unit and fits it again, so its fit goes on being shown (issue 694). */
@@ -546,7 +554,7 @@ function DataParts({
       },
       ({ changed, again }) => {
         const listing = unitChanged(changed, target, name, unit);
-        if (again !== null) fitted(again, listing);
+        if (again !== null) fitted(again, listing, target.name, name);
       },
     );
 
@@ -640,7 +648,7 @@ function DataParts({
         ) : null}
       </nav>
       <section className="data-main" aria-labelledby="file-heading">
-        <ServiceProblem result={problem} />
+        <ServiceProblem result={problem?.result ?? null} about={problemWords(problem)} />
         {unread === null ? null : unread.value.sheets !== null ? (
           <SheetChoice
             legend={`Read ${unread.file} from`}
@@ -1066,6 +1074,24 @@ function SendingState({ sending }: { sending: Sending }) {
       <span className="hint">{share}%</span>
     </div>
   );
+}
+
+/** A request about a file that the service did not take: the file, what that means for it
+ * when the service refused, and the answer (issue 754). */
+interface FileProblem {
+  file: string;
+  refused: string;
+  result: ApiResult<unknown>;
+}
+
+/** The file a problem is about, first: it may be another than the one shown below it. With no
+ * answer, nothing is said of what became of it. */
+function problemWords(problem: FileProblem | null): string | undefined {
+  if (problem === null) return undefined;
+  const { file, refused, result } = problem;
+  return result.kind === "refused"
+    ? `${file} ${refused}.`
+    : `The service did not answer about ${file}.`;
 }
 
 /** What this window's own import of a file gave, and the import it was (its hash and time). */
