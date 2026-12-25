@@ -430,18 +430,26 @@ def _check_units(till: Server) -> None:
         1 for slow in till._stopped if slow.stopped
     )
     assert 0 <= both <= min(till.failed, till.degraded)
+    # A slowed unit is marked stopped only while free (#786).
+    assert all(slow.hold is None for slow in till._stopped)
     down = till.failed + till.degraded - both
     assert till.up.value == (1.0 if down < till.capacity else 0.0)
+    assert not any(hold.broken for hold in till._serving.values())
+    assert till.busy == len(till._serving) + len(till._done)
+    assert till.held == till.busy + len(till._reserving)
+    assert not till.waiting or till.held >= till.available
 
 
 @pytest.mark.parametrize("seed", range(40))
-def test_availability_matches_a_per_unit_tally_through_random_steps(
+def test_the_units_match_a_per_unit_tally_through_random_steps(
     make_context: ContextMaker, seed: int
 ) -> None:
     """The check for the next availability finding (reviews of PR #390): a capacity-3
     server driven through a random interleaving of arrivals, shifts, a blocked or open
     downstream, slowdowns, restorations, stops and repairs; after every step the
-    availability it tracks matches the per-unit tally."""
+    availability it tracks matches the per-unit tally, the units in use and the busy ones
+    are those of the items on units that are not failed, and no item waits while an
+    available unit is free (#786)."""
     import random
 
     rng = random.Random(seed)  # a test's own choices, not the product's draws

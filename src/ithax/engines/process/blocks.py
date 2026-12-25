@@ -498,7 +498,7 @@ class _Hold:
     remaining: float | Fraction = 0.0
     #: Bumped to cancel the end of service already scheduled.
     timer: int = 0
-    #: On the failed unit.
+    #: On a failed unit: the hold is then in ``_broken`` and in neither ``held`` nor ``busy``.
     broken: bool = False
     #: Holds a pool unit.
     granted: bool = False
@@ -559,9 +559,8 @@ class _Slow:
 
     speed: float
     hold: _Hold | None = None
-    #: Also stopped by another failure, which took this unit while it was free or held a
-    #: finished item (review of PR #390); a slowed unit whose suspended hold is broken is
-    #: stopped through that hold.
+    #: Also stopped by another failure while free (review of PR #390); a slowed unit whose
+    #: hold is broken is stopped through that hold.
     stopped: bool = False
 
 
@@ -753,13 +752,14 @@ class Server(Units):
         self.pool_id: str | None = None if pool is None else str(pool)
         self.pool: ResourcePool | None = None
         self.waiting = _Line(self.id, settings)
-        # Units holding an item, and items holding a unit whose service has not begun; the
-        # busy units (``utilization``) are those in service or holding a finished item.
+        # Units holding an item and not failed, and items holding a unit whose service has not
+        # begun; the busy units (``utilization``) are the units of ``held`` in service or
+        # holding a finished item. A failed unit is already out of ``available``, so counting
+        # its item in ``held`` would keep a good unit idle (#786).
         self.held = 0
         self.reserved = 0
         self._seized = 0
         self._started = 0
-        self._finished = 0
         # Holds in service by start order, and holds waiting for the pool by seizing order.
         self._serving: dict[int, _Hold] = {}
         self._reserving: dict[int, _Hold] = {}
@@ -767,7 +767,7 @@ class Server(Units):
         self._broken: deque[_Hold] = deque()
         self._slow_free: deque[_Slow] = deque()
         # Finished holds by start order, and slowed units a failure has also stopped while
-        # free or holding a finished item, oldest first (review of PR #390).
+        # free, oldest first (review of PR #390).
         self._done: dict[int, _Hold] = {}
         self._stopped: deque[_Slow] = deque()
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
@@ -886,22 +886,25 @@ class Server(Units):
         # keeps the unit until it moves.
         del self._serving[hold.started]
         hold.state = "finished"
-        self._finished += 1
         if self.has_failure:  # only ``fail`` reads it; kept off the path of every item
             self._done[hold.started] = hold
         self.send(hold.item, self.target("out"), lambda: self._release(hold))
 
     def _release(self, hold: _Hold) -> None:
-        if self.has_failure:
-            del self._done[hold.started]
-        if hold.slow is not None:  # the slowed unit is free again, unless also stopped
+        if hold.broken:  # its unit is out of service until the repair, now empty
+            self._broken.remove(hold)
+        else:
+            if self.has_failure:
+                del self._done[hold.started]
+            self.held -= 1
+            self.busy -= 1
+            self.busy_units.set(self.now, self.busy)
+        if hold.slow is not None:  # the slowed unit is free again, or stopped while free
             hold.slow.hold = None
-            if not hold.slow.stopped:
+            if hold.broken:
+                self._stop(hold.slow)
+            else:
                 self._slow_free.append(hold.slow)
-        self._finished -= 1
-        self.busy -= 1
-        self.busy_units.set(self.now, self.busy)
-        self.held -= 1
         if self.pool is not None:
             self.pool.release()
         self.track()
@@ -927,28 +930,38 @@ class Server(Units):
         if self.held < before:  # a free unit fails: a slowed one only if none is at full speed
             if before - self.held <= len(self._slow_free):
                 self._stop(self._slow_free.popleft())
-        else:  # no available unit is free
-            if self._serving:
-                hold = self._serving.pop(max(self._serving))
-                hold.timer += 1  # cancels its end
-                hold.remaining = self._work_left(hold)
-                hold.state = "suspended"
-                hold.broken = True
-                self.busy -= 1
-                self.busy_units.set(self.now, self.busy)
-                self._broken.append(hold)
-            elif not self._finished and self._reserving:
-                hold = self._reserving.pop(max(self._reserving))
-                hold.broken = True
-                self._broken.append(hold)
-            elif self._done:  # the unit holds a finished item, which still moves on
-                slow = self._done[max(self._done)].slow
-                if slow is not None and not slow.stopped:
-                    self._stop(slow)
+        elif self._serving:  # no available unit is free
+            hold = self._serving.pop(max(self._serving))
+            hold.timer += 1  # cancels its end
+            hold.remaining = self._work_left(hold)
+            hold.state = "suspended"
+            self._break(hold)
+        elif self._done:  # the unit holds a finished item, which still moves on
+            self._break(self._done.pop(max(self._done)))
+        elif self._reserving:
+            self._break(self._reserving.pop(max(self._reserving)))
         self.track()
 
+    def _break(self, hold: _Hold) -> None:
+        """The hold's unit is the failed one: neither counts among the units in use, so the
+        other units go on taking items (#786)."""
+        hold.broken = True
+        self._broken.append(hold)
+        self.held -= 1
+        if hold.state != "reserved":
+            self.busy -= 1
+            self.busy_units.set(self.now, self.busy)
+
+    def _mend(self, hold: _Hold) -> None:
+        """The hold's unit is repaired, and counts among the units in use again."""
+        hold.broken = False
+        self.held += 1
+        if hold.state != "reserved":
+            self.busy += 1
+            self.busy_units.set(self.now, self.busy)
+
     def _stop(self, slow: _Slow) -> None:
-        """A failure stops a slowed unit that is free or holds a finished item."""
+        """A slowed unit that is free is also stopped by a failure."""
         slow.stopped = True
         self._stopped.append(slow)
 
@@ -958,24 +971,23 @@ class Server(Units):
         self.failed -= 1
         if self._broken:
             hold = self._broken.popleft()
-            hold.broken = False
+            self._mend(hold)
             if hold.state == "suspended":
                 hold.state = "serving"
-                self.busy += 1
-                self.busy_units.set(self.now, self.busy)
                 self._serving[hold.started] = hold
                 self._serve(hold, hold.remaining)
+            elif hold.state == "finished":
+                self._done[hold.started] = hold
             elif hold.granted:  # it got its pool unit while its server unit was failed
                 self.reserved -= 1
                 self._note_queue()
                 self._begin(hold)
             else:
                 self._reserving[hold.seized] = hold
-        elif self._stopped:  # a slowed unit stopped while free or finished: slowed again
+        elif self._stopped:  # a slowed unit stopped while free: slowed again
             slow = self._stopped.popleft()
             slow.stopped = False
-            if slow.hold is None:
-                self._slow_free.append(slow)
+            self._slow_free.append(slow)
         self.track()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
@@ -1016,10 +1028,6 @@ class Server(Units):
         if slow.stopped:  # still failed, now at full speed
             slow.stopped = False
             self._stopped.remove(slow)
-            if slow.hold is not None:
-                slow.hold.slow = None
-                slow.hold.speed = 1.0
-                slow.hold = None
         elif slow.hold is None:
             self._slow_free.remove(slow)
         else:

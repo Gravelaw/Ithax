@@ -18,8 +18,9 @@ export type TokenSet = Record<string, string>;
 
 export interface DesignTokens {
   themes: Record<ThemeName, TokenSet>;
-  elevation?: Record<ThemeName, TokenSet>;
-  motion?: TokenSet;
+  elevation: Record<ThemeName, TokenSet>;
+  /** Durations, curves and distances, by their names in the design system's "Motion". */
+  motion: TokenSet;
 }
 
 export const designTokens: DesignTokens = tokens as DesignTokens;
@@ -45,8 +46,8 @@ function still(name: string, value: string): string {
   return name === "shift" ? "0px" : value;
 }
 
-/** Where every motion token is still: Reduced and Off. */
-const STILL = ':root[data-motion="off"], :root[data-motion="reduced"]';
+/** Where every motion token is still: Reduced, Off, and all but an answer to the pointer (`motion.ts`). */
+const STILL = ':root:is([data-motion="off"], [data-motion="reduced"], :not([data-by="pointer"]))';
 /** The same where the setting follows the system, or is not read yet. */
 const SYSTEM_STILL = ':root:is([data-motion="system"], :not([data-motion]))';
 
@@ -61,7 +62,9 @@ function motionCss(set: TokenSet | undefined): string[] {
 }
 
 /** The style sheet that defines every token in both themes. */
-export function themeCss(source: DesignTokens = designTokens): string {
+export function themeCss(
+  source: Pick<DesignTokens, "themes"> & Partial<DesignTokens> = designTokens,
+): string {
   const light = declarations(source.themes.light) + elevation(source.elevation?.light, "light");
   const dark = declarations(source.themes.dark) + elevation(source.elevation?.dark, "dark");
   return [

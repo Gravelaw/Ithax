@@ -585,8 +585,8 @@ def test_the_older_examples_and_benchmarks_still_open_under_the_reader(path: Pat
         assert document["format_version"] == "0.11"  # #353
     elif path.parent.name == "assemble_deterministic":
         assert document["format_version"] == "0.12"  # #354
-    elif path.parent.name.startswith("failure_p"):
-        assert document["format_version"] == "0.13"  # #357
+    elif path.parent.name.startswith(("failure_p", "failure_capacity")):
+        assert document["format_version"] == "0.13"  # #357, #786
     elif path.parent.name == "failure_speed":
         assert document["format_version"] == "0.14"  # #356
     elif path.parent.name in ("store_periodic", "store_multiples"):

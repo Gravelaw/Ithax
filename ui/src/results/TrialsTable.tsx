@@ -8,6 +8,7 @@
 import { useId, useMemo, useState } from "react";
 import type { Edit, Model } from "../api/types";
 import { own } from "../canvas/own";
+import type { RowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
 import { figures, meanText, metricWords, quantity, rangeText, UNDEFINED } from "./display";
 import type { Search, Trial } from "./summary";
@@ -170,6 +171,7 @@ export function TrialsTable({
   parameters,
   onUse,
   using,
+  light,
 }: {
   search: Search;
   /** The model's parameters, so a quantity variable shows in its unit; absent: as numbers. */
@@ -178,6 +180,8 @@ export function TrialsTable({
   onUse?: (trial: Trial) => void;
   /** While a write awaits its answer: "Use" is unavailable. */
   using?: boolean;
+  /** The link to the trials' chart: a trial pointed at in either lights up in both. */
+  light?: RowLight;
 }) {
   const columns = useMemo(() => columnsOf(search, parameters), [search, parameters]);
   // One table per option a run lists, so each box needs its own id (review of PR 523).
@@ -237,9 +241,9 @@ export function TrialsTable({
               {onUse ? <th scope="col">Use</th> : null}
             </tr>
           </thead>
-          <tbody>
+          <tbody {...light?.body}>
             {rows.map((trial) => (
-              <tr key={trial.index} data-selected={trial.best || undefined}>
+              <tr key={trial.index} data-row={trial.index} data-selected={trial.best || undefined}>
                 {columns.map((column, at) =>
                   at === 0 ? (
                     <th key={column.key} scope="row">

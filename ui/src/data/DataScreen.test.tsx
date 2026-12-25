@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClient, type Uploader } from "../api/client";
 import type { ComponentType, DataFile, FitBody, Model, Project } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
+import type { Draw } from "../charts/theme";
 import { SettingsProvider } from "../settings/SettingsContext";
 import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
@@ -29,12 +30,17 @@ import screenSource from "./DataScreen.tsx?raw";
 
 const componentTypes = componentTypeFixture as unknown as Record<string, ComponentType>;
 
-vi.mock("../charts/Chart", () => ({
-  Chart: ({ label, option }: { label: string; option: { series: { name: string }[] } }) => (
-    <div role="img" aria-label={label} data-series={option.series.map((s) => s.name).join(",")} />
-  ),
-  useChartColours: () => ({ bars: "a", curve: "b", text: "c", grid: "d" }),
-}));
+vi.mock("../charts/Chart", async () => {
+  const { chartTheme } = await import("../charts/theme");
+  const { LOOK } = await import("../test/look");
+  return {
+    Chart: ({ label, draw }: { label: string; draw: Draw }) => {
+      const { series } = draw(chartTheme(LOOK)) as { series: { name?: string }[] };
+      const names = series.flatMap(({ name }) => (name === undefined ? [] : [name]));
+      return <div role="img" aria-label={label} data-series={names.join(",")} />;
+    },
+  };
+});
 
 const PROJECT: Project = {
   id: PID,

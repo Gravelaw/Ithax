@@ -338,7 +338,7 @@ function RunView({
         aria-valuenow={percent}
         aria-valuetext={`${percent}%${progress.message === "" ? "" : `, ${progress.message}`}`}
       >
-        <div className="progress-done" style={{ width: `${percent}%` }} />
+        <div className="progress-done" style={{ scale: `${percent / 100} 1` }} />
       </div>
       <p className="progress-text">
         <span className="progress-percent">{percent}%</span> {progress.message}

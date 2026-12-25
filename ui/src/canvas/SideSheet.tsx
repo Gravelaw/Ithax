@@ -51,8 +51,7 @@ export function SideSheet(props: {
   const closed = props.narrow && !props.open;
   return (
     <div
-      className={props.narrow ? "side-sheet narrow" : "side-sheet"}
-      hidden={closed}
+      className={`side-sheet${props.narrow ? " narrow" : ""}${closed ? " closed" : ""}`}
       inert={closed}
     >
       {props.narrow ? (
