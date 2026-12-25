@@ -39,7 +39,8 @@ SCANS = frozenset({"test_no_tracked_file_holds_a_merge_conflict_marker"})
 
 #: The files opened by the hook being recorded; None while none is.
 _opened: list[set[str] | None] = [None]
-#: What each file under ``tests/`` opened while it was imported, itself or through another.
+#: What each file under ``tests/`` opened while it was imported, itself or through another, or
+#: while its tests were collected.
 _at_import: dict[str, set[str]] = {}
 
 
@@ -88,7 +89,7 @@ def _audit(event: str, arguments: tuple[object, ...]) -> None:
         return
     # A helper is imported once, by whichever test comes first, so what it opens then is kept
     # for every module that imports it: each module being imported is a frame of the stack (#801).
-    frame: FrameType | None = sys._getframe(1)
+    frame: FrameType | None = sys._getframe()
     while frame is not None:  # bound: the depth of the stack
         if frame.f_code.co_name == "<module>" and frame.f_code.co_filename.startswith(TESTS):
             _at_import.setdefault(frame.f_code.co_filename, set()).add(name)
@@ -128,6 +129,16 @@ def _recorded() -> Generator[None, object, tuple[object, set[str]]]:
     finally:
         _opened[0] = None
     return result, opened
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector: pytest.Collector) -> Generator[None, object, object]:
+    """What is opened once the module is imported counts too, as by a parameter's ``ids``."""
+    if not isinstance(collector, pytest.Module) or not _watched(collector.path):
+        return (yield)
+    result, opened = yield from _recorded()
+    _at_import.setdefault(str(collector.path), set()).update(opened)
+    return result
 
 
 @pytest.hookimpl(wrapper=True)

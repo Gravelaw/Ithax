@@ -362,6 +362,9 @@ def test_a_test_outside_the_lane_may_open_no_document(tmp_path: Path) -> None:
     files = {
         "test_at_import.py": f"{read}\ndef test_a(): pass\n",
         "test_at_run.py": f"def test_b():\n    {read}\ndef test_c(): pass\n",
+        "test_ids.py": "import pytest\n"
+        f"def read(value):\n    {read}\n    return 'x'\n"
+        "@pytest.mark.parametrize('value', [1], ids=read)\ndef test_e(value): pass\n",
         "test_lane.py": f"def test_d():\n    {read}\n",
         "conftest.py": "import lane_files as f\nf._watched = lambda p: True\n"
         "f._in_lane = lambda p: p.stem == 'test_lane'\n",
@@ -373,6 +376,7 @@ def test_a_test_outside_the_lane_may_open_no_document(tmp_path: Path) -> None:
         "test_b": "FAILED",
         "test_c": "PASSED",
         "test_d": "PASSED",
+        "test_e": "FAILED",
     }
     assert "outside the docs lane opened documents: ['docs/specs/overview.md']" in printed
 
