@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" role="img" aria-labelledby="title desc">
+  <title id="title">Wireframe 10: Canvas of a system dynamics model (stock-and-flow diagram)</title>
+  <desc id="desc">The Canvas screen of a system_dynamics model, the Drug infusion template of spec 5 with one inflow and one auxiliary added as examples. The palette offers Stock, Flow and Auxiliary only. A stock is a square-cornered rectangle with its id and starting amount; a flow is a double-line pipe with a valve and an arrowhead at its to end, its id and rate under the valve; an open end is a cloud, outside the model; an auxiliary is a circle. Thin curved arrows are information links, read from the expressions and never stored. A chip names each parameter an expression uses. The flow elimination_flow is selected and the side panel shows its From and To pickers, its rate with the model time unit, a list of names to insert, Reverse and Delete.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#547076"/>
+    </marker>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#BBB49D"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1280" height="800" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <!-- Navigation rail: the seven screens of spec 3 -->
+  <rect x="0" y="0" width="72" height="800" rx="0" fill="#F7EEDC" stroke="none" stroke-width="1"/>
+  <line x1="72" y1="0" x2="72" y2="800" stroke="#CABD9E" stroke-width="1"/>
+  <svg x="24" y="62" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z"/></g></svg>
+  <text x="36" y="102" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Home</text>
+  <rect x="0" y="120" width="72" height="56" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <rect x="0" y="120" width="3" height="56" rx="0" fill="#1C4286" stroke="none" stroke-width="1"/>
+  <svg x="24" y="126" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#1C4286"><path d="M245.66,85.66l-32,32a8,8,0,0,1-11.32-11.32L220.69,88H208c-38.67,0-46.59,19-56.62,43.08C141.05,155.88,129.33,184,80,184H79a32,32,0,1,1,0-16h1c38.67,0,46.59-19,56.62-43.08C147,100.12,158.67,72,208,72h12.69L202.34,53.66a8,8,0,0,1,11.32-11.32l32,32A8,8,0,0,1,245.66,85.66Z"/></g></svg>
+  <text x="36" y="166" font-family="sans-serif" font-size="12" font-weight="600" fill="#34454C" text-anchor="middle">Canvas</text>
+  <svg x="24" y="190" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM40,112H80v32H40Zm56,0H216v32H96ZM216,64V96H40V64ZM40,160H80v32H40Zm176,32H96V160H216v32Z"/></g></svg>
+  <text x="36" y="230" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Data</text>
+  <svg x="24" y="254" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M221.69,199.77,160,96.92V40h8a8,8,0,0,0,0-16H88a8,8,0,0,0,0,16h8V96.92L34.31,199.77A16,16,0,0,0,48,224H208a16,16,0,0,0,13.72-24.23ZM110.86,103.25A7.93,7.93,0,0,0,112,99.14V40h32V99.14a7.93,7.93,0,0,0,1.14,4.11L183.36,167c-12,2.37-29.07,1.37-51.75-10.11-15.91-8.05-31.05-12.32-45.22-12.81ZM48,208l28.54-47.58c14.25-1.74,30.31,1.85,47.82,10.72,19,9.61,35,12.88,48,12.88a69.89,69.89,0,0,0,19.55-2.7L208,208Z"/></g></svg>
+  <text x="36" y="294" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Experiment</text>
+  <svg x="24" y="318" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/></g></svg>
+  <text x="36" y="358" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Run monitor</text>
+  <svg x="24" y="382" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/></g></svg>
+  <text x="36" y="422" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Results</text>
+  <svg x="24" y="446" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></g></svg>
+  <text x="36" y="486" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Settings</text>
+  <!-- Top bar: project, save state, undo/redo, experiment, Run with its reason -->
+  <rect x="72" y="0" width="1208" height="48" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <line x1="72" y1="48" x2="1280" y2="48" stroke="#CABD9E" stroke-width="1"/>
+  <text x="92" y="30" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">Drug infusion</text>
+  <circle cx="262" cy="25" r="5" fill="#1A7444" stroke="none" stroke-width="1"/>
+  <text x="274" y="30" font-family="sans-serif" font-size="13" font-weight="400" fill="#1A7444" text-anchor="start">Saved</text>
+  <rect x="360" y="10" width="64" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <svg x="366" y="17" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true"><g fill="#34454C"><path d="M232,144a64.07,64.07,0,0,1-64,64H80a8,8,0,0,1,0-16h88a48,48,0,0,0,0-96H51.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48A8,8,0,0,1,85.66,45.66L51.31,80H168A64.07,64.07,0,0,1,232,144Z"/></g></svg><text x="400" y="29" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="middle">Undo</text>
+  <rect x="432" y="10" width="64" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <svg x="438" y="17" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true"><g fill="#34454C"><path d="M170.34,130.34,204.69,96H88a48,48,0,0,0,0,96h88a8,8,0,0,1,0,16H88A64,64,0,0,1,88,80H204.69L170.34,45.66a8,8,0,0,1,11.32-11.32l48,48a8,8,0,0,1,0,11.32l-48,48a8,8,0,0,1-11.32-11.32Z"/></g></svg><text x="472" y="29" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="middle">Redo</text>
+  <text x="796" y="30" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Experiment</text>
+  <rect x="866" y="10" width="120" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="876" y="29" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">base</text>
+  <text x="974" y="29" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <rect x="1000" y="8" width="80" height="32" rx="4" fill="#1C4286" stroke="#1C4286" stroke-width="1"/>
+  <svg x="1012" y="17" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true"><g fill="#FDFAF4"><path d="M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z"/></g></svg>
+  <text x="1034" y="29" font-family="sans-serif" font-size="14" font-weight="600" fill="#FDFAF4" text-anchor="start">Run</text>
+  <rect x="72" y="48" width="208" height="752" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <path d="M280 48V800" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <rect x="281" y="49" width="679" height="591" rx="0" fill="#F9F3E5" stroke="none" stroke-width="1"/>
+  <rect x="281" y="49" width="679" height="591" rx="0" fill="url(#dots)" stroke="none" stroke-width="1"/>
+  <rect x="281" y="640" width="679" height="160" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <path d="M280 640H960" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <text x="297" y="664" font-family="sans-serif" font-size="15" font-weight="600" fill="#34454C" text-anchor="start">Problems</text>
+  <text x="376" y="664" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">No problems</text>
+  <rect x="960" y="48" width="320" height="752" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <path d="M960 48V800" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <!-- Palette: the component types of the system_dynamics domain -->
+  <text x="88" y="76" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">Add</text>
+  <rect x="88" y="88" width="176" height="36" rx="4" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
+  <rect x="100" y="98" width="20" height="16" rx="0" fill="none" stroke="#00978D" stroke-width="1.5"/>
+  <text x="130" y="111" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">Stock</text>
+  <rect x="88" y="130" width="176" height="36" rx="4" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
+  <path d="M98 145H122M98 151H122" fill="none" stroke="#00978D" stroke-width="1.5"/>
+  <path d="M106 142L114 154V142L106 154Z" fill="#FDFAF4" stroke="#00978D" stroke-width="1.2"/>
+  <text x="130" y="153" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">Flow</text>
+  <rect x="88" y="172" width="176" height="36" rx="4" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
+  <circle cx="110" cy="190" r="8" fill="none" stroke="#BB7125" stroke-width="1.5"/>
+  <text x="130" y="195" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">Auxiliary</text>
+  <text x="88" y="236" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Flow: click where it starts,</text>
+  <text x="88" y="254" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">then where it ends. Empty</text>
+  <text x="88" y="272" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">canvas is outside the model.</text>
+  <!-- Stocks, pipes, clouds, links: the Drug infusion template, with an example inflow and auxiliary added -->
+  <rect x="306" y="250" width="112" height="64" rx="0" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1.5"/>
+  <text x="362" y="278" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">bag</text>
+  <text x="362" y="298" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">starts at 1000</text>
+  <rect x="566" y="250" width="112" height="64" rx="0" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1.5"/>
+  <text x="622" y="278" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">body</text>
+  <text x="622" y="298" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">starts at 0</text>
+  <rect x="826" y="250" width="112" height="64" rx="0" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1.5"/>
+  <text x="882" y="278" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">eliminated</text>
+  <text x="882" y="298" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">starts at 0</text>
+  <path d="M418 279H556M418 285H556" fill="none" stroke="#547076" stroke-width="1.5"/>
+  <path d="M555 274L565 282L555 290Z" fill="#547076" stroke="#547076" stroke-width="1"/>
+  <path d="M482 273L502 291V273L482 291Z" fill="#FDFAF4" stroke="#547076" stroke-width="1.5"/>
+  <text x="492" y="316" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">infusion</text>
+  <text x="492" y="332" font-family="monospace" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">$infusion_rate</text>
+  <rect x="427.3" y="340" width="129.39999999999998" height="20" rx="10" fill="#F7EEDC" stroke="#CABD9E" stroke-width="1"/>
+  <text x="492" y="354" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">uses infusion_rate</text>
+  <path d="M678 279H816M678 285H816" fill="none" stroke="#547076" stroke-width="1.5"/>
+  <path d="M815 274L825 282L815 290Z" fill="#547076" stroke="#547076" stroke-width="1"/>
+  <rect x="734" y="264" width="36" height="36" rx="6" fill="none" stroke="#1C4286" stroke-width="2.5"/>
+  <path d="M742 273L762 291V273L742 291Z" fill="#FDFAF4" stroke="#547076" stroke-width="1.5"/>
+  <text x="752" y="316" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">elimination_flow</text>
+  <text x="752" y="332" font-family="monospace" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">$elimination * body</text>
+  <rect x="693.6" y="340" width="116.8" height="20" rx="10" fill="#F7EEDC" stroke="#CABD9E" stroke-width="1"/>
+  <text x="752" y="354" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">uses elimination</text>
+  <path d="M640 250C660 205 725 205 746 262" fill="none" stroke="#547076" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <text x="694" y="206" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">body is in the rate</text>
+  <path d="M464 479a9 9 0 0 1 1 -17a11 11 0 0 1 20 -3a9 9 0 0 1 10 20z" fill="#FDFAF4" stroke="#547076" stroke-width="1.5"/>
+  <path d="M500 463H619V326M500 469H625V326" fill="none" stroke="#547076" stroke-width="1.5"/>
+  <path d="M614 325L622 315L630 325Z" fill="#547076" stroke="#547076" stroke-width="1"/>
+  <path d="M550 457L570 475V457L550 475Z" fill="#FDFAF4" stroke="#547076" stroke-width="1.5"/>
+  <text x="560" y="500" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">booster</text>
+  <text x="560" y="516" font-family="monospace" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">dose</text>
+  <text x="462" y="446" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">outside the model</text>
+  <circle cx="760" cy="480" r="38" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1.5"/>
+  <text x="760" y="478" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">dose</text>
+  <text x="760" y="495" font-family="monospace" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">body / 50</text>
+  <path d="M722 474C680 440 620 430 572 456" fill="none" stroke="#547076" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M668 315C690 350 720 400 738 442" fill="none" stroke="#547076" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="296" y="592" width="36" height="32" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="314" y="613" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">+</text>
+  <rect x="336" y="592" width="36" height="32" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="354" y="613" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">−</text>
+  <rect x="376" y="592" width="36" height="32" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="394" y="613" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">Fit</text>
+  <text x="424" y="613" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">100%</text>
+  <text x="297" y="692" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">booster and dose are examples; the template holds the three stocks and the two upper flows.</text>
+  <!-- Side panel: the selected flow -->
+  <text x="976" y="78" font-family="sans-serif" font-size="20" font-weight="600" fill="#34454C" text-anchor="start">elimination_flow</text>
+  <text x="1150" y="78" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">flow</text>
+  <text x="976" y="108" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Id</text>
+  <rect x="976" y="117" width="146" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="137" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">elimination_flow</text>
+  <text x="1138" y="108" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Label (optional)</text>
+  <rect x="1138" y="117" width="126" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1147" y="137" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start"></text>
+  <text x="976" y="186" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">Settings</text>
+  <text x="976" y="212" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">From</text>
+  <rect x="976" y="221" width="136" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="241" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">body</text>
+  <text x="1098" y="240" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <text x="1128" y="212" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">To</text>
+  <rect x="1128" y="221" width="136" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1137" y="241" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">eliminated</text>
+  <text x="1250" y="240" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <text x="976" y="266" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">“Outside the model” is a choice in both.</text>
+  <text x="976" y="300" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Rate, per h</text>
+  <rect x="976" y="309" width="288" height="56" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="330" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">$elimination * body</text>
+  <text x="976" y="384" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Insert a name</text>
+  <rect x="976" y="393" width="288" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="413" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Stocks, flows, auxiliaries, parameters</text>
+  <text x="1250" y="412" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <text x="976" y="442" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Or click an item on the canvas while typing here.</text>
+  <rect x="976" y="464" width="100" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1026" y="484" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">Reverse</text>
+  <rect x="1088" y="464" width="100" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1138" y="484" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">Delete</text>
+  <text x="976" y="524" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">Position x 752 y 282</text>
+</svg>

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" role="img" aria-labelledby="title desc">
+  <title id="title">Wireframe 11: Canvas of an agent model (populations, states and transitions)</title>
+  <desc id="desc">The Canvas screen of an agent model, the Epidemic among people template of spec 5. The palette offers Population, State and Transition. The population is a container with its id and number of agents; its three states are rounded boxes inside it, each with its starting count. A transition is a solid arrow from one state to another of the same population, with a label holding its id and rate; the contact setting is a dashed line from the contact state to the label with the words by contact with. The transition recovery is selected and the side panel shows its population, from, to, rate and contact fields. An inset shows the panel of a population: the number of agents and one row per state with its starting count.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#547076"/>
+    </marker>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#BBB49D"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1280" height="800" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <!-- Navigation rail: the seven screens of spec 3 -->
+  <rect x="0" y="0" width="72" height="800" rx="0" fill="#F7EEDC" stroke="none" stroke-width="1"/>
+  <line x1="72" y1="0" x2="72" y2="800" stroke="#CABD9E" stroke-width="1"/>
+  <svg x="24" y="62" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z"/></g></svg>
+  <text x="36" y="102" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Home</text>
+  <rect x="0" y="120" width="72" height="56" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <rect x="0" y="120" width="3" height="56" rx="0" fill="#1C4286" stroke="none" stroke-width="1"/>
+  <svg x="24" y="126" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#1C4286"><path d="M245.66,85.66l-32,32a8,8,0,0,1-11.32-11.32L220.69,88H208c-38.67,0-46.59,19-56.62,43.08C141.05,155.88,129.33,184,80,184H79a32,32,0,1,1,0-16h1c38.67,0,46.59-19,56.62-43.08C147,100.12,158.67,72,208,72h12.69L202.34,53.66a8,8,0,0,1,11.32-11.32l32,32A8,8,0,0,1,245.66,85.66Z"/></g></svg>
+  <text x="36" y="166" font-family="sans-serif" font-size="12" font-weight="600" fill="#34454C" text-anchor="middle">Canvas</text>
+  <svg x="24" y="190" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM40,112H80v32H40Zm56,0H216v32H96ZM216,64V96H40V64ZM40,160H80v32H40Zm176,32H96V160H216v32Z"/></g></svg>
+  <text x="36" y="230" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Data</text>
+  <svg x="24" y="254" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M221.69,199.77,160,96.92V40h8a8,8,0,0,0,0-16H88a8,8,0,0,0,0,16h8V96.92L34.31,199.77A16,16,0,0,0,48,224H208a16,16,0,0,0,13.72-24.23ZM110.86,103.25A7.93,7.93,0,0,0,112,99.14V40h32V99.14a7.93,7.93,0,0,0,1.14,4.11L183.36,167c-12,2.37-29.07,1.37-51.75-10.11-15.91-8.05-31.05-12.32-45.22-12.81ZM48,208l28.54-47.58c14.25-1.74,30.31,1.85,47.82,10.72,19,9.61,35,12.88,48,12.88a69.89,69.89,0,0,0,19.55-2.7L208,208Z"/></g></svg>
+  <text x="36" y="294" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Experiment</text>
+  <svg x="24" y="318" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"/></g></svg>
+  <text x="36" y="358" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Run monitor</text>
+  <svg x="24" y="382" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/></g></svg>
+  <text x="36" y="422" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Results</text>
+  <svg x="24" y="446" width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#547076"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></g></svg>
+  <text x="36" y="486" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">Settings</text>
+  <!-- Top bar: project, save state, undo/redo, experiment, Run with its reason -->
+  <rect x="72" y="0" width="1208" height="48" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <line x1="72" y1="48" x2="1280" y2="48" stroke="#CABD9E" stroke-width="1"/>
+  <text x="92" y="30" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="start">Epidemic among people</text>
+  <circle cx="262" cy="25" r="5" fill="#1A7444" stroke="none" stroke-width="1"/>
+  <text x="274" y="30" font-family="sans-serif" font-size="13" font-weight="400" fill="#1A7444" text-anchor="start">Saved</text>
+  <rect x="360" y="10" width="64" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <svg x="366" y="17" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true"><g fill="#34454C"><path d="M232,144a64.07,64.07,0,0,1-64,64H80a8,8,0,0,1,0-16h88a48,48,0,0,0,0-96H51.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48A8,8,0,0,1,85.66,45.66L51.31,80H168A64.07,64.07,0,0,1,232,144Z"/></g></svg><text x="400" y="29" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="middle">Undo</text>
+  <rect x="432" y="10" width="64" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <svg x="438" y="17" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true"><g fill="#34454C"><path d="M170.34,130.34,204.69,96H88a48,48,0,0,0,0,96h88a8,8,0,0,1,0,16H88A64,64,0,0,1,88,80H204.69L170.34,45.66a8,8,0,0,1,11.32-11.32l48,48a8,8,0,0,1,0,11.32l-48,48a8,8,0,0,1-11.32-11.32Z"/></g></svg><text x="472" y="29" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="middle">Redo</text>
+  <text x="796" y="30" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Experiment</text>
+  <rect x="866" y="10" width="120" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="876" y="29" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">base</text>
+  <text x="974" y="29" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <rect x="1000" y="8" width="80" height="32" rx="4" fill="#1C4286" stroke="#1C4286" stroke-width="1"/>
+  <svg x="1012" y="17" width="14" height="14" viewBox="0 0 256 256" aria-hidden="true"><g fill="#FDFAF4"><path d="M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z"/></g></svg>
+  <text x="1034" y="29" font-family="sans-serif" font-size="14" font-weight="600" fill="#FDFAF4" text-anchor="start">Run</text>
+  <rect x="72" y="48" width="208" height="752" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <path d="M280 48V800" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <rect x="281" y="49" width="679" height="591" rx="0" fill="#F9F3E5" stroke="none" stroke-width="1"/>
+  <rect x="281" y="49" width="679" height="591" rx="0" fill="url(#dots)" stroke="none" stroke-width="1"/>
+  <rect x="281" y="640" width="679" height="160" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <path d="M280 640H960" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <text x="297" y="664" font-family="sans-serif" font-size="15" font-weight="600" fill="#34454C" text-anchor="start">Problems</text>
+  <text x="376" y="664" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">No problems</text>
+  <rect x="960" y="48" width="320" height="752" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
+  <path d="M960 48V800" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <text x="88" y="76" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">Add</text>
+  <rect x="88" y="88" width="176" height="36" rx="4" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
+  <rect x="100" y="97" width="20" height="18" rx="3" fill="none" stroke="#4F4086" stroke-width="1.5"/>
+  <path d="M100 103H120" fill="none" stroke="#4F4086" stroke-width="1.5"/>
+  <text x="130" y="111" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">Population</text>
+  <rect x="88" y="130" width="176" height="36" rx="4" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
+  <rect x="100" y="141" width="20" height="14" rx="6" fill="none" stroke="#4F4086" stroke-width="1.5"/>
+  <text x="130" y="153" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">State</text>
+  <rect x="88" y="172" width="176" height="36" rx="4" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
+  <path d="M99 190H118" fill="none" stroke="#4F4086" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="130" y="195" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">Transition</text>
+  <text x="88" y="236" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">State: click inside a population.</text>
+  <text x="88" y="254" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Transition: click a state, then</text>
+  <text x="88" y="272" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">another of the same population.</text>
+  <!-- One population, its states, its transitions and its contact line -->
+  <rect x="300" y="140" width="640" height="380" rx="14" fill="#FDFAF4" stroke="#4F4086" stroke-width="1.5"/>
+  <path d="M300 180H940" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <text x="318" y="166" font-family="sans-serif" font-size="15" font-weight="600" fill="#34454C" text-anchor="start">people</text>
+  <text x="376" y="166" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">1,000 agents</text>
+  <rect x="836" y="147" width="90" height="26" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="881" y="164" font-family="sans-serif" font-size="12" font-weight="600" fill="#34454C" text-anchor="middle">Add state</text>
+  <rect x="320" y="300" width="120" height="56" rx="18" fill="#F7EEDC" stroke="#6D7E77" stroke-width="1.5"/>
+  <text x="380" y="325" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">susceptible</text>
+  <text x="380" y="343" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">990 at the start</text>
+  <rect x="560" y="300" width="120" height="56" rx="18" fill="#F7EEDC" stroke="#6D7E77" stroke-width="1.5"/>
+  <text x="620" y="325" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">infected</text>
+  <text x="620" y="343" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">10 at the start</text>
+  <rect x="800" y="300" width="120" height="56" rx="18" fill="#F7EEDC" stroke="#6D7E77" stroke-width="1.5"/>
+  <text x="860" y="325" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="middle">recovered</text>
+  <text x="860" y="343" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="middle">0 at the start</text>
+  <path d="M440 328H556" fill="none" stroke="#547076" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M680 328H796" fill="none" stroke="#1C4286" stroke-width="3" marker-end="url(#arrow)"/>
+  <rect x="452" y="246" width="92" height="38" rx="8" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
+  <text x="498" y="262" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">infection</text>
+  <text x="498" y="277" font-family="monospace" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">$beta</text>
+  <rect x="692" y="246" width="92" height="38" rx="8" fill="#FDFAF4" stroke="#1C4286" stroke-width="2.5"/>
+  <text x="738" y="262" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">recovery</text>
+  <text x="738" y="277" font-family="monospace" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">$gamma</text>
+  <path d="M498 284V326" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <path d="M738 284V326" fill="none" stroke="#1C4286" stroke-width="1"/>
+  <path d="M620 300C620 220 590 214 546 252" fill="none" stroke="#BB7125" stroke-width="1.5" stroke-dasharray="8 5"/>
+  <circle cx="546" cy="254" r="4" fill="#BB7125" stroke="#BB7125" stroke-width="1.5"/>
+  <rect x="538" y="216" width="110" height="20" rx="10" fill="#F7EEDC" stroke="#CABD9E" stroke-width="1"/>
+  <text x="593" y="230" font-family="sans-serif" font-size="11" font-weight="400" fill="#547076" text-anchor="middle">by contact with</text>
+  <text x="318" y="498" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">A transition joins two states of one population. Drag the corner to resize.</text>
+  <path d="M926 516L936 506M932 516L936 512" fill="none" stroke="#6D7E77" stroke-width="1.5"/>
+  <rect x="296" y="592" width="36" height="32" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="314" y="613" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">+</text>
+  <rect x="336" y="592" width="36" height="32" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="354" y="613" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">−</text>
+  <rect x="376" y="592" width="36" height="32" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="394" y="613" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">Fit</text>
+  <text x="424" y="613" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">100%</text>
+  <text x="976" y="78" font-family="sans-serif" font-size="20" font-weight="600" fill="#34454C" text-anchor="start">recovery</text>
+  <text x="1070" y="78" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">transition</text>
+  <text x="976" y="108" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Id</text>
+  <rect x="976" y="117" width="136" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="137" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">recovery</text>
+  <text x="1128" y="108" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Label (optional)</text>
+  <rect x="1128" y="117" width="136" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1137" y="137" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start"></text>
+  <text x="976" y="186" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">Settings</text>
+  <text x="976" y="212" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Population</text>
+  <rect x="976" y="221" width="288" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="241" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">people</text>
+  <text x="1250" y="240" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <text x="976" y="274" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">From</text>
+  <rect x="976" y="283" width="136" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="303" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">infected</text>
+  <text x="1098" y="302" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <text x="1128" y="274" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">To</text>
+  <rect x="1128" y="283" width="136" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1137" y="303" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">recovered</text>
+  <text x="1250" y="302" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <text x="976" y="336" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Rate</text>
+  <rect x="976" y="345" width="200" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="365" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">gamma</text>
+  <rect x="1188" y="345" width="76" height="30" rx="4" fill="#F7EEDC" stroke="#CABD9E" stroke-width="1"/>
+  <text x="1226" y="365" font-family="sans-serif" font-size="12" font-weight="400" fill="#34454C" text-anchor="middle">Param: on</text>
+  <text x="976" y="398" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">By contact with (optional)</text>
+  <rect x="976" y="407" width="288" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="427" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">None</text>
+  <text x="1250" y="426" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">v</text>
+  <rect x="976" y="462" width="100" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1026" y="482" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="middle">Delete</text>
+  <!-- Inset: a population selected -->
+  <path d="M976 520H1264" fill="none" stroke="#CABD9E" stroke-width="1"/>
+  <text x="976" y="546" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Inset: a population selected</text>
+  <text x="976" y="570" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">Agents</text>
+  <rect x="976" y="579" width="136" height="30" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="599" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">1000</text>
+  <text x="976" y="632" font-family="sans-serif" font-size="12" font-weight="600" fill="#547076" text-anchor="start">States and how many start there</text>
+  <rect x="976" y="642" width="150" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="661" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">susceptible</text>
+  <rect x="1134" y="642" width="66" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1142" y="661" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">990</text>
+  <text x="1210" y="661" font-family="sans-serif" font-size="12" font-weight="600" fill="#1C4286" text-anchor="start">Remove</text>
+  <rect x="976" y="678" width="150" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="697" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">infected</text>
+  <rect x="1134" y="678" width="66" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1142" y="697" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">10</text>
+  <text x="1210" y="697" font-family="sans-serif" font-size="12" font-weight="600" fill="#1C4286" text-anchor="start">Remove</text>
+  <rect x="976" y="714" width="150" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="985" y="733" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">recovered</text>
+  <rect x="1134" y="714" width="66" height="28" rx="4" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
+  <text x="1142" y="733" font-family="monospace" font-size="13" font-weight="400" fill="#34454C" text-anchor="start"></text>
+  <text x="1210" y="733" font-family="sans-serif" font-size="12" font-weight="600" fill="#1C4286" text-anchor="start">Remove</text>
+  <text x="976" y="770" font-family="sans-serif" font-size="13" font-weight="600" fill="#1C4286" text-anchor="start">+ Add state</text>
+</svg>

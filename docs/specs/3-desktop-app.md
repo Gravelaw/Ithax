@@ -1135,7 +1135,6 @@ If a finding contradicts this spec, update the spec first.
 - **M27 · Windows installer** (F5, #848).
   How Ithax is packaged, signed, installed and updated on Windows, and its memory cost on a low-tier machine.
 - **M23a · Notations.** How stock-and-flow editors (Vensim, Stella, Insight Maker, NetLogo's modeller, XMILE's views), statechart and agent tools (AnyLogic, Mesa), Modelica editors (OMEdit) and reliability tools draw and edit their models, and what React Flow gives for nested nodes, custom lines and layout: `docs/research/spec-3-canvas-notations.md`.
-  The survey in `docs/design/canvas-redesign.md` is its start.
 - **Phase 3 · Engine packaging.** Environment managers that can install compiled solvers reproducibly.
 
 ## Acceptance tests
@@ -1192,6 +1191,8 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles and action tables of the stock-and-flow canvas, the agents canvas and the outline.
+  No behaviour changes.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
