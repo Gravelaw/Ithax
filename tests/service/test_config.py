@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from ithax.service import config
 from ithax.service.config import (
     default_templates_dir,
     default_ui_dir,
@@ -47,6 +48,19 @@ class TestDefaultFolders:
         checkout.mkdir()
         (prefix / "share" / "ithax" / installed_part).mkdir(parents=True)
         assert finder(checkout, str(prefix)) == prefix / "share" / "ithax" / installed_part
+
+    def test_the_wheel_s_own_folder_is_used_when_neither_has_one(
+        self,
+        finder: Finder,
+        checkout_part: Path,
+        installed_part: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        in_the_wheel = tmp_path / "ithax" / "_share"
+        (in_the_wheel / installed_part).mkdir(parents=True)
+        monkeypatch.setattr(config, "_IN_THE_WHEEL", in_the_wheel)
+        assert finder(tmp_path / "none", str(tmp_path / "python")) == in_the_wheel / installed_part
 
     def test_a_file_is_not_a_folder(
         self, finder: Finder, checkout_part: Path, installed_part: Path, tmp_path: Path

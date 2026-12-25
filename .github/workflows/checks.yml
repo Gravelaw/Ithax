@@ -460,6 +460,52 @@ jobs:
         env:
           PYTEST_ADDOPTS: "-o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true"
 
+  # The native Windows preview (#833): the wheel with the interface in it, from the interface
+  # that its own job built, installed as a user installs it and brought to a first template
+  # result.
+  windows-preview:
+    needs: [changes, interface]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The wheel holds the templates as they are in the repository.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - run: uv run --no-project --python 3.13 scripts/package_wheel.py --prebuilt
+      # As README.md "Try the Windows preview" says, in the PowerShell that Windows has.
+      - run: uv tool install --python 3.13 --overrides (Resolve-Path ithax-*-pins.txt) (Resolve-Path ithax-*.whl)
+        shell: powershell
+        working-directory: dist/wheel
+      - name: Reach a first template result
+        run: |
+          python="$(uv tool dir)/ithax/Scripts/python.exe"
+          "$python" -I scripts/installed_pins.py dist/wheel/ithax-*-pins.txt
+          "$python" -I -m ithax.install_check
+          "$(uv tool dir --bin)/ithax-mcp.exe" --help
+          "$python" -I tests/linux_package/first_result.py --launcher "$(uv tool dir --bin)/ithax.exe"
+      # As README.md says: the service still runs, and Windows removes no file in use.
+      - name: Stop the service and uninstall
+        shell: powershell
+        run: |
+          Stop-Process -Id (Get-Content $env:APPDATA\ithax\service.json | ConvertFrom-Json).pid -PassThru | Wait-Process
+          uv tool uninstall ithax
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ithax-windows-preview
+          path: dist/wheel/ithax-*
+          retention-days: 14
+
   # docs/DECISIONS.md is append-only (the Phase 1 log, frozen from Phase 2 by P15): lines were
   # lost from it in two merges, #189 and #213. A pull request is compared with its merge base
   # with the branch it goes into; a push with the commit before it.
@@ -481,7 +527,7 @@ jobs:
   # as a failure here, so a red or missing job can never be merged past.
   all-green:
     if: always()
-    needs: [changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote, windows]
+    needs: [changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote, windows, windows-preview]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -490,7 +536,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           DOCS: ${{ needs.docs.result }}
           DECISIONS: ${{ needs.decisions.result }}
-          HEAVY: ${{ needs.lint.result }} ${{ needs.checks.result }} ${{ needs.coverage.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }} ${{ needs.windows.result }}
+          HEAVY: ${{ needs.lint.result }} ${{ needs.checks.result }} ${{ needs.coverage.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }} ${{ needs.windows.result }} ${{ needs.windows-preview.result }}
         run: |
           echo "code=$CODE changes=$CHANGES docs=$DOCS decisions=$DECISIONS heavy=$HEAVY"
           fail() { echo "::error::$1"; exit 1; }
