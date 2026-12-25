@@ -34,6 +34,7 @@ from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.streams import agent_generator
 from ithax.model.validation import InstalledEngine
+from ithax.runs.manager import run_experiment
 from ithax.strict_json import encode_json, read_json_object_file
 
 ENGINES = (InstalledEngine("mesa", ("agent",)),)
@@ -475,6 +476,16 @@ def test_a_run_writes_both_tables_for_each_replication(tmp_path: Path) -> None:
     timeseries = results.tables["timeseries"].to_pylist()
     times = sorted({row["time_s"] for row in timeseries})
     assert times == [k * 2 * 86_400.0 for k in range(11)]
+
+
+def test_the_label_says_that_the_range_covers_chance_not_the_step(tmp_path: Path) -> None:
+    """#806: "2 replications, 95% confidence" read as the whole uncertainty."""
+    outcome = run_experiment(MesaAdapter(), loaded(), "base", tmp_path)
+    assert outcome.summary is not None
+    assert outcome.summary["fidelity_label"] == (
+        "Standard: step 1/2 d (the range covers chance, not the step), "
+        "2 replications of 20 d, 95% confidence"
+    )
 
 
 def test_the_scenario_value_reaches_the_engine_in_si(tmp_path: Path) -> None:

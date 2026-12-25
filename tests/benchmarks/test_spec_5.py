@@ -68,6 +68,7 @@ def test_every_case_states_its_rule_and_source() -> None:
         "oscillator",
         "predator_prey",
         "sir_agents",
+        "sir_agents_fast",
         "sir_system_dynamics",
     ]
     for case in CASES:
@@ -204,3 +205,21 @@ def test_a_wrong_answer_at_a_new_project_s_step_is_flagged(
     [warning] = outcome.summary["warnings"]
     assert warning["code"] == "W212" and warning["path"] == "/experiments/0/time_step"
     assert metric in warning["message"] and f"{found:.4g}" in warning["message"]
+
+
+@pytest.mark.benchmark
+def test_an_agent_answer_at_a_step_of_a_day_is_flagged_and_the_hint_mends_it(
+    tmp_path: Path,
+) -> None:
+    """#806: at 1 d the peak was 1,911 against 1,519, with a likely range of 30 around it."""
+    document, [row] = read_case("sir_agents_fast")
+    short = document["experiments"][0]["time_step"]
+    document["experiments"][0]["time_step"] = "1 d"
+    result = load_document(document)
+    [warning] = result.issues
+    assert (warning.code, warning.path) == ("W207", "/experiments/0/time_step")
+    assert f"a 'time_step' of {short} or shorter" in warning.hint
+    peaks = [
+        found["value"] for found in run_case(document, tmp_path) if found["metric"] == row["metric"]
+    ]
+    assert statistics.fmean(peaks) == pytest.approx(1_911, rel=0.02)
