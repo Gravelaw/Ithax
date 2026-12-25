@@ -28,6 +28,7 @@ def limits(inputs: dict[str, Any]) -> list[dict[str, Any]]:
     return [dict(zip(names, row, strict=True)) for row in table.rows]
 
 
+@pytest.mark.benchmark
 @pytest.mark.parametrize(
     ("job", "printed", "formula", "index"),
     [

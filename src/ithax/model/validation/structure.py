@@ -328,6 +328,35 @@ def _reserved(entries: Sequence[_Entry], reserved: dict[str, str]) -> list[Issue
     ]
 
 
+def absenteeism_issues(model: Model) -> list[Issue]:
+    """E123 for the ``shift`` of a pool's ``absenteeism`` when a schedule targets the pool:
+    its shifts are then the schedule's, and the length would be read by nothing (#782)."""
+    schedules = {
+        component.settings.get("target"): component.id
+        for component in reversed(model.components)
+        if component.type == "schedule"
+    }
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        absence = component.settings.get("absenteeism")
+        if not isinstance(absence, Mapping) or "shift" not in absence:
+            continue
+        schedule = schedules.get(component.id)
+        if schedule is None:
+            continue
+        issues.append(
+            _issue(
+                "E123",
+                ("components", index, "params", "absenteeism", "shift"),
+                f"{_quote(component.id)} has a 'shift' in its 'absenteeism' and is the target "
+                f"of the schedule {_quote(schedule)}, whose shifts are the pool's shifts.",
+                f"Remove 'shift', or remove the schedule {_quote(schedule)}.",
+                component.id,
+            )
+        )
+    return issues
+
+
 def setting_issues(model: Model) -> list[Issue]:
     """Settings that name other components or other settings' entries.
 
