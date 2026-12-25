@@ -3,7 +3,7 @@
     {
       "case": "plain",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -96,7 +96,7 @@
     {
       "case": "top three",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -205,7 +205,7 @@
     {
       "case": "sketch",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -314,7 +314,7 @@
     {
       "case": "two scenarios",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -433,7 +433,7 @@
     {
       "case": "pareto",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "pareto"
         },
@@ -538,7 +538,7 @@
     {
       "case": "late",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "late"
         },
@@ -650,7 +650,7 @@
     {
       "case": "kn default",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -753,7 +753,7 @@
     {
       "case": "kn baseline best",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -858,7 +858,7 @@
     {
       "case": "kn three scenarios",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -975,7 +975,7 @@
     {
       "case": "kn exhaustive",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -1077,7 +1077,7 @@
     {
       "case": "kn optuna",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -1181,7 +1181,7 @@
     {
       "case": "optuna stops early",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "mixed"
         },
@@ -1295,7 +1295,7 @@
     {
       "case": "nan candidate",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "nan"
         },
@@ -1401,7 +1401,7 @@
     {
       "case": "kn to its cap",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "flat"
         },
@@ -1505,7 +1505,7 @@
     {
       "case": "late, many groups",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "late"
         },
@@ -1617,7 +1617,7 @@
     {
       "case": "optuna far short",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "mixed"
         },
@@ -1823,7 +1823,7 @@
     {
       "case": "kn after optuna stops short",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "mixed"
         },
@@ -1941,7 +1941,7 @@
     {
       "case": "kn after an undefined objective",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "nan"
         },
@@ -2047,7 +2047,7 @@
     {
       "case": "kn with constraints",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2157,7 +2157,7 @@
     {
       "case": "kn in a sketch",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2258,7 +2258,7 @@
     {
       "case": "kn with one candidate",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2356,7 +2356,7 @@
     {
       "case": "few feasible",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2467,7 +2467,7 @@
     {
       "case": "budget 500",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2571,7 +2571,7 @@
     {
       "case": "budget 501",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2674,7 +2674,7 @@
     {
       "case": "budget 501 with constraints",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2787,7 +2787,7 @@
     {
       "case": "budget 501 in a sketch",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
@@ -2889,7 +2889,7 @@
     {
       "case": "budget 1",
       "model": {
-        "format_version": "0.21",
+        "format_version": "0.22",
         "meta": {
           "name": "bowl"
         },
