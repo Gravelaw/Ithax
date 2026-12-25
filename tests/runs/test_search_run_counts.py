@@ -353,12 +353,12 @@ def test_the_progress_bar_counts_the_same_plan(tmp_path: Path) -> None:
 
 
 UI_RUN_COUNT = ROOT / "ui" / "src" / "experiment" / "runCount.ts"
+UI_REGISTRY = ROOT / "ui" / "src" / "canvas" / "notations" / "registry.ts"
 
 
-def ui_constant(name: str) -> str:
-    """The text after ``export const <name>`` in ``ui/src/experiment/runCount.ts``, up to
-    its closing ``;``."""
-    text = UI_RUN_COUNT.read_text(encoding="utf-8")
+def ui_constant(name: str, source: Path = UI_RUN_COUNT) -> str:
+    """The text after ``export const <name>`` in ``source``, up to its closing ``;``."""
+    text = source.read_text(encoding="utf-8")
     start = text.index(f"export const {name}")
     return text[text.index("=", start) + 1 : text.index(";", start)]
 
@@ -376,8 +376,8 @@ def strings_of(literal: str) -> list[str]:
     return strings
 
 
-def ui_strings(name: str) -> list[str]:
-    return strings_of(ui_constant(name))
+def ui_strings(name: str, source: Path = UI_RUN_COUNT) -> list[str]:
+    return strings_of(ui_constant(name, source))
 
 
 def ui_number(name: str) -> int:
@@ -387,7 +387,7 @@ def ui_number(name: str) -> int:
 def test_the_interface_mirrors_the_search_s_rules() -> None:
     """Review r635f: every rule the interface copies from the service is held equal here,
     so that a change on one side fails until the other follows."""
-    assert ui_strings("DETERMINISTIC_DOMAINS") == list(DETERMINISTIC_DOMAINS)
+    assert ui_strings("DETERMINISTIC_DOMAINS", UI_REGISTRY) == list(DETERMINISTIC_DOMAINS)
     assert tuple(ui_strings("DEPARTURES")) == DEPARTURES
     numbers = {
         "CONFIRM_GROUP": CONFIRM_GROUP,

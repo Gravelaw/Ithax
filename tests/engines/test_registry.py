@@ -12,8 +12,8 @@ metadata, which ``pip install -e`` writes from ``pyproject.toml``.
 """
 
 import logging
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 
@@ -285,6 +285,79 @@ def test_three_entry_points_with_one_name_are_logged_once(
     installed += [FakeEntryPoint("dummy", DummyAdapter, value=f"e{n}:A") for n in range(3)]
     assert load_adapters() == {}
     assert len(warnings_in(caplog)) == 1
+
+
+def adapter_with(name: str, domains: object, *types: str) -> FakeEntryPoint:
+    """An entry point whose adapter gives the component types named, each a process block."""
+
+    class Adapter(DummyAdapter):
+        def capabilities(self) -> Capabilities:
+            blocks = {type_name: PROCESS_TYPES["server"] for type_name in types}
+            return replace(super().capabilities(), component_types=blocks)
+
+    Adapter.name = name
+    Adapter.domains = domains  # type: ignore[assignment]
+    return FakeEntryPoint(name, Adapter)
+
+
+def test_two_domains_with_one_component_type_name_are_both_left_out(
+    installed: list[object], caplog: pytest.LogCaptureFixture
+) -> None:
+    installed += [
+        adapter_with("flowsheets", ("flowsheet",), "source", "reactor"),
+        adapter_with("lines", ("process",), "source", "server"),
+        adapter_with("people", ("agent",), "population"),
+    ]
+    assert list(load_adapters()) == ["people"]
+    [message] = warnings_in(caplog)
+    assert "'flowsheets' and 'lines'" in message
+    assert "'source'" in message
+
+
+def test_two_engines_of_one_domain_may_describe_the_same_types(
+    installed: list[object], caplog: pytest.LogCaptureFixture
+) -> None:
+    installed += [
+        adapter_with("one", ("process",), "source", "server"),
+        adapter_with("other", ("process",), "source"),
+    ]
+    assert list(load_adapters()) == ["one", "other"]
+    assert warnings_in(caplog) == []
+
+
+@pytest.mark.parametrize(
+    "domains", [("optimization", "process"), ("process", "optimization"), ["process"]]
+)
+def test_an_adapter_that_shares_a_domain_may_share_a_type(
+    installed: list[object], domains: Sequence[str]
+) -> None:
+    """The order of its domains does not count, nor that a plugin gives them as a list."""
+    installed += [
+        adapter_with("one", ("process",), "server"),
+        adapter_with("two", domains, "server"),
+    ]
+    assert list(load_adapters()) == ["one", "two"]
+
+
+@pytest.mark.parametrize("domains", [5, "process"])
+def test_an_adapter_whose_domains_cannot_be_read_is_left_out_alone(
+    installed: list[object], caplog: pytest.LogCaptureFixture, domains: object
+) -> None:
+    installed += [
+        adapter_with("one", ("process",), "server"),
+        adapter_with("two", domains, "server"),
+    ]
+    assert list(load_adapters()) == ["one"]
+    assert "'two'" in warnings_in(caplog)[0]
+
+
+def test_no_two_of_the_products_domains_share_a_component_type_name() -> None:
+    names: dict[str, tuple[str, ...]] = {}
+    for adapter in installed_adapters().values():
+        capabilities = adapter.capabilities()
+        for type_name in capabilities.component_types:
+            assert names.setdefault(type_name, capabilities.domains) == capabilities.domains
+    assert {"server", "stock", "population"} <= set(names)
 
 
 def test_the_installed_process_adapter_is_discovered() -> None:

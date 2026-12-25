@@ -14,6 +14,7 @@ import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosp
 import { useCallback, useId, useState } from "react";
 import type { Model } from "../api/types";
 import type { Route } from "../app/router";
+import { notationOf } from "../canvas/notations/registry";
 import { editsWrite } from "../canvas/plans";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { runBlocked, WAIT } from "../canvas/Toolbar";
@@ -105,7 +106,8 @@ export function StepCard({
 
   const run = useCallback(() => {
     if (reason !== null || runBlocked(session.getState()) !== null) return;
-    const experiment = model.domain === "optimization" ? null : (template.experiment ?? null);
+    const experiment =
+      notationOf(model.domain).noExperiments === null ? (template.experiment ?? null) : null;
     void session.startRun(experiment).then((result) => {
       if (result?.kind !== "ok" || !mounted.current) return;
       update({ runId: result.data.run_id, predicted: learning.prediction });

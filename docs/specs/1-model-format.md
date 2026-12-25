@@ -126,7 +126,8 @@ Discovery mechanism, confirmed by the M2 research note (`docs/research/spec-1-pl
 The entry-point name is the adapter name that `run.engine` refers to and equals the class's `name`.
 Entry points are listed without importing them; each is then loaded inside a guard, and one that fails to import is left out and logged, never fatal.
 Two installed entry points with the same name are both left out and logged, without importing either; if that leaves no single engine for the model's `domain`, the issue is E102.
-A component type's name is unique across the installed adapters, since `GET /v1/schema` describes the types by name alone: two adapters whose `Capabilities` give one type name are a load error of the registry (#538, from M23a; `docs/decisions/2026-12-17-canvas-notations.md`), both left out and logged as two entry points of one name are, where the first adapter's description was kept and the second's lost without a word; a test fails when two of the product's own adapters share a type name.
+A component type's name belongs to one domain, since `GET /v1/schema` describes the types by name alone: two adapters with no domain in common whose `Capabilities` give one type name are a load error of the registry (#580; `docs/decisions/2026-12-17-canvas-notations.md`), both left out and logged as two entry points of one name are, where the first adapter's description was kept and the second's lost without a word; a test fails when two of the product's own domains share a type name.
+Two engines of one domain describe the same types, and both stay, so that `run.engine` can choose between them.
 The guard covers the whole load: importing the entry point, creating the class with no arguments, and calling `capabilities()`.
 One of the product's adapters imports its engine only where it runs, so the service does not load the engines (#658): an engine that is not installed is found at discovery, by its missing package metadata, and one that is installed but does not import fails its run with E190 and is reported by the package's installation check.
 An entry point that fails any of these, whose object does not provide the `EngineAdapter` methods, whose `capabilities()` does not return `Capabilities`, or whose class `name` differs from the entry-point name is left out and logged in the same way, since `run.engine` could not name it reliably.
@@ -886,6 +887,7 @@ Unreleased:
 - 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
 - 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.
 - 2026-12-25, an agent step that is long for its rates (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Validation issues" adds W207.
+- 2026-12-25, a component type's name in two domains (#580, M23a): "Engine contract" says that the registry leaves both adapters out, as built, and that two engines of one domain may describe the same types.
 
 2026-11-05, version 0.3, spec review council:
 

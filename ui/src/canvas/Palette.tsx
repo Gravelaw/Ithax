@@ -45,6 +45,8 @@ export interface PaletteGroup {
 export function paletteGroups(
   types: Record<string, ComponentType>,
   options: {
+    /** The model's domain: no other's types are listed. */
+    domain: string;
     filter: string;
     kind: Category | "all";
     order: PaletteOrder;
@@ -63,7 +65,7 @@ export function paletteGroups(
     );
   };
   const known = Object.keys(types).filter(
-    (type) => own<{ domain: string }>(types, type)?.domain === "process" && fits(type),
+    (type) => own<{ domain: string }>(types, type)?.domain === options.domain && fits(type),
   );
   const byName = (a: string, b: string) => typeName(a).localeCompare(typeName(b));
   if (options.order !== "kind") {
@@ -90,6 +92,7 @@ export function paletteGroups(
 
 export function Palette({
   types,
+  domain,
   counts,
   placing,
   carrying,
@@ -100,6 +103,7 @@ export function Palette({
   onAdd,
 }: {
   types: Record<string, ComponentType>;
+  domain: string;
   /** How many blocks of each type the model holds, for "Most used". */
   counts: Readonly<Record<string, number>>;
   placing: string | null;
@@ -118,7 +122,7 @@ export function Palette({
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState<Category | "all">("all");
   const [order, setOrder] = useState<PaletteOrder>("kind");
-  const groups = paletteGroups(types, { filter, kind, order, counts });
+  const groups = paletteGroups(types, { domain, filter, kind, order, counts });
 
   const { carries, putBack, endsCarry } = useCarry(onCarry, onDrop);
 

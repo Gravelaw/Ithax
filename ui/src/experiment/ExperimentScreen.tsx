@@ -27,6 +27,7 @@ import {
   WAIT_MODEL,
 } from "../canvas/ModelFrame";
 import { experiments, parameterOf, shown, splitQuantity, TIME_UNITS } from "../canvas/model";
+import { notationOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
@@ -141,16 +142,14 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
         );
       }}
     >
-      {({ state, model, session, writes }) =>
-        model.domain === "optimization" ? (
+      {({ state, model, session, writes }) => {
+        const { noExperiments } = notationOf(model.domain);
+        return noExperiments !== null ? (
           <section className="screen-body plan-experiment" aria-labelledby="experiment-heading">
             <h2 className="title" id="experiment-heading">
               Experiment
             </h2>
-            <p>
-              A plan has no experiments: it is solved once, so it has no run length, repeat runs or
-              scenarios. Its goal and limits are set on the Canvas.
-            </p>
+            <p>{noExperiments}</p>
             <button type="button" className="secondary" onClick={onCanvas}>
               Go to the canvas
             </button>
@@ -167,15 +166,15 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
             onChoose={setChosen}
             onCanvas={onCanvas}
           />
-        )
-      }
+        );
+      }}
     </ModelScreen>
   );
 }
 
 /** The experiment shown: the one chosen, else `base`, else the first; a plan has none. */
 function shownExperiment(model: Model, chosen: string | null): Experiment | undefined {
-  if (model.domain === "optimization") return undefined;
+  if (notationOf(model.domain).noExperiments !== null) return undefined;
   const listed = experiments(model);
   return (
     listed.find((item) => item.id === chosen) ??

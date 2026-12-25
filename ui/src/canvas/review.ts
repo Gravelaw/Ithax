@@ -27,6 +27,7 @@
 import type { Model } from "../api/types";
 import { counted } from "../components/counts";
 import { components, placeWords, pointer, settingPlaceWords, shown } from "./model";
+import { notationOf, nounOf } from "./notations/registry";
 import { hasOwn, own, record, setOwn } from "./own";
 import { renamedExpression } from "./sdExpression";
 
@@ -600,6 +601,7 @@ export function missingBlocks(
     return Array.isArray(found) ? found.filter(isPlain) : [];
   };
   const ids = new Set(items("components").map((item) => own(item, "id")));
+  const { wholeModelMeasures } = notationOf(own(model, "domain"));
   const named = [
     ...items("connections").flatMap((item) =>
       ["from", "to"].flatMap((end) =>
@@ -610,7 +612,7 @@ export function missingBlocks(
       items(`${noun}s`).flatMap((item) =>
         blockOf(own(item, "metric"))
           // `model.<measure>` is the whole process model's (`_metric_problem`), no block's.
-          .filter((block) => block !== "model" || own(model, "domain") !== "process")
+          .filter((block) => block !== "model" || !wholeModelMeasures)
           .map((block) => ({ block, by: `${noun} ${own(item, "id")}` })),
       ),
     ),
@@ -834,30 +836,10 @@ export function fieldChanges(before: unknown, after: unknown, at: string[] = [])
   return sameValue(before, after) ? [] : [{ path: pointer(at), before, after }];
 }
 
-const NOUNS: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.assign(
-  record<Readonly<Record<string, string>>>(),
-  {
-    process: Object.assign(record<string>(), {
-      components: "block",
-      connections: "connection",
-      parameters: "parameter",
-      experiments: "experiment",
-      objectives: "objective",
-      constraints: "constraint",
-    }),
-    optimization: Object.assign(record<string>(), {
-      variables: "decision",
-      constraints: "limit",
-      objective: "the goal",
-    }),
-  },
-);
-
 /** What a change is about, in the model's words: "block till", "the goal", "meta". */
 export function changeSubject(item: Change, domain: unknown): string {
   const { ref } = item;
-  const nouns = own<Record<string, string>>(NOUNS, String(domain)) ?? own(NOUNS, "process");
-  const noun = own<string>(nouns, ref.key) ?? ref.key;
+  const noun = nounOf(domain, ref.key);
   if (item.renamed !== undefined) return `${noun} ${item.renamed.from} → ${item.renamed.to}`;
   return ref.kind === "top" ? noun : `${noun} ${ref.id}`;
 }

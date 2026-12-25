@@ -11,6 +11,7 @@
 
 import type { Engine, Experiment, Model, Run, Summary } from "../api/types";
 import { parameterOf } from "../canvas/model";
+import { isDeterministic } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { counted, plural } from "../components/counts";
 import { timeSeconds } from "../results/display";
@@ -62,18 +63,14 @@ export interface RunCount {
   runs: number;
 }
 
-/** The domains whose run has one replication (`ithax.model.catalogue.DETERMINISTIC_DOMAINS`,
- * held equal by `tests/runs/test_search_run_counts.py`; spec 5): `replications` is not
- * allowed in them. */
-export const DETERMINISTIC_DOMAINS: readonly string[] = ["system_dynamics"];
-
 /** The runs a plain experiment asks for: scenarios (at least one) × repeat runs (one in a
  * deterministic domain, at most five in a sketch). */
 export function runCountOf(model: Model, experiment: Experiment): RunCount {
   const scenarios = Math.max(1, scenariosOf(experiment).length);
   // Review r635e: a system dynamics run is one replication, not spec 1's default of 30.
-  const deterministic = DETERMINISTIC_DOMAINS.includes(String(model.domain ?? "process"));
-  const asked = deterministic ? 1 : whole(own(experiment, "replications"), 2, DEFAULT_REPLICATIONS);
+  const asked = isDeterministic(model.domain)
+    ? 1
+    : whole(own(experiment, "replications"), 2, DEFAULT_REPLICATIONS);
   const replications = ran(model, asked);
   return { scenarios, replications, runs: scenarios * replications };
 }

@@ -102,6 +102,7 @@ import {
   splitEnd,
 } from "./model";
 import { NewLine } from "./NewLine";
+import { notationOf } from "./notations/registry";
 import { own, record } from "./own";
 import { Palette } from "./Palette";
 import { type AskedParameter, issueField } from "./Parameters";
@@ -210,7 +211,9 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
       </Waiting>
     );
   }
-  if (state.model.domain === "optimization") {
+  const { canvas } = notationOf(state.model.domain);
+  // A domain without a notation is still opened on the process canvas (issue 581 gives it the outline).
+  if (canvas === "plan") {
     return (
       <PlanScreen
         project={project}
@@ -1304,6 +1307,7 @@ function ProcessCanvas({
             <h1 className="visually-hidden">Canvas</h1>
             <Palette
               types={types}
+              domain={notationOf(model.domain).domain}
               counts={typeCounts}
               placing={placing}
               carrying={carried?.type ?? null}

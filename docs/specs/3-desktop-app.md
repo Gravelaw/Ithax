@@ -714,7 +714,7 @@ Each notation has its own rule below.
 - **Single source.** The canvas shows the model file and nothing else.
   Every canvas action is one or more model edits.
   Everything drawn stands for a place in the model file, or is read from one: a line that is read from a value (a link read from an expression, a line read from a coefficient) is never stored, cannot be changed on the canvas, and changes only when that value does.
-- **Notations** (#538, planned for M23a).
+- **Notations** (#538; the list of notations is built, `ui/src/canvas/notations/registry.ts`, #580; the rest is planned for M23a).
   The model's `domain` chooses the notation.
   A notation says what is drawn as a node and what as a line, what the palette offers, which items a line may join, which edits each action sends, what the side panel shows for a selection, where a node without a stored place is put, and how each node and line is named in words.
   A notation holds no state and sends nothing itself: every action is a batch of the edits of "Model edits", one undo step, under the Save rule, and no notation writes a whole model.
@@ -1206,6 +1206,7 @@ Unreleased:
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
+- 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.
 - 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
   "Reverse" also exchanges the clouds' places.
   Nothing built changes.

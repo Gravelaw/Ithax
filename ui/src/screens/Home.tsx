@@ -10,14 +10,15 @@
  * template with `GET /v1/templates/{tid}`, then `POST /v1/projects` with `template`), and
  * Build opens the Build form, unavailable with its reason when none of its templates is
  * served (spec 3 "Screens", spec 4 "Learn and Build modes"). The gallery lists only the
- * templates whose model the interface can open (`OPENABLE_DOMAINS`, issue 537): a system
+ * templates whose model the interface can open (`isDrawn`, issue 537): a system
  * dynamics or agent template is served but not listed until the Canvas draws it (issue 538).
  */
 import { FolderOpenIcon, GraduationCapIcon, HammerIcon, PlusIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import { canOpen, type Project, type Template } from "../api/types";
+import type { Project, Template } from "../api/types";
 import type { ProjectActions } from "../app/projectActions";
+import { isDrawn } from "../canvas/notations/registry";
 import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
@@ -97,7 +98,8 @@ export function Home({
     void load();
   }, [load]);
 
-  const shown = templates?.kind === "ok" ? templates.data.filter(canOpen) : [];
+  const shown =
+    templates?.kind === "ok" ? templates.data.filter((template) => isDrawn(template.domain)) : [];
   if (lessonsFirst) shown.sort((a, b) => audienceRank(a) - audienceRank(b));
   const buildable = shown.some((template) => BUILD_TEMPLATES.includes(template.id));
 
