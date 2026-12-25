@@ -33,7 +33,10 @@ interface Entry {
 interface Written {
   domain: string;
   meta: { name: string };
-  models?: { id: string; model: { components: Entry[] } }[];
+  models?: {
+    id: string;
+    model: { components: Entry[]; parameters?: Record<string, { value: unknown }> };
+  }[];
 }
 
 /** The one domain the service runs that no canvas draws: a model of staff training that feeds
@@ -66,14 +69,6 @@ async function open(page: Page, service: Service, model: Written): Promise<strin
 /** The model as the service holds it now. */
 async function held(service: Service, id: string): Promise<{ revision: number; model: Written }> {
   return (await service.api("GET", `/v1/projects/${id}/model`)).body as never;
-}
-
-/** One edit, sent as a script would. */
-async function script(service: Service, id: string, edit: object): Promise<void> {
-  const { revision: base_revision } = await held(service, id);
-  const body = { base_revision, edits: [edit] };
-  const edited = await service.api("POST", `/v1/projects/${id}/model/edits`, body);
-  expect(edited.status, JSON.stringify(edited.body)).toBe(200);
 }
 
 const words = (name: string) => {
@@ -178,12 +173,18 @@ test("a script's write is named and marked, and Reject restores the model", asyn
 }) => {
   const model = chain();
   const id = await open(page, service, model);
-  const learning = "/models/0/model/parameters/learning/value";
-  await script(service, id, { edit: "set_path", path: learning, value: 0.25 });
+  // No edit reaches inside a chain's models, so a script writes the whole model.
+  const faster = chain();
+  const learning = faster.models?.[0]?.model.parameters?.learning;
+  if (learning === undefined) throw new Error("the training has no learning rate");
+  learning.value = 0.25;
+  const put = await service.api("PUT", `/v1/projects/${id}/model`, faster);
+  expect(put.status, JSON.stringify(put.body)).toBe(200);
   await expect(page.locator(".notice").filter({ hasText: "The model was changed" })).toBeVisible();
   const row = page.locator(".outline-row").filter({
     has: page.locator(".outline-name", { hasText: /^training$/ }),
   });
+  await row.locator("summary").click();
   await expect(row).toContainText("0.25");
   await expect(row.locator(".mark-chip")).toHaveText("Changed");
   await page.getByRole("button", { name: /^Reject the change to .*training$/ }).click();
