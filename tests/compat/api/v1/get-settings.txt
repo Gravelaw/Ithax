@@ -17,6 +17,7 @@ $.settings.interface.text_size number
 $.settings.interface.theme string
 $.settings.interface.undo_steps null
 $.settings.max_concurrent_runs number
+$.settings.panes object
 $.settings.remote null
 $.settings.run_memory_limit_bytes number
 $.settings.run_time_limit_s number

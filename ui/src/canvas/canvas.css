@@ -18,8 +18,7 @@
 }
 
 .canvas-screen {
-  display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr) 20rem;
+  display: flex;
   height: 100%;
   min-height: 0;
 }
@@ -171,12 +170,26 @@
 .palette {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-3);
-  overflow-y: auto;
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
   z-index: 1;
+}
+
+.palette > .pane-bar {
+  padding: var(--space-3) var(--space-2) var(--space-1) var(--space-3);
+}
+
+.palette > .pane-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-4);
+  overflow-y: auto;
+}
+
+/* A flex item in a scrolling column does not shrink below its text. */
+.palette > .pane-body > * {
+  flex: none;
 }
 
 .palette-filter {
@@ -229,6 +242,34 @@
   color: var(--color-text);
   cursor: grab;
   text-align: left;
+  /* A finger scrolls the list up and down, and carries a block sideways. */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.palette-item.carried {
+  cursor: grabbing;
+}
+
+.palette-item.carried > * {
+  opacity: 0.5;
+}
+
+/* A block carried from the palette, before it is over the canvas. */
+.palette-ghost {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  border: 1px solid var(--overlay-border);
+  border-radius: 999px;
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-text);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .palette-item[aria-pressed="true"] {
@@ -276,11 +317,18 @@
 
 /* The canvas and the problems list. */
 
+/* The canvas keeps at least 24 rem: the panes beside it give way (`panes.css`). */
 .canvas-centre {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 24rem;
   min-width: 0;
   min-height: 0;
+}
+
+.canvas-centre > .canvas-flow {
+  flex: 1 1 0;
 }
 
 .canvas-notices {
@@ -299,11 +347,6 @@
 }
 
 /* Over the graph's canvas they float, so that a notice never moves the drawing. */
-.canvas-centre {
-  position: relative;
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
 .canvas-centre > .canvas-notices {
   position: absolute;
   inset: 0 0 auto;
@@ -486,6 +529,21 @@
   border: 2px solid var(--color-error);
 }
 
+/* Where a carried block will land, and the line it will join. */
+.block-landing {
+  position: absolute;
+  z-index: 1;
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 3px;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.react-flow__edge.joined .react-flow__edge-path {
+  stroke: var(--color-accent);
+  stroke-width: 4;
+}
+
 .block-disc {
   width: 2.125rem;
   height: 2.125rem;
@@ -662,35 +720,24 @@
 
 /* Problems list. */
 
-/* 160 px high whatever it holds, so the canvas keeps its size (design-system.md). */
 .problems {
-  display: flex;
-  flex-direction: column;
-  height: 10rem;
   padding: var(--space-2) var(--space-4);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
 }
 
-.problems-closed {
-  height: auto;
-}
-
-.problems-head {
-  display: flex;
-  align-items: center;
+.problems > .pane-bar {
   gap: var(--space-3);
 }
 
-.problems-head .icon-button {
-  margin-left: auto;
+.problems > .pane-body {
+  overflow-y: auto;
 }
 
 .problem-rows {
   list-style: none;
   margin: var(--space-2) 0 0;
   padding: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -718,7 +765,7 @@
   color: var(--color-warning);
 }
 
-.problem-row .hint {
+.problem-row :is(.hint, .problem-code) {
   color: inherit;
 }
 
@@ -733,12 +780,26 @@
 
 /* Side panel. */
 
-.side-panel {
-  overflow-y: auto;
-  padding: var(--space-4);
+.side-pane {
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
   z-index: 1;
+}
+
+.side-pane > .pane-bar {
+  padding: var(--space-2) var(--space-2) 0 var(--space-4);
+}
+
+.side-pane > .pane-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.side-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
 .panel-section {
@@ -834,6 +895,72 @@
   margin-top: var(--space-3);
 }
 
+/* Rows whose order can be changed (`components/RowOrder.tsx`). */
+.row-order {
+  display: inline-flex;
+  align-items: center;
+}
+
+.row-order .icon-button {
+  min-width: 1.5rem;
+}
+
+.row-order .icon-button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.data-table tr[data-order-row] > * {
+  vertical-align: middle;
+}
+
+.row-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  min-height: 2rem;
+  color: var(--color-text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.row-handle:hover {
+  color: var(--color-text);
+}
+
+[data-held] .row-handle {
+  cursor: grabbing;
+}
+
+tr[data-held] > *,
+li[data-held] {
+  background: var(--color-selected);
+}
+
+/* The line where the row that is dragged will land. */
+:is(tr[data-lands="before"] > *, li[data-lands="before"]) {
+  box-shadow: inset 0 2px 0 0 var(--color-accent);
+}
+
+:is(tr[data-lands="after"] > *, li[data-lands="after"]) {
+  box-shadow: inset 0 -2px 0 0 var(--color-accent);
+}
+
+.ordered-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ordered-rows > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
 .field-issues {
   list-style: none;
   margin: 0;
@@ -883,10 +1010,18 @@
  */
 .canvas-screen.narrow {
   position: relative;
-  grid-template-columns: 11rem minmax(0, 1fr);
 }
 
-/* At the designed width the wrapper adds no box: the panel is the grid's column. */
+.canvas-screen.narrow > .palette:not(.pane-collapsed) {
+  flex: none;
+  width: 11rem;
+}
+
+.canvas-screen.narrow > .canvas-centre {
+  flex: 1 1 0;
+}
+
+/* At the designed width the wrapper adds no box: the pane is the canvas's neighbour. */
 .side-sheet {
   display: contents;
 }
@@ -911,9 +1046,9 @@
   padding: var(--space-1) var(--space-2) 0;
 }
 
-.side-sheet.narrow > .side-panel,
-.side-sheet.narrow > .side-column {
+.side-sheet.narrow > .side-pane {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   box-shadow: none;
 }
@@ -1087,13 +1222,14 @@
 }
 
 .plan-centre {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
 
 .plan-main {
+  flex: 1 1 0;
   overflow: auto;
   padding: var(--space-4) var(--space-6);
 }
@@ -1317,9 +1453,8 @@
   z-index: 1;
 }
 
-.side-column > .side-panel {
+.side-pane .side-column {
   flex: 1 1 auto;
-  min-height: 0;
   box-shadow: none;
 }
 

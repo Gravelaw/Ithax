@@ -31,7 +31,14 @@ from fractions import Fraction
 from types import MappingProxyType
 
 from ithax.engines.optimize.plan_check import PlanBroken
-from ithax.engines.optimize.solver import Outcome, SolverStopped, clean, generated_name, solve
+from ithax.engines.optimize.solver import (
+    Outcome,
+    SolverStopped,
+    clean,
+    generated_name,
+    size,
+    solve,
+)
 from ithax.model.exact import reported
 from ithax.model.model import Goal, LinearConstraint, LinearObjective, LinearProgram
 
@@ -112,7 +119,9 @@ def _solve(
 
 
 def _point(goals: Sequence[Goal], outcome: Outcome) -> Point:
-    values = {goal.id: clean(_value(goal.linear, outcome.values)) for goal in goals}
+    # Cleaned beside its own terms, as the solver's objective is (#693).
+    found = outcome.values
+    values = {g.id: clean(_value(g.linear, found), size(g.linear, found)) for g in goals}
     return Point(MappingProxyType(values), MappingProxyType(dict(outcome.values)))
 
 

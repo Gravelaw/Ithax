@@ -10,6 +10,7 @@
  */
 
 import type { Engine, Experiment, Model, Run, Summary } from "../api/types";
+import { parameterOf } from "../canvas/model";
 import { own } from "../canvas/own";
 import { counted, plural } from "../components/counts";
 import { timeSeconds } from "../results/display";
@@ -113,7 +114,7 @@ function variablesOf(model: Model, search: Record<string, unknown>): string[] {
  * variable is not an integer parameter with whole bounds (a continuous range).
  */
 function settingsOf(model: Model, name: string): number | null {
-  const parameter = model.parameters?.[name];
+  const parameter = parameterOf(model, name);
   if (parameter === undefined || parameter.type !== "integer") return null;
   const { min, max } = parameter;
   if (typeof min !== "number" || typeof max !== "number") return null;

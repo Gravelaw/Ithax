@@ -86,6 +86,7 @@ __all__ = [
     "is_tight",
     "options_for",
     "probe_weights",
+    "size",
     "solve",
     "solver_version",
 ]
@@ -160,7 +161,7 @@ class Outcome:
     gap: float | None = None
 
 
-def _size(coefficients: Mapping[str, Any], values: Mapping[str, float], *more: float) -> float:
+def size(coefficients: Mapping[str, Any], values: Mapping[str, float], *more: float) -> float:
     """The largest magnitude among ``more`` and the terms coefficient x value."""
     terms = [abs(float(c) * values[name]) for name, c in coefficients.items()]
     return max([0.0, *(abs(x) for x in more), *terms])
@@ -521,7 +522,7 @@ def _attempt(
     values = _reported_values(program, built)
     constant = {item.id: _constant_slack(item) for item in program.constraints if not item.linear}
     slacks = {
-        item.id: clean(_slack(item, built, constant), _size(item.linear, values, float(item.rhs)))
+        item.id: clean(_slack(item, built, constant), size(item.linear, values, float(item.rhs)))
         for item in program.constraints
     }
     duals: dict[str, float] | None = None
@@ -538,7 +539,7 @@ def _attempt(
             raise PlanBroken("HiGHS")
         duals = {name: clean(value) for name, value in raw.items()}
     objective = clean(
-        float(pyo.value(built.model.objective)), _size(program.objective.linear, values)
+        float(pyo.value(built.model.objective)), size(program.objective.linear, values)
     )
     outcome = Outcome(status, objective, values, slacks, duals, gap=reported(exact))
     return _Answer(outcome, options, small, results.objective_bound)

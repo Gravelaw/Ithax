@@ -76,17 +76,47 @@
     visibility var(--duration-fast) var(--ease-move);
 }
 
+/* "Side sheet or collapsible panel": it has its new size at once, then its content fades in. */
+.pane:not(.problems) > .pane-body.opened {
+  transition: opacity var(--duration-base) var(--ease-enter);
+}
+
+@starting-style {
+  .pane:not(.problems) > .pane-body.opened {
+    opacity: 0;
+  }
+}
+
 /* "Problems list", when it is opened by hand. */
-.problem-rows.opened {
+.pane-body.opened > .problem-rows {
   transition:
     opacity var(--duration-fast) var(--ease-enter),
     translate var(--duration-fast) var(--ease-enter);
 }
 
 @starting-style {
-  .problem-rows.opened {
+  .pane-body.opened > .problem-rows {
     opacity: 0;
     translate: 0 var(--shift);
+  }
+}
+
+/* "Palette drag": the item carried dims. */
+.palette-item > * {
+  transition: opacity var(--duration-press) var(--ease-enter);
+}
+
+/* "Block dropped": it settles where it was let go. */
+.react-flow__node.landing > .block {
+  transition:
+    scale var(--duration-fast) var(--ease-enter),
+    opacity var(--duration-fast) var(--ease-enter);
+}
+
+@starting-style {
+  .react-flow__node.landing > .block {
+    scale: var(--scale-in);
+    opacity: 0;
   }
 }
 

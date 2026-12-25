@@ -60,6 +60,7 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Zoom in, out, fit, 100% | Ctrl+=, Ctrl+−, Ctrl+0, Ctrl+1 | |
 | Pan (nothing selected) | Arrow keys | |
 | Open the context menu | Shift+F10 or the Menu key | |
+| Resize a pane | Tab to its divider, then an arrow key (Shift with it for a larger step), Home or End; Enter collapses and restores | |
 | Go to the problems list | F6 to it, or activate the "N errors" link beside Run | Validate, Run |
 | Select a block from the problems list | Arrow to the entry, Enter | Validate |
 | Run | Ctrl+Enter, or Tab to the Run button | Run |
@@ -74,12 +75,14 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 
 | Dragging action | Single-pointer alternative |
 | --- | --- |
-| Drag a block from the palette | Click the block type, then click the canvas |
+| Drag a block from the palette, onto the canvas or onto a connection | Click the block type, then click the canvas or the connection |
+| Drop a data file on the Data screen | The Import button |
 | Drag from an output port to an input port | Click the output port, then click the input port; or the side panel's picker |
 | Drag a block to move it | The side panel's "Position" fields (x, y); or the context menu's "Move to…" which then takes one click on the canvas |
 | Drag the canvas to pan | Click in the minimap; zoom buttons and "Fit" |
 | Shift+drag to box-select | Ctrl+click each block |
-| Resize a pane (v3, M23i) | The size menu: Narrow, Standard, Wide. Where a pane collapses, "Collapse" and "Expand" buttons, as the problems list has today |
+| Resize a pane | The size menu: Narrow, Standard, Wide (Short, Standard, Tall for the problems list). Where a pane collapses, "Collapse" and "Expand" buttons |
+| Drag a scenario, or a route of a branch, to change the order | "Move up" and "Move down" on each row; the focus goes with the row, and a status message says its new place |
 
 ## Focus order
 

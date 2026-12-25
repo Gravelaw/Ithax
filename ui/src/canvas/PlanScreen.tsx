@@ -16,7 +16,6 @@ import {
   ArrowUUpRightIcon,
   GaugeIcon,
   GraphIcon,
-  PlayIcon,
   PlusIcon,
   SlidersHorizontalIcon,
   TableIcon,
@@ -30,7 +29,6 @@ import type { Route } from "../app/router";
 import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
-import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
 import { BusyContext, lock, RevisionContext, useBusy } from "./busy";
@@ -76,7 +74,7 @@ import {
 import { type Change, changeKind } from "./review";
 import { CommitInput, FieldIssues } from "./SettingFields";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
-import { NOTICE_MS, runBlocked, SaveState, WAIT } from "./Toolbar";
+import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
 
 type View = "table" | "diagram";
 
@@ -944,17 +942,8 @@ export function PlanScreen({
     [free, session, readOnly],
   );
 
-  const blocked = runBlocked(state);
   // An optimization model's run takes no experiment (spec 3 `POST .../runs`).
-  const mounted = useMounted();
-  const run = useCallback(() => {
-    if (runBlocked(session.getState()) !== null) return;
-    void session.startRun(null).then((result) => {
-      if (result?.kind === "ok" && mounted.current) {
-        onGo({ screen: "monitor", projectId: project.id, runId: result.data.run_id });
-      }
-    });
-  }, [session, onGo, project.id, mounted]);
+  const run = useRun(session, project.id, null, onGo);
   const undo = useCallback(() => {
     if (!locked) void session.undo();
   }, [session, locked]);
@@ -1024,28 +1013,7 @@ export function PlanScreen({
         <ArrowUUpRightIcon aria-hidden="true" size={16} />
         Redo
       </button>
-      <span className="run-wrap">
-        <button
-          type="button"
-          className="primary run"
-          aria-disabled={blocked !== null}
-          aria-describedby={blocked ? "run-reason" : undefined}
-          data-blocked={blocked?.pointer}
-          title={blocked?.reason}
-          onClick={run}
-        >
-          <PlayIcon aria-hidden="true" size={16} weight="fill" />
-          Run
-        </button>
-        {blocked ? (
-          <span
-            id="run-reason"
-            className={`run-reason${blocked.pointer === "errors" ? " run-reason-error" : ""}`}
-          >
-            {blocked.reason}
-          </span>
-        ) : null}
-      </span>
+      <RunButton state={state} onRun={run} />
     </div>
   );
 

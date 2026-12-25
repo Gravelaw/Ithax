@@ -280,7 +280,8 @@ def test_an_optimization_model_runs_without_a_body_and_has_no_tables(
     assert finding["evidence"]["variables"] == {"chairs": 24.0, "tables": 14.0}
     assert finding["rule"] == "optimization_result"
     assert finding["text"] == (
-        "Best found: chairs = 24, tables = 14. The objective is 2,200, with wood and labour tight."
+        "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are not at 0, "
+        "and 2 of 2 limits are fully used."
     )
     assert summary["issues"] == []
     for name in ("replications", "timeseries"):
