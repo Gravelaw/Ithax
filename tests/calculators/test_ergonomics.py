@@ -81,10 +81,11 @@ def test_the_ideal_lift_has_the_load_constant_as_its_limit() -> None:
         ("vertical", {"origin": {"horizontal": 10, "vertical": 0}}, 0.775),
         ("vertical", {"origin": {"horizontal": 10, "vertical": 70}}, 0.7),
         ("vertical", {"origin": {"horizontal": 10, "vertical": 70.1}}, 0),
-        # A lift that ends out of reach has no limit above 0, with or without control there.
+        # A lift that ends out of reach has no limit above 0; a destination with a limit of its
+        # own says it there, and the origin keeps its own.
         ("vertical", {"destination": {"vertical": 70}}, 1),
         ("vertical", {"destination": {"vertical": 70.1}}, 0),
-        ("vertical", {"destination": {"vertical": 70.1, "horizontal": 10}}, 0),
+        ("vertical", {"destination": {"vertical": 70.1, "horizontal": 10}}, 1),
         ("distance", {"destination": {"vertical": 100}}, 0.82 + 1.8 / 70),
         ("distance", {"destination": {"vertical": 100.1}}, 0),
         ("distance", {"destination": {"vertical": 25}}, 1),
