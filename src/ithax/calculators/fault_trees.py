@@ -115,7 +115,7 @@ def _bound(chances: Sequence[float], whole: bool) -> float | None:
         return None
     if 1 in chances:
         return 1.0
-    return -math.expm1(math.fsum(math.log1p(-chance) for chance in chances))
+    return 0.0 - math.expm1(math.fsum(math.log1p(-chance) for chance in chances))
 
 
 FAULT_TREE = Calculator(

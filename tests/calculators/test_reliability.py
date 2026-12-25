@@ -83,13 +83,33 @@ def test_a_probability_that_rounds_to_1_keeps_the_other_sides_digits() -> None:
     assert answer(rare)["works"] == pytest.approx(5e-21, rel=1e-12)
 
 
+def test_a_sum_that_rounds_past_1_stays_a_probability() -> None:
+    """Found in review: a k out of n of 1.0000000000000002 inside a group had no answer."""
+    for kept, needed, kind in (((0.88, 1, 0.19), 1, "parallel"), ((0, 0.208, 0.1), 3, "series")):
+        vote = group("v", "k_of_n", "b0", "b1", "b2", needed=needed)
+        given = answer(
+            {"blocks": blocks(*kept, 0.5), "groups": [vote, group("t", kind, "v", "b3")]}
+        )
+        assert (given["works"], given["fails"]) == ((1, 0) if kind == "parallel" else (0, 1))
+    alike = group("v", "k_of_n", *(f"b{at}" for at in range(18)), needed=1)
+    assert answer({"blocks": blocks(*[0.9] * 18), "groups": [alike]})["works"] == 1
+
+
+@pytest.mark.parametrize(
+    ("kind", "every", "zero"), [("series", 1, "fails"), ("parallel", 0, "works")]
+)
+def test_a_zero_has_no_minus_sign(kind: str, every: float, zero: str) -> None:
+    given = answer({"blocks": blocks(every, every), "groups": [group("g", kind, "b0", "b1")]})
+    assert str(given[zero]) == "0.0"
+
+
 KINDS = st.sampled_from(["series", "parallel", "k_of_n"])
 
 
 @given(data=st.data())
 def test_a_diagram_is_every_combination_counted_out(data: st.DataObject) -> None:
     """Two groups of blocks inside a third, against the sum over all the blocks' states."""
-    shares = data.draw(st.lists(st.integers(0, 16), min_size=2, max_size=6))
+    shares = data.draw(st.lists(st.integers(0, 100), min_size=2, max_size=6))
     cut = data.draw(st.integers(1, len(shares) - 1))
     names = [f"b{at}" for at in range(len(shares))]
     groups = []
@@ -104,12 +124,13 @@ def test_a_diagram_is_every_combination_counted_out(data: st.DataObject) -> None
             least = {"series": len(item["of"]), "parallel": 1}.get(item["kind"]) or item["needed"]
             up[item["id"]] = int(sum(up[name] for name in item["of"]) >= least)
         chance = math.prod(
-            Fraction(share if state else 16 - share, 16)
+            Fraction(share if state else 100 - share, 100)
             for share, state in zip(shares, states, strict=True)
         )
         works += up["top"] * chance
-    given = answer({"blocks": blocks(*(share / 16 for share in shares)), "groups": groups[::-1]})
+    given = answer({"blocks": blocks(*(share / 100 for share in shares)), "groups": groups[::-1]})
     assert given["works"] == pytest.approx(float(works), rel=1e-12, abs=1e-15)
+    assert 0 <= given["works"] <= 1 and 0 <= given["fails"] <= 1
     assert given["fails"] == pytest.approx(float(1 - works), rel=1e-12, abs=1e-15)
 
 
@@ -190,3 +211,14 @@ def test_the_mean_life_of_redundant_units(needed: int, units: int, hours: float)
 def test_more_units_needed_than_there_are_is_refused() -> None:
     done = REDUNDANT.calculate({"needed": 3, "units": 2, "failure_rate": "1 1/h"})
     assert [(issue.code, issue.path) for issue in done.issues] == [("E412", "/inputs/needed")]
+
+
+def test_a_circle_names_a_group_that_is_in_it() -> None:
+    rings = [
+        group("top", "series", "g", "b0"),
+        group("g", "series", "h"),
+        group("h", "series", "g"),
+    ]
+    done = DIAGRAM.calculate({"blocks": blocks(0.9), "groups": rings})
+    (issue,) = done.issues
+    assert "'top'" not in issue.message and "'g'" in issue.message

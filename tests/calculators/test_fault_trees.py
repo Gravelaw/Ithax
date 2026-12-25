@@ -132,3 +132,8 @@ def test_a_tree_that_does_not_fit_together_is_e412() -> None:
     assert [(issue.code, issue.path) for issue in done.issues] == [
         ("E412", "/inputs/groups/0/of/1")
     ]
+
+
+def test_an_event_that_never_happens_has_no_minus_sign() -> None:
+    values, _ = answered({"events": events(0, 0.5), "groups": [gate("top", "and", "e0", "e1")]})
+    assert str(values["upper_bound"]) == "0.0"
