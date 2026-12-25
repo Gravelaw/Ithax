@@ -367,20 +367,28 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
   - **Later phases**
-    - **M35 A new domain is a folder** (open; 7 open, 0 closed issues)
+    - **M35 A new domain is a folder** (open; 6 open, 1 closed issues)
       - Chores (4 open, 0 closed)
         - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
         - [ ] #605 A SteppedAdapter base for the stepped engines
         - [ ] #902 Change notes in files, so spec changes stop conflicting
         - [ ] #903 One format number for each pre-release, not one for each setting
-      - Decisions and change requests (1 open, 0 closed)
-        - [ ] #942 Owner decision: is the plan for every domain accepted, and when does it start?
+      - Decisions and change requests (0 open, 1 closed)
+        - [x] #942 Owner decision: is the plan for every domain accepted, and when does it start?
       - Features (2 open, 0 closed)
         - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #901 M35: A new domain is a folder (parent)
-    - **M36 Statistics, quality and money** (open; 1 open, 0 closed issues)
-      - Features (1 open, 0 closed)
+    - **M36 Statistics, quality and money** (open; 7 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #952 M36: Stabilisation (fix-only)
+      - Features (5 open, 0 closed)
         - [ ] #905 M36: Statistics, quality and money (parent)
+        - [ ] #948 Comparing groups and regression on statsmodels, and what an answer does not show
+        - [ ] #949 Control charts: single measurements, defect counts and share defective
+        - [ ] #950 Decision trees, loans and investments
+        - [ ] #951 Calculators take their data from a file, and draw their control chart
+      - Research (1 open, 0 closed)
+        - [ ] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
     - **M37 Machine parts and rolling** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #906 M37: Machine parts and rolling (parent)
