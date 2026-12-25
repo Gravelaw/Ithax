@@ -15,13 +15,17 @@ worked at `main` e61ea2a. The outcome and each report are in `docs/research/coun
 ## Decision
 
 - **Wrong answers come first.** M23f, "Answers you can trust", holds the reproduced faults that #786 and
-  #787 do not. It runs beside M23i and M24, as the owner allowed parallel work on 2026-12-25.
+  #787 do not. It runs beside M23i and M24: on 2026-12-25 the
+  owner said "I think we can take another" and "You can look at parallel tasks" (rule 2's new text is #777's).
+  #781 and #782 wait for #786, because they change the same capacity code.
 - **New rows in the guide's table:** M23f, M24a, M26a, M23b, M26b and M26c. The rows that were there keep
   their order. M23b stands before M26b, because the modules use its sub-models.
 - **After the beta, one parent issue for each new milestone.** Child issues are filed when the work starts,
   so that the list stays short enough to steer by.
 - **Two rules on numbers that change** (#847 puts them in the guide): a bug fix may change a stored answer
   and is announced; a new rule is a new setting, and an existing file gives the same numbers.
+- **Reading (reversible):** spec 0 names what Ithax does not try to be the best at, from the product seat's
+  report. No domain leaves the scope.
 - **Physics findings go to spec 6 and to #322,** not to new issues, until the owner orders Phase 3.
 - **The journey map grows** from 17 to 52 journeys, each with the stage at which it can first be walked.
 

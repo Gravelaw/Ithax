@@ -42,9 +42,9 @@ Every domain is in scope: process, systems, people, and the full range of physic
 
 Phase 3's order is spec 6's placeholder milestones, P3-1 to P3-5, then its unordered backlog of annexes and spec 5's Phase 3 items (#315, 2026-12-04); spec 6 is the single place it is kept. A native Windows build comes after Phase 3 (2026-11-16, #207). No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
 
-**Many industries, one set of parts.** What industries share, such as blending materials to meet limits, is built once as generic modules. An industry pack puts names, units, example rules, sample data and lessons on top, and holds no code; an organisation's own rules stay in its own file. Metals and paint come first (the owner's request of 2026-12-25, `docs/decisions/2026-12-25-generic-modules-and-packs.md`; spec 8).
+**Many industries, one set of parts.** What industries share, such as blending materials to meet limits, is built once as generic modules. An industry pack puts names, units, example rules, sample data and lessons on top, and holds no code; an organisation's own rules stay in its own file. Metals and then paint come first, a reading of the owner's examples of 2026-12-25 (`docs/decisions/2026-12-25-generic-modules-and-packs.md`; spec 8).
 
-**What Ithax does not try to be the best at:** 3D material handling, the largest optimisation models, and specialist flow and stress analysis. It says so where a user would look for them.
+**What Ithax does not try to be the best at:** 3D material handling, the largest optimisation models, and specialist flow and stress analysis. The front page is to say so (#830).
 
 **What Phase 1 does not do.** Phase 1 covers machines and people as resources, materials as stock, and movement as transport time. Physical movement, material behaviour and physics arrive in Phases 2 and 3. Phase 1 runs on the user's own machine only: the remote target arrives in Phase 2 and the cluster target in Phase 4 (owner decision A1, 2026-11-09). Phase 1 closes as Phase 1a, with release v0.1.0 (F7), which the owner tags (2026-11-15 item 2).
 

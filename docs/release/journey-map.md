@@ -8,8 +8,9 @@ existing features are in `docs/release/phase-2-walkthrough.md`; personas are in
 
 **Stage** is when a journey can first be walked: *today* means now, though it may fail; otherwise the
 milestone that must close first. **Priority:** A is a gate for a release, B is walked in every tester
-round, C when its area changes. Journeys 18 to 52 came from the expert council of 2026-12-25
-(`docs/research/council-2026-12-25/journeys.md`); seven are drawn in full in `docs/design/journeys.md`.
+round, C when its area changes. Journeys 18 to 47 came from the expert council of 2026-12-25
+(`journeys.md` in `docs/research/council-2026-12-25/`), 51 and 52 from its `formulation.md`, and 48 to 50 from
+the owner's request on metals; seven are drawn in full in `docs/design/journeys.md`.
 
 | # | Persona | Journey | Stage | Done when | Priority |
 |---|---|---|---|---|---|

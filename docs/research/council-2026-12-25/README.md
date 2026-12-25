@@ -67,9 +67,11 @@ The owner asked three things during the review. Spec 8 holds the design.
   problems gave 400, 600 and 750, the known best profits, and an eight-ingredient paint matched an
   independent search. With 20 ingredients or more the plans were good but not proven. A formula can
   only be written in the model file or by an assistant (#853).
-- **Is there open data?** Yes for pooling (MINLPLib), coatings (65 lacquers), concrete and copper
-  concentrate, all CC BY 4.0. No open set of full paint recipes was found. The list, with licences, is in
-  [formulation](formulation.md); the benchmarks are #854.
+- **Is there open data?** Yes for pooling (MINLPLib), coatings (65 lacquers), concrete, all CC BY
+  4.0 and listed in [formulation](formulation.md), and for copper concentrate in the paper the owner sent
+  (Cheng and others 2020, CC BY 4.0). Its small case loads and solves today, though only well in two steps
+  joined by a script (spec 8 "The copper case"). No open set of full paint recipes was found. The benchmarks
+  are #854.
 - **New modules on the canvas, generic or for one industry?** Both, in two layers. Six generic modules
   (material, stockpile or tank, blender, property rule, quality limits, demand or feed) are built and
   tested once (#855). Industry packs put names, units, example rules, data and lessons on top, and hold no
@@ -102,7 +104,7 @@ The council compared the build guide's table with what users need. It added six 
 |---|---|---|
 | 1 | **M23f** Answers you can trust (new), beside M23i | No silent wrong answer |
 | 2 | M23a's first steps, M21c, M21a, M21b | Opening hours, service levels, reasons for an impossible plan, a file that can be sent and returned |
-| 3 | Beta | Five outside people, fixes, five more; a first native Windows build |
+| 3 | Beta | Five outside people, fixes, five more; a first native Windows build if #848 allows |
 | 4 | **M24a** Process models for real projects (new) | Times by product, set-ups, priorities, transport |
 | 5 | **M26a** Plans you can vary (new), with M30 | Formulas, what-if on a plan, a plan tested in a simulation |
 | 6 | **M23b** Editing at scale (new) | Copy, find, sub-models, replay |
@@ -110,6 +112,9 @@ The council compared the build guide's table with what users need. It added six 
 | 8 | M26, then **M26c** Industry packs (new) | Rules learned from lab data; copper, steel, zinc, then paint |
 | 9 | M31, M28, M29 | Schedules, safer assistant access, release 1.0 |
 | 10 | M34, M33, M25, one physics slice, M25a | One at a time, each with a named user |
+
+M24 runs now, beside M23i. M27 depends on #848, and M32's filters and lags move into M26a, the rest of it
+after 1.0.
 
 The guide's table takes the new rows. It does not move the rows that were there: that order, and what
 1.0 must hold, is the owner's (#849). So are native Windows (#848), failed machines and the crew (#809),

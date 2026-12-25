@@ -43,7 +43,7 @@ Different names, units, limits or formulas are never a reason.
 | Material | Lots, cost, amount on hand, properties | Concentrate from a mine | Scrap grade, alloy | Pigment, binder, solvent |
 | Stockpile or tank | Least and most amount, what it may hold, mixed or kept apart | Port pile, bin | Scrap bay | Premix tank |
 | Blender | Inputs, share limits, losses | Blending unit | Furnace charge | Mixer |
-| Property rule | By mass, by volume, a formula, or learned from trials | Copper, iron, sulphur by mass | Carbon, copper by mass, with yield | Density by volume; viscosity by formula |
+| Property rule | By mass, by volume, a formula, or, from M26, learned from trials | Copper, iron, sulphur by mass | Carbon, copper by mass, with yield | Density by volume; viscosity by formula |
 | Quality limits | Least, most, and a ratio of two properties | Iron to silica, arsenic at most | Residual copper at most | Hiding, viscosity, volatile content |
 | Demand or feed | An amount or a rate, and the share each source gives | Smelter feed, share of each bin | Heat size | Batch size |
 
@@ -56,7 +56,7 @@ The app says which of the two it met and that SCIP will solve it.
 **What the answer may claim.** "No other blend within these limits does better, for the rules as entered" is said only when the solver proved it.
 Otherwise the answer is "good plan found, not proven", with the gap in words.
 
-**In a simulation.** The same six names appear in a process model, where a stockpile fills and empties at a rate over time (M24a).
+**In a simulation.** A process model gains the stockpile, which fills and empties at a rate over time (M24a, #851); the other five are for plans.
 A plan and a simulation are two models that a chain can join (M26a), and not one file run by two engines.
 
 ## The rules are the user's
@@ -96,16 +96,22 @@ It is the test of whether the modules are enough.
 | Limits on elements, and on ratios of elements | Quality limits | Nothing |
 | Bins that feed at once, each within a share range | Demand or feed | Nothing |
 | Limited piles, unit and bins | Stockpile | Nothing |
-| A pile or the blending unit is not filled and drawn at once | Not a module; written out by hand as a plan, it runs today | A module for timing, with M31 |
+| A pile or the blending unit is not filled and drawn at once | Not a module; a script wrote it out as a plan, and it loads and solves today | A module for timing, with M31 |
 | Order and time of each transfer over 10 days | The same | The same |
-| A nonlinear plan solved in two steps, linear then nonlinear | SCIP solves the whole plan | Whether it is fast enough: #854 measures it |
+| A nonlinear plan solved in two steps, linear then nonlinear | SCIP takes the whole plan, but slowly | The two steps as one run, or a starting plan (#852) |
 | Uncertain assays, handled for the worst case | Not a module | Parameters in plans (#835), then M26 |
+
+**What a first trial gave** (2026-12-25, `main` 8bd1b88, through the engine; not yet repeated as a benchmark, #854).
+The paper's small case fits today's format: 1,601 variables, 150 of them yes or no, and about 4,200 constraints.
+Solved whole, SCIP reached 4,297.7 k$ after 25 minutes, with a gap of 225%.
+A linear version first, with its yes and no choices then fixed by a script for SCIP, gave 10,290.1 k$ in about 150 s.
+The paper's best is 10,253.8 k$, but the two are not comparable yet: the trial's linear bound is 0.35% above the paper's, so its model is slightly looser, and the cause is not found.
 
 ## Packs
 
 | Pack | First templates | Known answer | State |
 | --- | --- | --- | --- |
-| Metals | Copper concentrate blend; steel charge; zinc concentrate blend | The paper's small case for copper. None chosen yet for steel and zinc | First, by the owner's request |
+| Metals | Copper concentrate blend; steel charge; zinc concentrate blend | The paper's small case for copper. None chosen yet for steel and zinc | First, a reading of the owner's examples |
 | Paint and coatings | An emulsion at least cost; a coating learned from trials | None published was found for a full paint recipe; an independent search checks the first | Second |
 | Later | Refinery, food, cement, healthcare, warehousing | To find | Each waits for a named user |
 
