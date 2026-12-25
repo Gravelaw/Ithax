@@ -6,6 +6,7 @@ model file" ("Indexed problems": the expansion into the flat layout). AKS-123.
 """
 
 import copy
+import itertools
 import json
 from pathlib import Path
 from typing import Any
@@ -241,6 +242,63 @@ def test_a_flat_model_expands_to_itself_and_declares_no_sets() -> None:
     assert model.declared is not None
     assert model.declared.sets == {} and model.declared.tables == {}
     assert [variable.over for variable in model.declared.variables] == [(), ()]
+
+
+def plainly_expanded(document: dict[str, Any], owner: Any, bound: dict[str, str]) -> Any:
+    """The coefficients of ``owner`` as spec 2 "Indexed problems" says it, with a lookup by set
+    name for each combination: what ``expand`` works out once a term (#696)."""
+    over = {item["id"]: item.get("over", []) for item in document["variables"]}
+    found: dict[str, float] = dict(owner.get("linear", {}))
+    for term in owner.get("terms", []):
+        sets = term.get("index", over[term["variable"]])
+        free = [name for name in sets if name not in bound]
+        for members in itertools.product(*(document["sets"][name] for name in free)):
+            binding = {**bound, **dict(zip(free, members, strict=True))}
+            value = term.get("coefficient", 1)
+            if isinstance(value, dict):
+                table = document["tables"][value["$table"]]
+                value = table["values"]
+                for name in table["over"]:
+                    value = value[binding[name]]
+            name = expanded_name(term["variable"], [binding[each] for each in sets])
+            found[name] = found.get(name, 0) + value
+    return found
+
+
+@pytest.mark.parametrize("make", [transport, lambda: rota(), lambda: crossed()])
+def test_the_expansion_is_the_plain_reading_of_every_term(make: Any) -> None:
+    document = make()
+    program = model_of(document).program
+    assert program is not None
+    assert program.objective.linear == plainly_expanded(document, document["objective"], {})
+    expected = {}
+    for item in document["constraints"]:
+        over = item.get("for", [])
+        for members in itertools.product(*(document["sets"][name] for name in over)):
+            bound = dict(zip(over, members, strict=True))
+            expected[expanded_name(item["id"], members)] = plainly_expanded(document, item, bound)
+    assert {item.id: dict(item.linear) for item in program.constraints} == expected
+
+
+def crossed() -> dict[str, Any]:
+    """The transport plan with its sets named in every order: a ``for`` over both, a table read
+    the other way round, one member of each set alone and two terms that add up."""
+    document = transport()
+    origins, destinations = document["sets"]
+    starts, ends = document["sets"].values()
+    turned = {
+        end: {start: 1.5 * row + 7 * column for column, start in enumerate(starts)}
+        for row, end in enumerate(ends)
+    }
+    document["tables"]["turned"] = {"over": [destinations, origins], "values": turned}
+    variable = document["variables"][0]["id"]
+    one = {"variable": variable, "coefficient": {"$table": "turned"}}
+    document["constraints"] += [
+        {"id": "both", "for": [destinations, origins], "terms": [one, one], "op": ">=", "rhs": 0},
+        {"id": "across", "for": [destinations], "terms": [one], "op": ">=", "rhs": 0},
+        {"id": "all", "terms": [one, {"variable": variable}], "op": ">=", "rhs": 0},
+    ]
+    return document
 
 
 def test_expanded_name() -> None:

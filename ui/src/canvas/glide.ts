@@ -3,17 +3,12 @@
  * React Flow answers with the view it has reached, so a second click would zoom from there
  * and end short of two steps. Every move here starts from the view being glided to.
  */
-import {
-  getViewportForBounds,
-  useReactFlow,
-  useReactFlowStoreApi,
-  type Viewport,
-} from "@xyflow/react";
+import { type Rect, useReactFlow, useReactFlowStoreApi, type Viewport } from "@xyflow/react";
 import { useMemo, useRef } from "react";
 import { duration } from "../theme/motion";
+import { fitView, inClear, roomOf, underNotice } from "./fit";
+import { MAX_ZOOM, MIN_ZOOM } from "./zoom";
 
-export const MIN_ZOOM = 0.2;
-export const MAX_ZOOM = 2;
 /** What "Zoom in" and "Zoom out" multiply and divide by. */
 const STEP = 1.2;
 
@@ -23,14 +18,42 @@ export function useGlide() {
   const flow = useReactFlow();
   const { viewportStore: store } = useReactFlowStoreApi();
   const goal = useRef<Viewport | null>(null);
+  // The view the last fit gave.
+  const fitted = useRef<Viewport | null>(null);
   return useMemo(() => {
     const view = () => goal.current ?? flow.getViewport();
-    const to = (next: Viewport) => {
+    const to = async (next: Viewport, ms = duration("base")) => {
       goal.current = next;
       // Answered at the glide's end, and when a wheel, a drag or another move breaks it off.
-      void flow.setViewport(next, { duration: duration("base") }).then(() => {
-        if (goal.current === next) goal.current = null;
-      });
+      await flow.setViewport(next, ms > 0 ? { duration: ms } : undefined);
+      if (goal.current === next) goal.current = null;
+    };
+    const blocks = (): (Rect & { id: string })[] =>
+      flow
+        .getNodes()
+        .flatMap(({ id, position, measured }) =>
+          measured?.width === undefined || measured.height === undefined
+            ? []
+            : [{ id, ...position, width: measured.width, height: measured.height }],
+        );
+    /** Whether the view is still the one the last fit gave. */
+    const isFitted = () => {
+      const was = fitted.current;
+      const now = view();
+      return (
+        was !== null &&
+        Math.abs(was.x - now.x) < 1 &&
+        Math.abs(was.y - now.y) < 1 &&
+        Math.abs(was.zoom - now.zoom) < 0.001
+      );
+    };
+    /** The whole model in `canvas`, clear of what lies over it (`fit.ts`). */
+    const fitAll = async (canvas: HTMLElement | null, how: { list?: number; ms?: number } = {}) => {
+      const drawn = blocks();
+      if (canvas === null || drawn.length === 0) return;
+      const next = fitView(drawn, roomOf(canvas, how.list));
+      fitted.current = next;
+      await to(next, how.ms);
     };
     /** To `zoom`, about the middle of the canvas. */
     const zoomTo = (zoom: number) => {
@@ -38,7 +61,7 @@ export function useGlide() {
       const from = view();
       const held = Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
       const about = (middle: number, at: number) => middle - ((middle - at) * held) / from.zoom;
-      to({ x: about(width / 2, from.x), y: about(height / 2, from.y), zoom: held });
+      void to({ x: about(width / 2, from.x), y: about(height / 2, from.y), zoom: held });
     };
     return {
       zoomTo,
@@ -47,21 +70,25 @@ export function useGlide() {
       /** By so many pixels of the screen. */
       pan(dx: number, dy: number) {
         const from = view();
-        to({ ...from, x: from.x + dx, y: from.y + dy });
+        void to({ ...from, x: from.x + dx, y: from.y + dy });
       },
       /** The point of the model in the middle, at the zoom there is. */
       centre(x: number, y: number) {
         const { width, height } = store.getState();
         const { zoom } = view();
-        to({ x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom });
+        void to({ x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom });
       },
-      /** The whole model in the canvas, with `padding` around it. */
-      fit(padding: `${number}%`) {
-        const nodes = flow.getNodes().filter((node) => node.measured !== undefined);
-        if (nodes.length === 0) return;
-        const { width, height } = store.getState();
-        const bounds = flow.getNodesBounds(nodes);
-        to(getViewportForBounds(bounds, width, height, MIN_ZOOM, MAX_ZOOM, padding));
+      fit: fitAll,
+      isFitted,
+      /** Whether block `id` is wholly in the canvas, under nothing that lies over it. */
+      shows(canvas: HTMLElement | null, id: string) {
+        const block = blocks().find((each) => each.id === id);
+        return canvas !== null && block !== undefined && inClear(block, view(), roomOf(canvas));
+      },
+      /** Fits again when a notice has come over a block, unless the user has moved the view. */
+      clearNotices(canvas: HTMLElement | null) {
+        if (canvas === null || !isFitted()) return;
+        if (underNotice(blocks(), view(), roomOf(canvas).notices)) void fitAll(canvas);
       },
     };
   }, [flow, store]);
