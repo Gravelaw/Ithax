@@ -20,6 +20,7 @@ import {
   pointer,
   readNumber,
 } from "../canvas/model";
+import { isDeterministic, notationOf } from "../canvas/notations/registry";
 import { hasOwn, own, record, setOwn } from "../canvas/own";
 import { moved } from "../components/RowOrder";
 import { exactQuantity } from "../results/display";
@@ -31,7 +32,14 @@ export type ModelPlan = (model: Model) => Edit[] | null;
 export type FieldKind = "quantity" | "integer" | "number";
 
 export interface ExperimentField {
-  key: "length" | "warmup" | "replications" | "seed" | "confidence" | "record_interval";
+  key:
+    | "length"
+    | "time_step"
+    | "warmup"
+    | "replications"
+    | "seed"
+    | "confidence"
+    | "record_interval";
   kind: FieldKind;
   /** The plain words of the label (`design-system.md` "Type", Plain words). */
   label: string;
@@ -91,6 +99,52 @@ export const FIELDS: readonly ExperimentField[] = [
     empty: "Empty: run length / 200",
   },
 ];
+
+const TIME_STEP: ExperimentField = {
+  key: "time_step",
+  kind: "quantity",
+  label: "Time step",
+  term: "The run moves forward by this much at a time; the run length is a whole number of steps",
+  required: true,
+};
+
+/** What an empty record interval means when a run goes by steps (spec 5 "Stepped domains"). */
+const STEPPED_EMPTY =
+  "Empty: a whole number of steps, for at most 200 recorded values after the first";
+
+/** What a deterministic domain has no use for: every run gives the same numbers (spec 5). */
+const FOR_CHANCE: readonly string[] = ["warmup", "replications"];
+
+/**
+ * The fields of an experiment of `model`: those its domain allows. The service takes no edit of a
+ * file that holds another (E186), so one is named by its issue and has no field.
+ */
+export function fieldsOf(model: Model): readonly ExperimentField[] {
+  if (!notationOf(model.domain).stepped) return FIELDS;
+  const all = FIELDS.flatMap((field) =>
+    field.key === "length"
+      ? [field, TIME_STEP]
+      : [field.key === "record_interval" ? { ...field, empty: STEPPED_EMPTY } : field],
+  );
+  return isDeterministic(model.domain) ? all.filter(({ key }) => !FOR_CHANCE.includes(key)) : all;
+}
+
+/**
+ * Adds the experiment `id`. In a stepped domain it takes the `length` and `time_step` of the
+ * experiment shown, `from`, so that its length is a whole number of steps; without both, the
+ * service gives them (spec 3 "Model edits").
+ */
+export function addExperimentPlan(id: string, from: string | undefined): ModelPlan {
+  return (model) => {
+    if (experiments(model).some((item) => item.id === id)) return null;
+    const shown = from === undefined ? undefined : experimentIn(model, from);
+    const length = shown && own(shown, "length");
+    const time_step = shown && own(shown, "time_step");
+    const copied =
+      notationOf(model.domain).stepped && length !== undefined && time_step !== undefined;
+    return [{ edit: "set_experiment", id, ...(copied ? { length, time_step } : {}) }];
+  };
+}
 
 export function experimentIn(model: Model, id: string): Experiment | undefined {
   return experiments(model).find((item) => item.id === id);

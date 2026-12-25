@@ -2,8 +2,8 @@
  * The model's parameters (spec 1 "Parameters"), shown in the side panel when nothing is
  * selected (`docs/design/canvas-interactions.md` "Selecting"). Each is created and changed
  * with `set_parameter` and removed with `remove_parameter` (spec 3 "Model edits"); clearing
- * `min` or `max` removes it with `remove_parameter_field` (issue 262). No scenario is made
- * here: the Experiment screen does that (AKS-120).
+ * `min`, `max` or a `quantity`'s `unit` removes it with `remove_parameter_field` (issues 262 and
+ * 584). No scenario is made here: the Experiment screen does that (AKS-120).
  *
  * A long list is read a page at a time, with a filter by id (issue 752): 9,001 parameters drawn
  * at once are 229,000 page elements, and each was compared with every issue. A parameter just
@@ -25,7 +25,7 @@ export interface ParameterActions extends Pick<FieldActions, "edit"> {
 
 const TYPES = ["integer", "number", "quantity"] as const;
 
-type Field = "type" | "value" | "min" | "max";
+type Field = "type" | "value" | "unit" | "min" | "max";
 
 /** A parameter whose page to turn to. Each new object asks once, for the same id too. */
 export interface AskedParameter {
@@ -42,13 +42,16 @@ export function issueField(issue: Issue, id: string): string {
   const inside = issue.path.split("/")[3];
   return parameterField(
     id,
-    inside === "type" || inside === "min" || inside === "max" ? inside : "value",
+    inside === "type" || inside === "unit" || inside === "min" || inside === "max"
+      ? inside
+      : "value",
   );
 }
 
 const FIELD_NAMES: Record<Field, string> = {
   type: "Type",
   value: "Value",
+  unit: "Unit",
   min: "Min",
   max: "Max",
 };
@@ -71,6 +74,16 @@ function parameterCommit(id: string, field: Field, typed: string, edits: EditPla
 
 const NONE: Issue[] = [];
 
+const LABELS: Record<Exclude<Field, "type">, string> = {
+  value: "Value",
+  unit: "Unit (optional)",
+  min: "Min (optional)",
+  max: "Max (optional)",
+};
+
+/** What a `quantity`'s unit is for (spec 5 "Parameters"). */
+const UNIT_HINT = "Without a unit the value is a time. For a rate, write its unit, such as 1/d.";
+
 /** A typed value as the parameter's `type` writes it: a number, or a time as text. */
 function typed(type: unknown, text: string): unknown {
   return type === "quantity" ? text.trim() : readNumber(text);
@@ -91,7 +104,7 @@ function ParameterRow({
 }) {
   const busy = useBusy();
   const [type, pickType] = usePicked(String(parameter.type));
-  const set = (field: "value" | "min" | "max", text: string) => {
+  const set = (field: Exclude<Field, "type">, text: string) => {
     if (text.trim() === "") {
       // Cleared if the parameter holds it.
       return (
@@ -108,10 +121,16 @@ function ParameterRow({
     // Read by the parameter's type.
     return actions.commit(
       parameterCommit(id, field, text, (model) => [
-        { edit: "set_parameter", id, [field]: typed(parameterOf(model, id)?.type, text) },
+        {
+          edit: "set_parameter",
+          id,
+          [field]: field === "unit" ? text.trim() : typed(parameterOf(model, id)?.type, text),
+        },
       ]),
     );
   };
+  // Only a quantity takes a unit; one on another type is shown, so that it can be cleared.
+  const hasUnit = parameter.type === "quantity" || parameter.unit !== undefined;
   return (
     <fieldset className="parameter">
       <legend className="mono">{id}</legend>
@@ -141,20 +160,21 @@ function ParameterRow({
             </option>
           ))}
         </select>
-        {(["value", "min", "max"] as const).map((field) => (
-          <ParameterField
-            key={field}
-            id={parameterField(id, field)}
-            name={fieldName(id, field)}
-            label={
-              field === "value" ? "Value" : field === "min" ? "Min (optional)" : "Max (optional)"
-            }
-            value={shown(parameter[field])}
-            readOnly={readOnly}
-            onCommit={(text) => set(field, text)}
-          />
-        ))}
+        {(["value", ...(hasUnit ? (["unit"] as const) : []), "min", "max"] as const).map(
+          (field) => (
+            <ParameterField
+              key={field}
+              id={parameterField(id, field)}
+              name={fieldName(id, field)}
+              label={LABELS[field]}
+              value={shown(parameter[field])}
+              readOnly={readOnly}
+              onCommit={(text) => set(field, text)}
+            />
+          ),
+        )}
       </div>
+      {parameter.type === "quantity" ? <p className="hint">{UNIT_HINT}</p> : null}
       <button
         type="button"
         className="secondary small-button"
@@ -206,6 +226,7 @@ function AddParameter({
   const [id, setId] = useState("");
   const [type, setType] = useState<string>("integer");
   const [value, setValue] = useState("");
+  const [unit, setUnit] = useState("");
   const [min, setMin] = useState("");
   const [max, setMax] = useState("");
   const add = () => {
@@ -215,6 +236,7 @@ function AddParameter({
       type,
       value: typed(type, value),
     };
+    if (type === "quantity" && unit.trim() !== "") edit.unit = unit.trim();
     if (min.trim() !== "") edit.min = typed(type, min);
     if (max.trim() !== "") edit.max = typed(type, max);
     actions.commit({
@@ -226,6 +248,7 @@ function AddParameter({
     onAdd(id.trim());
     setId("");
     setValue("");
+    setUnit("");
     setMin("");
     setMax("");
   };
@@ -276,6 +299,19 @@ function AddParameter({
           disabled={readOnly}
           onChange={(event) => setValue(event.target.value)}
         />
+        {type === "quantity" ? (
+          <>
+            <label htmlFor={`${base}-unit`} className="field-label">
+              {LABELS.unit}
+            </label>
+            <input
+              id={`${base}-unit`}
+              value={unit}
+              disabled={readOnly}
+              onChange={(event) => setUnit(event.target.value)}
+            />
+          </>
+        ) : null}
         <label htmlFor={`${base}-min`} className="field-label">
           Min (optional)
         </label>
@@ -295,6 +331,7 @@ function AddParameter({
           onChange={(event) => setMax(event.target.value)}
         />
       </div>
+      {type === "quantity" ? <p className="hint">{UNIT_HINT}</p> : null}
       <button type="submit" className="secondary" disabled={readOnly}>
         Add parameter
       </button>

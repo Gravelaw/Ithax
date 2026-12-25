@@ -170,7 +170,7 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
 The sections below are binding.
 Where they differ from the summary above, these win.
 The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progress events" and "Project folder" were built at M6 (AKS-110 to AKS-113, with the route table, offline and performance checks of AKS-114); the launcher, the interface page, the interface's `Origin`, the settings endpoint and the interface files at M9 (AKS-119); "Canvas behaviour" for `process` models at M9 (AKS-136), with the review of outside changes and the views of `optimization` models (AKS-137), and the Data and Experiment screens with "Try a change" (AKS-120); "Run monitor, Results and Settings" and the project export at M9 (AKS-138); the M9 acceptance rows and the canvas performance target were checked at the M9 close (AKS-121); Home's gallery, Learn mode and the Build form at M10 (AKS-124, the notes under "Screens"); the desktop shell on Linux at M11 (AKS-142, "Service rules", Desktop shell); the Linux package and the service's installed folders at M11 (AKS-127, "Packaging" and the `GET /v1/ui/{path}` and Templates notes).
-Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): "Canvas behaviour" for `system_dynamics` and `agent` models with the rules Notations, Views and Positions, the stepped fields of the Experiment screen and `/time_unit` in "Model edits", which are planned for M23a.
+Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): "Canvas behaviour" for `system_dynamics` and `agent` models with the rules Notations, Views and Positions, which is planned for M23a.
 "Domains the interface opens" gives the state of each domain.
 
 ### Service rules
@@ -761,7 +761,7 @@ Each notation has its own rule below.
   Each step stores the model as it was; undo and redo write the stored model with `PUT .../model` and `base_revision`, because some edits (such as `set_setting` creating a new key) have no inverse edit.
   The number of steps is Settings' `undo_steps`, or the tier's recommendation when it is `null` (AKS-136).
   Undo and Redo name their step in words: a setting's change as "set capacity of till", "clear discipline of server_1", "add to shifts of rota", "try a change to mean of service of till" or, on the Data screen, "use minutes for service of till" (its notice "Set service of till to use the data of minutes as it is.", led by a verb so a key a user named keeps its form), from the innermost part out, a list entry by its place ("capacity of shift 1 of rota", also where the block is no longer there to read) and a key a user named as written ("2 of parts of assemble_1"), never as a JSON pointer; the review's changed fields are named the same way ("mean of service: 1 min → 2 min"), with the field's path as its tooltip (#264).
-- **A parameter's unit** (planned for M23a, #538).
+- **A parameter's unit** (#584).
   The Parameters panel gains a unit field for a parameter of type `quantity`: it writes `unit` with `set_parameter` and clears it with `remove_parameter_field` (#530), one undo step each, and shows the service's issue for it (E123 at `/parameters/<id>/unit`: a word that is not a unit, or a unit on another type; E152, a unit of the wrong dimension, shows on the settings that use the parameter).
   Without it the interface cannot make a rate such as `1/d`, which the spec 5 templates hold.
 - **Clearing.** Clearing an optional component setting removes it with `remove_setting`, and clearing a parameter's `min` or `max` with `remove_parameter_field`, each one undo step like any edit (#262).
@@ -850,9 +850,11 @@ Each notation has its own rule below.
   A scenario whose `set` changes no value is marked "as written"; when an experiment lists scenarios and none is, the screen says that the model as written is not among them and offers to add it, one batch that puts an ordinary scenario `baseline` (or `baseline_2`, ...) with an empty `set` first, so that each difference is a change from today (M23i, #695).
   Run is in the top bar there too and starts the experiment shown, under the Canvas's Run rule ("Run monitor, Results and Settings", Starting a run) (M23i, #695).
   An `optimization` model has no experiments, which the screen says.
-  For a stepped domain (spec 5: `system_dynamics`, `agent`; planned for M23a, #538) the Experiment screen also sets `time_step` and `record_interval` with `set_experiment` ("Model edits"), clearing `record_interval` with `remove_experiment_field`; `time_step` is required there, so the screen offers no way to clear it.
-  A new experiment is made by one `set_experiment` that gives its `length` and `time_step`, both copied from the experiment shown (a new project's `base` holds them, in days), so `length` is a whole number of steps from the start; it holds no `warmup` or `replications` it was not given ("Model edits").
+  For a stepped domain (spec 5: `system_dynamics`, `agent`; #584) the Experiment screen also sets `time_step` and `record_interval` with `set_experiment` ("Model edits"), clearing `record_interval` with `remove_experiment_field`; `time_step` is required there, so the screen offers no way to clear it.
+  A new experiment is made by one `set_experiment` that gives its `length` and `time_step`, both copied from the experiment shown (a new project's `base` holds them, in days), so `length` is a whole number of steps from the start; it holds no `warmup` it was not given, and the service gives an `agent` one `replications` 30 ("Model edits").
   For a deterministic one (`system_dynamics`) it has no fields for `replications` or `warmup`, and says the model gives the same answer each time.
+  A stepped domain's experiment, which cannot search (spec 5), has no search to turn on.
+  A key that a file holds and its domain does not allow is named by the service's issue (E100) and has no field, since no edit is taken until the file is repaired (E186).
   Each field shows the service's issues for it (E170, E401, E407).
   A `system_dynamics` model's `time_unit` is shown on the screen and changed there, with `set_path` at `/time_unit`.
   A chain has no experiments of its own, which the screen says.
@@ -1209,6 +1211,7 @@ Unreleased:
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
+- 2026-12-25, a quantity's unit and the time step on the screens (#584, M23a): "Canvas behaviour" (A parameter's unit) and the Experiment screen's stepped fields are built; the Experiment screen offers only what the domain allows, so no search in a stepped one.
 - 2026-12-25, the frame that every model screen shares (#583, M23a): "Canvas behaviour" names the new place of the plan's resolver; nothing built changes what it does.
 - 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; which names are links, and that an outside change is marked and leaves the selection on its entry; the review lists a change of one model of a chain by its id.
 - 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.

@@ -13,12 +13,16 @@
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import {
+  type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   useContext,
   useEffect,
   useId,
+  useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -100,6 +104,14 @@ export function FieldIssues({ issues }: { issues: Issue[] | undefined }) {
   );
 }
 
+/** What a control beside a text box does with the draft in it. */
+export interface Draft {
+  /** Puts `text` in the draft at the caret and moves the focus there; nothing is sent. */
+  insert(text: string): void;
+  /** Commits the draft, as leaving the box does. */
+  commit(): void;
+}
+
 /** A text box that commits on Enter or on leaving it, and reverts on Escape. */
 export function CommitInput({
   id,
@@ -112,6 +124,7 @@ export function CommitInput({
   label,
   placeholder,
   keeps,
+  draft,
 }: {
   id: string;
   value: string;
@@ -131,7 +144,14 @@ export function CommitInput({
    * it while the canvas's own writes change the model.
    */
   keeps?: FieldName;
+  /**
+   * For a control that adds to the draft. Both are inside one `[data-draft]` element, and
+   * moving the focus from the box to that control does not commit.
+   */
+  draft?: Ref<Draft>;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [caret, setCaret] = useState<{ at: number } | null>(null);
   const busy = useBusy();
   const revision = useRevision();
   const { outside, now, lose } = useContext(KeepingContext);
@@ -198,6 +218,27 @@ export function CommitInput({
     };
   });
   useEffect(() => () => taken.current(), []);
+  useImperativeHandle(draft, () => ({
+    insert: (added) => {
+      const start = input.current?.selectionStart ?? text.length;
+      const end = input.current?.selectionEnd ?? start;
+      // Tab into the box selects all of it, which nobody chose to replace: the name goes last.
+      const all = start === 0 && end === text.length;
+      const before = text.slice(0, all ? end : start);
+      const after = text.slice(end);
+      // Never joined to a name or a number beside it.
+      const name = `${/\w$/.test(before) ? " " : ""}${added}`;
+      setText(before + name + (/^\w/.test(after) ? " " : "") + after);
+      setCaret({ at: before.length + name.length });
+    },
+    commit,
+  }));
+  // Once the box holds what was added, the caret stands after it.
+  useLayoutEffect(() => {
+    if (caret === null) return;
+    input.current?.focus();
+    input.current?.setSelectionRange(caret.at, caret.at);
+  }, [caret]);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -208,6 +249,7 @@ export function CommitInput({
   };
   return (
     <input
+      ref={input}
       id={id}
       type="text"
       className={mono ? "mono" : undefined}
@@ -221,9 +263,10 @@ export function CommitInput({
       onFocus={() => {
         focused.current = true;
       }}
-      onBlur={() => {
+      onBlur={(event) => {
         focused.current = false;
-        commit();
+        const beside = draft && event.currentTarget.closest("[data-draft]");
+        if (!beside?.contains(event.relatedTarget)) commit();
       }}
       onKeyDown={onKeyDown}
     />
@@ -749,6 +792,9 @@ function DistributionField({
   );
 }
 
+/** The value of the choice that stands for `null`; an id holds no "/". */
+const OUTSIDE = "/outside";
+
 function ChoiceField({
   ctx,
   setting,
@@ -772,6 +818,8 @@ function ChoiceField({
       : required
         ? "Choose"
         : "None";
+  // A `null` is a choice of its own, unlike a setting that is not there.
+  const isOutside = setting.nullable === true && value === null;
   return (
     <Field
       label={labelOf(setting, required)}
@@ -780,10 +828,11 @@ function ChoiceField({
     >
       <select
         id={id}
-        value={current}
+        value={isOutside ? OUTSIDE : current}
         {...lock(ctx.readOnly, busy)}
         onChange={(event) => {
           if (event.target.value === "") clear(ctx, segments);
+          else if (event.target.value === OUTSIDE) write(ctx, segments, null);
           else write(ctx, segments, event.target.value);
         }}
       >
@@ -798,6 +847,7 @@ function ChoiceField({
             {choiceOf(setting, option)}
           </option>
         ))}
+        {setting.nullable ? <option value={OUTSIDE}>Outside the model</option> : null}
       </select>
     </Field>
   );
@@ -1189,7 +1239,104 @@ export function SettingField({
       return <GroupField ctx={ctx} setting={setting} segments={segments} required={required} />;
     }
   }
+  if (setting.kind === "expression") {
+    return <ExpressionField ctx={ctx} setting={setting} segments={segments} required={required} />;
+  }
   return <TextSetting ctx={ctx} setting={setting} segments={segments} required={required} />;
+}
+
+/**
+ * An expression of a system dynamics model (spec 5 "System dynamics"), as text, with a list of
+ * the names it can use and a button that puts the chosen one in it at the caret. The list alone
+ * puts in nothing, since the arrow keys choose each name they pass. The service says what is wrong
+ * with the expression (E403, E404, E405).
+ */
+function ExpressionField({
+  ctx,
+  setting,
+  segments,
+  required,
+}: {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  segments: Segments;
+  required: boolean;
+}) {
+  const busy = useBusy();
+  const id = useId();
+  const draft = useRef<Draft>(null);
+  const [picked, setPicked] = useState("");
+  // The box commits when it is left; so does leaving what stands beside it.
+  const leave = (event: FocusEvent<HTMLElement>) => {
+    const beside = event.currentTarget.closest("[data-draft]");
+    if (!beside?.contains(event.relatedTarget)) draft.current?.commit();
+  };
+  const issues = ctx.issues.get(pointer(segments));
+  const items = components(ctx.model)
+    .map((item) => item.id)
+    .filter((name) => name !== ctx.component.id);
+  const given = parameters(ctx.model).map(([name]) => `$${name}`);
+  const builtIn = ["time"];
+  // One that has gone from the model since is no longer chosen.
+  const chosen = [...items, ...given, ...builtIn].includes(picked) ? picked : "";
+  return (
+    <Field label={labelOf(setting, required)} htmlFor={id} issues={issues}>
+      <span className="expression" data-draft>
+        <CommitInput
+          id={id}
+          draft={draft}
+          value={shown(valueAt(ctx.component.params, segments))}
+          mono
+          readOnly={ctx.readOnly}
+          invalid={issues !== undefined}
+          onCommit={(text) => {
+            if (text.trim() !== "") return write(ctx, segments, text.trim());
+            if (required) return false;
+            return clear(ctx, segments);
+          }}
+        />
+        <span className="expression-names">
+          <select
+            aria-label={`Name to insert into ${nameOf(setting)}`}
+            value={chosen}
+            {...lock(ctx.readOnly, busy)}
+            onChange={(event) => setPicked(event.target.value)}
+            onBlur={leave}
+          >
+            <option value="">Choose a name</option>
+            <NameOptions label="In the model" names={items} />
+            <NameOptions label="Parameters" names={given} />
+            <NameOptions label="Built in" names={builtIn} />
+          </select>
+          <button
+            type="button"
+            className="secondary small-button"
+            {...lock(ctx.readOnly || chosen === "", busy)}
+            onBlur={leave}
+            onClick={() => {
+              draft.current?.insert(chosen);
+              setPicked("");
+            }}
+          >
+            Insert
+          </button>
+        </span>
+      </span>
+    </Field>
+  );
+}
+
+function NameOptions({ label, names }: { label: string; names: string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <optgroup label={label}>
+      {names.map((name) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </optgroup>
+  );
 }
 
 /** Any other setting: its value as text (an identifier, or JSON the form has no field for). */
