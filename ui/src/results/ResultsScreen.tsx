@@ -27,6 +27,7 @@ import { useRowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
+import { Waiting } from "../components/Waiting";
 import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
 import { useSettings } from "../settings/SettingsContext";
@@ -231,9 +232,9 @@ function RunResults({
   }
   if (loaded === null) {
     return (
-      <p className="screen-message" role="status">
+      <Waiting why="A plan with many decisions, or a run with many repeats, takes a few seconds.">
         Reading the results…
-      </p>
+      </Waiting>
     );
   }
   return <Shown client={client} project={project} rid={rid} loaded={loaded} onGo={onGo} />;
