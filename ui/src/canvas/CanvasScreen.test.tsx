@@ -261,6 +261,24 @@ describe("adding a block", () => {
     expect(sentEdits(fake)).toEqual([]);
   });
 
+  it("carries on when a finger taps another type, which places nothing", async () => {
+    const { fake, toolbar } = renderCanvas({ model: emptyModel() });
+    await settled(toolbar);
+    const item = carry("Sink", canvas());
+    const other = screen.getByRole("button", { name: "Delay" });
+    const finger = { pointerId: 2, isPrimary: true, pointerType: "touch", button: 0 };
+    fireEvent.pointerDown(other, { ...finger, buttons: 1 });
+    fireEvent.pointerUp(other, finger);
+    fireEvent.click(other, { detail: 1 });
+    expect(other).toHaveAttribute("aria-pressed", "false");
+    expect(landing()).toHaveTextContent("Sink");
+    fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
+    fireEvent.click(item, { detail: 1 });
+    expect(item).toHaveAttribute("aria-pressed", "false");
+    await drawn("sink_1");
+    expect(sentEdits(fake)).toHaveLength(1);
+  });
+
   it("joins a line by clicking a type, then the line", async () => {
     const { fake, toolbar, user } = renderCanvas();
     await drawn("till");

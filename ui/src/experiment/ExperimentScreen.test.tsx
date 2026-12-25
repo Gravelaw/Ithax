@@ -379,6 +379,20 @@ describe("scenarios", () => {
     expect(fake.requested("POST", EDITS)).toHaveLength(1);
   });
 
+  it("keeps the mouse's drag when a finger taps another row's handle", async () => {
+    const { toolbar, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: /^busy/ });
+    await settled(toolbar);
+    const finger = { pointerId: 2, isPrimary: true, pointerType: "touch", clientY: 60 };
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    fireEvent.pointerDown(handle("usual"), { ...finger, button: 0, buttons: 1 });
+    fireEvent.pointerUp(handle("usual"), { ...finger, button: 0 });
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, clientY: 110 });
+    await waitFor(() => expect(order().at(-1)).toBe("quiet"));
+    await settled(toolbar);
+  });
+
   it("ends a drag when another program changes the rows, and not when it changes others", async () => {
     const { fake, service, toolbar, order } = withScenarios();
     await screen.findByRole("rowheader", { name: /^busy/ });
