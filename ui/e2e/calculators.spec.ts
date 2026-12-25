@@ -62,6 +62,19 @@ test("a problem shows at its field, and the corrected form answers", async ({ pa
   await expect(page.getByRole("textbox", { name: "Name 7" })).toHaveAccessibleDescription(/needs/);
 });
 
+test("a problem of a whole row reads across, not one letter to a line", async ({
+  page,
+  service,
+}) => {
+  await open(page, service);
+  await choose(page, "Reliability block diagram");
+  await page.getByRole("textbox", { name: "Reliability 1" }).fill("");
+  await page.getByRole("button", { name: "Calculate" }).click();
+  const message = page.getByText("needs a 'reliability', or both");
+  await expect(message).toBeVisible();
+  expect((await message.boundingBox())?.width).toBeGreaterThan(130);
+});
+
 test("a wide answer meets WCAG 2.2 AA in a small window with large text", async ({
   page,
   service,
