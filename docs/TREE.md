@@ -92,7 +92,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 10 open, 9 closed issues)
+    - **M23a Canvas for every model domain** (open; 9 open, 10 closed issues)
       - Chores (1 open, 2 closed)
         - [ ] #589 One request-ordering primitive for the interface's screens
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
@@ -112,8 +112,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #585 Canvas step 6: the stock-and-flow notation
         - [x] #586 Canvas step 7: the agents notation
         - [x] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
-      - Fixes and bugs (1 open, 0 closed)
-        - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
+      - Fixes and bugs (0 open, 1 closed)
+        - [x] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (1 open, 1 closed)
         - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
@@ -380,20 +380,28 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (2 open, 0 closed)
         - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #901 M35: A new domain is a folder (parent)
-    - **M36 Statistics, quality and money** (open; 2 open, 5 closed issues)
-      - Chores (1 open, 0 closed)
-        - [ ] #952 M36: Stabilisation (fix-only)
-      - Features (1 open, 4 closed)
-        - [ ] #905 M36: Statistics, quality and money (parent)
+    - **M36 Statistics, quality and money** (closed; 0 open, 7 closed issues)
+      - Chores (0 open, 1 closed)
+        - [x] #952 M36: Stabilisation (fix-only)
+      - Features (0 open, 5 closed)
+        - [x] #905 M36: Statistics, quality and money (parent)
         - [x] #948 Comparing groups and regression on statsmodels, and what an answer does not show
         - [x] #949 Control charts: single measurements, defect counts and share defective
         - [x] #950 Decision trees, loans and investments
         - [x] #951 Calculators take their data from a file, and draw their control chart
       - Research (0 open, 1 closed)
         - [x] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
-    - **M37 Machine parts and rolling** (open; 1 open, 0 closed issues)
-      - Features (1 open, 0 closed)
+    - **M37 Machine parts and rolling** (open; 7 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #992 M37: stabilise and close
+      - Features (5 open, 0 closed)
         - [ ] #906 M37: Machine parts and rolling (parent)
+        - [ ] #988 M37: a calculator that says whether a shaft lasts
+        - [ ] #989 M37: a calculator for a preloaded bolted joint
+        - [ ] #990 M37: calculators for the strength and the life of spur gears
+        - [ ] #991 M37: a calculator for one cold rolling pass
+      - Research (1 open, 0 closed)
+        - [ ] #987 M37: name each machine calculator's source and worked example, and its acceptance rows
     - **M38 Alloys and gases** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #907 M38: Alloys and gases (parent)
@@ -439,14 +447,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 7 open, 0 closed issues)
-      - Features (6 open, 0 closed)
+    - **Later: not placed yet** (open; 8 open, 0 closed issues)
+      - Features (7 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
         - [ ] #930 Start with items already waiting
         - [ ] #936 The best schedule over time for a stock-and-flow model
         - [ ] #938 A chain passes a curve, not only a number
         - [ ] #941 Domains that wait for something named
+        - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
   - **Backlog** (26 open issues with no milestone)

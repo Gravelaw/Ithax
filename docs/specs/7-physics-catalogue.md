@@ -135,13 +135,13 @@ Deferred: spec 6 "Deferred domains" names the candidates and the benchmark to us
 
 ## Rolling
 
-From the rolling-mill reference case (spec 6); M37 (once the placeholder P3-1) builds the calculators and the Sketch rolling template (#315). Each calculator needs a published worked example before it is offered (rule 2). A calculator whose formula is implicit in one unknown names, in its row, the unknown, its bracket and the bracket's source (build guide rule 7, #310); these are filled in before M37 starts. Quadrature and ODE integration (Orowan's equation, Tomé–Voce means) and dense linear algebra (the prototype's chatter matrix) are not calculators: they go to engines.
+From the rolling-mill reference case (spec 6); M37 (once the placeholder P3-1) builds the calculators and the Sketch rolling template (#315). Each calculator needs a published worked example before it is offered (rule 2). A calculator whose formula is implicit in one unknown names, in its row, the unknown, its bracket and the bracket's source (build guide rule 7, #310). None of M37's does: the flattened radius is a closed form. Quadrature and ODE integration (Orowan's equation, Tomé–Voce means) and dense linear algebra (the prototype's chatter matrix) are not calculators: they go to engines.
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `roll_force` | Roll force and torque, one cold flat pass | Sims; Bland–Ford–Hill | Product code (calculator). PyRolL 3.1 (BSD-3-Clause) targets hot groove rolling and is a planned annex D engine, not this template's (#311) | D | Ran: hot flat C45 pass, PyRolL 845.02 kN against the trial's own slab-method estimate of 886.47 kN, a plausibility check only (`spec-7-machine-elements.md`) |
-| `roll_flattening` | Elastic roll flattening | Hitchcock deformed radius, with Sims or Bland–Ford–Hill; implicit in R′ unless Hill's form reduces it to a quadratic in √R′ (to check against a published derivation) | Product code (calculator) | D | — |
-| `forward_slip` | Forward slip and neutral point | Neutral-angle formula of the Sims or Bland–Ford solution | Product code (calculator) | D | — |
+| `roll_force` | Roll force and torque, one cold flat pass | Mean pressure of a slab with friction (M37); Sims or Bland–Ford–Hill once an example is found | Product code (calculator). PyRolL 3.1 (BSD-3-Clause) targets hot groove rolling and is a planned annex D engine, not this template's (#311) | D | Worked example read (M37). Ran: hot flat C45 pass, PyRolL 845.02 kN against the trial's own slab-method estimate of 886.47 kN, a plausibility check only (`spec-7-machine-elements.md`) |
+| `roll_flattening` | Elastic roll flattening | Hitchcock deformed radius; with the slab's force a quadratic in the length of contact, so a closed form | Product code (calculator) | D | Worked example read (M37) |
+| `forward_slip` | Forward slip and neutral point | Neutral angle of Bland and Ford's solution | Product code (calculator) | D | Worked example read (M37) |
 | `roll_bite_film` | Inlet film in a roll bite | Wilson–Walowit formula | Product code (calculator); a published worked example is still needed | D | — |
 | `lambda_ratio` | Film thickness ratio Λ in the roll bite | Inlet film over composite roughness | Product code (calculator); a published worked example is still needed | D | — |
 | `strip_tension` | Strip tension, mass flow, mill stretch | `T = σ·b·h`; `b·h·v` constant; gaugemeter `h = S + F/M` | Product code (calculator) | D | — |
@@ -165,14 +165,37 @@ Closed-form or code-based calculations, not field solvers: product code under th
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `gear_stress` | Gear tooth bending and contact stress | Lewis, then AGMA-style formulas (Shigley ch. 14) | Product code (calculator) | A or Phase 2 | Test: Shigley Example 14-1 |
+| `gear_stress` | Gear tooth bending and contact stress | AGMA's form of bending and contact stress; Lundberg–Palmgren life against pitting (NASA RP-1152) | Product code (calculator) | A or Phase 2 | Worked examples read (M37, `m37-machine-parts.md`) |
 | `bearing_life` | Rolling bearing life | L10 life (Lundberg–Palmgren) | Product code (calculator) | A or Phase 2 | Test: Shigley Example 11-1 |
-| `shaft` | Shaft under combined load | Stress-life with stress concentration (Goodman family, Peterson factors) | Product code (calculator) | A or Phase 2 | — |
-| `bolted_joint` | Bolted joint | Preload, stiffness (frustum), separation, fatigue | Product code (calculator) | A or Phase 2 | Test: Shigley Examples 8-2 and 8-4 |
+| `shaft` | Shaft under combined load | Stress-life with Miner's rule (NASA RP-1123); the stress concentration is part of a factor the user gives | Product code (calculator) | A or Phase 2 | Worked example read (M37, `m37-machine-parts.md`) |
+| `bolted_joint` | Bolted joint | Preload, stiffness (frustum), separation, fatigue | Product code (calculator) | A or Phase 2 | Worked examples read (M37, `m37-machine-parts.md`) |
 | `spring_design` | Springs | Closed-form helical spring design | Product code (calculator) | A or Phase 2 | Test: Shigley Example 10-1 |
 | `belt_drive` | Belt and chain drives | Euler–Eytelwein; closed-form drive design | Product code (calculator) | A or Phase 2 | — |
 
-The Shigley examples came within 2.1e-3 of the printed answers. The numbers were taken from third-party copies and are re-read from a purchased copy before they become tests (proposed tolerance 0.5 %). Each worked example is cited by reference, with its inputs and result restated and no text or figure copied (#312).
+The Shigley examples came within 2.1e-3 of the printed answers, from third-party copies. M37 uses sources that anyone may read in their place (`m37-machine-parts.md`); the rows it does not build keep Shigley's, re-read from a purchased copy before they become tests (proposed tolerance 0.5 %). Each worked example is cited by reference, with its inputs and result restated and no text or figure copied (#312).
+
+## Calculators of machine parts and rolling (M37)
+
+From `m37-machine-parts.md`; M37 (#906; `docs/decisions/2026-12-25-m37-calculators.md`). **Specified.** Stateless calculators on spec 5's routes, under its rules for inputs, answers and `not_shown`. Lengths are in mm, forces in N, moments in N·m, stresses in MPa, moduli in GPa, powers in kW and speeds in rpm. The strengths and the factors that a standard tabulates are inputs, and no answer says that a standard is met. Each verdict is *yes* or *no* against the factor of safety asked for.
+
+- **Shaft** (`shaft_fatigue`): does a solid round shaft outlast its load? The inputs are the `diameter`, a steady `torque`, a `schedule` of bending moments that reverse, each with its `cycles`, the steel's `tensile`, `yield_strength`, `fatigue_limit` (of a polished specimen, at 10⁶ cycles; half the tensile strength when left out) and `fracture_strength` (the tensile strength and 345 MPa when left out), the product `factor` of what lowers the fatigue limit, and the `safety` asked for. The answer gives the factor of safety on the bending moments, how many times the schedule can be repeated, the factor against yielding under the largest moment and the torque, and the smallest diameter that has the `safety` in both. That diameter is the one implicit unknown: SciPy's bracketing root finder looks for it between the diameter at which the torque leaves no fatigue limit and the one that suffices with half of the limit.
+- **Bolted joint** (`bolted_joint`): does the joint stay closed, and does the bolt hold? The inputs are the `bolt` (its `diameter`, `modulus`, the area of its thread under stress and its proof strength), the `head`, `nut` and `hole` diameters, the `parts` from the head to the nut, each with its `thickness` and `modulus`, the depths `load_from` and `load_to` at which the load enters, the `preload`, or the `torque` and `nut_factor` that give it, the outside `load` on one bolt and the `safety` asked for. The stiffness of the parts is that of two cones of 30° that meet; the bolt's is that of a plain rod as long as the parts, unless `stiffness` gives it. The answer gives both stiffnesses, the load introduction factor, the share of the load that the bolt feels, the force left in the joint, the load that opens it, and the bolt's stress. A joint that opens is never *yes*, and then the bolt carries the whole load.
+- **Strength of spur gears** (`gear_strength`): do the teeth hold in bending and at their surface? The inputs are the `module`, the `width`, the pressure `angle`, the pinion's `speed`, the `power`, the factors `overload`, `mounting` and `dynamic` (that of hobbed gears, from the speed at the pitch line, when left out), the `elastic` coefficient, and for the pinion and the gear the `teeth`, the geometry factor `shape` (J), the `bending` and the `contact` strength. The answer gives each stress with its factor of safety and the greatest power with the `safety` asked for.
+- **Life of spur gears** (`gear_life`): how long until the teeth pit? The inputs are the `module`, the `width`, the pressure `angle`, the `teeth` of both gears, the pinion's `speed`, the `power`, the `material` factor against AISI 9310 steel, and a `reliability` in percent. The answer gives the life of a tooth, of each gear and of the pair, at 90% and at the `reliability`. Teeth of standard height, uncorrected, with one to two pairs in contact; others are E412.
+- **Cold rolling pass** (`cold_rolling`): what force, torque and power does a pass need, and can the mill give them? The inputs are the `entry` and `exit` thickness, the `width`, the rolls' `radius` and `speed`, the `friction`, the strip's `strength` K and `hardening` n with the `strain` it had before, the rolls' `modulus` (stiff rolls when left out), and the mill's greatest `force` and `power` a roll, if any. The answer gives the length of contact, the flattened radius, the mean flow stress, force, torque and power a roll, the greatest reduction that friction draws in, the neutral point, the forward slip and the strip's exit speed. The flattened radius is a closed form, the root of a quadratic; where there is none the strip is too thin for the rolls (E412).
+
+| Case | Inputs | Known answer | Pass rule | Source | Milestone |
+| --- | --- | --- | --- | --- | --- |
+| Shaft of SAE 1045 | the schedule of NASA RP-1123, Table VII, 3,000 N·m, safety 2 | 0.056 m; 0.054 m with the largest moment alone | within 0.5 mm; 0.6 mm for the second, which the report finds from its first guess | NASA RP-1123, pages 18 and 19 | M37 |
+| Stiffness of a joint | the 3/8 in bolt of Appendix C | 4,761,678 lb/in; factor 0.2958 | relative 1e-4 | NASA/TM-20250005284, Appendix C | M37 |
+| Loads of the same joint | preload 3,000 lb, load 2,500 lb, bolt 1,557,000 lb/in | bolt 3,182.222 lb; joint 682.2219 lb | relative 1e-4 | the same, Table J.2 | M37 |
+| Preload from torque | 400 ft-lb, nut factor 0.15, 7/8 in | 36,500 lb | equal after rounding as printed | NASA 20080015659 | M37 |
+| Gear teeth in bending | 18 and 36 teeth of 2.5 mm, 1,720 rpm | 947 N and 962 N; 3.84 kW | relative 0.5% | IIT Madras, Machine Design II, lecture 9, problem 1 | M37 |
+| Gear teeth in contact | the same gears | I 0.1071; 931 N | relative 0.5% | the same, problem 2, whose power is misprinted | M37 |
+| Life of a gear tooth | two gears of 28 teeth, 149 kW, 10,000 rpm | 627 million cycles, 1,045 h; 408 h at 99% | relative 2%, for the source's own rounding | NASA RP-1152, section 5.1 | M37 |
+| Force of a cold pass | 75 to 60 mm, 250 mm wide, rolls of 750 mm | 18.74 MN; 7.36 MW a roll | relative 0.5% | IIT Bombay, ME 206, "Rolling" | M37 |
+| Flattened roll | the two loads of Table 3 | 888.27 and 1,330.07 mm | relative 1e-4 | Nascimento and others (2016), Tables 1 to 3 | M37 |
+| Neutral point | 4 to 3.3 mm, rolls of 500 mm, friction 0.06 | 0.014286 rad | relative 1e-4 | IIT Guwahati, Plastic Working, lecture 23 | M37 |
 
 ## Material data (Proposed, #312)
 
@@ -225,8 +248,8 @@ Decided by #312 (2026-12-04, option A narrowed). Ithax's package distributes onl
 Done in this research (notes `docs/research/spec-7-*.md`): standard models for every row, friction in forming, microstructure and precipitation, open material data, the unresearched domains (injection moulding, acoustics, lubrication), 2D electromagnetics (GetDP; xfemm excluded for its licence), and machine elements. Still to do:
 
 - **Every row marked "Docs" or "None":** test it when its annex is written.
-- **Worked examples** for Koistinen–Marburger, JMAK, Wilson–Walowit, the runner pressure drop and the rolling calculators: a value printed in the source, read on the page.
-- **Shigley's examples** re-read from a purchased copy.
+- **Worked examples** for Koistinen–Marburger, JMAK, Wilson–Walowit, the runner pressure drop and the rolling rows that M37 does not build: a value printed in the source, read on the page.
+- **Shigley's examples** for bearings, springs and belts, re-read from a purchased copy.
 - **Tangential (Mindlin) grain contact** in LAMMPS and Yade.
 - **Particles carried by a fluid:** an engine to replace MFiX.
 - **Carbon diffusion:** an engine and a case.
@@ -234,6 +257,10 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 ## Acceptance tests
 
+- [ ] (M37) Each calculator of machine parts and rolling reproduces its published worked example ("Calculators of machine parts and rolling").
+- [ ] (M37) The smallest diameter that `shaft_fatigue` gives has the safety asked for, and one a little smaller has not.
+- [ ] (M37) Every answer of an M37 calculator says in plain words what it does not show, and none says that a standard is met.
+- [ ] (M37) A user fills in, runs and reads each M37 calculator in the interface, and an assistant gets the same answer through MCP.
 - [ ] Each entry whose status is `adapter built` or `verified` maps to its id as a schema option, the adapter or calculator that provides it, and at least one benchmark. A test checks this over the catalogue data file (`src/ithax/physics/catalogue.json`, checked against this spec's tables as `tests/test_phase_2_milestones.py` checks the milestone table).
 - [ ] An entry id never changes once a model file can name it (`tests/compat/`).
 - [ ] Selecting an entry in the app prompts for its required material properties and nothing else.
@@ -245,6 +272,7 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 Unreleased:
 
+- 2026-12-25, M37's calculators named with their examples (#987; `docs/research/m37-machine-parts.md`, `docs/decisions/2026-12-25-m37-calculators.md`): "Calculators of machine parts and rolling" is added, with ten benchmarks and four acceptance rows; the rows of machine elements and rolling that it builds name their models.
 - 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`): the Rolling group is M37, and M38 builds the first calculators for alloys and gases.
 
 2026-12-04, owner decisions by the owner's delegated judge (#121):
