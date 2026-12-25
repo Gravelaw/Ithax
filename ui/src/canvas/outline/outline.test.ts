@@ -18,10 +18,15 @@ const names = (type: string, ...settings: string[]): ComponentType =>
     type,
     settings: settings.map((name) => ({ name, kind: "identifier", refers_to: ["any"] })),
   }) as unknown as ComponentType;
+/** The settings that name a component, then the others. */
+const plain = (type: ComponentType, ...settings: string[]): ComponentType => ({
+  ...type,
+  settings: [...type.settings, ...settings.map((name) => ({ name }) as never)],
+});
 const TYPES = {
-  flow: names("flow", "from", "to"),
-  transition: names("transition", "population"),
-  server: names("server", "pool"),
+  flow: plain(names("flow", "from", "to"), "rate"),
+  population: plain(names("population"), "count", "states", "initial"),
+  transition: plain(names("transition", "population"), "from", "to", "rate", "contact"),
 };
 
 const lines = ({ facts }: Row | Outline) =>
@@ -132,9 +137,25 @@ describe("the outline of a model", () => {
       "/things/0",
       "/things/1",
     ]);
-    expect(lines(row(outline, "/components/2"))).toEqual(["X: none", "Y: none"]);
+    expect(lines(row(outline, "/components/2"))).toEqual(["x: none", "y: none"]);
     expect(lines(row(outline, "/things/0"))).toEqual(["Value: a, yes"]);
     expect(lines(row(outline, "/things/1"))).toEqual(["Id: 5", "Deep: list (p 1)"]);
+  });
+
+  it("shows a key a user named as written", () => {
+    const type = { type: "source", settings: [{ name: "extra_time" }] } as unknown as ComponentType;
+    const params = { extra_time: { my_part: 1 }, my_own: 2 };
+    const outline = outlineOf(
+      {
+        components: [{ id: "a", type: "source", params }],
+        objective: { sense: "max", linear: { oak_chairs: 45 } },
+        experiments: [{ id: "base", time_step: "1 d" }],
+      },
+      { source: type },
+    );
+    expect(lines(row(outline, "/components/0"))).toEqual(["Extra time: my_part 1", "my_own: 2"]);
+    expect(lines(row(outline, "/objective/linear"))).toEqual(["oak_chairs: 45"]);
+    expect(lines(row(outline, "/experiments/0"))).toEqual(["Time step: 1 d"]);
   });
 
   it("writes out the first hundred entries of a long value and counts the rest", () => {
@@ -142,6 +163,6 @@ describe("the outline of a model", () => {
       { components: [{ id: "a", type: "t", params: { data: Array(2000).fill(1) } }] },
       {},
     );
-    expect(lines(row(outline, "/components/0"))[0]).toMatch(/^Data: 1, .*, 1,900 more$/);
+    expect(lines(row(outline, "/components/0"))[0]).toMatch(/^data: 1, .*, 1,900 more$/);
   });
 });
