@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { ComponentType, Connection } from "../api/types";
 import type { Carried } from "./carry";
+import type { GraphNotation } from "./graph/types";
 import { categoryOf, type Point, portsOf, typeName } from "./model";
 import { iconOf } from "./notations/process/BlockNode";
 
@@ -150,6 +151,7 @@ export function Landing({
   nodes,
   edges,
   onRedrawn,
+  Item,
 }: {
   carried: Carried;
   place: LandingPlace | null;
@@ -157,6 +159,8 @@ export function Landing({
   edges: readonly Edge[];
   /** What lies under a still pointer may be another now: the place is to be found again. */
   onRedrawn: () => void;
+  /** The item in its own shape and size. */
+  Item: GraphNotation["Landing"];
 }) {
   const { x, y, zoom } = useViewport();
   // A line let go of is drawn as the model has it again, and so are the others.
@@ -187,17 +191,11 @@ export function Landing({
   return (
     <ViewportPortal>
       <div
-        className={`block block-${category} block-landing`}
+        className="item-landing"
         style={{ left: place.at.x, top: place.at.y }}
         aria-hidden="true"
       >
-        <span className="block-disc">
-          <Glyph size={20} weight="duotone" />
-        </span>
-        <span className="block-text">
-          <span className="block-title">{typeName(carried.type)}</span>
-          {place.joins === null ? null : <span className="block-type small">Joins this line</span>}
-        </span>
+        <Item type={carried.type} joins={place.joins !== null} />
       </div>
     </ViewportPortal>
   );

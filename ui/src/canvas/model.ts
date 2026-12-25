@@ -16,6 +16,7 @@ import type {
   SettingDescription,
 } from "../api/types";
 import { plural } from "../components/counts";
+import type { Box } from "./graph/box";
 import { own } from "./own";
 
 /** The palette's groups and the block shapes (`docs/design/design-system.md` "Block styles"). */
@@ -189,14 +190,19 @@ export function movesIn(model: Model, positions: ReadonlyMap<string, Point>): Ed
   return edits;
 }
 
-/** Where a new block goes when added from the keyboard: down 24 px until it overlaps none. */
-export function freePlace(model: Model, centre: Point): Point {
-  const placed = components(model).map(positionOf);
-  let at = { x: snap(centre.x - BLOCK_WIDTH / 2), y: snap(centre.y - BLOCK_HEIGHT / 2) };
-  const overlaps = (point: Point) =>
-    placed.some(
+type Size = Pick<Box, "width" | "height">;
+
+/** Where a new item goes when added from the keyboard: down 24 px until it overlaps none. */
+export function freePlace(placed: Iterable<Box>, centre: Point, { width, height }: Size): Point {
+  const others = [...placed];
+  let at = { x: snap(centre.x - width / 2), y: snap(centre.y - height / 2) };
+  const overlaps = ({ x, y }: Point) =>
+    others.some(
       (other) =>
-        Math.abs(other.x - point.x) < BLOCK_WIDTH && Math.abs(other.y - point.y) < BLOCK_HEIGHT,
+        x < other.x + other.width &&
+        other.x < x + width &&
+        y < other.y + other.height &&
+        other.y < y + height,
     );
   for (let tries = 0; tries < 1000 && overlaps(at); tries += 1) at = { ...at, y: at.y + 24 };
   return at;

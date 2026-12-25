@@ -15,6 +15,7 @@ import type { Component, ComponentType, Connection, Issue, Model } from "../api/
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { lock, useBusy } from "./busy";
+import type { GraphNotation } from "./graph/types";
 import {
   components,
   connections,
@@ -22,9 +23,7 @@ import {
   issueSetting,
   issuesByComponent,
   portsOf,
-  positionOf,
   readNumber,
-  splitEnd,
   typeName,
 } from "./model";
 import { own } from "./own";
@@ -87,6 +86,12 @@ function inputPorts(model: Model, types: Record<string, ComponentType>): string[
   return ends;
 }
 
+/** How the drawing beside the panel has the model. */
+interface DrawnBy {
+  graph: GraphNotation;
+  places: ReturnType<GraphNotation["places"]>;
+}
+
 function BlockPanel({
   client,
   model,
@@ -95,7 +100,9 @@ function BlockPanel({
   issues,
   readOnly,
   actions,
-}: {
+  graph,
+  places,
+}: DrawnBy & {
   client: ApiClient;
   model: Model;
   component: Component;
@@ -117,10 +124,6 @@ function BlockPanel({
   const ctx: FieldContext = { model, component, issues: byField, readOnly, actions };
   const ports = portsOf(component, own(types, component.type));
   const targets = inputPorts(model, types);
-  const drawnAt = positionOf(
-    component,
-    components(model).findIndex((item) => item.id === component.id),
-  );
 
   const rename = async (text: string) => {
     const result = await actions.send(`rename ${component.id} to ${text}`, [
@@ -135,18 +138,14 @@ function BlockPanel({
     ]);
     setLabelProblem(result !== null && result.kind !== "ok" ? result : null);
   };
-  const move = (axis: "x" | "y", text: string) => {
+  const move = (id: string, axis: "x" | "y", text: string) => {
     const value = readNumber(text);
-    const id = component.id;
-    actions.edit(`move ${id}`, (current) => {
-      const all = components(current);
-      const index = all.findIndex((item) => item.id === id);
-      const now = all[index];
-      if (now === undefined) return null;
-      // Both axes are written: a block drawn in the grid (no saved position) keeps the
-      // other axis where it is drawn.
-      const at = positionOf(now, index);
-      return [{ edit: "set_ui", id, ui: { ...(now.ui ?? {}), x: at.x, y: at.y, [axis]: value } }];
+    // A number that cannot be read is sent as written, for the service to refuse.
+    actions.edit(`move ${component.id}`, (current) => {
+      const at = graph.places(current).get(id);
+      if (at === undefined) return null;
+      // Both axes are written: an item without a saved place keeps the other where it is drawn.
+      return graph.moves(current, new Map([[id, { x: at.x, y: at.y, [axis]: value }]]));
     });
   };
 
@@ -188,24 +187,29 @@ function BlockPanel({
           <ServiceProblem result={labelProblem} />
         </div>
       </div>
-      <fieldset className="group">
-        <legend className="field-label">Position</legend>
-        <div className="panel-pair">
-          {(["x", "y"] as const).map((axis) => (
-            <div className="panel-field" key={axis}>
-              <label htmlFor={`block-${axis}`} className="field-label">
-                {axis}
-              </label>
-              <CommitInput
-                id={`block-${axis}`}
-                value={String(drawnAt[axis])}
-                readOnly={readOnly}
-                onCommit={(text) => move(axis, text)}
-              />
-            </div>
-          ))}
-        </div>
-      </fieldset>
+      {graph.placesOf(component).map(({ id, words }, place) => (
+        <fieldset className="group" key={id}>
+          <legend className="field-label">{words}</legend>
+          <div className="panel-pair">
+            {(["x", "y"] as const).map((axis) => {
+              const field = place === 0 ? `block-${axis}` : `block-${axis}-${place}`;
+              return (
+                <div className="panel-field" key={axis}>
+                  <label htmlFor={field} className="field-label">
+                    {axis}
+                  </label>
+                  <CommitInput
+                    id={field}
+                    value={String(places.get(id)?.[axis] ?? "")}
+                    readOnly={readOnly}
+                    onCommit={(text) => move(id, axis, text)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
       <h3 className="subheading">Settings</h3>
       {type === null ? <p className="muted">Loading the settings…</p> : null}
       {type !== null && type.kind !== "ok" ? <ServiceProblem result={type} /> : null}
@@ -316,7 +320,8 @@ function BlocksTable({
   types,
   issues,
   actions,
-}: {
+  graph,
+}: Pick<DrawnBy, "graph"> & {
   model: Model;
   types: Record<string, ComponentType>;
   issues: Issue[];
@@ -353,18 +358,13 @@ function BlocksTable({
         </thead>
         <tbody>
           {all.map((component) => {
-            const goes = connections(model)
-              .filter((item) => splitEnd(item.from)?.[0] === component.id)
-              .map((item) => item.to);
+            const goes = graph.leadsTo(model, component, types);
             const count = mine.get(component.id)?.length ?? 0;
             return (
               <tr key={component.id}>
                 <td className="mono">{component.id}</td>
                 <td>{typeName(component.type)}</td>
-                <td className="mono">
-                  {goes.join(", ") ||
-                    (portsOf(component, own(types, component.type)).outputs.length ? "—" : "")}
-                </td>
+                <td className="mono">{goes === null ? "" : goes.join(", ") || "—"}</td>
                 <td>{counted(count)}</td>
                 <td>
                   <button
@@ -388,6 +388,8 @@ function BlocksTable({
 export function SidePanel({
   client,
   model,
+  graph,
+  places,
   keys,
   selection,
   types,
@@ -397,7 +399,7 @@ export function SidePanel({
   marks = [],
   onShowChange,
   parameter = null,
-}: {
+}: DrawnBy & {
   client: ApiClient;
   model: Model;
   /** The key of each block, its own through a rename, so the focus stays in its panel. */
@@ -434,7 +436,7 @@ export function SidePanel({
           actions={actions}
           asked={parameter}
         />
-        <BlocksTable model={model} types={types} issues={issues} actions={actions} />
+        <BlocksTable {...{ model, types, issues, actions, graph }} />
       </>
     );
   } else if (count > 1) {
@@ -472,6 +474,8 @@ export function SidePanel({
           issues={issuesByComponent(issues, model).get(component.id) ?? []}
           readOnly={readOnly}
           actions={actions}
+          graph={graph}
+          places={places}
         />
       </>
     ) : null;

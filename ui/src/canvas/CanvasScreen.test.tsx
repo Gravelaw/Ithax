@@ -143,7 +143,7 @@ describe("adding a block", () => {
     return item;
   }
   const canvas = () => screen.getByRole("region", { name: "Canvas" });
-  const landing = () => document.querySelector(".block-landing");
+  const landing = () => document.querySelector(".item-landing");
 
   it("shows where a carried type will land, and adds it there when it is let go", async () => {
     const { fake, toolbar } = renderCanvas({ model: emptyModel() });

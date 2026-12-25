@@ -6,13 +6,19 @@
  */
 import { type Edge, MarkerType, type Node } from "@xyflow/react";
 import type { ComponentType, Issue, Model } from "../../../api/types";
+import { itemData } from "../../graph/ItemMarks";
+import { graphMarks } from "../../graph/marks";
+import { isSelected, itemFlags, knownNodes, placed, STILL } from "../../graph/nodes";
 import type { Drawing, GraphMarks, GraphNotation } from "../../graph/types";
 import { throughPorts } from "../../Landing";
 import {
+  BLOCK_HEIGHT,
+  BLOCK_WIDTH,
   categoryOf,
   components,
   connections,
   issuesByComponent,
+  movesIn,
   portsOf,
   positionOf,
   readComponent,
@@ -21,7 +27,6 @@ import {
 } from "../../model";
 import { NewLine } from "../../NewLine";
 import { own, record } from "../../own";
-import type { Change } from "../../review";
 import {
   type BlockData,
   BlockNode,
@@ -31,29 +36,10 @@ import {
   type GhostNodeType,
 } from "./BlockNode";
 import { addEdits, canLink, deleteEdits, linkEdits, planDelete } from "./edits";
-import { BlankCanvas, Fidelity, LinkDialog } from "./parts";
+import { BlankCanvas, BlockLanding, Fidelity, LinkDialog } from "./parts";
 import { ReferenceEdge } from "./ReferenceEdge";
 
 type CanvasNode = BlockNodeType | GhostNodeType;
-
-/** The marks on blocks, by the block's id now; and the removed blocks, by their old id. */
-function blockMarks(marks: readonly Change[]): GraphMarks {
-  const live = new Map<string, Change>();
-  const removed: Change[] = [];
-  const linked = new Map<string, Change>();
-  const gone: Change[] = [];
-  for (const item of marks) {
-    const { ref } = item;
-    if (ref.kind === "list" && ref.key === "components") {
-      if (item.after === undefined) removed.push(item);
-      else live.set(ref.id, item);
-    } else if (ref.kind === "list" && ref.key === "connections") {
-      if (item.after === undefined) gone.push(item);
-      else linked.set(ref.id, item);
-    }
-  }
-  return { live, removed, connections: linked, gone };
-}
 
 /** The blocks as React Flow nodes, each keeping what the drawing knew of it before. */
 function buildNodes(
@@ -68,15 +54,12 @@ function buildNodes(
   learn: { id: string; tag: string } | null,
   landing: string | null,
 ): CanvasNode[] {
-  // A renamed block keeps its selection and size under its new id.
-  const before = new Map(previous.map((node) => [own<string>(renamed, node.id) ?? node.id, node]));
+  const before = knownNodes(previous, renamed);
   const all = components(model);
   const linked = connections(model);
   const byBlock = issuesByComponent(issues, model);
   const blocks = all.map((component, index): BlockNodeType => {
     const ports = portsOf(component, own(types, component.type));
-    const mine = byBlock.get(component.id) ?? [];
-    const errors = mine.filter((issue) => issue.severity === "error").length;
     const connected = record<string[]>();
     for (const connection of linked) {
       const from = splitEnd(connection.from);
@@ -87,56 +70,31 @@ function buildNodes(
         connected[to[1]] = [...(connected[to[1]] ?? []), connection.from];
     }
     const data: BlockData = {
-      component,
+      ...itemData(component, byBlock.get(component.id) ?? [], marks.live.get(component.id), learn),
       category: categoryOf(component.type),
       inputs: ports.inputs,
       outputs: ports.outputs,
       connected,
-      errors,
-      warnings: mine.length - errors,
-      messages: mine.map((issue) => `${issue.code} ${issue.message}`).join("\n"),
     };
-    const mark = marks.live.get(component.id);
-    if (mark) data.review = mark;
-    if (learn?.id === component.id) data.learn = learn.tag;
     const old = before.get(component.id);
-    const node: BlockNodeType = {
+    return {
+      ...placed(positionOf(component, index), old),
+      ...itemFlags(component.id, locked, landing),
       id: component.id,
       type: "block",
-      position: old?.dragging ? old.position : positionOf(component, index),
       data,
       ariaLabel: blockName(data),
-      selected: wanted !== null ? wanted.includes(component.id) : (old?.selected ?? false),
-      // Locked while read-only or while a write awaits its answer: a node's own flags win
-      // over the flow's (review of PR #45).
-      draggable: !locked,
-      connectable: !locked,
-      deletable: false,
+      selected: isSelected(component.id, wanted, old),
     };
-    if (component.id === landing) node.className = "landing";
-    if (old?.measured) node.measured = old.measured;
-    if (old?.dragging) node.dragging = true;
-    return node;
   });
   // A removed block stays as a ghost where it was, until its change is reviewed.
   const ghosts = marks.removed.flatMap((item): GhostNodeType[] => {
     const component = readComponent(item.before);
     if (component === null) return [];
     const id = `ghost:${component.id}`;
-    const node: GhostNodeType = {
-      id,
-      type: "ghost",
-      position: positionOf(component, item.index ?? 0),
-      data: { component, category: categoryOf(component.type), review: item },
-      draggable: false,
-      connectable: false,
-      selectable: false,
-      deletable: false,
-      focusable: false,
-    };
-    const old = before.get(id);
-    if (old?.measured) node.measured = old.measured;
-    return [node];
+    const data = { component, category: categoryOf(component.type), review: item };
+    const at = positionOf(component, item.index ?? 0);
+    return [{ ...placed(at, before.get(id)), ...STILL, id, type: "ghost", data }];
   });
   return [...blocks, ...ghosts];
 }
@@ -233,11 +191,29 @@ function buildEdges(
   return edges;
 }
 
+const BLOCK = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
+
 export const processGraph: GraphNotation = {
   noun: "block",
+  places: (model) =>
+    new Map(
+      components(model).map((component, index) => [
+        component.id,
+        { ...positionOf(component, index), ...BLOCK },
+      ]),
+    ),
+  moves: movesIn,
+  placesOf: ({ id }) => [{ id, words: "Position" }],
+  sizeOf: () => BLOCK,
+  leadsTo: (model, component, types) =>
+    portsOf(component, own(types, component.type)).outputs.length === 0
+      ? null
+      : connections(model)
+          .filter(({ from }) => splitEnd(from)?.[0] === component.id)
+          .map(({ to }) => to),
   nodeTypes: { block: BlockNode, ghost: GhostNode },
   edgeTypes: { reference: ReferenceEdge, new: NewLine },
-  marks: blockMarks,
+  marks: graphMarks,
   nodes: buildNodes,
   edges: buildEdges,
   through: (type, types) => throughPorts(type, own(types, type)),
@@ -246,6 +222,7 @@ export const processGraph: GraphNotation = {
   remove: deleteEdits,
   canLink,
   link: linkEdits,
+  Landing: BlockLanding,
   LinkDialog,
   Blank: BlankCanvas,
   Tools: Fidelity,

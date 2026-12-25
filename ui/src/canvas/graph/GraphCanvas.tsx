@@ -74,7 +74,6 @@ import {
   issueParameter,
   nextId,
   type Point,
-  positionOf,
   snap,
 } from "../model";
 import { notationOf } from "../notations/registry";
@@ -190,6 +189,7 @@ export function GraphCanvas({
   // The block the pointer has just added, until it has settled where it landed.
   const landing = useRef<{ id: string; joined: boolean } | null>(null);
   const updateInternals = useUpdateNodeInternals();
+  const places = useMemo(() => graph.places(model), [graph, model]);
   // How many blocks of each type the model holds: the palette's "Most used" order.
   const typeCounts = useMemo(() => {
     const counts: Record<string, number> = record<number>();
@@ -416,9 +416,13 @@ export function GraphCanvas({
       const centre = box
         ? flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
         : { x: 0, y: 0 };
-      add(type, { at: freePlace(model, centre), joins: null, moves: new Map() });
+      add(type, {
+        at: freePlace(places.values(), centre, graph.sizeOf(type)),
+        joins: null,
+        moves: new Map(),
+      });
     },
-    [add, flow, model],
+    [add, flow, places, graph],
   );
 
   // The place shown for the block being carried.
@@ -432,7 +436,8 @@ export function GraphCanvas({
   const placeAt = (type: string, x: number, y: number): LandingPlace | null => {
     const at = flow.screenToFlowPosition({ x, y });
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
-    const free = { x: snap(at.x - BLOCK_WIDTH / 2), y: snap(at.y - BLOCK_HEIGHT / 2) };
+    const { width, height } = graph.sizeOf(type);
+    const free = { x: snap(at.x - width / 2), y: snap(at.y - height / 2) };
     const exact = flow.screenToFlowPosition({ x, y }, { snapToGrid: false });
     const over = { at: exact, zoom: flow.getZoom(), nodes, edges };
     const drawn = nodesStore.getState().nodes === nodes;
@@ -520,16 +525,12 @@ export function GraphCanvas({
    * its answer is not taken.
    */
   const moveSelection = (dx: number, dy: number) => {
-    const all = components(model);
     const positions = new Map<string, Point>();
     for (const node of nodes) {
-      const index = all.findIndex((item) => item.id === node.id);
-      const component = all[index];
-      if (!node.selected || component === undefined) continue;
-      const from = positionOf(component, index);
-      positions.set(node.id, { x: from.x + dx, y: from.y + dy });
+      const from = node.selected ? places.get(node.id) : undefined;
+      if (from !== undefined) positions.set(node.id, { x: from.x + dx, y: from.y + dy });
     }
-    void session.move(positions, true);
+    void session.move(positions, true, graph.moves);
   };
 
   const onNodesChange = useCallback((changes: NodeChangeset<Node>) => {
@@ -544,16 +545,16 @@ export function GraphCanvas({
     (_event: unknown, _node: Node, dragged: Node[]) => {
       const positions = new Map<string, Point>();
       for (const node of dragged) {
-        const component = components(model).find((item) => item.id === node.id);
+        const was = places.get(node.id);
+        if (was === undefined) continue;
         const at = { x: snap(node.position.x), y: snap(node.position.y) };
-        const was = component ? positionOf(component, components(model).indexOf(component)) : null;
-        if (component && (was?.x !== at.x || was?.y !== at.y || component.ui === undefined)) {
-          positions.set(component.id, at);
-        }
+        const component = components(model).find((item) => item.id === node.id);
+        const isNew = component !== undefined && component.ui === undefined;
+        if (was.x !== at.x || was.y !== at.y || isNew) positions.set(node.id, at);
       }
-      if (positions.size > 0 && free()) void session.move(positions);
+      if (positions.size > 0 && free()) void session.move(positions, false, graph.moves);
     },
-    [model, session, free],
+    [graph, model, places, session, free],
   );
 
   /** `connect`; when it replaces a connection, a notice says so (canvas-interactions.md). */
@@ -796,6 +797,8 @@ export function GraphCanvas({
     <SidePanel
       client={client}
       model={model}
+      graph={graph}
+      places={places}
       keys={state.rowKeys.components}
       selection={selection}
       types={types}
@@ -875,6 +878,7 @@ export function GraphCanvas({
                   nodes={nodes}
                   edges={edges}
                   onRedrawn={findPlaceAgain}
+                  Item={graph.Landing}
                 />
               ) : null}
               <ZoomControls glide={glide} onFit={() => void glide.fit(area.current)} />

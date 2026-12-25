@@ -542,10 +542,13 @@
   border: 2px solid var(--color-error);
 }
 
-/* Where a carried block will land, and the line it will join. */
-.block-landing {
+/* Where a carried item will land, and the line it will join. */
+.item-landing {
   position: absolute;
   z-index: 1;
+}
+
+.item-landing > * {
   outline: 2px dashed var(--color-accent);
   outline-offset: 3px;
   opacity: 0.92;
