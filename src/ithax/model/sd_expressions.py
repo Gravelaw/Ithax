@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 __all__ = [
     "COMPARISONS",
     "FUNCTIONS",
+    "HELP",
     "MAX_DEPTH",
     "RESERVED",
     "Binary",
@@ -66,6 +67,25 @@ FUNCTIONS: Mapping[str, int] = {
 #: Words that may not be a component id in this domain (E112): ``time`` and the functions.
 RESERVED: tuple[str, ...] = ("time", *FUNCTIONS)
 COMPARISONS: tuple[str, ...] = ("<=", ">=", "==", "!=", "<", ">")
+#: How to write an expression, for a client that has not seen one (#807): what
+#: ``GET /v1/schema`` gives with each type that has an expression setting.
+HELP: Mapping[str, object] = {
+    "grammar": (
+        "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and "
+        "time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and "
+        "parentheses. A comparison stands only as the first argument of if_then_else."
+    ),
+    "functions": (
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)",
+    ),
+    "comparisons": COMPARISONS,
+    "example": "if_then_else(time < 10, $birth_rate * people, 0)",
+}
 #: The deepest nesting of parentheses, calls, unary minus and powers a text may have: PySD
 #: parses each at this depth with room to spare when nested bare (fourth review of PR #486;
 #: measured again with PySD 3.15.0, #706: it takes 36 nested calls, 37 powers and 42 unary

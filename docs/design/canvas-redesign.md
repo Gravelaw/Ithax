@@ -305,7 +305,7 @@ Notes.
 
 Everything on the canvas uses `add_component`, `remove_component`, `rename_component`, `set_setting`, `remove_setting`, `set_ui` and `set_label`, on format 0.18 as it is. `set_ui` replaces a component's `ui` whole, so the interface always sends the whole object. Spec 1 gains one informative paragraph that records the `ui` keys the Canvas writes, so a second client (an assistant placing nodes) writes the same ones. `ui` keys are unchecked by design, so this is documentation, not a format minor.
 
-One additive `/v1` change is needed, and the review of PR #620 found it: `set_experiment` takes `time_step` (and `remove_experiment_field` names it), from M23a. Today `set_experiment` refuses the field (E184), so the Experiment screen of step 5 could not set it. With it, a new experiment in a stepped domain takes no default: no `warmup` and no `replications`, which `system_dynamics` refuses (E100), and no `length`, since 8 h is not a whole number of steps in days (E407). The edit gives `length` and `time_step`, which the screen copies from the experiment shown. The Parameters panel also gains a unit field, which needs no `/v1` change (`set_parameter` takes `unit`, #530).
+(Built in M23f, #807, with one change: a new experiment in a stepped domain takes the `length` and `time_step` of the model's first one, `docs/decisions/2026-12-25-a-new-stepped-experiment.md`.) One additive `/v1` change is needed, and the review of PR #620 found it: `set_experiment` takes `time_step` (and `remove_experiment_field` names it), from M23a. Today `set_experiment` refuses the field (E184), so the Experiment screen of step 5 could not set it. With it, a new experiment in a stepped domain takes no default: no `warmup` and no `replications`, which `system_dynamics` refuses (E100), and no `length`, since 8 h is not a whole number of steps in days (E407). The edit gives `length` and `time_step`, which the screen copies from the experiment shown. The Parameters panel also gains a unit field, which needs no `/v1` change (`set_parameter` takes `unit`, #530).
 
 Three more additive `/v1` changes would each make something better. None is needed to close #538. The first is adopted for M23a, the second is planned for M28, and the third is answered by making a clash a load error (decisions 5, 4 and 8):
 
@@ -455,7 +455,7 @@ Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance 
 **Step 5. Fields and screens.**
 - A setting of kind `expression` has a field that shows the service's issues for it (E403, E404, E405) and inserts a name chosen from a list of the model's stocks, flows, auxiliaries and parameters.
 - A reference setting the schema marks `nullable` offers "Outside the model" and writes `null`.
-- `set_experiment` takes `time_step`; a new experiment in a stepped domain starts with the `length` and `time_step` its edit gives, and no `warmup` or `replications` (a request test and a compat test).
+- `set_experiment` takes `time_step`; a new experiment in a stepped domain starts with the `length` and `time_step` its edit gives, or the first experiment's (#807), and no `warmup` or `replications` (a request test and a compat test).
 - The Experiment screen sets `time_step` and `record_interval` for a stepped domain, and does not offer `replications` or `warmup` for a deterministic one; each field shows the service's issue (E170, E401, E407).
 - The Parameters panel's unit field writes and clears a `quantity` parameter's `unit`.
 - "New empty project" offers every domain the registry draws.

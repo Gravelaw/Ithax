@@ -1452,3 +1452,22 @@ def test_the_edit_tools_build_an_agent_model(client: TestClient) -> None:
     assert response.json()["issues"] == []
     model, _ = on_disk(client, pid)
     assert component(model, "infection")["params"]["population"] == "people"
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
+def test_the_edit_tools_set_the_step_and_the_time_unit(client: TestClient, domain: str) -> None:
+    """#807: neither could be changed by any edit."""
+    pid = stepped_project(client, domain)
+    response = edit(
+        client,
+        pid,
+        {"edit": "set_experiment", "id": "base", "time_step": "0.1 d", "record_interval": "2 d"},
+        {"edit": "set_experiment", "id": "second"},
+        base_revision=0,
+    )
+    assert response.status_code == 200, response.text
+    base, second = on_disk(client, pid)[0]["experiments"]
+    assert (base["time_step"], base["record_interval"]) == ("0.1 d", "2 d")
+    assert (second["time_step"], second["length"]) == ("0.1 d", base["length"])
+    unit = edit(client, pid, {"edit": "set_path", "path": "/time_unit", "value": "h"})
+    assert unit.status_code == (200 if domain == "system_dynamics" else 400)

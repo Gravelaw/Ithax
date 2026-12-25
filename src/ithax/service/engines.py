@@ -23,8 +23,9 @@ from fastapi import APIRouter, Depends
 from fastapi import Path as PathParameter
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.model.catalogue import BlockType, SettingSpec
+from ithax.model.catalogue import BlockType, SettingKind, SettingSpec
 from ithax.model.schema import published_schema
+from ithax.model.sd_expressions import HELP
 from ithax.model.units import Quantity
 from ithax.service.errors import NOT_FOUND, ServiceError
 from ithax.service.state import ServiceState, service_state
@@ -87,7 +88,10 @@ def describe_setting(spec: SettingSpec) -> dict[str, Any]:
 def describe_component(
     type_name: str, block: BlockType, engine: str, domain: str
 ) -> dict[str, Any]:
-    """One component type as ``GET /v1/schema/components/{type}`` returns it."""
+    """One component type as ``GET /v1/schema/components/{type}`` returns it. A type with an
+    expression setting also says how one is written (``expression``, #807)."""
+    written = any(spec.kind is SettingKind.EXPRESSION for spec in block.settings)
+    help_text = {"expression": {name: _json_value(part) for name, part in HELP.items()}}
     return {
         "type": type_name,
         "domain": domain,
@@ -101,6 +105,7 @@ def describe_component(
         "metrics_from": block.metrics_from,
         "settings": [describe_setting(spec) for spec in block.settings],
         "metrics": list(block.metrics),
+        **(help_text if written else {}),
     }
 
 
