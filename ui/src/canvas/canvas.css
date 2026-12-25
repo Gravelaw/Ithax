@@ -1481,6 +1481,11 @@ li[data-held] {
   color: var(--color-text);
 }
 
+/* The exercise shows its choices with its change; the panel below keeps its heading (issue 697). */
+.step-exercise {
+  max-height: calc(100% - 4rem);
+}
+
 .plan-learning .step-card {
   max-height: none;
 }
