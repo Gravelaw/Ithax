@@ -40,7 +40,10 @@ from mcp_support import in_process_service
 CHILD = r"""
 import importlib.util, json, os, platform, sys
 
-platform._wmi = None  # as when Windows does not answer it: see VERSION_QUERY
+def no_answer(*_):
+    raise OSError("WMI does not answer")
+
+platform._wmi_query = no_answer  # so Windows always takes the path of VERSION_QUERY
 log = open(sys.argv[1], "w", encoding="utf-8", buffering=1)
 package = importlib.util.find_spec("ithax").submodule_search_locations[0]
 roots = sys.path + [os.path.dirname(package)]
