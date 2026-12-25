@@ -186,7 +186,8 @@ From `spec-5-people-engines.md`, `spec-5-people-methods.md` and `spec-5-transiti
 From `spec-5-reliability.md`; M24. **Specified.** The calculators are stateless, at `POST /v1/calculators/{kind}` (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; "Service and MCP"):
 
 - **Life-data fitting.** `scipy.stats` `fit` with `CensoredData` (right-censored), in-process, for the spec 1 families `exponential`, `weibull`, `lognormal` and `normal`, as `src/ithax/model/fit.py` fits them today: `floc = 0` for `exponential`, `weibull` and `lognormal`, whose location is a threshold that life data starts from, and a free location for `normal`, whose location is its mean. It extends spec 3's distribution fit, and its result can fill a `failure` block's `time_to_failure`.
-- **Block diagrams.** Calculators for nested series, parallel and k-out-of-n blocks, from each block's reliability, or from its MTTF and MTTR for steady-state availability A = MTTF / (MTTF + MTTR). A diagram that does not reduce by those steps is E410 (NIST 8.1.8.6).
+- **Block diagrams.** Calculators for nested series, parallel and k-out-of-n blocks, from each block's reliability, or from its MTTF and MTTR for steady-state availability A = MTTF / (MTTF + MTTR). A diagram that does not reduce by those steps is E410 (NIST 8.1.8.6): a block or a group drawn in two places. The inputs (#780) are a list of `blocks`, each a `reliability` or an `mttf` with an `mttr`, alike for all, and a list of `groups`, each a `kind` (`series`, `parallel` or `k_of_n` with `needed`) `of` blocks and other groups; the one group that no other holds is the system. The answer gives the probability that it works and, to its own digits, that it does not.
+- **Redundant units.** `redundant_mttf`: of n alike units with one constant failure rate λ, all running from the start and none repaired, at least k must work. The mean time to failure is (1/λ) Σ 1/i for i from k to n (Rausand, chapter 4).
 - **Fault trees.** `faultree` 0.4 (BSD-3-Clause, in-process), for AND, OR and k-of-n gates: the exact top-event probability and the minimal cut sets, with the rare-event approximation and the cut-set upper bound shown beside them.
 - **Maintenance-policy comparison (#239; M19).** The `failure` and `schedule` blocks cannot renew a unit before it fails, so `failure` gains optional settings: a preventive replacement interval or age, with its own duration. It is a spec 2 and model format change that only adds, built with D13's failure process per unit at M19 (#357; spec 2 "Failure per unit and preventive replacement"). Its test against the age-replacement cost-rate formula waits for a published worked example, still to be found; until then the benchmark `failure_preventive` checks its availability by renewal-reward.
 
@@ -325,6 +326,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
+- 2026-12-25, `block_diagram` and `redundant_mttf` (#780): "Reliability and maintenance" states their inputs and adds the mean life of redundant units.
 - 2026-12-25, the calculators' routes and tools, and the first two kinds, `niosh_lifting` and `spar_h` (#779): "Issue codes" adds E412 and E413; "People in models" (d) states their inputs; "Service and MCP" states the request.
 
 2026-12-24, version 0.15, M23h closed (#748):
