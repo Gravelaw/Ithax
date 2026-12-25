@@ -17,7 +17,7 @@ import {
   words,
 } from "../model";
 import { notationOf, nounOf } from "../notations/registry";
-import { own } from "../own";
+import { hasOwn, own } from "../own";
 
 /** A piece of a value's text; with `to`, the path of the row it names. */
 export interface Part {
@@ -76,7 +76,7 @@ function isPlain(value: unknown): value is Plain {
 }
 
 function isModel(value: unknown): value is Model {
-  return isPlain(value) && (typeof value.domain === "string" || components(value).length > 0);
+  return isPlain(value) && (hasOwn(value, "domain") || components(value).length > 0);
 }
 
 function joined(parts: Part[][]): Part[] {
@@ -86,7 +86,8 @@ function joined(parts: Part[][]): Part[] {
   return all.flatMap((part, index) => (index === 0 ? part : [{ text: ", " }, ...part]));
 }
 
-/** A value in words, as "exponential, mean 2 min". */
+/** A value in words, as "exponential, mean 2 min". A key inside it is as written, since a user
+ * may have named it. */
 function said(value: unknown, link: Link, place: Place, inner = false): Part[] {
   if (value === null || value === undefined) return [{ text: "none" }];
   if (typeof value === "boolean") return [{ text: value ? "yes" : "no" }];
@@ -108,7 +109,7 @@ function said(value: unknown, link: Link, place: Place, inner = false): Part[] {
       const { setting } = place;
       const of = setting?.fields?.find(({ name }) => name === key) ?? setting?.values;
       const text = said(entry, link, { field: key, setting: of }, true);
-      return key === "dist" ? text : [{ text: `${key.replaceAll("_", " ")} ` }, ...text];
+      return key === "dist" ? text : [{ text: `${key} ` }, ...text];
     }),
   );
   return inner ? [{ text: "(" }, ...parts, { text: ")" }] : parts;
@@ -146,7 +147,9 @@ export function outlineOf(model: Model, types: Types, at = ""): Outline {
   };
   const facts: Fact[] = [];
   const sections: Section[] = [];
-  for (const [key, value] of Object.entries(model)) {
+  for (const [formatKey, value] of Object.entries(model)) {
+    const key = formatKey;
+    const title = words(formatKey);
     if (key === "domain") {
       facts.push({ name: "Domain", value: [{ text: notationOf(value).words }] });
       continue;
@@ -163,7 +166,11 @@ export function outlineOf(model: Model, types: Types, at = ""): Outline {
       facts.push(fact(key, value, () => undefined));
       continue;
     }
-    const kind = words(entryNoun(model, key));
+    const noun = entryNoun(model, key);
+    const kind = words(noun);
+    // The fields of a list's entries and of a parameter are the format's; the keys inside an
+    // entry of another map, as the `linear` of a goal, can be names a user gave.
+    const byFormat = Array.isArray(value) || key === "parameters";
     const all = entries.map(([index, entry]) => {
       const path = at + pointer([key, index]);
       const read = key === "components" ? readComponent(entry) : null;
@@ -173,14 +180,13 @@ export function outlineOf(model: Model, types: Types, at = ""): Outline {
         if (key === "connections") return component(splitEnd(id)?.[0] ?? id);
         return [...rows].find(([list]) => list !== field && singular(list) === field)?.[1].get(id);
       };
-      return entryRow(entry, index, { path, kind, types, link });
+      return entryRow(entry, index, { path, kind, types, link, byFormat });
     });
-    if (key !== "components")
-      sections.push(...(all.length > 0 ? [{ key, title: words(key), rows: all }] : []));
+    if (key !== "components") sections.push(...(all.length > 0 ? [{ key, title, rows: all }] : []));
     else {
       for (const type of new Set(all.map((row) => row.kind))) {
         const ofType = all.filter((row) => row.kind === type);
-        sections.push({ key, title: `${words(key)}: ${type.toLowerCase()}`, rows: ofType });
+        sections.push({ key, title: `${title}: ${type.toLowerCase()}`, rows: ofType });
       }
     }
   }
@@ -193,8 +199,9 @@ function entryNoun(model: Model, key: string): string {
   return noun === key ? singular(key) : noun;
 }
 
-function fact(name: string, value: unknown, link: Link, setting?: SettingDescription): Fact {
-  return { name: words(name), value: said(value, link, { field: name, setting }) };
+/** A field whose name is the model format's, as `time_step` is. */
+function fact(formatKey: string, value: unknown, link: Link): Fact {
+  return { name: words(formatKey), value: said(value, link, { field: formatKey }) };
 }
 
 function componentRow(
@@ -208,14 +215,11 @@ function componentRow(
   const link: Link = (text, { setting }) => (setting?.refers_to ? component(text) : undefined);
   const facts = [
     ...Object.entries(rest).map(([name, value]) => fact(name, value, link)),
-    ...Object.entries(params).map(([name, value]) =>
-      fact(
-        name,
-        value,
-        link,
-        settings.find((setting) => setting.name === name),
-      ),
-    ),
+    ...Object.entries(params).map(([name, value]): Fact => {
+      const setting = settings.find((one) => one.name === name);
+      const label = setting === undefined ? name : words(setting.name);
+      return { name: label, value: said(value, link, { field: name, setting }) };
+    }),
   ];
   return { path, id, named: true, kind: typeName(type), facts };
 }
@@ -223,9 +227,9 @@ function componentRow(
 function entryRow(
   entry: unknown,
   index: string | number,
-  about: { path: string; kind: string; types: Types; link: Link },
+  about: { path: string; kind: string; types: Types; link: Link; byFormat: boolean },
 ): Row {
-  const { path, kind, types, link } = about;
+  const { path, kind, types, link, byFormat } = about;
   const id = typeof index === "string" ? index : own(entry, "id");
   const row = {
     path,
@@ -238,14 +242,17 @@ function entryRow(
   let inside: Outline | undefined;
   for (const [name, value] of Object.entries(entry)) {
     if (name === "id" && row.named) continue;
+    const called = byFormat
+      ? fact(name, value, link)
+      : { name, value: said(value, link, { field: name }) };
     if (isModel(value) && inside === undefined) {
       inside = outlineOf(value, types, path + pointer([name]));
       const held = components(value).length;
       const text = `${notationOf(own(value, "domain")).words}, ${plural(held, "component")}`;
-      facts.push({ name: words(name), value: [{ text }] });
+      facts.push({ ...called, value: [{ text }] });
       continue;
     }
-    facts.push(fact(name, value, link));
+    facts.push(called);
   }
   return { ...row, facts, ...(inside === undefined ? {} : { inside }) };
 }

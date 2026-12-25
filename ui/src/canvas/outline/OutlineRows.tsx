@@ -45,8 +45,9 @@ export function Facts({
   if (facts.length === 0) return null;
   return (
     <dl className="outline-facts">
-      {facts.map(({ name, value }) => (
-        <div key={name}>
+      {facts.map(({ name, value }, place) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: two names of a broken file can read alike
+        <div key={place}>
           <dt>{name}</dt>
           <dd>
             {value.map(({ text, to }, index) =>
