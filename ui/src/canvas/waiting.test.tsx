@@ -236,8 +236,9 @@ describe("a value typed while another is saved", () => {
       model.objective = { sense: "minimize", linear: {} };
     });
     release();
-    expect(await screen.findByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
-    expect(screen.getByText(/^Not saved: Limit of wood, "88"/)).toBeVisible();
+    expect(await screen.findByText(/^Not saved: Limit of wood, "88"/)).toBeVisible();
+    await saved();
+    expect(screen.getByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
   });
 
   it("is told with the service's reason when refused, and the ones after it are saved", async () => {
