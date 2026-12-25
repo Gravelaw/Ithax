@@ -64,6 +64,23 @@
               "dimension": "time"
             }
           ]
+        },
+        {
+          "name": "crew",
+          "kind": "identifier",
+          "required": false,
+          "choices": [
+            "moves",
+            "stays"
+          ],
+          "default": "moves"
+        },
+        {
+          "name": "stop_at_failed",
+          "kind": "number",
+          "required": false,
+          "integer": true,
+          "minimum": 1
         }
       ]
     },

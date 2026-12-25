@@ -1,0 +1,222 @@
+{
+  "format_version": "0.21",
+  "meta": {
+    "name": "Crew and breakdowns benchmark",
+    "description": "Spec 2 benchmark crew and breakdowns (#809): three lines of ten machines with a crew for two, always with items waiting, service exponential mean 1.5 min. Each machine fails on its own, up exponential mean 100 min and down exponential mean 25 min, so it is up 0.8 of the time. In 'moves' the crew works on any two machines that work; in 'stays' each failed machine is one less for the crew; 'stops' takes no item while three machines or more are down."
+  },
+  "domain": "process",
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  },
+  "components": [
+    {
+      "id": "moves_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "0.7 min"
+        }
+      }
+    },
+    {
+      "id": "moves",
+      "type": "server",
+      "params": {
+        "capacity": 10,
+        "service": {
+          "dist": "exponential",
+          "mean": "1.5 min"
+        },
+        "queue_capacity": 100
+      }
+    },
+    {
+      "id": "moves_crew",
+      "type": "schedule",
+      "params": {
+        "target": "moves",
+        "shifts": [
+          {
+            "start": "0 h",
+            "end": "24 h",
+            "capacity": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "moves_wear",
+      "type": "failure",
+      "params": {
+        "target": "moves",
+        "time_to_failure": {
+          "dist": "exponential",
+          "mean": "100 min"
+        },
+        "time_to_repair": {
+          "dist": "exponential",
+          "mean": "25 min"
+        },
+        "per_unit": true
+      }
+    },
+    {
+      "id": "moves_out",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "stays_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "2 min"
+        }
+      }
+    },
+    {
+      "id": "stays",
+      "type": "server",
+      "params": {
+        "capacity": 10,
+        "service": {
+          "dist": "exponential",
+          "mean": "1.5 min"
+        },
+        "queue_capacity": 100
+      }
+    },
+    {
+      "id": "stays_crew",
+      "type": "schedule",
+      "params": {
+        "target": "stays",
+        "shifts": [
+          {
+            "start": "0 h",
+            "end": "24 h",
+            "capacity": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "stays_wear",
+      "type": "failure",
+      "params": {
+        "target": "stays",
+        "time_to_failure": {
+          "dist": "exponential",
+          "mean": "100 min"
+        },
+        "time_to_repair": {
+          "dist": "exponential",
+          "mean": "25 min"
+        },
+        "per_unit": true,
+        "crew": "stays"
+      }
+    },
+    {
+      "id": "stays_out",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "stops_in",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "0.9 min"
+        }
+      }
+    },
+    {
+      "id": "stops",
+      "type": "server",
+      "params": {
+        "capacity": 10,
+        "service": {
+          "dist": "exponential",
+          "mean": "1.5 min"
+        },
+        "queue_capacity": 100
+      }
+    },
+    {
+      "id": "stops_crew",
+      "type": "schedule",
+      "params": {
+        "target": "stops",
+        "shifts": [
+          {
+            "start": "0 h",
+            "end": "24 h",
+            "capacity": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "stops_wear",
+      "type": "failure",
+      "params": {
+        "target": "stops",
+        "time_to_failure": {
+          "dist": "exponential",
+          "mean": "100 min"
+        },
+        "time_to_repair": {
+          "dist": "exponential",
+          "mean": "25 min"
+        },
+        "per_unit": true,
+        "stop_at_failed": 3
+      }
+    },
+    {
+      "id": "stops_out",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "moves_in.out",
+      "to": "moves.in"
+    },
+    {
+      "from": "moves.out",
+      "to": "moves_out.in"
+    },
+    {
+      "from": "stays_in.out",
+      "to": "stays.in"
+    },
+    {
+      "from": "stays.out",
+      "to": "stays_out.in"
+    },
+    {
+      "from": "stops_in.out",
+      "to": "stops.in"
+    },
+    {
+      "from": "stops.out",
+      "to": "stops_out.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 30,
+      "seed": 1051
+    }
+  ]
+}
