@@ -216,6 +216,30 @@ def test_a_trade_off_leaves_out_a_point_with_no_sound_plan() -> None:
     assert front(program) == []
 
 
+@pytest.mark.parametrize("cancelled", [True, False])
+def test_a_trade_off_starts_no_further_solve_once_cancelled(
+    monkeypatch: pytest.MonkeyPatch, cancelled: bool
+) -> None:
+    broken_at(monkeypatch, 0)
+    solves, real = [0], solver._attempt
+
+    def attempt(*args: Any, **kwargs: Any) -> Any:
+        solves[0] += 1
+        if not cancelled:
+            raise SolverStopped("error")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    goal = Goal("sites", "minimize", {"open_0": 1, "open_1": 1})
+    program = replace(sites(1e4, *TWO_SITES), trade_off=TradeOff("weighted_sum", (goal,), 3))
+    if cancelled:
+        assert front(program, stop=lambda: solves[0] > 0) == []
+    else:
+        with pytest.raises(SolverStopped):
+            front(program)
+    assert solves[0] == 1
+
+
 def test_a_trade_off_s_points_meet_a_large_limit() -> None:
     """Ship costs against opening costs, at 1e8: every point opens a site."""
     program = sites(1e8, *TWO_SITES)
