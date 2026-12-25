@@ -1529,12 +1529,11 @@ li[data-held] {
   overflow-wrap: anywhere;
 }
 
-/* A goal of a hundred coefficients is read in the Table view. */
+/* A goal of a hundred coefficients scrolls here, by the wheel or the card's keys. */
 .plan-card-words {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 11;
+  max-height: min(18rem, calc(100cqh - 8rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .plan-card-title {

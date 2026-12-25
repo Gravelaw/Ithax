@@ -11,7 +11,6 @@ import { drawn } from "../test/canvas";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { CanvasScreen } from "./CanvasScreen";
-import { followRows } from "./waiting";
 
 const PROJECT = { id: PID, name: "Mix", path: "/p1", available: true } as Project;
 const EDITS = `/v1/projects/${PID}/model/edits`;
@@ -300,17 +299,138 @@ describe("a value typed while another is saved", () => {
   });
 });
 
-describe("the place of a row after a write", () => {
-  const rows = (...ids: string[]) => ids.map((id) => ({ id }));
+/** Types `text` into `field`, and leaves the focus in it. */
+async function typeIn(user: ReturnType<typeof userEvent.setup>, field: HTMLElement, text: string) {
+  await user.clear(field);
+  await user.type(field, text);
+}
+
+const GONE = "It was removed.";
+const THEIRS = "Another client changed the model. Make the change again.";
+
+describe("the row a value was typed for", () => {
+  it("is not the one Reject all puts in its place", async () => {
+    const { fake, service, outside, user } = await open(mix());
+    outside((model) => {
+      const list = model.constraints as unknown[];
+      list[0] = { id: "steel", linear: { chairs: 1 }, op: "<=", rhs: 9 };
+    });
+    await screen.findByRole("textbox", { name: "Limit of steel" });
+    const release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Reject all" }));
+    await typeIn(user, box("Limit of steel"), "77{Enter}");
+    release();
+    expect(await screen.findByText(`Not saved: Limit of steel, "77". ${GONE}`)).toBeVisible();
+    await saved();
+    expect(service.model.constraints).toEqual(mix().constraints);
+  });
+
   it.each([
-    ["a rename", rows("a", "b", "c"), rows("a", "x", "c"), [0, 1, 2]],
-    ["a removal", rows("a", "b", "c"), rows("b", "c"), [-1, 0, 1]],
-    ["an addition", rows("a", "b"), rows("a", "b", "c"), [0, 1]],
-    ["two of one name", rows("a", "a", "b"), rows("a", "x", "b"), [0, 1, 2]],
-    ["another order", rows("a", "b"), rows("b", "a"), [1, 0]],
-    ["a place another took", rows("a", "b"), rows("b", "c"), [-1, 0]],
-    ["an entry with no id", [{ id: "a" }, 3], [{ id: "a" }, 3], [0, 1]],
-  ])("follows %s", (_, before, after, places) => {
-    expect(followRows(before, after)).toEqual(places);
+    ["first", 0, "is told"],
+    ["second", 1, "is saved in it"],
+  ])("is the %s of two with one name when the first is removed", async (_, at, outcome) => {
+    const model = mix();
+    const limits = model.constraints as Record<string, unknown>[];
+    if (limits[1]) limits[1].id = "wood";
+    const { fake, service, user } = await open(model);
+    const release = fake.holdWrites();
+    const nth = (list: HTMLElement[], place: number) => list[place] as HTMLElement;
+    await user.click(nth(screen.getAllByRole("button", { name: "Remove limit wood" }), 0));
+    const field = nth(screen.getAllByRole("textbox", { name: "Limit of wood" }), at);
+    await typeIn(user, field, "77{Enter}");
+    release();
+    await waitFor(() => expect(service.model.constraints).toHaveLength(1));
+    if (outcome === "is told") {
+      expect(await screen.findByText(`Not saved: Limit of wood, "77". ${GONE}`)).toBeVisible();
+      expect(entry(service.model, "constraints", 0)).toMatchObject({ rhs: 450 });
+    } else {
+      await waitFor(() =>
+        expect(entry(service.model, "constraints", 0)).toMatchObject({ rhs: 77 }),
+      );
+      expect(screen.queryByText(/Not saved/)).toBeNull();
+    }
+  });
+
+  it("is followed through undo and redo, and told when it is the one undone", async () => {
+    const model = mix();
+    const limits = model.constraints as Record<string, unknown>[];
+    if (limits[1]) limits[1].id = "wood";
+    const { fake, service, user } = await open(model);
+    const first = () => screen.getAllByRole("button", { name: "Remove limit wood" })[0];
+    await user.click(first() as HTMLElement);
+    await saved();
+    let release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: /^Undo/ }));
+    await typeIn(user, box("Limit of wood"), "77{Enter}");
+    release();
+    await waitFor(() => expect(entry(service.model, "constraints", 1)).toMatchObject({ rhs: 77 }));
+    expect(entry(service.model, "constraints", 0)).toMatchObject({ rhs: 400 });
+    await saved();
+    await user.click(screen.getByRole("button", { name: "Add limit" }));
+    await screen.findByRole("textbox", { name: "Limit of limit_1" });
+    await saved();
+    release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: /^Undo/ }));
+    await typeIn(user, box("Limit of limit_1"), "5{Enter}");
+    release();
+    expect(await screen.findByText(`Not saved: Limit of limit_1, "5". ${GONE}`)).toBeVisible();
+  });
+});
+
+describe("a value still being typed when its row goes", () => {
+  it("is told as removed when the user removed it, in a plan and in the panel", async () => {
+    const { fake, user } = await open(mix());
+    const release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove limit wood" }));
+    await typeIn(user, box("Limit of wood"), "500");
+    release();
+    expect(await screen.findByText(`Not saved: Limit of wood, "500". ${GONE}`)).toBeVisible();
+  });
+
+  it("is told as removed in the Parameters panel", async () => {
+    const model = coffeeShop();
+    for (const component of model.components ?? []) {
+      if (component.id === "till") component.params.capacity = 1;
+    }
+    const { fake, user } = await open(model);
+    const release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove tills" }));
+    await typeIn(user, tills("Value"), "3");
+    release();
+    expect(await screen.findByText(`Not saved: Value of tills, "3". ${GONE}`)).toBeVisible();
+  });
+
+  it("is told as another client's change when that removed it", async () => {
+    const { outside, user } = await open(mix());
+    await typeIn(user, box("Limit of wood"), "500");
+    outside((model) => {
+      (model.constraints as unknown[]).shift();
+    });
+    expect(await screen.findByText(`Not saved: Limit of wood, "500". ${THEIRS}`)).toBeVisible();
+  });
+
+  it("is told as another client's change in the Parameters panel", async () => {
+    const { outside, user } = await open(coffeeShop());
+    await typeIn(user, tills("Value"), "3");
+    outside((model) => {
+      model.parameters = {};
+    });
+    expect(await screen.findByText(`Not saved: Value of tills, "3". ${THEIRS}`)).toBeVisible();
+  });
+
+  it("is saved when only its page of the panel is turned", async () => {
+    const model = coffeeShop();
+    for (let at = 0; at < 25; at += 1)
+      model.parameters = { ...model.parameters, [`p${at}`]: { value: at, type: "number" } };
+    const { fake, service, user } = await open(model);
+    const form = within(screen.getByRole("form", { name: "Add parameter" }));
+    const release = fake.holdWrites();
+    await user.type(form.getByRole("textbox", { name: "Id" }), "rate");
+    await user.type(form.getByRole("textbox", { name: "Value" }), "4{Enter}");
+    await typeIn(user, tills("Value"), "3");
+    release();
+    await waitFor(() => expect(service.model.parameters?.tills).toMatchObject({ value: 3 }));
+    expect(screen.queryByRole("group", { name: "tills" })).toBeNull();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
   });
 });
