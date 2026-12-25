@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
@@ -39,6 +39,9 @@ from ithax.files import atomic_write
 from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
 from ithax.strict_json import encode_json, read_json_object_file
+
+if TYPE_CHECKING:  # the engine is imported where it runs (#658)
+    from ithax.engines.optimize.solver import Outcome
 
 __all__ = ["ALTERNATE_OPTIMA", "INPUT_FILE", "SOLUTION_FILE", "SOLUTION_KEYS", "HighsAdapter"]
 
@@ -55,6 +58,30 @@ ALTERNATE_OPTIMA = Issue(
     message="Other plans reach the same objective; the plan shown is one of them.",
     hint="To prefer one of them, add a small cost or a constraint that tells them apart.",
 )
+
+
+def _solution(program: LinearProgram, outcome: Outcome) -> dict[str, Any]:
+    """What ``solution.json`` says of ``outcome``, beside the solver and a trade-off."""
+    return {
+        "status": outcome.status,
+        "objective": outcome.objective,
+        "gap": outcome.gap,
+        "settings": {
+            "time_limit": program.settings.time_limit,
+            "mip_gap": program.settings.mip_gap,
+        },
+        "variables": outcome.values,
+        "constraints": {
+            name: {
+                "tight": is_tight(slack),
+                "slack": slack,
+                "dual": None if outcome.duals is None else outcome.duals[name],
+            }
+            for name, slack in outcome.slacks.items()
+        },
+        "duals": outcome.duals,
+        "alternate": outcome.alternate,
+    }
 
 
 class HighsAdapter:
@@ -101,9 +128,15 @@ class HighsAdapter:
     ) -> None:
         """Solves the program once (``workers`` is not used) and writes
         ``workdir/output/solution.json``; writes nothing when ``cancel`` is set before or
-        after the solve. ``SolverStopped`` when HiGHS gives no answer of the three."""
+        after the solve. ``SolverStopped`` when HiGHS gives no answer of the three, and
+        ``PlanBroken`` (E524) when its plans break the model's own limits (#787)."""
         # The engine is imported where it runs, not with the adapter at every service start (#658).
-        from ithax.engines.optimize.solver import options_for, solve, solver_version
+        from ithax.engines.optimize.solver import (
+            SolverStopped,
+            options_for,
+            solve,
+            solver_version,
+        )
 
         program = read_input(workdir)
         output = workdir / SOLUTION_FILE
@@ -111,29 +144,17 @@ class HighsAdapter:
         if cancel.is_set():
             return
         on_progress(Progress(0.0, "Solving with HiGHS"))
-        outcome = solve(program, options=options_for(program.settings), stop=cancel.is_set)
+        try:
+            outcome = solve(program, options=options_for(program.settings), stop=cancel.is_set)
+        except SolverStopped:
+            if cancel.is_set():  # it asks before the further solves of a broken plan (#787)
+                return
+            raise
         if cancel.is_set():
             return
-        document: dict[str, Any] = {
+        document = {
             "solver": {"name": "HiGHS", "version": solver_version()},
-            "status": outcome.status,
-            "objective": outcome.objective,
-            "gap": outcome.gap,
-            "settings": {
-                "time_limit": program.settings.time_limit,
-                "mip_gap": program.settings.mip_gap,
-            },
-            "variables": outcome.values,
-            "constraints": {
-                name: {
-                    "tight": is_tight(slack),
-                    "slack": slack,
-                    "dual": None if outcome.duals is None else outcome.duals[name],
-                }
-                for name, slack in outcome.slacks.items()
-            },
-            "duals": outcome.duals,
-            "alternate": outcome.alternate,
+            **_solution(program, outcome),
         }
         if program.trade_off is not None and outcome.status == "optimal":
             document["trade_off"] = self._trade_off(program, cancel)

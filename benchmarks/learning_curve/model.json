@@ -1,0 +1,61 @@
+{
+  "format_version": "0.19",
+  "meta": {
+    "name": "Learning curve, deterministic benchmark",
+    "description": "Spec 2 benchmark learning curve (#781; spec 5 'People in models' (a)): 1000 units, one every 1000 s, on a server whose first unit takes 1000 s and whose learning rate is 0.8, so unit n takes 1000 n^b s, b = log2(0.8)."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1000 s"
+        },
+        "max_items": 1000
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "1000 s"
+        },
+        "learning_rate": 0.8
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "300 h",
+      "warmup": "0 h",
+      "replications": 2,
+      "seed": 1045
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

@@ -515,7 +515,8 @@ def load_issues(model: Model) -> list[Issue]:
 
     The rate is propagated by ``flow_rates``. The mean available capacity is the
     ``capacity``, or under a schedule and failures its time average (``_mean_capacity``);
-    a server or pool whose rate or capacity cannot be known is not checked. Each is
+    a server or pool whose rate or capacity cannot be known is not checked. A server
+    that learns counts with a service time of 0 (``_service_mean``). Each is
     checked with the parameters at their ``value`` and in each scenario; the first case
     that fails is named.
     """
@@ -708,7 +709,30 @@ def _slowed_speed(model: Model, failures: Sequence[Component], case: _Case) -> F
     return _exact(model, _scalar(given[0]), "number", case, None)
 
 
+def _present_share(model: Model, component: Component, case: _Case) -> Fraction | None:
+    """The mean share of a pool's units that are there: 1 less the ``probability`` of its
+    ``absenteeism`` (#782), 1 for any other block; ``None`` when it cannot be known."""
+    absence = component.settings.get("absenteeism")
+    if not isinstance(absence, Mapping):
+        return Fraction(1)
+    absent = _exact(model, _scalar(absence["probability"]), "number", case, None)
+    return None if absent is None or not 0 <= absent <= 1 else 1 - absent
+
+
 def _mean_capacity(
+    model: Model, graph: _Graph, component: Component, case: _Case
+) -> tuple[Fraction, bool] | None:
+    """``_mean_on_shift`` less the units absent: a pool, the only block with
+    ``absenteeism``, is never a failure's target, so the mean is the scheduled one times the
+    share there."""
+    share = _present_share(model, component, case)
+    found = _mean_on_shift(model, graph, component, case)
+    if share is None or found is None:
+        return None
+    return found[0] * share, found[1] or share < 1
+
+
+def _mean_on_shift(
     model: Model, graph: _Graph, component: Component, case: _Case
 ) -> tuple[Fraction, bool] | None:
     """The mean available capacity of a server or pool, and whether a schedule or failure
@@ -759,10 +783,34 @@ def _mean_capacity(
 
 def _capacity_text(graph: _Graph, component: Component, mean: Fraction) -> str:
     changers = [*graph.schedules.get(component.id, ()), *graph.failures.get(component.id, ())]
-    if not changers:
+    names = [f"{changer.type} {_quote(changer.id)}" for changer in changers]
+    if "absenteeism" in component.settings:
+        names.append("its 'absenteeism'")
+    if not names:
         return f"its 'capacity' of {_figures(mean)}"
-    names = ", ".join(f"{changer.type} {_quote(changer.id)}" for changer in changers)
-    return f"its mean available capacity of {_figures(mean)} (under {names})"
+    return f"its mean available capacity of {_figures(mean)} (under {', '.join(names)})"
+
+
+def _service_mean(model: Model, server: Component, case: _Case) -> Fraction | None:
+    """A server's mean service time in the long run; ``None`` when it cannot be known. With a
+    ``learning_rate`` below 1 it is 0, which the times fall towards however long the first
+    (#781): such a server loads neither itself nor its pool, but what else loads the pool, or
+    a capacity of 0, still grows a queue (review of PR 869)."""
+    service = server.settings["service"]
+    assert isinstance(service, Distribution)
+    learns = _learns(model, server, case)
+    if learns is not False:
+        return None if learns is None else Fraction(0)
+    return _mean(model, service, Dimension.TIME, case)
+
+
+def _learns(model: Model, server: Component, case: _Case) -> bool | None:
+    """Whether a server's ``learning_rate`` is below 1; ``None`` when it cannot be known."""
+    given = server.settings.get("learning_rate")
+    if given is None:
+        return False
+    rate = _exact(model, _scalar(given), "number", case, None)
+    return None if rate is None else rate < 1
 
 
 def _load_issue(
@@ -779,17 +827,16 @@ def _load_issue(
         # No item arrives: no queue, even where a schedule leaves no unit (review of #159).
         return None
     capacity = _mean_capacity(model, graph, component, case)
-    service = settings["service"]
-    assert isinstance(service, Distribution)
-    mean = _mean(model, service, Dimension.TIME, case)
+    mean = _service_mean(model, component, case)
     if capacity is None or mean is None or rate * mean < capacity[0]:
         return None
     name = _quote(component.id)
+    learnt = ", counted as 0 since it learns" if _learns(model, component, case) else ""
     return _issue(
         "W201",
         ("components", index),
         f"The mean arrival rate at {name} ({_rate_text(rate)}) times its mean "
-        f"service time ({_duration(mean)}) is {_figures(rate * mean)}, which is at least "
+        f"service time ({_duration(mean)}{learnt}) is {_figures(rate * mean)}, which is at least "
         f"{_capacity_text(graph, component, capacity[0])}, and its queue is "
         f"unlimited, so the queue will grow without limit{case.text}.",
         f"Raise the 'capacity' of {name}, shorten its service time, or send less work to it.",
@@ -822,9 +869,7 @@ def _pool_load_issue(
     load = arrivals = Fraction(0)
     for server in servers:
         rate = _total(inflow[server.id])
-        service = server.settings["service"]
-        assert isinstance(service, Distribution)
-        mean = _mean(model, service, Dimension.TIME, case)
+        mean = _service_mean(model, server, case)
         if rate is None or mean is None:
             return None
         load += rate * mean
@@ -835,12 +880,14 @@ def _pool_load_issue(
         return None
     name = _quote(pool.id)
     users = ", ".join(_quote(server.id) for server in servers)
+    learning = [_quote(server.id) for server in servers if _learns(model, server, case)]
+    learnt = f"; {', '.join(learning)} counted as 0 for learning" if learning else ""
     return _issue(
         "W201",
         ("components", index),
         f"The servers that use the pool {name} ({users}) together need {_figures(load)} of "
         f"its units on average (each server's mean arrival rate times its mean service "
-        f"time, added up), which is at least "
+        f"time, added up{learnt}), which is at least "
         f"{_capacity_text(graph, pool, capacity[0])}, so their queues will grow "
         f"without limit{case.text}.",
         f"Raise the 'capacity' of {name}, shorten the servers' service times, or send less "

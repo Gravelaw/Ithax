@@ -508,7 +508,7 @@ STARTS_A_CHILD = {"Popen", "ProcessPoolExecutor", "Pool", "Process", "run", "che
 #: fails: a log line, or a thread that cannot start (#698, #725). Each reason was checked by a
 #: test that makes that step fail.
 CHILD_OWNERS = {
-    ("engines/nonlinear/adapter.py", "run"): "_stop, on any exception of the wait",
+    ("engines/nonlinear/adapter.py", "_solved"): "_stop, on any exception of the wait",
     ("engines/process/runner.py", "_in_pool"): "_submitted, which ends what the pool started",
     ("launcher/launch.py", "start_service"): "nothing: the service is meant to outlive it",
     ("mcp/client.py", "_start"): "nothing: the service is meant to outlive it",

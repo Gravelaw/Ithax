@@ -251,7 +251,7 @@
     "type": "server",
     "domain": "process",
     "engine": "simpy",
-    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time.",
+    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -302,6 +302,14 @@
         "kind": "identifier",
         "required": false,
         "required_when": ["discipline", "priority"]
+      },
+      {
+        "name": "learning_rate",
+        "kind": "number",
+        "required": false,
+        "minimum": 0,
+        "exclusive_minimum": true,
+        "maximum": 1
       }
     ],
     "metrics": [
@@ -574,7 +582,7 @@
     "type": "resource_pool",
     "domain": "process",
     "engine": "simpy",
-    "description": "Shared staff or tools; servers name it in their pool setting.",
+    "description": "Shared staff or tools; servers name it in their pool setting; with absenteeism, each unit is absent for a whole shift with a probability.",
     "inputs": [],
     "outputs": [],
     "outputs_from": null,
@@ -587,6 +595,30 @@
         "required": true,
         "integer": true,
         "minimum": 1
+      },
+      {
+        "name": "absenteeism",
+        "kind": "object",
+        "required": false,
+        "fields": [
+          {
+            "name": "probability",
+            "kind": "number",
+            "required": true,
+            "minimum": 0,
+            "maximum": 1,
+            "exclusive_maximum": true
+          },
+          {
+            "name": "shift",
+            "kind": "quantity",
+            "required": false,
+            "dimension": "time",
+            "minimum": 0,
+            "exclusive_minimum": true,
+            "default": "86400 s"
+          }
+        ]
       }
     ],
     "metrics": ["utilization"]
