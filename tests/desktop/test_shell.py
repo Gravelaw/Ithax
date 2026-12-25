@@ -8,7 +8,8 @@ Marker ``desktop``: excluded from ``bash scripts/check.sh`` as ``perf`` is, run 
 - the built interface, ``cd ui && npm run build`` (``ui/dist``);
 - ``tauri-driver`` (``cargo install tauri-driver --version 2.1.0 --locked``) and
   ``WebKitWebDriver`` (Debian and Ubuntu package ``webkit2gtk-driver``);
-- ``Xvfb`` (package ``xvfb``), which the test starts on a free display.
+- ``Xvfb`` (package ``xvfb``), which the test starts on a free display;
+- ``libX11``, which GTK brings, for the drop of a file (``xdnd.py``).
 
 The test drives the shell through ``tauri-driver`` with plain WebDriver calls (``http.client``),
 against a real service the shell starts through the launcher, with this Python.
@@ -31,7 +32,7 @@ from typing import Any
 
 import pytest
 
-from ithax.service.discovery import SERVICE_FILE, probe, read_service_file
+from ithax.service.discovery import SERVICE_FILE, ServiceInfo, probe, read_service_file
 
 pytestmark = [
     pytest.mark.desktop,
@@ -150,6 +151,18 @@ class WebDriver:
         with contextlib.suppress(OSError, http.client.HTTPException):
             self.call("DELETE", f"/session/{self.session}/window")
         self.session = ""
+
+    def drag(self, element: str, x: int, y: int) -> None:
+        """Presses ``element`` with the mouse, moves to (x, y) in the window and lets go."""
+        held = {"element-6066-11e4-a52e-4f735466cecf": element}
+        steps: list[dict[str, Any]] = [
+            {"type": "pointerMove", "duration": 0, "x": 0, "y": 0, "origin": held},
+            {"type": "pointerDown", "button": 0},
+            {"type": "pointerMove", "duration": 200, "x": x, "y": y},
+            {"type": "pointerUp", "button": 0},
+        ]
+        mouse = {"type": "pointer", "id": "mouse", "actions": steps}
+        self.call("POST", f"/session/{self.session}/actions", {"actions": [mouse]})
 
     def run(self, script: str) -> Any:
         return self.call(
@@ -343,6 +356,62 @@ def test_the_shell_starts_the_service_and_reaches_home(display: str, tmp_path: P
                 assert time.monotonic() < deadline, "the shell did not close"
                 time.sleep(0.1)
             assert probe(info)
+    finally:
+        stop_service(config_dir)
+
+
+def post(info: ServiceInfo, path: str, body: dict[str, Any]) -> Any:
+    """Asks the running service, as a script does; its answer."""
+    connection = http.client.HTTPConnection("127.0.0.1", info.port, timeout=WAIT_S)
+    try:
+        headers = {"Authorization": f"Bearer {info.token}", "Content-Type": "application/json"}
+        connection.request("POST", path, body=json.dumps(body).encode(), headers=headers)
+        response = connection.getresponse()
+        payload = response.read()
+        assert response.status < 300, f"POST {path}: {response.status} {payload!r}"
+        return json.loads(payload)
+    finally:
+        connection.close()
+
+
+def drop_file(display: str, path: Path) -> None:
+    """Drops ``path`` on the middle of the shell's window, as a file manager does."""
+    dropped = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("xdnd.py")), "Ithax", str(path)],
+        env={**os.environ, "DISPLAY": display},
+        capture_output=True,
+        text=True,
+        timeout=WAIT_S,
+        check=False,
+    )
+    assert dropped.returncode == 0, dropped.stderr
+
+
+def test_a_block_and_a_file_are_dropped_as_in_a_browser(display: str, tmp_path: Path) -> None:
+    """A block dragged from the palette lands on the canvas, and the page takes a dropped file:
+    Tauri's own drop handler, which takes every file before the page sees it, is off (#715)."""
+    config_dir = tmp_path / "config"
+    args = ["--config-dir", str(config_dir), "--data-dir", str(tmp_path / "data")]
+    file = tmp_path / "walks.csv"
+    file.write_text("day,minutes\nMon,1\nTue,3\n", encoding="utf-8")
+    try:
+        with driver(display, sys.executable, tmp_path / "driver.log") as web:
+            web.start([*args, "--ui-dir", str(UI_DIST)])
+            web.wait_for_url("http://127.0.0.1:")
+            web.click(web.find("//button[normalize-space()='Continue']"))
+            info = read_service_file(config_dir)
+            assert info is not None
+            made = post(info, "/v1/projects", {"name": "Shop", "template": "coffee_shop"})
+            web.run(f"window.location.hash = '#/canvas/{made['id']}';")
+            web.find("//section[@data-fitted='true']")
+            web.drag(web.find("//button[normalize-space()='Sink']"), 500, 200)
+            web.find("//*[@data-id='sink_1']")
+
+            web.run(f"window.location.hash = '#/data/{made['id']}';")
+            web.find("//p[normalize-space()='No files imported yet.']")
+            drop_file(display, file)
+            web.find("//h2[normalize-space()='walks.csv']")
+            assert web.url().startswith(f"http://127.0.0.1:{info.port}/v1/ui/")
     finally:
         stop_service(config_dir)
 

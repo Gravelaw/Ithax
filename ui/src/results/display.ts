@@ -50,19 +50,76 @@ export function timeSeconds(value: unknown): number | null {
   return Number.isFinite(seconds) ? seconds : null;
 }
 
+/** Spec 1's quantity: a JSON number (sign, whole, decimals, power of ten), a space, a unit. */
+const QUANTITY = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))? (1\/)?([a-z]+)$/;
+
+/**
+ * A time or a rate as the model file writes it, exactly, as text that is the same for equal
+ * ones and no others: a float would tell 1.1 h from 66 min (as `exact_magnitude` of
+ * `ithax.model.units`). `null` for anything else.
+ */
+export function exactQuantity(value: unknown): string | null {
+  const found = typeof value === "string" ? QUANTITY.exec(value) : null;
+  const [, sign, whole = "", part = "", power = "0", per, unit = ""] = found ?? [];
+  const seconds = own<number>(SECONDS, unit);
+  if (seconds === undefined) return null;
+  // Whole seconds of a time, and whole events a day of a rate, so that nothing is divided.
+  const size = per === undefined ? seconds : (SECONDS.d as number) / seconds;
+  // The digits of digits × 10^exponent, with no 0 at their end.
+  const all = String(BigInt(whole + part) * BigInt(size));
+  const digits = all.replace(/0+$/, "");
+  const kind = per === undefined ? "time" : "rate";
+  if (digits === "") return `${kind} 0`;
+  const exponent = BigInt(power) - BigInt(part.length) + BigInt(all.length - digits.length);
+  return `${kind} ${sign}${digits}e${exponent}`;
+}
+
 const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
 
+/** When one of a plan's numbers is a solver's noise (issue 693; `ithax.model.zero`). */
+export const NOISE = { share: 1e-9, floor: 1e-11, most: 1e-6 };
+
+/**
+ * The size up to which one of `values`, a plan's decisions or its duals, reads as 0, as
+ * `noise_among` of `ithax.model.zero` gives it: a billionth of the largest, at least 10⁻¹¹ and
+ * at most 10⁻⁶. A real decision may be 10⁻⁷, so none is judged without the others.
+ */
+export function noiseAmong(values: Iterable<number | null>): number {
+  let largest = 0;
+  for (const value of values) {
+    if (value !== null && Number.isFinite(value)) largest = Math.max(largest, Math.abs(value));
+  }
+  return Math.min(NOISE.most, Math.max(NOISE.floor, NOISE.share * largest));
+}
+
+/**
+ * A number of a mathematical optimization, as `plan_number` of `ithax.findings.display` writes
+ * it (issue 693): enough figures to check against a ledger or a published optimum, so
+ * 1040444.375 is "1,040,444.375": three decimals, or six figures where that is more, and no
+ * more than the 15 a float is sure of. One no larger than `noise` (`noiseAmong`) is "0".
+ */
+export function planNumber(value: number, noise = 0): string {
+  if (!Number.isFinite(value)) return String(value);
+  if (Math.abs(value) <= noise) return "0";
+  const power = Number(value.toExponential().split("e")[1]);
+  const digits = Math.min(Math.max(6, power + 4), 15);
+  return Number(value.toPrecision(digits)).toLocaleString("en-US", {
+    maximumFractionDigits: Math.max(digits - 1 - power, 0),
+    useGrouping: true,
+  });
+}
+
 /**
  * A limit's room left: 0 for a fully used one, whose slack is within the solver's tolerance
  * (spec 2 "Slack and tight": |slack| ≤ 10⁻⁶), so SCIP's -0.000000795 is not shown (issue
- * 423); else the slack to four figures.
+ * 423); else the slack.
  */
 export function roomText(limit: { tight: boolean; slack: number | null }): string {
   if (limit.slack === null) return UNDEFINED;
-  return limit.tight ? "0" : figures(limit.slack, 4);
+  return limit.tight ? "0" : planNumber(limit.slack);
 }
 
 /** Shown for a limit's `dual` that the solve does not give: an integer or nonlinear plan. */

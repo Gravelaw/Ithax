@@ -707,6 +707,7 @@ Each objective is made a minimization by its sign.
   A solve that is not `optimal` gives no point.
   The points kept are those no other point dominates, without repeats, ordered by `objective` from its worst value to its best.
 - **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …]}`.
+  Each point's objectives are cleaned beside their own terms, as `objective` is ("Values").
   No point is probed for other plans.
   The benchmark `trade_off` checks the five ε-constraint points of a front derived by hand.
 
@@ -1025,3 +1026,7 @@ Unreleased:
   Version 1.22.
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): the opening and the warning name the SCIP adapter, pymoo and `assemble`; "Process block library", "Optimization", "Block reference", "Statistic definitions" (`availability` under `per_unit`), "Mathematical optimization" and "Simulation-based optimization" say what M18 to M20 built where they said it comes in Phase 2, and pymoo, not Optuna, for NSGA-II; the MSER-5 comparison and the Phase 2 research are named as done; a failed benchmark is recorded in a decision record.
   Version 1.23.
+
+Unreleased:
+
+- 2026-12-25, a front's goals are cleaned (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Several objectives" says that each point's objectives are cleaned of noise beside their own terms, as a plan's `objective` already is.

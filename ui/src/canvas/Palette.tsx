@@ -3,18 +3,17 @@
  * installed adapters provide (`GET /v1/schema`), in the three groups of the design system,
  * with a filter box that reads names and descriptions, a filter by kind, and an order: by
  * kind, A to Z, or the most used in this model first (issue 272; the M9 design review,
- * choice 12). A type is added by dragging it onto the canvas; by clicking it and then the
- * canvas (Escape cancels); or from the keyboard with Enter, at the centre of the view.
+ * choice 12). A type is added by carrying it onto the canvas (`carry.ts`); by clicking it and
+ * then the canvas (Escape cancels); or from the keyboard with Enter, at the centre of the view.
  */
-import type { DragEvent } from "react";
 import { useState } from "react";
 import type { ComponentType } from "../api/types";
+import { Pane } from "../panes/Pane";
 import { iconOf } from "./BlockNode";
 import { lock, useBusy } from "./busy";
+import { type Carried, useCarry } from "./carry";
 import { type Category, categoryOf, GROUPS, typeName } from "./model";
 import { own } from "./own";
-
-export const BLOCK_MIME = "application/x-ithax-block";
 
 /** The palette's order: in the design system's groups, by name, or most used first. */
 export type PaletteOrder = "kind" | "name" | "used";
@@ -22,7 +21,7 @@ export type PaletteOrder = "kind" | "name" | "used";
 export const ORDERS: readonly { value: PaletteOrder; label: string }[] = [
   { value: "kind", label: "By kind" },
   { value: "name", label: "A to Z" },
-  { value: "used", label: "Most used in this model" },
+  { value: "used", label: "Most used" },
 ];
 
 export const KINDS: readonly { value: Category | "all"; label: string }[] = [
@@ -93,17 +92,25 @@ export function Palette({
   types,
   counts,
   placing,
+  carrying,
   readOnly,
   onPlace,
+  onCarry,
+  onDrop,
   onAdd,
 }: {
   types: Record<string, ComponentType>;
-  /** How many blocks of each type the model holds, for "Most used in this model". */
+  /** How many blocks of each type the model holds, for "Most used". */
   counts: Readonly<Record<string, number>>;
   placing: string | null;
+  /** The type being carried to the canvas. */
+  carrying: string | null;
   readOnly: boolean;
   /** Click: start (or stop) placing this type with the next click on the canvas. */
   onPlace: (type: string | null) => void;
+  /** A type is carried, or was put back; and where it was let go. */
+  onCarry: (carried: Carried | null) => void;
+  onDrop: (carried: Carried) => void;
   /** Enter: add this type at once. */
   onAdd: (type: string) => void;
 }) {
@@ -113,21 +120,24 @@ export function Palette({
   const [order, setOrder] = useState<PaletteOrder>("kind");
   const groups = paletteGroups(types, { filter, kind, order, counts });
 
-  const start = (event: DragEvent<HTMLButtonElement>, type: string) => {
-    event.dataTransfer.setData(BLOCK_MIME, type);
-    event.dataTransfer.effectAllowed = "copy";
-  };
+  const { carries, putBack, endsCarry } = useCarry(onCarry, onDrop);
 
   return (
-    <aside
+    <Pane
+      name="palette"
+      side="left"
+      called="the palette"
+      as="aside"
       className="palette"
       data-region="palette"
       aria-labelledby="palette-heading"
       tabIndex={-1}
+      title={
+        <h2 className="heading" id="palette-heading">
+          Blocks
+        </h2>
+      }
     >
-      <h2 className="heading" id="palette-heading">
-        Blocks
-      </h2>
       <label className="visually-hidden" htmlFor="palette-filter">
         Filter blocks
       </label>
@@ -194,14 +204,16 @@ export function Palette({
                 <li key={type}>
                   <button
                     type="button"
-                    className={`palette-item cat-${categoryOf(type)}`}
-                    draggable={!readOnly && !busy}
+                    className={`palette-item cat-${categoryOf(type)}${carrying === type ? " carried" : ""}`}
                     {...lock(readOnly, busy)}
                     aria-pressed={placing === type}
                     title={own<{ description: string }>(types, type)?.description}
-                    onDragStart={(event) => start(event, type)}
-                    onClick={() => onPlace(placing === type ? null : type)}
+                    {...carries(type, readOnly || busy)}
+                    onClick={(event) => {
+                      if (!endsCarry(event)) onPlace(placing === type ? null : type);
+                    }}
                     onKeyDown={(event) => {
+                      if (putBack(event)) return;
                       if (event.key === "Enter") {
                         event.preventDefault();
                         onAdd(type);
@@ -219,6 +231,6 @@ export function Palette({
           </ul>
         </section>
       ))}
-    </aside>
+    </Pane>
   );
 }

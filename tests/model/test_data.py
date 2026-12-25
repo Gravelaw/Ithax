@@ -185,9 +185,15 @@ def test_a_file_entry_as_the_api_lists_it() -> None:
         "imported": "2026-11-07T10:00:00.000Z",
         "rows": 2,
         "columns": [
-            {"name": "minutes", "type": "number", "unit": "min", "largest": 2.0},
-            {"name": "note", "type": "text", "unit": None, "largest": None},
-            {"name": "e", "type": "empty", "unit": None, "largest": None},
+            {
+                "name": "minutes",
+                "type": "number",
+                "unit": "min",
+                "largest": 2.0,
+                "evenly_rising": None,
+            },
+            {"name": "note", "type": "text", "unit": None, "largest": None, "evenly_rising": None},
+            {"name": "e", "type": "empty", "unit": None, "largest": None, "evenly_rising": None},
         ],
     }
 
@@ -248,6 +254,8 @@ def spoil(document: dict[str, Any], change: str) -> object:
         "largest a bool": lambda: column.update(largest=True),
         "largest beyond a float": lambda: column.update(largest=10**400),
         "text with largest": lambda: entry["columns"][1].update(largest=1.0),
+        "evenly rising a number": lambda: column.update(evenly_rising=1),
+        "evenly rising text": lambda: entry["columns"][1].update(evenly_rising=True),
         "two entries one name": lambda: document["files"].append(dict(entry)),
         "two names one file on windows": lambda: document["files"].append(
             {**entry, "name": "TIMES.csv"}
@@ -293,6 +301,8 @@ def spoil(document: dict[str, Any], change: str) -> object:
         "largest a bool",
         "largest beyond a float",
         "text with largest",
+        "evenly rising a number",
+        "evenly rising text",
         "two entries one name",
         "two names one file on windows",
     ],
@@ -344,16 +354,14 @@ def test_an_index_folder_that_cannot_be_read_is_taken_as_empty(tmp_path: Path) -
 
 
 def test_a_new_entry_records_each_number_column_s_largest_absolute_value() -> None:
-    from ithax.model.data_files import read_table
-
     raw = b"a,b,c\n-7.5,x,\n2,y,\n"
     entry = new_entry(
         "t.csv", raw, read_table(raw, "csv"), {"a": "min"}, "2026-11-07T10:00:00.000Z"
     )
     assert [column.as_dict() for column in entry.columns] == [
-        {"name": "a", "type": "number", "unit": "min", "largest": 7.5},
-        {"name": "b", "type": "text", "unit": None, "largest": None},
-        {"name": "c", "type": "empty", "unit": None, "largest": None},
+        {"name": "a", "type": "number", "unit": "min", "largest": 7.5, "evenly_rising": False},
+        {"name": "b", "type": "text", "unit": None, "largest": None, "evenly_rising": None},
+        {"name": "c", "type": "empty", "unit": None, "largest": None, "evenly_rising": None},
     ]
     assert entry.sha256 == hashlib.sha256(raw).hexdigest()
 
@@ -498,3 +506,35 @@ def test_a_worksheet_the_index_records_that_the_workbook_lacks_says_to_import_ag
     assert isinstance(problem, ColumnProblem) and problem.kind == "unreadable"
     assert "'Gone'" in problem.message and "'log.xlsx'" in problem.message
     assert problem.hint.startswith("Import the file again")
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([1, 2, 3], True),
+        ([100, 110, 120, 130], True),
+        ([-2, -1, 0, 1], True),
+        ([1, 2, 4], False),
+        ([3, 2, 1], False),
+        ([5, 5, 5], False),
+        ([0.5, 1.5, 2.5], False),
+        ([1, 2, 3, 2], False),
+        ([1, 2], False),
+        ([-1.7e308, 0, 1.7e308], True),
+        ([-1.7e308, 1.7e308, 1.7e308], False),
+    ],
+)
+def test_a_column_that_numbers_its_rows_is_known(values: list[float], expected: bool) -> None:
+    # #694: such a column is an id, so the Data screen does not fit it by default.
+    raw = "\n".join(["id", *map(str, values), ""]).encode()
+    entry = new_entry("t.csv", raw, read_table(raw, "csv"), {}, "")
+    assert entry.columns[0].evenly_rising is expected
+
+
+def test_an_index_written_before_ids_were_known_still_reads(tmp_path: Path) -> None:
+    document = good_document()
+    for column in document["files"][0]["columns"]:
+        del column["evenly_rising"]
+    (tmp_path / INDEX_FILE).write_text(json.dumps(document), encoding="utf-8")
+    entry = read_data_index(tmp_path).files["times.csv"]
+    assert [column.evenly_rising for column in entry.columns] == [None, None, None]

@@ -6,8 +6,9 @@
 //! loads `http://127.0.0.1:<port>/v1/ui/#token=<token>`, so the interface's origin is the
 //! service's own, as in a browser. The webview loads nothing else: navigation outside that
 //! origin and new windows are refused, no capability is granted (no command, no plugin) and
-//! the web inspector is off in a release build. Closing the window ends the shell only; the
-//! service keeps its own lifetime (spec 3 "Lifetime").
+//! the web inspector is off in a release build. A file dropped on the window goes to the page,
+//! as in a browser. Closing the window ends the shell only; the service keeps its own lifetime
+//! (spec 3 "Lifetime").
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -46,6 +47,8 @@ fn main() {
                     .inner_size(1280.0, 800.0)
                     .min_inner_size(800.0, 600.0)
                     .devtools(cfg!(debug_assertions))
+                    // Tauri's own handler takes every dropped file before the page sees it.
+                    .disable_drag_drop_handler()
                     .on_navigation(move |target| {
                         let known = allowed.lock().map(|url| url.clone()).unwrap_or(None);
                         launcher::may_load(target, known.as_ref())
