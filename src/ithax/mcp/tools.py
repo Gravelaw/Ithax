@@ -38,7 +38,7 @@ from ithax.mcp.limits import RunLimitReached, segment
 from ithax.model.edits import edit_schemas
 from ithax.model.issues import Issue, pointer
 from ithax.model.migration import FORMAT_VERSION
-from ithax.strict_json import is_unicode, is_whole, json_text
+from ithax.strict_json import all_unicode, is_unicode, is_whole, json_text
 
 __all__ = [
     "KINDS",
@@ -115,8 +115,9 @@ KINDS: Mapping[str, tuple[Mapping[str, Any], str, Callable[[object], bool]]] = {
     ),
     "object": (
         {"type": "object"},
-        f"an object whose numbers are finite, nested at most {MAX_DEPTH} levels deep",
-        lambda value: isinstance(value, dict) and _sendable(value),
+        "an object whose numbers are finite and whose text is valid Unicode, nested at most "
+        f"{MAX_DEPTH} levels deep",
+        lambda value: isinstance(value, dict) and _sendable(value) and all_unicode(value),
     ),
 }
 

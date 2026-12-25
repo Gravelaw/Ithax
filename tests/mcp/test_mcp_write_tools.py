@@ -363,6 +363,9 @@ INPUT_PROBLEMS: list[tuple[str, dict[str, Any], list[str]]] = [
     ("get_results", {"run_id": "r", "tables": [1]}, ["/tables"]),
     ("get_results", {"run_id": "r", "tables": ["\ud800"]}, ["/tables"]),
     ("get_results", {"tables": []}, ["/run_id"]),
+    ("calculate", {"kind": "spar_h", "inputs": []}, ["/inputs"]),
+    ("calculate", {"kind": "spar_h", "inputs": {"\ud800": 1}}, ["/inputs"]),
+    ("calculate", {"kind": "spar_h", "inputs": {"a": [{"b": "\ud800"}]}}, ["/inputs"]),
 ]
 
 

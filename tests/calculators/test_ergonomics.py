@@ -81,6 +81,10 @@ def test_the_ideal_lift_has_the_load_constant_as_its_limit() -> None:
         ("vertical", {"origin": {"horizontal": 10, "vertical": 0}}, 0.775),
         ("vertical", {"origin": {"horizontal": 10, "vertical": 70}}, 0.7),
         ("vertical", {"origin": {"horizontal": 10, "vertical": 70.1}}, 0),
+        # A lift that ends out of reach has no limit above 0, with or without control there.
+        ("vertical", {"destination": {"vertical": 70}}, 1),
+        ("vertical", {"destination": {"vertical": 70.1}}, 0),
+        ("vertical", {"destination": {"vertical": 70.1, "horizontal": 10}}, 0),
         ("distance", {"destination": {"vertical": 100}}, 0.82 + 1.8 / 70),
         ("distance", {"destination": {"vertical": 100.1}}, 0),
         ("distance", {"destination": {"vertical": 25}}, 1),
@@ -110,6 +114,14 @@ def test_each_multiplier_follows_its_table(
     assert row[name] == pytest.approx(expected, abs=1e-12)
     if expected == 0:
         assert row["recommended_weight_limit"] == 0 and row["lifting_index"] is None
+
+
+def test_an_angle_at_the_destination_needs_its_horizontal_distance() -> None:
+    done = NIOSH.calculate(task(destination={"vertical": 40, "asymmetry": 90}))
+    (issue,) = done.issues
+    assert (issue.code, issue.path) == ("E412", "/inputs/destination/horizontal")
+    _, there = limits(task(destination={"vertical": 40, "asymmetry": 90, "horizontal": 10}))
+    assert there["asymmetric"] == pytest.approx(0.712)
 
 
 def test_the_destinations_grip_is_judged_at_its_own_height_and_its_frequency_at_the_origins() -> (

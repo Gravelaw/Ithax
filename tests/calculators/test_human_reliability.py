@@ -28,7 +28,12 @@ def test_examples_1_and_2_of_the_report() -> None:
 
 
 def test_a_nominal_task_has_the_nominal_probabilities() -> None:
-    assert answer({"action": {}}) == {"action": 0.001, "action_adjusted": "no", "total": 0.001}
+    assert answer({"action": {}}) == {
+        "action": 0.001,
+        "action_adjusted": "no",
+        "action_raised": "no",
+        "total": 0.001,
+    }
     assert answer({"diagnosis": {}})["total"] == 0.01
 
 
@@ -87,6 +92,13 @@ def test_every_level_has_the_worksheets_multiplier(part: str, nominal: float) ->
         for level, multiplier in levels.items():
             given = answer({part: {factor: level}})[part]
             assert given == pytest.approx(min(nominal * multiplier, 1), rel=1e-12), (factor, level)
+
+
+@pytest.mark.parametrize("part", ["diagnosis", "action"])
+def test_no_part_is_given_less_than_the_reports_lower_bound(part: str) -> None:
+    given = answer({part: {"time": "expansive", "experience": "high", "work_processes": 0.1}})
+    assert (given[part], given["total"], given[f"{part}_raised"]) == (1e-5, 1e-5, "yes")
+    assert answer({part: {}})[f"{part}_raised"] == "no"
 
 
 def test_a_task_with_neither_part_is_refused() -> None:
