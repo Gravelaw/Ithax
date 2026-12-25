@@ -1,0 +1,51 @@
+"""The answer of a calculator: named values and tables, as ``POST /v1/calculators/{kind}`` gives
+them (spec 3 "Endpoints")."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TypeAlias
+
+__all__ = ["NO_ANSWER", "Answer", "Cell", "Column", "Table", "Value"]
+
+#: A calculator cannot answer inputs it accepts: past its time or memory limit, or the formula
+#: has no finite answer for them.
+NO_ANSWER = "E413"
+
+Cell: TypeAlias = float | str | None
+
+
+@dataclass(frozen=True)
+class Value:
+    """One number or word of an answer. ``unit`` is an SI symbol, ``1`` for a number with none
+    (as in a results table), or a unit the inputs chose, such as ``lb``; ``None`` for a word."""
+
+    name: str
+    title: str
+    value: Cell
+    unit: str | None = "1"
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    title: str
+    unit: str | None = "1"
+
+
+@dataclass(frozen=True)
+class Table:
+    name: str
+    title: str
+    columns: tuple[Column, ...]
+    rows: tuple[tuple[Cell, ...], ...]
+
+
+@dataclass(frozen=True)
+class Answer:
+    values: tuple[Value, ...]
+    tables: tuple[Table, ...] = ()
+
+    def cells(self) -> list[Cell]:
+        shown = [item.value for item in self.values]
+        return shown + [cell for table in self.tables for row in table.rows for cell in row]

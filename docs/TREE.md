@@ -92,7 +92,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 19 open, 0 closed issues)
+    - **M23a Canvas for every model domain** (open; 20 open, 0 closed issues)
       - Chores (3 open, 0 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
         - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
@@ -113,6 +113,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #817 Every model opens as a tidy drawing: automatic layout, a Tidy command and placed templates
         - [ ] #818 Say when a stock falls below zero
         - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
+      - Fixes and bugs (1 open, 0 closed)
+        - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (2 open, 0 closed)
         - [ ] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
@@ -138,7 +140,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #814 A plan that runs out of time is lost, though the solver had found one
       - Other (1 open, 0 closed)
         - [ ] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
-    - **M21b Editing indexed models, and the review follow-ups** (open; 9 open, 0 closed issues)
+    - **M21b Editing indexed models, and the review follow-ups** (open; 10 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
       - Features (6 open, 0 closed)
@@ -148,6 +150,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #508 M21 follow-up: show a parameter's rename in the review as one change
         - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
         - [ ] #822 Paste a block of spreadsheet cells into the plan table
+      - Fixes and bugs (1 open, 0 closed)
+        - [ ] #888 Data: the preview of an imported file is gone after a visit to another screen
       - Other (2 open, 0 closed)
         - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
@@ -192,18 +196,18 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #127 Measure and optimize on low- and mid-tier hardware
         - [ ] #602 Spike: the AppImage under WSL 2, and a WebGL page in its window
-    - **M24 Spec 5: reliability, calculators and workforce** (open; 6 open, 5 closed issues)
+    - **M24 Spec 5: reliability, calculators and workforce** (open; 5 open, 6 closed issues)
       - Chores (1 open, 1 closed)
         - [ ] #784 M24: Stabilisation (fix-only)
         - [x] #777 Milestones may run in parallel when they do not share files; M24 runs beside M23i
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #766 Owner decision: what spec 5's preventive-replacement row checks, since no published cost-rate example was found (#239)
-      - Features (4 open, 3 closed)
+      - Features (3 open, 4 closed)
         - [ ] #286 M24: Spec 5 reliability, calculators and workforce
         - [ ] #630 M24: inventory calculators on stockpyl
-        - [ ] #780 Reliability calculators: life data, block diagrams, redundant MTTF and fault trees
         - [ ] #783 Calculator screen: a form for each calculator, with the answer and its citation
         - [x] #779 Calculators: the routes, the MCP tools, and the NIOSH and SPAR-H calculators
+        - [x] #780 Reliability calculators: life data, block diagrams, redundant MTTF and fault trees
         - [x] #781 Learning curve on `server`
         - [x] #782 Absenteeism on `resource_pool`
       - Research (0 open, 1 closed)
@@ -262,12 +266,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #874 Names: Add parameter accepts a name the model refuses, and an experiment cannot be renamed
         - [ ] #876 Settings: two windows can undo each other's interface and warning settings
-    - **M23i Interface feel: panes, motion and charts** (open; 2 open, 27 closed issues)
+    - **M23i Interface feel: panes, motion and charts** (closed; 0 open, 29 closed issues)
       - Chores (0 open, 2 closed)
         - [x] #775 Docs-only pull requests that touch the specs or the design still run every check
         - [x] #801 The guard of the docs job misses a document read in two rare ways
-      - Features (1 open, 7 closed)
-        - [ ] #716 M23i: Interface feel: panes, motion and charts (parent)
+      - Features (0 open, 8 closed)
         - [x] #695 Experiment: no Run button, and adding a scenario drops the model as written
         - [x] #696 Large indexed plans are slow to edit and to read in the interface
         - [x] #711 States and elevation: hover, pressed, selected and three levels
@@ -275,6 +278,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #713 One chart theme: tooltips, transitions and a dot with its likely range
         - [x] #714 Resizable and collapsible panes that are remembered
         - [x] #715 Drag and drop: a palette preview, files onto Data, and row reordering
+        - [x] #716 M23i: Interface feel: panes, motion and charts (parent)
       - Fixes and bugs (0 open, 7 closed)
         - [x] #693 Results: a plan with more than a few decisions cannot be read
         - [x] #694 Data: the choice of column to fit is out of sight, and the row id is fitted by default
@@ -283,8 +287,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #769 The weekly mutation run never finishes: its runner is lost partway
         - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
         - [x] #787 An optimization plan can be reported optimal while it breaks its own constraints (large fixed-charge limits)
-      - Other (1 open, 11 closed)
-        - [ ] #871 M23i: Stabilisation (fix-only)
+      - Other (0 open, 12 closed)
         - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
         - [x] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [x] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
@@ -296,15 +299,17 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #798 Experiment: a scenario named "3 agents" is accepted and then blocks Run, with no way to rename it
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
-    - **M23f Answers you can trust** (open; 6 open, 2 closed issues)
+        - [x] #871 M23i: Stabilisation (fix-only)
+    - **M23f Answers you can trust** (open; 7 open, 2 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
-      - Fixes and bugs (5 open, 2 closed)
+      - Fixes and bugs (6 open, 2 closed)
         - [ ] #805 System dynamics answers can be wrong by a factor of 100 at the default step, with no warning
         - [ ] #806 Agent models can miss the answer by 26% at the default step, outside their own 95% range
         - [ ] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [ ] #808 Peaks and averages of a stepped model use only the recorded samples
         - [ ] #811 Undo can silently erase a change made to model.json outside the app
+        - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
         - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
         - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)

@@ -121,6 +121,8 @@ STATED_SETTINGS = {
     # after the first 2 h, 500 cycles of 2 h.
     "store_periodic": (30, 48000, 240),
     "store_multiples": (2, 1002, 2),
+    # "Learning curve" (#781): 1,000 units, one every 1,000 s, all served within 300 h.
+    "learning_curve": (2, 300, 0),
 }
 
 MILESTONE = re.compile(r"^M(\d+)$")
