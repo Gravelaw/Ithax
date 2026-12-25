@@ -13,9 +13,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const PART = "(?:components|connections|experiments|parameters)";
-/** What holds a field of such a name and is no model: the selection, the marks drawn, the
+/** What holds a field of such a name and is no model: the selection, the item with the focus, the marks drawn, the
  * plan of a deletion, and the keys of the rows (`rows.ts`). */
-const HOLDERS = new Set(["selection", "marks", "plan", "rowKeys"]);
+const HOLDERS = new Set(["selection", "focused", "marks", "plan", "rowKeys"]);
 
 /** The raw reads in `source`, each with its line; its comments are left out. */
 function rawReads(source: string): string[] {
