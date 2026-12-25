@@ -16,7 +16,7 @@ The multi-file commit of ``ithax.service.commit`` writes its temporaries with
 
 ``move`` is the one rename: on Windows a file that any program has open cannot be renamed or
 replaced, and a virus scanner or the search index opens a new file for a moment, so it tries
-again for a while (#833).
+again for a while (#833). ``remove`` is the one removal of a file, for the same reason.
 
 ``remove_tree`` is the one way the product removes a folder; the same rule bans ``shutil.rmtree``.
 """
@@ -180,8 +180,7 @@ def atomic_write_with(
     an empty file created beforehand. Whatever ``writer`` or the rename raises is raised,
     after the temporary is removed."""
     temporary = temporary_path(path)
-    with contextlib.suppress(FileNotFoundError):
-        temporary.unlink()
+    remove(temporary)
     try:
         # Created here, exclusively and with its mode, so the writer fills a file that was
         # never readable more widely than ``mode``.
@@ -195,7 +194,7 @@ def atomic_write_with(
         move(temporary, path)
     except BaseException:
         with contextlib.suppress(OSError):
-            temporary.unlink()
+            remove(temporary)
         raise
     sync_folder(path.parent)
 

@@ -156,7 +156,7 @@ def _recorded(
 def _removed(temporaries: Sequence[Path]) -> None:
     for temporary in temporaries:
         with contextlib.suppress(*FILE_ERRORS):
-            temporary.unlink()
+            remove(temporary)
 
 
 def _one_folder(files: Sequence[Planned]) -> Path:

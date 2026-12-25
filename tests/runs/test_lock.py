@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -66,7 +67,11 @@ def test_the_lock_is_released_when_its_process_ends(tmp_path: Path) -> None:
         finally:
             child.kill()
             child.wait()
-    assert not is_held(path)
+    # ``python.exe`` of a Windows environment ends just before the Python it started.
+    deadline = time.monotonic() + 10
+    while is_held(path):  # bound: deadline
+        assert time.monotonic() < deadline, "the lock outlived its process"
+        time.sleep(0.02)  # sleep: between two looks at the lock
 
 
 class FakeMsvcrt(types.ModuleType):

@@ -44,7 +44,7 @@ from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
 
 import ithax
 from ithax.engines.adapter import EngineAdapter
-from ithax.files import move, remove_tree
+from ithax.files import move, remove, remove_tree
 from ithax.model.issues import Issue
 from ithax.runs.host_folders import HostFolders
 from ithax.runs.limits import limit_exceeded
@@ -774,7 +774,7 @@ class RemoteRun(LocalRun):
             return (failed, f"bringing the results back failed: {problem!r}"), sent
         finally:
             with contextlib.suppress(OSError):  # as ``remove_tree`` does
-                archive.unlink(missing_ok=True)
+                remove(archive)
         self.log("remote results received")
         return None, True
 

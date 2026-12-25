@@ -23,7 +23,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results, RunIssue
-from ithax.files import move, remove_tree, sync_folder
+from ithax.files import move, remove, remove_tree, sync_folder
 from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import receive_task, send
@@ -179,4 +179,4 @@ def discard_leftovers(folder: Path) -> None:
     discard_results(folder)
     remove_tree(folder / RECEIVED_FOLDER)
     with contextlib.suppress(OSError):  # as ``remove_tree`` above
-        (folder / RECEIVED_ARCHIVE).unlink(missing_ok=True)
+        remove(folder / RECEIVED_ARCHIVE)
