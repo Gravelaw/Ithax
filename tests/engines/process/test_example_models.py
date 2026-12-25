@@ -46,6 +46,7 @@ from ithax.model.loading import load_document
 from ithax.runs.manager import run_experiment
 from ithax.runs.statistics import estimate as across
 from ithax.strict_json import encode_json, is_number, read_json_file
+from platforms import posix_only
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
 NAMES = ["coffee_shop.json", "three_machine_line.json", "warehouse.json"]
@@ -458,6 +459,7 @@ class Factory:
         return folder
 
 
+@posix_only("the test workers share a file by fcntl")
 def test_under_xdist_the_samples_are_built_once_and_read_by_the_other_workers(
     tmp_path: Path,
 ) -> None:

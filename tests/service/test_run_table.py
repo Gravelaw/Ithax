@@ -27,6 +27,7 @@ from ithax.service.run_table import (
     read_run_table,
 )
 from ithax.service.run_table_child import table_text
+from platforms import posix_only
 from properties.hostile_files import aborting_run_table
 from service.test_run_table_child import NAME, replications, written
 
@@ -48,7 +49,7 @@ def test_a_table_that_aborts_pyarrow_is_refused_and_this_process_goes_on(tmp_pat
         timeout=60,
         check=False,
     )
-    assert alone.returncode < 0, "the file no longer aborts pyarrow; find another"
+    assert not 0 <= alone.returncode < 2**31, "the file no longer aborts pyarrow; find another"
     with pytest.raises(UnreadableTable, match="cannot be read"):
         read_run_table(path, NAME, "json")
 
@@ -60,6 +61,7 @@ def test_a_table_is_the_same_text_from_the_child_as_read_here(tmp_path: Path, fo
     assert read_run_table(path, NAME, form) == table_text(path, NAME, form)
 
 
+@posix_only("a path on Windows is always Unicode")
 def test_a_path_that_looks_like_an_option_or_is_not_unicode_is_read_or_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,7 +102,18 @@ def test_the_reading_process_never_imports_pyarrow(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr.decode()
 
 
-@pytest.mark.parametrize("ended", ["memory", "time", "answer", "signal", "start"])
+@pytest.mark.parametrize(
+    "ended",
+    [
+        "memory",
+        "time",
+        "answer",
+        pytest.param(
+            "signal", marks=posix_only("a script with a #! line does not start on Windows")
+        ),
+        "start",
+    ],
+)
 def test_each_way_the_child_can_end_is_one_refusal_and_the_next_read_works(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended: str
 ) -> None:
@@ -137,6 +150,7 @@ def test_the_first_read_in_line_outwaits_any_read_that_runs() -> None:
     assert longest + 5 * bounded_child._DRAIN_S < bounded_child.TURN_WAIT_S
 
 
+@posix_only("a script with a #! line does not start on Windows")
 def test_a_read_the_service_s_stop_ends_is_not_a_damaged_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

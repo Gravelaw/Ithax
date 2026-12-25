@@ -4,7 +4,6 @@ accepted, ``interrupt`` (E191 when the service stops), the experiment-choice err
 ``recover_interrupted`` skipping folders that are not runs."""
 
 import json
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -20,6 +19,7 @@ from ithax.runs.manager import ExperimentChoiceError
 from ithax.runs.manifest import MANIFEST_FILE, read_manifest
 from ithax.runs.states import JobState
 from ithax.runs.targets import LocalRun, LocalTarget, RunRefused, recover_interrupted
+from processes import process_ended
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -195,5 +195,4 @@ def test_a_driver_failure_stops_and_reaps_a_worker_that_ignores_cancel(tmp_path:
     log = (run.folder / "log.txt").read_text()
     pid = int(log.split("worker started, process ")[1].split()[0])
     assert "worker terminated" in log
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    assert process_ended(pid)

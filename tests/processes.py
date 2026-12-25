@@ -8,18 +8,49 @@ does not allow for the process having gone.
 """
 
 import contextlib
+import ctypes
 import errno
 import os
+import signal
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+#: A signal that no process outlives: Windows has no SIGKILL, and there SIGTERM is one.
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+
+
+#: How ``os.abort`` ends a process: by SIGABRT, or on Windows with STATUS_STACK_BUFFER_OVERRUN.
+ABORTED = -signal.SIGABRT if os.name == "posix" else 0xC0000409
+
+
+def _ended_on_windows(pid: int) -> bool:
+    kernel32: Any = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined,unused-ignore]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if not handle:
+        return True
+    try:
+        return bool(kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0)
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
+def runs_as(process: subprocess.Popen[bytes] | subprocess.Popen[str], pid: int) -> bool:
+    """Whether ``pid``, as the program of ``process`` gives it, is that process. The
+    ``python.exe`` of a Windows environment starts the real Python as a child, whose id
+    differs."""
+    return pid == process.pid or os.name == "nt"
+
 
 def process_ended(pid: int) -> bool:
     """Whether ``pid`` has ended: gone, gone while its ``stat`` was read, or a zombie no
     one has reaped yet."""
+    if os.name == "nt":
+        return _ended_on_windows(pid)
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
     except (FileNotFoundError, ProcessLookupError):
@@ -34,7 +65,8 @@ def process_alive(pid: int) -> bool:
 
 def kill_quietly(pid: int, number: int) -> None:
     """Send signal ``number`` to ``pid`` in a clean-up, where it may already have gone."""
-    with contextlib.suppress(ProcessLookupError):
+    # Windows says "access is denied" or "the parameter is incorrect" of one that has ended.
+    with contextlib.suppress(OSError if os.name == "nt" else ProcessLookupError):
         os.kill(pid, number)
 
 

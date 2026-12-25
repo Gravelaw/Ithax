@@ -20,7 +20,6 @@ without a guard.
 
 from __future__ import annotations
 
-import ctypes
 import logging
 import os
 import sys
@@ -30,6 +29,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
+from ithax import windows
 from ithax.runs.limits import system_memory
 from ithax.strict_json import encode_json, read_json_file
 
@@ -105,40 +105,10 @@ def usable_cores() -> int:
     return max(1, count or 1)
 
 
-class _MemoryStatus(ctypes.Structure):
-    """Windows ``MEMORYSTATUSEX``."""
-
-    _fields_ = (
-        ("dwLength", ctypes.c_ulong),
-        ("dwMemoryLoad", ctypes.c_ulong),
-        ("ullTotalPhys", ctypes.c_ulonglong),
-        ("ullAvailPhys", ctypes.c_ulonglong),
-        ("ullTotalPageFile", ctypes.c_ulonglong),
-        ("ullAvailPageFile", ctypes.c_ulonglong),
-        ("ullTotalVirtual", ctypes.c_ulonglong),
-        ("ullAvailVirtual", ctypes.c_ulonglong),
-        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-    )
-
-
-def _windows_memory() -> int | None:
-    """Physical memory from ``GlobalMemoryStatusEx``, or ``None`` when the call fails."""
-    status = _MemoryStatus()
-    status.dwLength = ctypes.sizeof(_MemoryStatus)
-    # ctypes.windll exists only on Windows; read it by name so the module imports anywhere.
-    kernel32: Any = getattr(ctypes, "windll").kernel32  # noqa: B009
-    if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-        return None
-    return int(status.ullTotalPhys) or None
-
-
 def physical_memory(platform: str | None = None) -> int | None:
     """The machine's physical memory in bytes, or ``None`` where it cannot be read."""
     if (sys.platform if platform is None else platform) == "win32":
-        try:
-            return _windows_memory()
-        except (AttributeError, OSError):
-            return None
+        return windows.physical_memory()
     return system_memory()
 
 

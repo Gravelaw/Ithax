@@ -18,7 +18,7 @@ import re
 import threading
 from pathlib import Path
 
-from ithax.files import atomic_write
+from ithax.files import atomic_write, remove
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.strict_json import encode_json, read_json
 
@@ -72,7 +72,7 @@ class HostFolders:
         assert name is not None
         if removed:
             with contextlib.suppress(OSError):  # it stays, and a folder is removed twice
-                (self._folder / name).unlink(missing_ok=True)
+                remove(self._folder / name)
         with self._lock:
             self._in_use.discard(name)
 

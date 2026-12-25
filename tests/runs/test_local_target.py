@@ -59,7 +59,8 @@ from ithax.runs.run_child import HELD_RESULTS, RECEIVED_ARCHIVE, RECEIVED_FOLDER
 from ithax.runs.run_log import RunLog
 from ithax.runs.states import StateError
 from ithax.runs.targets import LocalRun, LocalTarget, RunRefused, recover_interrupted
-from processes import process_ended, unreadable_processes
+from platforms import posix_only
+from processes import ABORTED, process_ended, unreadable_processes
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -89,7 +90,7 @@ def target(tmp_path: Path, adapter: EngineAdapter | None = None, **options: Any)
 
 
 def tree(folder: Path) -> list[str]:
-    return sorted(str(path.relative_to(folder)) for path in folder.rglob("*"))
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
 
 
 def log_text(run: LocalRun) -> str:
@@ -284,7 +285,7 @@ def test_a_collect_that_aborts_fails_only_its_run(tmp_path: Path) -> None:
     """Spec 1's M23h row: a decoder that ends its process in ``collect``."""
     run = target(tmp_path, CollectAbortingAdapter()).create(file_bytes(coffee_shop()), "base")
     assert run.execute() == "failed"
-    assert_e190(run, "the worker ended without reporting, exit status -6")
+    assert_e190(run, f"the worker ended without reporting, exit status {ABORTED}")
     assert not (run.folder / "summary.json").exists() and not (run.folder / "tables").exists()
 
 
@@ -299,6 +300,7 @@ def test_translate_and_collect_are_under_the_run_s_time_limit(
     assert not (run.folder / "summary.json").exists() and not (run.folder / "tables").exists()
 
 
+@posix_only("Windows keeps the lock file while this process, which stands for the ended one, runs")
 @pytest.mark.parametrize("stopped_after", ["tables", "summary.json"])
 def test_a_service_that_ends_between_placing_the_results_leaves_no_finished_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stopped_after: str
@@ -520,6 +522,7 @@ def test_cancelling_again_does_not_postpone_the_forced_stop(tmp_path: Path) -> N
     assert run.state == "cancelled"
 
 
+@posix_only("no process outlives a terminate on Windows")
 def test_a_worker_that_ignores_terminate_is_killed(tmp_path: Path) -> None:
     # Codex review of PR #24: terminate() is SIGTERM on POSIX, which a worker may ignore.
     local = target(tmp_path, TermIgnoringAdapter(), cancel_grace_s=0.2, kill_grace_s=0.2)
@@ -924,6 +927,7 @@ def test_stopping_a_worker_that_outlives_sigkill_still_ends_in_time(tmp_path: Pa
     run.cancel()
 
 
+@posix_only("Windows ends a worker's job, and reads no process")
 def test_a_worker_is_stopped_when_what_it_started_cannot_be_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

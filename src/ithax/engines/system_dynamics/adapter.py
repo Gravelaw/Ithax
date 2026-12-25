@@ -66,7 +66,7 @@ from ithax.engines.system_dynamics.step_check import (
     terms,
 )
 from ithax.engines.system_dynamics.xmile import engine_name, initial_name, step_name, xmile_text
-from ithax.files import atomic_write, atomic_write_with
+from ithax.files import atomic_write, atomic_write_with, remove
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue, pointer
@@ -179,7 +179,7 @@ class PysdAdapter:
         what halving the step moved; nothing when cancelled."""
         engine_input = read_json_object_file(workdir / INPUT_FILE)
         for output in (REPLICATIONS_FILE, TIMESERIES_FILE, STEP_FILE):
-            (workdir / output).unlink(missing_ok=True)
+            remove(workdir / output)
         series: list[Series] = []
         checks: list[_Check] = []
         for index, scenario in enumerate(engine_input["scenarios"]):

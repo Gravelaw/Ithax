@@ -39,7 +39,7 @@ from ithax.engines.stepped import (
     replications_table,
     timeseries_table,
 )
-from ithax.files import atomic_write, atomic_write_with
+from ithax.files import atomic_write, atomic_write_with, remove
 from ithax.model.catalogue import AGENT_TYPES
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue
@@ -111,7 +111,7 @@ class MesaAdapter:
         cancelled."""
         engine_input = read_json_object_file(workdir / INPUT_FILE)
         for output in (REPLICATIONS_FILE, TIMESERIES_FILE):
-            (workdir / output).unlink(missing_ok=True)
+            remove(workdir / output)
         series: list[Series] = []
         scenarios = engine_input["scenarios"]
         first, count = engine_input["first_replication"], engine_input["replications"]

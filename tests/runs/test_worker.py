@@ -33,6 +33,7 @@ from ithax.runs.worker import (
     main,
     parent_alive,
 )
+from platforms import posix_only
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -103,7 +104,7 @@ def test_the_main_process_has_no_parent_to_lose() -> None:
 
 def received(connection: Any) -> list[tuple[Any, ...]]:
     messages = []
-    while connection.poll():
+    while True:  # bound: the other end is closed
         try:
             report = decode(connection.recv_bytes())
         except EOFError:  # child_main closed its end
@@ -294,6 +295,7 @@ def test_the_module_guards_its_entry_point() -> None:
     assert 'if __name__ == "__main__":\n    raise SystemExit(main())\n' in source
 
 
+@posix_only("Windows has no signal mask")
 def test_sigint_is_held_while_a_worker_starts_and_released_in_it() -> None:
     """#459: the starting thread blocks SIGINT around the worker's start, and the worker
     gives SIGINT its default action and unblocks it, so a SIGINT ends it as SIGTERM does."""

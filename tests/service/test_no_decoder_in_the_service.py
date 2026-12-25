@@ -22,7 +22,8 @@ import pytest
 
 from ithax.service.discovery import read_service_file
 from ithax.service.hardware import SETTINGS_FILE
-from processes import kill_quietly
+from platforms import posix_only
+from processes import KILL, kill_quietly
 from service.test_runs import FINAL, search_model, shop
 from service.watched_service import VARIABLE
 
@@ -103,7 +104,7 @@ def watched(tmp_path: Path) -> Iterator[Watched]:
         try:
             service.process.wait(30)
         finally:
-            kill_quietly(service.process.pid, signal.SIGKILL)
+            kill_quietly(service.process.pid, KILL)
 
 
 def workbook() -> bytes:
@@ -120,6 +121,7 @@ def parquet() -> bytes:
     return raw.getvalue()
 
 
+@posix_only("its remote host is a shell script in the place of ssh")
 def test_a_running_service_loads_no_decoder(watched: Watched) -> None:
     pid = watched.project(shop("simpy"))
     for name, raw in (("times.xlsx", workbook()), ("times.parquet", parquet())):

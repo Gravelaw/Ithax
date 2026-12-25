@@ -382,7 +382,7 @@ def test_only_the_units_module_imports_pint() -> None:
 
     src = Path(ithax.__file__).resolve().parent
     importers = sorted(
-        str(path.relative_to(src))
+        path.relative_to(src).as_posix()
         for path in src.rglob("*.py")
         if "import pint" in path.read_text(encoding="utf-8")
         or "from pint" in path.read_text(encoding="utf-8")

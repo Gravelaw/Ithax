@@ -41,6 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ithax.files import remove
 from ithax.model.data import (
     INDEX_FILE,
     ColumnProblem,
@@ -333,7 +334,7 @@ class DataStore:
             self._save(folder, [], remaining, "removed")
             self.models.events.data_changed(pid, stored, "removed", client)
             try:
-                (folder / stored).unlink(missing_ok=True)
+                remove(folder / stored)
             except OSError:
                 # The index no longer lists it, so it is not part of the project.
                 _log.warning("The file %s could not be removed.", folder / stored, exc_info=True)

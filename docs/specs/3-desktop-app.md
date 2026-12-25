@@ -218,6 +218,7 @@ Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): the read-
   The interface's own origin is the service's, since the service serves the interface (`GET /v1/ui/{path}`): `http://127.0.0.1:<port>` and `http://localhost:<port>`, the host in any letter case; an upgrade with either passes, and any other `Origin` (another port, `https`, another host, `null`) is refused.
   The desktop shell adds no origin: it loads the interface from the service, so its window's origin is the service's own (AKS-119, AKS-142, owner to confirm).
 - **Lifetime** (proposed default, owner to confirm): the service stays up while runs are active or clients are connected and exits after `idle_timeout_minutes` idle minutes, 30 by default; the interface and the MCP server start it on demand.
+  On Windows a service that an assistant's MCP server started ends with that server when the assistant runs it in a job object that ends all it holds (#833).
   Idle means no run active, no WebSocket open and no HTTP request in progress; the idle minutes count from the end of the last of these, and at the earliest from when the service starts serving, so the time it takes to start is never idle time (AKS-110, CI on PR #35).
   The idle time is a setting (owner decision B5, 2026-11-09; built at M11, AKS-141; key, bounds and precedence owner to confirm): `idle_timeout_minutes` in `settings.json` is a whole number from 1 to 10,080 (7 days, the upper bound of `run_time_limit_s`), read as `max_concurrent_runs` is (a JSON integer, not a `bool` or a number with a fraction), default 30, or 0, which means "never exit": the service then has no idle limit and stops only when told to or when its machine stops (owner decision D8, #87).
   The service reads it from `settings.json` when it starts (once it holds the service lock, so a second start that finds a running service reads nothing), as it reads the run settings, so a change written with `PUT /v1/settings` (the Settings screen) or in the file takes effect at the next start.
@@ -320,7 +321,8 @@ Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): the read-
     The message says that the worker could not start when it, or a thread that reads it (#725), could not, and nothing of the file, which was not read (#699); it names the wall limit when that ended the worker, and the memory limit when the decoder itself reports running out of memory (a `MemoryError` or Arrow's own); a memory limit reached in native code ends the worker like an abort, which the parent cannot tell apart, so that and every other end, and a decoder's failure of any other kind, is the caller's "cannot be read", which says that the file is damaged or needs more memory than is allowed.
     The service, its other requests and its runs go on.
   - The limits are set on Linux and macOS; the parent-death signal is Linux only.
-    A native Windows build sets the same limits by that system's means when it is built; under WSL 2 the Linux rule holds.
+    On Windows a job object sets both, on the memory the worker commits and on its processor time, and the service's own job for each worker ends it with the service; a run's memory is read from its job, and what its engine left running is ended with it (#833, `docs/decisions/2026-12-25-windows-limits.md`).
+    Under WSL 2 the Linux rule holds.
 - **What an input may cost** (M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`).
   An input is bounded in the time and memory it costs, not only in its shape.
   Besides the limits each route gives:
@@ -1192,6 +1194,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
