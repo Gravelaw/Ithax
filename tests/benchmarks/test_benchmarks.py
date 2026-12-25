@@ -32,6 +32,7 @@ the evidence spec 2's seed-change rule asks for.
 """
 
 import copy
+import itertools
 import json
 import math
 import os
@@ -84,6 +85,8 @@ M20_OPTIMIZATION_CASES = {
     "server_count",
     "two_sites",
 }
+# A quantity linked to a yes/no decision by a very large limit (#787, #846).
+M23_OPTIMIZATION_CASES = {"linked_decision"}
 # The M5 simulation-based search (AKS-109).
 M5_SEARCH_CASES = {"machine_count"}
 M2_BLOCKS = {"source", "server", "delay", "branch", "sink"}
@@ -123,6 +126,16 @@ STATED_SETTINGS = {
     "store_multiples": (2, 1002, 2),
     # "Learning curve" (#781): 1,000 units, one every 1,000 s, all served within 300 h.
     "learning_curve": (2, 300, 0),
+    # "Features that share capacity" (#846): four items a line, from 1 h on.
+    "shared_capacity": (2, 140 / 60, 0),
+}
+
+#: The warnings a model is meant to load with, by its name: one unit of several failing is
+#: what the lines with a failure are about (W203), and a very large limit what a linked
+#: decision is (W520).
+STATED_WARNINGS = {
+    "Features that share capacity benchmark": {"W203"},
+    "Quantity linked to a yes/no decision benchmark": {"W520"},
 }
 
 MILESTONE = re.compile(r"^M(\d+)$")
@@ -201,10 +214,11 @@ def case_milestone(expected: Sequence[Expected]) -> str:
     return max((row.milestone for row in expected), key=milestone_number)
 
 
-def load(document: object) -> Model:
-    """The loaded model; a benchmark file must load with zero issues."""
+def load(document: Mapping[str, Any]) -> Model:
+    """The loaded model; a benchmark file must load with zero issues but ``STATED_WARNINGS``."""
     result = load_document(document)
-    assert result.issues == (), [issue.code for issue in result.issues]
+    stated = STATED_WARNINGS.get(document["meta"]["name"], set())
+    assert {issue.code for issue in result.issues} == stated
     assert result.model is not None
     return result.model
 
@@ -456,7 +470,12 @@ def test_the_four_m5_optimization_cases_exist() -> None:
     """Spec 2 "Benchmark definitions": product mix, knapsack, assignment and diet."""
     assert M5_OPTIMIZATION_CASES <= set(CASES)
     found = {case for case in CASES if is_optimization(read_case(case)[0])}
-    assert found == M5_OPTIMIZATION_CASES | M10_OPTIMIZATION_CASES | M20_OPTIMIZATION_CASES
+    assert found == (
+        M5_OPTIMIZATION_CASES
+        | M10_OPTIMIZATION_CASES
+        | M20_OPTIMIZATION_CASES
+        | M23_OPTIMIZATION_CASES
+    )
 
 
 def test_the_m10_transport_case_uses_the_indexed_layout() -> None:
@@ -514,6 +533,80 @@ def test_each_expected_row_is_well_formed_and_names_an_emitted_metric(case: str)
         assert all(metric.startswith("search.best.") for metric in one_value)
     if is_search(document):
         assert {row.metric for row in expected if row.method == "sig_figs_4"}
+
+
+def test_each_benchmark_names_what_it_does_not_check() -> None:
+    """#846: ``failure_per_unit`` checked availability only, and nothing said so."""
+    named = json.loads((BENCHMARKS / "not_checked.json").read_text(encoding="utf-8"))
+    spec_5 = {f"spec_5/{path.parent.name}" for path in BENCHMARKS.glob("spec_5/*/model.json")}
+    assert set(named) == set(CASES) | spec_5
+    assert all(text.endswith(".") and len(text) > 20 for text in named.values())
+
+
+@pytest.mark.parametrize(
+    ("one", "other"), list(itertools.combinations(("failure", "shift", "pool", "blocking"), 2))
+)
+def test_each_pair_that_shares_capacity_has_a_known_wait(one: str, other: str) -> None:
+    """#846: the wrong waits of #786 passed every benchmark. The line named for a pair has both
+    features, and its row a wait worked by hand."""
+    document, expected = read_case("shared_capacity")
+    line = f"{one}_{other}"
+    parts = {item["id"]: item for item in document["components"]}
+    server = parts[line]
+    has = {
+        "failure": any(
+            item["type"] == "failure" and item["params"]["target"] == line
+            for item in parts.values()
+        ),
+        "shift": any(
+            item["type"] == "schedule"
+            and item["params"]["target"] in (line, server["params"].get("pool"))
+            for item in parts.values()
+        ),
+        "pool": "pool" in server["params"],
+        "blocking": f"{line}_pack" in parts,
+    }
+    assert {name for name, there in has.items() if there} == {one, other}
+    assert f"{line}.wait.mean" in {row.metric for row in expected}
+
+
+def without(document: Mapping[str, Any], line: str, feature: str) -> dict[str, Any]:
+    """The model with one of the features of ``line`` taken away."""
+    changed: dict[str, Any] = copy.deepcopy(dict(document))
+    parts = {item["id"]: item for item in changed["components"]}
+    gone = {"failure": f"{line}_failure", "shift": f"{line}_shift", "pool": f"{line}_crew"}
+    if feature == "blocking":
+        parts[f"{line}_pack"]["params"]["queue_capacity"] = 4
+    else:
+        parts.pop(gone[feature])
+    if feature == "pool":
+        parts.pop(f"{line}_shift", None)  # the pool's own
+        del parts[line]["params"]["pool"]
+    changed["components"] = list(parts.values())
+    return changed
+
+
+@pytest.mark.benchmark
+def test_each_feature_of_a_pair_changes_its_answer(tmp_path: Path) -> None:
+    """Review of #846: one line gave the same wait and time with no failure at all."""
+    document, expected = read_case("shared_capacity")
+    for one, other in itertools.combinations(("failure", "shift", "pool", "blocking"), 2):
+        line = f"{one}_{other}"
+        rows = [row for row in expected if row.metric.startswith((f"{line}.", f"{line}_out."))]
+        assert len(rows) == 2
+        for feature in (one, other):
+            model = load_document(without(document, line, feature)).model
+            assert model is not None
+            adapter = select_adapter(model.domain, model.run.engine).adapter
+            assert adapter is not None
+            folder = tmp_path / f"{line}-{feature}"
+            adapter.translate(model, "benchmark", folder)
+            adapter.run(folder, lambda progress: None, threading.Event(), 1)
+            table = adapter.collect(folder).tables["replications"].to_pylist()
+            found = {row["metric"]: row["value"] for row in table}
+            assert any(
+                four_figures(found[row.metric]) != four_figures(row.value) for row in rows
+            ), f"{line} without its {feature}"
 
 
 def test_every_m2_block_appears_in_an_m2_benchmark() -> None:
