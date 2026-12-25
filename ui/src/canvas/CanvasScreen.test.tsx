@@ -1452,6 +1452,16 @@ describe("why Run waits", () => {
     expect(runBlocked({ ...base, issues: [error, empty] })?.pointer).toBe("errors");
   });
 
+  it("waits for a first item in a domain that the service does not warn for (issue 585)", () => {
+    const model = { domain: "system_dynamics", components: [] };
+    expect(runBlocked({ ...base, model })).toEqual({
+      reason: "Add a stock to run the model.",
+      pointer: "empty",
+    });
+    const components = [{ id: "bag", type: "stock", params: {} }];
+    expect(runBlocked({ ...base, model: { ...model, components } })).toBeNull();
+  });
+
   it("names the first reason, with the pointer to show", () => {
     expect(runBlocked(base)).toBeNull();
     expect(runBlocked({ ...base, issues: [{ ...error, severity: "warning" }] })).toBeNull();

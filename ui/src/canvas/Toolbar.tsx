@@ -9,7 +9,8 @@ import type { Route } from "../app/router";
 import { plural } from "../components/counts";
 import { useMounted } from "../components/useMounted";
 import { Seconds } from "../components/Waiting";
-import { issueCounts } from "./model";
+import { components, issueCounts } from "./model";
+import { notationOf } from "./notations/registry";
 import type { CanvasSession, SessionState } from "./session";
 
 export const NOTICE_MS = 8000;
@@ -49,6 +50,10 @@ export function runBlocked(
   }
   if (state.issues.some((issue) => issue.code === "W204")) {
     return { reason: EMPTY_MODEL, pointer: "empty" };
+  }
+  const { first } = notationOf(state.model?.domain);
+  if (first !== undefined && components(state.model).length === 0) {
+    return { reason: `Add a ${first} to run the model.`, pointer: "empty" };
   }
   return null;
 }

@@ -87,7 +87,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 | Drag a block to move it | The side panel's "Position" fields (x, y); or the context menu's "Move to…" which then takes one click on the canvas |
 | Drag from one stock, or empty canvas, to another to add a flow (M23a, planned) | Choose Flow, then click each end |
 | Drag a pipe's end or a transition's end (M23a, planned) | The side panel's From and To pickers |
-| Drag from an item's grip to use it in another's expression (M23a, planned) | Click into the expression, then click the item; or "Insert a name" |
+| Drag from an item's grip to use it in another's expression (not built) | Click into the expression, then click the item; or "Insert a name" |
 | Drag from a state's grip to another state (M23a, planned) | Choose Transition, then click each state |
 | Drag from a state's grip to a transition's label (M23a, planned) | The side panel's "By contact with" picker |
 | Drag a cloud, a state or a population's corner (M23a, planned) | The side panel's "Position" and size fields |
