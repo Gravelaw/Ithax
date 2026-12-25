@@ -646,6 +646,18 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   The slacks and the objective are read at the values reported.
   Other values are not rounded; the interface chooses the display.
   For `infeasible` and `unbounded`, `objective` is `null` and `variables` and `constraints` are empty objects: an unbounded program has no optimum to report.
+- **Plan check** (#787; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`).
+  A plan is `optimal` or `feasible` only when it meets every bound and every constraint at the values reported, on HiGHS, on SCIP and for each point of a trade-off.
+  A constraint is broken when it is missed by more than the largest of: 10⁻⁶ times its largest coefficient (or 10⁻⁶ when that is above 1); 10⁻⁶ times its largest term with a `continuous` variable; and 64 units in the last place of its largest number.
+  A bound is broken when it is missed by more than 10⁻⁶, relative above 1.
+  So a very large coefficient buys no room: with `ship <= 100000000 * open`, HiGHS takes `open` = 2.9 × 10⁻⁷ as 0 within its tolerance, and 29 units shipped with `open` reported as 0 break the constraint.
+  - **A broken plan is solved for again**, with feasibility tolerances of 10⁻⁹ and, on HiGHS, each constraint whose coefficients are all below 1 multiplied by a power of two, its `slack` and `dual` given in the model's own numbers.
+  - **Then, on HiGHS,** with the `integer` and `binary` variables fixed at the values found.
+    That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
+  - **When no plan holds** the run fails with E524 (spec 1); a point of a trade-off is left out.
+  - A model with a coefficient of 10⁻⁹ or less, which HiGHS takes as 0, has its constraints multiplied so from the first solve.
+  - Each of these solves has the model's `time_limit`, as each probe for other plans has.
+    Such a probe's plan counts only when it meets the limits too.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above).
   A constraint is `tight` when |`slack`| ≤ 10⁻⁶, at least as loose as HiGHS's default feasibility tolerances (10⁻⁷ for a linear program, 10⁻⁶ for an integer one).
 - **Edge cases.** A constraint whose `linear` is empty has the left-hand side 0 and is judged without the solver, exactly: one that does not hold makes the model `infeasible`.
@@ -699,6 +711,9 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 - **Never approximated** (guide rule 7).
   Every node spec 1 allows is one SCIP's expression handlers take; anything else is E520 at load.
   HiGHS refuses an `expression` with E523 ("Features an engine supports").
+- **Plan check.** As "Mathematical optimization in the model file" says, for expressions too: a term that is not a coefficient times a variable counts as one with the coefficient 1, and an expression with no value at the plan breaks its constraint.
+  A broken plan is solved for once more, with SCIP's `numerics/feastol` at 10⁻⁹; when that plan is broken too, the run fails with E524.
+  A plan with an infinite value is not checked.
 - **Benchmarks.** HS71 (Hock and Schittkowski 1981), the six-hump camel (Dixon and Szegő 1978), a server-count MINLP and a two-of-three-sites MINLP (both enumerated); `pytest -m package` solves HS71 and the server count with the package's own SCIP, offline.
 
 ### Features an engine supports
@@ -849,6 +864,7 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
+- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Mathematical optimization in the model file" and "Nonlinear optimization" add the plan check, the solves after a broken plan and E524; before, such a plan was reported `optimal`.
 
 2026-11-05, version 0.3, spec review council:
 

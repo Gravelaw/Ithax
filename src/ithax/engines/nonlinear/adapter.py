@@ -15,29 +15,40 @@ plan), ``objective``, ``gap`` (SCIP's relative gap), ``variables`` (an integer o
 reported whole, every value cleaned as HiGHS's are), and each constraint's ``tight``,
 ``slack`` (from the driver's activities) and ``dual`` (``null``: SCIP gives no duals for a
 nonlinear program). Nothing here solves anything (guide rule 7).
+
+A plan is reported only when it meets the model's own limits at the values reported (#787;
+``ithax.engines.optimize.plan_check``): ``run`` reads every bound and row again, starts the
+driver once more with the feasibility tolerance ``STRICT`` when one is broken, and raises
+``PlanBroken`` (E524) when one still is.
 """
 
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeAlias
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
+from ithax.engines.optimize.plan_check import PlanBroken, Term, bounds_hold, row_holds
 from ithax.engines.optimize.values import clean, is_tight
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
-from ithax.model.model import Expression, JsonValue, LinearProgram, Model
+from ithax.model.model import Expression, JsonValue, LinearProgram, Model, Variable
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["DRIVER", "GRACE_S", "INPUT_FILE", "LOG_FILE", "OUTPUT_FILE", "ScipAdapter", "status_of"]
 
 INPUT_FILE = Path("input.json")
 OUTPUT_FILE = Path("output") / "scip.json"
+#: The input of the second solve of a model whose first plan breaks a limit, and its SCIP
+#: feasibility tolerance (the default is 1e-6; SCIP's own epsilon is 1e-9).
+STRICT_INPUT_FILE = Path("input-strict.json")
+STRICT = 1e-9
 #: The driver's standard error, written to a file so a full pipe cannot stall it (review of
 #: PR #381); its tail goes into the error when the driver fails.
 LOG_FILE = Path("driver.log")
@@ -173,6 +184,101 @@ def _slack(op: str, activity: float | None, rhs: float) -> float | None:
     return clean(-abs(activity - rhs), rhs)
 
 
+#: A node of the driver's input: a number, or one operation with its arguments.
+Node: TypeAlias = float | Mapping[str, Any]
+
+#: The value of an expression with one argument (spec 1 "Nonlinear expressions").
+UNARY: Mapping[str, Callable[[float], float]] = {
+    "exp": math.exp,
+    "log": math.log,
+    "sqrt": math.sqrt,
+    "abs": abs,
+    "sin": math.sin,
+    "cos": math.cos,
+}
+
+
+def _evaluated(node: Node, values: Mapping[str, float]) -> float:
+    """A driver node's value; ``ArithmeticError`` or ``ValueError`` where it has none."""
+    if isinstance(node, int | float):
+        return float(node)
+    ((kind, value),) = node.items()
+    if kind == "variable":
+        return values[value]
+    if kind in UNARY:
+        return UNARY[kind](_evaluated(value, values))
+    parts = [_evaluated(item, values) for item in value]
+    if kind == "sum":
+        return math.fsum(parts)
+    if kind == "product":
+        return math.prod(parts)
+    return parts[0] / parts[1] if kind == "divide" else math.pow(parts[0], parts[1])
+
+
+def _names(node: Node) -> set[str]:
+    """The variables a driver node reads."""
+    if isinstance(node, int | float):
+        return set()
+    ((kind, value),) = node.items()
+    if kind == "variable":
+        return {value}
+    return set().union(*map(_names, value if isinstance(value, list) else [value]))
+
+
+def _term(node: Node, values: Mapping[str, float], whole: Set[str]) -> Term:
+    """One part of a row's sum: a coefficient times a variable as such, any other
+    expression as its value times 1."""
+    exact = _names(node) <= whole
+    if isinstance(node, Mapping) and len(product := node.get("product", ())) == 2:
+        factor, other = product
+        if isinstance(factor, float) and isinstance(other, Mapping) and "variable" in other:
+            return Term(factor, values[other["variable"]], exact)
+    return Term(1.0, _evaluated(node, values), exact)
+
+
+def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
+    """Whether the driver's answer has no plan, or one that meets every bound and row of
+    the input at the values reported. A plan with an infinite value is not judged."""
+    status = status_of(found["status"], found["solutions"])
+    if status not in ("optimal", "feasible"):
+        return True
+    values = _reported(given["types"], found["values"])
+    known = {name: value for name, value in values.items() if value is not None}
+    if len(known) != len(values):
+        return True
+    whole = {name for name, kind in given["types"].items() if kind != "continuous"}
+    variables = [
+        Variable(item["name"], item["type"], item["lower"], item["upper"])
+        for item in given["variables"]
+    ]
+    if not bounds_hold(variables, known):
+        return False
+    try:
+        return all(
+            row_holds(
+                [_term(part, known, whole) for part in row["expression"]["sum"]],
+                row["op"],
+                row["rhs"],
+            )
+            for row in given["constraints"]
+            if isinstance(row["expression"], dict)
+        )
+    except (ArithmeticError, ValueError):  # an expression with no value at the plan
+        return False
+
+
+def _reported(
+    types: Mapping[str, str], values: Mapping[str, float | None]
+) -> dict[str, float | None]:
+    """The driver's values as the results give them: whole variables rounded, others cleaned."""
+    return {
+        name: (float(round(value)) if types[name] != "continuous" else clean(value))
+        if value is not None
+        else None
+        for name, value in values.items()
+    }
+
+
 class ScipAdapter:
     """The SCIP adapter for nonlinear ``optimization`` models."""
 
@@ -216,15 +322,35 @@ class ScipAdapter:
         workers: int,
     ) -> None:
         """Runs the driver on ``input.json`` until it ends or ``cancel`` is set; on a cancel
-        it is stopped and nothing is written. ``RuntimeError`` when the driver fails."""
+        it is stopped and nothing is written. A plan that breaks a limit is solved for once
+        more, strictly (#787): ``PlanBroken`` when that one does too. ``RuntimeError`` when
+        the driver fails."""
         output = workdir / OUTPUT_FILE
         output.unlink(missing_ok=True)
         if cancel.is_set():
             return
         output.parent.mkdir(parents=True, exist_ok=True)
-        partial = output.with_suffix(".part")
         on_progress(Progress(0.0, "Solving with SCIP"))
-        command = [sys.executable, "-m", DRIVER, str(workdir / INPUT_FILE), str(partial)]
+        found = self._solved(workdir, INPUT_FILE, cancel)
+        if found is None:
+            return
+        given = read_json_object_file(workdir / INPUT_FILE)
+        if not _sound(given, found):
+            strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
+            atomic_write(workdir / STRICT_INPUT_FILE, encode_json(strict))
+            on_progress(Progress(0.5, "The plan breaks a limit: solving again, strictly"))
+            found = self._solved(workdir, STRICT_INPUT_FILE, cancel)
+            if found is None:
+                return
+            if not _sound(given, found):
+                raise PlanBroken("SCIP")
+        atomic_write(output, encode_json(found))
+        on_progress(Progress(1.0, "Solved with SCIP"))
+
+    def _solved(self, workdir: Path, given: Path, cancel: CancelToken) -> dict[str, Any] | None:
+        """The driver's output for the input file ``given``; ``None`` on a cancel."""
+        partial = (workdir / OUTPUT_FILE).with_suffix(".part")
+        command = [sys.executable, "-m", DRIVER, str(workdir / given), str(partial)]
         log = workdir / LOG_FILE
         with (
             log.open("wb") as stderr,
@@ -235,16 +361,15 @@ class ScipAdapter:
             except BaseException:  # or leaving the block would wait for the driver's own end
                 _stop(process)
                 raise
+        try:
             if stopped:
-                partial.unlink(missing_ok=True)
-                return
-        if process.returncode != 0 or not partial.exists():
+                return None
+            if process.returncode != 0 or not partial.exists():
+                errors = log.read_bytes()[-2000:].decode("utf-8", "replace")
+                raise RuntimeError(f"the SCIP driver failed ({process.returncode}): {errors}")
+            return read_json_object_file(partial)
+        finally:
             partial.unlink(missing_ok=True)
-            errors = log.read_bytes()[-2000:].decode("utf-8", "replace")
-            raise RuntimeError(f"the SCIP driver failed ({process.returncode}): {errors}")
-        atomic_write(output, partial.read_bytes())
-        partial.unlink()
-        on_progress(Progress(1.0, "Solved with SCIP"))
 
     def collect(self, workdir: Path) -> Results:
         """The solution in spec 2's layout, as ``Results.solution``; ``RuntimeError`` when
@@ -265,13 +390,7 @@ class ScipAdapter:
                 "constraints": {},
             }
             return Results(tables={}, warnings=[], solution={"status": status, **empty})
-        types: Mapping[str, str] = given["types"]
-        variables = {
-            name: (float(round(value)) if types[name] != "continuous" else clean(value))
-            if value is not None
-            else None
-            for name, value in found["values"].items()
-        }
+        variables = _reported(given["types"], found["values"])
         constraints = {}
         for item in given["constraints"]:
             slack = _slack(item["op"], found["activities"].get(item["name"]), item["rhs"])

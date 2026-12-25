@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from types import MappingProxyType
 
+from ithax.engines.optimize.plan_check import PlanBroken
 from ithax.engines.optimize.solver import Outcome, clean, generated_name, solve
 from ithax.model.exact import reported
 from ithax.model.model import Goal, LinearConstraint, LinearObjective, LinearProgram
@@ -90,7 +91,8 @@ def _solve(
     extra: Sequence[LinearConstraint],
     options: Mapping[str, object],
 ) -> Outcome | None:
-    """One solve, or ``None`` for an objective a float cannot hold."""
+    """One solve, or ``None`` for an objective a float cannot hold and for a solve whose plans
+    all break one of the model's limits (#787)."""
     if linear is None:
         return None
     built = LinearProgram(
@@ -98,7 +100,10 @@ def _solve(
         objective=LinearObjective("minimize", MappingProxyType(dict(linear))),
         constraints=(*program.constraints, *extra),
     )
-    return solve(built, options=options, probe=False)
+    try:
+        return solve(built, options=options, probe=False)
+    except PlanBroken:
+        return None
 
 
 def _point(goals: Sequence[Goal], outcome: Outcome) -> Point:
