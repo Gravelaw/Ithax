@@ -18,7 +18,7 @@ export interface Arrow {
 }
 
 /** `reach` from `start` towards `next`. */
-function along(start: Point, next: Point, reach = GRIP): Point {
+function along(start: Point, next: Point, reach: number): Point {
   const length = Math.hypot(next.x - start.x, next.y - start.y) || 1;
   return {
     x: start.x + ((next.x - start.x) * reach) / length,
@@ -29,30 +29,40 @@ function along(start: Point, next: Point, reach = GRIP): Point {
 const at = ({ x, y }: Point) => `${x} ${y}`;
 
 /** A head that ends at `tip`, coming from `before`; and where the line stops at its back. */
-function headAt(tip: Point, before: Point): { head: string; back: Point } {
+function headAt(tip: Point, before: Point, scale: number): { head: string; back: Point } {
   const length = Math.hypot(tip.x - before.x, tip.y - before.y) || 1;
   const along = { x: (tip.x - before.x) / length, y: (tip.y - before.y) / length };
-  const back = { x: tip.x - along.x * HEAD.length, y: tip.y - along.y * HEAD.length };
-  const half = HEAD.width / 2;
+  const long = HEAD.length * scale;
+  const back = { x: tip.x - along.x * long, y: tip.y - along.y * long };
+  const half = (HEAD.width * scale) / 2;
   const one = { x: back.x - along.y * half, y: back.y + along.x * half };
   const other = { x: back.x + along.y * half, y: back.y - along.x * half };
   return { head: `M${at(tip)} L${at(one)} L${at(other)} Z`, back };
 }
 
-export function arrowOf(from: Box, to: Box, { bow, side }: Bend, isLoop: boolean): Arrow {
+/** `scale` is the text size of the settings, which the boxes are drawn at. */
+export function arrowOf(
+  from: Box,
+  to: Box,
+  { bow: bent, side }: Bend,
+  isLoop: boolean,
+  scale: number,
+): Arrow {
+  const bow = bent * scale;
+  const reach = GRIP * scale;
   if (isLoop) {
     // Out of the state's top and back into it.
     const start = { x: from.x + from.width * 0.3, y: from.y };
     const end = { x: from.x + from.width * 0.7, y: from.y };
-    const top = from.y - 24;
-    const { head, back } = headAt(end, { x: end.x, y: top });
+    const top = from.y - 24 * scale;
+    const { head, back } = headAt(end, { x: end.x, y: top }, scale);
     return {
       path: `M${at(start)} C${start.x} ${top} ${end.x} ${top} ${at(back)}`,
       head,
-      middle: { x: (start.x + end.x) / 2, y: top + 3 },
+      middle: { x: (start.x + end.x) / 2, y: top + 6 * scale },
       ends: {
-        from: along(start, { x: start.x, y: top }),
-        to: along(end, { x: end.x, y: top }),
+        from: along(start, { x: start.x, y: top }, reach),
+        to: along(end, { x: end.x, y: top }, reach),
       },
     };
   }
@@ -62,10 +72,10 @@ export function arrowOf(from: Box, to: Box, { bow, side }: Bend, isLoop: boolean
   const towards = { ...pull, width: 0, height: 0 };
   const start = borderPoint(from, bow === 0 ? to : towards);
   const end = borderPoint(to, bow === 0 ? from : towards);
-  const { head, back } = headAt(end, bow === 0 ? start : pull);
+  const { head, back } = headAt(end, bow === 0 ? start : pull, scale);
   const ends = {
-    from: along(start, bow === 0 ? end : pull),
-    to: along(end, bow === 0 ? start : pull),
+    from: along(start, bow === 0 ? end : pull, reach),
+    to: along(end, bow === 0 ? start : pull, reach),
   };
   const middle = {
     x: (start.x + 2 * pull.x + end.x) / 4,

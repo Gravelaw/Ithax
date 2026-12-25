@@ -37,6 +37,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- At text sizes above 100% the Canvas moves its blocks apart as they grow, so they no longer lie
+  over each other (#586).
 - **Wrong results in earlier versions: a system dynamics model whose time step is too long.** At
   the step of a new project, two stocks in a 10-day cycle peaked at 114 instead of 1, with no
   warning. Each run is now repeated at half the step, and when a key number moves by more than 1%

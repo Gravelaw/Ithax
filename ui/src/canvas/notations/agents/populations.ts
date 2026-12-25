@@ -7,7 +7,7 @@
  */
 import type { Component, Model } from "../../../api/types";
 import { type Box, centreOf } from "../../graph/box";
-import { type Item, type Line, placesOf } from "../../graph/layout";
+import { besideHeld, type Item, type Line, layered, placesOf } from "../../graph/layout";
 import { components, type Point, paramOf, pointAt, shown } from "../../model";
 import { own } from "../../own";
 
@@ -47,7 +47,6 @@ export interface Transition {
 export interface Agents {
   populations: Population[];
   transitions: Transition[];
-  /** Components of a type the drawing has no shape for, listed beside it. */
   /** Components of a type the domain has not. */
   others: Component[];
 }
@@ -167,9 +166,9 @@ export const SIZES = {
 export const TITLE = 40;
 const EDGE = 8;
 const PAD = 24;
-/** The room between states that hold no place: a transition's label fits between two. */
+/** The room between states that hold no place: a transition's card fits between two. */
 const GAPS = { across: 120, down: 104 } as const;
-/** From a line to the near side of its transition's label. */
+/** From a line to the near side of its transition's card. */
 const RISE = 24;
 /** How far a line bows out for each one more between the same states, or for the way back. */
 const BOW = 48;
@@ -216,15 +215,65 @@ export function bendOf(
   return { bow, side };
 }
 
-/** The centre of a transition's label: beside the middle of its line. */
-function labelCentre(from: Box, to: Box, { bow, side }: Bend): Point {
+/** The centre of a transition's card: beside the middle of its line, moved by `out` further from
+ * the line and `along` it, or on the line's other side. */
+function cardCentre(from: Box, to: Box, { bow, side }: Bend, { out, along, turn }: Offset): Point {
   const [a, b] = [centreOf(from), centreOf(to)];
   const { width, height } = SIZES.transition;
-  const away =
+  const near =
     from === to
       ? from.height / 2 + RISE + height / 2
-      : bow + RISE + (Math.abs(side.x) * width) / 2 + (Math.abs(side.y) * height) / 2;
-  return { x: (a.x + b.x) / 2 + side.x * away, y: (a.y + b.y) / 2 + side.y * away };
+      : (turn > 0 ? bow : 0) +
+        RISE +
+        (Math.abs(side.x) * width) / 2 +
+        (Math.abs(side.y) * height) / 2;
+  const away = turn * (near + out);
+  return {
+    x: (a.x + b.x) / 2 + side.x * away - side.y * along,
+    y: (a.y + b.y) / 2 + side.y * away + side.x * along,
+  };
+}
+
+interface Offset {
+  out: number;
+  along: number;
+  /** 1 on the side the line bows to, -1 on the other. */
+  turn: 1 | -1;
+}
+/** Where a card is tried, the nearest to its first place first. */
+const OFFSETS: readonly Offset[] = Array.from({ length: 16 }, (_, step) => step * 16)
+  .flatMap((out) =>
+    [0, 32, -32, 64, -64, 96, -96].flatMap((along): Offset[] => [
+      { out, along, turn: 1 },
+      { out, along, turn: -1 },
+    ]),
+  )
+  .map((offset) => ({
+    offset,
+    cost: offset.out + Math.abs(offset.along) + (offset.turn > 0 ? 0 : 40),
+  }))
+  .sort((one, other) => one.cost - other.cost)
+  .map(({ offset }) => offset);
+
+/** The room kept between a card and what stands beside it. */
+const CLEAR = 4;
+
+function meets(one: Box, other: Box): boolean {
+  return (
+    one.x < other.x + other.width + CLEAR &&
+    other.x < one.x + one.width + CLEAR &&
+    one.y < other.y + other.height + CLEAR &&
+    other.y < one.y + one.height + CLEAR
+  );
+}
+
+/** `box`, or the nearest place under it that is clear of the others. */
+function downClear(box: Box, others: readonly Box[]): Box {
+  let at = box;
+  for (const other of [...others].sort((a, b) => a.y - b.y)) {
+    if (meets(at, other)) at = { ...at, y: other.y + other.height + EDGE };
+  }
+  return at;
 }
 
 /** The place and the size a population's `ui` holds for itself, and its states' places. */
@@ -239,9 +288,59 @@ function heldSize(component: Component, side: "width" | "height"): number {
   return typeof held === "number" ? held : 0;
 }
 
-/** Inside a population: its states and its transitions' labels, from its corner. */
+/** The cards of a population's transitions, clear of its states and of each other, and how their
+ * lines bend. `least` is the furthest left and up that one may stand. */
+function cardsOf(mine: readonly Transition[], states: ReadonlyMap<string, Box>, least: Point) {
+  const cards = new Map<string, Box>();
+  const bends = new Map<string, Bend>();
+  const pairs = new Set(mine.map(({ ends: { from, to } }) => JSON.stringify([from, to])));
+  const all = [...states.values()];
+  const { width, height } = SIZES.transition;
+  let loose = 0;
+  for (const { component, ends, nth } of mine) {
+    const taken = [...all, ...cards.values()];
+    const from = ends.from === undefined ? undefined : states.get(ends.from);
+    const to = ends.to === undefined ? undefined : states.get(ends.to);
+    const boxAt = ({ x, y }: Point): Box => ({ x: Math.round(x), y: Math.round(y), width, height });
+    const within = ({ x, y }: Point) => boxAt({ x: Math.max(least.x, x), y: Math.max(least.y, y) });
+    if (from === undefined || to === undefined) {
+      // One that joins nothing yet stands beside the state it has, or under the title.
+      const one = from ?? to;
+      const at =
+        one === undefined
+          ? { x: PAD + loose * (width + PAD), y: TITLE + EDGE }
+          : { x: one.x + (from ? one.width + PAD : -width - PAD), y: one.y + EDGE };
+      if (one === undefined) loose += 1;
+      cards.set(component.id, downClear(within(at), taken));
+      continue;
+    }
+    const others = [...states].filter(([id]) => id !== ends.from && id !== ends.to);
+    const bend = bendOf(
+      from,
+      to,
+      others.map(([, box]) => box),
+      { nth, hasReturn: from !== to && pairs.has(JSON.stringify([ends.to, ends.from])) },
+    );
+    bends.set(component.id, bend);
+    const cornerAt = (offset: Offset): Point => {
+      const centre = cardCentre(from, to, bend, offset);
+      return { x: centre.x - width / 2, y: centre.y - height / 2 };
+    };
+    let found: Box | undefined;
+    for (const offset of OFFSETS) {
+      const box = boxAt(cornerAt(offset));
+      if (box.x < least.x || box.y < least.y || taken.some((other) => meets(box, other))) continue;
+      found = box;
+      break;
+    }
+    const first = within(cornerAt({ out: 0, along: 0, turn: 1 }));
+    cards.set(component.id, found ?? downClear(first, taken));
+  }
+  return { cards, bends };
+}
+
+/** Inside a population: its states and its transitions' cards, from its corner. */
 function insideOf({ component, states }: Population, all: readonly Transition[]) {
-  const inside = new Map<string, Box>();
   const mine = all.filter(({ population }) => population === component.id);
   const lines = mine.flatMap(({ ends: { from, to } }): Line[] =>
     from === undefined || to === undefined ? [] : [[from, to]],
@@ -252,85 +351,42 @@ function insideOf({ component, states }: Population, all: readonly Transition[])
     const at = heldState(component, name);
     return { id, ...SIZES.state, ...(at === undefined ? {} : { at }) };
   });
-  // Laid from (40, 40); the labels of the first row stand over it, under the title.
-  const shift = { x: PAD - 40, y: TITLE + EDGE + SIZES.transition.height + RISE - 40 + 16 };
-  const isHeld = new Set(items.filter(({ at }) => at !== undefined).map(({ id }) => id));
-  const back = items.map((item) =>
-    item.at === undefined
-      ? item
-      : { ...item, at: { x: item.at.x - shift.x, y: item.at.y - shift.y } },
-  );
-  for (const [id, at] of placesOf(back, lines.length === 0 ? inRow : lines, GAPS)) {
-    inside.set(id, { x: at.x + shift.x, y: at.y + shift.y, ...SIZES.state });
-  }
-  const bends = new Map<string, Bend>();
-  const label = () => {
-    const boxes = new Map<string, Box>();
-    const pairs = new Set(lines.map(([from, to]) => JSON.stringify([from, to])));
-    let loose = 0;
-    for (const { component: transition, ends, nth } of mine) {
-      const { width, height } = SIZES.transition;
-      const from = ends.from === undefined ? undefined : inside.get(ends.from);
-      const to = ends.to === undefined ? undefined : inside.get(ends.to);
-      if (from === undefined || to === undefined) {
-        // One that joins nothing yet stands beside the state it has, or under the title.
-        const one = from ?? to;
-        const at =
-          one === undefined
-            ? { x: PAD + loose * (width + PAD), y: TITLE + EDGE }
-            : { x: one.x + (from ? one.width + PAD : -width - PAD), y: one.y + EDGE };
-        if (one === undefined) loose += 1;
-        boxes.set(transition.id, { ...at, width, height });
-        continue;
-      }
-      const others = [...inside].filter(([id]) => id !== ends.from && id !== ends.to);
-      const bend = bendOf(
-        from,
-        to,
-        others.map(([, box]) => box),
-        { nth, hasReturn: from !== to && pairs.has(JSON.stringify([ends.to, ends.from])) },
-      );
-      bends.set(transition.id, bend);
-      const centre = labelCentre(from, to, bend);
-      boxes.set(transition.id, {
-        x: Math.round(centre.x - width / 2),
-        y: Math.round(centre.y - height / 2),
-        width,
-        height,
-      });
-    }
-    return boxes;
-  };
-  let labels = label();
-  // Labels that would lie over the title or the left side move everything that holds no place.
+  const boxesOf = (places: ReadonlyMap<string, Point>) =>
+    new Map([...places].map(([id, at]): [string, Box] => [id, { ...at, ...SIZES.state }]));
+  const moved = (places: ReadonlyMap<string, Point>, by: Point) =>
+    new Map([...places].map(([id, { x, y }]) => [id, { x: x + by.x, y: y + by.y }]));
+  // Laid from (40, 40); the cards of the first row stand over it, under the title.
+  const laid = moved(layered(items, lines.length === 0 ? inRow : lines, GAPS), {
+    x: PAD - 40,
+    y: TITLE + EDGE + SIZES.transition.height + RISE - 40 + 16,
+  });
+  // Cards that would lie over the title or the left side move all the states laid out. That goes
+  // by the drawing with no place held, so that a state the user moves is the only one that moves.
+  const free = [...cardsOf(mine, boxesOf(laid), { x: -Infinity, y: -Infinity }).cards.values()];
+  const least = { x: EDGE, y: TITLE + EDGE };
   const over = {
-    x: Math.max(0, ...[...labels.values()].map(({ x }) => EDGE - x)),
-    y: Math.max(0, ...[...labels.values()].map(({ y }) => TITLE + EDGE - y)),
+    x: Math.max(0, ...free.map(({ x }) => least.x - x)),
+    y: Math.max(0, ...free.map(({ y }) => least.y - y)),
   };
-  if ((over.x > 0 || over.y > 0) && isHeld.size === 0) {
-    for (const [id, box] of inside) {
-      inside.set(id, { ...box, x: box.x + over.x, y: box.y + over.y });
-    }
-    labels = label();
-  }
-  for (const [id, box] of labels) {
-    inside.set(id, { ...box, x: Math.max(EDGE, box.x), y: Math.max(TITLE + EDGE, box.y) });
-  }
-  const far = [...inside.values()];
-  const { width, height } = SIZES.population;
+  const placed = boxesOf(besideHeld(items, moved(laid, over), GAPS.down));
+  const { cards, bends } = cardsOf(mine, placed, least);
+  const inside = new Map([...placed, ...cards]);
+  const sideOf = (side: "width" | "height", ends: number[]) => {
+    const held = heldSize(component, side);
+    return Math.max(held > 0 ? held : SIZES.population[side], ...ends.map((end) => end + PAD));
+  };
+  const drawn = [...inside.values()];
   return {
     inside,
     bends,
     size: {
-      width: Math.max(
-        heldSize(component, "width"),
-        far.length === 0 ? width : 0,
-        ...far.map((box) => box.x + box.width + PAD),
+      width: sideOf(
+        "width",
+        drawn.map((box) => box.x + box.width),
       ),
-      height: Math.max(
-        heldSize(component, "height"),
-        far.length === 0 ? height : 0,
-        ...far.map((box) => box.y + box.height + PAD),
+      height: sideOf(
+        "height",
+        drawn.map((box) => box.y + box.height),
       ),
     },
   };

@@ -108,6 +108,71 @@ describe("the drawing of an agent model", () => {
     expect(bends.get("back")?.side.y).toBeGreaterThan(0);
   });
 
+  /** A population of `states` and a transition for each pair, with the places given. */
+  const joined = (states: string[], pairs: string[], places: Record<string, unknown> = {}) => {
+    const people = { ...population("p", states), ui: { x: 0, y: 0, states: places } };
+    const ways = pairs.map((pair, index) =>
+      transition(`t${index}`, { population: "p", from: pair[0], to: pair[1] }),
+    );
+    return { domain: "agent", components: [people, ...ways] } as Model;
+  };
+  const insideOf = (model: Model) =>
+    [...agentPlaces(model).boxes].filter(([id]) => id !== "p" && id !== "q");
+  function overlaps(model: Model): string[] {
+    const all = insideOf(model);
+    return all.flatMap(([one, a], index) =>
+      all.slice(index + 1).flatMap(([other, b]) => {
+        const across = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const down = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        return across > 0 && down > 0 ? [`${one} over ${other}`] : [];
+      }),
+    );
+  }
+
+  it("lays no card over a state, another card or the title, whatever joins the states", () => {
+    const states = ["a", "b", "c", "d"];
+    const pairs = states.flatMap((from) =>
+      states.filter((to) => to !== from).map((to) => from + to),
+    );
+    const wrong: string[] = [];
+    const check = (model: Model, words: string) => {
+      const isOut = insideOf(model).some(([, { x, y }]) => x < 0 || y < 48);
+      if (isOut || overlaps(model).length > 0) wrong.push(`${words}: ${overlaps(model)}`);
+    };
+    const held = { a: { x: 24, y: 48 }, c: { x: 200, y: 96 } };
+    for (const [at, one] of pairs.entries()) {
+      for (const [next, two] of pairs.slice(at).entries()) {
+        for (const three of pairs.slice(at + next)) {
+          for (const places of [{}, held]) {
+            const ways = [one, two, three];
+            check(joined(states, ways, places), `${ways} ${Object.keys(places)}`);
+          }
+        }
+      }
+    }
+    check(joined(states, [...pairs, "aa", "bb"]), "all");
+    expect(wrong).toEqual([]);
+  });
+
+  it("moves no other state when one is given a place", () => {
+    const of = (places: Record<string, unknown>) =>
+      insideOf(joined(["a", "b", "c"], ["ab", "ab", "ba"], places)).filter(
+        ([id]) => id !== "state:p:c" && id.startsWith("state:"),
+      );
+    expect(of({ c: { x: 480, y: 400 } })).toEqual(of({}));
+  });
+
+  it("keeps a population's size when it gets its first state, and takes a smaller one asked for", () => {
+    const sizeOf = (states: string[], ui: Record<string, unknown> = {}) => {
+      const model = { domain: "agent", components: [{ ...population("p", states), ui }] };
+      const { width, height } = agentPlaces(model as Model).boxes.get("p") ?? {};
+      return { width, height };
+    };
+    expect(sizeOf(["a"]).width).toBe(sizeOf([]).width);
+    expect(sizeOf(["a"], { width: 200 }).width).toBe(200);
+    expect(sizeOf(["a"], { width: -50 }).width).toBe(sizeOf([]).width);
+  });
+
   it("lists each state with the transitions it leads to", () => {
     const [, model] = fixtures[0] ?? ["", {}];
     const [people] = drawingOf(model).populations;

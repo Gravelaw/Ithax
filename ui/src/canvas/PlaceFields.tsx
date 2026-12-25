@@ -1,5 +1,8 @@
 /** The fields for a place and a size, which say in numbers what a drag does. */
+
+import { useId, useState } from "react";
 import type { Box } from "./graph/box";
+import { readNumber } from "./model";
 import { CommitInput } from "./SettingFields";
 
 function Pair<Name extends string>({
@@ -8,6 +11,8 @@ function Pair<Name extends string>({
   fieldOf,
   numberOf,
   readOnly,
+  isRight,
+  need,
   onCommit,
 }: {
   words: string;
@@ -15,8 +20,22 @@ function Pair<Name extends string>({
   fieldOf: (name: Name) => string;
   numberOf: (name: Name) => number | undefined;
   readOnly: boolean;
+  /** Whether a number can be one of these. */
+  isRight: (value: number) => boolean;
+  /** What to type, told when something else was. */
+  need: string;
   onCommit: (name: Name, text: string) => void;
 }) {
+  const id = useId();
+  const [wrong, setWrong] = useState<Name | null>(null);
+  /** Text that is no such number is not sent: the box shows what is saved, and why. */
+  const commit = (name: Name, text: string) => {
+    const value = readNumber(text);
+    const isFit = typeof value === "number" && isRight(value);
+    setWrong(isFit ? null : name);
+    if (!isFit) return false;
+    onCommit(name, text);
+  };
   return (
     <fieldset className="group">
       <legend className="field-label">{words}</legend>
@@ -30,11 +49,17 @@ function Pair<Name extends string>({
               id={fieldOf(name)}
               value={String(numberOf(name) ?? "")}
               readOnly={readOnly}
-              onCommit={(text) => onCommit(name, text)}
+              {...(wrong === name ? { invalid: true, describedBy: id } : {})}
+              onCommit={(text) => commit(name, text)}
             />
           </div>
         ))}
       </div>
+      {wrong === null ? null : (
+        <p className="field-issue error" id={id} role="alert">
+          {need}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -58,6 +83,8 @@ export function PlaceFields({
       names={["x", "y"]}
       fieldOf={(axis) => (nth === 0 ? `block-${axis}` : `block-${axis}-${nth}`)}
       numberOf={(axis) => at?.[axis]}
+      isRight={() => true}
+      need="Type a number: the place stays as it was."
       {...rest}
     />
   );
@@ -77,6 +104,8 @@ export function SizeFields({
       names={["width", "height"]}
       fieldOf={(side) => `block-${side}`}
       numberOf={(side) => box?.[side]}
+      isRight={(value) => value > 0}
+      need="Type a number above 0: the size stays as it was."
       {...rest}
     />
   );

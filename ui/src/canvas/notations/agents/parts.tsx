@@ -10,7 +10,7 @@ import { own } from "../../own";
 import { PlaceFields } from "../../PlaceFields";
 import { CommitInput, FieldIssues } from "../../SettingFields";
 import type { PanelActions } from "../../SidePanel";
-import { addState, deleteEdits, nameProblem, planDelete, renameState, setInitial } from "./edits";
+import { addState, nameProblem, renameState, setInitial } from "./edits";
 import { drawingOf, type State, stateOf, statesOf } from "./populations";
 
 /** The fields of a state: what it is called, and how many agents start in it. */
@@ -60,11 +60,6 @@ function StateRow({
   const id = useId();
   const busy = useBusy();
   const { problem, rename, start } = useStateFields(state, actions, () => {});
-  const remove = () =>
-    actions.edit(`delete ${state.name}`, (model) => {
-      const plan = planDelete(model, { blocks: [state.id], connections: [] });
-      return plan === null ? null : deleteEdits(model, plan).edits;
-    });
   return (
     <li>
       <div className="ag-state-row">
@@ -91,7 +86,7 @@ function StateRow({
           className="link"
           {...lock(readOnly, busy)}
           aria-label={`Remove ${state.name}`}
-          onClick={remove}
+          onClick={() => actions.remove([state.id])}
         >
           Remove
         </button>

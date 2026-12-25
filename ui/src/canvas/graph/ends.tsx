@@ -8,6 +8,7 @@ import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Model } from "../../api/types";
 import { onCanvas } from "../Landing";
 import type { Point } from "../model";
+import { placeOf } from "./textScale";
 import type { Between, End, Ends } from "./types";
 
 /** Less than this is a click with an unsteady hand. */
@@ -16,6 +17,8 @@ const DRAG_PX = 4;
 interface Asked {
   between: Between | undefined;
   model: Model;
+  /** How large the drawing is for the text size. */
+  scale: number;
   /** Whether a type of `between` is chosen in the palette. */
   choosing: boolean;
   locked: boolean;
@@ -30,7 +33,17 @@ interface Asked {
 /** What the pointer has hold of: the first end of a new item, or an end of one. */
 type Held = { from: End } | { id: string; end: keyof Ends };
 
-export function useEnds({ between, model, choosing, locked, onAdd, onMove, onOnto, say }: Asked) {
+export function useEnds({
+  between,
+  model,
+  scale,
+  choosing,
+  locked,
+  onAdd,
+  onMove,
+  onOnto,
+  say,
+}: Asked) {
   const flow = useReactFlow();
   const [held, setHeld] = useState<Held | null>(null);
   // Where the line shown starts, and where the pointer is, in the canvas's own units.
@@ -58,7 +71,7 @@ export function useEnds({ between, model, choosing, locked, onAdd, onMove, onOnt
     return () => window.removeEventListener("keydown", onKey, true);
   }, [isDragging]);
 
-  const place = (x: number, y: number) => flow.screenToFlowPosition({ x, y });
+  const point = (x: number, y: number) => flow.screenToFlowPosition({ x, y });
 
   const itemAt = (x: number, y: number) =>
     document.elementFromPoint(x, y)?.closest<HTMLElement>(".react-flow__node")?.dataset.id;
@@ -67,7 +80,7 @@ export function useEnds({ between, model, choosing, locked, onAdd, onMove, onOnt
     const id = itemAt(x, y);
     if (id !== undefined && between?.takes(model, id, other)) return { item: id };
     if (id !== undefined || !between?.outside || !onCanvas(x, y)) return null;
-    return { at: place(x, y) };
+    return { at: placeOf(point(x, y), scale) };
   };
 
   const begin = (event: PointerEvent, next: Held, isFirst: boolean) => {
@@ -77,7 +90,7 @@ export function useEnds({ between, model, choosing, locked, onAdd, onMove, onOnt
     event.currentTarget.setPointerCapture?.(event.pointerId);
     press.current = { x, y, isFirst };
     setHeld(next);
-    if (isFirst) setLine({ start: place(x, y), at: place(x, y) });
+    if (isFirst) setLine({ start: point(x, y), at: point(x, y) });
   };
 
   const onPointerDownCapture = (event: PointerEvent) => {
@@ -110,7 +123,7 @@ export function useEnds({ between, model, choosing, locked, onAdd, onMove, onOnt
   };
 
   const onPointerMove = ({ clientX, clientY }: PointerEvent) => {
-    if (line !== null) setLine({ ...line, at: place(clientX, clientY) });
+    if (line !== null) setLine({ ...line, at: point(clientX, clientY) });
   };
 
   const onPointerUp = ({ clientX: x, clientY: y }: PointerEvent) => {
