@@ -356,7 +356,7 @@ describe("scenarios", () => {
 
   it("ends a drag when another program changes the rows, and not when it changes others", async () => {
     const { fake, service, toolbar, order } = withScenarios();
-    await screen.findByRole("rowheader", { name: "busy" });
+    await screen.findByRole("rowheader", { name: /^busy/ });
     await settled(toolbar);
     const outside = async (change: Parameters<typeof service.outsideWrite>[0]) => {
       service.outsideWrite(change);
@@ -374,7 +374,7 @@ describe("scenarios", () => {
     expect(document.querySelector("[data-held]")).not.toBeNull();
     // A new first row: row 0 is not the row that is held.
     await outside((model) => scenarios(model).unshift({ id: "first", set: {} }));
-    await screen.findByRole("rowheader", { name: "first" });
+    await screen.findByRole("rowheader", { name: /^first/ });
     await settled(toolbar);
     expect(document.querySelector("[data-held], [data-lands]")).toBeNull();
     for (const name of ["first", "quiet"]) {
