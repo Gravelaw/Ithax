@@ -1240,7 +1240,6 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, the rail and the side panel (#845, M23a; `docs/decisions/2026-12-25-the-rail-holds-places.md`): "Screens" says what the rail holds and what its words are; "Run monitor, Results and Settings" replaces the mark on the rail (planned) with the run chip, and gives Results a way to the runs; "Canvas behaviour" says what the side panel tells of the model with nothing selected, and that a narrow window is told of.
-- 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out and what "Tidy" does.
 - 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out, how its lines go round its blocks and what "Tidy" does.
 - 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.
 - 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
