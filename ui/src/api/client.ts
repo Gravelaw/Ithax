@@ -14,6 +14,8 @@
  *   not its JSON), which the interface reports as lost contact.
  */
 import type {
+  Calculated,
+  Calculator,
   ChangeProject,
   ComponentType,
   CreateProject,
@@ -449,6 +451,16 @@ export class ApiClient {
 
   getEngines(): Promise<ApiResult<Engine[]>> {
     return this.request("GET", "/v1/engines");
+  }
+
+  /** `GET /v1/calculators`: each with its inputs, citation and worked example (issue 783). */
+  listCalculators(): Promise<ApiResult<Calculator[]>> {
+    return this.request("GET", "/v1/calculators");
+  }
+
+  /** Answers one calculator; inputs it cannot answer come back `ok`, with their issues. */
+  calculate(kind: string, inputs: Record<string, unknown>): Promise<ApiResult<Calculated>> {
+    return this.request("POST", `/v1/calculators/${encodeURIComponent(kind)}`, { inputs });
   }
 
   /** `GET /v1/licences`: every package and engine the service runs on (issue 89). */

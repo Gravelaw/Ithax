@@ -1,5 +1,5 @@
 /**
- * The navigation rail: the seven screens of spec 3, each an icon with its word under it
+ * The navigation rail: the eight screens of spec 3, each an icon with its word under it
  * (`docs/design/design-system.md` "Spacing and layout" and "Icons"). The current screen
  * has `aria-current="page"` and a filled icon, so the weight is never the only cue.
  * Screens of a project wait until one is open; they stay focusable, with the reason as
@@ -7,6 +7,7 @@
  * (`docs/design/accessibility.md` "Keyboard map", "Switch screens").
  */
 import {
+  CalculatorIcon,
   ChartBarIcon,
   FlaskIcon,
   FlowArrowIcon,
@@ -32,6 +33,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { screen: "experiment", label: "Experiment", icon: FlaskIcon },
   { screen: "monitor", label: "Run monitor", icon: PulseIcon },
   { screen: "results", label: "Results", icon: ChartBarIcon },
+  { screen: "calculators", label: "Calculators", icon: CalculatorIcon },
   { screen: "settings", label: "Settings", icon: GearSixIcon },
 ];
 

@@ -194,14 +194,14 @@ From `spec-5-reliability.md`; M24. **Specified.** The calculators are stateless,
 
 ## Inventory
 
-From `m24-calculators.md`; M24 (#630; owner decision, 2026-12-17, `docs/decisions/2026-12-17-planning-workbench.md`). **Specified.** Stateless calculators on the same routes, wrapped from stockpyl (MIT), in the limited child process of "Reliability and maintenance" (Limits), except where a closed form is named. Costs and quantities are plain numbers; every rate, cost and time is over one period, the same throughout one calculation.
+From `m24-calculators.md`; M24 (#630; owner decision, 2026-12-17, `docs/decisions/2026-12-17-planning-workbench.md`). **Specified.** Stateless calculators on the same routes. The three closed forms are worked out in the service; the other three are answered by stockpyl (MIT) in the limited child process of "Reliability and maintenance" (Limits). Costs and quantities are plain numbers; every rate, cost and time is over one period, the same throughout one calculation.
 
-- **Economic order quantity**: the order size that balances the fixed cost of an order with holding stock.
-- **Newsvendor**: the order for one period of normal demand, from the cost of an item left over and of one short.
-- **(r, Q)**: the reorder point and order quantity under normal demand and a fixed lead time, by the expected-inventory-level approximation, which the answer names.
-- **Safety stock for a service level**: z·σ·√L above the mean demand of the lead time, where z is the normal quantile of the share of cycles without a shortage. A closed form.
-- **Lot sizing** (Wagner–Whitin): the cheapest order periods for a demand known period by period.
-- **Guaranteed-service safety stock**: where to hold stock in a tree of stages, each quoting the next a service time.
+- **Economic order quantity** (`order_quantity`): the order size that balances the fixed cost of an order with holding stock. A closed form.
+- **Newsvendor** (`newsvendor`): the order for one period of normal demand, from the cost of an item left over and of one short. A closed form. A best stock below 0 is E412: the normal does not suit a demand so wide around its mean.
+- **(r, Q)** (`reorder_point`): the reorder point and order quantity under normal demand and a fixed lead time, by the expected-inventory-level approximation, which the answer names. Inputs for which it gives none, such as an order so dear that every cycle may end short, or a shortage so dear that about one cycle in 10⁹ or fewer may, are E413.
+- **Safety stock for a service level** (`safety_stock`): z·σ·√L above the mean demand of the lead time, where z is the normal quantile of the share of cycles without a shortage. A closed form.
+- **Lot sizing** (Wagner–Whitin; `lot_sizing`): the cheapest order periods for a demand known period by period, at most 200 periods.
+- **Guaranteed-service safety stock** (`service_times`): where to hold stock in a tree of at most 50 stages, each quoting the next a service time. The inputs are `stages`, each with its processing time and holding cost, the time its outside supplier quotes, and where it serves customers their demand's deviation and the longest they wait, all times whole periods; `links`, each `from` a supplier `to` its customer; and one safety factor. Links that do not join the stages into one tree are E412.
 
 ## Combining engines
 
@@ -264,7 +264,7 @@ Every Phase 2 feature gets its thin `/v1` route and MCP tool at the milestone th
 
 - **Studies (M26).** No new route or tool: a study is a run.
 - **Surrogates (M26).** `POST /v1/projects/{pid}/surrogates` fits one from a `done` run whose `study.kind` is `design` (the run's id, inputs and outputs), read through the run store, so the run's target does not matter; the fit has a time limit. `GET /v1/projects/{pid}/surrogates` and `.../surrogates/{sid}` list and show, `POST .../surrogates/{sid}/predict` predicts and `DELETE .../surrogates/{sid}` removes. `{sid}` follows the identifier pattern. MCP tools: `fit_surrogate`, `predict_surrogate`, `list_surrogates` and `get_surrogate`; a delete tool waits for M28.
-- **Calculators (M24).** `GET /v1/calculators` lists the kinds with their input schemas, and `POST /v1/calculators/{kind}` takes `{inputs}` and returns the answer with its formula's citation and `issues` (E410, E412 and E413), never a raised error (spec 3 "Endpoints" gives the fields). At most 50 issues are listed. Nothing is stored; inputs with units are converted on entry by the model layer's converter. A calculator that wraps an engine (`life_data`, `fault_tree`) runs in a child process of at most 20 seconds and 1 GiB, and is E413 past either. `life_data` takes inline times, those of failed units and those of units still running apart, and fitting from a project's data column extends `POST .../data/{file}/fit` with an optional field. MCP tools: `calculate` and `list_calculators`. Saved inputs (`calculations/<id>.json`) are built only if the owner asks, and would add to these routes.
+- **Calculators (M24).** `GET /v1/calculators` lists the kinds with their input schemas, and `POST /v1/calculators/{kind}` takes `{inputs}` and returns the answer with its formula's citation and `issues` (E410, E412 and E413), never a raised error (spec 3 "Endpoints" gives the fields). At most 50 issues are listed. Nothing is stored; inputs with units are converted on entry by the model layer's converter. A calculator that wraps an engine (`life_data`, `fault_tree`, `reorder_point`, `lot_sizing`, `service_times`) runs in a child process of at most 20 seconds and 1 GiB, and is E413 past either. `life_data` takes inline times, those of failed units and those of units still running apart, and fitting from a project's data column extends `POST .../data/{file}/fit` with an optional field. MCP tools: `calculate` and `list_calculators`. Saved inputs (`calculations/<id>.json`) are built only if the owner asks, and would add to these routes.
 - The study, surrogate and calculator code goes in packages the import contract of `pyproject.toml` lists, below `ithax.service`; MCP reaches them only through `ithax.service_protocol`.
 
 A chain is one run that lists its member runs (#235). Component types of the new domains need no new tools: `GET /v1/schema/components/{type}` and the existing edit tools serve them, with the additive changes listed under "New engine adapters".
@@ -348,6 +348,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
+- 2026-12-25, the inventory calculators (#630): "Inventory" gives each its kind, says which are closed forms, and states the inputs of `service_times` and the limits of `lot_sizing`.
 - 2026-12-25, `life_data` and `fault_tree` (#780): "Reliability and maintenance" states their inputs and answers, and that both run in a child process; "Service and MCP" states its limits.
 - 2026-12-25, `block_diagram` and `redundant_mttf` (#780): "Reliability and maintenance" states their inputs.
 - 2026-12-25, the learning curve is built (#781, M24): "People in models" (a) names the setting, a server's `learning_rate`, and spec 2's rule; the 80% benchmark is `benchmarks/learning_curve` and the unit times of `tests/engines/process/test_learning_curve.py`.

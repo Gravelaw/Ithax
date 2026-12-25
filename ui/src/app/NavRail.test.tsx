@@ -5,7 +5,7 @@ import { NAV_ITEMS, NavRail, NEEDS_PROJECT } from "./NavRail";
 import { HOME } from "./router";
 
 describe("NavRail", () => {
-  it("shows the seven screens of spec 3, each with its word", () => {
+  it("shows the eight screens of spec 3, each with its word", () => {
     render(<NavRail route={HOME} projectId={null} onGo={() => {}} />);
     const nav = screen.getByRole("navigation", { name: "Screens" });
     const names = Array.from(nav.querySelectorAll("button")).map((button) => button.textContent);
@@ -16,9 +16,10 @@ describe("NavRail", () => {
       "Experiment",
       "Run monitor",
       "Results",
+      "Calculators",
       "Settings",
     ]);
-    expect(NAV_ITEMS).toHaveLength(7);
+    expect(NAV_ITEMS).toHaveLength(8);
   });
 
   it("marks the current screen, the only one in the tab order", () => {

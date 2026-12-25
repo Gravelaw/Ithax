@@ -5,7 +5,7 @@
  * `schema.ts` (scripts/api_types.py, issue 250) and taken from there; M28 does this for all.
  */
 
-import type { ProjectEntry } from "./schema";
+import type { CalculatorCitation, ProjectEntry } from "./schema";
 
 /** A spec 1 issue object: the interface shows these as the service wrote them. */
 export interface Issue {
@@ -26,7 +26,13 @@ export interface ErrorBody {
 export type TierName = "low" | "mid" | "high";
 
 /** `GET /v1/system`, generated from the route's response model (`schema.ts`, issue 250). */
-export type { SystemInfo } from "./schema";
+export type {
+  Calculated,
+  CalculatedTable,
+  CalculatorCitation,
+  CalculatorIssue,
+  SystemInfo,
+} from "./schema";
 
 export type Domain = "process" | "optimization";
 
@@ -489,6 +495,33 @@ export interface LicencedPart {
   licence: string;
   /** The people its metadata names; absent for a crate and a library built into Python. */
   authors?: string;
+}
+
+/** The part of JSON Schema that a calculator's inputs are described in. */
+export interface CalculatorSchema {
+  type?: string;
+  title?: string;
+  description?: string;
+  default?: number | string;
+  examples?: string[];
+  properties?: Record<string, CalculatorSchema>;
+  required?: string[];
+  items?: CalculatorSchema;
+  maxItems?: number;
+  oneOf?: { const: string; title: string }[];
+  anyOf?: CalculatorSchema[];
+}
+
+/** An entry of `GET /v1/calculators`. */
+export interface Calculator {
+  kind: string;
+  title: string;
+  summary: string;
+  domain: string;
+  inputs: CalculatorSchema;
+  citation: CalculatorCitation;
+  /** The inputs of the published worked example. */
+  example: Record<string, unknown>;
 }
 
 /** `GET /v1/licences`: everything the service runs on, with its licence and authors. */
