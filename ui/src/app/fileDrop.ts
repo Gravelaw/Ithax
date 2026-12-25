@@ -1,4 +1,5 @@
 import { type InputHTMLAttributes, type RefObject, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 /** Whether an event is on a file input that is on, which takes a dropped file by itself. */
 const onFileInput = (event: Event) =>
@@ -64,7 +65,9 @@ export function useFileDrop<T extends HTMLElement>(
       entered = event.target;
       const types = event.dataTransfer?.types ?? [];
       const held = types.includes("Files") || types.includes("text/uri-list");
-      setOver(held && entered instanceof Node && area.current?.contains(entered) === true);
+      const inside = held && entered instanceof Node && area.current?.contains(entered) === true;
+      // Drawn now: a drop that came before the cover would miss its input, and do nothing.
+      flushSync(() => setOver(inside));
     };
     // The next element is entered before the last is left, so this is the end of the drag, or
     // its way out of the window.
