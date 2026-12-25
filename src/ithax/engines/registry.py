@@ -10,8 +10,8 @@ guard. Left out and logged, never fatal:
 - every entry point whose name is shared with another, without importing either;
 - one that fails to import, whose object cannot be created with no arguments, whose
   object does not provide the ``EngineAdapter`` members (with ``name`` and ``version`` as
-  text), whose ``capabilities()`` fails or does not return ``Capabilities``, or whose
-  ``name`` differs from its entry-point name;
+  text), whose ``capabilities()`` fails or does not return ``Capabilities`` or
+  gives its domains as one text, or whose ``name`` differs from its entry-point name;
 - two adapters that give a component type the same name and have no domain in common:
   ``GET /v1/schema`` describes the types by name alone, so one of the two would be lost
   (#580). Two engines of one domain describe the same types, and both stay.
@@ -149,8 +149,12 @@ def _problem(point: EntryPoint, adapter: object) -> str | None:
         return "its object does not provide the EngineAdapter members"
     if adapter.name != point.name:
         return f"its adapter is named {adapter.name!r}"
-    if not isinstance(adapter.capabilities(), Capabilities):
+    capabilities = adapter.capabilities()
+    if not isinstance(capabilities, Capabilities):
         return "its capabilities() does not return Capabilities"
+    # ``("process")`` is text, which reads as the domains "p", "r", "o" and so on.
+    if isinstance(capabilities.domains, str):
+        return "its domains are one text, not a tuple of them"
     return None
 
 
