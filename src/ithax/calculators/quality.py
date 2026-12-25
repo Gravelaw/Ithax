@@ -113,22 +113,34 @@ def _named(places: Sequence[int]) -> str:
     return shown if more <= 0 else f"{shown} and {more:,} more"
 
 
+@dataclass(frozen=True)
+class _Notes:
+    """What a chart takes for granted, and what it can and cannot tell of its points."""
+
+    takes: str
+    #: What makes signals without a cause, where that does not hold.
+    otherwise: str
+    #: What too few are expected of for limits three standard deviations away, and where.
+    few: str | None = None
+    #: Why no point can lie outside the limits.
+    unable: str | None = None
+
+
 def _answer(
     points: Sequence[_Point],
     rules: str,
     titles: tuple[str, str],
-    told: Sequence[str],
+    notes: _Notes,
     given: tuple[tuple[Column, ...], Sequence[tuple[Cell, ...]]] = ((), ()),
-    unable: str | None = None,
 ) -> Answer:
     """The chart of ``points``, whose ``titles`` name one and its value; ``given`` holds more
-    columns of the inputs, and ``unable`` says why no point can lie outside the limits."""
+    columns of the inputs."""
     kept = _RULES if rules == "all" else _RULES[:1]
     zones = [one.zone for one in points]
     signals = [_signal(zones, at, kept) for at in range(len(points))]
     out = [at + 1 for at, signal in enumerate(signals) if signal is not None]
     first = points[0]
-    verdict = "no" if out else "yes" if unable is None else "not enough data"
+    verdict = "no" if out else "yes" if notes.unable is None else "not enough data"
     values = [
         Value("verdict", "Is the process in control?", verdict, None),
         Value("signals", "Points that signal", _named(out) or "none", None),
@@ -158,18 +170,18 @@ def _answer(
         ),
         rows,
     )
-    return Answer(tuple(values), (table,), (*_not_shown(len(points), out, rules, unable), *told))
+    return Answer(tuple(values), (table,), tuple(_not_shown(len(points), out, rules, notes)))
 
 
-def _not_shown(count: int, out: Sequence[int], rules: str, unable: str | None) -> list[str]:
-    told = [] if unable is None else [unable]
+def _not_shown(count: int, out: Sequence[int], rules: str, notes: _Notes) -> list[str]:
+    told = [] if notes.unable is None else [notes.unable]
     if out:
         told.append(
             f"It does not say why {'a point signals' if len(out) == 1 else 'points signal'}: look "
             f"for what changed at {_named(out)}. A signal whose cause was found belongs out of "
             "the limits, so leave it out and work them out again."
         )
-    elif unable is None:
+    elif notes.unable is None:
         told.append(
             "In control means steady, not good: it does not say that what is made meets its "
             "specification."
@@ -179,16 +191,29 @@ def _not_shown(count: int, out: Sequence[int], rules: str, unable: str | None) -
             f"With {count:,} points, fewer than {_ENOUGH}, these are trial limits, which will move "
             "as more points come in."
         )
-    if unable is not None:
-        return told
-    if rules == "all":
+    # A run may signal though no point can lie outside; of so few points, none can.
+    runs = rules == "all" and (notes.unable is None or count >= _CAN_SIGNAL)
+    few = None if notes.few is None else f"Fewer than {_FEW_EXPECTED} {notes.few}"
+    if few is not None and notes.unable is None:
+        told.append(
+            f"{few}, so the limits are rough: chance may pass one much more often, or less, than "
+            "three times in a thousand."
+        )
+    if runs and few is not None:
+        told.append(
+            ("With so few, " if notes.unable is None else f"{few}, so ")
+            + "runs of points on one side of the centre come up by chance: with all four rules a "
+            "steady process may signal far more often than the once in 92 points of larger counts."
+        )
+    elif runs:
         told.append("With all four rules a steady process signals about once in 92 points.")
-    else:
+    elif notes.unable is None:
         told.append(
             "It looks only for points outside the limits: the other Western Electric rules find a "
             "slow drift sooner, at the price of more false alarms."
         )
-    return told
+    able = runs or notes.unable is None
+    return [*told, f"{notes.takes}: {notes.otherwise}." if able else f"{notes.takes}."]
 
 
 def _varies(problems: Problems, field: str, varies: bool, message: str, hint: str) -> bool:
@@ -206,17 +231,17 @@ def _individuals(values: Mapping[str, Any], problems: Problems) -> Answer | None
     finer = "Give values measured more finely, or more of them."
     if not _varies(problems, "values", not alike(values["values"]), same, finer):
         return None
-    told = (
-        "It takes the values as normally distributed, and each as independent of the one before: "
-        "a process that wanders slowly signals without a cause.",
-    )
     points = [_Point(value, centre, variance) for value in given]
     unable = (
         f"Fewer than {_CAN_SIGNAL} measurements cannot lie outside limits worked out from them, "
         "whatever they are: give more."
     )
-    few = unable if len(given) < _CAN_SIGNAL else None
-    return _answer(points, values["rules"], ("Measurement", "Value"), told, unable=few)
+    notes = _Notes(
+        "It takes the values as normally distributed, and each as independent of the one before",
+        "a process that wanders slowly signals without a cause",
+        unable=unable if len(given) < _CAN_SIGNAL else None,
+    )
+    return _answer(points, values["rules"], ("Measurement", "Value"), notes)
 
 
 def _defects(values: Mapping[str, Any], problems: Problems) -> Answer | None:
@@ -225,14 +250,13 @@ def _defects(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     none = "No unit has a defect, so nothing shows how many chance gives."
     if not _varies(problems, "defects", centre > 0, none, "Give more units, until some have one."):
         return None
-    told = [
-        "It takes every unit as offering defects the same chance: units of unlike size need a "
-        "chart of defects for each area."
-    ]
-    if centre < _FEW_EXPECTED:
-        told.append(_rough("defects", "a unit"))
+    notes = _Notes(
+        "It takes every unit as offering defects the same chance",
+        "units of unlike size need a chart of defects for each area",
+        few="defects are expected in a unit" if centre < _FEW_EXPECTED else None,
+    )
     points = [_Point(Fraction(value), centre, centre, counted=True) for value in given]
-    return _answer(points, values["rules"], ("Unit", "Defects"), told)
+    return _answer(points, values["rules"], ("Unit", "Defects"), notes)
 
 
 def _too_small(points: Sequence[_Point], inspected: Sequence[int]) -> bool:
@@ -242,13 +266,6 @@ def _too_small(points: Sequence[_Point], inspected: Sequence[int]) -> bool:
     if sum(inspected) - min(inspected) <= 9:
         return True
     return all(9 * one.variance >= max(one.centre, 1 - one.centre) ** 2 for one in points)
-
-
-def _rough(what: str, of: str) -> str:
-    return (
-        f"Fewer than {_FEW_EXPECTED} {what} are expected in {of}, so the limits are rough: "
-        "chance may pass one much more often, or less, than three times in a thousand."
-    )
 
 
 def _defectives(values: Mapping[str, Any], problems: Problems) -> Answer | None:
@@ -274,23 +291,23 @@ def _defectives(values: Mapping[str, Any], problems: Problems) -> Answer | None:
         _Point(Fraction(bad, of), centre, centre * (1 - centre) / of, counted=True, share=True)
         for bad, of in zip(defective, inspected, strict=True)
     ]
-    told = [
-        "It takes each piece as defective or not whatever its neighbours are: defects that come "
-        "in batches make more signals."
-    ]
     fewest = min(inspected) * min(centre, 1 - centre)
-    small = _too_small(points, inspected)
-    if fewest < _FEW_EXPECTED and not small:
-        rarer = "defective pieces" if centre <= Fraction(1, 2) else "good pieces"
-        told.append(_rough(rarer, "the smallest sample"))
+    rarer = "defective" if centre <= Fraction(1, 2) else "good"
+    few = f"{rarer} pieces are expected in the smallest sample"
     given = (Column("defective", "Defective"), Column("inspected", "Inspected"))
     cells = list(zip(defective, inspected, strict=True))
     unable = (
         "The samples are so small that no share can lie outside limits worked out from them: "
         "inspect more."
     )
+    notes = _Notes(
+        "It takes each piece as defective or not whatever its neighbours are",
+        "defects that come in batches make more signals",
+        few=few if fewest < _FEW_EXPECTED else None,
+        unable=unable if _too_small(points, inspected) else None,
+    )
     titles = ("Sample", "Share defective")
-    return _answer(points, values["rules"], titles, told, (given, cells), unable if small else None)
+    return _answer(points, values["rules"], titles, notes, (given, cells))
 
 
 _RULE_FIELD = Field(

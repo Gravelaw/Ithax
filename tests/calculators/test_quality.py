@@ -135,14 +135,16 @@ def test_what_it_does_not_show_is_drawn_from_the_data() -> None:
     assert "changed at 24" in told and "fewer than 25" not in told and "92 points" in told
     assert "rough" not in told
     rough = DEFECTIVES.calculate({"defective": [1, 0, 2], "inspected": [10, 20, 30]}).answer
-    assert rough is not None and "expected in the smallest sample" in rough.not_shown[-1]
+    assert rough is not None and "expected in the smallest sample" in " ".join(rough.not_shown)
     rare = DEFECTS.calculate({"defects": [0, 1]}).answer
     most = DEFECTIVES.calculate({"defective": [19, 18, 20, 19], "inspected": [20] * 4}).answer
-    assert most is not None and "5 good pieces are expected in the smallest" in most.not_shown[-1]
-    assert rare is not None and "5 defects are expected in a unit" in rare.not_shown[-1]
+    assert most is not None and "5 good pieces are expected in the smallest" in " ".join(
+        most.not_shown
+    )
+    assert rare is not None and "5 defects are expected in a unit" in " ".join(rare.not_shown)
     # Two of the three samples are large enough, and the smallest is not.
     one = DEFECTIVES.calculate({"defective": [2, 30, 30], "inspected": [6, 90, 90]}).answer
-    assert one is not None and "5 defective pieces are expected" in one.not_shown[-1]
+    assert one is not None and "5 defective pieces are expected" in " ".join(one.not_shown)
 
 
 def test_many_signals_are_counted_and_not_all_named() -> None:
@@ -249,7 +251,8 @@ def test_too_few_measurements_are_not_said_to_be_in_control(rules: str) -> None:
         few = SINGLE.calculate({"values": values, "rules": rules}).answer
         assert few is not None and value(few, "verdict") == "not enough data"
         assert "Fewer than 5 measurements" in few.not_shown[0]
-        assert not any("once in 92" in told or "drift" in told for told in few.not_shown)
+        # Found in review, twice: a chart that cannot signal spoke of what makes it signal.
+        assert not any("signal" in told or "drift" in told for told in few.not_shown)
     five = SINGLE.calculate({"values": [0, 0, 0, 0, 9], "rules": rules}).answer
     assert five is not None and value(five, "verdict") == "no"
 
@@ -285,3 +288,24 @@ def test_what_is_said_to_be_too_small_never_signals() -> None:
         for a, b in itertools.product(range(one + 1), range(two + 1)):
             answer = DEFECTIVES.calculate({"defective": [a, b], "inspected": [one, two]}).answer
             assert answer is None or value(answer, "signals") == "none"
+
+
+def test_runs_are_said_to_come_up_by_chance_where_few_are_expected() -> None:
+    """Found in review: with one defect in nine units, runs below the centre were called rare."""
+    few = DEFECTS.calculate({"defects": [*[0] * 8, 1] * 3, "rules": "all"}).answer
+    small = DEFECTIVES.calculate(
+        {"defective": [*[0] * 9, 1], "inspected": [1] * 10, "rules": "all"}
+    ).answer
+    for answer in (few, small):
+        assert answer is not None and value(answer, "verdict") == "no"
+        assert any("far more often than the once in 92" in told for told in answer.not_shown)
+    many = DEFECTS.calculate({**DEFECTS.example, "rules": "all"}).answer
+    assert many is not None and any("about once in 92" in told for told in many.not_shown)
+
+
+def test_a_chart_of_all_rules_never_says_it_looks_for_points_outside_only() -> None:
+    for count in (2, 4, 5, 30):
+        answer = DEFECTS.calculate({"defects": [9, 8] * count, "rules": "all"}).answer
+        short = DEFECTS.calculate({"defects": [9] * (count - 1) + [8], "rules": "all"}).answer
+        assert answer is not None and short is not None
+        assert "looks only" not in " ".join([*answer.not_shown, *short.not_shown])
