@@ -1,0 +1,26 @@
+[
+  {
+    "metric": "level.value.final",
+    "value": 0.0,
+    "method": "absolute",
+    "tolerance": 1e-06,
+    "source": "level = 100 exp(-10 t): 0 at the end (4e-42), never below 0, and a mean of 100 (1 - exp(-100)) / (10 * 10) = 1 (council review of 2026-12-25, SYS-1; docs/research/council-2026-12-25/systems.md)",
+    "milestone": "M23"
+  },
+  {
+    "metric": "level.value.min",
+    "value": 0.0,
+    "method": "absolute",
+    "tolerance": 1e-06,
+    "source": "level = 100 exp(-10 t): 0 at the end (4e-42), never below 0, and a mean of 100 (1 - exp(-100)) / (10 * 10) = 1 (council review of 2026-12-25, SYS-1; docs/research/council-2026-12-25/systems.md)",
+    "milestone": "M23"
+  },
+  {
+    "metric": "level.value.mean",
+    "value": 1.0,
+    "method": "relative",
+    "tolerance": 0.01,
+    "source": "level = 100 exp(-10 t): 0 at the end (4e-42), never below 0, and a mean of 100 (1 - exp(-100)) / (10 * 10) = 1 (council review of 2026-12-25, SYS-1; docs/research/council-2026-12-25/systems.md)",
+    "milestone": "M23"
+  }
+]

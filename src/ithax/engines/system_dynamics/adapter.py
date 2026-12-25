@@ -4,16 +4,19 @@ Registered in ``pyproject.toml`` as entry point ``pysd`` in group ``ithax.engine
 ``capabilities()`` reports the model layer's ``system_dynamics`` catalogue, PySD's licence
 (MIT) and invocation (imported, ``in-process``; ``docs/decisions/2026-12-06-pysd-dependency.md``).
 
-- ``translate`` writes one XMILE file per scenario, ``scenario-<n>.xmile``, each with that
-  scenario's parameter values written in, and ``input.json`` with the run's times.
+- ``translate`` writes two XMILE files per scenario, ``scenario-<n>.xmile`` and, at half the
+  step, ``scenario-<n>-half.xmile``, each with that scenario's parameter values written in,
+  and ``input.json`` with the run's times.
 - ``run`` has PySD translate each file (PySD writes its Python beside it, inside
   ``workdir``) and run it with ``run(time_step=..., saveper=...)``. The step is never
   passed through ``params``, which PySD 3.15.0 ignores (spec 5). The run is
   taken in chunks of at most ``CHUNK_STEPS`` steps, continued with
   ``initial_condition="current"``, so ``cancel`` is checked between chunks; the trial gave
-  results equal to an unbroken run, bit for bit. Then it writes the ``replications`` and
-  ``timeseries`` tables (``ithax.engines.stepped``); nothing when cancelled.
-- ``collect`` reads both tables, with the method for the label: "Euler, step 1/64 d".
+  results equal to an unbroken run, bit for bit. PySD gives every step, and
+  ``ithax.engines.stepped`` thins the curve (#808). Then it writes the ``replications`` and
+  ``timeseries`` tables, and what the run at half the step moved (``step_check``, #805);
+  nothing when cancelled.
+- ``collect`` reads them, with the method for the label: "Euler, step 1/64 d".
 
 PySD 3.15.0 raises a chardet ``DeprecationWarning`` on import; ``_known_warnings`` filters
 exactly this one, by message and module (spec 5, #278, #706).
@@ -38,7 +41,9 @@ import ithax
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue, Table
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
+    TAIL,
     TIMESERIES_SCHEMA,
+    Recorder,
     Series,
     replications_table,
     timeseries_table,
@@ -49,13 +54,25 @@ from ithax.engines.system_dynamics.checked import (
     TooDeep,
     checked_source,
 )
+from ithax.engines.system_dynamics.step_check import (
+    Moved,
+    Terms,
+    as_record,
+    in_steps,
+    moved,
+    overshoot,
+    share_for,
+    step_issue,
+    terms,
+)
 from ithax.engines.system_dynamics.xmile import engine_name, initial_name, step_name, xmile_text
 from ithax.files import atomic_write, atomic_write_with
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.exact import to_float
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model, Scenario
 from ithax.model.units import UNIT_SIZES, Quantity
+from ithax.model.validation.system_dynamics import expressions_of
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["CHUNK_STEPS", "INPUT_FILE", "PysdAdapter"]
@@ -63,9 +80,13 @@ __all__ = ["CHUNK_STEPS", "INPUT_FILE", "PysdAdapter"]
 INPUT_FILE = "input.json"
 REPLICATIONS_FILE = Path("output") / "replications.parquet"
 TIMESERIES_FILE = Path("output") / "timeseries.parquet"
+#: What the run at half the step showed (``step_check.as_record``).
+STEP_FILE = Path("output") / "step_check.json"
 #: The most steps PySD takes between two checks of ``cancel``: about 0.5 s in the trial,
 #: where 150,000 steps of four flows took 1.7 s.
 CHUNK_STEPS = 40_000
+#: The most values PySD holds at once, which bounds the steps of a model of many components.
+CHUNK_CELLS = 400_000
 #: The one warning PySD 3.15.0 raises (spec 5 "System dynamics"): message, module.
 KNOWN_WARNINGS = (("chardet.universaldetector is deprecated", "pysd.py_backend.utils"),)
 
@@ -106,7 +127,9 @@ class PysdAdapter:
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes one XMILE file per scenario of experiment ``experiment_id`` and
         ``input.json``."""
-        experiment = next(item for item in model.experiments if item.id == experiment_id)
+        index, experiment = next(
+            (at, item) for at, item in enumerate(model.experiments) if item.id == experiment_id
+        )
         grid, unit = experiment.grid, model.time_unit
         if grid is None or unit is None:
             raise ValueError("a system_dynamics experiment needs its time grid and time unit")
@@ -115,14 +138,18 @@ class PysdAdapter:
         step = grid.time_step / size
         workdir.mkdir(parents=True, exist_ok=True)
         files = []
-        for index, scenario in enumerate(experiment.scenarios):
-            name = f"scenario-{index}.xmile"
+        for number, scenario in enumerate(experiment.scenarios):
+            names = f"scenario-{number}.xmile", f"scenario-{number}-half.xmile"
             value = partial(_value, model, scenario)
-            atomic_write(workdir / name, xmile_text(model, value, steps, step, ithax.__version__))
-            files.append({"id": scenario.id, "file": name})
+            for name, times in zip(names, (1, 2), strict=True):
+                text = xmile_text(model, value, steps * times, step / times, ithax.__version__)
+                atomic_write(workdir / name, text)
+            added = _added(model, value, _float(step))
+            files.append({"id": scenario.id, "file": names[0], "half": names[1], "terms": added})
         engine_input = {
-            "records": int(grid.length / grid.record_interval),
-            "record_s": _pair(grid.record_interval),
+            "experiment": index,
+            "steps": steps,
+            "step_s": _pair(grid.time_step),
             "steps_per_record": int(grid.record_interval / grid.time_step),
             "method": f"Euler, step {_step_text(grid.time_step / size)} {unit}",
             "step_exact": _pair(grid.time_step / size),
@@ -133,6 +160,7 @@ class PysdAdapter:
                     "name": engine_name(item.id),
                     "measure": f"{item.id}.value",
                     "unit": f"1/{unit}" if item.type == "flow" else "1",
+                    "stock": item.type == "stock",
                 }
                 for item in model.components
             ],
@@ -146,82 +174,212 @@ class PysdAdapter:
         cancel: CancelToken,
         workers: int,
     ) -> None:
-        """Runs every scenario, then writes the two tables; nothing when cancelled."""
+        """Runs every scenario, each again at half the step, then writes the two tables and
+        what halving the step moved; nothing when cancelled."""
         engine_input = read_json_object_file(workdir / INPUT_FILE)
-        for output in (REPLICATIONS_FILE, TIMESERIES_FILE):
+        for output in (REPLICATIONS_FILE, TIMESERIES_FILE, STEP_FILE):
             (workdir / output).unlink(missing_ok=True)
         series: list[Series] = []
-        scenarios = engine_input["scenarios"]
-        for index, scenario in enumerate(scenarios):
-            frame = _run_scenario(workdir, engine_input, scenario, cancel, on_progress, index)
-            if frame is None:
+        checks: list[_Check] = []
+        for index, scenario in enumerate(engine_input["scenarios"]):
+            whole, half = _passes(engine_input, scenario, index)
+            found = _run_scenario(workdir, engine_input, whole, cancel, on_progress)
+            if found is None:
                 return
-            series += _series(engine_input, scenario["id"], frame)
-        warmup = {scenario["id"]: 0.0 for scenario in scenarios}
+            check = _checked(workdir, engine_input, scenario, half, found, cancel, on_progress)
+            if check is None:
+                return
+            checks.append(check)
+            series += _series(engine_input, scenario["id"], found)
         for table, path in (
             (timeseries_table(series), TIMESERIES_FILE),
-            (replications_table(series, warmup), REPLICATIONS_FILE),
+            (replications_table(series), REPLICATIONS_FILE),
         ):
             (workdir / path).parent.mkdir(parents=True, exist_ok=True)
             atomic_write_with(workdir / path, partial(_write_parquet, table))
+        atomic_write(workdir / STEP_FILE, encode_json(_step_record(engine_input, checks)))
 
     def collect(self, workdir: Path) -> Results:
-        """The two tables ``run`` wrote, and the method; ``FileNotFoundError`` when ``run``
+        """The two tables ``run`` wrote, W212 when halving the step moved a key number, and
+        the method; ``FileNotFoundError`` when ``run``
         did not finish."""
         import pyarrow.parquet as pq
 
         engine_input = read_json_object_file(workdir / INPUT_FILE)
         replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
         timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
+        method = str(engine_input["method"])
+        issue = step_issue(
+            read_json_object_file(workdir / STEP_FILE),
+            Fraction(*engine_input["step_exact"]),
+            engine_input["unit"],
+            method,
+        )
         return Results(
             tables={"replications": replications, "timeseries": timeseries},
-            warnings=[],
-            method=str(engine_input["method"]),
+            warnings=[] if issue is None else [issue],
+            method=method,
         )
+
+
+def _added(model: Model, value: Callable[[str], float], step: float) -> list[Terms]:
+    """What each component adds up (``step_check.terms``), in component order; a stock adds
+    the amounts its flows move in a step."""
+    trees = expressions_of(model)
+    found: list[Terms] = []
+    for item in model.components:
+        if item.type != "stock":
+            found.append(terms(trees[item.id], value))
+            continue
+        flows = [
+            flow.id
+            for flow in model.components
+            if flow.type == "flow"
+            and item.id in (flow.settings.get("from"), flow.settings.get("to"))
+        ]
+        found.append((dict.fromkeys(flows, step), 0.0))
+    return found
+
+
+@dataclass(frozen=True)
+class _Pass:
+    """One run of one scenario: at the model's step, or again at half of it. ``step`` is in
+    ``time_unit``; ``span`` is the part of the whole run's progress before it and its own."""
+
+    scenario: str
+    file: str
+    steps: int
+    step: Fraction
+    step_s: Fraction
+    every: int
+    words: str
+    span: tuple[Fraction, Fraction]
+    first: bool
+
+
+@dataclass(frozen=True)
+class _Check:
+    """What one scenario's run at half the step showed: the key numbers that moved, why it
+    stopped if it did, and how fast a stock overshot at the model's step (``overshoot``)."""
+
+    moved: list[Moved]
+    stopped: str | None
+    growth: float | None
+
+
+def _passes(
+    engine_input: Mapping[str, Any], scenario: Mapping[str, Any], index: int
+) -> tuple[_Pass, _Pass]:
+    """A scenario's two runs. The second takes twice the steps, so two thirds of its time."""
+    total = len(engine_input["scenarios"])
+    words = f"Scenario {index + 1:,} of {total:,}"
+    step, step_s = Fraction(*engine_input["step_exact"]), Fraction(*engine_input["step_s"])
+    steps, every = engine_input["steps"], engine_input["steps_per_record"]
+    third = Fraction(1, 3 * total)
+    before = Fraction(index, total)
+    return (
+        _Pass(
+            scenario["id"],
+            scenario["file"],
+            steps,
+            step,
+            step_s,
+            every,
+            words,
+            (before, third),
+            index == 0,
+        ),
+        _Pass(
+            scenario["id"],
+            scenario["half"],
+            2 * steps,
+            step / 2,
+            step_s / 2,
+            2 * every,
+            f"{words}, checked at half the step",
+            (before + third, 2 * third),
+            False,
+        ),
+    )
+
+
+def _checked(
+    workdir: Path,
+    engine_input: Mapping[str, Any],
+    scenario: Mapping[str, Any],
+    half: _Pass,
+    found: Recorder,
+    cancel: CancelToken,
+    on_progress: Callable[[Progress], None],
+) -> _Check | None:
+    """The scenario run again at half the step, against ``found``; ``None`` when cancelled. A
+    value that is not finite there does not stop the run, whose own values are: W212 says so."""
+    measures = [measure["measure"] for measure in engine_input["measures"]]
+    growth = _growth(engine_input, found.tail)
+    try:
+        again = _run_scenario(workdir, engine_input, half, cancel, on_progress)
+    except RunIssue as stopped:
+        return _Check([], stopped.issue.message, growth)
+    if again is None:
+        return None
+    added = scenario["terms"]
+    return _Check(moved(half.scenario, measures, found, again, added), None, growth)
+
+
+def _step_record(engine_input: Mapping[str, Any], checks: list[_Check]) -> dict[str, Any]:
+    """``STEP_FILE``: every scenario's check together."""
+    grew = [check.growth for check in checks if check.growth is not None]
+    return as_record(
+        engine_input["experiment"],
+        [item for check in checks for item in check.moved],
+        next((check.stopped for check in checks if check.stopped is not None), None),
+        max(grew, default=None),
+    )
+
+
+def _growth(engine_input: Mapping[str, Any], rows: np.ndarray) -> float | None:
+    """The fastest ``overshoot`` of the stocks in the last steps' ``rows``."""
+    found = [
+        growth
+        for column, measure in enumerate(engine_input["measures"])
+        if measure["stock"] and (growth := overshoot(rows[:, column])) is not None
+    ]
+    return max(found, default=None)
 
 
 def _run_scenario(
     workdir: Path,
     engine_input: Mapping[str, Any],
-    scenario: Mapping[str, str],
+    pass_: _Pass,
     cancel: CancelToken,
     on_progress: Callable[[Progress], None],
-    index: int,
-) -> dict[str, list[float]] | None:
-    """Each measure's values in one scenario, by engine name, at every record from 0 to
-    the end; ``None`` when ``cancel`` was set."""
+) -> Recorder | None:
+    """Each measure at every step of one pass, by the order of ``measures``; ``None`` when
+    ``cancel`` was set."""
     with _known_warnings():
         columns = [measure["name"] for measure in engine_input["measures"]]
         try:
-            model = _load(workdir, scenario["file"])
+            model = _load(workdir, pass_.file)
         except TooDeep as failed:
             name = None if failed.name is None else _measure_name(failed.name, columns)
-            raise RunIssue(too_deep_issue(scenario["id"], name, engine_input)) from failed
-        records, per_chunk = (
-            engine_input["records"],
-            max(1, CHUNK_STEPS // engine_input["steps_per_record"]),
-        )
-        found: dict[str, list[float]] = {name: [] for name in columns}
-        done = 0
-        total = len(engine_input["scenarios"])
-        if index == 0:  # the first scenario starts: what came before is the run's start (#739)
-            on_progress(Progress(0.0, f"Scenario 1 of {total:,}, 0 of {records:,} records"))
-        while done < records:  # bound: ``done`` rises by at least 1 to ``records``
+            raise RunIssue(too_deep_issue(pass_.scenario, name, engine_input)) from failed
+        recorder = Recorder(len(columns), pass_.step_s, pass_.every)
+        steps, done = pass_.steps, 0
+        per_chunk = max(1, min(CHUNK_STEPS, CHUNK_CELLS // max(1, len(columns))))
+        if pass_.first:  # the first pass starts: what came before is the run's start (#739)
+            on_progress(Progress(0.0, f"{pass_.words}, 0 of {steps:,} steps"))
+        while done < steps:  # bound: ``done`` rises by at least 1 to ``steps``
             if cancel.is_set():
                 return None
-            upto = min(records, done + per_chunk)
-            values = _chunk(model, _Place(scenario["id"], done, upto), columns, engine_input)
-            skip = 0 if done == 0 else 1  # a continued chunk repeats its start
-            for column, name in enumerate(columns):
-                found[name] += [float(value) for value in values[skip:, column]]
+            upto = min(steps, done + per_chunk)
+            values = _chunk(model, _Place(pass_, done, upto, recorder), columns, engine_input)
+            recorder.add(values if done == 0 else values[1:])  # a later chunk repeats its start
             done = upto
-            on_progress(
-                Progress(
-                    (index + done / records) / total,
-                    f"Scenario {index + 1:,} of {total:,}, {done:,} of {records:,} records",
-                )
-            )
-        return found
+            before, share = pass_.span
+            # Exact, so the last is 1 and none is above it (review of #805).
+            fraction = _float(before + share * Fraction(done, steps))
+            on_progress(Progress(fraction, f"{pass_.words}, {done:,} of {steps:,} steps"))
+        return recorder
 
 
 def _load(workdir: Path, file: str) -> object:
@@ -253,46 +411,60 @@ _ARITHMETIC = (ZeroDivisionError, OverflowError, NotFinite)
 
 @dataclass(frozen=True)
 class _Place:
-    """A chunk of one scenario: records ``done`` to ``upto``."""
+    """A chunk of one pass: steps ``done`` to ``upto``, after those in ``before``."""
 
-    scenario: str
+    pass_: _Pass
     done: int
     upto: int
+    before: Recorder
 
 
 def _chunk(
     model: object, place: _Place, columns: list[str], engine_input: Mapping[str, Any]
 ) -> np.ndarray:
-    """One chunk's records. The model runs in steps (``dt`` 1), so every time PySD keeps
-    is a whole number of steps and its float tolerance on times drops no record (review of
-    PR #486); the row count is checked all the same. This is the one handler for values:
-    every operation is checked where it happens (``checked``) and every component is
-    computed at every step, so a value that is not a finite real number stops the run with
-    E409 at the step and component where it first appears."""
-    every = engine_input["steps_per_record"]
+    """One chunk's values at every step, its start included. The model runs in steps
+    (``dt`` 1), so every time PySD keeps is a whole number of steps and its float tolerance
+    on times drops none (review of PR #486); the row count is checked all the same. This is
+    the one handler for values: every operation is checked where it happens (``checked``) and
+    every component is computed at every step, so a value that is not a finite real number
+    stops the run with E409 at the step and component where it first appears."""
+    scenario = place.pass_.scenario
     more = {} if place.done == 0 else {"initial_condition": "current"}
     try:
         with np.errstate(all="ignore"):  # every value is checked by ``value``
             frame: Any = getattr(model, "run")(  # noqa: B009  # PySD ships no types
                 time_step=1,
-                saveper=every,
-                final_time=place.upto * every,
+                saveper=1,
+                final_time=place.upto,
                 return_columns=columns,
                 **more,
             )
     except _ARITHMETIC as stopped:
         step = int(getattr(model, "time")())  # noqa: B009  # the step that failed
         name = _failing_name(model, stopped, columns)
-        raise RunIssue(not_finite_issue(place.scenario, name, step, engine_input)) from stopped
+        growth = _growth(engine_input, _last_rows(model, place, columns))
+        raise RunIssue(not_finite_issue(place.pass_, name, step, engine_input, growth)) from stopped
     except TOO_DEEP as stopped:  # a chain of components too long for Python's stack
         name = _failing_name(model, stopped, columns)
-        raise RunIssue(too_deep_issue(place.scenario, name, engine_input)) from stopped
+        raise RunIssue(too_deep_issue(scenario, name, engine_input)) from stopped
     if len(frame) != place.upto - place.done + 1:
         raise RuntimeError(
-            f"PySD returned {len(frame):,} records for records {place.done} to {place.upto} "
-            f"of scenario {place.scenario!r}; expected {place.upto - place.done + 1}"
+            f"PySD returned {len(frame):,} values for steps {place.done} to {place.upto} "
+            f"of scenario {scenario!r}; expected {place.upto - place.done + 1}"
         )
     return np.asarray(frame[columns].to_numpy(), dtype=float)
+
+
+def _last_rows(model: object, place: _Place, columns: list[str]) -> np.ndarray:
+    """The last whole rows PySD held when a run stopped, after those of the chunks before."""
+    namespace: Mapping[str, str] = getattr(model, "namespace")  # noqa: B009
+    kept: Any = getattr(getattr(model, "output", None), "handler", None)
+    held: Mapping[str, list[float]] = getattr(kept, "ds", None) or {}
+    lists = [held.get(namespace.get(name, name), []) for name in columns]
+    whole = min((len(each) for each in lists), default=0)
+    rows = np.array([each[max(0, whole - TAIL) : whole] for each in lists], dtype=float).T
+    rows = rows[1:] if place.done > 0 and whole <= TAIL else rows  # it repeats the last row
+    return np.concatenate([place.before.tail, rows.reshape(-1, len(columns))])
 
 
 def _failing_name(model: object, stopped: BaseException, columns: list[str]) -> str | None:
@@ -322,30 +494,50 @@ _HIDDEN = (initial_name(""), step_name(""))
 
 
 def not_finite_issue(
-    scenario: str, name: str | None, step: int, engine_input: Mapping[str, Any]
+    pass_: _Pass,
+    name: str | None,
+    step: int,
+    engine_input: Mapping[str, Any],
+    growth: float | None,
 ) -> Issue:
     """E409 (spec 5 "System dynamics"): a value of the run is not a finite real number, from
     a division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a
     negative number to a power that is not whole. ``name`` is the engine name of the
-    component, when one is known; ``step`` is the step where the value first appears."""
+    component, when one is known; ``step`` is the step where the value first appears. When a
+    stock had overshot further each step (``growth``), the step is the cause, not the
+    expression (#805)."""
     ids = {
         measure["name"]: measure["measure"].split(".")[0] for measure in engine_input["measures"]
     }
     component = ids.get(name) if name is not None else None
-    when = Fraction(*engine_input["step_exact"]) * step
+    unit = engine_input["unit"]
+    when = f"{_float(pass_.step * step):g} {unit}"
     where = f"{component!r}" if component else "a value"
+    stop = f"The run of scenario {pass_.scenario!r} was stopped: "
+    if growth is not None:
+        step_text = f"{_step_text(pass_.step)} {unit}"
+        return Issue(
+            code="E409",
+            component=None,
+            path=pointer("experiments", engine_input["experiment"], "time_step"),
+            message=(
+                f"{stop}the step is too long. At a step of {step_text} the values swung above "
+                f"and below their balance, further each step, until {where} was not a finite "
+                f"real number at time {when}."
+            ),
+            hint=in_steps(pass_.step, unit, share_for(growth)) + ".",
+        )
     return Issue(
         code="E409",
         component=component,
         path="",
         message=(
-            f"The run of scenario {scenario!r} was stopped: {where} is not a finite real "
-            f"number at time {_float(when):g} {engine_input['unit']}, from a division by "
+            f"{stop}{where} is not a finite real number at time {when}, from a division by "
             "zero, the logarithm of 0 or less, an exponential beyond the largest number, or "
             "a negative number to a power that is not whole."
         ),
         hint="Guard the expression, for example with max(x, 1e-9) before ln, a division or "
-        "a power.",
+        "a power. If the values swing from step to step, divide 'time_step' by 10 instead.",
     )
 
 
@@ -373,11 +565,8 @@ def too_deep_issue(scenario: str, name: str | None, engine_input: Mapping[str, A
     )
 
 
-def _series(
-    engine_input: Mapping[str, Any], scenario: str, found: Mapping[str, list[float]]
-) -> list[Series]:
-    record = Fraction(*engine_input["record_s"])
-    times = [_float(record * k) for k in range(engine_input["records"] + 1)]
+def _series(engine_input: Mapping[str, Any], scenario: str, found: Recorder) -> list[Series]:
+    times = found.times_s()
     return [
         Series(
             scenario,
@@ -385,9 +574,10 @@ def _series(
             measure["measure"],
             measure["unit"],
             times,
-            found[measure["name"]],
+            found.curve(column),
+            found.statistics(column),
         )
-        for measure in engine_input["measures"]
+        for column, measure in enumerate(engine_input["measures"])
     ]
 
 
