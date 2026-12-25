@@ -548,7 +548,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E521 | meaning | A `trade_off` that cannot be run: no goal in its `objectives` (at `objectives`), a goal id used twice or named `objective` or `variables` (at the `id`), more than 1,000 solves for its objectives and `points` (at `points`), or a variable whose coefficients in the objective and the goals sum, in absolute value, beyond the largest float (at `objectives`; review of PR #377). A wrong `method`, `sense` or `points` is E123; a goal coefficient naming no variable E175 (#349, M20's block) |
 | E522 | meaning | A search's `objectives` given with `objective` or an `indifference_zone`, listing fewer than two, or naming one twice (#350, M20's block) |
 | E523 | engine | The model uses a feature its engine does not solve: an `expression` on `highs`, a `trade_off` on `scip` (spec 2 "Features an engine supports"); at the feature's first place, with a hint naming an engine that solves it (review of PR #381, M20's block) |
-| E524 | run | Every plan the solver gave breaks one of the model's own limits by more than its tolerance, so none is reported (spec 2 "Plan check"); at `/constraints`, with a hint about very large numbers in a limit (#787, M20's block) |
+| E524 | run | The solver has no plan that meets the model's own limits within the tolerance, so none is reported (spec 2 "Plan check"); at `/constraints`, with a hint about very large numbers in a limit (#787, M20's block) |
 | E180 | service | Edit cannot be applied (spec 3 "Model edits" lists the cases: 400, at `/edits/<n>`) |
 | E181 | service | Model changed since the stated revision |
 | E182 | service | Token missing or wrong (spec 3: 401, or a WebSocket closed with 1008) |

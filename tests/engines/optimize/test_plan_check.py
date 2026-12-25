@@ -20,7 +20,14 @@ from ithax.engines.adapter import RunIssue
 from ithax.engines.optimize import solver
 from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
 from ithax.engines.optimize.front import front
-from ithax.engines.optimize.plan_check import PlanBroken, Term, bounds_hold, plan_holds, row_holds
+from ithax.engines.optimize.plan_check import (
+    PlanBroken,
+    Term,
+    bounds_hold,
+    plan_holds,
+    row_holds,
+    row_scale,
+)
 from ithax.engines.optimize.solver import SolverStopped, solve
 from ithax.engines.optimize.translate import write_input
 from ithax.model.loading import load_document
@@ -100,12 +107,6 @@ def test_a_limit_too_large_for_every_solve_gives_no_plan() -> None:
 def test_a_row_in_tiny_numbers_is_met(scale: float, op: str, sense: str) -> None:
     """``1e-10 x >= 1e-8`` was reported as ``x = 0``: HiGHS's tolerance is absolute,
     and it takes a coefficient of 1e-9 or less as 0, which made the maximum unbounded."""
-    assert (
-        highspy.Highs().getOptionValue(  # type: ignore[no-untyped-call]
-            "small_matrix_value"
-        )[1]
-        == solver.SMALLEST_COEFFICIENT
-    )
     found = solve(one_row(scale, op, 100 * scale, sense))
     assert found.status == "optimal"
     assert found.objective == pytest.approx(100)
@@ -114,13 +115,70 @@ def test_a_row_in_tiny_numbers_is_met(scale: float, op: str, sense: str) -> None
     assert found.duals is not None and found.duals["row"] == pytest.approx(1 / scale)
 
 
-def test_a_row_that_scaling_would_take_past_the_floats_is_left_as_it_is() -> None:
-    row = LinearConstraint("row", {"x": 1e-300}, "<=", 1e300)
-    assert solver._row_scale(row) == 1.0
-    assert solver._row_scale(replace(row, rhs=1.0)) == math.ldexp(1.0, 997)
-    assert solver._row_scale(LinearConstraint("row", {"x": 0.0}, "<=", 1.0)) == 1.0
-    assert solver._row_scale(LinearConstraint("row", {"x": 3.0}, "<=", 1.0)) == 1.0
-    assert solver._row_scale(LinearConstraint("row", {"x": 5e-324}, "<=", 0.0)) == 2.0**1023
+def test_a_row_s_scale() -> None:
+    """A power of two, only for a row whose coefficients are all small, and only while the
+    right-hand side stays finite to a solver (1e20)."""
+    assert row_scale([1e-300, -1e-310], 1.0) == 1.0
+    assert row_scale([1e-300, -1e-310], 1e-290) == math.ldexp(1.0, 997)
+    assert row_scale([5e-324], 0.0) == 2.0**1023
+    assert row_scale([1e-6], 1e15) == 1.0
+    assert row_scale([0.5], 1.0) == 1.0
+    assert row_scale([0.5], 1.0, below=1.0) == 2.0
+    assert row_scale([0.0], 1.0) == row_scale([], 1.0) == row_scale([3.0, 1e-9], 1.0) == 1.0
+
+
+@pytest.mark.parametrize("kind", ["continuous", "integer"])
+@pytest.mark.parametrize("unit", [1.0, 1e-3, 1e-7, 1e-8, 1e-9, 1e-12])
+def test_the_unit_of_a_limit_does_not_change_the_answer(kind: str, unit: float) -> None:
+    """At 1e-8 HiGHS called the linear program infeasible and gave 300 for the integer one."""
+    rows = (
+        LinearConstraint("low", {"x": unit, "y": 2 * unit}, ">=", 50 * unit),
+        LinearConstraint("high", {"x": unit, "y": unit}, "<=", 31 * unit),
+    )
+    variables = tuple(Variable(name, kind, 0, 20) for name in "xy")  # type: ignore[arg-type]
+    found = solve(LinearProgram(variables, LinearObjective("minimize", {"x": 9, "y": 6}), rows))
+    assert found.status == "optimal"
+    assert found.objective == pytest.approx(210, abs=1e-4)
+
+
+def test_rounded_data_keeps_its_plan() -> None:
+    """Thirds written with six figures: the plan misses 1 by 1e-6, as HiGHS lets it."""
+    thirds = LinearConstraint("all", dict.fromkeys("abc", 0.333333), "==", 1)
+    binaries = tuple(Variable(name, "binary", None, None) for name in "abc")
+    found = solve(LinearProgram(binaries, LinearObjective("minimize", {"a": 1}), (thirds,)))
+    assert (found.status, found.values) == ("optimal", {"a": 1, "b": 1, "c": 1})
+
+
+def test_a_strict_solve_that_finds_no_plan_does_not_say_infeasible() -> None:
+    """Beside the large limit, two rows of rounded data that no plan meets strictly."""
+    rounded = (
+        LinearConstraint("one", {"p": 1, "q": 1}, "==", 1),
+        LinearConstraint("three", {"p": 3, "q": 3}, "==", 3.0000008),
+    )
+    extra = tuple(Variable(name, "continuous", 0, None) for name in "pq")
+
+    def program(limit: float) -> LinearProgram:
+        base = sites(limit, *TWO_SITES)
+        return replace(
+            base, variables=(*base.variables, *extra), constraints=(*base.constraints, *rounded)
+        )
+
+    found = solve(program(1e3))
+    assert found.status == "optimal"
+    assert found.objective == pytest.approx(675, abs=1e-4)
+    with pytest.raises(PlanBroken):
+        solve(program(1e8))
+
+
+@pytest.mark.parametrize("limit", [1e15, 1e16, 1e300])
+def test_a_coefficient_highs_refuses_gives_no_plan(limit: float) -> None:
+    options = highspy.Highs()  # type: ignore[no-untyped-call]
+    assert options.getOptionValue("large_matrix_value")[1] == solver.LARGEST_COEFFICIENT
+    assert options.getOptionValue("small_matrix_value")[1] == 1e-9  # below SMALL_ROW
+    with pytest.raises(PlanBroken):
+        solve(sites(limit, *TWO_SITES))
+    with pytest.raises(PlanBroken):
+        solve(one_row(limit, ">=", 1.0))
 
 
 # --- the steps after a broken plan ------------------------------------------------------------

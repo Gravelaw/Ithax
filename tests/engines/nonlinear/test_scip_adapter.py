@@ -25,6 +25,7 @@ from ithax.engines.nonlinear.adapter import (
 from ithax.engines.optimize.plan_check import PlanBroken
 from ithax.engines.registry import installed_adapters
 from ithax.model.loading import load_document
+from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
 from ithax.strict_json import encode_json
 from large_limits import job_shop
 from processes import processes_naming
@@ -283,9 +284,33 @@ def test_a_second_broken_plan_fails_the_run(
 ) -> None:
     (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
     answers(monkeypatch, answer(1.0), answer(1.0))
-    with pytest.raises(PlanBroken, match="E524: SCIP found only plans"):
+    with pytest.raises(PlanBroken, match="E524: SCIP found no plan"):
         ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
     assert not (tmp_path / OUTPUT_FILE).exists()
+
+
+@pytest.mark.parametrize("status", ["infeasible", "timelimit"])
+def test_a_strict_solve_with_no_plan_after_a_broken_one_proves_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str
+) -> None:
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
+    answers(monkeypatch, answer(1.0), {**answer(None, status), "solutions": 0})
+    with pytest.raises(PlanBroken):
+        ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-8, 1e-10])
+def test_a_linear_row_in_tiny_numbers_is_met(tmp_path: Path, unit: float) -> None:
+    row = LinearConstraint("row", {"x": unit}, ">=", 100 * unit)
+    x = Variable("x", "continuous", 0, None)
+    program = LinearProgram((x,), LinearObjective("minimize", {"x": 1}), (row,))
+    (tmp_path / INPUT_FILE).write_bytes(encode_json(driver_input(program)))
+    adapter = ScipAdapter()
+    adapter.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(tmp_path).solution
+    assert solution is not None
+    assert (solution["status"], solution["objective"]) == ("optimal", pytest.approx(100))
+    assert solution["constraints"]["row"]["slack"] == pytest.approx(0, abs=1e-5 * unit)
 
 
 def test_a_cancel_during_the_second_solve_writes_nothing(
@@ -319,8 +344,7 @@ def test_a_row_is_read_again_at_the_values_reported(
 
 
 def test_what_the_check_leaves_alone() -> None:
-    """No plan, an infinite value, and a row that is one constant, which the driver judges."""
-    assert _sound(AT_LEAST_4, answer(0.0, "infeasible"))
+    """An infinite value, and a row that is one constant, which the driver judges."""
     assert _sound(AT_LEAST_4, answer(None))
     assert _sound(one_row(0.0, ">=", 4.0), answer(0.0))
 

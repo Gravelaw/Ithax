@@ -34,11 +34,24 @@ from typing import Any, TypeAlias
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
-from ithax.engines.optimize.plan_check import PlanBroken, Term, bounds_hold, row_holds
+from ithax.engines.optimize.plan_check import (
+    PlanBroken,
+    Term,
+    bounds_hold,
+    row_holds,
+    row_scale,
+)
 from ithax.engines.optimize.values import clean, is_tight
 from ithax.files import atomic_write
 from ithax.model.issues import Issue
-from ithax.model.model import Expression, JsonValue, LinearProgram, Model, Variable
+from ithax.model.model import (
+    Expression,
+    JsonValue,
+    LinearConstraint,
+    LinearProgram,
+    Model,
+    Variable,
+)
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["DRIVER", "GRACE_S", "INPUT_FILE", "LOG_FILE", "OUTPUT_FILE", "ScipAdapter", "status_of"]
@@ -114,6 +127,22 @@ def _bound(value: int | float | None) -> float | None:
     return None if value is None else float(value)
 
 
+def _row(item: LinearConstraint) -> dict[str, JsonValue]:
+    """The driver's row for a constraint. A linear one in tiny numbers is multiplied by
+    ``row_scale``, given as ``scale``, which the driver does not read (#787)."""
+    scale = 1.0
+    if item.expression is None:
+        scale = row_scale(map(float, item.linear.values()), float(item.rhs))
+    linear = {name: float(coefficient) * scale for name, coefficient in item.linear.items()}
+    row: dict[str, JsonValue] = {
+        "name": item.id,
+        "expression": _expression(linear if scale != 1.0 else item.linear, item.expression),
+        "op": item.op,
+        "rhs": float(item.rhs) * scale,
+    }
+    return row if scale == 1.0 else {**row, "scale": scale}
+
+
 def driver_input(program: LinearProgram) -> dict[str, Any]:
     """The driver's input for ``program`` (``ithax_scip_driver``'s docstring)."""
     return {
@@ -130,15 +159,7 @@ def driver_input(program: LinearProgram) -> dict[str, Any]:
             "sense": program.objective.sense,
             "expression": _expression(program.objective.linear, program.objective.expression),
         },
-        "constraints": [
-            {
-                "name": item.id,
-                "expression": _expression(item.linear, item.expression),
-                "op": item.op,
-                "rhs": float(item.rhs),
-            }
-            for item in program.constraints
-        ],
+        "constraints": [_row(item) for item in program.constraints],
         # The model's solver settings, which SCIP takes as limits/time and limits/gap.
         "limits": {
             key: value
@@ -236,12 +257,14 @@ def _term(node: Node, values: Mapping[str, float], whole: Set[str]) -> Term:
     return Term(1.0, _evaluated(node, values), exact)
 
 
+def _planned(found: Mapping[str, Any]) -> bool:
+    """Whether the driver's answer has a plan to report."""
+    return status_of(found["status"], found["solutions"]) in ("optimal", "feasible")
+
+
 def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
-    """Whether the driver's answer has no plan, or one that meets every bound and row of
-    the input at the values reported. A plan with an infinite value is not judged."""
-    status = status_of(found["status"], found["solutions"])
-    if status not in ("optimal", "feasible"):
-        return True
+    """Whether the plan of the driver's answer meets every bound and row of the input at the
+    values reported. A plan with an infinite value is not judged."""
     values = _reported(given["types"], found["values"])
     known = {name: value for name, value in values.items() if value is not None}
     if len(known) != len(values):
@@ -335,14 +358,15 @@ class ScipAdapter:
         if found is None:
             return
         given = read_json_object_file(workdir / INPUT_FILE)
-        if not _sound(given, found):
+        if _planned(found) and not _sound(given, found):
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
             atomic_write(workdir / STRICT_INPUT_FILE, encode_json(strict))
             on_progress(Progress(0.5, "The plan breaks a limit: solving again, strictly"))
             found = self._solved(workdir, STRICT_INPUT_FILE, cancel)
             if found is None:
                 return
-            if not _sound(given, found):
+            # The first solve found a plan, so none from the strict one proves nothing.
+            if not (_planned(found) and _sound(given, found)):
                 raise PlanBroken("SCIP")
         atomic_write(output, encode_json(found))
         on_progress(Progress(1.0, "Solved with SCIP"))
@@ -394,6 +418,8 @@ class ScipAdapter:
         constraints = {}
         for item in given["constraints"]:
             slack = _slack(item["op"], found["activities"].get(item["name"]), item["rhs"])
+            if slack is not None:
+                slack /= item.get("scale", 1.0)
             constraints[item["name"]] = {
                 "tight": slack is not None and is_tight(slack),
                 "slack": slack,

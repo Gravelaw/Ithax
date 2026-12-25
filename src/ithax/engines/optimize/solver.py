@@ -42,10 +42,10 @@ slacks and the objective are read at the values reported, so they agree with the
 
 A plan is reported only when it meets the model's own limits at the values reported
 (``plan_check``, #787): rounding a yes/no variable HiGHS holds at 2.9e-7 to 0 breaks a limit
-such as ``ship <= 1e8 open``. ``_checked`` solves such a program again with HiGHS's smallest
-useful tolerances (``_STRICT``) and each row of small coefficients scaled up by a power of two,
-then with the whole variables fixed at their values. When none of these plans holds, the
-solve ends with ``PlanBroken`` (E524), never with a status.
+such as ``ship <= 1e8 open``. ``_checked`` solves such a program again with small tolerances
+(``_STRICT``) and each row of coefficients below 1 scaled up by a power of two (rows below
+``SMALL_ROW`` always are), then with the whole variables fixed at their values. When none of
+these plans holds, the solve ends with ``PlanBroken`` (E524), never with a status.
 
 Two cases never reach HiGHS, because Pyomo cannot express them: a constraint with no
 terms, whose left-hand side is the constant 0, is judged here (a violated one makes the
@@ -67,15 +67,15 @@ import pyomo.environ as pyo
 from pyomo.contrib.solver.common.factory import SolverFactory
 from pyomo.contrib.solver.common.results import Results, TerminationCondition
 
-from ithax.engines.optimize.plan_check import PlanBroken, plan_holds
+from ithax.engines.optimize.plan_check import SMALL_ROW, PlanBroken, plan_holds, row_scale
 from ithax.engines.optimize.values import NOISE_ULPS, TIGHT_TOLERANCE, clean, is_tight
 from ithax.model.exact import reported
 from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings
 
 __all__ = [
+    "LARGEST_COEFFICIENT",
     "NOISE_ULPS",
     "PROVEN_GAP",
-    "SMALLEST_COEFFICIENT",
     "TIGHT_TOLERANCE",
     "Outcome",
     "SolverStopped",
@@ -97,8 +97,8 @@ Status = Literal["optimal", "feasible", "infeasible", "unbounded"]
 #: program's answer optimal (HiGHS 1.16.0's option default; spec 2 "Benchmark results").
 PROVEN_GAP = 1e-4
 
-#: HiGHS takes a coefficient of a row this small or smaller as 0 (``small_matrix_value``).
-SMALLEST_COEFFICIENT = 1e-9
+#: HiGHS refuses a program with a coefficient of a row this large (``large_matrix_value``).
+LARGEST_COEFFICIENT = 1e15
 
 #: Termination conditions that stop a solve at a limit, with a plan if HiGHS found one.
 _LIMITS = frozenset(
@@ -201,18 +201,7 @@ def _holds(constraint: LinearConstraint) -> bool:
     return constraint.rhs == 0
 
 
-def _row_scale(constraint: LinearConstraint) -> float:
-    """The power of two that brings a row whose coefficients are all below 1 to a largest one
-    between 1 and 2, so HiGHS, whose tolerance is absolute, sees the row (#787); 1 for any
-    other row, and where a scaled number would leave the floats."""
-    largest = max(abs(float(c)) for c in constraint.linear.values())
-    if not 0.0 < largest < 1.0:
-        return 1.0
-    scale = math.ldexp(1.0, min(1 - math.frexp(largest)[1], 1023))
-    return scale if math.isfinite(float(constraint.rhs) * scale) else 1.0
-
-
-def _pyomo_model(program: LinearProgram, *, scaled: bool = False) -> _Built:
+def _pyomo_model(program: LinearProgram, small: float = SMALL_ROW) -> _Built:
     model = pyo.ConcreteModel()
     variables: dict[str, Any] = {}
     for variable in program.variables:
@@ -237,7 +226,7 @@ def _pyomo_model(program: LinearProgram, *, scaled: bool = False) -> _Built:
     for constraint in program.constraints:
         if not constraint.linear:
             continue
-        scale = _row_scale(constraint) if scaled else 1.0
+        scale = row_scale(map(float, constraint.linear.values()), float(constraint.rhs), small)
         if scale != 1.0:
             scales[constraint.id] = scale
         body = pyo.quicksum(
@@ -356,6 +345,12 @@ def solve(
         }
         # A program with no variables is a linear one: its gap is 0 (review of PR #375).
         return Outcome("optimal", 0.0, {}, cleaned, dict.fromkeys(constant, 0.0), gap=0.0)
+    if any(
+        abs(float(coefficient)) >= LARGEST_COEFFICIENT
+        for row in program.constraints
+        for coefficient in row.linear.values()
+    ):
+        raise PlanBroken("HiGHS")
     given = dict(options or {})
     answer = _checked(program, continuous, given, stop)
     if answer.outcome.status != "optimal" or not probe:  # nor are a trade-off's points (#349)
@@ -366,12 +361,17 @@ def solve(
 @dataclass(frozen=True)
 class _Answer:
     """One solve's outcome, how the program was given to HiGHS, and HiGHS's bound on the
-    objective (``None`` when it gave none)."""
+    objective (``None`` when it gave none); ``small`` is ``row_scale``'s ``below``."""
 
     outcome: Outcome
     options: Mapping[str, object]
-    scaled: bool = False
+    small: float = SMALL_ROW
     bound: float | None = None
+
+    @property
+    def planned(self) -> bool:
+        """Whether the answer has a plan."""
+        return self.outcome.status in ("optimal", "feasible")
 
 
 def _checked(
@@ -380,21 +380,24 @@ def _checked(
     given: Mapping[str, object],
     stop: Callable[[], bool],
 ) -> _Answer:
-    """The first answer whose plan meets the program's own limits (#787): HiGHS as it is set
-    (with its rows scaled when it would leave a coefficient out, whatever its status then says),
+    """The first answer whose plan meets the program's own limits (#787): HiGHS as it is set,
     then with ``_STRICT``, then with the whole variables fixed at the values found, a plan
-    whose gap is taken to the bound of the solve before. ``PlanBroken`` when none does;
+    whose gap is taken to the bound of the solve before. Once a solve has found a plan, a
+    strict one that finds none proves nothing: rounded data can meet a limit within the
+    check's tolerance and not within the strict one. ``PlanBroken`` when no plan holds;
     ``SolverStopped`` when ``stop`` is true before a further solve."""
-    answer = _attempt(program, continuous, given, scaled=_drops_a_coefficient(program))
-    if _sound(program, answer):
+    answer = _attempt(program, continuous, given)
+    if not answer.planned or _sound(program, answer):
         return answer
     if stop():
         raise SolverStopped("cancelled")
     strict = {**given, **_STRICT}
     try:
-        answer = _attempt(program, continuous, strict, scaled=True)
+        again = _attempt(program, continuous, strict, small=1.0)
     except SolverStopped:
-        pass  # a limit reached with no plan: the first plan's whole values are left to try
+        again = answer  # a limit reached with no plan
+    if again.planned:
+        answer = again
     if _sound(program, answer):
         return answer
     if stop():
@@ -405,20 +408,9 @@ def _checked(
     return fixed
 
 
-def _drops_a_coefficient(program: LinearProgram) -> bool:
-    """Whether HiGHS would take a coefficient of a row as 0, which can make a program with an
-    optimum unbounded or infeasible."""
-    return any(
-        0.0 < abs(float(coefficient)) <= SMALLEST_COEFFICIENT
-        for row in program.constraints
-        for coefficient in row.linear.values()
-    )
-
-
 def _sound(program: LinearProgram, answer: _Answer) -> bool:
-    """Whether an answer has no plan, or one that meets the program's limits."""
-    outcome = answer.outcome
-    return outcome.status not in ("optimal", "feasible") or plan_holds(program, outcome.values)
+    """Whether an answer's plan meets the program's limits."""
+    return plan_holds(program, answer.outcome.values)
 
 
 def _fixed(
@@ -435,7 +427,7 @@ def _fixed(
         for item in program.variables
     )
     try:
-        found = _attempt(replace(program, variables=held), True, options, scaled=True)
+        found = _attempt(replace(program, variables=held), True, options, small=1.0)
     except SolverStopped:
         return None
     if found.outcome.status != "optimal" or not _sound(program, found):
@@ -448,7 +440,7 @@ def _fixed(
         gap=reported(exact),
         duals=None,
     )
-    return _Answer(outcome, options, True, answer.bound)
+    return _Answer(outcome, options, 1.0, answer.bound)
 
 
 def _attempt(
@@ -456,11 +448,11 @@ def _attempt(
     continuous: bool,
     options: Mapping[str, object],
     *,
-    scaled: bool,
+    small: float = SMALL_ROW,
 ) -> _Answer:
     """One solve of ``program`` as HiGHS answers it, its plan not yet checked; one more
     without presolve when HiGHS leaves infeasible or unbounded open."""
-    built = _pyomo_model(program, scaled=scaled)
+    built = _pyomo_model(program, small)
     results = _solve_once(built.model, options)
     if results.termination_condition == TerminationCondition.infeasibleOrUnbounded:
         results = _solve_once(built.model, {**options, **_PRESOLVE_OFF})
@@ -468,7 +460,7 @@ def _attempt(
     if status is None:
         raise SolverStopped(results.termination_condition.name)
     if status not in ("optimal", "feasible"):
-        return _Answer(_nothing(status), options, scaled)
+        return _Answer(_nothing(status), options, small)
     exact = exact_gap(results, continuous)
     if status == "optimal" and (exact is None or exact > Fraction(PROVEN_GAP)):
         status = "feasible"
@@ -496,7 +488,7 @@ def _attempt(
         float(pyo.value(built.model.objective)), _size(program.objective.linear, values)
     )
     outcome = Outcome(status, objective, values, slacks, duals, gap=reported(exact))
-    return _Answer(outcome, options, scaled, results.objective_bound)
+    return _Answer(outcome, options, small, results.objective_bound)
 
 
 def _reported_values(program: LinearProgram, built: _Built) -> dict[str, float]:
@@ -570,7 +562,7 @@ def _has_alternate(program: LinearProgram, answer: _Answer, stop: Callable[[], b
     started only while ``stop`` is false."""
     outcome = answer.outcome
     assert outcome.objective is not None
-    built = _pyomo_model(program, scaled=answer.scaled)
+    built = _pyomo_model(program, answer.small)
     model = built.model
     goal = pyo.quicksum(
         float(program.objective.linear.get(name, 0)) * var for name, var in built.variables.items()
