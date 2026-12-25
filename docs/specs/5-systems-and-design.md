@@ -1,10 +1,10 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.16 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.17 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.16 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** Version 0.17 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
@@ -389,9 +389,9 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | No input makes a calculator raise, and none takes more time or memory than its stated limit ("Reliability and maintenance", Limits) | M24 | agent | `tests/properties/test_calculators_never_raise.py`; `tests/calculators/test_bounded.py` (`test_a_child_past_its_time_is_ended`, `test_a_child_past_its_memory_is_ended`) |
 | Every calculator that `GET /v1/calculators` lists is answered through the route and through MCP's `calculate` with the same result | M24 | agent | `test_each_calculator_answers_the_same_through_the_route_and_through_mcp` in `tests/mcp/test_mcp_write_tools.py` |
 | A user fills in, runs and reads each calculator in the interface, with its citation | M24 | agent | `ui/e2e/calculators.spec.ts` (`every calculator answers its published worked example`) and `ui/src/calculators/CalculatorsScreen.test.tsx` |
-| Each calculator of statistics, quality and money reproduces its published worked example ("Benchmarks") | M36 | agent | `tests/calculators/test_comparing.py`, `test_regression.py`, `test_quality.py`, `test_money.py` and `test_decisions.py` |
-| `compare_groups` answers yes, no or not enough data, and says no only against a difference that matters | M36 | agent | `tests/calculators/test_comparing.py` |
-| Every answer of an M36 calculator says in plain words what it does not show | M36 | agent | `tests/calculators/test_calculators.py` |
+| Each calculator of statistics, quality and money reproduces its published worked example ("Benchmarks") | M36 | agent | `tests/calculators/test_comparing.py` (`test_the_two_processes_of_nist`, `test_the_analysis_of_variance_of_nist`, `test_the_intervals_of_tukey`, `test_the_intervals_of_games_and_howell`, `test_the_certified_analysis_of_variance`), `test_regression.py` (`test_the_certified_values_of_longley`), `test_quality.py` (`test_the_flow_rates_of_nist`, `test_the_defects_of_25_wafers`, `test_the_share_defective_of_30_wafers`), `test_money.py` (`test_the_sample_loan_estimate`, `test_the_net_present_value_of_the_circular`, `test_the_payback_of_the_handbook`, `test_the_rate_of_return_of_five_years_and_of_four`) and `test_decisions.py` (`test_the_market_study_of_the_abc_company`) |
+| `compare_groups` answers yes, no or not enough data, and says no only against a difference that matters | M36 | agent | `test_the_verdict` in `tests/calculators/test_comparing.py` |
+| Every answer of an M36 calculator says in plain words what it does not show | M36 | agent | `test_an_answer_of_statistics_quality_or_money_says_what_it_does_not_show` in `tests/calculators/test_calculators.py`, and `test_what_it_does_not_show...` of each calculator's tests |
 | Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent | Not met as written: no published worked example has been found. `benchmarks/failure_preventive` checks the availability, not the cost rate (#357) |
 | Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25, M25a), after M22 | agent | M23: `test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here` in `tests/runs/test_remote_sshd.py` (CI job `remote`) |
 | The bundled engines of spec 5 run on native Windows, and OpenModelica installs there with the documented steps | M27 | agent or owner | |
@@ -405,16 +405,20 @@ Unreleased:
 - 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): `stock` gains `can_be_negative`, and a run says when a stock without it first fell below zero.
 - 2026-12-25, the stock-and-flow diagram and the drawing of agent models (#585, #586, M23a): the "Canvas style" note says they are built.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
+- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
+- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
+- 2026-12-25, the step of an agent model (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Agent-based models" adds "Steps that are too long", with W207 and the step of a new model; the label states an agent run's step; "Benchmarks" adds the fast SIR peak.
+- 2026-12-25, a step that is too long, and statistics over every step (#805, #808, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Statistic definitions" takes `max`, `min`, `time_of_max` and `mean` over every step, not over the records; "System dynamics" repeats a run at half its step, with W212 when a key number moves, and E409 names the step when the values swung further each step; "Benchmarks" adds the two-stock cycle and the stock that empties.
+
+2026-12-25, version 0.17, M36 closed (#952):
+
+- 2026-12-25, M36 closed (#952): the acceptance rows of M36 name their tests.
 - 2026-12-25, `decision_tree` is built (#950), as "Statistics, quality and money" says.
 - 2026-12-25, `loan` and `investment` are built (#950), as "Statistics, quality and money" says.
 - 2026-12-25, the three control charts are built (#949): "Statistics, quality and money" says which point a run rule flags, that a share has no limit above 1, which points show nothing of chance and are refused, and when the answer is *not enough data*.
 - 2026-12-25, `linear_regression` is built (#948): "Statistics, quality and money" says when a factor that the others give is refused, refuses an outcome that is constant, counts values that differ by no more than rounding as alike (also in `compare_groups`), and says what else `not_shown` names.
 - 2026-12-25, `compare_groups` is built (#948; `docs/decisions/2026-12-25-statsmodels-dependency.md`): "Statistics, quality and money" compares at most eight groups each with its own spread.
 - 2026-12-25, M36's calculators named with their examples (#947; `docs/research/m36-statistics.md`, `docs/decisions/2026-12-25-m36-calculators.md`): "Statistics, quality and money" is added, with fourteen benchmarks and three acceptance rows.
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
-- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
-- 2026-12-25, the step of an agent model (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Agent-based models" adds "Steps that are too long", with W207 and the step of a new model; the label states an agent run's step; "Benchmarks" adds the fast SIR peak.
-- 2026-12-25, a step that is too long, and statistics over every step (#805, #808, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Statistic definitions" takes `max`, `min`, `time_of_max` and `mean` over every step, not over the records; "System dynamics" repeats a run at half its step, with W212 when a key number moves, and E409 names the step when the values swung further each step; "Benchmarks" adds the two-stock cycle and the stock that empties.
 
 2026-12-25, version 0.16, M24 closed (#784):
 

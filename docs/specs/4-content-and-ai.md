@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.22 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.23 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -556,7 +556,6 @@ Unreleased:
 
 - 2026-12-25, a stock that falls below zero (#818, M23a): "Finding rules" adds `below_zero`, with its place in the order.
 - 2026-12-25, both spec 5 lessons run to their result in the interface (#587, M23a): "Template library" says when a template is left out of the gallery.
-- 2026-12-25, a file's rows (#951, M36): "MCP tools": `list_calculators` gives `rows` too, as `GET /v1/calculators` does.
 - 2026-12-25, the drawing of agent models (#586, M23a): Home lists the epidemic template, so all twelve.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): Home lists the drug infusion template.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
@@ -713,3 +712,5 @@ Unreleased:
   Version 1.21.
 - 2026-12-25, absenteeism (#782, M24): "Finding rules", `pool_use`, gives a pool with `absenteeism` the words "of the time it was available" and judges it idle too.
   Version 1.22.
+- 2026-12-25, a file's rows (#951, M36): "MCP tools": `list_calculators` gives `rows` too, as `GET /v1/calculators` does.
+  Version 1.23.
