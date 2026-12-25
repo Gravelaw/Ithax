@@ -231,6 +231,7 @@ Rules that apply across blocks:
 - **Schedule.** The scheduled capacity of the target at time t is the sum of the `capacity` of every shift with `start` ≤ t mod `period` < `end`, and 0 where no shift is listed.
   Shifts of one schedule do not overlap: a shift that starts before another ends and ends after it starts is E198 (spec 1), and shifts that touch (one ends where the next starts) do not overlap (M4-29, #256); so at most one shift is listed at each instant.
   It never exceeds the target's own `capacity` (its nominal capacity): a larger value is taken as the nominal capacity, since the target has no more units.
+  So the units on shift are the smaller of the two numbers, and raising one alone can change nothing; spec 1's W206 warns when they do not match (#803).
   The capacity at time 0 applies before any other event, and each later change is an event at its instant, run in scheduling order with the others due then ("Simultaneous events").
   When the scheduled capacity rises, waiting items start at that instant, in the order the discipline gives.
   When it falls, no unit stops an item: a unit holding an item finishes it (and, if refused, holds it until it moves), and an item starts only while fewer units hold items than are available.

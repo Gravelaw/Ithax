@@ -46,7 +46,7 @@
         "target": "till",
         "shifts": [
           {
-            "start": "6 h",
+            "start": "0 h",
             "end": "24 h",
             "capacity": 1
           }
