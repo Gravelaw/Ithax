@@ -361,7 +361,7 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 - **`idle_capacity`** is judged among servers; "no `schedule`" means none on the server or on the pool it names.
   A server with a `failure` is judged and is "idle {idle} of the time it was available".
 - **`pool_use`** (M19, #257) reuses the two utilization thresholds, so `finding_thresholds` keeps its five keys.
-  `{servers}` are the servers whose `pool` names it, in model order (a pool no server names ends after "of the time"); a pool a `schedule` changes is "busy {utilization} of the time it was available" and is not judged idle, as `idle_capacity` treats a scheduled server; a pool with `absenteeism` has the same words, busy or idle, and is judged for both, since its utilization is over the units that came (#782).
+  `{servers}` are the servers whose `pool` names it, in model order (a pool no server names ends after "of the time"); a pool a `schedule` changes is "busy {utilization} of the time it was available" and is not judged idle, as `idle_capacity` treats a scheduled server; a pool with `absenteeism` and no schedule has the same words, busy or idle, and is judged for both, since its utilization is over the units that came (#782).
   `bottleneck`, `idle_capacity` and the key metrics still judge servers only.
   On the clinic template the nurses (0.80) are silent: `tests/findings/fixtures/pool_use_silent.json`; with patients every 4.5 min they are at 0.889 and it fires: `pool_use_fires.json`.
 - **`not_enough_runs`.** Key metrics are taken in the order the table names them, each once, the busiest server as `bottleneck` picks it.
