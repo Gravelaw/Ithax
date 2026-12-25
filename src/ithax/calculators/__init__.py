@@ -8,7 +8,9 @@ raises: what is wrong with one is an issue at its place.
 
 from ithax.calculators.calculator import Answer, Calculation, Calculator, Citation, Table, Value
 from ithax.calculators.ergonomics import NIOSH_LIFTING
+from ithax.calculators.fault_trees import FAULT_TREE
 from ithax.calculators.human_reliability import SPAR_H
+from ithax.calculators.life_data import LIFE_DATA
 from ithax.calculators.reliability import BLOCK_DIAGRAM, REDUNDANT_MTTF
 
 __all__ = [
@@ -22,5 +24,5 @@ __all__ = [
 ]
 
 #: Every calculator by its kind, in the order they are listed.
-_LISTED = (NIOSH_LIFTING, SPAR_H, BLOCK_DIAGRAM, REDUNDANT_MTTF)
+_LISTED = (NIOSH_LIFTING, SPAR_H, LIFE_DATA, BLOCK_DIAGRAM, REDUNDANT_MTTF, FAULT_TREE)
 CALCULATORS: dict[str, Calculator] = {item.kind: item for item in _LISTED}

@@ -50,6 +50,9 @@ PACKAGING = ROOT / "packaging" / "linux"
 LOCK = PACKAGING / "requirements.lock"
 BUILD_CONSTRAINTS = PACKAGING / "build-constraints.txt"
 LICENCES = PACKAGING / "licences.json"
+# The distributions of the lock that PyPI has no wheel of: pure Python, built from the source
+# archive the lock pins (docs/decisions/2026-12-25-faultree-dependency.md).
+SOURCE_ONLY = ("astutils",)
 APPIMAGE = PACKAGING / "appimage"
 
 PYTHON_RELEASE = "20261020"
@@ -650,7 +653,9 @@ def build(out: Path, prebuilt: bool) -> Path:
         )
         install: list[str | Path] = [python, "-I", "-m", "pip", "install", "--no-deps"]
         install += ["--disable-pip-version-check", "--root-user-action=ignore", "--no-compile"]
-        _run([*install, "--only-binary=:all:", "--require-hashes", "-r", LOCK])
+        from_source = [f"--no-binary={name}" for name in SOURCE_ONLY]
+        from_source += ["--build-constraint", str(BUILD_CONSTRAINTS)]
+        _run([*install, "--only-binary=:all:", *from_source, "--require-hashes", "-r", LOCK])
         _run([*install, *sorted(wheels.glob("ithax-*.whl"))])
 
         installed = installed_distributions(python)
