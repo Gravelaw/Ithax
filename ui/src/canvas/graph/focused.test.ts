@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { focusedSelection } from "./focused";
 
-const NODES = [{ id: "till", selected: true }, { id: "exit" }];
+const NODES = [
+  { id: "till", selected: true },
+  { id: "exit" },
+  { id: "ghost:shut", selectable: false },
+];
 const EDGES = [
   { id: "a", type: "connection", data: { index: 3 } },
   { id: "b", type: "connection", data: { index: 4 }, selected: true },
@@ -36,6 +40,7 @@ describe("focusedSelection", () => {
 
   it("is nothing away from the items", () => {
     expect(focusedSelection(document.createElement("div"), NODES, EDGES)).toBeNull();
+    expect(focusedSelection(inside("node", "ghost:shut"), NODES, EDGES)).toBeNull();
     expect(focusedSelection(inside("node", "gone"), NODES, EDGES)).toBeNull();
     expect(focusedSelection(null, NODES, EDGES)).toBeNull();
   });
