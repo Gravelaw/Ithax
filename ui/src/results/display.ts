@@ -14,6 +14,7 @@
 
 import { readNumber } from "../canvas/model";
 import { own } from "../canvas/own";
+import { counted } from "../components/counts";
 
 /** Seconds in each Phase 1 time unit (spec 1 "Quantities"; `ithax.model.units.UNIT_SIZES`). */
 const SECONDS: Readonly<Record<string, number>> = { s: 1, min: 60, h: 3_600, d: 86_400 };
@@ -332,4 +333,15 @@ export function metricPhrase(metric: string): string {
   const statistic = metric.slice(dot + 1);
   const words = own<string>(STATISTICS, statistic) ?? statistic.replace(/[._]/g, " ");
   return component === "model" ? `the ${words}` : `the ${words} at ${component}`;
+}
+
+/** Seconds as a clock tells them: "42 s", "1 min 5 s", "2 h 3 min". */
+export function clockText(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  if (whole < 60) return `${whole} s`;
+  const [large, small, ...units] =
+    whole < 3600
+      ? ([Math.floor(whole / 60), whole % 60, "min", "s"] as const)
+      : ([Math.floor(whole / 3600), Math.floor((whole % 3600) / 60), "h", "min"] as const);
+  return `${counted(large)} ${units[0]}${small === 0 ? "" : ` ${small} ${units[1]}`}`;
 }

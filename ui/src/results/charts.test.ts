@@ -226,6 +226,13 @@ describe("over time", () => {
       );
     expect(named(overTimeOption(share))).toEqual([true, true]);
     expect(named(overTimeOption(queue))).toEqual([false]);
+    // The last time's label ends with the axis where names stand beside it (issue 799).
+    const last = (draw: Draw) =>
+      (drawn(draw).xAxis.axisLabel as { alignMaxLabel?: string }).alignMaxLabel;
+    expect([last(overTimeOption(share)), last(overTimeOption(queue))]).toEqual([
+      "right",
+      undefined,
+    ]);
   });
 });
 

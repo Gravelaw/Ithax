@@ -14,7 +14,7 @@
  * (`"200 h"`); the service's issues say what is wrong with one.
  */
 import { MinusCircleIcon, PlusIcon } from "@phosphor-icons/react";
-import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project } from "../api/types";
 import type { Route } from "../app/router";
@@ -30,7 +30,7 @@ import { experiments, parameterOf, shown, splitQuantity, TIME_UNITS } from "../c
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
-import { NOTICE_MS, RUN_WAIT, RunButton, runBlocked, useRun } from "../canvas/Toolbar";
+import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
 import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
@@ -49,11 +49,15 @@ import {
   listOf,
   type MetricConstraint,
   type MetricObjective,
+  type ModelPlan,
   metricNames,
   moveScenarioPlan,
+  named,
   nextName,
   parameterKind,
   renameObjectivePlan,
+  renameScenarioPlan,
+  roundedIn,
   type Scenario,
   scenarioColumns,
   scenariosOf,
@@ -64,6 +68,7 @@ import {
   setFieldPlan,
   typedValue,
 } from "./experiment";
+import { AddForm, NameInput } from "./Names";
 import { RunCount } from "./RunCount";
 
 /** The issues at `path` or inside it. */
@@ -107,12 +112,20 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
   const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? {}) : {};
   const [chosen, setChosen] = useState<string | null>(null);
   const unsaved = useRef<Unsaved>(new Map());
+  const onCanvas = () => project && onGo({ screen: "canvas", projectId: project.id });
   return (
     <ModelScreen
       client={client}
       project={project}
       toolbar={toolbar}
       heading="Experiment"
+      reason={(state) =>
+        project === null ||
+        state.model === null ||
+        shownExperiment(state.model, chosen) === undefined ? null : (
+          <RunReason state={state} onErrors={onCanvas} />
+        )
+      }
       tools={({ state, session, writes }) => {
         const shown = state.model === null ? undefined : shownExperiment(state.model, chosen);
         return project === null || shown === undefined ? null : (
@@ -138,11 +151,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
               A plan has no experiments: it is solved once, so it has no run length, repeat runs or
               scenarios. Its goal and limits are set on the Canvas.
             </p>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => project && onGo({ screen: "canvas", projectId: project.id })}
-            >
+            <button type="button" className="secondary" onClick={onCanvas}>
               Go to the canvas
             </button>
           </section>
@@ -156,6 +165,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
             reader={{ client, projectId: project?.id ?? null }}
             chosen={chosen}
             onChoose={setChosen}
+            onCanvas={onCanvas}
           />
         )
       }
@@ -207,7 +217,6 @@ function RunExperiment({
         if (runBlocked(session.getState())?.pointer === "busy") wait();
         else run();
       }}
-      onErrors={() => onGo({ screen: "canvas", projectId })}
     />
   );
 }
@@ -230,12 +239,14 @@ function Experiments({
   reader,
   chosen,
   onChoose,
+  onCanvas,
   ...parts
 }: Parts & {
   types: Record<string, ComponentType>;
   reader: Reader;
   chosen: string | null;
   onChoose: (id: string) => void;
+  onCanvas: () => void;
 }) {
   const { model, writes, readOnly } = parts;
   const busy = useBusy();
@@ -264,14 +275,10 @@ function Experiments({
           ))}
         </ul>
         <AddForm
-          label="New experiment id"
-          button="Add experiment"
+          what="experiment"
+          taken={listed.map((item) => item.id)}
           readOnly={readOnly}
           onAdd={(id) => {
-            if (listed.some((item) => item.id === id)) {
-              writes.say(`The model already has an experiment ${id}.`);
-              return;
-            }
             void writes
               .edit(`add experiment ${id}`, (current) =>
                 experiments(current).some((item) => item.id === id)
@@ -304,53 +311,10 @@ function Experiments({
           <p className="muted">No experiments yet. Add one to set how the model is run.</p>
         </section>
       ) : (
-        <ExperimentForm {...parts} experiment={experiment} reader={reader} />
+        <ExperimentForm {...parts} experiment={experiment} reader={reader} onCanvas={onCanvas} />
       )}
       <Optimization {...parts} experiment={experiment} types={types} />
     </div>
-  );
-}
-
-/** A box and a button that adds something by the typed id; the draft goes with the model. */
-function AddForm({
-  label,
-  button,
-  readOnly,
-  onAdd,
-}: {
-  label: string;
-  button: string;
-  readOnly: boolean;
-  onAdd: (id: string) => void;
-}) {
-  const busy = useBusy();
-  const id = useId();
-  const [text, setText] = useDraft("");
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const typed = text.trim();
-    setText("");
-    if (typed !== "") onAdd(typed);
-  };
-  return (
-    <form className="add-form" onSubmit={submit}>
-      <label htmlFor={id} className="field-label">
-        {label}
-      </label>
-      <div className="add-row">
-        <input
-          id={id}
-          className="mono"
-          value={text}
-          readOnly={readOnly}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <button type="submit" className="secondary" {...lock(readOnly, busy)}>
-          <PlusIcon aria-hidden="true" size={14} />
-          {button}
-        </button>
-      </div>
-    </form>
   );
 }
 
@@ -361,9 +325,11 @@ function ExperimentForm({
   writes,
   experiment,
   reader,
+  onCanvas,
 }: Parts & {
   experiment: Experiment;
   reader: Reader;
+  onCanvas: () => void;
 }) {
   const at = experimentPointer(model, experiment.id) ?? "";
   const scenarios = scenariosOf(experiment);
@@ -402,6 +368,7 @@ function ExperimentForm({
         writes={writes}
         experiment={experiment}
         scenarios={scenarios}
+        onCanvas={onCanvas}
       />
       <RunCount {...reader} model={model} experiment={experiment} />
     </section>
@@ -552,17 +519,34 @@ function Scenarios({
   writes,
   experiment,
   scenarios,
-}: Parts & { experiment: Experiment; scenarios: Scenario[] }) {
+  onCanvas,
+}: Parts & { experiment: Experiment; scenarios: Scenario[]; onCanvas: () => void }) {
   const busy = useBusy();
   const columns = scenarioColumns(model, scenarios);
+  const names = scenarios.map((item) => item.id);
   const ordered = canOrder(experiment);
+  const renamed = named(experiment);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Sends a change of the scenarios; `false`, and a notice, if it would round a value kept. */
+  const change = (label: string, plan: ModelPlan, typed?: string) => {
+    let rounded: string | null = null;
+    const answer = writes.edit(label, (current) => {
+      const edits = plan(current);
+      rounded = roundedIn(edits, typed);
+      return rounded === null ? edits : null;
+    });
+    if (rounded === null) return answer;
+    writes.say(
+      `Not changed: a scenario sets ${rounded} to a whole number too large for this screen to keep exactly. Change that value first, or make this change in the model file or with an assistant.`,
+    );
+    return false;
+  };
   const written = scenarios.filter((scenario) => isAsWritten(model, scenario));
   const { row, controls, said } = useRowOrder({
-    names: scenarios.map((item) => item.id),
+    names,
     off: readOnly || busy,
     onMove: (from, to) =>
-      void writes.edit(
+      void change(
         `move scenario ${scenarios[from]?.id}`,
         moveScenarioPlan(experiment.id, from, to),
       ),
@@ -596,11 +580,28 @@ function Scenarios({
             </thead>
             <tbody>
               {scenarios.map((scenario, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: two scenarios may share an id until the service reports it
-                <tr key={`${scenario.id}-${index}`} {...(ordered ? row(index) : {})}>
+                // biome-ignore lint/suspicious/noArrayIndexKey: a renamed row keeps its boxes, and so the focus in one
+                <tr key={index} {...(ordered ? row(index) : {})}>
                   {ordered ? <td>{controls(index)}</td> : null}
                   <th scope="row">
-                    <span className="mono">{scenario.id}</span>{" "}
+                    {renamed ? (
+                      <NameInput
+                        id={`scenario-${index}-name`}
+                        what="scenario"
+                        label={`Name of scenario ${scenario.id}`}
+                        value={scenario.id}
+                        taken={names.filter((name) => name !== scenario.id)}
+                        readOnly={readOnly}
+                        onRename={(name) =>
+                          change(
+                            `rename scenario ${scenario.id} to ${name}`,
+                            renameScenarioPlan(experiment.id, scenario.id, name),
+                          )
+                        }
+                      />
+                    ) : (
+                      <span className="mono">{scenario.id}</span>
+                    )}{" "}
                     {written.includes(scenario) ? (
                       <span className="as-written">as written</span>
                     ) : null}
@@ -614,7 +615,7 @@ function Scenarios({
                         placeholder={shown(parameterOf(model, name)?.value)}
                         readOnly={readOnly}
                         onCommit={(text) =>
-                          void writes.edit(
+                          change(
                             `set ${name} in scenario ${scenario.id}`,
                             scenarioValuePlan(
                               experiment.id,
@@ -624,6 +625,7 @@ function Scenarios({
                                 ? undefined
                                 : typedValue(parameterKind(model, name), text),
                             ),
+                            name,
                           )
                         }
                       />
@@ -653,7 +655,9 @@ function Scenarios({
               ))}
             </tbody>
           </table>
-          <p className="hint">One column per parameter; an empty cell uses its value.</p>
+          {columns.length > 0 ? (
+            <p className="hint">One column per parameter; an empty cell uses its value.</p>
+          ) : null}
           {ordered ? (
             <p className="hint">
               Results compare each scenario with those above it, as the lower one minus the upper
@@ -663,6 +667,17 @@ function Scenarios({
           {said}
         </div>
       )}
+      {columns.length === 0 ? (
+        <div className="no-parameters">
+          <p>
+            Scenarios differ in the values of the model's parameters, and this model has none yet.
+            Add one in the Parameters panel of the canvas, and use it for a setting of a block.
+          </p>
+          <button type="button" className="secondary small-button" onClick={onCanvas}>
+            Go to the canvas
+          </button>
+        </div>
+      ) : null}
       {scenarios.length > 0 && written.length === 0 ? (
         <div className="not-written">
           <p>
@@ -673,14 +688,14 @@ function Scenarios({
             type="button"
             className="secondary small-button"
             {...lock(readOnly, busy)}
-            onClick={() =>
-              void writes
-                .edit("add the model as written", addWrittenPlan(experiment.id))
-                .then((result) => {
-                  // The button goes with what it said (WCAG 2.4.3).
-                  if (result?.kind === "ok") heading.current?.focus();
-                })
-            }
+            onClick={() => {
+              const answer = change("add the model as written", addWrittenPlan(experiment.id));
+              if (answer === false) return;
+              void answer.then((result) => {
+                // The button goes with what it said (WCAG 2.4.3).
+                if (result?.kind === "ok") heading.current?.focus();
+              });
+            }}
           >
             <PlusIcon aria-hidden="true" size={14} />
             Add the model as written
@@ -689,16 +704,10 @@ function Scenarios({
       ) : null}
       <FieldIssues issues={issues} />
       <AddForm
-        label="New scenario id"
-        button="Add scenario"
+        what="scenario"
+        taken={names}
         readOnly={readOnly}
-        onAdd={(id) => {
-          if (scenarios.some((item) => item.id === id)) {
-            writes.say(`The experiment already has a scenario ${id}.`);
-            return;
-          }
-          void writes.edit(`add scenario ${id}`, addScenarioPlan(experiment.id, id));
-        }}
+        onAdd={(id) => void writes.edit(`add scenario ${id}`, addScenarioPlan(experiment.id, id))}
       />
     </section>
   );
@@ -792,17 +801,15 @@ function Optimization({
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
             <li key={index} className="row">
-              <CommitInput
+              <NameInput
                 id={`objective-${index}-id`}
+                what="objective"
                 label={`Name of objective ${index + 1}`}
                 value={name}
-                mono
+                taken={idsOf(model, "objectives").filter((id) => id !== name)}
                 readOnly={readOnly}
-                onCommit={(text) =>
-                  void writes.edit(
-                    `rename objective ${name}`,
-                    renameObjectivePlan(index, text.trim()),
-                  )
+                onRename={(text) =>
+                  void writes.edit(`rename objective ${name}`, renameObjectivePlan(index, text))
                 }
               />
               <Choice
@@ -871,14 +878,15 @@ function Optimization({
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
             <li key={index} className="row">
-              <CommitInput
+              <NameInput
                 id={`constraint-${index}-id`}
+                what="constraint"
                 label={`Name of constraint ${index + 1}`}
                 value={name}
-                mono
+                taken={idsOf(model, "constraints").filter((id) => id !== name)}
                 readOnly={readOnly}
-                onCommit={(text) =>
-                  setAt(`rename constraint ${name}`, path("constraints", index, "id"), text.trim())
+                onRename={(text) =>
+                  setAt(`rename constraint ${name}`, path("constraints", index, "id"), text)
                 }
               />
               <Choice

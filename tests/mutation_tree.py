@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+TESTS = ROOT / "tests"
 #: What mutmut 3.8.1 copies without being told, of what this repository has.
 ALWAYS = ("tests/", "pyproject.toml", "uv.lock")
 #: What tools write or install in the tree, which is no part of the repository.
@@ -116,7 +117,7 @@ def imported_files(file: Path, package: str) -> set[str]:
             if not isinstance(loaded, str) or loaded in found or not loaded.startswith(str(ROOT)):
                 continue
             found.add(loaded)
-            if loaded.startswith(str(ROOT / "tests")) and loaded.endswith(".py"):
+            if loaded.startswith(str(TESTS)) and loaded.endswith(".py"):
                 waiting.append((loaded, getattr(module, "__package__", None) or ""))
     return found
 

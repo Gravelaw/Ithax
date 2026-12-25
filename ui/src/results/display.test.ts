@@ -1,6 +1,7 @@
 /** The display rules of spec 4 "Finding rules", as `src/ithax/findings/display.py` has them. */
 import { describe, expect, it } from "vitest";
 import {
+  clockText,
   confidenceText,
   dateText,
   figures,
@@ -234,4 +235,19 @@ describe("a whole count with no range is shown in full (#418)", () => {
   it("says an undefined mean is not defined", () => {
     expect(meanText("exit.count", null, "1", 0)).toBe(UNDEFINED);
   });
+});
+
+it("tells a time as a clock does", () => {
+  const told = [-3, 0, 59.9, 60, 65, 600, 3599, 3600, 7380].map(clockText);
+  expect(told).toEqual([
+    "0 s",
+    "0 s",
+    "59 s",
+    "1 min",
+    "1 min 5 s",
+    "10 min",
+    "59 min 59 s",
+    "1 h",
+    "2 h 3 min",
+  ]);
 });

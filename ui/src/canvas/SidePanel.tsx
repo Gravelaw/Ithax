@@ -28,13 +28,13 @@ import {
   typeName,
 } from "./model";
 import { own } from "./own";
-import { type AskedParameter, Parameters } from "./Parameters";
+import { type AskedParameter, type ParameterActions, Parameters } from "./Parameters";
 import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
 import { CommitInput, type FieldActions, type FieldContext, SettingField } from "./SettingFields";
 
-export interface PanelActions extends FieldActions {
+export interface PanelActions extends FieldActions, ParameterActions {
   /** Sends one batch and gives the service's answer. */
   send(label: string, edits: EditPlan): Promise<ApiResult<unknown> | null>;
   select(blocks: string[]): void;
@@ -388,6 +388,7 @@ function BlocksTable({
 export function SidePanel({
   client,
   model,
+  keys,
   selection,
   types,
   issues,
@@ -399,6 +400,8 @@ export function SidePanel({
 }: {
   client: ApiClient;
   model: Model;
+  /** The key of each block, its own through a rename, so the focus stays in its panel. */
+  keys: readonly string[];
   selection: Selection;
   types: Record<string, ComponentType>;
   issues: Issue[];
@@ -461,7 +464,7 @@ export function SidePanel({
       <>
         {mark ? <BlockReview item={mark} model={model} /> : null}
         <BlockPanel
-          key={component.id}
+          key={keys[components(model).indexOf(component)]}
           client={client}
           model={model}
           component={component}

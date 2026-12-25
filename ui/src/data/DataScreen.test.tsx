@@ -1100,10 +1100,9 @@ describe("the fit", () => {
       column: "minutes",
     });
     expect(screen.getByRole("cell", { name: "0.120 (best)" })).toBeVisible();
-    expect(screen.getByRole("columnheader", { name: "How well it fits" })).toHaveAttribute(
-      "title",
-      expect.stringContaining("Kolmogorov"),
-    );
+    expect(
+      screen.getByRole("columnheader", { name: "How well it fits (lower is better)" }),
+    ).toHaveAttribute("title", expect.stringContaining("Kolmogorov"));
     const chart = screen.getByRole("img", {
       name: /^Histogram of minutes with the fitted exponential/,
     });
@@ -1186,8 +1185,9 @@ describe("the fit", () => {
 });
 
 describe("Use for", () => {
-  async function fitted() {
+  async function fitted(fit: FitBody = FIT) {
     const rendered = renderScreen({ files: [entry("times.csv", "min")] });
+    rendered.fake.on(`POST ${DATA}/times.csv/fit`, () => ({ status: 200, body: fit }));
     await screen.findByRole("heading", { name: "times.csv" });
     await settled(rendered.toolbar);
     await rendered.user.click(screen.getByRole("button", { name: "Fit a distribution" }));
@@ -1292,7 +1292,7 @@ describe("Use for", () => {
     });
     // A nested setting in words, its parts from the innermost out (issue 264).
     expect(
-      screen.getByText("Set duration of preventive of wear to exponential, mean 2.0 min."),
+      screen.getByText("Set duration of preventive of wear to exponential, mean 2 min."),
     ).toBeVisible();
     expect(
       within(rendered.toolbar).getByRole("button", {
@@ -1328,10 +1328,40 @@ describe("Use for", () => {
       mean: "2.0 min",
     });
     expect(
-      screen.getByText("Set interarrival of arrivals to exponential, mean 2.0 min."),
+      screen.getByText("Set interarrival of arrivals to exponential, mean 2 min."),
     ).toBeVisible();
     // The form went with the model it was filled against.
     expect(screen.getByRole("combobox", { name: "Block setting" })).toHaveValue("");
+  });
+
+  it("says beside Use it what was set, rounded, until it is no longer so (issue 797)", async () => {
+    const mean = { dist: "exponential", mean: "299.1474239962869 s" };
+    const { service, toolbar, user } = await fitted({
+      ...FIT,
+      candidates: [{ distribution: mean, score: 0.004 }],
+    });
+    const picker = screen.getByRole("combobox", { name: "Block setting" });
+    const form = screen.getByRole("region", { name: "Use for" });
+    await user.selectOptions(picker, "arrivals/interarrival");
+    await user.click(screen.getByRole("button", { name: "Use it" }));
+    await settled(toolbar);
+    // The model keeps the number the fit gave; the words round it.
+    expect(service.component("arrivals")?.params.interarrival).toEqual(mean);
+    const said = "Set interarrival of arrivals to exponential, mean 299.1 s.";
+    expect(within(form).getByRole("status")).toHaveTextContent(said);
+    expect(screen.getAllByText(said)).toHaveLength(1);
+    // The emptied form does not read as a refusal.
+    expect(screen.queryByText("Choose a block setting first.")).toBeNull();
+    // Another setting chosen: the confirmation goes; it is back when that is cancelled.
+    await user.selectOptions(picker, "till/service");
+    expect(within(form).getByRole("status")).toBeEmptyDOMElement();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(within(form).getByRole("status")).toHaveTextContent(said);
+    // Undone, it is not so any more.
+    await user.click(within(toolbar).getByRole("button", { name: /^Undo/ }));
+    await settled(toolbar);
+    expect(within(form).getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByText("Choose a block setting first.")).toBeVisible();
   });
 
   it("asks whether a service time includes waiting before setting it", async () => {

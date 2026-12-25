@@ -66,6 +66,8 @@ interface ValueAxis {
   interval?: number;
   /** `false` when the ends of the axis are not round numbers: they get no tick. */
   ends?: boolean;
+  /** The last label ends with the axis, clear of the lines' names, which can stand beside it. */
+  endInside?: boolean;
   /** `false` where the marks alone show what is pointed at, without a line through them. */
   line?: boolean;
 }
@@ -138,7 +140,7 @@ export function chartTheme(look: ChartLook) {
 
   /** An axis `pointed` at finds the row pointed at: each chart has one, or no tooltip. */
   const value = (
-    { name, unit = "", scale, whole, ends = true, line = true, ...range }: ValueAxis,
+    { name, unit = "", scale, whole, ends = true, line = true, endInside, ...range }: ValueAxis,
     pointed: boolean,
   ): Part => ({
     type: "value",
@@ -161,6 +163,7 @@ export function chartTheme(look: ChartLook) {
       margin: px(8),
       hideOverlap: true,
       ...(ends ? {} : { showMinLabel: false, showMaxLabel: false }),
+      ...(endInside ? { alignMaxLabel: "right" } : {}),
       formatter: (tick: number) => withUnit(figures(tick, 6), unit),
     },
     splitLine: { lineStyle: { color: look.hairline, width: 1 } },

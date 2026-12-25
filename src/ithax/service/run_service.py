@@ -633,7 +633,11 @@ class RunService:
     def _view(self, manifest: Mapping[str, Any]) -> dict[str, Any]:
         """The run as the API shows it. A run still live in the feed is shown as the
         service last published it, even when its manifest is already final (it is
-        finishing): its state and fraction from the feed, no end time and no error."""
+        finishing): its state and fraction from the feed, no end time and no error.
+
+        ``time_limit_s`` is the limit in force for an unfinished run, which this start of the
+        service read and ``settings.json`` may no longer hold (#799); ``None`` once it has
+        ended, and for a chain, whose members each have it."""
         snapshot = self.feed.snapshot(manifest["run_id"])
         view = {
             "run_id": manifest["run_id"],
@@ -651,6 +655,7 @@ class RunService:
             "replicating": _replicating(manifest.get("replicating")),
             "error": manifest.get("error"),
             "chain": _chain(manifest.get("chain")),
+            "time_limit_s": None,
         }
         if snapshot is not None:
             view.update(
@@ -662,6 +667,9 @@ class RunService:
             )
             if snapshot.state == "queued":
                 view["started"] = None
+        # A chain's member is not in the feed; its manifest says that it has not ended.
+        if view["state"] not in FINAL_STATES and manifest.get("chain") is None:
+            view["time_limit_s"] = self.settings.limits.time_s
         return view
 
     def unfinished(self, pid: str) -> list[str]:

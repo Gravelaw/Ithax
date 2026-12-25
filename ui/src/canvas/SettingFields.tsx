@@ -16,6 +16,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -24,7 +25,7 @@ import {
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
 import { figures, inUnit, quantity } from "../results/display";
-import { lock, useBusy, useDraft, useRevision } from "./busy";
+import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
 import {
   components,
   DISTRIBUTIONS,
@@ -49,6 +50,7 @@ import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
 import { type ParameterKind, tryChangeEdits } from "./tryChange";
+import type { FieldName } from "./waiting";
 
 export type { EditPlan } from "./plans";
 
@@ -109,6 +111,7 @@ export function CommitInput({
   invalid,
   label,
   placeholder,
+  keeps,
 }: {
   id: string;
   value: string;
@@ -122,9 +125,16 @@ export function CommitInput({
   label?: string;
   /** Shown while the box is empty, such as the value used when it is left empty. */
   placeholder?: string;
+  /**
+   * The field a notice names, for a field whose `onCommit` waits its turn while a write
+   * is answered (`CanvasSession.commit`; issue 795). Such a box keeps what is being typed in
+   * it while the canvas's own writes change the model.
+   */
+  keeps?: FieldName;
 }) {
   const busy = useBusy();
   const revision = useRevision();
+  const { outside, now, lose } = useContext(KeepingContext);
   const [text, setText] = useState(value);
   // A draft never outlives a change of the model shown: whenever the model changes (an
   // answer, a reload, another client's revision) the box shows the saved value again
@@ -134,15 +144,38 @@ export function CommitInput({
   const sent = useRef<string | null>(null);
   // Compared while rendering, not in an effect: an effect run late (after the first
   // keystroke) would throw that keystroke away.
-  const [shownFor, setShownFor] = useState({ value, revision });
-  if (shownFor.value !== value || shownFor.revision !== revision) {
-    setShownFor({ value, revision });
-    setText(value);
+  const [shownFor, setShownFor] = useState({ value, revision, outside });
+  const focused = useRef(false);
+  // What was being typed when another client changed the model, to be told.
+  const [dropped, setDropped] = useState<string | null>(null);
+  const theirs = shownFor.outside !== outside;
+  // One that waits stays as typed until its own write has been answered.
+  const waits = keeps !== undefined && busy && sent.current !== null && !theirs;
+  if ((shownFor.value !== value || shownFor.revision !== revision || theirs) && !waits) {
+    const typing =
+      keeps !== undefined && focused.current && text !== (sent.current ?? shownFor.value);
+    setShownFor({ value, revision, outside });
+    if (!typing || theirs) setText(value);
+    if (typing && theirs) setDropped(text);
   }
   useEffect(() => {
     if (!busy) sent.current = null;
   }, [busy]);
+  useEffect(() => {
+    if (dropped === null || keeps === undefined) return;
+    lose(keeps, dropped);
+    setDropped(null);
+  }, [dropped, keeps, lose]);
   const commit = () => {
+    if (keeps !== undefined) {
+      if (text === (sent.current ?? value)) return;
+      sent.current = text;
+      if (onCommit(text) === false) {
+        sent.current = null;
+        setText(value);
+      }
+      return;
+    }
     if (text === value || text === sent.current) return;
     // While a write awaits its answer the change is refused (the canvas says so) and the
     // box shows the saved value; nothing is kept to be sent later.
@@ -153,12 +186,24 @@ export function CommitInput({
       setText(value);
     }
   };
+  // A box taken off the screen while it is typed in (its row was removed, or its page turned)
+  // is not left, so no `onBlur` comes: the change is given then, for the session to save it or to
+  // tell why it cannot; not after another client's change, for it was typed for the model before.
+  const taken = useRef(() => {});
+  useEffect(() => {
+    taken.current = () => {
+      if (keeps === undefined || !focused.current || text === (sent.current ?? value)) return;
+      if (now() === outside) onCommit(text);
+      else lose(keeps, text);
+    };
+  });
+  useEffect(() => () => taken.current(), []);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
       commit();
     } else if (event.key === "Escape") {
-      setText(value);
+      setText(keeps === undefined ? value : (sent.current ?? value));
     }
   };
   return (
@@ -173,7 +218,13 @@ export function CommitInput({
       placeholder={placeholder}
       aria-invalid={invalid ? true : undefined}
       onChange={(event) => setText(event.target.value)}
-      onBlur={commit}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onBlur={() => {
+        focused.current = false;
+        commit();
+      }}
       onKeyDown={onKeyDown}
     />
   );

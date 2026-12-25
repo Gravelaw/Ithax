@@ -61,7 +61,7 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Pan (nothing selected) | Arrow keys | |
 | Open the context menu | Shift+F10 or the Menu key | |
 | Resize a pane | Tab to its divider, then an arrow key (Shift with it for a larger step), Home or End; Enter collapses and restores | |
-| Go to the problems list | F6 to it, or activate the "N errors" link beside Run | Validate, Run |
+| Go to the problems list | F6 to it, or activate the "N errors" link that starts the top bar | Validate, Run |
 | Select a block from the problems list | Arrow to the entry, Enter | Validate |
 | Run | Ctrl+Enter, or Tab to the Run button | Run |
 | Learn mode: next and previous step | Focus the step card; Next and Back buttons | |
@@ -89,7 +89,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 Within the window, F6 and Shift+F6 cycle through the regions; Tab moves within a region. The order is the reading order of the layout (`design-system.md`, "Spacing and layout"):
 
 1. Navigation rail (arrow keys between screens; Enter opens one)
-2. Top bar: project name, save state, Undo, Redo, experiment picker, Run, the reason link
+2. Top bar: project name, the reason Run waits (a link to the errors), save state, Undo, Redo, experiment picker, Run. The reason is drawn and visited first, so that what follows it keeps its place as it comes and goes; Run names it as its description (#799)
 3. Palette (Canvas screen): filter box, the Kind picker, the Order picker, then block types by group (or in one list, in the A to Z and most-used orders)
 4. Canvas: blocks in model order (the order of `components`), then connections in model order. Model order, not position, so the order is stable while blocks move
 5. Side panel: the selection's issues, then its fields from top to bottom

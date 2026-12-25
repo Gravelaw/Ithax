@@ -75,7 +75,7 @@ import {
   GhostNode,
   type GhostNodeType,
 } from "./BlockNode";
-import { BusyContext, RevisionContext } from "./busy";
+import { RevisionContext } from "./busy";
 import type { Carried } from "./carry";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
 import { useFitOnce } from "./fitOnce";
@@ -115,13 +115,15 @@ import {
   ReviewContext,
   ReviewCount,
   ReviewNotice,
+  Saving,
+  UnsavedNotices,
 } from "./ReviewParts";
 import type { Change } from "./review";
 import { type Box, lineRoom } from "./room";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
 import { clientsOf, marksOf, type SessionState } from "./session";
-import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
+import { NOTICE_MS, RunButton, RunReason, SaveState, useRun, WAIT } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
 import { MAX_ZOOM, MIN_ZOOM } from "./zoom";
 
@@ -1166,6 +1168,7 @@ function ProcessCanvas({
   };
 
   const actions: PanelActions = {
+    commit: (change) => session.commit(change),
     send: async (label, edits) => {
       const result = await send(label, edits);
       if (result !== null && result.kind !== "ok") shownLocally.current = result;
@@ -1192,7 +1195,18 @@ function ProcessCanvas({
 
   const tools = (
     <div className="canvas-tools">
-      <SaveState state={state} />
+      <SaveState
+        state={state}
+        reason={
+          <RunReason
+            state={state}
+            onErrors={() => {
+              setPane("problems", expanded);
+              problems.current?.focus();
+            }}
+          />
+        }
+      />
       {narrow && !sheet.open ? <ShowPanel onShow={() => sheet.setOpen(true)} /> : null}
       <ReviewCount
         count={marks.length}
@@ -1257,14 +1271,7 @@ function ProcessCanvas({
           ))}
         </select>
       </label>
-      <RunButton
-        state={state}
-        onRun={run}
-        onErrors={() => {
-          setPane("problems", expanded);
-          problems.current?.focus();
-        }}
-      />
+      <RunButton state={state} onRun={run} />
     </div>
   );
 
@@ -1273,6 +1280,7 @@ function ProcessCanvas({
     <SidePanel
       client={client}
       model={model}
+      keys={state.rowKeys.components}
       selection={selection}
       types={types}
       issues={state.issues}
@@ -1285,7 +1293,7 @@ function ProcessCanvas({
   );
 
   return (
-    <BusyContext.Provider value={busy}>
+    <Saving state={state} session={session}>
       <RevisionContext.Provider value={state.revision}>
         <ReviewContext.Provider value={review}>
           <div
@@ -1321,6 +1329,7 @@ function ProcessCanvas({
                   ) : null}
                 </Presence>
                 <ReviewNotice notice={state.reviewNotice} session={session} />
+                <UnsavedNotices state={state} session={session} />
                 <ServiceProblem result={refusal} />
                 <Presence>
                   {notice !== null ? (
@@ -1433,7 +1442,7 @@ function ProcessCanvas({
           </div>
         </ReviewContext.Provider>
       </RevisionContext.Provider>
-    </BusyContext.Provider>
+    </Saving>
   );
 }
 
