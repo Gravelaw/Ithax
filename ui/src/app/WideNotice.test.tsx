@@ -11,7 +11,7 @@ function width(px: number): void {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("is said on the screens that edit, below 768 px at 100% text, until it is dismissed", async () => {
+it("is said on the screens that edit, below 768 px, until it is dismissed", async () => {
   width(768);
   const { rerender } = render(<WideNotice screen="canvas" />);
   expect(screen.queryByText(WIDE_WORDS)).toBeNull();

@@ -12,23 +12,20 @@ import { useEffect, useState } from "react";
 /** The designed minimum, 1,024 px at 16 px to the rem. */
 export const NARROW_REM = 64;
 
-/** Below this the drawing has less room than the panels round it: 768 px at 100% text. */
-export const CRAMPED_REM = 48;
-
-export function isNarrow(width: number, remPx: number, least = NARROW_REM): boolean {
-  return remPx > 0 && width / remPx < least;
+export function isNarrow(width: number, remPx: number): boolean {
+  return remPx > 0 && width / remPx < NARROW_REM;
 }
 
-function measure(least: number): boolean {
+function measure(): boolean {
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-  return isNarrow(window.innerWidth, Number.isFinite(rem) ? rem : 16, least);
+  return isNarrow(window.innerWidth, Number.isFinite(rem) ? rem : 16);
 }
 
 /** Follows the window's width and the root's text size (`applyPreferences` sets its style). */
-export function useNarrow(least = NARROW_REM): boolean {
-  const [narrow, setNarrow] = useState(() => measure(least));
+export function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(measure);
   useEffect(() => {
-    const update = () => setNarrow(measure(least));
+    const update = () => setNarrow(measure());
     window.addEventListener("resize", update);
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
@@ -37,6 +34,6 @@ export function useNarrow(least = NARROW_REM): boolean {
       window.removeEventListener("resize", update);
       observer.disconnect();
     };
-  }, [least]);
+  }, []);
   return narrow;
 }

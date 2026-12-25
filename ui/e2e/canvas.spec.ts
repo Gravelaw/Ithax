@@ -156,6 +156,8 @@ test("a coffee shop built by pointer equals the example except ui", async ({
       "GET /v1/schema",
       "GET /v1/schema/components/{type}",
       "GET /v1/projects/{pid}/model",
+      // The last answer beside the model (issue 845).
+      "GET /v1/projects/{pid}/runs",
       "POST /v1/projects/{pid}/model/edits",
       "POST /v1/projects/{pid}/validate",
     ]),

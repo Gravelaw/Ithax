@@ -94,6 +94,8 @@ test("Home creates Process and Plan projects and lists them", async ({
       // The Canvas opens each project: its model, the component types, a validation.
       "GET /v1/schema",
       "GET /v1/projects/{pid}/model",
+      // Whether a run goes on, for the top bar, and the last answer (issue 845).
+      "GET /v1/projects/{pid}/runs",
       "POST /v1/projects/{pid}/validate",
     ]),
   );

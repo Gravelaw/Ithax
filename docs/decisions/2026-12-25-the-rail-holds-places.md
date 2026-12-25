@@ -27,9 +27,9 @@ and what "a wide window" is.
 - **The key measure** is the one a comparison's headline names first, until templates name their
   own (`key_measure`, M21c). With no finding the last answer is "Nothing stands out."
 - **A plan** has no side panel, so nothing changes there; its table says all of it.
-- **A wide window** is 48 rem of the text size, 768 px at 100%. From 48 to 64 rem the panel is an
-  overlay and editing works as designed, so nothing is said. Editing is never refused, since a
-  larger text narrows the window as a smaller screen does (WCAG 1.4.4, 1.4.10).
+- **A wide window** is 768 px or more, counted in px and not in the text's size: larger text
+  narrows the layout too, but a wider window is no answer to give someone who needs that text.
+  Editing is never refused (WCAG 1.4.4, 1.4.10).
 
 ## Consequences
 

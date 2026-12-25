@@ -739,7 +739,7 @@ Each notation has its own rule below.
   The top bar (the save state, Undo and Redo, the changes to review, the experiment picker, Run), the side panel, the problems list and the notices are the same in every view of every domain.
   With nothing selected the side panel begins with the model itself (#845): its name, its question (the first sentence of `meta.description`, the rest under "More about this model"), the run length of the experiment chosen, the key measure and the answer of the project's newest `done` run, with a way to its results.
   The key measure is, until a template names its own (spec 4 `key_measure`, M21c), the first of average wait, average time in the system, throughput and average queue length that the run's first option has, else its first metric; the answer is the headline of Results, or "Nothing stands out."
-  Below 48 rem of the text size (768 px at 100%) the screens that change the model say that editing needs a wide window and that Results reads well in this one; it can be dismissed, and nothing is taken away.
+  In a window under 768 px wide, whatever the text size, the screens that change the model say that editing needs a wide window and that Results reads well in this one; it can be dismissed, and nothing is taken away.
 - **Add.** Dragging an item from the palette adds it with a generated id, such as `server_2`, and default settings.
   An item is added as its notation says: for most, one `add_component`.
   How (AKS-136, owner to confirm): the id is `<type>_<n>`, `n` one more than the highest number any component id of that form holds (so a deleted block's id is not given to the next, and a renamed block's is not taken); the edit is `add_component` with `params` `{}` and `ui` `{"x", "y"}` at the drop point.
