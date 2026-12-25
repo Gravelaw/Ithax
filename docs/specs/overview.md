@@ -1,10 +1,10 @@
-# Build Specs 1 to 8
+# Build Specs 1 to 9
 
 Nov 6, 2026 · @Akshay
 
 ## What is here
 
-Eight build specs, one per tab, plus a build guide for coding sessions. Each spec carries its own version and status line under its title. Specs 0 to 4 were revised by the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 was detailed by its research session and council (#104, #241), with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 were detailed by their research session and council (#121), with their ten owner decisions made on 2026-12-04 (#306 to #315). The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs. Specs 1 to 4 have a binding "Detailed specification" section each. Each ends with acceptance tests that an AI coding tool can be held to. Spec 0, the product brief, is a separate doc.
+Nine build specs, one per tab, plus a build guide for coding sessions. Each spec carries its own version and status line under its title. Specs 0 to 4 were revised by the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 was detailed by its research session and council (#104, #241), with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 were detailed by their research session and council (#121), with their ten owner decisions made on 2026-12-04 (#306 to #315). The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs. Specs 1 to 4 have a binding "Detailed specification" section each. Each ends with acceptance tests that an AI coding tool can be held to. Spec 0, the product brief, is a separate doc.
 
 | Spec | Covers | Phase | Build after |
 | --- | --- | --- | --- |
@@ -16,6 +16,7 @@ Eight build specs, one per tab, plus a build guide for coding sessions. Each spe
 | 6 Physics platform | Geometry, meshing, materials, 3D viewer, coupling, annex structure | 3 | Phase 2 complete |
 | 7 Physics and forces catalogue | Every physical effect, its standard model and its engine | 3 | Read with spec 6 |
 | 8 Blending, generic modules and industry packs | Modules for blending, a recipe sheet, rule sets a user owns, packs for metals and paint. First draft | After the beta (M26b, M26c) | Its design note, #856 |
+| 9 Add-ons | Optional engines installed from the app: catalogue, install, removal, a carried file. First draft | After release 1.0 (M51) | M35 |
 
 Phase 1 closes as Phase 1a, with release v0.1.0 (owner decisions F1 and F7, 2026-11-13). Phase 3a, between Phases 3 and 4, is the performance phase (C4). New items from specs 5 to 7 go to Phase 3, 3a or 4 (F3). Spec 0 "Scope and build order" holds the full phase table.
 
@@ -45,7 +46,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 | Findings written by fixed rules, not by a language model | Spec 4 | Assistant-written findings |
 | Design studies on `scipy.stats.qmc`, SALib, Optuna TPE and `scipy.optimize`, with pymoo for NSGA-II (#233) | Spec 5 | OpenMDAO; Dakota |
 | CalculiX as the first physics engine, with code\_aster as a cross-check (F18, #122) | Spec 6 | Code\_Aster first |
-| Nine physics annexes, A to I; Phase 3 milestones are placeholders P3-1 to P3-5, the rolling calculators first (#315) | Spec 6 | Your own order |
+| Nine physics annexes, A to I; Phase 3's first milestones are M37 and M45 to M50, in the build guide | Spec 6 | Your own order |
 
 ## Limits of these drafts
 
@@ -58,6 +59,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 
 ## Changes in this version
 
+- 2026-12-25: spec 9, add-ons, is added as a first draft, and the physics row names the guide's milestones (`docs/decisions/2026-12-25-every-domain-planned.md`).
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the platform row says that Windows runs natively.
 - 2026-12-25: spec 8, blending, generic modules and industry packs, is added as a first draft (expert council, `docs/research/council-2026-12-25/README.md`).
 - 2026-12-24 (#577): "What is here" no longer repeats each spec's version, which its own title line holds, and says that the owner decisions of specs 6 and 7 are made.
