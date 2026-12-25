@@ -119,13 +119,15 @@ test("a notice does not move a view the user has chosen", async ({ page, service
   await open(page, service, pid);
   const opened = await view(page);
   await page.locator(".canvas-flow").focus();
-  for (let press = 0; press < 5; press += 1) await page.keyboard.press("ArrowDown");
   // Up to where the notice will be.
+  for (let press = 0; press < 8; press += 1) await page.keyboard.press("ArrowDown");
   await expect.poll(() => view(page)).not.toBe(opened);
   const chosen = await view(page);
   await edit(service, pid, [{ edit: "set_label", id: "till", label: "Till" }]);
   await expect(page.locator(".canvas-notices")).toContainText("was changed by a script");
   await settled(page);
+  // A view that was the fitted one would be fitted again for this.
+  expect((await hidden(page)).join()).toMatch(/ is under .*notice/);
   expect(await view(page)).toBe(chosen);
 });
 
