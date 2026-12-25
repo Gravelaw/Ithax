@@ -16,6 +16,12 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- **Wrong results in earlier versions: a system dynamics model whose time step is too long.** At
+  the step of a new project, two stocks in a 10-day cycle peaked at 114 instead of 1, with no
+  warning. Each run is now repeated at half the step, and when a key number moves by more than 1%
+  the results say so, give both values and suggest a step. Run such models again (#805).
+- The largest, smallest and mean values of system dynamics and agent models now count every step.
+  A peak between two recorded points was missed (#808).
 - **Wrong results in earlier versions: a server with two or more units and a failure.** An item
   on the failed unit kept a good unit idle too, so waits were too long and throughput too low
   (a model of three busy units passed 0.65 items per min where 0.8 is right). Run such models

@@ -212,7 +212,7 @@ def test_a_run_through_the_manager_has_the_method_in_its_label(tmp_path: Path) -
     assert outcome.summary["replications"] == 1
     metric = outcome.summary["scenarios"]["default"]["metrics"]["infected.value.max"]
     assert metric["n"] == 1 and metric["half_width"] is None
-    assert outcome.summary["warnings"] == []
+    assert [warning["code"] for warning in outcome.summary["warnings"]] == ["W212"]  # 1/4 d
     assert pq.read_table(tmp_path / "output" / "timeseries.parquet").num_rows > 0
 
 
@@ -512,3 +512,105 @@ def test_a_module_too_deep_for_cpython_names_the_component_it_can(
 
 def test_an_operation_that_makes_no_new_float_is_left_as_written() -> None:
     assert checked_source("x = 7 % (a + b)\n").endswith("x = 7 % _ithax_operation('Add', a, b)\n")
+
+
+# --- a step that is too long (#805) and values between records (#808) ---------------------
+
+
+def emptying(rate: float, **experiment: Any) -> dict[str, Any]:
+    """One stock of 100 that empties at ``rate`` per second of what it holds."""
+    document = tank(f"0 - {rate!r} * level", **{"length": "10 s", **experiment})
+    document["components"][0]["params"]["initial"] = "100"
+    return document
+
+
+def warnings_of(document: dict[str, Any], workdir: Path) -> list[Any]:
+    outcome = run_experiment(PysdAdapter(), load(document), "base", workdir)
+    assert outcome.state == "done" and outcome.summary is not None
+    found: list[Any] = outcome.summary["warnings"]
+    return found
+
+
+def test_a_step_that_moves_the_key_numbers_warns_and_gives_both(tmp_path: Path) -> None:
+    """SYS-1: Euler at a step of 0.25 s ends a stock that empties at 10 a second at 1.1e9."""
+    document = emptying(10, time_step="0.25 s", record_interval="1 s")
+    document["experiments"][0]["scenarios"] = [{"id": "one", "set": {}}, {"id": "two", "set": {}}]
+    [warning] = warnings_of(document, tmp_path)
+    assert (warning["code"], warning["severity"]) == ("W212", "warning")
+    assert warning["path"] == "/experiments/0/time_step"
+    message = warning["message"]
+    assert "Euler, step 1/4 s" in message
+    assert "is 1.106e+09, and" in message and "at half the step" in message
+    assert "scenario 'one'" in message and "scenario 'two'" in message
+    # 1 + 1.5 of the stock a step, wanted at a tenth: 25 times shorter, 40 on the 2-4-5 scale.
+    assert "by 40, to 0.00625 s" in warning["hint"]
+    assert warnings_of(emptying(10, time_step="0.00625 s"), tmp_path / "short") == []
+
+
+def test_a_short_step_warns_of_nothing(tmp_path: Path) -> None:
+    assert warnings_of(emptying(10, time_step="0.001 s"), tmp_path) == []
+
+
+def test_a_model_that_switches_in_time_does_not_warn(tmp_path: Path) -> None:
+    """A supply that is on until 5 s fills the same at either step, though its flow jumps."""
+    rate = "if_then_else(time < 5, 2, 0)"
+    document = tank(rate, length="100 s", time_step="0.25 s", record_interval="1 s")
+    assert warnings_of(document, tmp_path) == []
+
+
+def test_a_difference_that_is_only_rounding_does_not_warn(tmp_path: Path) -> None:
+    """A flow that balances to 0 is 1e-17 at one step and 0 at the other."""
+    rate = "1000 * (0.1 + 0.2 - 0.3) + if_then_else(level > 1.05, 1e-16, 0)"
+    assert warnings_of(tank(rate, time_step="0.1 s"), tmp_path) == []
+
+
+def test_a_run_that_stops_at_half_the_step_says_so(tmp_path: Path) -> None:
+    """At 1 s no step falls at 1.5 s, where the rate divides by zero; at half of it one does."""
+    [warning] = warnings_of(tank("1 / (time - 1.5)", time_step="1 s"), tmp_path)
+    assert warning["code"] == "W212"
+    assert "at half the step the run stops: " in warning["message"]
+    assert "at time 1.5 s" in warning["message"]
+
+
+@pytest.mark.parametrize("chunk", [40_000, 101, 7])
+def test_e409_says_the_step_is_too_long_when_the_values_swung(
+    chunk: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SYS-16: a stock that empties too fast for the step was blamed on a division by zero."""
+    monkeypatch.setattr("ithax.engines.system_dynamics.adapter.CHUNK_STEPS", chunk)
+    with pytest.raises(RunIssue) as raised:
+        run(emptying(50, length="1000 s"), tmp_path)
+    issue = raised.value.issue
+    assert (issue.code, issue.path) == ("E409", "/experiments/0/time_step")
+    assert "the step is too long" in issue.message and "step of 1 s" in issue.message
+    assert "division" not in issue.message
+    assert issue.hint == "Divide the experiment's 'time_step' by 100, to 0.01 s."
+
+
+def test_e409_keeps_its_words_when_the_values_only_grew(tmp_path: Path) -> None:
+    with pytest.raises(RunIssue) as raised:
+        run(tank("level * 10", length="1000 s"), tmp_path)
+    assert "division by zero" in raised.value.issue.message
+
+
+def test_a_pulse_between_two_records_is_in_the_statistics(tmp_path: Path) -> None:
+    """SYS-4: 400 a day for one step puts 100 in the stock, and the flow said 0 and 0."""
+    document = tank(
+        "if_then_else(time >= 2.25, if_then_else(time < 2.5, 400, 0), 0)",
+        length="10 s",
+        time_step="0.25 s",
+        record_interval="1 s",
+    )
+    document["components"][0]["params"]["initial"] = "0"
+    results = run(document, tmp_path)
+    found = values(results)
+    assert found["level.value.final"] == 100.0
+    assert (found["fill.value.max"], found["fill.value.mean"]) == (400.0, 10.0)
+    assert found["fill.value.time_of_max"] == 2.25
+    curve = [
+        row["value"]
+        for row in results.tables["timeseries"].to_pylist()
+        if row["metric"] == "fill.value"
+    ]
+    assert curve == [0.0] * 11
+    assert results.warnings == []

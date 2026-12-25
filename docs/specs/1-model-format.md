@@ -577,6 +577,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W206 | meaning | A `schedule` and its target disagree on how many units there are: the target's `capacity` is above that of every shift, so some units never work, or a shift's is above the target's, so the shift gets fewer than it asks for (spec 2 "Schedule"); at the schedule's `shifts`, with both numbers (#803). Silent when the fullest shift uses exactly the target's `capacity`; how long an experiment runs is not read |
 | W210 | run | Results were still changing after warm-up; lengthen `warmup` |
 | W211 | run | An optimization's plan is one of several that reach the same objective: the HiGHS adapter found a second (spec 2 "Mathematical optimization in the model file", alternate optima; #176, owner option B) |
+| W212 | run | A `system_dynamics` run repeated at half its step moved a key number by more than 1% of its measure's size, or stopped: the step is too long, at `/experiments/<n>/time_step`; both values are given (spec 5 "System dynamics", Steps that are too long; #805) |
 | W220 | service | A finding threshold in `settings.json` cannot be used: a value that is not a number in its range, a key that is not one of the five thresholds, `finding_thresholds` that is not an object, or a `settings.json` that is not a JSON object the service can read; or the idle timeout `idle_timeout_minutes` cannot be used: a value that is not a whole number from 1 to 10,080 (M11, AKS-141). The default is used for what is refused, and `GET /v1/settings` lists the issue in `issues`, as `GET .../summary` does for a threshold, with `path` the place in `settings.json` (spec 3 "Service rules"; AKS-135, AKS-119, owner to confirm) |
 | W500 | meaning | A source's `arrival_rate` has every `rate` 0, so it creates no items (#352; judge decision on #359) |
 | W501 | meaning | No source gives the attribute that a `priority_attribute` or a branch's `attribute` names, so every item reads it as 0 (#358, M19's block); at that setting |
@@ -876,6 +877,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.
 - 2026-12-25, numbers too far apart for a solver (#787, M23i; `docs/decisions/2026-12-25-a-warning-for-numbers-far-apart.md`): "Validation issues" adds W520.
 - 2026-12-25, a capacity and its shifts (#803, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Validation issues" adds W206, and W201's hint names the setting that holds the block back; its arrivals are averaged over the run when that is shorter than a period, as the capacity already was.
 - 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.
