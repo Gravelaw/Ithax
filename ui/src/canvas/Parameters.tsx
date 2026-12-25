@@ -16,7 +16,7 @@ import { lock, useBusy, usePicked } from "./busy";
 import { issuesByParameter, parameterOf, parameters, readNumber, shown } from "./model";
 import { type EditPlan, editsWrite } from "./plans";
 import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
-import type { Commit } from "./waiting";
+import { type Commit, GONE_WHY } from "./waiting";
 
 /** What the panel does to the model: a field's change waits its turn, a button's does not. */
 export interface ParameterActions extends Pick<FieldActions, "edit"> {
@@ -56,13 +56,12 @@ const FIELD_NAMES: Record<Field, string> = {
 /** One field's change to the parameter `id`, which goes with the parameter. */
 function parameterCommit(id: string, field: Field, typed: string, edits: EditPlan): Commit {
   const verb = typed.trim() === "" ? "clear" : "set";
-  const change: Commit = {
+  return {
     field: `${FIELD_NAMES[field]} of ${id}`,
     typed,
     plan: editsWrite(`${verb} ${field} of parameter ${id}`, edits),
-    follow: (_, after) => (parameterOf(after, id) === undefined ? null : change),
+    gone: (model) => (parameterOf(model, id) === undefined ? GONE_WHY : null),
   };
-  return change;
 }
 
 const NONE: Issue[] = [];
@@ -213,13 +212,12 @@ function AddParameter({
     };
     if (min.trim() !== "") edit.min = typed(type, min);
     if (max.trim() !== "") edit.max = typed(type, max);
-    const change: Commit = {
+    actions.commit({
       field: `New parameter ${id.trim()}`,
       typed: value,
       plan: editsWrite(`add parameter ${id.trim()}`, [edit]),
-      follow: () => change,
-    };
-    actions.commit(change);
+      gone: () => null,
+    });
     onAdd(id.trim());
     setId("");
     setValue("");

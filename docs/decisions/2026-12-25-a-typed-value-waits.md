@@ -45,6 +45,16 @@ Spec 3 "Canvas behaviour", Save, and `docs/design/canvas-interactions.md` "Savin
 A field elsewhere that should wait takes `keeps` on its `CommitInput` and gives the session a
 `Commit`; a block's settings and the Experiment screen still refuse as before.
 
+Added the same day, after a review of pull request 862: `followRows` guessed from the ids, so a limit
+that Reject all put at the place of another took the value typed for it, and two rows of one name
+were confused.
+Each row now has a key from when it is first shown (`ui/src/canvas/rows.ts`), which the session
+carries through its own edits by what they did, and through their undo and redo; a whole model is
+followed by ids that one row has.
+A value names its row by that key, and the screen draws the row by it.
+A field that is taken off the screen while it is typed in counts as left: its value is saved, or
+told with the true reason when its row was removed or another client changed the model.
+
 ## Dependencies added
 
 None.

@@ -60,15 +60,8 @@ import {
   takenInText,
   touchedBy,
 } from "./review";
-import {
-  type Commit,
-  GONE_WHY,
-  OUTSIDE_WHY,
-  refusedWhy,
-  UNREAD_WHY,
-  type Unsaved,
-  unsaved,
-} from "./waiting";
+import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from "./rows";
+import { type Commit, OUTSIDE_WHY, refusedWhy, UNREAD_WHY, type Unsaved, unsaved } from "./waiting";
 
 export const RETRY_MS = 2000;
 export const VALIDATE_MS = 500;
@@ -80,6 +73,8 @@ export interface Step {
   label: string;
   before: Model;
   after: Model;
+  /** Where its edits took each row, read backwards by its undo; `null` for a whole model. */
+  places: Places | null;
   /** For a move: the blocks it moved, so a following move of them can join it. */
   moved?: string;
   /** The baseline at each end of the step (the model where nothing was marked), so that its
@@ -115,6 +110,8 @@ export interface SessionState {
   /** Why the model could not be loaded, as the service said it. */
   loadProblem: ApiResult<unknown> | null;
   model: Model | null;
+  /** The key of each of its rows, which stays the row's own (`rows.ts`; issue 795). */
+  rowKeys: RowKeys;
   revision: number;
   /** The issues of the last validation of the current revision. */
   issues: Issue[];
@@ -177,6 +174,7 @@ export const INITIAL_STATE: SessionState = {
   types: null,
   loadProblem: null,
   model: null,
+  rowKeys: NO_ROWS,
   revision: 0,
   issues: [],
   checking: true,
@@ -289,7 +287,8 @@ export class CanvasSession {
         this.set({ status: "unavailable", loadProblem: loaded, checking: false });
         return;
       }
-      this.set({ status: "ready", model: loaded.data.model, revision: loaded.data.revision });
+      const { model, revision } = loaded.data;
+      this.set({ status: "ready", ...this.shows(model, null), revision });
       this.socket = this.client.projectEvents(this.pid, {
         onEvent: (event) => this.onEvent(event),
         onClose: (code, reason) => {
@@ -330,9 +329,14 @@ export class CanvasSession {
 
   /**
    * Saves what was typed or chosen in a field: now, or after the write, reload or run's start
-   * under way. `false` when there is nothing to save.
+   * under way; what it changes having gone, it is told. `false` when there is nothing to save.
    */
   commit(change: Commit): boolean {
+    const why = this.gone(change);
+    if (why !== null) {
+      this.lose([change], why);
+      return true;
+    }
     if (this.canWrite()) return this.sendCommit(change);
     this.waiting.push(change);
     return true;
@@ -340,7 +344,7 @@ export class CanvasSession {
 
   private sendCommit(change: Commit): boolean {
     const before = this.state.model;
-    const write = before === null ? null : change.plan(before);
+    const write = before === null ? null : change.plan(before, this.state.rowKeys);
     if (before === null || write === null) return false;
     this.lastMove = null;
     this.post("do", before, write, undefined, change).catch((error: unknown) => {
@@ -371,15 +375,36 @@ export class CanvasSession {
     this.set({ unsaved: this.state.unsaved.filter((item) => item.field !== field) });
   }
 
-  /** After a write of the canvas's own: the rows the waiting changes name, where they now are. */
-  private followWaiting(before: Model, after: Model): void {
-    const gone: Commit[] = [];
-    this.waiting = this.waiting.flatMap((change) => {
-      const next = change.follow(before, after);
-      if (next === null) gone.push(change);
-      return next ?? [];
-    });
-    this.lose(gone, GONE_WHY);
+  private gone(change: Commit): string | null {
+    return this.state.model === null ? null : change.gone(this.state.model, this.state.rowKeys);
+  }
+
+  /** After a write of the canvas's own: tells the waiting changes whose row has gone. */
+  private loseGone(): void {
+    const waiting = this.waiting.map((change) => ({ change, why: this.gone(change) }));
+    this.waiting = waiting.flatMap(({ change, why }) => (why === null ? change : []));
+    for (const { change, why } of waiting) if (why !== null) this.lose([change], why);
+  }
+
+  /** Where a write takes each row; `null` when only the rows' ids can say. */
+  private placesOf(
+    history: History,
+    replayed: Step | undefined,
+    write: Write,
+    before: Model,
+    after: Model,
+  ): Places | null {
+    if (replayed === undefined)
+      return write.kind === "edits" ? rowPlaces(before, after, write.edits) : null;
+    return history === "undo" && replayed.places !== null
+      ? undone(replayed.places, before)
+      : replayed.places;
+  }
+
+  /** The state that shows `model`, its rows at `places` or, `null`, where their ids say. */
+  private shows(model: Model, places: Places | null): Pick<SessionState, "model" | "rowKeys"> {
+    const to = places ?? rowPlaces(this.state.model, model, null);
+    return { model, rowKeys: movedKeys(this.state.rowKeys, to, model) };
   }
 
   /**
@@ -537,7 +562,8 @@ export class CanvasSession {
               this.replayed(history === "undo", replayed, before, result.data.model),
               result.data.model,
             );
-      this.record(history, write, before, result.data.model, moved, {
+      const places = this.placesOf(history, replayed, write, before, result.data.model);
+      this.record(history, write, before, result.data.model, places, moved, {
         before: this.state.baseline ?? before,
         after: kept ?? result.data.model,
       });
@@ -553,7 +579,7 @@ export class CanvasSession {
         ...done,
         refusal: null,
         renamed,
-        model: result.data.model,
+        ...this.shows(result.data.model, places),
         revision: result.data.revision,
         baseline: kept,
         ...this.refusalGone(),
@@ -561,7 +587,7 @@ export class CanvasSession {
         writers: this.keptWriters(result.data.revision),
         unsaved: this.state.unsaved.filter(({ field }) => field !== commit?.field),
       });
-      this.followWaiting(before, result.data.model);
+      this.loseGone();
     } else if (result.kind === "refused" && result.error.code === "E181") {
       this.set({ failing: false, refusal: result });
       if (commit) this.lose([commit], OUTSIDE_WHY);
@@ -609,6 +635,7 @@ export class CanvasSession {
     write: Write,
     before: Model,
     after: Model,
+    places: Places | null,
     moved: string | undefined,
     baselines: Step["baselines"],
   ): void {
@@ -619,7 +646,7 @@ export class CanvasSession {
       top.baselines.after = baselines.after;
       this.redoStack = [];
     } else if (history === "do" || history === "merge") {
-      const step: Step = { label: write.label, before, after, baselines };
+      const step: Step = { label: write.label, before, after, places, baselines };
       if (moved !== undefined) step.moved = moved;
       this.undoStack.push(step);
       this.redoStack = [];
@@ -736,7 +763,7 @@ export class CanvasSession {
       this.set({
         failing: false,
         renamed: {},
-        model: loaded.data.model,
+        ...this.shows(loaded.data.model, null),
         revision: loaded.data.revision,
         baseline,
         outside,

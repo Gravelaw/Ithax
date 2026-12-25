@@ -140,7 +140,11 @@ export function Saving({
 }) {
   const outside = state.outside?.seq ?? 0;
   const keeping = useMemo<Keeping>(
-    () => ({ outside, lose: (field, typed) => session.lose([{ field, typed }], OUTSIDE_WHY) }),
+    () => ({
+      outside,
+      now: () => session.getState().outside?.seq ?? 0,
+      lose: (field, typed) => session.lose([{ field, typed }], OUTSIDE_WHY),
+    }),
     [outside, session],
   );
   return (

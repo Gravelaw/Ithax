@@ -74,10 +74,11 @@ import {
   UnsavedNotices,
 } from "./ReviewParts";
 import { type Change, changeKind } from "./review";
+import type { RowKeys } from "./rows";
 import { CommitInput, FieldIssues } from "./SettingFields";
 import { type CanvasSession, clientsOf, marksOf, type SessionState } from "./session";
 import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
-import { type PlanRows, planCommit, useRowKeys } from "./waiting";
+import { type PlanRows, planCommit } from "./waiting";
 
 type View = "table" | "diagram";
 
@@ -96,9 +97,15 @@ interface PlanContext {
   /** A button's change: not made while a write awaits its answer. */
   edit(label: string, change: Build): void;
   /** A field's change: it waits its turn. `false` when there is nothing to save. */
-  commit(...change: Parameters<typeof planCommit>): boolean;
+  commit(
+    field: string,
+    typed: string,
+    label: string,
+    rows: PlanRows,
+    change: (model: Model, rows: PlanRows) => Edit[] | null,
+  ): boolean;
   /** For each decision and limit, by its place, a key it keeps when it is renamed. */
-  keys: { variables: string[]; constraints: string[] };
+  keys: RowKeys;
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
 }
@@ -976,11 +983,9 @@ export function PlanScreen({
   );
 
   const commit = useCallback<PlanContext["commit"]>(
-    (...change) => session.commit(planCommit(...change)),
-    [session],
+    (...change) => session.commit(planCommit(state.rowKeys, ...change)),
+    [session, state.rowKeys],
   );
-  const variableKeys = useRowKeys(model.variables);
-  const constraintKeys = useRowKeys(model.constraints);
 
   const review: ReviewActions = useMemo(
     () => ({
@@ -1087,7 +1092,7 @@ export function PlanScreen({
     marks,
     edit,
     commit,
-    keys: { variables: variableKeys, constraints: constraintKeys },
+    keys: state.rowKeys,
     learn: learnTarget,
   };
   const present =
