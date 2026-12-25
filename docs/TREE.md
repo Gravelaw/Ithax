@@ -196,20 +196,20 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #127 Measure and optimize on low- and mid-tier hardware
         - [ ] #602 Spike: the AppImage under WSL 2, and a WebGL page in its window
-    - **M24 Spec 5: reliability, calculators and workforce** (open; 5 open, 6 closed issues)
+    - **M24 Spec 5: reliability, calculators and workforce** (open; 3 open, 8 closed issues)
       - Chores (1 open, 1 closed)
         - [ ] #784 M24: Stabilisation (fix-only)
         - [x] #777 Milestones may run in parallel when they do not share files; M24 runs beside M23i
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #766 Owner decision: what spec 5's preventive-replacement row checks, since no published cost-rate example was found (#239)
-      - Features (3 open, 4 closed)
+      - Features (1 open, 6 closed)
         - [ ] #286 M24: Spec 5 reliability, calculators and workforce
-        - [ ] #630 M24: inventory calculators on stockpyl
-        - [ ] #783 Calculator screen: a form for each calculator, with the answer and its citation
+        - [x] #630 M24: inventory calculators on stockpyl
         - [x] #779 Calculators: the routes, the MCP tools, and the NIOSH and SPAR-H calculators
         - [x] #780 Reliability calculators: life data, block diagrams, redundant MTTF and fault trees
         - [x] #781 Learning curve on `server`
         - [x] #782 Absenteeism on `resource_pool`
+        - [x] #783 Calculator screen: a form for each calculator, with the answer and its citation
       - Research (0 open, 1 closed)
         - [x] #778 M24 research note: a formula and a published worked example for each calculator
     - **M26 Spec 5: design studies and surrogates** (open; 9 open, 0 closed issues)
@@ -300,18 +300,18 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 7 open, 2 closed issues)
+    - **M23f Answers you can trust** (open; 6 open, 3 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
-      - Fixes and bugs (6 open, 2 closed)
+      - Fixes and bugs (5 open, 3 closed)
         - [ ] #805 System dynamics answers can be wrong by a factor of 100 at the default step, with no warning
         - [ ] #806 Agent models can miss the answer by 26% at the default step, outside their own 95% range
-        - [ ] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [ ] #808 Peaks and averages of a stepped model use only the recorded samples
         - [ ] #811 Undo can silently erase a change made to model.json outside the app
         - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
         - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
         - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
+        - [x] #807 No edit can change the step or the time unit of a system dynamics or agent model
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)

@@ -7,7 +7,16 @@
 import { useCallback, useEffect, useState } from "react";
 
 export type Screen =
-  "home" | "build" | "canvas" | "data" | "experiment" | "monitor" | "results" | "settings" | "help";
+  | "home"
+  | "build"
+  | "canvas"
+  | "data"
+  | "experiment"
+  | "monitor"
+  | "results"
+  | "calculators"
+  | "settings"
+  | "help";
 
 /** Screens that show one project, and so need one. */
 export const PROJECT_SCREENS: readonly Screen[] = [
@@ -34,7 +43,14 @@ export const HOME: Route = { screen: "home", projectId: null };
  * The Build form (`#/build`, AKS-124) is part of Home, and Help (`#/help`, its open source
  * licences; issue 89) part of Settings; neither is on the rail.
  */
-const SCREENS: readonly Screen[] = ["home", "build", ...PROJECT_SCREENS, "settings", "help"];
+const SCREENS: readonly Screen[] = [
+  "home",
+  "build",
+  ...PROJECT_SCREENS,
+  "calculators",
+  "settings",
+  "help",
+];
 
 function decoded(part: string): string | null {
   try {
