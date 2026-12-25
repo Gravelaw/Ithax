@@ -20,6 +20,7 @@ range covers (SYS-2).
 - "About 0.1" is read as above 0.1 as four figures show it (0.1001): the shipped epidemic, at 0.05, does not warn.
 - The step suggested is the model's own divided by 2, 4 or 5 times a power of ten, or by 10, as for
   W212, so the length stays a whole number of steps.
+- The service fits the step after it applies the edits (`ithax.model.new_step`).
 - "A new model" is one that gets its first transitions in a batch of edits while its experiment
   still has the step of 1 d a new project has. The step is then set to the one W207 would suggest.
   A batch that sets the step itself, or any other step, is left as it is. A step the user set to

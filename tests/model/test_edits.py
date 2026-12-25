@@ -18,6 +18,7 @@ from ithax.model.edits import (
     first_unstorable,
 )
 from ithax.model.loading import load_document
+from ithax.model.new_step import fit_new_step
 from ithax.service.projects_store import default_model
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "edits"
@@ -711,8 +712,10 @@ def falling_ill(rate: str = "1.5 1/d") -> dict[str, Any]:
 
 
 def grown(model: dict[str, Any], *edits: dict[str, Any]) -> dict[str, Any]:
+    """The model after a batch, as the service makes it."""
     outcome = apply_edits(model, list(edits), AGENT_TYPES)
     assert outcome.issues == () and outcome.model is not None
+    fit_new_step(model, outcome.model, edits)
     return outcome.model
 
 
@@ -746,9 +749,8 @@ def test_a_step_that_was_chosen_is_never_changed() -> None:
     second = {"edit": "set_experiment", "id": "second"}
     both = grown(new, PEOPLE, falling_ill(), chosen, second)["experiments"]
     assert [item["time_step"] for item in both] == ["1 d", "1 d"]
-    odd = {**new, "experiments": None}
     first = {**chosen, "length": "9 d", "replications": 3}
-    assert step_after(odd | {"experiments": []}, PEOPLE, falling_ill(), first) == "1 d"
+    assert step_after({**new, "experiments": []}, PEOPLE, falling_ill(), first) == "1 d"
     other = grown(new, {**chosen, "time_step": "0.5 d"})
     assert step_after(other, PEOPLE, falling_ill()) == "0.5 d"
     made = grown(new, PEOPLE, falling_ill())
