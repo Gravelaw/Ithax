@@ -89,6 +89,7 @@ const answer = (kind: string, own: Partial<Calculated> = {}): Calculated => ({
           { name: "time", title: "Time", unit: "h" },
         ],
         rows: [[1, null]],
+        chart: null,
       },
     ],
     not_shown: [],

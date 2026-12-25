@@ -44,6 +44,9 @@ class Table:
     title: str
     columns: tuple[Column, ...]
     rows: tuple[tuple[Cell, ...], ...]
+    #: How the interface draws it too: ``control``, for a table with the columns ``value``,
+    #: ``lower``, ``centre``, ``upper`` and ``signal``, a point a row.
+    chart: str | None = None
 
 
 @dataclass(frozen=True)

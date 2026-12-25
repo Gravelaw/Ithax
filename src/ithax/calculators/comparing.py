@@ -44,9 +44,9 @@ CONFIDENCE = Field(
     required=False,
     default=95,
 )
-#: The interval of a pair with its own degrees of freedom takes up to 0.2 s, and ten groups have
-#: 45 pairs: more would pass the limit of 20 s.
-_MOST_OF_OWN_SPREAD = 10
+#: Each pair has its own degrees of freedom, whose interval takes up to 0.17 s here and longer on a
+#: slow machine: the 45 pairs of ten groups once passed the limit of 20 s there. Eight have 28.
+_MOST_OF_OWN_SPREAD = 8
 #: Below this many values the answer leans on the normal distribution (Minitab's rule of 15).
 _FEW = 15
 

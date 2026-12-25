@@ -58,6 +58,10 @@ from ithax.service.main import (
 from processes import kill_quietly, process_alive, process_ended, runs_as
 from signals import default_sighup
 
+#: Minutes without a request after which a service that a test talks to exits: 6 s. One test has
+#: lost the first request to 3 s, on a Windows runner that stood still in between.
+IDLE = "0.1"
+
 
 @pytest.fixture(autouse=True)
 def children_allowed() -> Iterator[None]:
@@ -95,8 +99,8 @@ def folders(tmp_path: Path) -> list[str]:
 
 @pytest.fixture
 def first(folders: list[str], tmp_path: Path) -> Iterator[ServiceInfo]:
-    """A service started by ``main`` that exits after 3 idle seconds."""
-    started = Started([*folders, "--idle-minutes", "0.05"])
+    """A service started by ``main`` that exits after ``IDLE`` minutes."""
+    started = Started([*folders, "--idle-minutes", IDLE])
     config_dir = tmp_path / "config"
     wait_for(lambda: read_service_file(config_dir) is not None)
     info = read_service_file(config_dir)
@@ -162,7 +166,7 @@ def test_a_start_overwrites_a_file_whose_service_does_not_answer(
 def test_two_starts_at_once_give_one_service(folders: list[str], tmp_path: Path) -> None:
     """Review of PR #34: two starts racing before either has written service.json must
     not both serve; the one that takes the lock serves and the other finds it."""
-    starts = [Started([*folders, "--idle-minutes", "0.05"]) for _ in range(2)]
+    starts = [Started([*folders, "--idle-minutes", IDLE]) for _ in range(2)]
     for start in starts:
         start.thread.join(60)
     assert [start.status for start in starts] == [[0], [0]]
@@ -253,7 +257,7 @@ def test_python_dash_m_ithax_service_runs_as_a_process(tmp_path: Path) -> None:
             "--data-dir",
             str(tmp_path / "data"),
             "--idle-minutes",
-            "0.02",
+            IDLE,
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -466,7 +470,7 @@ def test_main_serves_the_interface_folder_it_is_given(folders: list[str], tmp_pa
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    started = Started([*folders, "--ui-dir", str(dist), "--idle-minutes", "0.05"])
+    started = Started([*folders, "--ui-dir", str(dist), "--idle-minutes", IDLE])
     config_dir = tmp_path / "config"
     wait_for(lambda: read_service_file(config_dir) is not None)
     info = read_service_file(config_dir)
@@ -489,7 +493,7 @@ def test_main_serves_the_templates_folder_it_is_given(folders: list[str], tmp_pa
     templates = tmp_path / "templates"
     root = Path(__file__).resolve().parents[2]
     shutil.copytree(root / "templates" / "coffee_shop", templates / "coffee_shop")
-    started = Started([*folders, "--templates-dir", str(templates), "--idle-minutes", "0.05"])
+    started = Started([*folders, "--templates-dir", str(templates), "--idle-minutes", IDLE])
     config_dir = tmp_path / "config"
     wait_for(lambda: read_service_file(config_dir) is not None)
     info = read_service_file(config_dir)
@@ -774,7 +778,7 @@ def test_a_service_allows_children_while_it_serves_and_none_after(folders: list[
         return isinstance(caught.value, ChildFailed)
 
     for _ in range(2):  # a second service in one process allows them again
-        service = Started([*folders, "--idle-minutes", "0.05"])
+        service = Started([*folders, "--idle-minutes", IDLE])
         wait_for(lambda: "Ithax service on" in service.output.getvalue())  # noqa: B023
         assert started()
         # As many at once as the machine's memory takes (#655).
@@ -856,7 +860,7 @@ def test_a_service_killed_outright_leaves_a_file_the_next_start_replaces(tmp_pat
         killed.wait(timeout=30)
     assert read_service_file(config_dir) == gone  # left behind
     second = subprocess.Popen(
-        [sys.executable, "-m", "ithax.service", *folders, "--idle-minutes", "0.02"],
+        [sys.executable, "-m", "ithax.service", *folders, "--idle-minutes", IDLE],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
