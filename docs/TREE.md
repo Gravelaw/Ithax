@@ -254,7 +254,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
         - [ ] #844 One folder that does not answer stops the whole app
-    - **M23i Interface feel: panes, motion and charts** (open; 13 open, 15 closed issues)
+    - **M23i Interface feel: panes, motion and charts** (open; 12 open, 16 closed issues)
       - Chores (1 open, 1 closed)
         - [ ] #801 The guard of the docs job misses a document read in two rare ways
         - [x] #775 Docs-only pull requests that touch the specs or the design still run every check
@@ -275,7 +275,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [x] #769 The weekly mutation run never finishes: its runner is lost partway
         - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
-      - Other (8 open, 3 closed)
+      - Other (7 open, 4 closed)
         - [ ] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [ ] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
         - [ ] #795 Typing on in a plan can lose or misplace a value: focus after a rename, and edits made during a save
@@ -283,10 +283,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #797 Data: the waiting question falls outside its card, and Use it looks as if it failed
         - [ ] #798 Experiment: a scenario named "3 agents" is accepted and then blocks Run, with no way to rename it
         - [ ] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
-        - [ ] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
         - [x] #754 Small wording gaps: a refused import does not name its file, and a cancelled run still promises averages
         - [x] #758 The other screens read a hand-edited model file as if it kept the schema
+        - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
     - **M23f Answers you can trust** (open; 8 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
