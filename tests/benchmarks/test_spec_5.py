@@ -63,7 +63,13 @@ def read_case(case: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
 
 
 def test_every_case_states_its_rule_and_source() -> None:
-    assert CASES == ["predator_prey", "sir_agents", "sir_system_dynamics"]
+    assert CASES == [
+        "emptying_stock",
+        "oscillator",
+        "predator_prey",
+        "sir_agents",
+        "sir_system_dynamics",
+    ]
     for case in CASES:
         _, rows = read_case(case)
         for row in rows:
@@ -173,3 +179,28 @@ def test_spec_5_benchmark(
             rule = f"{row['method']} {row['tolerance']}"
             failed.append(f"{row['metric']}: {estimate!r} against {row['value']!r} ({rule})")
     assert not failed, "\n".join(failed)
+
+
+@pytest.mark.benchmark
+@pytest.mark.parametrize(
+    ("case", "length", "metric", "wrong"),
+    [("oscillator", "100 d", "x.value.max", 114.3), ("emptying_stock", "10 d", "level", 1.1e9)],
+)
+def test_a_wrong_answer_at_a_new_project_s_step_is_flagged(
+    case: str, length: str, metric: str, wrong: float, tmp_path: Path
+) -> None:
+    """#805: these two gave these answers at 0.25 d, with no warning of any kind."""
+    document, _ = read_case(case)
+    document["experiments"][0].update(length=length, time_step="0.25 d", record_interval="1 d")
+    model = load_document(document).model
+    assert model is not None
+    adapter = select_adapter(model.domain, model.run.engine).adapter
+    assert adapter is not None
+    outcome = run_experiment(adapter, model, "base", tmp_path)
+    assert outcome.summary is not None
+    metrics = outcome.summary["scenarios"]["default"]["metrics"]
+    found = metrics[metric if "." in metric else f"{metric}.value.max"]["mean"]
+    assert found == pytest.approx(wrong, rel=0.05)
+    [warning] = outcome.summary["warnings"]
+    assert warning["code"] == "W212" and warning["path"] == "/experiments/0/time_step"
+    assert metric in warning["message"] and f"{found:.4g}" in warning["message"]

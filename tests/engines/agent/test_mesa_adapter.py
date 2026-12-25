@@ -8,6 +8,7 @@ import time
 import weakref
 from collections.abc import Iterator
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -84,8 +85,10 @@ def test_a_step_conserves_the_population_and_moves_only_along_transitions() -> N
 
 
 def test_the_same_seed_and_replication_give_the_same_run() -> None:
-    def run(seed: int) -> dict[tuple[str, str], list[float]] | None:
-        return recorded(well_mixed(INFECTION, RECOVERY, seed=seed), 5, 100)
+    def run(seed: int) -> list[list[float]]:
+        found = recorded(well_mixed(INFECTION, RECOVERY, seed=seed), Fraction(8640), 5, 100)
+        assert found is not None
+        return [found.curve(column) for column in range(3)]
 
     assert run(3) == run(3)
     assert run(3) != run(4)
@@ -118,10 +121,27 @@ def test_pick_follows_the_cumulative_shares_and_falls_back_to_the_last() -> None
 
 
 def test_recorded_samples_at_zero_and_every_interval() -> None:
-    found = recorded(well_mixed(RECOVERY), 10, 100)
+    found = recorded(well_mixed(RECOVERY), Fraction(8640), 10, 100)
     assert found is not None
-    assert all(len(values) == 11 for values in found.values())
-    assert found[("people", "i")][0] == 10.0
+    assert found.times_s() == [k * 86_400.0 for k in range(11)]
+    assert all(len(found.curve(column)) == 11 for column in range(3))
+    assert found.curve(1)[0] == 10.0
+
+
+def test_the_statistics_read_every_step_and_the_curve_only_the_records(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#808: a peak between two records was missed; the records change no statistic."""
+    monkeypatch.setattr(wellmixed, "ROWS", 7)
+    transitions = (INFECTION, RECOVERY)
+    fine = recorded(well_mixed(*transitions), Fraction(8640), 1, 300, 20)
+    thin = recorded(well_mixed(*transitions), Fraction(8640), 300, 300, 20)
+    assert fine is not None and thin is not None
+    curve = fine.curve(1)
+    assert thin.curve(1) == [curve[0], curve[-1]]
+    assert thin.statistics(1) == fine.statistics(1)
+    assert thin.statistics(1)["max"] == max(curve[20:]) > max(thin.curve(1))
+    assert thin.statistics(1)["time_of_max"] == 8640.0 * (20 + int(np.argmax(curve[20:])))
 
 
 class FakeClock:
@@ -147,7 +167,7 @@ def test_cancel_is_asked_before_building_and_before_each_step() -> None:
 
     model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0), cancelled, lambda: 0.0)
     assert len(asked) == 1
-    assert recorded(model, 10, 300) is None
+    assert recorded(model, Fraction(8640), 10, 300) is None
     assert len(asked) == 4  # building; step one, its moves; step two
 
 

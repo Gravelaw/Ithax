@@ -1,0 +1,62 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "Two-stock cycle",
+    "description": "Two stocks that drive each other around a cycle of 10 days: x' = w y, y' = -w x, x(0) = 1, y(0) = 0, w = 2 pi / 10 a day, so x = cos(w t). At the step a new project starts with, 0.25 d, Euler's peak over 100 days is 114."
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "parameters": {
+    "w": {
+      "type": "number",
+      "value": 0.6283185307179586
+    }
+  },
+  "components": [
+    {
+      "id": "x",
+      "type": "stock",
+      "params": {
+        "initial": "1"
+      }
+    },
+    {
+      "id": "y",
+      "type": "stock",
+      "params": {
+        "initial": "0"
+      }
+    },
+    {
+      "id": "push",
+      "type": "flow",
+      "params": {
+        "from": null,
+        "to": "x",
+        "rate": "$w * y"
+      }
+    },
+    {
+      "id": "pull",
+      "type": "flow",
+      "params": {
+        "from": "y",
+        "to": null,
+        "rate": "$w * x"
+      }
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "20 d",
+      "time_step": "0.001 d",
+      "record_interval": "0.1 d",
+      "seed": 1
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

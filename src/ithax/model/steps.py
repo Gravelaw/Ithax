@@ -1,0 +1,42 @@
+"""Shorter steps for a stepped experiment (spec 5 "Steps that are too long"; #805, #806).
+
+A step is suggested as a whole share of the one the model has, so that the ``length`` and the
+``record_interval`` stay whole numbers of steps (E407, E401). The shares have no prime factor
+but 2 and 5, so a step written as a decimal stays one.
+"""
+
+from __future__ import annotations
+
+import math
+from fractions import Fraction
+
+from ithax.model.exact import to_float
+
+__all__ = ["MAX_SHARE", "shorter_step", "step_share"]
+
+_LEADING = (1, 2, 4, 5, 10)
+#: The smallest share of a step ever suggested: past it, the estimate is no guide.
+MAX_SHARE = 1_000_000
+
+
+def step_share(needed: float | Fraction) -> int:
+    """The smallest of 2, 4, 5, 10, 20, 40, 50, 100, ... that is at least ``needed``, and at
+    most ``MAX_SHARE``: a step divided by it is at least ``needed`` times shorter."""
+    scale = 1
+    while scale < MAX_SHARE:  # bound: ``scale`` grows tenfold to MAX_SHARE
+        for leading in _LEADING:
+            if leading * scale > 1 and leading * scale >= needed:
+                return leading * scale
+        scale *= 10
+    return MAX_SHARE
+
+
+def shorter_step(step: Fraction, share: int, unit: str) -> str:
+    """``step`` (in ``unit``) divided by ``share``, as a quantity a person can type: "0.05 d",
+    or "about 0.0333333 d" when no short decimal is equal to it."""
+    exact = step / share
+    number = to_float(exact)
+    if number is None or number == 0 or not math.isfinite(number):
+        return f"1/{share} of it"
+    text = f"{number:.12g}"
+    return f"{text} {unit}" if Fraction(text) == exact else f"about {number:.6g} {unit}"
