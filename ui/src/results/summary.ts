@@ -8,7 +8,7 @@
 import type { Estimate, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
-import { confidenceText } from "./display";
+import { confidenceText, NOISE, noiseAmong } from "./display";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
@@ -273,6 +273,21 @@ export function solutionOf(summary: Summary): Solution {
           ]
         : [],
     ),
+  };
+}
+
+/**
+ * The sizes up to which a solution's decisions, duals and goal read as 0 (issue 693). The engine
+ * took away what is noise beside the goal's own terms, so the goal is 0 only when it is, or when
+ * every decision is noise (`goal_noise` of `ithax.model.zero`).
+ */
+export function noiseOf({ variables, limits }: Solution) {
+  const decisions = noiseAmong(variables.map(([, value]) => value));
+  const nothing = variables.every(([, value]) => Math.abs(value) <= decisions);
+  return {
+    decisions,
+    duals: noiseAmong(limits.map(({ dual }) => dual)),
+    goal: nothing ? NOISE.floor : 0,
   };
 }
 

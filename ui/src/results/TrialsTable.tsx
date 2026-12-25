@@ -194,7 +194,7 @@ export function TrialsTable({
     setOrder((now) => ({ key, ascending: now.key === key ? !now.ascending : true }));
   return (
     <>
-      <div className="trials-tools">
+      <div className="table-tools">
         <label htmlFor={filterId}>Filter trials</label>
         <input
           id={filterId}

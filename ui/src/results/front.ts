@@ -2,9 +2,18 @@
  * A trade-off front in the words and units the rest of Results uses (issue 419): a search's
  * objectives by their metrics' names, each column in one display unit, the largest its
  * values reach, as Key numbers choose it; a plan's goals by their ids, the objective as
- * "main goal", its values to four figures.
+ * "main goal", its values as a plan's numbers are shown (`planNumber`).
  */
-import { figures, inUnit, isShare, meanText, metricWords, rangeText, timeUnit } from "./display";
+import {
+  figures,
+  inUnit,
+  isShare,
+  meanText,
+  metricWords,
+  planNumber,
+  rangeText,
+  timeUnit,
+} from "./display";
 import type { FrontPoint, TradeOff } from "./summary";
 
 /** The largest absolute value in a column, which picks the column's time unit. */
@@ -25,7 +34,7 @@ export function frontName(tradeOff: TradeOff, column: number): string {
 export function frontCell(tradeOff: TradeOff, point: FrontPoint, column: number): string {
   const value = point.values[column] ?? 0;
   const unit = tradeOff.units[column];
-  if (unit === null || unit === undefined) return figures(value, 4);
+  if (unit === null || unit === undefined) return planNumber(value);
   const metric = tradeOff.objectives[column] ?? "";
   const like = reach(tradeOff, column);
   const half = point.halfWidths[column] ?? null;

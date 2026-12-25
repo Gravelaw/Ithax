@@ -47,7 +47,7 @@ describe("the palette's groups", () => {
     const counts = { server: 2, sink: 1, source: 1 };
     const [used] = paletteGroups(TYPES, { ...ALL, order: "used", counts });
     if (used === undefined) throw new Error("no list");
-    expect(used.label).toBe("Most used in this model");
+    expect(used.label).toBe("Most used");
     expect(used.types.slice(0, 4)).toEqual(["server", "sink", "source", "assemble"]);
     // The kind filter holds in every order.
     expect(shown({ order: "name", kind: "flow" })).toEqual([

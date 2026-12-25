@@ -112,6 +112,12 @@ export function experiments(model: Model | null): Experiment[] {
   return readExperiments(model?.experiments);
 }
 
+/** The file's own list of experiments, whatever its entries are: `/experiments/<n>` counts it. */
+export function experimentEntries(model: Model | null): unknown[] {
+  const listed: unknown = model?.experiments;
+  return Array.isArray(listed) ? listed : [];
+}
+
 /** The parameters that are objects, by id. */
 export function parameters(model: Model | null): [string, Parameter][] {
   const map: unknown = model?.parameters;

@@ -5,7 +5,7 @@
  * The canvas draws the model the service last returned and nothing else: one block per
  * component, one line per connection, one reference line per `pool` or `target`. Every
  * action is one batch of model edits (`CanvasSession`), one undo step: add (drag from the
- * palette, click then click, or Enter), connect (drag or click port to port, the side
+ * palette, click then click, or Enter; onto a connection, the block joins it), connect (drag or click port to port, the side
  * panel's pickers, or C), move (drag, arrow keys: one step per burst, or the Position
  * fields), delete (with the confirmation), rename, label and settings in the side panel.
  * Undo and redo write whole models. Validation follows each write by half a second; its
@@ -22,7 +22,6 @@ import {
   CornersOutIcon,
   MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
-  PlayIcon,
 } from "@phosphor-icons/react";
 import {
   Background,
@@ -30,6 +29,7 @@ import {
   type Edge,
   type EdgeChangeset,
   type Connection as FlowConnection,
+  getViewportForBounds,
   MarkerType,
   MiniMap,
   type Node,
@@ -37,33 +37,44 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  type Rect,
   useReactFlow,
+  useUpdateNodeInternals,
   useViewport,
+  type Viewport,
 } from "@xyflow/react";
 import {
-  type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { ComponentType, Edit, Issue, Model, Project, SchemaBody } from "../api/types";
+import type {
+  ComponentType,
+  Connection,
+  Edit,
+  Issue,
+  Model,
+  Project,
+  SchemaBody,
+} from "../api/types";
 import { useNarrow } from "../app/narrow";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
 import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
-import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
+import { expanded, limitsOf } from "../panes/sizes";
 import { useSettings } from "../settings/SettingsContext";
-import { SETTLE_LIMIT_MS } from "../theme/motion";
+import { SETTLE_LIMIT_MS, whenSettled } from "../theme/motion";
 import {
   type BlockData,
   BlockNode,
@@ -73,9 +84,11 @@ import {
   type GhostNodeType,
 } from "./BlockNode";
 import { BusyContext, RevisionContext } from "./busy";
+import type { Carried } from "./carry";
 import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
 import { useFitOnce } from "./fitOnce";
 import { type Glide, MAX_ZOOM, MIN_ZOOM, useGlide } from "./glide";
+import { Landing, type LandingPlace, lineAt, onCanvas, throughPorts } from "./Landing";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -96,7 +109,7 @@ import {
 } from "./model";
 import { NewLine } from "./NewLine";
 import { own, record } from "./own";
-import { BLOCK_MIME, Palette } from "./Palette";
+import { Palette } from "./Palette";
 import { PlanScreen } from "./PlanScreen";
 import { ProblemsList } from "./ProblemsList";
 import { type EditPlan, editsWrite } from "./plans";
@@ -112,7 +125,7 @@ import type { Change } from "./review";
 import { type PanelActions, type Selection, SidePanel } from "./SidePanel";
 import { ShowPanel, SideSheet, useSheet } from "./SideSheet";
 import { clientsOf, marksOf, type SessionState } from "./session";
-import { NOTICE_MS, runBlocked, SaveState, WAIT } from "./Toolbar";
+import { NOTICE_MS, RunButton, SaveState, useRun, WAIT } from "./Toolbar";
 import { undoSteps, useSession } from "./useSession";
 
 /**
@@ -121,7 +134,24 @@ import { undoSteps, useSession } from "./useSession";
  */
 const margin = (share: number): `${number}%` => `${(50 * share) / (1 + share)}%`;
 const FIT = { padding: margin(0.1) };
-const OPENING_FIT = { maxZoom: 1, padding: margin(0.15) };
+const OPENING = 0.15;
+/**
+ * The opening view, with the room a problems list of `list` rem will take: at most half of the
+ * centre column (`panes.css`), and none for 0. The canvas is measured here, since React Flow
+ * learns of its new height only after the list has opened, and would fit the old one.
+ */
+function openingView(canvas: HTMLElement, blocks: Rect, list: number): Viewport {
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const { offsetWidth: width, offsetHeight: height, parentElement } = canvas;
+  const centre = parentElement?.offsetHeight ?? height;
+  const left = Math.min(height, centre - Math.min(list * rem, centre / 2));
+  const edge = Math.round((left * OPENING) / 2 / (1 + OPENING));
+  return getViewportForBounds(blocks, width, height, MIN_ZOOM, 1, {
+    x: margin(OPENING),
+    top: `${edge}px`,
+    bottom: `${Math.round(edge + height - left)}px`,
+  });
+}
 
 export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 
@@ -272,6 +302,7 @@ function buildNodes(
   renamed: Readonly<Record<string, string>>,
   marks: ReturnType<typeof blockMarks>,
   learn: { id: string; tag: string } | null,
+  landing: string | null,
 ): CanvasNode[] {
   // A renamed block keeps its selection and size under its new id.
   const before = new Map(previous.map((node) => [own<string>(renamed, node.id) ?? node.id, node]));
@@ -317,6 +348,7 @@ function buildNodes(
       connectable: !locked,
       deletable: false,
     };
+    if (component.id === landing) node.className = "landing";
     if (old?.measured) node.measured = old.measured;
     if (old?.dragging) node.dragging = true;
     return node;
@@ -500,7 +532,7 @@ function ProcessCanvas({
   session,
   types,
 }: ProcessProps) {
-  const { settings, save } = useSettings();
+  const { settings, save, setPane } = useSettings();
   const flow = useReactFlow();
   const glide = useGlide();
   const readOnly = state.failing;
@@ -511,6 +543,11 @@ function ProcessCanvas({
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [placing, setPlacing] = useState<string | null>(null);
+  const [carried, setCarried] = useState<Carried | null>(null);
+  const [, findPlaceAgain] = useReducer((times: number) => times + 1, 0);
+  // The block the pointer has just added, until it has settled where it landed.
+  const landing = useRef<string | null>(null);
+  const updateInternals = useUpdateNodeInternals();
   // How many blocks of each type the model holds: the palette's "Most used" order.
   const typeCounts = useMemo(() => {
     const counts: Record<string, number> = record<number>();
@@ -564,7 +601,18 @@ function ProcessCanvas({
   useEffect(() => {
     const want = wanted.current;
     setNodes((previous) =>
-      buildNodes(model, types, state.issues, previous, want, locked, state.renamed, marked, learn),
+      buildNodes(
+        model,
+        types,
+        state.issues,
+        previous,
+        want,
+        locked,
+        state.renamed,
+        marked,
+        learn,
+        landing.current,
+      ),
     );
     setEdges((previous) => buildEdges(model, types, previous, want !== null, marked, drawing));
     if (want?.every((id) => components(model).some((item) => item.id === id))) {
@@ -579,25 +627,41 @@ function ProcessCanvas({
     if (id === null || !nodes.some((node) => node.id === id)) return;
     let tries = 0;
     let frame = 0;
+    const done = (element?: HTMLElement) => {
+      setFocusAfter(null);
+      if (landing.current !== id) return;
+      // Its ports were measured while it was still growing.
+      whenSettled(element ?? null, () => {
+        landing.current = null;
+        updateInternals(id);
+      });
+    };
     const focus = () => {
       const element = area.current?.querySelector<HTMLElement>(
         `.react-flow__node[data-id="${CSS.escape(id)}"]`,
       );
       element?.focus({ preventScroll: true });
-      if (element && document.activeElement === element) setFocusAfter(null);
+      if (element && document.activeElement === element) done(element);
       else if (tries++ < 30) frame = requestAnimationFrame(focus);
-      else setFocusAfter(null);
+      else done();
     };
     focus();
     return () => cancelAnimationFrame(frame);
-  }, [nodes, focusAfter]);
+  }, [nodes, focusAfter, updateInternals]);
 
-  // On opening, the view fits the whole model once its blocks are measured.
+  // On opening, the view fits the whole model once its blocks are measured. Until the first
+  // check is answered, it leaves the room the problems list then takes.
+  const list = settings.panes?.problems ?? {};
+  const listRoom = list.collapsed ? 0 : (list.size ?? limitsOf("problems").standard);
   const fitted = useFitOnce(
     components(model).length === 0,
     nodes.length > 0 && nodes.every((node) => node.measured),
     nodes,
-    () => flow.fitView(OPENING_FIT),
+    async () => {
+      if (area.current === null) return;
+      const blocks = flow.getNodesBounds(flow.getNodes());
+      await flow.setViewport(openingView(area.current, blocks, state.checking ? listRoom : 0));
+    },
   );
 
   // Notices go after 8 seconds (or at the next one).
@@ -661,30 +725,39 @@ function ProcessCanvas({
     [session, free],
   );
 
+  /** Adds a block at `at`. `line` is the connection it was let go on, which it then joins. */
   const add = useCallback(
-    (type: string, at: Point) => {
+    (type: string, at: Point, line: Connection | null = null, byPointer = false) => {
       setPlacing(null);
       if (!free()) return;
+      const ports = throughPorts(type, own(types, type));
       let made = "";
       void session
         .write((current) => {
           made = nextId(current, type);
-          return {
-            kind: "edits",
-            label: `add ${made}`,
-            edits: [
-              { edit: "add_component", id: made, type, params: {}, ui: { x: at.x, y: at.y } },
-            ],
-          };
+          landing.current = byPointer ? made : null;
+          const edits: Edit[] = [
+            { edit: "add_component", id: made, type, params: {}, ui: { x: at.x, y: at.y } },
+          ];
+          if (line !== null && ports !== null) {
+            edits.push(
+              { edit: "connect", from: line.from, to: `${made}.${ports.input}` },
+              { edit: "connect", from: `${made}.${ports.output}`, to: line.to },
+            );
+          }
+          return { kind: "edits", label: `add ${made}`, edits };
         })
         .then((result) => {
           if (result?.kind === "ok") {
             selectBlocks([made]);
             setFocusAfter(made);
-          }
+            if (line !== null && ports !== null) {
+              setNotice(`${made} now sits between ${line.from} and ${line.to}.`);
+            }
+          } else landing.current = null;
         });
     },
-    [session, selectBlocks, free],
+    [session, selectBlocks, free, types],
   );
 
   const addAtCentre = useCallback(
@@ -698,14 +771,43 @@ function ProcessCanvas({
     [add, flow, model],
   );
 
-  /** Adds a block centred on the pointer; without a usable pointer, as the keyboard does. */
-  const addAtPointer = (type: string, clientX: number, clientY: number) => {
-    const at = flow.screenToFlowPosition({ x: clientX, y: clientY });
-    if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) {
-      addAtCentre(type);
-      return;
-    }
-    add(type, { x: snap(at.x - BLOCK_WIDTH / 2), y: snap(at.y - BLOCK_HEIGHT / 2) });
+  /** Where a block let go at the pointer lands, centred on it; `null` without a usable pointer. */
+  const placeAt = (type: string, x: number, y: number): LandingPlace | null => {
+    const at = flow.screenToFlowPosition({ x, y });
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
+    return {
+      at: { x: snap(at.x - BLOCK_WIDTH / 2), y: snap(at.y - BLOCK_HEIGHT / 2) },
+      joins:
+        throughPorts(type, own(types, type)) === null
+          ? null
+          : lineAt(
+              x,
+              y,
+              flow.screenToFlowPosition({ x, y }, { snapToGrid: false }),
+              flow.getZoom(),
+              edges,
+            ),
+    };
+  };
+
+  const addAtPointer = (type: string, x: number, y: number) => {
+    const place = placeAt(type, x, y);
+    if (place === null) addAtCentre(type);
+    else add(type, place.at, place.joins, true);
+  };
+
+  const carry = (at: Carried | null) => {
+    if (at !== null) setPlacing(null);
+    setCarried(at);
+  };
+  // Found at each drawing, since the model may change under a pointer that keeps still.
+  const place =
+    carried !== null && onCanvas(carried.x, carried.y)
+      ? placeAt(carried.type, carried.x, carried.y)
+      : null;
+
+  const drop = ({ type, x, y }: Carried) => {
+    if (onCanvas(x, y)) addAtPointer(type, x, y);
   };
 
   const deletePlan = useCallback((): (DeletePlan & { edges: number[] }) | null => {
@@ -856,23 +958,19 @@ function ProcessCanvas({
     [],
   );
 
-  const onDragOver = (event: DragEvent) => {
-    if (locked || !event.dataTransfer.types.includes(BLOCK_MIME)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-  };
-
-  const onDrop = (event: DragEvent) => {
-    const type = event.dataTransfer.getData(BLOCK_MIME);
-    if (locked || type === "") return;
-    event.preventDefault();
-    addAtPointer(type, event.clientX, event.clientY);
-  };
-
   const onPaneClick = (event: ReactMouseEvent) => {
     if (placing === null || locked) return;
     addAtPointer(placing, event.clientX, event.clientY);
   };
+
+  const joined = place?.joins?.edge;
+  const shownEdges = useMemo(
+    () =>
+      joined === undefined
+        ? edges
+        : edges.map((edge) => (edge.id === joined ? { ...edge, className: "joined" } : edge)),
+    [edges, joined],
+  );
 
   const onCanvasKey = (event: ReactKeyboardEvent) => {
     if (isTyping(event.target)) return;
@@ -920,7 +1018,6 @@ function ProcessCanvas({
     }
   };
 
-  const blocked = runBlocked(state);
   // The run's fidelity (spec 2 "Fidelity for process models"; issue 416): `run.fidelity`, or
   // the whole `run` with the local target when the model has none (spec 1: both required).
   const written = own(model.run, "fidelity");
@@ -934,17 +1031,7 @@ function ProcessCanvas({
     void send(`set the fidelity to ${FIDELITIES[chosen] ?? chosen}`, [edit]);
   };
 
-  // Run starts the run of the experiment chosen, and opens the Run monitor at it; a refusal
-  // is the session's, shown in the notices (spec 3 "Run monitor, Results and Settings").
-  const mounted = useMounted();
-  const run = useCallback(() => {
-    if (runBlocked(session.getState()) !== null) return;
-    void session.startRun(chosenExperiment === "" ? null : chosenExperiment).then((result) => {
-      if (result?.kind === "ok" && mounted.current) {
-        onGo({ screen: "monitor", projectId: project.id, runId: result.data.run_id });
-      }
-    });
-  }, [session, onGo, project.id, chosenExperiment, mounted]);
+  const run = useRun(session, project.id, chosenExperiment === "" ? null : chosenExperiment, onGo);
 
   const undo = useCallback(() => {
     if (!locked) void session.undo();
@@ -1139,34 +1226,14 @@ function ProcessCanvas({
           ))}
         </select>
       </label>
-      <span className="run-wrap">
-        <button
-          type="button"
-          className="primary run"
-          aria-disabled={blocked !== null}
-          aria-describedby={blocked ? "run-reason" : undefined}
-          data-blocked={blocked?.pointer}
-          title={blocked?.reason}
-          onClick={run}
-        >
-          <PlayIcon aria-hidden="true" size={16} weight="fill" />
-          Run
-        </button>
-        {blocked?.pointer === "errors" ? (
-          <button
-            type="button"
-            id="run-reason"
-            className="link run-reason run-reason-error"
-            onClick={() => problems.current?.focus()}
-          >
-            {blocked.reason}
-          </button>
-        ) : blocked ? (
-          <span id="run-reason" className="run-reason">
-            {blocked.reason}
-          </span>
-        ) : null}
-      </span>
+      <RunButton
+        state={state}
+        onRun={run}
+        onErrors={() => {
+          setPane("problems", expanded);
+          problems.current?.focus();
+        }}
+      />
     </div>
   );
 
@@ -1199,8 +1266,11 @@ function ProcessCanvas({
               types={types}
               counts={typeCounts}
               placing={placing}
+              carrying={carried?.type ?? null}
               readOnly={readOnly}
               onPlace={setPlacing}
+              onCarry={carry}
+              onDrop={drop}
               onAdd={addAtCentre}
             />
             <div className="canvas-centre">
@@ -1234,13 +1304,11 @@ function ProcessCanvas({
                 aria-label="Canvas"
                 tabIndex={-1}
                 onKeyDownCapture={onCanvasKey}
-                onDragOver={onDragOver}
-                onDrop={onDrop}
               >
                 {components(model).length === 0 ? <BlankCanvas /> : null}
                 <ReactFlow
                   nodes={nodes}
-                  edges={edges}
+                  edges={shownEdges}
                   nodeTypes={nodeTypes}
                   edgeTypes={edgeTypes}
                   onNodesChange={onNodesChange}
@@ -1249,6 +1317,7 @@ function ProcessCanvas({
                   onConnect={onConnect}
                   isValidConnection={isValidConnection}
                   onPaneClick={onPaneClick}
+                  onEdgeClick={onPaneClick}
                   minZoom={MIN_ZOOM}
                   maxZoom={MAX_ZOOM}
                   snapToGrid
@@ -1265,6 +1334,15 @@ function ProcessCanvas({
                   connectOnClick
                 >
                   <Background variant={BackgroundVariant.Dots} gap={16} />
+                  {carried !== null ? (
+                    <Landing
+                      carried={carried}
+                      place={place}
+                      nodes={nodes}
+                      edges={edges}
+                      onRedrawn={findPlaceAgain}
+                    />
+                  ) : null}
                   <ZoomControls glide={glide} />
                   <MiniMap pannable zoomable ariaLabel="Overview of the model" />
                 </ReactFlow>

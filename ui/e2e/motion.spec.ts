@@ -15,7 +15,12 @@ test.use({ contextOptions: { reducedMotion: "no-preference" } });
 type Recorded = Window & { moves: string[] };
 const TINTS = /color$/;
 
-async function open(page: Page, service: Service, motion: string): Promise<string> {
+async function open(
+  page: Page,
+  service: Service,
+  motion: string,
+  { broken = true } = {},
+): Promise<string> {
   await page.addInitScript(() => {
     const record: string[] = [];
     (window as unknown as { moves: string[] }).moves = record;
@@ -30,9 +35,18 @@ async function open(page: Page, service: Service, motion: string): Promise<strin
   });
   await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true, motion } });
   const made = await service.api("POST", "/v1/projects", { name: "Shop", template: "coffee_shop" });
+  // One problem, so that the problems list can be opened and closed.
+  const pid = (made.body as { id: string }).id;
+  const path = `/v1/projects/${encodeURIComponent(pid)}/model`;
+  const { revision } = (await service.api("GET", path)).body as { revision: number };
+  if (broken)
+    await service.api("POST", `${path}/edits`, {
+      edits: [{ edit: "set_parameter", id: "tills", value: 0 }],
+      base_revision: revision,
+    });
   await page.goto(service.url);
   await expect(page.locator("#home-heading")).toBeVisible();
-  return (made.body as { id: string }).id;
+  return pid;
 }
 
 /** What moved since the last call, once everything is at rest; the tints only when asked. */
@@ -275,7 +289,7 @@ test("a zoom or a centring that comes during a glide starts from where the glide
 });
 
 test("a finished run's results arrive as a card", async ({ page, service }) => {
-  await open(page, service, "full");
+  await open(page, service, "full", { broken: false });
   await page.locator(".project").first().click();
   const run = page.getByRole("banner").getByRole("button", { name: "Run" });
   await expect(run).not.toHaveAttribute("aria-disabled", "true");
