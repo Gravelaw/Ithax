@@ -179,6 +179,8 @@ def _not_shown(count: int, out: Sequence[int], rules: str, unable: str | None) -
             f"With {count:,} points, fewer than {_ENOUGH}, these are trial limits, which will move "
             "as more points come in."
         )
+    if unable is not None:
+        return told
     if rules == "all":
         told.append("With all four rules a steady process signals about once in 92 points.")
     else:
@@ -277,15 +279,18 @@ def _defectives(values: Mapping[str, Any], problems: Problems) -> Answer | None:
         "in batches make more signals."
     ]
     fewest = min(inspected) * min(centre, 1 - centre)
-    if fewest < _FEW_EXPECTED:
+    small = _too_small(points, inspected)
+    if fewest < _FEW_EXPECTED and not small:
         rarer = "defective pieces" if centre <= Fraction(1, 2) else "good pieces"
         told.append(_rough(rarer, "the smallest sample"))
     given = (Column("defective", "Defective"), Column("inspected", "Inspected"))
     cells = list(zip(defective, inspected, strict=True))
-    unable = "The samples are so small that no share can lie outside the limits: inspect more."
-    small = unable if _too_small(points, inspected) else None
+    unable = (
+        "The samples are so small that no share can lie outside limits worked out from them: "
+        "inspect more."
+    )
     titles = ("Sample", "Share defective")
-    return _answer(points, values["rules"], titles, told, (given, cells), small)
+    return _answer(points, values["rules"], titles, told, (given, cells), unable if small else None)
 
 
 _RULE_FIELD = Field(

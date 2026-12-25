@@ -249,6 +249,7 @@ def test_too_few_measurements_are_not_said_to_be_in_control(rules: str) -> None:
         few = SINGLE.calculate({"values": values, "rules": rules}).answer
         assert few is not None and value(few, "verdict") == "not enough data"
         assert "Fewer than 5 measurements" in few.not_shown[0]
+        assert not any("once in 92" in told or "drift" in told for told in few.not_shown)
     five = SINGLE.calculate({"values": [0, 0, 0, 0, 9], "rules": rules}).answer
     assert five is not None and value(five, "verdict") == "no"
 
@@ -272,7 +273,10 @@ def test_samples_too_small_to_signal_are_not_said_to_be_in_control(
     given = {"defective": defective, "inspected": inspected}
     answer = DEFECTIVES.calculate(given).answer
     assert answer is not None and value(answer, "verdict") == verdict
-    assert ("inspect more" in answer.not_shown[0]) == (verdict == "not enough data")
+    small = verdict == "not enough data"
+    assert ("inspect more" in answer.not_shown[0]) == small
+    # Found in review: a chart that no share can leave was also said to be left by chance.
+    assert any("rough" in told for told in answer.not_shown) != small
 
 
 def test_what_is_said_to_be_too_small_never_signals() -> None:
