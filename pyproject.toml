@@ -223,7 +223,7 @@ ignore_missing_imports = true
 module = ["faultree", "faultree.*"]
 ignore_missing_imports = true
 
-# stockpyl 1.0.2 ships no py.typed and has no stubs; only ithax.calculators.inventory imports it
+# stockpyl 1.0.2 ships no py.typed and has no stubs; only ithax.calculators.supply imports it
 # (docs/decisions/2026-12-25-stockpyl-dependency.md).
 [[tool.mypy.overrides]]
 module = ["stockpyl", "stockpyl.*"]

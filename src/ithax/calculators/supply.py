@@ -15,7 +15,7 @@ import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ithax.calculators.answers import Answer, Column, Table, Value
+from ithax.calculators.answers import NO_ANSWER, Answer, Column, Table, Value
 from ithax.calculators.bounded import CALCULATOR_LIMITS
 from ithax.calculators.calculator import Calculator, Citation
 from ithax.calculators.fields import Field, Group, Name, Number, Problems, Rows
@@ -26,6 +26,10 @@ __all__ = ["LOT_SIZING", "REORDER_POINT", "SERVICE_TIMES"]
 
 _MOST_PERIODS = 200
 _MOST_STAGES = 50
+
+#: The least share of cycles that end short for (r, Q): stockpyl takes the normal quantile of 1
+#: minus it, which keeps too few of the digits of a smaller one.
+_LEAST_SHORT = 1e-9
 
 
 def _stockpyl(module: str) -> Any:  # noqa: ANN401 - stockpyl has no types
@@ -39,13 +43,24 @@ def _reorder_point(values: Mapping[str, Any], problems: Problems) -> Answer | No
         values[name] for name in ("holding_cost", "shortage_cost", "fixed_cost")
     )
     mean, spread = values["demand_mean"], values["demand_sd"]
-    # stockpyl stops at a step of 1e-6 items, whatever the size of the order. Counted in economic
-    # order quantities, Q is about 1 and that is a millionth of it.
-    unit = math.sqrt(2 * fixed * mean / holding)
-    scaled = (holding * unit, short * unit, fixed, mean / unit, spread / unit)
-    found = _stockpyl("rq").r_q_eil_approximation(*scaled, values["lead_time"])
+    lead = values["lead_time"]
+    # stockpyl stops at a step of 1e-6 items, whatever the size of the order. Counted in this
+    # unit, the larger of the economic order quantity and the lead time's deviation, Q is about 1
+    # and that is a millionth of it.
+    unit = math.hypot(math.sqrt(2 * fixed * mean / holding), spread * math.sqrt(lead))
+    if unit * holding / (short * mean) < _LEAST_SHORT:
+        message = "An item short costs so much that hardly any cycle may end short."
+        hint = "Lower the cost of an item short, or use the safety stock calculator."
+        problems.add(("inputs", "shortage_cost"), message, hint, NO_ANSWER)
+        return None
+    # The mean demand of the lead time only moves r. With a short lead time of the same deviation
+    # it stays about 1 too, and r keeps the digits that a large mean would take from it.
+    brief = min(lead, unit / mean)
+    scaled = (holding * unit, short * unit, fixed, mean / unit)
+    deviation = spread / unit * math.sqrt(lead / brief)
+    found = _stockpyl("rq").r_q_eil_approximation(*scaled, deviation, brief)
     point, quantity, cost = (float(number) for number in found)
-    point, quantity = point * unit, quantity * unit
+    point, quantity = (point - mean / unit * brief) * unit + mean * lead, quantity * unit
     return Answer(
         (
             Value("reorder_point", "Reorder point (r)", point),
@@ -232,14 +247,14 @@ def _held(
     """The stock each stage holds with the service ``times`` it quotes: the factor, times the
     deviation of the demand it meets, times √(SI + T - S), with
     SI the longest time quoted to it (section 6.3)."""
-    variances = [(stage["demand_sd"] or 0.0) ** 2 for stage in stages]
+    spreads = [stage["demand_sd"] or 0.0 for stage in stages]
     for at in _downstream_first(len(stages), pairs):
-        variances[at] += math.fsum(variances[to] for one, to in pairs if one == at)
+        spreads[at] = math.hypot(spreads[at], *(spreads[to] for one, to in pairs if one == at))
     rows, cost = [], 0.0
     for at, stage in enumerate(stages):
         waits = max([stage["supply_time"], *(times[one] for one, to in pairs if to == at)])
         covered = waits + stage["processing_time"] - times[at]
-        stock = factor * math.sqrt(variances[at]) * math.sqrt(covered)
+        stock = factor * spreads[at] * math.sqrt(covered)
         cost += stock * stage["holding_cost"]
         rows.append((stage["id"], times[at], covered, stock, stock * stage["holding_cost"]))
     columns = (
