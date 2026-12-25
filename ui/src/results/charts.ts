@@ -132,6 +132,20 @@ export function barText(group: BarGroup, row: BarRow): string {
 }
 
 /**
+ * A busy share's axis from `low` to `high`: 0 to 100%, and further in the same steps where a
+ * range leaves it. Each step divides 100, so 0 and 100 always have a tick.
+ */
+function shareAxis(low: number, high: number): { min: number; max: number; interval: number } {
+  const ends = (step: number) => ({
+    min: Math.min(0, Math.floor(low / step) * step),
+    max: Math.max(100, Math.ceil(high / step) * step),
+    interval: step,
+  });
+  const few = [25, 50].map(ends).find(({ min, max, interval }) => (max - min) / interval <= 6);
+  return few ?? ends(100);
+}
+
+/**
  * One row per component and scenario: a dot at the average on a bar of its likely range
  * (`docs/design/design-system.md` "Chart theme"), its value at the right. A row is coloured
  * by its scenario and names it too, so colour is never the only cue. The axis holds both
@@ -157,10 +171,12 @@ export function barsOption(group: BarGroup): Draw {
     ];
   });
   const ends = data.flatMap((item) => item.value.slice(1, 4).filter((end) => end !== null));
-  const range = {
-    ...(ends.every((end) => end >= 0) ? { min: 0 } : {}),
-    ...(group.symbol === "%" && ends.every((end) => end <= 100) ? { max: 100, interval: 25 } : {}),
-  };
+  const range =
+    group.symbol === "%"
+      ? shareAxis(Math.min(...ends), Math.max(...ends))
+      : ends.every((end) => end >= 0)
+        ? { min: 0 }
+        : {};
   return (theme) =>
     theme.chart({
       tip: (row) => {

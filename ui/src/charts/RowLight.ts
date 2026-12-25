@@ -15,23 +15,35 @@ function rowOf(target: EventTarget): number | null {
 
 export class RowLight {
   private row: number | null = null;
+  /** What the pointer is at, and the side that said so. */
+  private pointed: number | null = null;
   private side: "chart" | "table" | null = null;
   private table: HTMLElement | null = null;
   private readonly listeners = new Set<Listener>();
 
   /**
-   * Lights `row`, or none, in the table and the chart. The side the pointer has left says so
-   * after the other has it (pointer events come before the mouse's), so only the side that
-   * lit a row puts it out.
+   * The pointer is at `row`, or at none, in the table or the chart. The side the pointer has
+   * left says so after the other has it (pointer events come before the mouse's), so only the
+   * side that lit a row puts it out. Then the row that holds the focus is lit again.
    */
   readonly set = (row: number | null, side: "chart" | "table"): void => {
     if (row === null && side !== this.side) return;
     this.side = side;
+    this.pointed = row;
+    this.show(row ?? this.focused());
+  };
+
+  private show(row: number | null): void {
     if (row === this.row) return;
     this.row = row;
     this.mark();
     for (const listener of this.listeners) listener(row);
-  };
+  }
+
+  private focused(): number | null {
+    const active = document.activeElement;
+    return active !== null && this.table?.contains(active) ? rowOf(active) : null;
+  }
 
   /** Calls `listener` at each change, until the function returned is called. */
   listen(listener: Listener): () => void {
@@ -48,8 +60,8 @@ export class RowLight {
     },
     onPointerOver: (event: PointerEvent) => this.set(rowOf(event.target), "table"),
     onPointerLeave: () => this.set(null, "table"),
-    onFocus: (event: FocusEvent) => this.set(rowOf(event.target), "table"),
-    onBlur: () => this.set(null, "table"),
+    onFocus: (event: FocusEvent) => this.show(rowOf(event.target)),
+    onBlur: () => this.show(this.pointed),
   };
 
   private mark(): void {

@@ -192,7 +192,7 @@ export function histogramOption(
         min: data.low,
         max: data.high,
         ends: false,
-        pointer: false,
+        line: false,
       }),
       yAxis: theme.up({ name: "Values" }),
       series: [

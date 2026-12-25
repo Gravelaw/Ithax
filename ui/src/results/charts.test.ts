@@ -137,7 +137,24 @@ describe("the bars of a run", () => {
     // A share's axis is the whole 0 to 100%, unless a range leaves it.
     expect(drawn(barsOption(share)).xAxis).toMatchObject({ min: 0, max: 100 });
     const over = { ...share, values: [[{ mean: 98, half: 4 }]] };
-    expect(drawn(barsOption(over)).xAxis.max).toBeUndefined();
+    expect(drawn(barsOption(over)).xAxis).toMatchObject({ min: 0, max: 125 });
+  });
+
+  it.each([
+    ["inside", 90, 4, ["0%", "25%", "50%", "75%", "100%"]],
+    ["below 0", 5, 30, ["-25%", "0%", "25%", "50%", "75%", "100%"]],
+    ["above 100", 98, 6, ["0%", "25%", "50%", "75%", "100%", "125%"]],
+    ["both", 50, 90, ["-50%", "0%", "50%", "100%", "150%"]],
+    ["far out", 50, 340, ["-300%", "-200%", "-100%", "0%", "100%", "200%", "300%", "400%"]],
+  ])("a busy share's axis has ticks at 0 and 100%%, its range %s", (_where, mean, half, ticks) => {
+    const share = { ...GROUP, symbol: "%", components: ["till"], scenarios: ["base"] };
+    const box = document.createElement("div");
+    const chart = init(box, null, { renderer: "svg", width: 600, height: 80 });
+    chart.setOption(drawn(barsOption({ ...share, values: [[{ mean, half }]] })));
+    // The first is the row's value; the ticks follow.
+    const written = [...box.querySelectorAll("text")].map((text) => text.textContent);
+    expect(written.filter((text) => /%$/.test(text ?? "")).slice(1)).toEqual(ticks);
+    chart.dispose();
   });
 
   it("drawn by ECharts, the axis holds both ends of every range", () => {

@@ -66,8 +66,8 @@ interface ValueAxis {
   interval?: number;
   /** `false` when the ends of the axis are not round numbers: they get no tick. */
   ends?: boolean;
-  /** `false` where the marks alone show what is pointed at, without a line. */
-  pointer?: boolean;
+  /** `false` where the marks alone show what is pointed at, without a line through them. */
+  line?: boolean;
 }
 
 /** Marker shapes, one per series, so no series is told apart by colour alone. */
@@ -136,20 +136,16 @@ export function chartTheme(look: ChartLook) {
     return box;
   };
 
-  const value = ({
-    name,
-    unit = "",
-    scale,
-    whole,
-    ends = true,
-    pointer = true,
-    ...range
-  }: ValueAxis = {}): Part => ({
+  /** An axis `pointed` at finds the row pointed at: each chart has one, or no tooltip. */
+  const value = (
+    { name, unit = "", scale, whole, ends = true, line = true, ...range }: ValueAxis,
+    pointed: boolean,
+  ): Part => ({
     type: "value",
     splitNumber: 4,
     axisPointer: {
-      show: pointer,
-      type: "line",
+      show: pointed,
+      type: line ? "line" : "none",
       z: 0,
       lineStyle: { color: look.pointer, width: 1, type: "solid" },
     },
@@ -182,6 +178,8 @@ export function chartTheme(look: ChartLook) {
     axisLabel: { ...type(13, ink), interval: 0, margin: px(12), ...(part.axisLabel as Part) },
   });
 
+  // A mark of a row is `silent`: it does not answer the pointer itself, since the mark under it
+  // can be another than the nearest along the axis, which the tooltip says and `RowLight` lights.
   return {
     colour,
 
@@ -226,7 +224,7 @@ export function chartTheme(look: ChartLook) {
           padding: [px(8), px(12)],
           textStyle: type(13, look.text),
           extraCssText:
-            "border-radius: 8px; box-shadow: var(--shadow); max-width: 28rem; white-space: normal;",
+            "border-radius: 8px; box-shadow: var(--shadow-overlay); max-width: 28rem; white-space: normal;",
           axisPointer: { type: "none" },
           formatter: (params: unknown) => {
             const row = itemRow(params);
@@ -242,7 +240,7 @@ export function chartTheme(look: ChartLook) {
     up(axis: ValueAxis = {}): Part {
       const words = { ...type(12, look.muted), align: "left" };
       return {
-        ...value({ ...axis, pointer: false }),
+        ...value(axis, false),
         nameLocation: "end",
         nameGap: px(14),
         nameTextStyle: words,
@@ -252,7 +250,7 @@ export function chartTheme(look: ChartLook) {
     /** The value axis along the bottom, without lines, for a chart that also has one `up`. */
     along(axis: ValueAxis = {}): Part {
       return {
-        ...value(axis),
+        ...value(axis, true),
         nameLocation: "middle",
         nameGap: px(28),
         splitLine: { show: false },
@@ -261,7 +259,7 @@ export function chartTheme(look: ChartLook) {
 
     /** The value axis along the bottom of rows. */
     values(axis: ValueAxis = {}): Part {
-      return value({ ...axis, pointer: false });
+      return value(axis, false);
     },
 
     /**
@@ -318,7 +316,6 @@ export function chartTheme(look: ChartLook) {
         symbol: mark,
         symbolSize: px(9),
         showSymbol: false,
-        triggerLineEvent: true,
         lineStyle: { color: colour(index), width: 2.5 },
         itemStyle: { color: colour(index), borderColor: look.surface, borderWidth: 2, opacity: 1 },
         emphasis: { focus: "series", lineStyle: { width: 2.5, color: colour(index) } },
@@ -345,6 +342,7 @@ export function chartTheme(look: ChartLook) {
         symbol: "circle",
         symbolSize: px(11),
         showAllSymbol: true,
+        silent: true,
         lineStyle: { color: colour(index), width: 2.5 },
         itemStyle: { color: colour(index), borderColor: look.surface, borderWidth: 1 },
         emphasis: { scale: 1.3 },
@@ -360,6 +358,7 @@ export function chartTheme(look: ChartLook) {
         data,
         symbol: "circle",
         symbolSize: px(hollow ? 9 : 11),
+        silent: true,
         itemStyle: {
           color: hollow ? look.surface : colour(index),
           borderColor: hollow ? colour(index) : look.surface,
@@ -375,6 +374,7 @@ export function chartTheme(look: ChartLook) {
     bars(index: number, name: string, data: readonly { value: number; row: number }[]): Part {
       return {
         id: `bars ${index}`,
+        silent: true,
         name,
         type: "bar",
         barMaxWidth: px(18),
@@ -398,6 +398,7 @@ export function chartTheme(look: ChartLook) {
       const half = 5;
       return {
         id: "ranges",
+        silent: true,
         name,
         type: "custom",
         data,
@@ -430,6 +431,7 @@ export function chartTheme(look: ChartLook) {
     columns(name: string, data: readonly Item[], least: number): Part {
       return {
         id: "columns",
+        silent: true,
         name,
         type: "custom",
         data,

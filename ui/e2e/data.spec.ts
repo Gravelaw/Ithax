@@ -104,6 +104,16 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   await expect(page.locator(".fit-panel table").nth(1).locator("tbody tr")).toHaveCount(
     fitted.histogram.counts.length,
   );
+  // Pointing at the second bar says it in words and lights its row (issue 713).
+  const chart = page.getByRole("img", { name: /^Histogram of service_min/ });
+  const bars = chart.locator('svg path[fill]:not([fill="none"]):not([fill="transparent"])');
+  const second = page.locator(".fit-panel table").nth(1).locator("tbody tr").nth(1);
+  const count = fitted.histogram.counts[1] ?? 0;
+  await bars.nth(1).hover();
+  await expect(chart).toContainText(`Your data: ${count} value`);
+  await expect(second).toHaveAttribute("data-lit", "true");
+  await page.getByRole("heading", { name: "service_times.csv" }).hover();
+  await expect(second).not.toHaveAttribute("data-lit");
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 
   // Use for the till's service time: the waiting question first.

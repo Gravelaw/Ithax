@@ -128,6 +128,7 @@ describe("a chart and its table", () => {
       batch: [{ seriesIndex: 0, dataIndex: 0 }],
     });
     // The keyboard does too, on a control in the row.
+    fireEvent.pointerLeave(zero?.parentElement as HTMLElement);
     act(() => screen.getByRole("button", { name: "one" }).focus());
     expect(zero).not.toHaveAttribute("data-lit");
     expect(one).toHaveAttribute("data-lit");
@@ -144,6 +145,33 @@ describe("a chart and its table", () => {
     fireEvent.pointerOver(screen.getByText("zero"));
     events.get("updateAxisPointer")?.({ seriesIndex: 0, dataIndex: 1, axesInfo: [{}] });
     events.get("globalout")?.({});
+    expect(one).not.toHaveAttribute("data-lit");
+    expect(events.has("mouseover")).toBe(false);
+  });
+
+  it("go back to the row that holds the focus when the pointer leaves, and to the pointer's", async () => {
+    render(shown(drawing([1, 2]), new RowLight()));
+    await waitFor(() => expect(options).toHaveLength(1));
+    const [zero, one] = screen.getAllByRole("row");
+    const body = zero?.parentElement as HTMLElement;
+    const button = screen.getByRole("button", { name: "one" });
+    act(() => button.focus());
+    // Over the table and away, and then over the chart and away.
+    fireEvent.pointerOver(screen.getByText("zero"));
+    expect(zero).toHaveAttribute("data-lit");
+    fireEvent.pointerLeave(body);
+    expect(zero).not.toHaveAttribute("data-lit");
+    expect(one).toHaveAttribute("data-lit");
+    events.get("updateAxisPointer")?.({ seriesIndex: 0, dataIndex: 0 });
+    expect(zero).toHaveAttribute("data-lit");
+    events.get("globalout")?.({});
+    expect(one).toHaveAttribute("data-lit");
+    // The focus goes while the pointer is at a row: that row is lit.
+    fireEvent.pointerOver(screen.getByText("zero"));
+    act(() => button.blur());
+    expect(zero).toHaveAttribute("data-lit");
+    fireEvent.pointerLeave(body);
+    expect(zero).not.toHaveAttribute("data-lit");
     expect(one).not.toHaveAttribute("data-lit");
   });
 });

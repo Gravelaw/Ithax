@@ -94,16 +94,13 @@ class Drawing {
       }
     });
     this.observer.observe(element);
-    const point = (seriesIndex?: number, dataIndex?: number) => {
+    // The row the tooltip says: the nearest along the axis, and not the mark under the pointer,
+    // which may be another where marks are close.
+    chart.on("updateAxisPointer", (event) => {
+      const { seriesIndex, dataIndex } = event as { seriesIndex?: number; dataIndex?: number };
       const item = this.option.series?.[seriesIndex ?? -1]?.data?.[dataIndex ?? -1];
       light.set((item as { row?: number } | undefined)?.row ?? null, "chart");
-    };
-    type Pointed = { seriesIndex?: number; dataIndex?: number };
-    chart.on("updateAxisPointer", (event) => {
-      const { seriesIndex, dataIndex } = event as Pointed;
-      point(seriesIndex, dataIndex);
     });
-    chart.on("mouseover", (event) => point(event.seriesIndex, event.dataIndex));
     chart.on("globalout", () => light.set(null, "chart"));
   }
 

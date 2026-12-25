@@ -44,7 +44,7 @@ The palette is drawn from Sanzo Wada's *A Dictionary of Color Combinations* (*Ha
 | `pressed` | `#E9DCC1` | Ivory Buff tint | `#3B494F` | Slate Color with Black | The same while pressed |
 | `selected` | `#EAEDF0` | Deep Lyons Blue tint | `#313E4A` | Salvia Blue with Slate | Selected row, current item; always with the 3 px `accent` marker |
 | `accent-hover` | `#153468` | Deep Lyons Blue, darkened | `#ABBACC` | Salvia Blue, lightened | Primary button hovered or pressed |
-| `hairline` | `#E7DDC8` | `border`, lightened | `#354247` | `border`, darkened | Row lines of a table; chart gridlines (v3) (decorative) |
+| `hairline` | `#E7DDC8` | `border`, lightened | `#354247` | `border`, darkened | Row lines of a table; chart gridlines (decorative) |
 | `chart-1` to `chart-4` | `#1C4286`, `#BB7125`, `#00978D`, `#8F5891` | Deep Lyons Blue, Raw Sienna, Benzol Green, Aconite Violet | `#96A8BE`, `#CBA786`, `#69A9A5`, `#B588AD` | Softened | Chart series, in order |
 | `chart-cb-1` to `chart-cb-4` | `#0072B2`, `#C35A00`, `#008061`, `#B5528F` | Okabe and Ito hues, darkened | `#56B4E9`, `#E69F00`, `#2CB38A`, `#D98CBA` | Okabe and Ito hues | Chart series, colour-blind safe option |
 
@@ -72,7 +72,7 @@ One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart 
 | Bar | Solid series colour, no gradient, 4 px corners at the value end. A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
 | Reference line | Dashed `text-muted`, always labelled |
 | Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats a row of the table, never the only copy, so the table is the keyboard's way to it |
-| Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row |
+| Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row. In a chart it is the row the tooltip says: the nearest along the axis. The focused row is lit again when the pointer leaves |
 | Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change, nor with Reduced or Off |
 
 The likely range of the average and the spread of the runs are different things and never share a mark.
@@ -400,7 +400,7 @@ Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a 
 | `ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
 | `shift`, `scale-in`, `scale-press` | 8 px, 0.96, 0.97 | Travel, start size, pressed size |
 
-With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. Still to be built (v3): the palette drag, the dropped block (#715) and the charts (#713).
+With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The full list of what moves at each moment is the choreography table in `docs/research/spec-3-motion-and-transitions.md`; a new animation names its row there or adds one. `ui/src/theme/motion.css` holds them, and `motionRules.test.ts` and `ui/e2e/motion.spec.ts` hold them to these rules. Still to be built (v3): the palette drag and the dropped block (#715).
 
 - Only `opacity`, `translate`, `scale` and `rotate` move, with the exceptions that table names; the tint of a state changes by `background-color`, `color` and `border-color`, not by `filter`. Never width, height or a shadow.
 - Nothing waits for motion: focus, loading and the next click work from the first frame.
