@@ -589,7 +589,6 @@ $[].inputs.properties.stages.items.properties.processing_time.minimum number
 $[].inputs.properties.stages.items.properties.processing_time.title string
 $[].inputs.properties.stages.items.properties.processing_time.type string
 $[].inputs.properties.stages.items.properties.service_time object
-$[].inputs.properties.stages.items.properties.service_time.default number
 $[].inputs.properties.stages.items.properties.service_time.description string
 $[].inputs.properties.stages.items.properties.service_time.maximum number
 $[].inputs.properties.stages.items.properties.service_time.minimum number
