@@ -4,7 +4,7 @@ name: fuzz
 # tests in tests/properties/ with the `nightly` Hypothesis profile, 20,000 examples per test
 # against the 100 of a PR run (2,000 for the slow licence listing; #340), as curl, OSS-Fuzz
 # and syzbot run theirs at length. All of them in one job took 14 to more than 20 minutes on four workers
-# by 2026-12-25, as the machine was fast or slow, so two jobs share them (#891); the step's
+# by 2026-12-25, as the machine was fast or slow, so three jobs share them (#891); the step's
 # limit is 25 minutes and the job's 30.
 #
 # It never gates a PR: it runs only on its schedule and by hand, and checks.yml's all-green
@@ -33,13 +33,13 @@ jobs:
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Two halves side by side, each with the limits below (#891). A checksum of a
-    # test file's name says which half it is in, so it stays with that half's examples when
-    # other files come and go. Both report on the one issue.
+    # Three parts side by side, each with the limits below (#891). A checksum of a
+    # test file's name says which part it is in, so it stays with that part's examples when
+    # other files come and go. All report on the one issue.
     strategy:
       fail-fast: false
       matrix:
-        half: [0, 1]
+        part: [0, 1, 2]
     permissions:
       contents: read
       issues: write
@@ -57,9 +57,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: .hypothesis
-          key: fuzz-hypothesis-${{ matrix.half }}-${{ github.run_id }}
+          key: fuzz-hypothesis-${{ matrix.part }}-${{ github.run_id }}
           restore-keys: |
-            fuzz-hypothesis-${{ matrix.half }}-
+            fuzz-hypothesis-${{ matrix.part }}-
             fuzz-hypothesis-
       # Stopped cleanly before the job's limit, so the report below still runs (review of
       # PR #331): `timeout` sends SIGINT, which pytest ends on, after 20 minutes, and
@@ -71,7 +71,7 @@ jobs:
         timeout-minutes: 25
         env:
           HYPOTHESIS_PROFILE: nightly
-          HALF: ${{ matrix.half }}
+          PART: ${{ matrix.part }}
           # The input each worker is trying, for one that dies (tests/properties/last_input.py).
           FUZZ_INPUTS: ${{ runner.temp }}/fuzz-inputs
         run: |
@@ -80,7 +80,7 @@ jobs:
           mine=()
           for file in tests/properties/test_*.py; do
             read -r sum _ < <(cksum <<< "${file##*/}")
-            if (( sum % 2 == HALF )); then mine+=("$file"); fi
+            if (( sum % 3 == PART )); then mine+=("$file"); fi
           done
           timeout --signal=INT --kill-after=2m 20m \
             pytest "${mine[@]}" -n 4 -o faulthandler_timeout=600 --durations=10 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
@@ -88,7 +88,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .hypothesis
-          key: fuzz-hypothesis-${{ matrix.half }}-${{ github.run_id }}
+          key: fuzz-hypothesis-${{ matrix.part }}-${{ github.run_id }}
       - name: Open or update the fuzz issue
         if: failure() || cancelled()
         env:

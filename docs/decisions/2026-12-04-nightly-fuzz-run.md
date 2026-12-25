@@ -48,7 +48,7 @@ is closed. The job needs `issues: write`; the rest of the workflow only reads.
 
 None.
 
-**Added 2026-12-25: the run is two jobs side by side (#891, M24's stabilisation)**
+**Added 2026-12-25: the run is three jobs side by side (#891, M24's stabilisation)**
 
 Run 51765565923 on 73cf52b was stopped at its 20 minutes with 282 of 302 tests done, and none had
 failed. The run before it, 51755240016 on c10f3cf, had passed in 1,160.85 s, and 51665669435 the
@@ -57,9 +57,11 @@ slower one. Lower ceilings for the calculators and three of the longest tests di
 51769576871 was stopped too, with 286 of 302 done, while the same set took 833.07 s here. No one
 test is the cause. The suite has outgrown one job.
 
-- A checksum of a test file's name puts it in one of two jobs, and both keep the limits above.
-  Nothing is tried less often. By the times here the halves are 2,275 s and 1,552 s of test time. `tests/test_fuzz_report.py` checks that the two hold every file.
-- Each keeps its own example database, and both report on the one issue. Two that fail at the same
-  moment could open it twice. A file stays in its half when others come and go, so a failing
+- A checksum of a test file's name puts it in one of three jobs, and each keeps the limits above.
+  Nothing is tried less often. Two jobs were tried first: run 51774651132 on 2fc97d4
+  passed in 1,150.25 s and 803.87 s, too near the limit. `tests/test_fuzz_report.py` checks that
+  the three hold every file.
+- Each keeps its own example database, and all report on the one issue. Two that fail at the same
+  moment could open it twice. A file stays in its part when others come and go, so a failing
   example is still tried first the next night.
-- When a half nears its limit, the matrix takes a third.
+- When a part nears its limit, the matrix takes a fourth.

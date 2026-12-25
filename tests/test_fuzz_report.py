@@ -243,28 +243,28 @@ def test_the_workflow_runs_on_schedule_at_length_and_never_gates_a_pr() -> None:
     assert "fuzz" not in (ROOT / ".github" / "workflows" / "checks.yml").read_text("utf-8")
 
 
-def test_the_halves_of_the_workflow_hold_every_property_test() -> None:
-    """The step's own lines, run for each half (#891)."""
+def test_the_parts_of_the_workflow_hold_every_property_test() -> None:
+    """The step's own lines, run for each part (#891)."""
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "half: [0, 1]" in text and "HALF: ${{ matrix.half }}" in text
+    assert "part: [0, 1, 2]" in text and "PART: ${{ matrix.part }}" in text
     lines = text.split("          mine=()\n", 1)[1].split("          timeout ", 1)[0]
     script = "mine=()\n" + lines + 'printf "%s\\n" "${mine[@]}"'
-    halves = [
+    parts = [
         subprocess.run(
             ["bash", "-euo", "pipefail", "-c", script],
             cwd=ROOT,
-            env={**os.environ, "HALF": half, "LC_ALL": "C"},
+            env={**os.environ, "PART": part, "LC_ALL": "C"},
             capture_output=True,
             text=True,
             check=True,
         ).stdout.split()
-        for half in ("0", "1")
+        for part in ("0", "1", "2")
     ]
     every = {
         f"tests/properties/{path.name}" for path in (ROOT / "tests/properties").rglob("test_*.py")
     }
-    assert len(halves[0]) + len(halves[1]) == len(every)
-    assert {*halves[0], *halves[1]} == every
+    assert sum(map(len, parts)) == len(every)
+    assert set().union(*parts) == every
 
 
 def test_the_workflow_files_the_report_on_failure() -> None:
