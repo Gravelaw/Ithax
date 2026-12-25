@@ -11,6 +11,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from ithax.model.sd_expressions import (
+    FUNCTIONS,
+    HELP,
     MAX_DEPTH,
     RESERVED,
     Binary,
@@ -34,6 +36,15 @@ def tree(text: str) -> object:
     parsed = parse(text)
     assert not isinstance(parsed, SyntaxProblem), parsed
     return parsed
+
+
+def test_the_help_names_every_function_and_its_example_parses() -> None:
+    """What ``get_schema`` tells a client that has not written an expression (#807)."""
+    functions = HELP["functions"]
+    assert isinstance(functions, tuple)
+    assert [text.split("(")[0] for text in functions] == list(FUNCTIONS)
+    for text in (*functions, str(HELP["example"])):
+        assert not isinstance(parse(text), SyntaxProblem), text
 
 
 def test_operands() -> None:

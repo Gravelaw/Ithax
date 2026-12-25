@@ -121,6 +121,11 @@
       "version": "4.16.0",
       "licence": "MIT"
     },
+    "astutils": {
+      "version": "0.0.6",
+      "licence": "BSD-3-Clause",
+      "note": "BSD classifier; LICENSE in .dist-info; required by dd; PyPI has no wheel, so the package builds it from its source archive (docs/decisions/2026-12-25-faultree-dependency.md) (#780)"
+    },
     "attrs": {
       "version": "26.1.0",
       "licence": "MIT"
@@ -165,6 +170,14 @@
       "version": "50.0.2",
       "licence": "Apache-2.0 OR BSD-3-Clause"
     },
+    "dd": {
+      "version": "0.6.0",
+      "licence": "BSD-3-Clause",
+      "note": "BSD classifier; LICENSE in .dist-info; required by faultree. The wheel links CUDD into two extension modules that Ithax never loads (faultree uses the pure-Python diagrams) and carries CUDD_LICENSE; it links the system's glibc, whose notices it carries too, and Python's own licence (PYTHON_LICENSE, PSF-2.0) (#780)",
+      "bundled": [
+        "CUDD: BSD-3-Clause"
+      ]
+    },
     "defusedxml": {
       "version": "0.7.1",
       "licence": "PSF-2.0",
@@ -183,6 +196,11 @@
     "fastapi": {
       "version": "0.168.3",
       "licence": "MIT"
+    },
+    "faultree": {
+      "version": "0.4.0",
+      "licence": "BSD-3-Clause",
+      "note": "License: BSD 3-Clause License; LICENSE in .dist-info; the fault tree calculator (#780)"
     },
     "flexcache": {
       "version": "0.3",
@@ -280,6 +298,11 @@
       "licence": "MIT",
       "note": "License-Expression; LICENSE in .dist-info; required by black (#436)"
     },
+    "networkx": {
+      "version": "3.7",
+      "licence": "BSD-3-Clause",
+      "note": "License-Expression; LICENSE.txt in .dist-info; required by dd (#780)"
+    },
     "numpy": {
       "version": "2.5.5",
       "licence": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
@@ -343,6 +366,11 @@
     "platformdirs": {
       "version": "4.14.5",
       "licence": "MIT"
+    },
+    "ply": {
+      "version": "3.11",
+      "licence": "BSD-3-Clause",
+      "note": "License: BSD; the licence text heads ply/lex.py and yacc.py; required by dd (#780)"
     },
     "portion": {
       "version": "2.6.3",
@@ -484,6 +512,11 @@
     "starlette": {
       "version": "1.10.0",
       "licence": "BSD-3-Clause"
+    },
+    "stockpyl": {
+      "version": "1.0.2",
+      "licence": "MIT",
+      "note": "LICENSE in .dist-info; the inventory calculators; installed without the documentation tools it declares (docs/decisions/2026-12-25-stockpyl-dependency.md) (#630)"
     },
     "tqdm": {
       "version": "4.70.1",

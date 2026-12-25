@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.20 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.21 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -361,7 +361,7 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 - **`idle_capacity`** is judged among servers; "no `schedule`" means none on the server or on the pool it names.
   A server with a `failure` is judged and is "idle {idle} of the time it was available".
 - **`pool_use`** (M19, #257) reuses the two utilization thresholds, so `finding_thresholds` keeps its five keys.
-  `{servers}` are the servers whose `pool` names it, in model order (a pool no server names ends after "of the time"); a pool a `schedule` changes is "busy {utilization} of the time it was available" and is not judged idle, as `idle_capacity` treats a scheduled server.
+  `{servers}` are the servers whose `pool` names it, in model order (a pool no server names ends after "of the time"); a pool a `schedule` changes is "busy {utilization} of the time it was available" and is not judged idle, as `idle_capacity` treats a scheduled server; a pool with `absenteeism` and no schedule has the same words, busy or idle, and is judged for both, since its utilization is over the units that came (#782).
   `bottleneck`, `idle_capacity` and the key metrics still judge servers only.
   On the clinic template the nurses (0.80) are silent: `tests/findings/fixtures/pool_use_silent.json`; with patients every 4.5 min they are at 0.889 and it fires: `pool_use_fires.json`.
 - **`not_enough_runs`.** Key metrics are taken in the order the table names them, each once, the busiest server as `bottleneck` picks it.
@@ -398,7 +398,7 @@ Inputs and outputs are JSON.
 | Tool | Input | Output | Calls |
 | --- | --- | --- | --- |
 | `list_templates` | none | Array of `template.json`, each with at least `{id, title, summary}` and its model's `domain` (#537) | `GET /v1/templates` |
-| `get_schema` | optional `component_type` | The JSON Schema, or one component type's settings, ports and description | `GET /v1/schema` or `GET /v1/schema/components/{type}` |
+| `get_schema` | optional `component_type` | The JSON Schema, or one component type's settings, ports and description, with how an expression is written for a type that has one | `GET /v1/schema` or `GET /v1/schema/components/{type}` |
 | `list_projects` | none | Array of `{id, name, created, layout_version, model_revision, path, available, opened, template, lesson_step, edited}`, as spec 3 lists projects; `id` is the `project_id` the other tools take | `GET /v1/projects` |
 | `create_model` | `name`, optional `template_id`, optional `domain` | The new project, as `list_projects` lists it; its `id` is the `project_id` the other tools take | `POST /v1/projects` |
 | `rename_project` | `project_id`, `name` | The project, as `list_projects` lists it; only its name changes | `PATCH /v1/projects/{pid}` |
@@ -513,7 +513,7 @@ Pass criteria, independent of ids: the project validates with zero errors; the r
 
 Planned for M28 (`docs/decisions/2026-12-17-ux-redesigns.md`).
 The interface tells the user in several places to make a change "with an assistant", and nothing in the app says how.
-Help gains the page "Connect an assistant" (spec 3 "Screens", item 7):
+Help gains the page "Connect an assistant" (spec 3 "Screens", item 8):
 
 - what an assistant can do here, in three sentences: it builds, changes and runs models through the same checks, and its changes to an open model are shown for review;
 - the command that starts the MCP server, `ithax-mcp`, with its full path on this installation, and the configuration to copy for the common desktop assistants, each a text block with a Copy button; nothing is installed or written for the user;
@@ -553,12 +553,8 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-25, a station that cannot keep up, by option (#804, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Finding rules" judges `unstable` in each scenario that ran, with its values and the length of the run, and names it; it repeated the load-time W201 of the value as written.
-- 2026-12-25, calculators (#430, #779, M24): "MCP server" and "MCP tools" add `list_calculators` and `calculate`.
-- 2026-12-25, a run's time limit (#799, M23i; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`): "MCP tools" adds `time_limit_s` to the row of `get_run_status`.
-- 2026-12-25, a lesson's view (#753, #697, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`): "Learn and Build modes" says that a step centres its block only when it is not in clear view.
-- 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads as 0 what is noise beside the plan's other numbers; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
-- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Template library" names industry packs, which spec 8 describes.
+- 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.
+- 2026-12-25, absenteeism (#782, M24): "Finding rules", `pool_use`, gives a pool with `absenteeism` the words "of the time it was available" and judges it idle too.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -697,3 +693,15 @@ Unreleased:
   Version 1.20.
 - 2026-12-24, the servers of warnings that are not listed (#702, M23h; review of PR #723; `docs/decisions/2026-12-24-the-size-of-a-models-issues.md`): "Finding rules" says where `unstable` takes its servers from when W205 stands for some of a run's warnings; those servers had no finding.
   Version 1.20.
+- 2026-12-25, calculators (#430, #779, M24): "MCP server" and "MCP tools" add `list_calculators` and `calculate`.
+  Version 1.21.
+- 2026-12-25, a run's time limit (#799, M23i; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`): "MCP tools" adds `time_limit_s` to the row of `get_run_status`.
+  Version 1.21.
+- 2026-12-25, a lesson's view (#753, #697, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`): "Learn and Build modes" says that a step centres its block only when it is not in clear view.
+  Version 1.21.
+- 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads as 0 what is noise beside the plan's other numbers; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
+  Version 1.21.
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Template library" names industry packs, which spec 8 describes.
+  Version 1.21.
+- 2026-12-25, a station that cannot keep up, by option (#804, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Finding rules" judges `unstable` in each scenario that ran, with its values and the length of the run, and names it; it repeated the load-time W201 of the value as written.
+  Version 1.21.

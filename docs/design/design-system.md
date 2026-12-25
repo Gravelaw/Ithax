@@ -2,7 +2,7 @@
 
 The design system for the Phase 1 interface: colour tokens, type, icons, spacing, layout, controls, block, port and line styles, motion, charts, and the light and dark themes. It serves spec 3 "Design before building" (fourth item). The canvas behaviour it styles is in `canvas-interactions.md`; the accessibility checks are in `accessibility.md`.
 
-Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). Version 3 (accepted by the owner on 2026-12-23, `docs/decisions/2026-12-23-interface-feel.md`) adds states, elevation, motion tokens, resizable panes and a chart theme. It keeps every colour, font, icon and shape of version 2. **Version 3 is being built (milestone M23i, #716):** what is not built yet is marked "v3".
+Version 2, from the owner design review of 2026-11-06 (`docs/DECISIONS.md`, "Owner design review"). The owner found version 1 functional but plain, "like a traditional ERP interface", and approved the look shown in the review's preview (`preview/owner-review.html`, section "Proposed new look"). Version 3 (accepted by the owner on 2026-12-23, `docs/decisions/2026-12-23-interface-feel.md`) adds states, elevation, motion tokens, resizable panes and a chart theme. It keeps every colour, font, icon and shape of version 2. Version 3 was built in milestone M23i (#716).
 
 The research behind version 2 is in `docs/research/spec-3-wada-palette.md`, `spec-3-engaging-design.md`, `spec-3-icons-and-type.md` and `spec-3-results-visualization.md`.
 
@@ -248,7 +248,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 
 | Where | Item | Icon |
 | --- | --- | --- |
-| Navigation rail | Home, Canvas, Data, Experiment, Run monitor, Results, Settings | `House`, `FlowArrow`, `Table`, `Flask`, `Pulse`, `ChartBar`, `GearSix` |
+| Navigation rail | Home, Canvas, Data, Experiment, Run monitor, Results, Calculators, Settings | `House`, `FlowArrow`, `Table`, `Flask`, `Pulse`, `ChartBar`, `Calculator`, `GearSix` |
 | Canvas buttons | Zoom in, Zoom out, Fit, Undo, Redo, Run, Delete, Connect, Find | `MagnifyingGlassPlus`, `MagnifyingGlassMinus`, `CornersOut`, `ArrowUUpLeft`, `ArrowUUpRight`, `Play`, `Trash`, `PlugsConnected`, `MagnifyingGlass` |
 | Flow blocks | `source`, `sink`, `delay`, `branch` | `SignIn`, `SignOut`, `Timer`, `ArrowsSplit` |
 | Work blocks | `server`, `queue`, `batch`, `unbatch`, `store` | `UserGear`, `Rows`, `BoxArrowDown`, `BoxArrowUp`, `Warehouse` |
@@ -270,7 +270,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
-| Navigation rail | 76 px wide, left | The seven screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
+| Navigation rail | 76 px wide, left | The eight screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
 | Top bar | 52 px high | Project name, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run; what comes and goes stands before Undo, so that no button moves |
 | Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |

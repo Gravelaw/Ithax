@@ -1,15 +1,17 @@
-"""What the stepped engines share (spec 5 "Statistic definitions"; #440, #441): the two
-result tables and the statistics of a recorded series.
+"""What the stepped engines share (spec 5 "Statistic definitions"; #440, #441, #808): the
+two result tables and the statistics of a series.
 
-A stepped run records each measure at every ``record_interval`` from 0 to ``length``. A
-metric is ``<component id>.<measure>.<statistic>``, each statistic over the samples from
-``warmup`` (0 when absent) to the end, the end included:
+A stepped run gives a ``Recorder`` each measure's value at every step from 0 to ``length``.
+The recorder keeps the values at every ``record_interval`` for the curve, and takes the
+statistics over every step, so a peak or a pulse between two records is counted. A metric is
+``<component id>.<measure>.<statistic>``, each statistic over the steps from ``warmup`` (0
+when absent) to the end, the end included:
 
 - ``final``: the value at ``length``;
-- ``max`` and ``min``: the largest and smallest recorded value;
-- ``time_of_max``: the first recorded time at which ``max`` is reached, in seconds from
+- ``max`` and ``min``: the largest and smallest value at a step;
+- ``time_of_max``: the time of the first step at which ``max`` is reached, in seconds from
   the run's start;
-- ``mean``: the time average by the trapezoid rule over the recorded samples.
+- ``mean``: the time average by the trapezoid rule over the steps.
 
 The tables follow spec 1's layout for ``process`` runs, so the manager's statistics across
 replications and its summary apply unchanged.
@@ -17,7 +19,6 @@ replications and its summary apply unchanged.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -30,14 +31,17 @@ from ithax.model.exact import reported
 
 __all__ = [
     "REPLICATIONS_SCHEMA",
+    "TAIL",
     "TIMESERIES_SCHEMA",
+    "Recorder",
     "Series",
+    "exact_sum",
     "replications_table",
-    "statistics",
-    "time_average",
     "timeseries_table",
 ]
 
+#: How many of the last steps a ``Recorder`` keeps for the step check of ``system_dynamics``.
+TAIL = 6
 #: Spec 1 "Tables for the ``process`` domain", used by the stepped domains too.
 REPLICATIONS_SCHEMA = pa.schema(
     [
@@ -64,7 +68,7 @@ TIMESERIES_SCHEMA = pa.schema(
 class Series:
     """One measure of one replication of one scenario: ``measure`` is
     ``<component id>.<measure>``, ``times_s`` the recorded times in seconds and ``values``
-    the values at them, in ``unit``."""
+    the values at them, in ``unit``; ``statistics`` are those of every step."""
 
     scenario: str
     replication: int
@@ -72,66 +76,114 @@ class Series:
     unit: str
     times_s: Sequence[float]
     values: Sequence[float]
+    statistics: Mapping[str, float]
 
 
-def statistics(
-    times_s: Sequence[float], values: Sequence[float], warmup_s: float
-) -> dict[str, float]:
-    """``final``, ``max``, ``min``, ``time_of_max`` and ``mean`` of the samples at or after
-    ``warmup_s``, as spec 5 defines them. The mean of a single sample is that sample."""
-    times = np.asarray(times_s, dtype=np.float64)
-    series = np.asarray(values, dtype=np.float64)
-    kept = times >= warmup_s
-    times, series = times[kept], series[kept]
-    top = int(np.argmax(series))  # the first index of the largest value
-    return {
-        "final": float(series[-1]),
-        "max": float(series[top]),
-        "min": float(np.min(series)),
-        "time_of_max": float(times[top]),
-        "mean": time_average(times, series),
-    }
+def exact_sum(values: np.ndarray) -> Fraction:
+    """The sum of finite floats with no rounding. Each is a whole number of 53 bits times a
+    power of two, so those of one power are summed as whole numbers, in two halves that no
+    sum of fewer than 2**36 values carries past 63 bits."""
+    fractions, powers = np.frexp(np.asarray(values, dtype=np.float64))
+    wholes = np.ldexp(fractions, 53).astype(np.int64)
+    total = Fraction(0)
+    for power in np.unique(powers):
+        part = wholes[powers == power]
+        whole = (int(np.sum(part >> 27)) << 27) + int(np.sum(part & 0x7FFFFFF))
+        total += whole * Fraction(2) ** (int(power) - 53)
+    return total
 
 
-def time_average(times: np.ndarray, values: np.ndarray) -> float:
-    """The trapezoid-rule time average of ``values`` at ``times``: the sum over each
-    interval of its width times the mean of its two ends, over the whole span.
+class Recorder:
+    """The curve and the statistics of a run's measures, from their values at every step.
 
-    Computed exactly, in fractions of the float inputs (each finite float is a fraction),
-    and rounded once at the end, so the result is the correctly rounded mean for any
-    finite inputs: no overflow, underflow or cancellation (reviews of PR #460: a finite
-    mean came out infinite, 0, and 0 for an exact 0.5). A value that is not finite gives
-    NaN. A single sample, or a span of 0 s, is its first value."""
-    if not np.all(np.isfinite(values)):
-        return math.nan
-    points = [Fraction(float(time)) for time in times]
-    span = points[-1] - points[0]
-    if span <= 0:
-        return float(values[0])
-    levels = [Fraction(float(value)) for value in values]
-    total = sum(
-        (points[i + 1] - points[i]) * (levels[i] + levels[i + 1]) for i in range(len(points) - 1)
-    )
-    average = reported(total / (2 * span))
-    assert average is not None  # an average lies within the values, all finite floats
-    return average
+    ``step_s`` is the step in seconds, ``every`` the steps from one record to the next, and
+    ``first`` the step the statistics start at (the first at or after ``warmup``). ``add``
+    takes the values of the next steps in turn, one row per step and one column per measure.
+    Each value is a finite float."""
+
+    def __init__(self, measures: int, step_s: Fraction, every: int, first: int = 0) -> None:
+        self.step_s, self.every, self.first = step_s, every, first
+        self.steps = 0  # the rows taken so far
+        self.tail = np.empty((0, measures))  # the last ``TAIL`` of them
+        self._curve: list[np.ndarray] = []
+        self._totals = [Fraction(0)] * measures
+        self._highest = np.full(measures, -np.inf)
+        self._highest_at = [first] * measures
+        self._lowest = np.full(measures, np.inf)
+        self._start = self._end = np.zeros(measures)
+
+    def add(self, rows: np.ndarray) -> None:
+        """The values at the steps after those already taken."""
+        at, self.steps = self.steps, self.steps + len(rows)
+        self.tail = np.concatenate([self.tail, rows[-TAIL:]])[-TAIL:]
+        self._curve.append(np.array(rows[-at % self.every :: self.every]))
+        kept = rows[max(0, self.first - at) :]
+        if len(kept) == 0:
+            return
+        at = max(at, self.first)
+        if at == self.first:
+            self._start = np.array(kept[0])
+        self._end = np.array(kept[-1])
+        tops = np.argmax(kept, axis=0)  # each measure's first row of its largest value
+        for column, top in enumerate(tops):
+            if kept[top, column] > self._highest[column]:
+                self._highest[column] = kept[top, column]
+                self._highest_at[column] = at + int(top)
+            self._totals[column] += exact_sum(kept[:, column])
+        self._lowest = np.minimum(self._lowest, np.min(kept, axis=0))
+
+    def times_s(self) -> list[float]:
+        """The recorded times: 0 and every ``every`` steps."""
+        return [_time(self.step_s * k) for k in range(0, self.steps, self.every)]
+
+    def curve(self, column: int) -> list[float]:
+        """A measure's values at ``times_s``."""
+        return [float(value) for part in self._curve for value in part[:, column]]
+
+    def statistics(self, column: int) -> dict[str, float]:
+        """A measure's five statistics (spec 5 "Statistic definitions")."""
+        return {
+            "final": float(self._end[column]),
+            "max": float(self._highest[column]),
+            "min": float(self._lowest[column]),
+            "time_of_max": _time(self.step_s * self._highest_at[column]),
+            "mean": self._mean(column),
+        }
+
+    def _mean(self, column: int) -> float:
+        """The trapezoid-rule time average: with equal steps, the sum of the values less half
+        of the first and the last, over the number of steps between them. It is computed in
+        fractions and rounded once, so it is the correctly rounded mean for any finite values:
+        no overflow, underflow or cancellation (reviews of PR #460). One step is its value."""
+        spans = self.steps - 1 - self.first
+        if spans <= 0:
+            return float(self._end[column])
+        ends = Fraction(float(self._start[column])) + Fraction(float(self._end[column]))
+        average = reported((self._totals[column] - ends / 2) / spans)
+        assert average is not None  # an average lies within the values, all finite floats
+        return average
+
+
+def _time(seconds: Fraction) -> float:
+    time = reported(seconds)
+    if time is None:
+        raise ValueError(f"{seconds} s is beyond the largest float")
+    return time
 
 
 def _statistic_unit(statistic: str, unit: str) -> str:
     return "s" if statistic == "time_of_max" else unit
 
 
-def replications_table(series: Iterable[Series], warmup_s: Mapping[str, float]) -> pa.Table:
-    """One row per series and statistic, in the series' order and spec 5's statistic order;
-    ``warmup_s`` is each scenario's warm-up in seconds."""
+def replications_table(series: Iterable[Series]) -> pa.Table:
+    """One row per series and statistic, in the series' order and spec 5's statistic order."""
     rows: dict[str, list[object]] = {name: [] for name in REPLICATIONS_SCHEMA.names}
     for item in series:
-        found = statistics(item.times_s, item.values, warmup_s[item.scenario])
         for statistic in STEPPED_STATISTICS:
             rows["scenario"].append(item.scenario)
             rows["replication"].append(item.replication)
             rows["metric"].append(f"{item.measure}.{statistic}")
-            rows["value"].append(found[statistic])
+            rows["value"].append(item.statistics[statistic])
             rows["unit"].append(_statistic_unit(statistic, item.unit))
     return pa.table(rows, schema=REPLICATIONS_SCHEMA)
 

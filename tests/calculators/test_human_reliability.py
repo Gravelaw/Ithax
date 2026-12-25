@@ -19,6 +19,7 @@ def answer(inputs: dict[str, Any]) -> dict[str, Any]:
     return {item.name: item.value for item in done.answer.values}
 
 
+@pytest.mark.benchmark
 def test_examples_1_and_2_of_the_report() -> None:
     given = answer(dict(SPAR_H.example))
     assert given["diagnosis"] == pytest.approx(0.01 * 400 / (0.01 * 399 + 1), rel=1e-12)

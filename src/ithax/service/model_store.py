@@ -55,6 +55,7 @@ from ithax.model.model_file import (
     read_model_file,
     too_large_to_write,
 )
+from ithax.model.new_step import fit_new_step
 from ithax.model.schema import schema_pass
 from ithax.service.commit import CommitFailed, Overtaken, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
@@ -627,6 +628,7 @@ class ModelStore:
             outcome = apply_edits(current, edits, self._component_types(current["domain"]))
             if outcome.model is None:
                 raise ServiceError(400, EDIT_REJECTED, outcome.issues[0].message, outcome.issues)
+            fit_new_step(current, outcome.model, edits)
             admitted = writable(outcome.model)
             if isinstance(admitted, Issue):
                 issue = Issue(

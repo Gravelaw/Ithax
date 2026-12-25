@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from ithax.model.data import DataIndex
 from ithax.model.issues import Issue
 from ithax.model.model import Model
+from ithax.model.validation.agent_steps import agent_step_issues
 from ithax.model.validation.agents import agent_issues
 from ithax.model.validation.experiments import experiment_issues, metric_issues
 from ithax.model.validation.program import (
@@ -25,6 +26,7 @@ from ithax.model.validation.program import (
     program_issues,
 )
 from ithax.model.validation.structure import (
+    absenteeism_issues,
     connection_issues,
     identifier_issues,
     setting_issues,
@@ -82,6 +84,7 @@ def _row(check: Callable[[Model], list[Issue]], stepped: str) -> Pass:
 PASSES: tuple[Pass, ...] = (
     _row(identifier_issues, APPLIED),
     _row(setting_issues, APPLIED),
+    _row(absenteeism_issues, _NO_BLOCKS + "; a pool's 'absenteeism' and its schedule"),
     _row(
         connection_issues,
         "spec 5 'Model file for the new domains': 'connections' is not allowed in "
@@ -110,6 +113,7 @@ PASSES: tuple[Pass, ...] = (
         "W204 is for a process model with no blocks (spec 1's W204 row; owner decision "
         "#188, option A)",
     ),
+    _row(agent_step_issues, APPLIED),
     _row(silent_source_issues, _NO_BLOCKS + "; W500 reads sources"),
     _row(unknown_attribute_issues, _NO_BLOCKS + "; W501 reads item attributes"),
 )

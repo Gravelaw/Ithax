@@ -158,10 +158,13 @@ def test_a_table_the_run_does_not_have_is_not_called_damaged(tmp_path: Path, nam
 def test_a_file_that_cannot_be_opened_is_refused_for_what_the_system_says(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, words: str
 ) -> None:
-    def unopened(*_: object, **__: object) -> None:
-        raise error
+    path, opened = written(tmp_path, replications(1)), Path.open
 
-    path = written(tmp_path, replications(1))
+    def unopened(one: Path, *given: Any, **named: Any) -> Any:
+        if one == path:
+            raise error
+        return opened(one, *given, **named)  # a file the test's own tools read meanwhile
+
     monkeypatch.setattr(Path, "open", unopened)
     message = refusal(path)
     assert words in message and "damaged" not in message

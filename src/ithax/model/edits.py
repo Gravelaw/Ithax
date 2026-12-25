@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ithax.model.catalogue import BlockType
+from ithax.model.catalogue import STEPPED_DOMAINS, BlockType
 from ithax.model.edit_index import WHOLE, Batch
 from ithax.model.edit_parts import SchemaProblems, Segment
 from ithax.model.issues import Issue, pointer
@@ -44,6 +44,7 @@ from ithax.strict_json import is_unicode
 
 __all__ = [
     "EDIT_KINDS",
+    "NEW_EXPERIMENT",
     "EditOutcome",
     "apply_edits",
     "check_edits",
@@ -74,6 +75,7 @@ _EXPERIMENT_FIELDS = (
     "seed",
     "scenarios",
     "confidence",
+    "time_step",
     "record_interval",
     "search",
 )
@@ -137,14 +139,21 @@ def edit_schemas() -> list[dict[str, Any]]:
     return schemas
 
 
-# Spec 3 `set_experiment`: a new experiment starts from the `base` experiment of a new
-# project.
-_NEW_EXPERIMENT = {"length": "8 h", "warmup": "0 s", "replications": 30}
+#: Spec 3 `set_experiment`: what an experiment of each domain starts from, which is also the
+#: `base` experiment of a new project.
+NEW_EXPERIMENT: Mapping[str, Mapping[str, Any]] = {
+    "process": {"length": "8 h", "warmup": "0 s", "replications": 30},
+    "system_dynamics": {"length": "100 d", "time_step": "0.25 d"},
+    "agent": {"length": "100 d", "time_step": "1 d", "replications": 30},
+}
 
 # The top-level keys `set_path` and `remove_path` reach, and those they reach only in an
-# `optimization` model; `/experiments/<n>/search` is reached too.
+# `optimization` or a `system_dynamics` model; `/experiments/<n>/search` is reached too.
 _REACHED = ("meta", "run", "objectives", "constraints")
-_REACHED_OPTIMIZATION = ("variables", "objective", "sets", "tables", "solver")
+_REACHED_IN: Mapping[object, tuple[str, ...]] = {
+    "optimization": ("variables", "objective", "sets", "tables", "solver"),
+    "system_dynamics": ("time_unit",),
+}
 
 _INDEX = re.compile(r"0|[1-9][0-9]*")
 _ESCAPE = re.compile(r"~(?![01])")
@@ -504,8 +513,9 @@ def _reached(model: Model, segments: Sequence[str]) -> bool:
     head = segments[0]
     if head in _REACHED:
         return True
-    if head in _REACHED_OPTIMIZATION:
-        return model.get("domain") == "optimization"
+    domain = model.get("domain")
+    if isinstance(domain, str) and head in _REACHED_IN.get(domain, ()):
+        return True
     return head == "experiments" and len(segments) >= 3 and segments[2] == "search"
 
 
@@ -516,15 +526,12 @@ def _reach(batch: Batch, path: str) -> tuple[_Start, list[str]]:
     segments = parse_pointer(path)
     assert segments is not None  # check_edits checked the pointer
     if not _reached(model, segments):
-        extra = (
-            ", and in an optimization model /variables, /objective, /sets, /tables and /solver"
-            if model.get("domain") != "optimization"
-            else ", /variables, /objective, /sets, /tables and /solver"
-        )
         raise _Rejected(
             f"The path '{path}' is not one set_path and remove_path may change.",
             "They change what lies under /meta, /run, /objectives, /constraints and "
-            f"/experiments/<n>/search{extra}; use the other edits for the rest.",
+            "/experiments/<n>/search, in an optimization model also /variables, /objective, "
+            "/sets, /tables and /solver, and in a system_dynamics model also /time_unit; use "
+            "the other edits for the rest.",
         )
     if segments[0] == "experiments":
         experiments = model.get("experiments")
@@ -687,12 +694,28 @@ def _remove_parameter(
         del parameters[ident]
 
 
+def _new_experiment(batch: Batch) -> dict[str, Any]:
+    """The fields a new experiment starts with: its domain's (``NEW_EXPERIMENT``), but in a
+    stepped domain the ``length`` and ``time_step`` of the model's first experiment, so that a
+    step the user has repaired is kept (#807)."""
+    domain = batch.model.get("domain")
+    known = domain if isinstance(domain, str) and domain in NEW_EXPERIMENT else "process"
+    fields = dict(NEW_EXPERIMENT[known])
+    experiments = batch.model.get("experiments")
+    at = batch.position(experiments, 0)  # past those that this batch has removed
+    first = experiments[at] if isinstance(experiments, list) and at is not None else None
+    if known in STEPPED_DOMAINS and isinstance(first, dict):
+        pair = {name: first[name] for name in ("length", "time_step") if name in first}
+        fields.update(copy.deepcopy(pair) if len(pair) == 2 else {})
+    return fields
+
+
 def _set_experiment(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
     ident = edit["id"]
     fields = {name: value for name, value in edit.items() if name not in ("edit", "id")}
     found = batch.first(batch.model.get("experiments"), ident)
     if found is None:
-        found = {"id": ident, **_NEW_EXPERIMENT}
+        found = {"id": ident, **_new_experiment(batch)}
         batch.append(_list(batch, "experiments"), found)
     for name, value in fields.items():
         with batch.changing("experiments", found, name):

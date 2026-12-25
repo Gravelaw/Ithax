@@ -1,0 +1,71 @@
+{
+  "format_version": "0.17",
+  "meta": {
+    "name": "SIR epidemic, agents"
+  },
+  "domain": "agent",
+  "parameters": {
+    "beta": {
+      "type": "quantity",
+      "unit": "1/d",
+      "value": "1.5 1/d"
+    },
+    "gamma": {
+      "type": "quantity",
+      "unit": "1/d",
+      "value": "0.5 1/d"
+    }
+  },
+  "components": [
+    {
+      "id": "people",
+      "type": "population",
+      "params": {
+        "count": 5000,
+        "states": [
+          "susceptible",
+          "infected",
+          "recovered"
+        ],
+        "initial": {
+          "susceptible": 4950,
+          "infected": 50
+        }
+      }
+    },
+    {
+      "id": "infection",
+      "type": "transition",
+      "params": {
+        "population": "people",
+        "from": "susceptible",
+        "to": "infected",
+        "rate": {
+          "$param": "beta"
+        },
+        "contact": "infected"
+      }
+    },
+    {
+      "id": "recovery",
+      "type": "transition",
+      "params": {
+        "population": "people",
+        "from": "infected",
+        "to": "recovered",
+        "rate": {
+          "$param": "gamma"
+        }
+      }
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "30 d",
+      "time_step": "1 d",
+      "replications": 30,
+      "seed": 12345
+    }
+  ]
+}

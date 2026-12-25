@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.45 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.46 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -84,7 +84,12 @@ Anything it can do, a script or an assistant can do through the same API.
 6. **Results:** the answer first, a sentence that states the model's key measure (planned for M21c, "The answer first"); then what to watch out for, plain-language findings, charts and tables; export to CSV and PDF.
    Every results page and exported PDF carries a footer: model name, run id, fidelity label, replications and confidence, engine name and version, and "Simulation results are estimates and carry no warranty."
    ("Results are the solver's answer to the model as written and carry no warranty." for an optimization; #426)
-7. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
+7. **Calculators** (`#/calculators`; #783, M24): the calculators of `GET /v1/calculators`, by domain, without a project (spec 5 "Service and MCP", Calculators).
+   Its form is drawn from the JSON Schema of the calculator's inputs, so a new calculator needs no code in the interface, and opens filled in from the published worked example.
+   The service checks the inputs: text that is no number is sent as typed, each issue shows at its field, and one about no single field shows by the buttons.
+   The answer is its values and tables, then the source of the formula; a change to a field takes the answer away, since it was to other inputs.
+   Nothing is stored: what was typed is kept until the screen is left.
+8. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
    Help (`#/help`, the navigation rail showing Settings as current), reached from Settings, About, holds "Open source licences": every package and engine the product uses, with its licence and authors, generated from the package's licence list and the installed packages, so it cannot drift (#89; owner decisions B4, C7 and F4, 2026-11-13).
    Help also holds "Connect an assistant" (planned for M28; spec 4 "Connecting an assistant"), and every sentence of the interface that says "with an assistant" links to it.
 
@@ -410,7 +415,7 @@ Notes on the rows:
   The schema pass itself still uses the static schema, so the meaning pass reports its own codes.
   It also adds one top-level annotation, `x-component-types`, mapping each installed adapter's component type to the description that `GET /v1/schema/components/{type}` returns.
   An annotation does not change what the schema accepts, so the composed schema validates exactly as the static one (AKS-110, owner to confirm).
-- `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from}`.
+- `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807).
   `metrics_from` names the setting whose entries give more measures, each with the stepped statistics (a population's `states`; spec 5), or is `null`.
   `description` is one sentence summarising the type's Behaviour in spec 2's "Block reference"; `outputs_from` names the setting whose entries are the output ports (`routes` for a branch) or is `null`, and `inputs_from` the setting whose keys are the input ports (`parts` for an assemble, #354) or is `null`; each setting is `{name, kind, required, ...}` with the keys of the model layer's catalogue that apply to it (`dimension`, `integer`, `many`, `choices`, `refers_to`, `fields`, `keyed_by`, `values`, `required_when`, `minimum`, `exclusive_minimum`, `maximum`, `exclusive_maximum`, `min_items`, `default`), a time default written as a quantity in seconds (`"86400 s"`).
   A type no installed adapter has is 404 with E185 (AKS-110).
@@ -593,12 +598,12 @@ How edits are written and applied (AKS-111, owner to confirm):
 | `set_parameter` | `id` and any of `value`, `type`, `unit`, `min`, `max`; a new `id` creates the parameter and then needs `value` and `type`. `unit` is a `quantity` parameter's unit (spec 5 "Parameters", format 0.17), so a parameter can be a rate (`1/d`) or a physical setting; loading checks it as for a file (E152 where its dimension does not fit the place that uses it), and an edit that brings it into a file of an older minor raises the file to 0.17 (#530) |
 | `remove_parameter_field` | `id`, `field`; removes the parameter's `min`, `max` (#262) or `unit` (#530), which it must hold; `value` and `type` are not removed (E180) |
 | `remove_parameter` | `id`; E180 if referenced |
-| `set_experiment` | `id` and any experiment fields; a new `id` creates the experiment, and fields not given take the values of the `base` experiment of a new project (`length` 8 h, `warmup` 0 s, `replications` 30). From M23a (#538; additive) the fields include `time_step`, and in a stepped domain (spec 5: `system_dynamics`, `agent`) a new experiment takes none of those values: no `warmup` and no `replications`, which `system_dynamics` does not allow (E100), and no `length`, since 8 h is not a whole number of steps counted in days (E407). The edit that creates it gives `length` and `time_step`, both required there, or the batch fails the schema pass (E180). In a domain that does not allow `time_step` the edit fails the schema pass the same way |
-| `remove_experiment_field` | `id`, `field`; removes one of the fields `set_experiment` sets (`length`, `warmup`, `replications`, `seed`, `scenarios`, `confidence`, `record_interval`, `search`, and from M23a `time_step`), which the experiment must hold; removing a required one fails the schema pass (E180) (#262) |
+| `set_experiment` | `id` and any experiment fields; a new `id` creates the experiment, and fields not given take the values of the `base` experiment of a new project (`length` 8 h, `warmup` 0 s, `replications` 30). The fields include `time_step`, and in a stepped domain (spec 5: `system_dynamics`, `agent`) a new experiment starts instead from the `length` and `time_step` of the model's first experiment, or when it has none from those of a new project (100 d, at 0.25 d in `system_dynamics` and 1 d in `agent`); in `agent` it has `replications` 30, and in neither a `warmup` (#807). In a domain that does not allow `time_step` the edit fails the schema pass (E180) |
+| `remove_experiment_field` | `id`, `field`; removes one of the fields `set_experiment` sets (`length`, `warmup`, `replications`, `seed`, `scenarios`, `confidence`, `time_step`, `record_interval`, `search`), which the experiment must hold; removing a required one fails the schema pass (E180) (#262) |
 | `remove_experiment` | `id` |
 | `set_scenario` | `experiment_id`, `id`, `set` |
 | `remove_scenario` | `experiment_id`, `id` |
-| `set_path` | `path`, `value`; JSON Pointer on the whole model, for `meta`, `run`, `objectives`, `constraints`, `search`, and in an `optimization` model `variables`, `objective`, `sets`, `tables` and `solver`, and in a `system_dynamics` model `time_unit` (from M23a) |
+| `set_path` | `path`, `value`; JSON Pointer on the whole model, for `meta`, `run`, `objectives`, `constraints`, `search`, and in an `optimization` model `variables`, `objective`, `sets`, `tables` and `solver`, and in a `system_dynamics` model `time_unit` (#807) |
 | `remove_path` | `path`; JSON Pointer on the whole model, as `set_path` |
 | `set_ui` | `id`, `ui` |
 | `set_label` | `id`, `label`; a `label` of `null` removes it |
@@ -835,7 +840,7 @@ Each notation has its own rule below.
   A scenario whose `set` changes no value is marked "as written"; when an experiment lists scenarios and none is, the screen says that the model as written is not among them and offers to add it, one batch that puts an ordinary scenario `baseline` (or `baseline_2`, ...) with an empty `set` first, so that each difference is a change from today (M23i, #695).
   Run is in the top bar there too and starts the experiment shown, under the Canvas's Run rule ("Run monitor, Results and Settings", Starting a run) (M23i, #695).
   An `optimization` model has no experiments, which the screen says.
-  For a stepped domain (spec 5: `system_dynamics`, `agent`; planned for M23a, #538) the Experiment screen also sets `time_step` and `record_interval` with `set_experiment`, which takes `time_step` from M23a ("Model edits"; an additive `/v1` change), clearing `record_interval` with `remove_experiment_field`; `time_step` is required there, so the screen offers no way to clear it.
+  For a stepped domain (spec 5: `system_dynamics`, `agent`; planned for M23a, #538) the Experiment screen also sets `time_step` and `record_interval` with `set_experiment` ("Model edits"), clearing `record_interval` with `remove_experiment_field`; `time_step` is required there, so the screen offers no way to clear it.
   A new experiment is made by one `set_experiment` that gives its `length` and `time_step`, both copied from the experiment shown (a new project's `base` holds them, in days), so `length` is a whole number of steps from the start; it holds no `warmup` or `replications` it was not given ("Model edits").
   For a deterministic one (`system_dynamics`) it has no fields for `replications` or `warmup`, and says the model gives the same answer each time.
   Each field shows the service's issues for it (E170, E401, E407).
@@ -1164,7 +1169,7 @@ If a finding contradicts this spec, update the spec first.
 | Each notation's canvas meets WCAG 2.2 AA in the light and dark themes, and each of its actions has a keyboard path and a single-pointer path | M23a | agent; the axe checks and the pointer-only and keyboard cases of `ui/e2e/stockflow.spec.ts` and `ui/e2e/agents.spec.ts` | |
 | Home's gallery lists the two spec 5 templates, and each lesson runs from "Start the lesson" to its result | M23a | agent; `ui/e2e/home.spec.ts` with `ui/e2e/gallery.ts`, and `ui/e2e/learn.spec.ts` | |
 | The time unit of a `system_dynamics` model is changed on the Experiment screen by `set_path` at `/time_unit`, and a `remove_path` there is refused (E180) | M23a | agent; a request test under `tests/service/` and `ui/e2e/experiment.spec.ts` | |
-| `set_experiment` sets `time_step`; a new experiment in a `system_dynamics` model made by one `set_experiment` with a `length` and a `time_step` holds no `warmup` and no `replications` and validates with no issue, and one made without either is refused (E180); the Experiment screen's "New experiment" in a new `agent` project gives one with no E407; a `process` model's new experiment is unchanged | M23a | agent; a request test under `tests/service/`, a compat test under `tests/compat/`, and `ui/e2e/experiment.spec.ts` | |
+| `set_experiment` sets `time_step`; a new experiment in a `system_dynamics` model made by one `set_experiment` with a `length` and a `time_step` holds no `warmup` and no `replications` and validates with no issue, and one made without them takes those of the first experiment (#807); the Experiment screen's "New experiment" in a new `agent` project gives one with no E407; a `process` model's new experiment is unchanged | M23a | agent; a request test under `tests/service/`, a compat test under `tests/compat/`, and `ui/e2e/experiment.spec.ts` | |
 | The Parameters panel's unit field writes a `quantity` parameter's `unit` with `set_parameter` and clears it with `remove_parameter_field` | M23a | agent; `ui/e2e/agents.spec.ts` | |
 | The headline of every template's run, and of its exercise's, names the template's key measure with its value, and no Results page says that no finding rule fired | M21c | agent; `ui/e2e/results.spec.ts`, and `tests/templates/test_templates.py` for the headline of each template's and exercise's run | |
 | A source, a server and a sink dropped on a blank canvas show no error styling and no error text: each block with an unset required setting says "To fill in", and the sink shows nothing; the saved components hold `params` `{}` and the validation response still carries E122 for the source and the server (#600, checks 1 and 2) | M21c | agent; `ui/e2e/canvas.spec.ts`, and a unit test of the to-fill-in helper, `ui/src/canvas/toFillIn.test.ts` (new) | |
@@ -1186,24 +1191,8 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
-- 2026-12-25, calculators (#430, #779, M24): "Endpoints" adds `GET /v1/calculators` and `POST /v1/calculators/{kind}` with their note.
-- 2026-12-25, the time a run has run (#799, M23i; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`): "Run monitor, Results and Settings", Run monitor, tells the time since the run started and the limit that stops it, and names none for a chain; "Endpoints" adds `time_limit_s` to a run, an additive `/v1` change.
-- 2026-12-25, names refused where they are typed (#798, M23i): "Canvas behaviour", Data and Experiment screens, says that the Experiment screen sends no name the model would refuse, and renames a scenario; and that no change of the scenarios sends back a number the browser may have rounded.
-- 2026-12-25, what "Use it" set is said where it was pressed (#797, M23i): "Canvas behaviour", Data and Experiment screens.
-- 2026-12-25, plans with many decisions (#796, M23i; `docs/decisions/2026-12-25-a-plan-with-many-decisions.md`): "Canvas behaviour", Optimization models, says that the tables scroll in their own boxes under their header and beside their names, that no coefficient of the Diagram view lies over another, and that what a card cuts is shown on hover and on focus.
-- 2026-12-25, a typed value waits (#795, M23i; `docs/decisions/2026-12-25-a-typed-value-waits.md`): "Canvas behaviour", Save, says that a value given in a plan's Table view or in the Parameters panel while a write awaits its answer is saved after it, and that one that is not saved is told with its field and value.
-- 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
-- 2026-12-25, large models (#696, #752, M23i; `docs/decisions/2026-12-25-large-models.md`): "Performance targets" gives a plan of 100,100 decisions and a model of 9,001 parameters time budgets, each a gate; "Canvas behaviour", Save, shows the seconds of a wait over one second, and Validate says that the problems list and the Parameters panel hold 25 rows at a time.
-- 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.
-- 2026-12-25, an experiment run where it is set up (#695, M23i; `docs/decisions/2026-12-25-the-model-as-written-is-a-scenario.md`): "Canvas behaviour", Data and Experiment screens, and "Run monitor, Results and Settings", Starting a run, give the Experiment screen a Run and say how it shows whether the model as written is one of the scenarios, and adds it.
-- 2026-12-25, which column to fit (#694, M23i; `docs/decisions/2026-12-25-a-column-that-looks-like-an-id.md`): "Endpoints" (the data notes) adds `evenly_rising` to a column of `GET .../data`, an additive `/v1` change; "Canvas behaviour", Data and Experiment screens, says which column is fitted by default, how one is chosen, and that a missing unit is offered where it is missed.
-- 2026-12-25, a plan with many decisions (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Run monitor, Results and Settings" (Results) says that an optimization's headline is one sentence, that its chart draws the largest decisions that fit, and that its tables hold a page of rows with decisions at 0 behind "Show all".
-- 2026-12-25, the order of release 1.0 (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`; no behaviour changes): paged run tables come with M21a, since M25a now follows 1.0.
-- 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
-- 2026-12-24, resizable panes (#714, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-panes-as-built.md`): "Service rules" adds Panes, the optional `panes` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts nine keys and says that `panes` is merged by pane.
-- 2026-12-24, a block lands where it is shown (#715, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`): "Canvas behaviour", Add, says that a block dragged from the palette shows where it will land, and that one with one input and one output joins the connection it is let go on, in one undo step.
-- 2026-12-24, a dropped data file (#715, M23i; `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`): "Canvas behaviour", Data and Experiment screens, says that a file dropped on the Data screen is imported as by the button, and a folder refused; "Service rules", Desktop shell, says that the shell leaves a dropped file to the page.
-- 2026-12-24, rows whose order matters (#715, M23i; `docs/decisions/2026-12-24-rows-whose-order-matters.md`): "Canvas behaviour", Data and Experiment screens, says how the order of the scenarios is changed.
+- 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
+- 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -1533,3 +1522,39 @@ Unreleased:
   Version 1.45.
 - 2026-12-24, M23h closed (#748): "Service rules" (What an input may cost) is no longer planned, and says how the scaling test measures, by counted work at n, 2n and 4n in place of a time ratio at n and 4n; four acceptance rows name their tests.
   Version 1.45.
+- 2026-12-25, calculators (#430, #779, M24): "Endpoints" adds `GET /v1/calculators` and `POST /v1/calculators/{kind}` with their note.
+  Version 1.46.
+- 2026-12-25, the time a run has run (#799, M23i; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`): "Run monitor, Results and Settings", Run monitor, tells the time since the run started and the limit that stops it, and names none for a chain; "Endpoints" adds `time_limit_s` to a run, an additive `/v1` change.
+  Version 1.46.
+- 2026-12-25, names refused where they are typed (#798, M23i): "Canvas behaviour", Data and Experiment screens, says that the Experiment screen sends no name the model would refuse, and renames a scenario; and that no change of the scenarios sends back a number the browser may have rounded.
+  Version 1.46.
+- 2026-12-25, what "Use it" set is said where it was pressed (#797, M23i): "Canvas behaviour", Data and Experiment screens.
+  Version 1.46.
+- 2026-12-25, plans with many decisions (#796, M23i; `docs/decisions/2026-12-25-a-plan-with-many-decisions.md`): "Canvas behaviour", Optimization models, says that the tables scroll in their own boxes under their header and beside their names, that no coefficient of the Diagram view lies over another, and that what a card cuts is shown on hover and on focus.
+  Version 1.46.
+- 2026-12-25, a typed value waits (#795, M23i; `docs/decisions/2026-12-25-a-typed-value-waits.md`): "Canvas behaviour", Save, says that a value given in a plan's Table view or in the Parameters panel while a write awaits its answer is saved after it, and that one that is not saved is told with its field and value.
+  Version 1.46.
+- 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
+  Version 1.46.
+- 2026-12-25, large models (#696, #752, M23i; `docs/decisions/2026-12-25-large-models.md`): "Performance targets" gives a plan of 100,100 decisions and a model of 9,001 parameters time budgets, each a gate; "Canvas behaviour", Save, shows the seconds of a wait over one second, and Validate says that the problems list and the Parameters panel hold 25 rows at a time.
+  Version 1.46.
+- 2026-12-25, wording (#754, M23i): "Canvas behaviour", Data and Experiment screens, names the file a refusal is about; "Run monitor, Results and Settings", Run monitor, promises no key numbers of a run that was cancelled or failed, and no averages of any run.
+  Version 1.46.
+- 2026-12-25, an experiment run where it is set up (#695, M23i; `docs/decisions/2026-12-25-the-model-as-written-is-a-scenario.md`): "Canvas behaviour", Data and Experiment screens, and "Run monitor, Results and Settings", Starting a run, give the Experiment screen a Run and say how it shows whether the model as written is one of the scenarios, and adds it.
+  Version 1.46.
+- 2026-12-25, which column to fit (#694, M23i; `docs/decisions/2026-12-25-a-column-that-looks-like-an-id.md`): "Endpoints" (the data notes) adds `evenly_rising` to a column of `GET .../data`, an additive `/v1` change; "Canvas behaviour", Data and Experiment screens, says which column is fitted by default, how one is chosen, and that a missing unit is offered where it is missed.
+  Version 1.46.
+- 2026-12-25, a plan with many decisions (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): "Run monitor, Results and Settings" (Results) says that an optimization's headline is one sentence, that its chart draws the largest decisions that fit, and that its tables hold a page of rows with decisions at 0 behind "Show all".
+  Version 1.46.
+- 2026-12-25, the order of release 1.0 (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`; no behaviour changes): paged run tables come with M21a, since M25a now follows 1.0.
+  Version 1.46.
+- 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
+  Version 1.46.
+- 2026-12-24, resizable panes (#714, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-panes-as-built.md`): "Service rules" adds Panes, the optional `panes` key of `settings.json`; `GET /v1/settings` and `PUT /v1/settings` carry it, and the `PUT` note counts nine keys and says that `panes` is merged by pane.
+  Version 1.46.
+- 2026-12-24, a block lands where it is shown (#715, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`): "Canvas behaviour", Add, says that a block dragged from the palette shows where it will land, and that one with one input and one output joins the connection it is let go on, in one undo step.
+  Version 1.46.
+- 2026-12-24, a dropped data file (#715, M23i; `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`): "Canvas behaviour", Data and Experiment screens, says that a file dropped on the Data screen is imported as by the button, and a folder refused; "Service rules", Desktop shell, says that the shell leaves a dropped file to the page.
+  Version 1.46.
+- 2026-12-24, rows whose order matters (#715, M23i; `docs/decisions/2026-12-24-rows-whose-order-matters.md`): "Canvas behaviour", Data and Experiment screens, says how the order of the scenarios is changed.
+  Version 1.46.

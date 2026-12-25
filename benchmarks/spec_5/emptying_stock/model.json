@@ -1,0 +1,41 @@
+{
+  "format_version": "0.18",
+  "meta": {
+    "name": "A stock that empties fast",
+    "description": "One stock of 100 that empties at 10 a day of what it holds, so level = 100 exp(-10 t). At the step a new project starts with, 0.25 d, Euler ends the 10 days at 1.1e9."
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "parameters": {},
+  "components": [
+    {
+      "id": "level",
+      "type": "stock",
+      "params": {
+        "initial": "100"
+      }
+    },
+    {
+      "id": "drain",
+      "type": "flow",
+      "params": {
+        "from": "level",
+        "to": null,
+        "rate": "10 * level"
+      }
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "10 d",
+      "time_step": "0.001 d",
+      "record_interval": "0.1 d",
+      "seed": 1
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

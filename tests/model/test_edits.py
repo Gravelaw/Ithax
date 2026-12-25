@@ -11,12 +11,15 @@ import pytest
 from ithax.model.catalogue import AGENT_TYPES, PROCESS_TYPES, BlockType, SettingKind, SettingSpec
 from ithax.model.edits import (
     EDIT_KINDS,
+    NEW_EXPERIMENT,
     EditOutcome,
     apply_edits,
     check_edits,
     first_unstorable,
 )
 from ithax.model.loading import load_document
+from ithax.model.new_step import fit_new_step
+from ithax.service.projects_store import default_model
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "edits"
 
@@ -625,6 +628,151 @@ def test_set_experiment_with_a_new_id_starts_from_the_base_defaults() -> None:
         "warmup": "0 s",
         "replications": 30,
     }
+
+
+def stepped(domain: str) -> dict[str, Any]:
+    """A new project's model in a stepped domain."""
+    return default_model("Tank", "agent" if domain == "agent" else "system_dynamics")
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
+def test_set_experiment_changes_the_step_and_the_record_interval(domain: str) -> None:
+    """#807: no edit could shorten a step that is too long."""
+    edit = {"edit": "set_experiment", "id": "base", "time_step": "0.1 d", "record_interval": "2 d"}
+    model = applied(stepped(domain), edit)
+    assert model["experiments"][0]["time_step"] == "0.1 d"
+    assert load_document(model).issues == load_document(stepped(domain)).issues
+    cleared = applied(
+        model, {"edit": "remove_experiment_field", "id": "base", "field": "record_interval"}
+    )
+    assert "record_interval" not in cleared["experiments"][0]
+    issue = rejected(model, {"edit": "remove_experiment_field", "id": "base", "field": "time_step"})
+    assert "time_step" in issue["message"]
+
+
+@pytest.mark.parametrize(
+    ("domain", "rest"), [("system_dynamics", {}), ("agent", {"replications": 30})]
+)
+def test_a_new_stepped_experiment_takes_the_length_and_step_of_the_first(
+    domain: str, rest: dict[str, Any]
+) -> None:
+    """It was born with a process experiment's ``warmup`` and ``replications`` (E180)."""
+    new = {"edit": "set_experiment", "id": "second"}
+    first = {"edit": "set_experiment", "id": "base", "length": "9 d", "time_step": "0.03 d"}
+    model = applied(stepped(domain), first, new)
+    assert model["experiments"][1] == {
+        "id": "second",
+        "length": "9 d",
+        "time_step": "0.03 d",
+        **rest,
+    }
+    empty = {**stepped(domain), "experiments": []}
+    assert applied(empty, new)["experiments"] == [{"id": "second", **NEW_EXPERIMENT[domain]}]
+    assert load_document(applied(empty, new)).model is not None
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
+@pytest.mark.parametrize("kept", [True, False])
+def test_a_new_stepped_experiment_never_copies_one_the_batch_removed(
+    domain: str, kept: bool
+) -> None:
+    """Review of #807: a removed experiment stays in its list until the batch settles."""
+    model = stepped(domain)
+    long = {"id": "long", "length": "9 d", "time_step": "3 d"}
+    model["experiments"] = [long, *(model["experiments"] if kept else [])]
+    if kept:
+        model["experiments"][1].update(length="50 d", time_step="0.5 d")
+    remove = {"edit": "remove_experiment", "id": "long"}
+    new = {"edit": "set_experiment", "id": "new"}
+    together = applied(model, remove, new)
+    assert together == applied(applied(model, remove), new)
+    made = together["experiments"][-1]
+    times = (
+        ("50 d", "0.5 d")
+        if kept
+        else tuple(NEW_EXPERIMENT[domain][name] for name in ("length", "time_step"))
+    )
+    assert (made["length"], made["time_step"]) == times
+
+
+PEOPLE = {
+    "edit": "add_component",
+    "id": "people",
+    "type": "population",
+    "params": {"count": 10, "states": ["well", "ill"], "initial": {"well": 9, "ill": 1}},
+}
+
+
+RUN_ON_MESA = {"target": "local", "fidelity": "standard", "engine": "mesa"}
+
+
+def falling_ill(rate: str = "1.5 1/d") -> dict[str, Any]:
+    moves = {"population": "people", "from": "well", "to": "ill", "rate": rate, "contact": "ill"}
+    return {"edit": "add_component", "id": "falls_ill", "type": "transition", "params": moves}
+
+
+def grown(model: dict[str, Any], *edits: dict[str, Any]) -> dict[str, Any]:
+    """The model after a batch, as the service makes it."""
+    outcome = apply_edits(model, list(edits), AGENT_TYPES)
+    assert outcome.issues == () and outcome.model is not None
+    fit_new_step(model, outcome.model, edits)
+    return outcome.model
+
+
+def step_after(model: dict[str, Any], *edits: dict[str, Any]) -> str:
+    step: str = grown(model, *edits)["experiments"][0]["time_step"]
+    return step
+
+
+def test_a_new_agent_model_takes_its_step_from_its_fastest_rate() -> None:
+    """#806: a new model stepped by a day, whatever its rates."""
+    new = stepped("agent")
+    assert step_after(new, PEOPLE, falling_ill()) == "0.05 d"
+    assert step_after(grown(new, PEOPLE), falling_ill()) == "0.05 d"
+    assert step_after(new, PEOPLE, falling_ill("1 1/h")) == "0.06 h"
+    assert load_document(grown(new, PEOPLE, falling_ill())).issues == ()
+    engine = {"edit": "set_path", "path": "/run", "value": RUN_ON_MESA}
+    assert step_after(new, PEOPLE, falling_ill(), engine) == "0.05 d"
+
+
+@pytest.mark.parametrize("rate", ["0.1 1/d", "10 1/min"])
+def test_a_new_agent_model_keeps_its_step_when_it_is_short_or_the_rates_need_too_many(
+    rate: str,
+) -> None:
+    assert step_after(stepped("agent"), PEOPLE, falling_ill(rate)) == "1 d"
+
+
+def test_a_step_that_was_chosen_is_never_changed() -> None:
+    new = stepped("agent")
+    chosen = {"edit": "set_experiment", "id": "base", "time_step": "1 d"}
+    assert step_after(new, PEOPLE, falling_ill(), chosen) == "1 d"
+    second = {"edit": "set_experiment", "id": "second"}
+    both = grown(new, PEOPLE, falling_ill(), chosen, second)["experiments"]
+    assert [item["time_step"] for item in both] == ["1 d", "1 d"]
+    first = {**chosen, "length": "9 d", "replications": 3}
+    assert step_after({**new, "experiments": []}, PEOPLE, falling_ill(), first) == "1 d"
+    other = grown(new, {**chosen, "time_step": "0.5 d"})
+    assert step_after(other, PEOPLE, falling_ill()) == "0.5 d"
+    made = grown(new, PEOPLE, falling_ill())
+    back = grown(made, chosen)
+    assert step_after(back, {**falling_ill("9 1/d"), "id": "second"}) == "1 d"
+
+
+def test_a_rate_that_cannot_be_read_leaves_the_new_step() -> None:
+    assert step_after(stepped("agent"), PEOPLE, falling_ill("fast")) == "1 d"
+
+
+def test_a_step_in_a_process_model_is_e180() -> None:
+    issue = rejected(shop(), {"edit": "set_experiment", "id": "base", "time_step": "1 s"})
+    assert "time_step" in issue["message"]
+
+
+def test_set_path_changes_the_time_unit_of_a_system_dynamics_model() -> None:
+    edit = {"edit": "set_path", "path": "/time_unit", "value": "h"}
+    assert applied(stepped("system_dynamics"), edit)["time_unit"] == "h"
+    for model in (stepped("agent"), shop(), {**shop(), "domain": ["odd"]}):
+        assert "/time_unit" in rejected(model, edit)["hint"]
+    rejected(stepped("system_dynamics"), {"edit": "remove_path", "path": "/time_unit"})
 
 
 def test_set_experiment_that_breaks_the_schema_is_e180() -> None:

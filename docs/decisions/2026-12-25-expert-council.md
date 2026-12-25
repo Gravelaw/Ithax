@@ -40,3 +40,6 @@ worked at `main` e61ea2a. The outcome and each report are in `docs/research/coun
 ## Dependencies added
 
 None.
+
+- 2026-12-25, M23i closed (#871): M23f, still open, takes M23i's place beside M24, so two milestones run
+  at once as before. Reading (reversible); nothing else of its scope or order changes.

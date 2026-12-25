@@ -16,6 +16,17 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- **Wrong results in earlier versions: a system dynamics model whose time step is too long.** At
+  the step of a new project, two stocks in a 10-day cycle peaked at 114 instead of 1, with no
+  warning. Each run is now repeated at half the step, and when a key number moves by more than 1%
+  the results say so, give both values and suggest a step. Run such models again (#805).
+- **Wrong results in earlier versions: an agent model whose time step is long for its rates.** At
+  the step of a new project, an epidemic of 5,000 people peaked at 1,911 instead of 1,519, with
+  no warning. Such a model now warns and suggests a step, a new model takes its step from its
+  fastest rate when its transitions are added, and the results say that the likely range covers
+  chance, not the step (#806).
+- The largest, smallest and mean values of system dynamics and agent models now count every step.
+  A peak between two recorded points was missed (#808).
 - An undo no longer erases a change that another program made to a project's model file, such as an
   editor or a `git pull`. The change is taken in as a new revision, and the canvas shows it for
   review (#811).
@@ -33,6 +44,8 @@ Python package (owner decision F7, 2026-11-13).
   the advice for an overloaded block names the setting that holds it back (#803).
 - Results say that a station cannot keep up only for the options that ran and were overloaded,
   and name the option (#804).
+- An edit, so an assistant too, can change the step and the time unit of a system dynamics model
+  and the step of an agent model, and add a second experiment to either (#807).
 
 ## [0.1.0] - not yet released
 

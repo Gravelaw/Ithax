@@ -9,7 +9,8 @@ Registered in ``pyproject.toml`` as entry point ``mesa`` in group ``ithax.engine
   rate in SI units with that scenario's parameter values, and the run's steps.
 - ``run`` builds one ``WellMixed`` Mesa model per scenario and replication, its generator
   from ``<seed>:<replication>:@agents`` (``ithax.model.streams.agent_generator``), steps it
-  and records each population's state counts every ``record_interval``; ``cancel`` is
+  and counts each population's states at every step, of which the curve keeps those every
+  ``record_interval`` (``ithax.engines.stepped``, #808); ``cancel`` is
   asked before the build and each step, and by the clock within both
   (``wellmixed.Gate``). Then it writes the ``replications`` and ``timeseries`` tables
   (``ithax.engines.stepped``), whose statistics start at ``warmup``; nothing when
@@ -21,6 +22,7 @@ Replications are numbered from the experiment's ``first_replication``, as in spe
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from fractions import Fraction
 from functools import partial
@@ -32,6 +34,7 @@ from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, 
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
     TIMESERIES_SCHEMA,
+    Recorder,
     Series,
     replications_table,
     timeseries_table,
@@ -41,8 +44,9 @@ from ithax.model.catalogue import AGENT_TYPES
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import Component, Model, ParamRef, Scenario
+from ithax.model.steps import step_in_words, step_unit
 from ithax.model.streams import agent_generator
-from ithax.model.units import Quantity
+from ithax.model.units import UNIT_SIZES, Quantity
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["INPUT_FILE", "MesaAdapter"]
@@ -88,8 +92,9 @@ class MesaAdapter:
             "step_s": _float(grid.time_step),
             "steps": int(grid.length / grid.time_step),
             "record_every": int(grid.record_interval / grid.time_step),
-            "record_s": [grid.record_interval.numerator, grid.record_interval.denominator],
-            "warmup_s": _float(grid.warmup),
+            "step_exact_s": [grid.time_step.numerator, grid.time_step.denominator],
+            "method": _method(grid.time_step),
+            "warmup_steps": math.ceil(grid.warmup / grid.time_step),
             "scenarios": [_scenario(model, scenario) for scenario in experiment.scenarios],
         }
         workdir.mkdir(parents=True, exist_ok=True)
@@ -119,7 +124,7 @@ class MesaAdapter:
                 found = _replication(engine_input, scenario, replication, cancel)
                 if found is None:
                     return
-                series += _series(engine_input, scenario["id"], replication, found)
+                series += _series(scenario, replication, found)
                 done += 1
                 on_progress(
                     Progress(
@@ -127,10 +132,9 @@ class MesaAdapter:
                         f"Scenario {scenario['id']}, replication {done:,} of {total:,}",
                     )
                 )
-        warmup = {scenario["id"]: engine_input["warmup_s"] for scenario in scenarios}
         for table, path in (
             (timeseries_table(series), TIMESERIES_FILE),
-            (replications_table(series, warmup), REPLICATIONS_FILE),
+            (replications_table(series), REPLICATIONS_FILE),
         ):
             (workdir / path).parent.mkdir(parents=True, exist_ok=True)
             atomic_write_with(workdir / path, partial(_write_parquet, table))
@@ -141,7 +145,9 @@ class MesaAdapter:
 
         replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
         timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
-        return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])
+        method = read_json_object_file(workdir / INPUT_FILE)["method"]
+        tables = {"replications": replications, "timeseries": timeseries}
+        return Results(tables=tables, warnings=[], method=method)
 
 
 def _scenario(model: Model, scenario: Scenario) -> dict[str, Any]:
@@ -183,7 +189,7 @@ def _replication(
     scenario: Mapping[str, Any],
     replication: int,
     cancel: CancelToken,
-) -> dict[tuple[str, str], list[float]] | None:
+) -> Recorder | None:
     # Mesa is imported where it runs, not with the adapter at every service start (#658).
     from ithax.engines.agent import wellmixed
 
@@ -212,7 +218,13 @@ def _replication(
     except wellmixed.Cancelled:
         return None
     try:
-        found = wellmixed.recorded(model, engine_input["record_every"], engine_input["steps"])
+        found = wellmixed.recorded(
+            model,
+            Fraction(*engine_input["step_exact_s"]),
+            engine_input["record_every"],
+            engine_input["steps"],
+            engine_input["warmup_steps"],
+        )
     finally:
         released = model.release()  # the agents freed a chunk at a time, under the gate
         del model
@@ -221,17 +233,31 @@ def _replication(
     return found if released else None
 
 
-def _series(
-    engine_input: Mapping[str, Any],
-    scenario: str,
-    replication: int,
-    found: Mapping[tuple[str, str], list[float]],
-) -> list[Series]:
-    record = Fraction(*engine_input["record_s"])
-    times = [_float(record * k) for k in range(len(next(iter(found.values()))))]
+def _method(step: Fraction) -> str:
+    """The method in the label (spec 5): the step, and what the range beside it leaves out."""
+    unit = step_unit(step)
+    words = step_in_words(step / UNIT_SIZES[unit], unit)
+    return f"step {words} (the range covers chance, not the step)"
+
+
+def _series(scenario: Mapping[str, Any], replication: int, found: Recorder) -> list[Series]:
+    times = found.times_s()
+    measures = [
+        f"{population['id']}.{state}"
+        for population in scenario["populations"]
+        for state in population["states"]
+    ]
     return [
-        Series(scenario, replication, f"{population}.{state}", "1", times, values)
-        for (population, state), values in found.items()
+        Series(
+            scenario["id"],
+            replication,
+            measure,
+            "1",
+            times,
+            found.curve(column),
+            found.statistics(column),
+        )
+        for column, measure in enumerate(measures)
     ]
 
 

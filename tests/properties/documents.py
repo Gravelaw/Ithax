@@ -1071,6 +1071,9 @@ EXEMPT: dict[str, str] = {
     "ithax.runs.worker:_engine_name": "main gives EXIT_USAGE for a manifest it cannot read",
     "ithax_scip_driver.__main__:main": "the input ScipAdapter.translate wrote; a driver "
     "that fails is a failed run",
+    "ithax.calculators.bounded:calculate_in_child": "what this product's child wrote, from inputs "
+    "read already; tests/properties/test_calculators_never_raise.py tries those",
+    "ithax.calculators.child:main": _REQUEST,
     "ithax.model.data_child:main": _REQUEST,
     "ithax.service.run_table_child:main": _REQUEST,
     "ithax.model.schema:_schema": "schema.json, shipped in the package",

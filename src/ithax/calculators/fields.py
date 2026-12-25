@@ -3,8 +3,10 @@ that ``GET /v1/calculators`` shows, and reads the value a request sends (spec 5 
 MCP", Calculators).
 
 A value that is missing, unknown, of the wrong kind or outside its range is an E412 issue at its
-place under ``/inputs``. Every number has a least and a greatest value, stated in the schema, so
-that no input makes the arithmetic overflow. Reading never raises.
+place under ``/inputs``; a quantity keeps the unit layer's own code (E123, E140 or E141). Every
+number has a least and a greatest value and every list a greatest length, stated in the schema,
+so that no input makes the arithmetic overflow and none costs more than its limit allows.
+Reading never raises.
 """
 
 from __future__ import annotations
@@ -14,7 +16,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeAlias
 
 from ithax.model.issues import Issue, quoted
-from ithax.strict_json import real_in, whole_in
+from ithax.model.units import Dimension, QuantityError, in_unit, read_quantity, units_of
+from ithax.strict_json import is_unicode, real_in, whole_in
 
 __all__ = [
     "BAD_INPUT",
@@ -24,9 +27,12 @@ __all__ = [
     "Group",
     "Kind",
     "Level",
+    "Name",
     "Number",
     "Place",
     "Problems",
+    "QuantityOf",
+    "Rows",
     "read_inputs",
 ]
 
@@ -63,7 +69,7 @@ class Kind(Protocol):
 
 
 def _shown(value: float) -> str:
-    return f"{value:,.0f}" if value == int(value) and abs(value) >= 1 else f"{value:g}"
+    return f"{value:,.0f}" if value == int(value) and abs(value) >= 1 else f"{value:.12g}"
 
 
 @dataclass(frozen=True)
@@ -95,7 +101,54 @@ class Number:
             )
             wanted = f"{kind} {least} {_shown(self.maximum)}"
             problems.add(place, f"{quoted(title)} must be {wanted}.", f"Give {wanted}.")
-        return found
+        return None if found is None else found + 0  # -0.0 is 0.0
+
+
+@dataclass(frozen=True)
+class QuantityOf:
+    """A time or a rate with its unit, read in SI units by the model layer's converter, from
+    ``minimum`` to ``maximum`` in SI units; 0 too, with ``zero``."""
+
+    dimension: Dimension
+    minimum: float
+    maximum: float
+    zero: bool = False
+
+    def schema(self) -> dict[str, Any]:
+        units = list(units_of(self.dimension))
+        return {"type": "string", "examples": [f"10 {units_of(self.dimension)[2]}"], "units": units}
+
+    def read(self, value: object, title: str, place: Place, problems: Problems) -> float | None:
+        try:
+            quantity = read_quantity(value, self.dimension).magnitude
+        except QuantityError as problem:
+            message = f"In {quoted(title)}, {problem.message}"
+            problems.add(place, message, problem.hint, problem.code)
+            return None
+        if self.minimum <= quantity <= self.maximum or (self.zero and quantity == 0):
+            return quantity
+        unit = units_of(self.dimension)[-1 if self.dimension is Dimension.TIME else 0]
+        least, most = (f"{in_unit(end, unit):g} {unit}" for end in (self.minimum, self.maximum))
+        wanted = f"{'0 or ' if self.zero else ''}from {least} to {most}"
+        problems.add(place, f"{quoted(title)} must be {wanted}.", f"Give a value {wanted}.")
+        return None
+
+
+@dataclass(frozen=True)
+class Name:
+    """A name the user gives a part, of at most ``longest`` characters."""
+
+    longest: int = 64
+
+    def schema(self) -> dict[str, Any]:
+        return {"type": "string", "minLength": 1, "maxLength": self.longest}
+
+    def read(self, value: object, title: str, place: Place, problems: Problems) -> str | None:
+        if isinstance(value, str) and 0 < len(value) <= self.longest and is_unicode(value):
+            return value
+        wanted = f"a name of 1 to {self.longest:,} characters"
+        problems.add(place, f"{quoted(title)} must be {wanted}.", f"Give {wanted}.")
+        return None
 
 
 @dataclass(frozen=True)
@@ -212,6 +265,32 @@ class Group:
                     f"{quoted(title)} has no input {quoted(name)}.",
                     f"Leave it out; the inputs are {names}.",
                 )
+
+
+@dataclass(frozen=True)
+class Rows:
+    """A list of ``fewest`` to ``most`` values of one ``kind``."""
+
+    kind: Kind
+    most: int
+    fewest: int = 1
+
+    def schema(self) -> dict[str, Any]:
+        items = self.kind.schema()
+        return {"type": "array", "items": items, "minItems": self.fewest, "maxItems": self.most}
+
+    def read(self, value: object, title: str, place: Place, problems: Problems) -> list[Any] | None:
+        if not isinstance(value, list) or not self.fewest <= len(value) <= self.most:
+            wanted = f"a list of {self.fewest:,} to {self.most:,} values"
+            problems.add(place, f"{quoted(title)} must be {wanted}.", f"Give {wanted}.")
+            return None
+        before = len(problems.issues)
+        read = []
+        for at, item in enumerate(value):
+            if problems.full:
+                return None
+            read.append(self.kind.read(item, f"{title}, item {at + 1}", (*place, at), problems))
+        return read if len(problems.issues) == before else None
 
 
 def read_inputs(
