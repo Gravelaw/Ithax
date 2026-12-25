@@ -271,6 +271,35 @@ export function issueComponent(issue: Issue, model: Model | null): string | null
   return issue.component;
 }
 
+/** The issues of each component (`issueComponent`), read once for all of them: a model can have
+ *  thousands of both (issue 752). */
+export function issuesByComponent(issues: Issue[], model: Model | null): Map<string, Issue[]> {
+  return grouped(issues, (issue) => issueComponent(issue, model));
+}
+
+/** The parameter an issue is about: `/parameters/<id>` and what is inside it. */
+export function issueParameter(issue: Issue): string | null {
+  const found = /^\/parameters\/([^/]+)/.exec(issue.path)?.[1];
+  return found?.replace(/~1/g, "/").replace(/~0/g, "~") ?? null;
+}
+
+/** The issues of each parameter, read once for all of them. */
+export function issuesByParameter(issues: Issue[]): Map<string, Issue[]> {
+  return grouped(issues, issueParameter);
+}
+
+function grouped(issues: Issue[], key: (issue: Issue) => string | null): Map<string, Issue[]> {
+  const found = new Map<string, Issue[]>();
+  for (const issue of issues) {
+    const of = key(issue);
+    if (of === null) continue;
+    const listed = found.get(of);
+    if (listed === undefined) found.set(of, [issue]);
+    else listed.push(issue);
+  }
+  return found;
+}
+
 /** The setting an issue points at inside a component's `params`: `/service/mean`, or null. */
 export function issueSetting(issue: Issue): string | null {
   const found = /^\/components\/\d+\/params(\/.*)$/.exec(issue.path);

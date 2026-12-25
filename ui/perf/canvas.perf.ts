@@ -8,10 +8,10 @@
  * The model is a source, 198 servers in a line and a sink (as spec 3's validation target
  * measures), written by API with `PUT .../model`, each block placed in a grid of 20 columns.
  * The Canvas opens on it (fitted to the view); then each of 12 drawn blocks, spread over
- * those drawn, is clicked in turn. One selection's time runs from the `pointerdown` event's
- * time stamp to the first frame painted after the block is drawn selected and the side
- * panel names it: the frame's `requestAnimationFrame` callback, then a message posted from
- * it, which the browser delivers after that frame has been painted.
+ * those whose centre can be pressed, is clicked in turn. One selection's time runs from the
+ * `pointerdown` event's time stamp to the first frame painted after the block is drawn
+ * selected and the side panel names it: the frame's `requestAnimationFrame` callback, then a
+ * message posted from it, which the browser delivers after that frame has been painted.
  */
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
@@ -105,8 +105,14 @@ test("selecting a block on a 200-component canvas paints within 100 ms", async (
   const nodes = page.locator(".react-flow__node");
   await expect(nodes.first()).toBeVisible();
   const openMs = Date.now() - opening;
+  // A block at the edge of the view can have its centre under a pane's divider (issue 714).
   const drawn = await nodes.evaluateAll((elements) =>
-    elements.map((element) => element.getAttribute("data-id") ?? ""),
+    elements
+      .filter((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      })
+      .map((element) => element.getAttribute("data-id") ?? ""),
   );
   expect(drawn.length).toBeGreaterThanOrEqual(SELECTIONS);
   const chosen = Array.from(

@@ -61,6 +61,7 @@ import { plural } from "../components/counts";
 import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
 import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
+import { Waiting } from "../components/Waiting";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
 import { expanded, limitsOf } from "../panes/sizes";
@@ -88,7 +89,8 @@ import {
   connections,
   experiments,
   freePlace,
-  issueComponent,
+  issueParameter,
+  issuesByComponent,
   movesIn,
   nextId,
   type Point,
@@ -102,6 +104,7 @@ import {
 import { NewLine } from "./NewLine";
 import { own, record } from "./own";
 import { Palette } from "./Palette";
+import { type AskedParameter, issueField } from "./Parameters";
 import { PlanScreen } from "./PlanScreen";
 import { ProblemsList } from "./ProblemsList";
 import { type EditPlan, editsWrite } from "./plans";
@@ -200,9 +203,9 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
   }
   if (state.model === null || schema === null || session === null) {
     return (
-      <p className="canvas-message" role="status">
+      <Waiting className="canvas-message" why="A large model takes a few seconds.">
         Loading the model…
-      </p>
+      </Waiting>
     );
   }
   if (state.model.domain === "optimization") {
@@ -280,9 +283,10 @@ function buildNodes(
   const before = new Map(previous.map((node) => [own<string>(renamed, node.id) ?? node.id, node]));
   const all = components(model);
   const linked = connections(model);
+  const byBlock = issuesByComponent(issues, model);
   const blocks = all.map((component, index): BlockNodeType => {
     const ports = portsOf(component, own(types, component.type));
-    const mine = issues.filter((issue) => issueComponent(issue, model) === component.id);
+    const mine = byBlock.get(component.id) ?? [];
     const errors = mine.filter((issue) => issue.severity === "error").length;
     const connected = record<string[]>();
     for (const connection of linked) {
@@ -1119,6 +1123,8 @@ function ProcessCanvas({
     return () => cancelAnimationFrame(frame);
   }, [stepKey, learnTarget, targetReady, fitted]);
 
+  // The parameter of the problem last chosen, which the side panel turns to.
+  const [asked, setAsked] = useState<AskedParameter | null>(null);
   const chooseProblem = (issue: Issue, component: string | null) => {
     if (component !== null && components(model).some((item) => item.id === component)) {
       centreOn(component);
@@ -1127,7 +1133,9 @@ function ProcessCanvas({
       onGo({ screen: "experiment", projectId: project.id });
     } else {
       selectBlocks([]);
-      reveal();
+      const parameter = issueParameter(issue);
+      if (parameter !== null) setAsked({ id: parameter });
+      reveal(parameter === null ? undefined : issueField(issue, parameter));
     }
   };
 
@@ -1272,6 +1280,7 @@ function ProcessCanvas({
       actions={actions}
       marks={marks}
       onShowChange={showChange}
+      parameter={asked}
     />
   );
 
