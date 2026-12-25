@@ -7,6 +7,7 @@ cannot be applied (E180); the pure functions behind them are tested in
 """
 
 import dataclasses
+import hashlib
 import json
 import os
 import threading
@@ -26,6 +27,7 @@ from ithax.model.model import Model
 from ithax.service import model_store, projects_store
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
+from ithax.service.events import ProjectEvents
 from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE, write_json
 from ithax.strict_json import read_json
 from overlap import Overlap
@@ -1452,3 +1454,132 @@ def test_the_edit_tools_build_an_agent_model(client: TestClient) -> None:
     assert response.json()["issues"] == []
     model, _ = on_disk(client, pid)
     assert component(model, "infection")["params"]["population"] == "people"
+
+
+# --- a model.json another program changed (#811) ------------------------------------------------
+
+
+def outside(client: TestClient, pid: str, till: str) -> Json:
+    """An editor's change of ``model.json``: the service is not asked."""
+    path = folder(client, pid) / MODEL_FILE
+    model: Json = json.loads(path.read_text(encoding="utf-8"))
+    component(model, "till")["label"] = till
+    path.write_text(json.dumps(model, indent=4), encoding="utf-8")
+    return model
+
+
+def test_an_undo_never_erases_an_outside_edit(client: TestClient) -> None:
+    """SWE-1: undo writes the earlier model with the revision it knows. The file had changed and
+    the revision had not, so the write passed and the change was gone."""
+    pid = seeded(client)
+    before, revision = on_disk(client, pid)
+    saved = edit(client, pid, {"edit": "set_label", "id": "exit", "label": "Door"}).json()
+    changed = outside(client, pid, "Main till")
+    refused = put(client, pid, before, base_revision=saved["revision"])
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "E181"
+    assert refused.json()["model"] == changed
+    assert refused.json()["revision"] == saved["revision"] + 1 == revision + 2
+    assert on_disk(client, pid) == (changed, revision + 2)
+    # Once the change is known, the person's own choice is written.
+    assert put(client, pid, before, base_revision=revision + 2).status_code == 200
+    assert on_disk(client, pid) == (before, revision + 3)
+
+
+def test_an_outside_edit_is_a_new_revision_by_no_known_client(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = seeded(client)
+    _, revision = on_disk(client, pid)
+    told: list[tuple[int, str | None]] = []
+    monkeypatch.setattr(
+        ProjectEvents, "model_written", lambda _self, _pid, at, by: told.append((at, by))
+    )
+    changed = outside(client, pid, "Main till")
+    for _ in range(3):  # taken in once
+        assert client.get(f"/v1/projects/{pid}/model").json() == {
+            "model": changed,
+            "revision": revision + 1,
+        }
+    assert told == [(revision + 1, None)]
+    refused = edit(
+        client, pid, {"edit": "set_label", "id": "exit", "label": "Out"}, base_revision=revision
+    )
+    assert refused.status_code == 409
+
+
+def test_a_change_of_both_files_at_one_revision_is_taken_in(client: TestClient) -> None:
+    """A ``git pull`` brings another machine's ``model.json`` and ``project.json``, which may
+    number a different model with the same revision."""
+    pid = seeded(client)
+    before, revision = on_disk(client, pid)
+    changed = outside(client, pid, "From the other machine")
+    where = folder(client, pid)
+    record = json.loads((where / PROJECT_FILE).read_text(encoding="utf-8"))
+    record["model_sha256"] = hashlib.sha256((where / MODEL_FILE).read_bytes()).hexdigest()
+    (where / PROJECT_FILE).write_text(json.dumps(record), encoding="utf-8")
+    assert put(client, pid, before, base_revision=revision).status_code == 409
+    assert on_disk(client, pid) == (changed, revision + 1)
+
+
+def test_a_project_saved_before_the_digest_keeps_its_revision(client: TestClient) -> None:
+    """Its ``project.json`` holds no digest, so nothing says the file changed; from its first
+    use, a change is seen as in any project."""
+    pid = seeded(client)
+    where = folder(client, pid)
+    record = json.loads((where / PROJECT_FILE).read_text(encoding="utf-8"))
+    for digest in (None, "no digest", 3):
+        record["model_sha256"] = digest
+        (where / PROJECT_FILE).write_text(json.dumps(record), encoding="utf-8")
+        response = client.get(f"/v1/projects/{pid}/model").json()
+        assert response["revision"] == record["model_revision"]
+    changed = outside(client, pid, "Main till")
+    response = client.get(f"/v1/projects/{pid}/model").json()
+    assert (response["model"], response["revision"]) == (changed, record["model_revision"] + 1)
+
+
+def test_an_unchanged_file_is_read_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The digest is not taken again for a file whose size, time and place are the same."""
+    pid = seeded(client)
+    path = folder(client, pid) / MODEL_FILE
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+    client.get(f"/v1/projects/{pid}/model")
+    taken: list[bytes] = []
+    monkeypatch.setattr(model_store, "sha256", lambda data: taken.append(data) or "0" * 64)
+    client.get(f"/v1/projects/{pid}/model")
+    assert taken == []
+
+
+def test_an_outside_edit_that_cannot_be_recorded_is_still_shown(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = seeded(client)
+    _, revision = on_disk(client, pid)
+    changed = outside(client, pid, "Main till")
+
+    def refused(*_: object) -> None:
+        raise PermissionError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(model_store, "write_json", refused)
+        response = client.get(f"/v1/projects/{pid}/model").json()
+        assert response == {"model": changed, "revision": revision}
+    assert client.get(f"/v1/projects/{pid}/model").json()["revision"] == revision + 1
+
+
+def test_an_undo_never_erases_a_file_left_unusable(client: TestClient) -> None:
+    """A hand edit with a comma too many is no model, so it has no revision; the undo is refused
+    until the file is put right or a write that states no revision replaces it."""
+    pid = seeded(client)
+    before, revision = on_disk(client, pid)
+    path = folder(client, pid) / MODEL_FILE
+    broken = path.read_text(encoding="utf-8").replace("{", "{,", 1)
+    path.write_text(broken, encoding="utf-8")
+    refused = put(client, pid, before, base_revision=revision)
+    assert refused.status_code == 400
+    assert_error(refused.json(), "E186")
+    assert path.read_text(encoding="utf-8") == broken
+    assert put(client, pid, before).status_code == 200
+    path.unlink()
+    assert put(client, pid, before, base_revision=revision + 1).status_code == 200

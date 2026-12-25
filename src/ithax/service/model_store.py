@@ -34,6 +34,7 @@ import contextlib
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
@@ -66,6 +67,7 @@ from ithax.service.projects_store import (
     ProjectRegistry,
     encode_json,
     read_project,
+    sha256,
     write_json,
 )
 from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, parse_json, too_deep
@@ -89,6 +91,10 @@ CONFLICT = "E181"
 
 # A revision as the query parameter writes it (at most 18 digits, so it fits 64 bits).
 _WHOLE = re.compile(r"-?[0-9]{1,18}")
+
+
+#: The coarsest step of a file system's clock the service allows for (FAT's is 2 s).
+_TICK_NS = 2_000_000_000
 
 
 def _no_seed() -> int:
@@ -176,6 +182,17 @@ class _Loaded:
 
 
 @dataclass(frozen=True)
+class _Seen:
+    """A project's ``model.json`` as it was last seen: its revision and digest, and its inode,
+    size and time, by which the same file is not read again; ``None`` for one so new that it may
+    still change within a tick of the clock."""
+
+    revision: int
+    digest: str
+    mark: tuple[int, int, int] | None
+
+
+@dataclass(frozen=True)
 class _Kept:
     """The last model saved, as loaded: its project, its ``model.json`` and the result."""
 
@@ -208,6 +225,8 @@ class ModelStore:
         self.locks: LockTable[str] = LockTable(threading.RLock)
         #: The last model saved, until it is checked (``_keep``).
         self._kept: _Kept | None = None
+        #: What each used project's ``model.json`` last was (``_taken_in``).
+        self._seen: dict[str, _Seen] = {}
 
     # --- reading ---------------------------------------------------------------------
 
@@ -236,7 +255,62 @@ class ModelStore:
                 f"The project '{pid}' cannot be used: the {PROJECT_FILE} in '{folder}' is "
                 "missing or cannot be read."
             )
-        return folder, record
+        return folder, self._taken_in(folder, record)
+
+    def _taken_in(self, folder: Path, record: ProjectRecord) -> ProjectRecord:
+        """``record``, with a ``model.json`` that another program changed taken in as the next
+        revision (#811): a revision says which model it numbers only while the file is the one
+        the service saved. Every use of the project passes here, so a write that states the
+        revision before the change is refused (E181), and the project's listeners hear of a
+        revision by no known client.
+
+        The file is another's when its digest is not the one ``project.json`` holds, or when
+        both files were replaced together (a ``git pull``, a folder kept in step) and the
+        revision did not rise above the last one seen here."""
+        seen = self._seen.get(record.id)
+        try:
+            stat = (folder / MODEL_FILE).stat()
+            mark = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            # A file changed this moment may change again within one tick of its clock.
+            settled = time.time_ns() - stat.st_mtime_ns > _TICK_NS
+            if seen is not None and settled and seen.mark == mark:
+                digest = seen.digest
+            else:
+                digest = sha256(read_model_file(folder / MODEL_FILE))
+        except (OSError, ModelFileTooLarge):
+            return record  # a use that needs the model says what is wrong with it
+        replaced = record.model_sha256 is not None and digest != record.model_sha256
+        behind = seen is not None and record.model_revision <= seen.revision
+        if replaced or (seen is not None and behind and digest != seen.digest):
+            if not self._usable(folder):
+                return record  # no model to number: every use says why (``_keep_unusable``)
+            last = max(record.model_revision, 0 if seen is None else seen.revision)
+            record = self._next(folder, replace(record, model_revision=last), digest) or record
+        self._seen[record.id] = _Seen(record.model_revision, digest, mark if settled else None)
+        return record
+
+    @classmethod
+    def _usable(cls, folder: Path) -> bool:
+        """Whether ``folder``'s ``model.json`` is a model file that could be shown. Its issues
+        are left to the use that shows them, which has one list for them (``issue_limit``)."""
+        try:
+            return not isinstance(admit(cls._parse(cls._raw(folder))), Issue)
+        except (ServiceError, ValueError):
+            return False
+
+    def _next(self, folder: Path, record: ProjectRecord, digest: str) -> ProjectRecord | None:
+        """The revision after ``record``'s, for a file changed outside; ``None`` when it cannot
+        be written, and then no save can overwrite the change either."""
+        if record.model_revision >= MAX_WHOLE:
+            return None
+        changed = replace(record, model_revision=record.model_revision + 1, model_sha256=digest)
+        try:
+            write_json(folder / PROJECT_FILE, asdict(changed))
+        except OSError:
+            _log.warning("The change to %s could not be recorded.", folder, exc_info=True)
+            return None
+        self.events.model_written(record.id, changed.model_revision, None)
+        return changed
 
     @staticmethod
     def _raw(folder: Path) -> bytes:
@@ -409,7 +483,9 @@ class ModelStore:
                 "hold, so the model was not saved."
             )
         # The record was read by the strict reader, so it can be written back (PR #36).
-        project_data = encode_json(asdict(replace(record, model_revision=revision)))
+        project_data = encode_json(
+            asdict(replace(record, model_revision=revision, model_sha256=sha256(data)))
+        )
         try:
             replace_in_order(
                 [Planned(folder / MODEL_FILE, data), Planned(folder / PROJECT_FILE, project_data)]
@@ -423,8 +499,17 @@ class ModelStore:
             raise _folder_error(
                 f"The project folder '{folder}' cannot be written, so the model was not saved."
             ) from None
+        self._seen[pid] = _Seen(revision, sha256(data), None)
         self.events.model_written(pid, revision, client)
         return revision
+
+    def _keep_unusable(self, folder: Path, record: ProjectRecord) -> None:
+        """Refuses (E186) to write over a ``model.json`` that another program left unusable,
+        such as one with a comma too many: it is not taken in as a revision (``_taken_in``), so
+        the revision of the write says nothing of it. A missing file holds nothing to keep."""
+        there = (folder / MODEL_FILE).exists()
+        if there and sha256(self._raw(folder)) != record.model_sha256:
+            self._stored(folder)
 
     def rename(self, pid: str, name: str) -> None:
         """Give project ``pid`` the name ``name`` in its ``project.json`` (#97), in the hold
@@ -460,6 +545,8 @@ class ModelStore:
             )
         with self.settled(pid) as (folder, record):
             self._check_revision(folder, record, base_revision)
+            if base_revision is not None:  # without one, the write is meant to replace it
+                self._keep_unusable(folder, record)
             revision = self._commit(pid, folder, record, admitted, client)
         self._keep(pid, admitted, loaded)
         return Written(model, revision, loaded.result.issues)
