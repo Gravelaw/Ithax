@@ -1,0 +1,16 @@
+[
+  {
+    "metric": "exit.throughput",
+    "value": 0.013333333333333334,
+    "method": "three_se",
+    "source": "Alternating renewal process per unit (Barlow and Proschan, Mathematical Theory of Reliability): each of the 3 units is up 100/(100 + 25) = 0.8 of the time, independently, and with items always waiting it serves whenever it is up (preempt-resume loses no work), so the long-run rate is c A mu = 3 x 0.8 x 1/(3 min) = 0.8 per min = 0.0133333 per s. Before #786 an item suspended on a failed unit kept a good unit idle too, and the rate was about 0.65 per min.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "till.utilization",
+    "value": 1.0,
+    "method": "three_se",
+    "source": "Every available unit always has an item: busy units equal available units at each instant.",
+    "milestone": "M23"
+  }
+]
