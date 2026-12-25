@@ -40,6 +40,7 @@ Phase 1 covers machines and people as resources, materials as stock, and movemen
 Physical movement, material behaviour and physics arrive in Phases 2 and 3.
 A template's model may extend the example file of the same name.
 Phase 1 keeps the first ten templates; spec 5's two adapters add one each in Phase 2, Drug infusion and Epidemic among people (#442); an eleventh Phase 1 subject, forklift or AGV transport, and template expansion in general come in Phase 3 (2026-11-09 B7 item 3).
+From M26c an industry pack groups templates, lessons, sample data and example rules for one industry, as data only (spec 8).
 Home's gallery lists only the templates whose domain the Canvas draws (spec 3 "Domains the interface opens"): `process` and `optimization` now, and `system_dynamics` and `agent` from M23a (#538).
 Until then the two spec 5 templates are served by `GET /v1/templates` and `list_templates` and start a project through `create_model`, but are not listed in the gallery (#537).
 
@@ -538,6 +539,10 @@ If a finding contradicts this spec, update the spec first.
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Template library" names industry packs, which spec 8 describes.
 
 2026-11-05, version 0.3, spec review council:
 

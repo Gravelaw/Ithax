@@ -42,6 +42,10 @@ Every domain is in scope: process, systems, people, and the full range of physic
 
 Phase 3's order is spec 6's placeholder milestones, P3-1 to P3-5, then its unordered backlog of annexes and spec 5's Phase 3 items (#315, 2026-12-04); spec 6 is the single place it is kept. A native Windows build comes after Phase 3 (2026-11-16, #207). No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
 
+**Many industries, one set of parts.** What industries share, such as blending materials to meet limits, is built once as generic modules. An industry pack puts names, units, example rules, sample data and lessons on top, and holds no code; an organisation's own rules stay in its own file. Metals and paint come first (the owner's request of 2026-12-25, `docs/decisions/2026-12-25-generic-modules-and-packs.md`; spec 8).
+
+**What Ithax does not try to be the best at:** 3D material handling, the largest optimisation models, and specialist flow and stress analysis. It says so where a user would look for them.
+
 **What Phase 1 does not do.** Phase 1 covers machines and people as resources, materials as stock, and movement as transport time. Physical movement, material behaviour and physics arrive in Phases 2 and 3. Phase 1 runs on the user's own machine only: the remote target arrives in Phase 2 and the cluster target in Phase 4 (owner decision A1, 2026-11-09). Phase 1 closes as Phase 1a, with release v0.1.0 (F7), which the owner tags (2026-11-15 item 2).
 
 **Releases.** Versions are semantic, with a changelog (`CHANGELOG.md`). v0.1.0 follows Phase 1a's correctness and data safety. Within 0.x, the model format and the `/v1` API change only additively (owner decision F7, 2026-11-13). Each milestone's close from M23 on is an unannounced pre-release, `v0.2.0-alpha.<n>`, and `v0.2.0-beta.1` is the beta checkpoint after M21c; the compatibility promise binds released versions only, and a pre-release is not one (owner decision, 2026-12-17, `docs/decisions/2026-12-17-replan-releases.md`; the build guide's "Milestones" says who prepares and who publishes them).
@@ -98,6 +102,8 @@ The product does not embed a language model. It exposes an MCP server and a docu
 - **Results come back in a readable form.** Summaries, key numbers and warnings are returned as structured data, so an assistant can explain them.
 
 Research systems that automate simulation setup report high success on standard cases and lower success on complex ones. Validation and benchmark checks apply to assistant-built models exactly as they do to hand-built ones.
+
+What a connected assistant reads, the model and its results included, goes to that assistant's provider. Ithax has no server of its own that receives it. The app is to say so on the page that connects an assistant (#608).
 
 ## Licence and community
 
@@ -184,6 +190,10 @@ Open items:
 The background for this brief is in the research brief, "Low-Code Simulation, Modelling & Optimization Tool: Research Brief".
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Scope and build order" says how one set of modules serves many industries, and names what Ithax does not try to be the best at; "AI access" says that what an assistant reads goes to its provider.
 
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): "Releases" names the pre-releases at each milestone's close and the beta checkpoint, as the owner decided on 2026-12-17 (`docs/decisions/2026-12-17-replan-releases.md`). Version 0.8.
 - 2026-12-17, the product review's redesigns (`docs/decisions/2026-12-17-ux-redesigns.md`): "Product principles" adds principle 7, answer first and in the user's words; "Success measures" says what the walkthroughs count for cognitive load, with the first informal reading. Version 0.7.
