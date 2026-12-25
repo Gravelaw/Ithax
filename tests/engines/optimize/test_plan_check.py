@@ -244,6 +244,43 @@ def test_costs_in_small_numbers_still_give_the_best_plan(
     assert found.duals["need"] == pytest.approx(better * cost / unit)
 
 
+@pytest.mark.parametrize("unit", [1e-6, 1e-4])
+def test_a_balance_in_a_small_unit_beside_a_large_limit(unit: float) -> None:
+    """Third review of PR #866: every solve after the broken first plan had its rows scaled,
+    and the balance was then infeasible by its rounding, so the run ended with E524."""
+    flows, two = transport(unit), sites(1e8, (500.0, 400.0), (2.0, 3.0))
+    both = LinearProgram(
+        (*flows.variables, *two.variables),
+        LinearObjective("minimize", {**flows.objective.linear, **two.objective.linear}),
+        (*flows.constraints, *two.constraints),
+    )
+    apart = [solve(part).objective for part in (flows, two)]
+    found = solve(both)
+    assert found.status == "optimal"
+    assert None not in apart
+    assert found.objective == pytest.approx(sum(value or 0 for value in apart))
+
+
+def test_a_gain_within_the_tolerance_is_still_unbounded() -> None:
+    made = LinearConstraint("room", {"made": 1}, "<=", 50)
+    goal = LinearObjective("maximize", {"sold": 5e-8, "made": -2e-8})
+    variables = tuple(Variable(name, "continuous", 0, None) for name in ("sold", "made"))
+    assert solve(LinearProgram(variables, goal, (made,))).status == "unbounded"
+
+
+def test_of_two_plans_as_good_the_proven_one_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = solver._attempt
+
+    def attempt(*args: Any, small: float) -> Any:
+        found = real(*args, small=small)
+        return found if small else replace(found, outcome=replace(found.outcome, status="feasible"))
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    assert solve(one_row(1e-8, ">=", 1e-6), probe=False).status == "optimal"
+
+
 def test_the_first_solve_is_asked_both_ways_before_it_stops_or_is_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -263,11 +300,11 @@ def test_the_first_solve_is_asked_both_ways_before_it_stops_or_is_cancelled(
     assert asked == [0.0]
 
 
-def test_a_broken_plan_does_not_replace_infeasible() -> None:
+def test_no_plan_after_a_broken_one_is_not_called_infeasible() -> None:
     """The row needs ``x`` = 1; as written, HiGHS takes 0 to meet it within its tolerance."""
-    row = one_row(1e-8, ">=", 1e-8)
-    bounded = replace(row, variables=(Variable("x", "continuous", 0, 0.5),))
-    assert solve(bounded).status == "infeasible"
+    row = one_row(1e-10, ">=", 1e-10)
+    with pytest.raises(PlanBroken):
+        solve(replace(row, variables=(Variable("x", "continuous", 0, 0.5),)))
 
 
 def test_a_time_limit_is_not_spent_twice(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,7 +358,7 @@ def broken_at(monkeypatch: pytest.MonkeyPatch, *calls: int) -> None:
 def test_a_strict_solve_that_stops_leaves_the_first_plan_s_whole_values(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    broken_at(monkeypatch, 0, 1)
+    broken_at(monkeypatch, 0)
     real, count = solver._attempt, itertools.count()
 
     def attempt(*args: Any, **kwargs: Any) -> Any:

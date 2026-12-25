@@ -655,14 +655,16 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
     Unscaled, `1e-10 x >= 1e-8` was met by `x` = 0.
     A linear objective whose coefficients are all below 10⁻³ is multiplied in the same way where a constraint is, since a saving can be within a solver's tolerance too, and `objective` is given in the model's own numbers.
     SCIP is given both multiplied.
-    HiGHS is given the model as written, and once more multiplied when that finds no plan, when the objective is in small numbers, or when such a constraint holds a coefficient of 10⁻⁷ or less, HiGHS's tolerance; the better of the plans that meet the limits is reported.
+    HiGHS is given the model as written.
+    It is given a model with a constraint or objective in small numbers once more, with those multiplied, when the first solve finds no plan that meets the limits, when the objective is in small numbers, or when such a constraint holds a coefficient of 10⁻⁷ or less, HiGHS's tolerance; not when the first solve stopped at a limit with no plan.
+    The better of the plans that meet the limits is reported, and `unbounded` when the second solve finds the model so.
     When only the model as written has one, and holds a coefficient of 10⁻⁹ or less, which HiGHS takes as 0, the plan is `feasible`, with no gap.
     A constraint in small numbers with a nonlinear term is judged as written.
-  - **A broken plan is solved for again**, with feasibility tolerances of 10⁻⁹ and, on HiGHS, each constraint whose coefficients are all below 1 multiplied so.
-  - **Then, on HiGHS,** with the `integer` and `binary` variables fixed at the values found.
+  - **When no plan of these solves meets the limits but one was found**, the model is solved again with feasibility tolerances of 10⁻⁹: on HiGHS with each constraint whose coefficients are all below 1, and such an objective, multiplied so, and then as written.
+  - **Then, on HiGHS,** the same two ways with the `integer` and `binary` variables fixed at the values found.
     That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
   - **When no plan holds** the run fails with E524 (spec 1); a point of a trade-off is left out.
-    A strict solve that finds no plan after a broken one does not make the model `infeasible`: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
+    A solve that finds no plan does not make the model `infeasible` when another found a broken one: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
     A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
   - Each of these solves has the model's `time_limit`, as each probe for other plans has.
     Such a probe's plan counts only when it meets the limits too.

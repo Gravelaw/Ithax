@@ -6,7 +6,7 @@ The cloud session transcripts themselves could not be read from this machine.
 
 | # | Drawback | Evidence | Do instead |
 |---|---|---|---|
-| 1 | Three milestones ran in parallel (M21, M22, M23 from 2026-12-06). | Overlapping PRs (#488, #489, #490) each had to merge `main` and be reviewed again after every merge; M21 was paused and cut. | One milestone at a time, at most 3 agents inside it, each on its own files (`AGENTS.md` "Milestones"). |
+| 1 | Three milestones ran in parallel (M21, M22, M23 from 2026-12-06). | Overlapping PRs (#488, #489, #490) each had to merge `main` and be reviewed again after every merge; M21 was paused and cut. | One milestone at a time, or a second beside it only when neither depends on the other and they change no file in common (since 2026-12-25); at most 3 agents inside each, each on its own files (`AGENTS.md` "Milestones"). |
 | 2 | Process outweighed product. | `AGENTS.md` grew to 34 KB; `docs/STATUS.md` rows are paragraphs; spec version bumps and decision records in most PRs. | Short `AGENTS.md`; one-line status rows; process edits only where a rule changes. |
 | 3 | Features shipped without a way to reach them in the app. | M22's remote target was "done" but Settings said "Not available" (#591); M23's domains cannot be drawn (#538). | A feature is done only when a user reaches it in the interface. |
 | 4 | Status claims were corrected after the fact. | M22's STATUS row "Corrected 2026-12-17". | Testers walk a journey map every 4 milestones; summaries list what a user can do, checked in the app. |

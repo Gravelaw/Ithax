@@ -19,8 +19,9 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
   to the constraint's continuous terms and never grows with a coefficient of a yes/no variable
   or with the right-hand side, since the large number stands in both.
 - A plan that breaks one is solved for again by the same solver with tolerances of 1e-9, then,
-  on HiGHS, with its whole variables fixed. Nothing in Ithax repairs a plan itself (guide
-  rule 7).
+  on HiGHS, with its whole variables fixed, each with small rows multiplied and then as written:
+  a balance in small units beside a yes/no site has a plan only as written. Nothing in Ithax
+  repairs a plan itself (guide rule 7).
 - When no plan holds, the run fails with a new code, E524. A plan known to be wrong is not
   shown, not even with a warning.
 - A linear constraint whose coefficients are all below 1e-3 is judged multiplied by a power of
@@ -33,16 +34,17 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
 - A plan found only as written, from a coefficient of 1e-9 or less, is `feasible`, not `optimal`:
   HiGHS took that number as 0.
 - Any other model whose first plan holds is solved as before, so its result does not change.
-- A strict solve that finds no plan after a broken one proves nothing, since rounded data can
-  meet a limit within 1e-6 and not within 1e-9. The run then ends with E524, not `infeasible`.
+- A solve that finds no plan proves nothing when another found a broken one, since rounded data
+  can meet a limit within 1e-6 and not within 1e-9. The run then ends with E524, not `infeasible`.
 
 ## Consequences
 
-- Site plans give the true optimum up to a limit of 1e10, and FT06 gives 55 up to 1e9, on
-  HiGHS. At 1e12 the site plan ends with E524.
+- The two-site plan gives the true optimum up to a limit of 1e10, and FT06 gives 55 up to 1e9,
+  on HiGHS. At 1e12 the site plan ends with E524.
 - The check proves that a plan meets the limits, not that the solver missed no better one. At
-  a limit of 1e9, SCIP called a sound FT06 plan of 58 optimal. A warning at load about numbers
-  that far apart is the next step of #787.
+  a limit of 1e9, SCIP called a sound FT06 plan of 58 optimal, and HiGHS missed a better plan in
+  19 of 3,361 random site models with limits this large, as it did before. A warning at load
+  about numbers that far apart is the next step of #787.
 - SCIP's tolerance grows with the right-hand side, so a whole-number model with a total near
   1e9 can end with E524 where a sound plan exists.
 - #631 stays open: 54.999999 is within the tolerance.
