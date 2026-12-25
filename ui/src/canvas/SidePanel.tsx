@@ -333,7 +333,8 @@ function BlocksTable({
 }) {
   const all = components(model);
   const mine = useMemo(() => issuesByComponent(issues, model), [issues, model]);
-  const heading = `${titled(graph.noun)}s`;
+  const what = titled(graph.noun);
+  const heading = `${what}s`;
   if (all.length === 0) {
     return (
       <section className="panel-section" aria-labelledby="blocks-heading">
@@ -352,7 +353,7 @@ function BlocksTable({
       <table className="blocks-table">
         <thead>
           <tr>
-            <th scope="col">{titled(graph.noun)}</th>
+            <th scope="col">{what}</th>
             <th scope="col">Type</th>
             <th scope="col">Goes to</th>
             <th scope="col">Problems</th>

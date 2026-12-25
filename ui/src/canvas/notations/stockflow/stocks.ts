@@ -69,7 +69,7 @@ export interface StockFlow {
   pipes: Pipe[];
   links: Link[];
   /** The parameters each item's expression names. */
-  parameters: ReadonlyMap<string, readonly string[]>;
+  uses: ReadonlyMap<string, readonly string[]>;
 }
 
 /** The expression a component holds, as text; "" when it holds none or it is not text. */
@@ -80,8 +80,8 @@ export function expressionOf(component: Component): string {
 }
 
 export function stockFlowOf(model: Model): StockFlow {
-  const drawing: StockFlow = { items: [], others: [], pipes: [], links: [], parameters: new Map() };
-  const parameters = new Map<string, readonly string[]>();
+  const drawing: StockFlow = { items: [], others: [], pipes: [], links: [], uses: new Map() };
+  const uses = new Map<string, readonly string[]>();
   const stocks = new Set<string>();
   const items = new Set<string>();
   for (const component of components(model)) {
@@ -108,18 +108,18 @@ export function stockFlowOf(model: Model): StockFlow {
         to: endOf(component, "to"),
       });
     }
-    const uses = usesIn(expression);
+    const names = usesIn(expression);
     const named = (parameter: boolean) => [
-      ...new Set(uses.filter((use) => use.parameter === parameter).map(({ id }) => id)),
+      ...new Set(names.filter((use) => use.parameter === parameter).map(({ id }) => id)),
     ];
-    parameters.set(component.id, named(true));
+    uses.set(component.id, named(true));
     for (const from of named(false)) {
       if (items.has(from) && from !== component.id) {
         drawing.links.push({ from, to: component.id, starts: shape === "stock" });
       }
     }
   }
-  return { ...drawing, parameters };
+  return { ...drawing, uses };
 }
 
 /** The place `ui` holds for a component, or for the cloud at an end of a flow. */

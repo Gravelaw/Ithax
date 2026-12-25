@@ -38,7 +38,6 @@ interface Written {
 }
 
 const DOMAINS = [
-  ["system dynamics", ["templates", "drug_infusion", "model.json"]],
   ["agent", ["templates", "epidemic_agents", "model.json"]],
   ["chain", ["tests", "fixtures", "chain_training_shop.json"]],
 ] as const;
@@ -151,20 +150,20 @@ test("a name selects the row it names, and the details say what names it", async
   service,
 }) => {
   await open(page, service, written(DOMAINS[0][1]));
-  const flow = page.locator(".outline-row").filter({ hasText: "$infusion_rate" });
-  await flow.getByRole("button", { name: "body" }).click();
-  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("body");
+  const infection = page.locator(".outline-row").filter({ hasText: "$beta" });
+  await infection.getByRole("button", { name: "people" }).click();
+  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("people");
   const details = page.getByRole("complementary", { name: "Row details" });
-  await expect(details.getByRole("heading", { name: "body" })).toBeVisible();
-  await expect(details.locator(".outline-naming li")).toHaveText(["infusion", "elimination_flow"]);
+  await expect(details.getByRole("heading", { name: "people" })).toBeVisible();
+  await expect(details.locator(".outline-naming li")).toHaveText(["infection", "recovery"]);
   // From the details, by keyboard, the focus goes to the row.
-  await details.getByRole("button", { name: "infusion", exact: true }).press("Enter");
+  await details.getByRole("button", { name: "infection", exact: true }).press("Enter");
   await expect(page.locator(".outline-row.chosen .outline-name")).toBeFocused();
-  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("infusion");
+  await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("infection");
 });
 
 test("a problem inside a chain's model selects its row", async ({ page, service }) => {
-  const model = written(DOMAINS[2][1]);
+  const model = written(DOMAINS[1][1]);
   const id = await open(page, service, model);
   const till = model.models?.[1]?.model.components[1];
   if (till === undefined) throw new Error("the shop has no second component");
@@ -182,14 +181,14 @@ test("a script's write is named and marked, and Reject restores the model", asyn
 }) => {
   const model = written(DOMAINS[0][1]);
   const id = await open(page, service, model);
-  await script(service, id, { edit: "set_setting", id: "bag", path: "/initial", value: "500" });
+  await script(service, id, { edit: "set_setting", id: "people", path: "/count", value: 500 });
   await expect(page.locator(".notice").filter({ hasText: "The model was changed" })).toBeVisible();
   const row = page.locator(".outline-row").filter({
-    has: page.locator(".outline-name", { hasText: /^bag$/ }),
+    has: page.locator(".outline-name", { hasText: /^people$/ }),
   });
   await expect(row).toContainText("500");
   await expect(row.locator(".mark-chip")).toHaveText("Changed");
-  await page.getByRole("button", { name: "Reject the change to block bag" }).click();
+  await page.getByRole("button", { name: "Reject the change to block people" }).click();
   await expect(row).toContainText("1000");
   await expect(row.locator(".mark-chip")).toHaveCount(0);
   expect((await held(service, id)).model.components).toEqual(model.components);
@@ -203,7 +202,7 @@ test("in a narrow window the rows, the details and the problems stand one under 
   service,
 }) => {
   await page.setViewportSize({ width: 640, height: 800 });
-  await open(page, service, written(DOMAINS[1][1]));
+  await open(page, service, written(DOMAINS[0][1]));
   const boxes = await Promise.all(
     [".outline-main", ".outline-side", ".problems"].map((part) => page.locator(part).boundingBox()),
   );

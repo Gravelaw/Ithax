@@ -44,7 +44,7 @@ describe("stockFlowOf", () => {
       },
     ]);
     expect(drawing.links).toEqual([{ from: "body", to: "elimination_flow", starts: false }]);
-    expect(drawing.parameters.get("infusion")).toEqual(["infusion_rate"]);
+    expect(drawing.uses.get("infusion")).toEqual(["infusion_rate"]);
   });
 
   it("tells a cloud from an end that names no stock and from one that is not set", () => {
@@ -78,7 +78,7 @@ describe("stockFlowOf", () => {
       { from: "pop", to: "pop2", starts: true },
       { from: "pop2", to: "a", starts: false },
     ]);
-    expect(drawing.parameters.get("a")).toEqual(["pop"]);
+    expect(drawing.uses.get("a")).toEqual(["pop"]);
   });
 
   it("lists a component of a type it has no shape for, and a second one with an id", () => {

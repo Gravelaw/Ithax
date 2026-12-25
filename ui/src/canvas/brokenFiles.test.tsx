@@ -124,7 +124,11 @@ async function rejected(name: RegExp, sent: () => number): Promise<string | null
   if (fidelity !== null) {
     const value = fidelity.value === "sketch" ? "standard" : "sketch";
     fireEvent.change(fidelity, { target: { value } });
-  } else fireEvent.click(screen.getByText("Add decision"));
+  } else {
+    const item = document.querySelector(".palette-item");
+    if (item !== null) fireEvent.keyDown(item, { key: "Enter" });
+    else fireEvent.click(screen.getByText("Add decision"));
+  }
   if (sent() === before) return `${name}: the edit after it was not sent`;
   await idle();
   return said();

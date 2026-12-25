@@ -57,7 +57,7 @@ Anything it can do, a script or an assistant can do through the same API.
    Validation errors appear on the offending item.
    A `process` model is blocks and connections.
    An `optimization` model, which has no components, is its variables, objective and constraints, in a table view and a diagram view of the same model.
-   A `system_dynamics` model is a stock-and-flow diagram, and an `agent` model is populations with their states and transitions (#538, planned for M23a).
+   A `system_dynamics` model is a stock-and-flow diagram (#585), and an `agent` model is populations with their states and transitions (#538, planned for M23a).
    A model of a domain the Canvas has no notation for is shown as written, read-only, with a message ("Canvas behaviour", A domain the Canvas cannot draw).
    "Domains the interface opens" says which of these is built.
 3. **Data:** import CSV, Excel or Parquet, map columns, fit a distribution to a column.
@@ -98,7 +98,7 @@ Anything it can do, a script or an assistant can do through the same API.
 
 How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of each mode is spec 4 "Learn and Build modes" and "Build mode"):
 
-- **Home.** The gallery lists every template of `GET /v1/templates` whose `domain` the Canvas draws: `process` and `optimization`, and from M23a `system_dynamics` and `agent` (#537, #538; a template of a domain shown only read-only is served but not listed), as a card with its title, summary, audience and estimated minutes, and "Start the lesson", which starts Learn mode on that template.
+- **Home.** The gallery lists every template of `GET /v1/templates` whose `domain` the Canvas draws: `process`, `optimization` and `system_dynamics`, and from M23a `agent` (#537, #538; a template of a domain shown only read-only is served but not listed), as a card with its title, summary, audience and estimated minutes, and "Start the lesson", which starts Learn mode on that template.
   Learn orders the gallery students first ("Students", "Both", "Business") and moves the focus to it; Build opens the Build form at `#/build`.
   Build is unavailable, with its reason, when the service lists none of the Build form's templates.
   "New empty project" and "Open a project folder" stay as they are.
@@ -111,7 +111,7 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
   It is reached again from the Canvas's top bar while the model still holds the places its inputs name.
 - **The Build form** is a screen of its own (`#/build`, the navigation rail showing Home as current; the top bar says "Build a model"), so the browser's Back leaves it.
   It sends nothing until Continue.
-- **Learn mode** is played on the Canvas screen of the project made from the template, in the notation of its domain (the Canvas of a `process` model, the Table and Diagram views of an `optimization` model, and from M23a the stock-and-flow diagram of a `system_dynamics` model and the populations of an `agent` model), with a step card; the exercise's run opens the Run monitor, and Results of that run show the prediction and the explanation first.
+- **Learn mode** is played on the Canvas screen of the project made from the template, in the notation of its domain (the Canvas of a `process` model, the Table and Diagram views of an `optimization` model, the stock-and-flow diagram of a `system_dynamics` model, and from M23a the populations of an `agent` model), with a step card; the exercise's run opens the Run monitor, and Results of that run show the prediction and the explanation first.
   From M21c the learner also runs the starting model before the exercise, and Results show before and after side by side (spec 4 "Learn and Build modes", Run it).
   The lesson is held by the interface only while it is open (spec 4); it adds no route and no request beyond the documented ones (`GET /v1/templates/{tid}`, `POST /v1/projects`, and the Canvas's own).
 
@@ -170,7 +170,7 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
 The sections below are binding.
 Where they differ from the summary above, these win.
 The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progress events" and "Project folder" were built at M6 (AKS-110 to AKS-113, with the route table, offline and performance checks of AKS-114); the launcher, the interface page, the interface's `Origin`, the settings endpoint and the interface files at M9 (AKS-119); "Canvas behaviour" for `process` models at M9 (AKS-136), with the review of outside changes and the views of `optimization` models (AKS-137), and the Data and Experiment screens with "Try a change" (AKS-120); "Run monitor, Results and Settings" and the project export at M9 (AKS-138); the M9 acceptance rows and the canvas performance target were checked at the M9 close (AKS-121); Home's gallery, Learn mode and the Build form at M10 (AKS-124, the notes under "Screens"); the desktop shell on Linux at M11 (AKS-142, "Service rules", Desktop shell); the Linux package and the service's installed folders at M11 (AKS-127, "Packaging" and the `GET /v1/ui/{path}` and Templates notes).
-Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): "Canvas behaviour" for `system_dynamics` and `agent` models with the rules Notations, Views and Positions, which is planned for M23a.
+Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): "Canvas behaviour" for `agent` models with the rules Notations, Views and Positions, which is planned for M23a.
 "Domains the interface opens" gives the state of each domain.
 
 ### Service rules
@@ -694,13 +694,13 @@ One row per `domain` the service takes (`POST /v1/projects`), with how the Canva
 | --- | --- | --- | --- |
 | `process` | Blocks and connections | On the canvas and in the side panel | Built (M9) |
 | `optimization` | A Table view and a Diagram view | In the Table view | Built (M9) |
-| `system_dynamics` | A stock-and-flow diagram | On the canvas and in the side panel | Not built: planned for M23a (#538); the read-only outline until then |
+| `system_dynamics` | A stock-and-flow diagram | On the canvas and in the side panel | Built (#585) |
 | `agent` | Populations with their states and transitions | On the canvas and in the side panel | Not built: planned for M23a (#538); the read-only outline until then |
 | `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is built last there and does not gate its close (#588) |
 | `physical` (M25), `multibody` (M25a) | The read-only outline, until each has a notation | Not in the interface until then | Not built, and the service does not take them yet; each notation is written with its domain's milestone (spec 5 "New engine adapters") |
 | Any other domain | The read-only outline | Not in the interface | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
 
-"New empty project" offers `process` and `optimization` only, and Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
+"New empty project" offers `process`, `optimization` and `system_dynamics`, and Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
 
 ### Canvas behaviour
 
@@ -870,7 +870,7 @@ Each notation has its own rule below.
   It is not a connection: it is set in the side panel, or by dragging where the notation says so, with `set_setting`, and cleared with `remove_setting`, or with `set_setting` to `null` where the schema marks the setting `nullable`.
   In a `process` model, blocks without ports (`resource_pool`, `schedule`, `failure`) are placed like any block, and their `pool` and `target` settings are drawn as reference lines that differ by kind in pattern, icon and word.
   A setting that names a component the model does not have draws no line; the block shows the service's issue (E124).
-- **System dynamics models** (#538, planned for M23a; spec 5 "System dynamics").
+- **System dynamics models** (#538; built, #585; spec 5 "System dynamics").
   The canvas is a stock-and-flow diagram.
   - *Drawn.*
     A `stock` is a rectangle with its id and `initial`.
@@ -893,7 +893,7 @@ Each notation has its own rule below.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.
     Dragging from an item to another, or choosing an item while an expression field has the focus, puts the first item's id into that field at the caret as a draft; nothing is sent until the field is committed, which sends `set_setting`, and the draft does not outlive a change to the model shown.
   - *Deleting a stock* sends `remove_component`.
-    The confirmation lists the flows that name it and offers "Detach these flows", which adds `set_setting` to `null` for each end, in the same batch; left attached, each such flow shows E124 and its pipe ends broken.
+    The confirmation lists the flows that name it and offers "Detach these flows", ticked at first, which adds `set_setting` to `null` for each end, in the same batch; left attached, each such flow shows E124 and its pipe ends broken.
   - *Side panel.*
     The item's Id and label, and its settings: an expression as a text field with its issues beneath it and a list of the model's stocks, flows, auxiliaries and parameters to insert; a flow's `from` and `to` as choices of the model's stocks and "Outside the model".
     The model's `time_unit` is shown beside every rate ("per h").
@@ -927,7 +927,7 @@ Each notation has its own rule below.
     The population's `ui` holds `x`, `y`, `width`, `height` and `states`, an object from state name to `{"x", "y"}` inside the container.
   - Not drawn in this version: spaces and movement (spec 5, Phase 3).
 - **A domain the Canvas cannot draw** (#538; built, #581).
-  A model whose `domain` has no notation (a `chain`; a `system_dynamics` or `agent` model until its notation is built in M23a; and any domain an adapter brings before its notation) is shown as an outline, read-only, never in another domain's notation.
+  A model whose `domain` has no notation (a `chain`; an `agent` model until its notation is built in M23a; and any domain an adapter brings before its notation) is shown as an outline, read-only, never in another domain's notation.
   - A notice that stays says: "Ithax cannot draw <domain> models yet. This is the model as it is written. To change it, ask an assistant or edit the model file. You can still run it and see its results."
   - The outline lists, in the file's order: the model's name and description; its parameters; its components by type, each with its id, label and every setting in the words the side panel uses; its connections where it has them; and each other top-level list (`models`, `links`) as rows.
     A name is a link that selects the row it names: a component a setting refers to, a component or parameter in an expression, a parameter a value uses (`$name`), the component of an objective's or constraint's metric, a parameter a scenario sets or a search varies, and a link's name of a model of the chain.
@@ -1210,6 +1210,8 @@ Unreleased:
 - 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
+- 2026-12-25, the stock-and-flow diagram (#585, M23a): "Canvas behaviour", System dynamics models, is built; Home lists the drug infusion template, and "New empty project" offers the domain.
+  "Detach these flows" is ticked at first.
 - 2026-12-25, a quantity's unit and the time step on the screens (#584, M23a): "Canvas behaviour" (A parameter's unit) and the Experiment screen's stepped fields are built; the Experiment screen shows a field that a domain does not allow while the experiment holds it, and offers no search in a stepped domain.
 - 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; which names are links, and that an outside change is marked and leaves the selection on its entry; the review lists a change of one model of a chain by its id.
 - 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.

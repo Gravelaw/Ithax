@@ -78,7 +78,7 @@ function buildNodes(
       ...itemData(component, mine.get(id) ?? [], marks.live.get(id), learn),
       shape,
       expression,
-      uses: drawing.parameters.get(id) ?? [],
+      uses: drawing.uses.get(id) ?? [],
       ...(pipe === undefined ? { broken: {} } : flowData(pipe)),
     };
     const old = before.get(id);
