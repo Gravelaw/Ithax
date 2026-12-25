@@ -12,10 +12,21 @@ from ithax.findings.display import (
     figures,
     metric_phrase,
     percent,
+    plan_number,
     quantity,
     scaled,
     value_text,
 )
+from ithax.model.zero import (
+    NOISE_FLOOR,
+    NOISE_SHARE,
+    TIGHT_TOLERANCE,
+    goal_noise,
+    noise_among,
+)
+from ithax.strict_json import parse_json
+
+UI_DISPLAY = Path(__file__).resolve().parents[2] / "ui" / "src" / "results" / "display.ts"
 
 
 @pytest.mark.parametrize(
@@ -125,14 +136,93 @@ def test_a_scaled_value_beyond_a_float_keeps_its_magnitude() -> None:
 def test_a_stopped_solve_states_a_huge_gap_in_full() -> None:
     from ithax.findings.rules import _stopped_text
 
-    assert _stopped_text(1e307).endswith(",000% of the best possible.")
+    assert _stopped_text(1e307).endswith(",000%.")
     assert "beyond any number" not in _stopped_text(1e307)
-    assert "within 0.065% of" in _stopped_text(0.00065)
+    assert "by up to 0.065%." in _stopped_text(0.00065)
+
+
+# --- a plan's numbers (#693) ---------------------------------------------------------------
+
+#: The same cases are in ``ui/src/results/display.test.ts`` ("a plan's numbers").
+PLAN_NUMBERS = [
+    (1040444.375, "1,040,444.375"),
+    (19240822.449, "19,240,822.449"),
+    (107842.5925925926, "107,842.593"),
+    (2200.0, "2,200"),
+    (13.999999999999998, "14"),
+    (16.666666666666668, "16.6667"),
+    (0.0123456789, "0.0123457"),
+    (999.99996, "1,000"),
+    (0.0625, "0.0625"),
+    (1000.0625, "1,000.063"),
+    (-1000.0625, "-1,000.063"),
+    (-0.0, "0"),
+    (1e-7, "0.0000001"),
+    (-8e-7, "-0.0000008"),
+    (4.8e-7, "0.00000048"),
+    (123456789012345680.0, "123,456,789,012,346,000"),
+]
+
+
+@pytest.mark.parametrize(("value", "shown"), PLAN_NUMBERS)
+def test_a_plans_number_has_enough_figures_and_keeps_a_small_one(value: float, shown: str) -> None:
+    assert plan_number(value) == shown
+
+
+def test_a_plans_number_that_is_not_finite_is_said_in_words() -> None:
+    assert plan_number(math.inf) == "beyond any number"
+    assert plan_number(1.7976931348623157e308).startswith("179,769,313,486,232,000")
+
+
+#: A plan's decisions, or its duals, and which of them read as 0; the same cases are in
+#: ``ui/src/results/display.test.ts`` ("a solver's noise").
+NOISE_CASES: list[tuple[list[float], list[bool]]] = [
+    ([1e-7], [False]),  # 5e9 a unit, at least 1e9 x >= 100
+    ([8e-7, 0], [False, True]),
+    ([6e-8, 1.2e-7], [False, False]),
+    ([4.37e-12, 5000], [True, False]),  # the large network
+    ([4.37e-12, -2e-12, 9e-13], [True, True, True]),  # nothing but noise
+    ([1000000000, 0.5, 0.00002, 1e-8], [False, False, False, True]),  # mixed units
+    ([100, -5e-8, 5e-7], [False, True, False]),
+    ([0, 0], [True, True]),
+    ([], []),
+]
+
+
+@pytest.mark.parametrize(("values", "zero"), NOISE_CASES)
+def test_a_plans_number_is_noise_beside_its_own_numbers(
+    values: list[float], zero: list[bool]
+) -> None:
+    noise = noise_among(values)
+    assert [abs(value) <= noise for value in values] == zero
+    assert [plan_number(value, noise) == "0" for value in values] == zero
+
+
+def test_noise_is_never_judged_by_a_number_that_is_not_finite() -> None:
+    assert noise_among([math.inf, math.nan, 1.0]) == noise_among([1.0]) == 1e-9
+
+
+def test_a_goal_is_0_only_when_it_is_or_every_decision_is_noise() -> None:
+    assert goal_noise([1e-7]) == goal_noise([5000.0, 4.37e-12]) == 0
+    assert goal_noise([4.37e-12, 0.0]) == goal_noise([]) == 1e-11
+
+
+def test_the_interface_shows_a_plans_numbers_alike() -> None:
+    """The interface's limits of noise are these, and its test holds the same cases."""
+    limits = f"{{ share: {NOISE_SHARE}, floor: {NOISE_FLOOR}, most: {TIGHT_TOLERANCE} }}"
+    assert f"NOISE = {limits};".replace("e-0", "e-") in UI_DISPLAY.read_text("utf-8")
+    cases = UI_DISPLAY.with_name("display.test.ts").read_text("utf-8")
+    block = cases[cases.index("PLAN_NUMBERS") :]
+    found = re.findall(r'\[(-?[\d_.e-]+), "([^"]+)"\],', block[: block.index("];")])
+    assert [(float(value), shown) for value, shown in found] == PLAN_NUMBERS
+    block = cases[cases.index("NOISE_CASES") :].split(" = [\n", 1)[1]
+    # The formatter breaks a long case over lines.
+    block = re.sub(r"\s", "", block[: block.index("\n];")]).replace(",]", "]")
+    plans = re.findall(r"\[(\[[^\]]*\]),(\[[^\]]*\])\]", block)
+    assert [(parse_json(a), parse_json(b)) for a, b in plans] == NOISE_CASES
 
 
 # --- metrics in words (#419) ---------------------------------------------------------------
-
-UI_DISPLAY = Path(__file__).resolve().parents[2] / "ui" / "src" / "results" / "display.ts"
 
 
 def ui_statistics() -> dict[str, str]:

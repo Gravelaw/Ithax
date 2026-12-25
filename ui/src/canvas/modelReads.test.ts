@@ -2,8 +2,8 @@
  * Every part of a model is read through the readers of `model.ts` (reviews of pull request
  * 757): a file broken by hand can hold any value at `components`, `connections`,
  * `experiments` or `parameters`, and a read that trusts the type there threw while a Reject
- * was handled. This scan finds the next one in the Canvas's own files: a part read off
- * anything but the holders below, by a name in brackets, by `own` or by taking a model apart.
+ * was handled. This scan finds the next one in the files of the Canvas and of the Data and
+ * Experiment screens and the Run monitor (issue 758): a part read off anything but the holders below, by a name in brackets, by `own` or by taking a model apart.
  *
  * `review.ts` compares the file as it is, entry by entry, through keys held in variables, and
  * checks the kind of all it reads; a key in a variable is not found here.
@@ -43,13 +43,19 @@ function rawReads(source: string): string[] {
 }
 
 describe("the parts of a model", () => {
-  it("are read through model.ts in every file of the Canvas", () => {
-    const files = readdirSync(__dirname).filter(
+  it.each([
+    ["canvas", "session.ts"],
+    ["data", "DataScreen.tsx"],
+    ["experiment", "experiment.ts"],
+    ["monitor", "RunMonitor.tsx"],
+  ])("are read through model.ts in every file of %s", (folder, one) => {
+    const at = join(__dirname, "..", folder);
+    const files = readdirSync(at).filter(
       (name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== "model.ts",
     );
-    expect(files).toContain("session.ts");
+    expect(files).toContain(one);
     const found = files.flatMap((name) =>
-      rawReads(readFileSync(join(__dirname, name), "utf-8")).map((read) => `${name}:${read}`),
+      rawReads(readFileSync(join(at, name), "utf-8")).map((read) => `${name}:${read}`),
     );
     expect(found).toEqual([]);
   });

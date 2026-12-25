@@ -1243,8 +1243,9 @@ def test_get_results_gives_at_most_50_variables_and_constraints(
 ) -> None:
     """#82, owner option A on #181: an exception to "a tool's result is the response
     body". A large optimization's answer keeps the first 50 variables and constraints (with
-    their duals) in the summary's order, which is the model's, and the first 50 of its
-    finding's evidence, and says how many there are and where the rest are."""
+    their duals) in the summary's order, which is the model's, and in its finding's evidence
+    the first 50 tight constraints and the first 50 variables not at 0 (#693),
+    and says how many there are and where the rest are."""
     names = [f"x{n:03d}" for n in range(60)]
     rows = [f"c{n:03d}" for n in range(55)]
     summary = {
@@ -1255,10 +1256,12 @@ def test_get_results_gives_at_most_50_variables_and_constraints(
         "duals": dict.fromkeys(rows, 0.5),
         "warnings": [],
     }
-    evidence = {"status": "optimal", "objective": 1.0, "variables": dict.fromkeys(names, 1.0)}
+    # Five of the first fifty are at 0, one as the solver's noise (#693).
+    plan = {**dict.fromkeys(names, 1.0), **dict.fromkeys(names[:4], 0.0), names[4]: 4.37e-12}
+    evidence = {"status": "optimal", "objective": 1.0, "variables": plan}
     finding = {
         "rule": "optimization_result",
-        "text": "Best found: ...",
+        "text": "The best plan reaches ...",
         "evidence": {**evidence, "tight": rows},
     }
     other = {"rule": "bottleneck", "text": "till is the bottleneck.", "evidence": {"x": 1}}
@@ -1280,10 +1283,10 @@ def test_get_results_gives_at_most_50_variables_and_constraints(
             "export hold every value.",
         }
         [cut_finding, kept] = body["findings"]
-        assert list(cut_finding["evidence"]["variables"]) == names[:50]
+        assert list(cut_finding["evidence"]["variables"]) == names[5:55]
         assert cut_finding["evidence"]["tight"] == rows[:50]
         assert cut_finding["evidence"]["cut_short"] == {
-            "variables": {"shown": 50, "total": 60},
+            "variables": {"shown": 50, "not_at_zero": 55, "total": 60},
             "tight": {"shown": 50, "total": 55},
         }
         assert kept == other
