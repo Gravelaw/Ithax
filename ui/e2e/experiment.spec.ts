@@ -285,8 +285,10 @@ for (const [template, domain, repeats, step] of [
     await page.getByRole("button", { name: "Add experiment" }).click();
     await expect(page.getByRole("heading", { name: "short", exact: true })).toBeVisible();
     await settled(page);
-    const added = { id: "short", length: base?.length, time_step: base?.time_step };
-    expect((await held()).experiments[1]).toMatchObject(added);
+    const { length, time_step } = base ?? {};
+    // The service gives a model with chance in it a number of repeats.
+    const given = repeats === 0 ? {} : { replications: 30 };
+    expect((await held()).experiments[1]).toEqual({ id: "short", length, time_step, ...given });
     await enter(page, "Time step", step);
     if (repeats > 0) await enter(page, "Repeat runs", "3");
     const checked = await service.api("POST", `/v1/projects/${pid}/validate`);

@@ -1736,3 +1736,13 @@ li[data-held] {
   flex-direction: column;
   gap: var(--space-1);
 }
+
+.expression-names {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.expression-names select {
+  flex: 1;
+  min-width: 0;
+}
