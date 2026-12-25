@@ -39,21 +39,22 @@ record").
 
 ## In progress and next
 
-One milestone at a time, in the build order of the guide's table as the owner accepted it on
+Milestones are built in the order of the guide's table, a second one beside the current one only
+where they do not collide (guide rule 2). The owner accepted the order on
 2026-12-17 (the replan, #550, merged as da615ff; `docs/decisions/2026-12-17-replan-milestone-order.md`), with M23i added on 2026-12-23. Each numbered row is a GitHub milestone of the same name, which holds all of its issues; a
 row here names the parent issue and the main ones, not every one. A milestone moves to the
 table above in its closing PR.
 
 | Milestone | State |
 | --- | --- |
-| M23i Interface feel: panes, motion and charts | Next (owner decision, 2026-12-23; `docs/decisions/2026-12-23-interface-feel.md`). Not started: version 3 of the design system (#710 to #715), what the journeys on harder data found (#693 to #697), what M23h's screens showed (#752, #753, #754, #758), and React Flow 13 (#704). Parent: #716. |
-| M23f Answers you can trust | Fixes for the wrong answers the expert council reproduced (#803 to #808, #811, #846), beside #786 and #787 in M23i. Runs beside M23i and M24 (`docs/decisions/2026-12-25-expert-council.md`). |
+| M23i Interface feel: panes, motion and charts | In progress (owner decision, 2026-12-23; `docs/decisions/2026-12-23-interface-feel.md`): version 3 of the design system (#710 to #715), what the journeys on harder data found (#693 to #697), what M23h's screens showed (#752, #753, #754, #758), and React Flow 13 (#704). Parent: #716. |
+| M23f Answers you can trust | Fixes for the wrong answers the expert council reproduced (#803 to #808, #811, #846), beside #786 and #787 in M23i. A fix sub-milestone worked as part of M23i, not a third milestone (`docs/decisions/2026-12-25-expert-council.md`). |
 | M23a Canvas for every model domain | Planned. Steps 0 to 9 under #538 (#579 to #588, with #589 and #590). Until it closes, the interface misdraws a `system_dynamics`, `agent` or `chain` model, and Home hides the two M23 templates (#537). |
 | M21a Run monitor, results and the remote target in the app | Planned. #116 (decided by #545), #269 (decided by #548, option A), #270, the remote target in the app (#591), and #592 and #593. Parent: #553. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
 | M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603 and the owner's #102. |
-| M24 Spec 5: reliability, calculators and workforce | Planned (#286). Unblocked by #430. |
+| M24 Spec 5: reliability, calculators and workforce | In progress since 2026-12-25, beside M23i (owner decision, `docs/decisions/2026-12-25-m24-beside-m23i.md`): #778 to #783 and #630. Parent: #286. |
 | M24a, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |
 | M26c Industry packs: metals, then paint | Planned (#857), after M26b. |

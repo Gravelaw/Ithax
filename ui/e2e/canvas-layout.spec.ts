@@ -205,7 +205,8 @@ test("the canvas keeps its margins, line order, cursor and focus marks", async (
   await expect(page.locator(".react-flow__node:focus-visible")).toHaveCount(1);
   expect(await outline(".react-flow__node:focus-visible")).toBe("solid");
   await page.keyboard.down("Shift");
-  await page.mouse.move(room.x + 5, room.y + 5);
+  // Beside the palette's divider, which takes the first 8 px.
+  await page.mouse.move(room.x + 16, room.y + 5);
   await page.mouse.down();
   await page.mouse.move(room.x + room.width / 2, room.y + room.height - 130, { steps: 5 });
   await page.mouse.up();

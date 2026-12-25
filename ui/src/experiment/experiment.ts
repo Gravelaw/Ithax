@@ -10,8 +10,20 @@
  */
 import type { ComponentType, Edit, Experiment, Model } from "../api/types";
 import { identifier } from "../canvas/identifiers";
-import { components, pointer, readNumber } from "../canvas/model";
+import {
+  components,
+  experimentEntries,
+  experiments,
+  parameterNames,
+  parameterOf,
+  parameters,
+  pointer,
+  readNumber,
+} from "../canvas/model";
 import { hasOwn, own, record, setOwn } from "../canvas/own";
+import { moved } from "../components/RowOrder";
+import { exactQuantity } from "../results/display";
+
 /** A plan built from the model shown: the edits, or `null` to send nothing. */
 export type ModelPlan = (model: Model) => Edit[] | null;
 
@@ -80,17 +92,14 @@ export const FIELDS: readonly ExperimentField[] = [
   },
 ];
 
-export function experimentsOf(model: Model): Experiment[] {
-  return Array.isArray(model.experiments) ? model.experiments : [];
-}
-
 export function experimentIn(model: Model, id: string): Experiment | undefined {
-  return experimentsOf(model).find((item) => item.id === id);
+  return experiments(model).find((item) => item.id === id);
 }
 
-/** `/experiments/<n>`, the first experiment with that id (spec 3 "Model edits", Order). */
+/** `/experiments/<n>`, the first experiment with that id (spec 3 "Model edits", Order), by the
+ * file's own list, which counts the entries that cannot be read. */
 export function experimentPointer(model: Model, id: string): string | null {
-  const index = experimentsOf(model).findIndex((item) => item.id === id);
+  const index = experimentEntries(model).findIndex((item) => own(item, "id") === id);
   return index < 0 ? null : `/experiments/${index}`;
 }
 
@@ -150,13 +159,14 @@ export function scenariosOf(experiment: Experiment | undefined): Scenario[] {
       item !== null &&
       typeof (item as Scenario).id === "string" &&
       typeof (item as Scenario).set === "object" &&
-      (item as Scenario).set !== null,
+      (item as Scenario).set !== null &&
+      !Array.isArray((item as Scenario).set),
   );
 }
 
 /** The parameters a scenario table shows: every parameter, then any other name a set holds. */
 export function scenarioColumns(model: Model, scenarios: readonly Scenario[]): string[] {
-  const names = Object.keys(model.parameters ?? {});
+  const names = parameterNames(model);
   for (const scenario of scenarios) {
     for (const name of Object.keys(scenario.set)) if (!names.includes(name)) names.push(name);
   }
@@ -165,7 +175,7 @@ export function scenarioColumns(model: Model, scenarios: readonly Scenario[]): s
 
 /** The kind a parameter's values are written in: a time as text, else a number. */
 export function parameterKind(model: Model, name: string): FieldKind | "quantity-parameter" {
-  const type = own<{ type?: unknown }>(model.parameters, name)?.type;
+  const type = parameterOf(model, name)?.type;
   return type === "quantity" ? "quantity-parameter" : type === "integer" ? "integer" : "number";
 }
 
@@ -201,6 +211,71 @@ export function addScenarioPlan(experimentId: string, scenarioId: string): Model
     if (experiment === undefined) return null;
     if (scenariosOf(experiment).some((item) => item.id === scenarioId)) return null;
     return [{ edit: "set_scenario", experiment_id: experimentId, id: scenarioId, set: {} }];
+  };
+}
+
+/** Whether every scenario held can be read and has an id of its own, so edits can name each. */
+function named(experiment: Experiment): boolean {
+  const ids = new Set(scenariosOf(experiment).map((item) => item.id));
+  const { scenarios: held } = experiment;
+  return Array.isArray(held) && ids.size === held.length;
+}
+
+/** Whether the scenarios' order can be changed: two or more, each with an id of its own. */
+export function canOrder(experiment: Experiment): boolean {
+  return scenariosOf(experiment).length > 1 && named(experiment);
+}
+
+/** The edits that put `ordered`, scenarios the experiment holds, last and in that order. */
+function setAgain(experimentId: string, ordered: readonly Scenario[]): Edit[] {
+  const at = { experiment_id: experimentId };
+  return ordered.map(({ id, set }) => ({ edit: "set_scenario", ...at, id, set }));
+}
+
+function removal(experimentId: string, scenarios: readonly Scenario[]): Edit[] {
+  return scenarios.map(({ id }) => ({ edit: "remove_scenario", experiment_id: experimentId, id }));
+}
+
+/** Whether a value a scenario sets is the parameter's own, a time or a rate in any unit. */
+function sameSetting(one: unknown, other: unknown): boolean {
+  const written = exactQuantity(one);
+  return one === other || (written !== null && written === exactQuantity(other));
+}
+
+/** Whether a scenario runs the model as written: it sets nothing, or only what is there. */
+export function isAsWritten(model: Model, scenario: Scenario): boolean {
+  return Object.entries(scenario.set).every(([name, value]) =>
+    sameSetting(value, parameterOf(model, name)?.value),
+  );
+}
+
+/**
+ * Adds the model as written to the options: a scenario `baseline` (or `baseline_2`, ...) with
+ * an empty `set`, as "Try a change" does. It goes first, so that each difference is a change
+ * from today; the others are removed and set again after it, in one batch (issue 695).
+ */
+export function addWrittenPlan(experimentId: string): ModelPlan {
+  return (model) => {
+    const experiment = experimentIn(model, experimentId);
+    if (experiment === undefined) return null;
+    const others = scenariosOf(experiment);
+    const taken = ["default", ...others.map((item) => item.id)];
+    const written = { id: identifier("baseline", taken, "baseline"), set: {} };
+    if (!named(experiment)) return setAgain(experimentId, [written]);
+    return [...removal(experimentId, others), ...setAgain(experimentId, [written, ...others])];
+  };
+}
+
+/**
+ * Moves scenario `from` to be scenario `to`. `set_scenario` puts a new scenario last, so those
+ * from the first place that changes are removed and set again in their new order, as one batch.
+ */
+export function moveScenarioPlan(experimentId: string, from: number, to: number): ModelPlan {
+  return (model) => {
+    const experiment = experimentIn(model, experimentId);
+    if (experiment === undefined || from === to || !canOrder(experiment)) return null;
+    const ordered = moved(scenariosOf(experiment), from, to).slice(Math.min(from, to));
+    return [...removal(experimentId, ordered), ...setAgain(experimentId, ordered)];
   };
 }
 
@@ -270,7 +345,7 @@ export function searchPlan(
 
 /** The parameters a search can vary: those with both a `min` and a `max` (spec 1). */
 export function searchable(model: Model): string[] {
-  return Object.entries(model.parameters ?? {})
+  return parameters(model)
     .filter(([, parameter]) => parameter.min !== undefined && parameter.max !== undefined)
     .map(([name]) => name);
 }
@@ -287,7 +362,7 @@ export function renameObjectivePlan(index: number, name: string): ModelPlan {
     if (objectives[index] === undefined || old === name) return null;
     const edits: Edit[] = [{ edit: "set_path", path: `/objectives/${index}/id`, value: name }];
     if (typeof old !== "string" || objectives.some((item) => item?.id === name)) return edits;
-    experimentsOf(model).forEach((experiment, at) => {
+    experimentEntries(model).forEach((experiment, at) => {
       if (own<{ objective?: unknown }>(experiment, "search")?.objective === old) {
         edits.push({ edit: "set_path", path: `/experiments/${at}/search/objective`, value: name });
       }

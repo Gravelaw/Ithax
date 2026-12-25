@@ -77,7 +77,7 @@ Home -> Build -> Q1 "What do you want to find out?" -> (Q1b for the optimization
 | B7b | Data | Picks a candidate and "Use for…" a block setting, for example `arrivals` interarrival | When the setting is a service or process time, first asks "Does this column include time spent waiting?" with Yes, No and "Not sure". Yes or Not sure shows a warning: "Service time must not include waiting, or the model counts the wait twice. Use a column that measures only the work, or estimate it." and does not set the field until the user confirms. Then sets that setting to the fitted distribution, or to `empirical` with a data reference if the user chooses "Use the data as it is" | `POST .../model/edits` (`set_setting`) |
 | B8 | Canvas | Changes numbers in the side panel; may add or remove blocks | Saves and validates after each change | `POST .../model/edits`, `POST .../validate` |
 | B9 | Canvas or Experiment | Optionally sets run length, replications, scenarios on the Experiment screen (`wireframes/04-experiment.svg`) | Template experiments are already valid, so this step can be skipped | `POST .../model/edits` (`set_experiment`, `set_scenario`) |
-| B10 | Canvas | Presses Run | Starts the run; opens the Run monitor | `POST /v1/projects/{pid}/runs` |
+| B10 | Canvas or Experiment | Presses Run | Starts the run; opens the Run monitor | `POST /v1/projects/{pid}/runs` |
 | B11 | Run monitor | Waits | Progress, live key numbers | `GET /v1/runs/{rid}/events` |
 | B12 | Results | Reads findings first, then charts and tables; exports CSV, PDF or the project zip | `wireframes/06-results.svg` | `GET /v1/runs/{rid}/summary`, `GET .../tables/{name}` |
 

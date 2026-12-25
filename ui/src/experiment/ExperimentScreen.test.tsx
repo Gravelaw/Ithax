@@ -4,11 +4,12 @@
  * the Canvas's rules (one write at a time, drafts gone with the model shown, outside
  * changes reviewed).
  */
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Engine, Model, Project, Run, Settings } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
+import { RUN_WAIT } from "../canvas/Toolbar";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, issue, SETTINGS } from "../test/fakes";
@@ -218,7 +219,251 @@ describe("the experiments list", () => {
   });
 });
 
+describe("Run", () => {
+  const RUNS = `/v1/projects/${PID}/runs`;
+
+  it("starts the experiment shown and opens the Run monitor at it (issue 695)", async () => {
+    const model = coffeeShop();
+    model.experiments = [
+      { id: "base", length: "8 h" },
+      { id: "busy", length: "4 h" },
+    ];
+    const { fake, go, toolbar, user } = renderScreen(model);
+    fake.on(`POST ${RUNS}`, () => ({ status: 202, body: { run_id: RID } }));
+    await user.click(await screen.findByRole("button", { name: "busy" }));
+    const run = within(toolbar).getByRole("button", { name: "Run" });
+    await waitFor(() => expect(run).toHaveAttribute("aria-disabled", "false"));
+    expect(run).toHaveAttribute("title", "Run experiment busy");
+    await user.click(run);
+    await waitFor(() =>
+      expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: PID, runId: RID }),
+    );
+    expect(fake.requested("POST", RUNS).map((sent) => sent.body)).toEqual([
+      { experiment_id: "busy" },
+    ]);
+  });
+
+  it("waits for a model without errors, which the Canvas lists", async () => {
+    const { fake, go, service, toolbar, user } = renderScreen();
+    service.validateIssues = () => [
+      issue("E141", "'8 hours' is not a quantity.", "/experiments/0"),
+    ];
+    const why = await within(toolbar).findByRole("button", { name: "1 error. Fix it to run." });
+    await user.click(within(toolbar).getByRole("button", { name: "Run" }));
+    expect(fake.requested("POST", RUNS)).toEqual([]);
+    await user.click(why);
+    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+  });
+
+  it("says why nothing starts when it is pressed while a typed value is saved", async () => {
+    const { fake, toolbar, user } = renderScreen();
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    await user.type(box("Seed"), "7");
+    await user.click(within(toolbar).getByRole("button", { name: "Run" }));
+    expect(await screen.findByText(RUN_WAIT)).toBeVisible();
+    expect(fake.requested("POST", RUNS)).toEqual([]);
+  });
+
+  it("goes on saying that a typed value was not saved, until it is typed again", async () => {
+    const { fake, toolbar, user } = renderScreen();
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    const release = fake.holdWrites();
+    const run = within(toolbar).getByRole("button", { name: "Run" });
+    await user.type(box("Seed"), "7");
+    await user.type(box("Repeat runs"), "4");
+    await user.click(run);
+    // The second value found the first one saving, and its box shows the saved value again.
+    expect(await screen.findByText(`${WAIT_MODEL} ${RUN_WAIT}`)).toBeVisible();
+    expect(box("Repeat runs")).not.toHaveValue("4");
+    release();
+    await settled(toolbar);
+    const again = fake.holdWrites();
+    await user.clear(box("Repeat runs"));
+    await user.type(box("Repeat runs"), "4");
+    await user.click(run);
+    expect(await screen.findByText(RUN_WAIT)).toBeVisible();
+    again();
+    await settled(toolbar);
+    expect(fake.requested("POST", EDITS)).toHaveLength(2);
+    expect(fake.requested("POST", RUNS)).toEqual([]);
+  });
+
+  it("is not offered with no experiment to run", async () => {
+    const { toolbar } = renderScreen({ ...coffeeShop(), experiments: [] });
+    await screen.findByText(/No experiments yet/);
+    expect(within(toolbar).queryByRole("button", { name: "Run" })).toBeNull();
+  });
+});
+
 describe("scenarios", () => {
+  /** Three scenarios in the base experiment, whose rows are drawn 40 px apart from y = 0. */
+  function withScenarios() {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    base.scenarios = ["quiet", "usual", "busy"].map((id, tills) => ({
+      id,
+      set: { tills: tills + 1 },
+    }));
+    const shown = renderScreen(model);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+      return { top: at * 40, height: 40 } as DOMRect;
+    });
+    const order = () =>
+      ((shown.service.model.experiments?.[0]?.scenarios ?? []) as { id: string }[]).map(
+        ({ id }) => id,
+      );
+    return { ...shown, order };
+  }
+  const MOUSE = { pointerId: 1, isPrimary: true };
+  const handle = (name: string) =>
+    screen
+      .getByRole("rowheader", { name: new RegExp(`^${name}`) })
+      .closest("tr")
+      ?.querySelector(".row-handle") as HTMLElement;
+
+  it("moves a scenario by its buttons, in one step, and keeps the focus on it", async () => {
+    const { fake, toolbar, user, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    expect(screen.getByText(/the order sets the sign of a difference/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Move quiet up" })).toHaveAttribute("aria-disabled");
+    screen.getByRole("button", { name: "Move busy up" }).focus();
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(order()).toEqual(["quiet", "busy", "usual"]);
+    const named = { experiment_id: "base" };
+    expect(lastEdits(fake)).toEqual([
+      { edit: "remove_scenario", ...named, id: "busy" },
+      { edit: "remove_scenario", ...named, id: "usual" },
+      { edit: "set_scenario", ...named, id: "busy", set: { tills: 3 } },
+      { edit: "set_scenario", ...named, id: "usual", set: { tills: 2 } },
+    ]);
+    expect(screen.getByText("busy is now 2 of 3.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move busy up" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(order()).toEqual(["busy", "quiet", "usual"]);
+    // First now: the button is off and keeps the focus.
+    expect(screen.getByRole("button", { name: "Move busy up" })).toHaveFocus();
+    await user.click(within(toolbar).getByRole("button", { name: "Undo: move scenario busy" }));
+    await settled(toolbar);
+    expect(order()).toEqual(["quiet", "busy", "usual"]);
+  });
+
+  it("moves a scenario by its handle to the line shown; Escape puts it back", async () => {
+    const { fake, toolbar, user, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const row = (name: string) =>
+      screen.getByRole("rowheader", { name: new RegExp(`^${name}`) }).closest("tr");
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    expect(row("quiet")).toHaveAttribute("data-held");
+    expect(row("busy")).toHaveAttribute("data-lands", "after");
+    await user.keyboard("{Escape}");
+    expect(row("busy")).not.toHaveAttribute("data-lands");
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, clientY: 110 });
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+
+    fireEvent.pointerDown(handle("busy"), { ...MOUSE, button: 0, clientY: 100 });
+    fireEvent.pointerMove(handle("busy"), { ...MOUSE, buttons: 1, clientY: 5 });
+    expect(row("quiet")).toHaveAttribute("data-lands", "before");
+    fireEvent.pointerUp(handle("busy"), { ...MOUSE, clientY: 5 });
+    await settled(toolbar);
+    await waitFor(() => expect(order()).toEqual(["busy", "quiet", "usual"]));
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+  });
+
+  it("ends a drag when another program changes the rows, and not when it changes others", async () => {
+    const { fake, service, toolbar, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: /^busy/ });
+    await settled(toolbar);
+    const outside = async (change: Parameters<typeof service.outsideWrite>[0]) => {
+      service.outsideWrite(change);
+      act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "x" }));
+    };
+    const scenarios = (model: Model) =>
+      model.experiments?.[0]?.scenarios as { id: string; set: object }[];
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    // The same rows, with another value in one: the drag goes on.
+    await outside((model) => {
+      (scenarios(model)[1] as { set: object }).set = { tills: 7 };
+    });
+    await waitFor(() => expect(box("tills in usual")).toHaveValue("7"));
+    expect(document.querySelector("[data-held]")).not.toBeNull();
+    // A new first row: row 0 is not the row that is held.
+    await outside((model) => scenarios(model).unshift({ id: "first", set: {} }));
+    await screen.findByRole("rowheader", { name: /^first/ });
+    await settled(toolbar);
+    expect(document.querySelector("[data-held], [data-lands]")).toBeNull();
+    for (const name of ["first", "quiet"]) {
+      fireEvent.pointerUp(handle(name), { ...MOUSE, clientY: 110 });
+      fireEvent.pointerUp(handle(name), { ...MOUSE, button: 2, clientY: 110 });
+    }
+    // The experiment goes, and the next one has scenarios of the same names.
+    await outside((model) => {
+      const [base] = model.experiments ?? [];
+      if (base) model.experiments?.splice(1, 0, { ...structuredClone(base), id: "copy" });
+    });
+    await screen.findByRole("button", { name: "copy" });
+    await settled(toolbar);
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 60 });
+    expect(document.querySelector("[data-held]")).not.toBeNull();
+    await outside((model) => void model.experiments?.shift());
+    await screen.findByRole("heading", { name: "copy" });
+    expect(document.querySelector("[data-held]")).toBeNull();
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+    expect(order()).toEqual(["first", "quiet", "usual", "busy"]);
+  });
+
+  it("drags for the pointer that pressed, while its button is down", async () => {
+    const { fake, toolbar } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const held = () => document.querySelector("[data-held]");
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    const finger = { pointerId: 2, clientY: 110 };
+    fireEvent.pointerDown(handle("busy"), { ...finger, button: 0 });
+    fireEvent.pointerMove(handle("quiet"), { ...finger, buttons: 1 });
+    expect(document.querySelector("[data-lands]")).toBeNull();
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    expect(document.querySelector("[data-lands]")).not.toBeNull();
+    fireEvent.pointerUp(handle("quiet"), finger);
+    fireEvent.lostPointerCapture(handle("quiet"), finger);
+    expect(held()).toContainElement(handle("quiet"));
+    // The release was not heard of: the next move ends the drag, and a right click writes nothing.
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 0, clientY: 110 });
+    expect(held()).toBeNull();
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, button: 2, clientY: 110 });
+    expect(held()).toBeNull();
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+  });
+
+  it("offers no order where it means nothing or cannot be told apart", async () => {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    base.scenarios = [
+      { id: "twice", set: {} },
+      { id: "twice", set: {} },
+    ];
+    model.constraints = [
+      { id: "one", metric: "till.wait.mean", op: "<=", value: 1 },
+      { id: "two", metric: "till.wait.mean", op: "<=", value: 2 },
+    ] as never;
+    const { toolbar } = renderScreen(model);
+    await screen.findAllByRole("rowheader", { name: /^twice/ });
+    await settled(toolbar);
+    expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+  });
+
   it("adds a scenario, sets a parameter in it, clears it and removes the scenario", async () => {
     const { fake, service, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });
@@ -255,6 +500,30 @@ describe("scenarios", () => {
       { edit: "remove_scenario", experiment_id: "base", id: "two_tills" },
     ]);
     expect(service.model.experiments?.[0]?.scenarios).toEqual([]);
+  });
+
+  it("says when the model as written is not an option, and adds it first in one step", async () => {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    const options = ["three", "four"].map((id, at) => ({ id, set: { tills: at + 3 } }));
+    base.scenarios = options;
+    const { fake, service, toolbar, user } = renderScreen(model);
+    const said = /The model as written is not among these scenarios/;
+    expect(await screen.findByText(said)).toBeVisible();
+    await settled(toolbar);
+    await user.click(screen.getByRole("button", { name: "Add the model as written" }));
+    await settled(toolbar);
+    expect(service.model.experiments?.[0]?.scenarios).toEqual([
+      { id: "baseline", set: {} },
+      ...options,
+    ]);
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    expect(screen.getByRole("rowheader", { name: "baseline as written" })).toBeVisible();
+    expect(screen.queryByText(said)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Scenarios" })).toHaveFocus();
+    // Given a value of its own, it is no longer the model as written.
+    await user.type(box("tills in baseline"), "2{Enter}");
+    expect(await screen.findByText(said)).toBeVisible();
   });
 
   it("shows the service's refusal of an edit as its issue", async () => {

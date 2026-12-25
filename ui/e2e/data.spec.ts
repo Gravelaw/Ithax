@@ -70,7 +70,7 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
   const before = sent.length;
 
   // Import: the file picker, then the columns and the first rows.
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "service_times.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(serviceTimes()),
@@ -181,7 +181,7 @@ test("the service's refusal of a file is shown as its issue", async ({ page, ser
     .getByRole("navigation", { name: "Screens" })
     .getByRole("button", { name: "Data" })
     .click();
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "bad.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("a,b\n1,2,3\n"),
@@ -208,7 +208,7 @@ test("a CSV saved by Excel on Windows is read after its encoding is chosen", asy
 
   // Windows-1252, split at semicolons: not UTF-8, so the service asks for the encoding.
   const text = "café;minutes\nthé;1.5\ncrème;2\nthé;0.5\n";
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "orders.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(text, "latin1"),
@@ -280,7 +280,7 @@ test("a workbook is read again from the worksheet chosen (issue 260)", async ({
     .getByRole("button", { name: "Data" })
     .click();
   await expect(page.getByText("No files imported yet.")).toBeVisible();
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "till.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: twoSheets(),
@@ -325,7 +325,7 @@ test("a second window lists a file imported in the first without reloading", asy
   await open(page);
   await open(second);
 
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "gaps.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("gap\n1.5\n2\n"),
@@ -359,7 +359,7 @@ test("a Parquet file is imported through the file picker and fitted (issue 650)"
   service,
 }) => {
   const pid = await openData(page, service);
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "gaps.parquet",
     mimeType: "application/vnd.apache.parquet",
     buffer: made([
@@ -423,7 +423,7 @@ test("on a slow link the progress bar moves until the whole file is sent (issue 
     downloadThroughput: -1,
     uploadThroughput: 1_000_000,
   });
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input.file-input").setInputFiles({
     name: "notes.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(`note\n${`${"x".repeat(9_999)}\n`.repeat(100)}`),
@@ -437,3 +437,81 @@ test("on a slow link the progress bar moves until the whole file is sent (issue 
   expect(shares.filter((share) => share > 0 && share < 1).length).toBeGreaterThanOrEqual(3);
   await expect(page.locator(".sending")).toHaveCount(0);
 });
+
+/** A call centre's file: nine columns, the first of them the call's number (issue 694). */
+function calls(): string {
+  const rows = [
+    "call_id,date,daily_caller,call_started,call_answered,call_ended,wait_length,service_length,meets_standard",
+  ];
+  for (let index = 0; index < 100; index += 1) {
+    const quantile = (mean: number) => Math.round(-mean * Math.log(1 - (index + 0.5) / 100));
+    const times = "8:00:20 AM,8:00:50 AM,8:10:12 AM";
+    rows.push(
+      `${index + 1},2021-12-01,${1 + (index % 9)},${times},${quantile(35)},${quantile(299)},true`,
+    );
+  }
+  return `${rows.join("\n")}\n`;
+}
+
+for (const textSize of [100, 200]) {
+  test(`the column to fit is chosen in sight, at ${textSize}% text (#694)`, async ({
+    page,
+    service,
+  }) => {
+    await service.api("PUT", "/v1/settings", {
+      interface: { first_start_seen: true, text_size: textSize },
+    });
+    const made = await service.api("POST", "/v1/projects", {
+      name: "Calls",
+      template: "coffee_shop",
+    });
+    const pid = (made.body as { id: string }).id;
+    await page.goto(service.url);
+    await expect(page.locator("#home-heading")).toBeVisible();
+    await page.evaluate(
+      (hash) => {
+        window.location.hash = hash;
+      },
+      `#/data/${encodeURIComponent(pid)}`,
+    );
+    await page.locator("input.file-input").setInputFiles({
+      name: "calls.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(calls()),
+    });
+    await expect(page.getByRole("heading", { name: "calls.csv" })).toBeVisible();
+    // Nothing of the columns table is out of sight, and no label meets its field.
+    const table = page.getByRole("table", { name: "Columns" });
+    const cut = await table.evaluate(
+      (item) => item.scrollWidth - (item.parentElement?.clientWidth ?? 0),
+    );
+    expect(cut).toBeLessThanOrEqual(0);
+    const readAs = page.getByRole("group", { name: "Read as" });
+    const gaps = await readAs.evaluate((group) => {
+      const card = (group.parentElement as HTMLElement).getBoundingClientRect();
+      return [...group.querySelectorAll("select")].map((select) => {
+        const label = select.labels[0]?.getBoundingClientRect() as DOMRect;
+        const box = select.getBoundingClientRect();
+        return { over: box.top - label.bottom, inside: card.right - box.right };
+      });
+    });
+    expect(gaps).toHaveLength(2);
+    for (const gap of gaps) {
+      expect(gap.over).toBeGreaterThanOrEqual(4);
+      expect(gap.inside).toBeGreaterThan(0);
+    }
+    // The call's number is passed over; a press in a row chooses its column.
+    await expect(page.getByRole("radio", { name: "Fit call_id" })).not.toBeChecked();
+    await page.getByRole("rowheader", { name: "service_length" }).click();
+    await expect(page.getByRole("radio", { name: "Fit service_length" })).toBeChecked();
+    // Its unit is asked for where it is missed, and the settings are then offered at once.
+    await page.getByRole("button", { name: "Fit a distribution" }).click();
+    await page.getByRole("combobox", { name: "What service_length is in" }).selectOption("s");
+    const target = page.getByRole("combobox", { name: "Block setting" });
+    await expect(target).toBeFocused();
+    await target.selectOption({ label: "till · service (a service or process time)" });
+    await page.getByRole("radio", { name: "Fit call_id" }).check();
+    await expect(page.getByText(/looks like an id/)).toBeVisible();
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  });
+}

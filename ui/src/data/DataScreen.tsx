@@ -2,8 +2,8 @@
  * The Data screen (spec 3 "Screens" 3; `docs/design/flows.md` B5b to B7b;
  * `docs/design/wireframes/03-data.svg`).
  *
- * - **Files.** Import a CSV, Excel or Parquet file (`POST .../data`, multipart), list them
- *   (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
+ * - **Files.** Import a CSV, Excel or Parquet file, picked with the button or dropped on the
+ *   screen (issue 715), with `POST .../data` (multipart), list them (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
  *   is chosen in the columns table; choosing one changes it in the column index
  *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can
  *   be undone. The preview is the import's answer, so it is shown for files imported in
@@ -51,6 +51,7 @@ import type {
   Project,
   ReadAs,
 } from "../api/types";
+import { useFileDrop } from "../app/fileDrop";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
 import { distributionSlots } from "../canvas/distributionSlots";
@@ -75,7 +76,9 @@ import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
+import { Pane } from "../panes/Pane";
 import { unitWords } from "../results/display";
+import { dropRefusal, FILE_TYPES } from "./dropped";
 import { useFileDraft, useFileDraftMap } from "./fileDraft";
 import { DELIMITERS, ENCODINGS } from "./readAs";
 
@@ -230,7 +233,7 @@ function DataParts({
   const pending = usePendingRequest();
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [listProblem, setListProblem] = useState<ApiResult<unknown> | null>(null);
-  const [problem, setProblem] = useState<ApiResult<unknown> | null>(null);
+  const [problem, setProblem] = useState<FileProblem | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [column, setColumn] = useState<string | null>(null);
   const [fit, setFit] = useState<FitShown | null>(null);
@@ -338,7 +341,9 @@ function DataParts({
   const imported = useCallback(
     (result: ApiResult<ImportedFile>, picked: File, read?: ReadAs) => {
       if (result.kind !== "ok") {
-        setProblem(result);
+        // A read that sent no choice at all is the units' step of `readAgain`.
+        const refused = read === undefined ? "was read without its units" : "was not imported";
+        setProblem({ file: picked.name, refused, result });
         // Only a refused read offers to read again, with the choice it sent; a refused
         // unit change is about the units (review of pull request 488).
         if (read !== undefined) {
@@ -386,7 +391,11 @@ function DataParts({
   const importPicked = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0];
     event.target.value = "";
-    if (picked === undefined) return;
+    if (picked !== undefined) importFile(picked);
+  };
+
+  /** Imports a file, whether it was picked or dropped. */
+  const importFile = (picked: File) => {
     const progress = progressOf(picked);
     void act(
       () => client.importData(pid, picked, picked.name, undefined, {}, progress),
@@ -397,29 +406,46 @@ function DataParts({
     );
   };
 
+  // The whole screen takes a file, by the button's own route (issue 715); not while a request
+  // is waited for, when the button is off too.
+  const importDropped = (dropped: File[], folders: string[]) => {
+    const refusal = dropRefusal(dropped, folders);
+    if (refusal !== null) writes.say(refusal);
+    else if (dropped[0] !== undefined) importFile(dropped[0]);
+  };
+  const { over, area, input } = useFileDrop<HTMLDivElement>(pending.busy ? null : importDropped);
+
   // A unit is changed in the column index alone (issue 261): the file is not imported
   // again, so it need not be picked in this window. The change can be undone.
-  const changeUnit = (target: DataFile, name: string, unit: string | null) => {
-    const from = target.columns.find((item) => item.name === name)?.unit ?? null;
+  const changeUnit = (target: DataFile, name: string, unit: string | null) =>
     void act(
       () => client.changeUnits(pid, target.name, { [name]: unit }),
-      (result) => {
-        if (result.kind !== "ok") {
-          setProblem(result);
-          return;
-        }
-        setProblem(null);
-        const entry = result.data;
-        setFiles((before) =>
-          (before ?? []).map((item) => (item.name === entry.name ? entry : item)),
-        );
-        // A new listing of the file: an offer to read it again goes (`fileDraft.ts`).
-        offer.listed(entry.name);
-        undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit, entry });
-        // A data reference to this column reads its values with the new unit (spec 1).
-        session.revalidate();
-      },
+      (result) => void unitChanged(result, target, name, unit),
     );
+
+  /** Takes the answer of a unit's change; the listing it leaves. `files` is still the one
+   * the change was asked against: no other listing is taken while a request is waited for. */
+  const unitChanged = (
+    result: ApiResult<DataFile>,
+    target: DataFile,
+    name: string,
+    unit: string | null,
+  ): DataFile[] | null => {
+    if (result.kind !== "ok") {
+      setProblem(listedProblem(target.name, `keeps the unit of ${name} it had`, result));
+      return files;
+    }
+    setProblem(null);
+    const entry = result.data;
+    const listing = (files ?? []).map((item) => (item.name === entry.name ? entry : item));
+    setFiles(listing);
+    // A new listing of the file: an offer to read it again goes (`fileDraft.ts`).
+    offer.listed(entry.name);
+    const from = target.columns.find((item) => item.name === name)?.unit ?? null;
+    undoUnit.keep(entry.name, { file: entry.name, column: name, from, to: unit, entry });
+    // A data reference to this column reads its values with the new unit (spec 1).
+    session.revalidate();
+    return listing;
   };
 
   // Reading a file another way imports it again. Its columns may change with it, so it is
@@ -486,7 +512,7 @@ function DataParts({
       () => client.deleteData(pid, name),
       (result) => {
         if (result.kind !== "ok") {
-          setProblem(result);
+          setProblem(listedProblem(name, "was not removed", result));
           return;
         }
         setProblem(null);
@@ -500,27 +526,41 @@ function DataParts({
     );
   };
 
-  const runFit = (target: DataFile, name: string) => {
-    // The listing the fit is asked against; a later listing does not show it.
-    const listing = files;
-    void act(
-      () => client.fitData(pid, target.name, name),
-      (result) => {
-        if (result.kind !== "ok") {
-          setProblem(result);
-          setFit(null);
-          return;
-        }
-        setProblem(null);
-        if (listing !== null) setFit({ listing, body: result.data });
-      },
-    );
+  /** Shows the answer of a fit asked against `listing`; a later listing does not show it. */
+  const fitted = (
+    result: ApiResult<FitBody>,
+    listing: DataFile[] | null,
+    file: string,
+    name: string,
+  ) => {
+    setProblem(result.kind === "ok" ? null : listedProblem(file, `has no fit of ${name}`, result));
+    setFit(result.kind === "ok" && listing !== null ? { listing, body: result.data } : null);
   };
 
-  const chosenColumn =
-    file?.columns.find((item) => item.name === column)?.name ??
-    file?.columns.find((item) => item.type === "number")?.name ??
-    null;
+  const runFit = (target: DataFile, name: string) =>
+    void act(
+      () => client.fitData(pid, target.name, name),
+      (result) => fitted(result, files, target.name, name),
+    );
+
+  /** Changes a column's unit and fits it again, so its fit goes on being shown (issue 694). */
+  const refitIn = (target: DataFile, name: string, unit: string) =>
+    void act(
+      async () => {
+        const changed = await client.changeUnits(pid, target.name, { [name]: unit });
+        const again = changed.kind === "ok" ? await client.fitData(pid, target.name, name) : null;
+        return { changed, again };
+      },
+      ({ changed, again }) => {
+        const listing = unitChanged(changed, target, name, unit);
+        if (again !== null) fitted(again, listing, target.name, name);
+      },
+    );
+
+  const chosen =
+    file?.columns.find((item) => item.name === column) ??
+    file?.columns.find((item) => item.type === "number" && item.evenly_rising !== true);
+  const chosenColumn = chosen?.name ?? null;
   // A fit is shown only with the listing it was computed from, for the column chosen.
   const shownFit =
     fit !== null &&
@@ -532,7 +572,16 @@ function DataParts({
   const preview = file === null ? undefined : ownImports.get(file.name)?.preview;
 
   return (
-    <div className="screen-body data-screen">
+    <div className="screen-body data-screen" {...area}>
+      <div className={`drop-cover${over ? " over" : ""}`}>
+        <input {...input} />
+        {over ? (
+          <p className="subheading">
+            <UploadSimpleIcon aria-hidden="true" size={20} />
+            Drop a CSV, Excel or Parquet file to import it
+          </p>
+        ) : null}
+      </div>
       <nav className="screen-list" aria-labelledby="files-heading" data-region="list">
         <h2 className="heading" id="files-heading">
           Files
@@ -541,7 +590,7 @@ function DataParts({
           id={inputId}
           type="file"
           className="file-input"
-          accept=".csv,.xlsx,.parquet,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept={`${FILE_TYPES.join(",")},text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`}
           disabled={pending.busy}
           onChange={importPicked}
         />
@@ -598,7 +647,7 @@ function DataParts({
         ) : null}
       </nav>
       <section className="data-main" aria-labelledby="file-heading">
-        <ServiceProblem result={problem} />
+        <ServiceProblem result={problem?.result ?? null} about={problemWords(problem)} />
         {unread === null ? null : unread.value.sheets !== null ? (
           <SheetChoice
             legend={`Read ${unread.file} from`}
@@ -668,7 +717,12 @@ function DataParts({
                 The first rows are shown after the file is imported in this window.
               </p>
             ) : (
-              <div className="table-wrap">
+              <section
+                className="table-wrap"
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
+                tabIndex={0}
+                aria-label="The file's first rows"
+              >
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -692,15 +746,25 @@ function DataParts({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </section>
             )}
           </>
         )}
       </section>
-      <section className="fit-panel" aria-labelledby="fit-heading">
-        <h2 className="heading" id="fit-heading">
-          {chosenColumn === null ? "Fit a distribution" : `Fit a distribution to ${chosenColumn}`}
-        </h2>
+      <Pane
+        name="data-fit"
+        side="right"
+        called="the fit pane"
+        collapses={false}
+        as="section"
+        className="fit-panel"
+        aria-labelledby="fit-heading"
+        title={
+          <h2 className="heading" id="fit-heading">
+            {chosenColumn === null ? "Fit a distribution" : `Fit a distribution to ${chosenColumn}`}
+          </h2>
+        }
+      >
         <button
           type="button"
           className="secondary"
@@ -711,7 +775,16 @@ function DataParts({
         >
           Fit a distribution
         </button>
-        {shownFit !== null ? (
+        {file !== null && chosenColumn === null ? (
+          <p className="hint">Choose a column of numbers in the table first.</p>
+        ) : null}
+        {chosen?.evenly_rising === true ? (
+          <p className="id-warning">
+            <span className="mono">{chosen.name}</span> looks like an id: its whole numbers rise by
+            the same step from row to row. A distribution of ids says nothing about the process.
+          </p>
+        ) : null}
+        {shownFit !== null && file !== null ? (
           <FitResult
             key={`${shownFit.file} ${shownFit.column}`}
             fit={shownFit}
@@ -720,12 +793,14 @@ function DataParts({
             readOnly={readOnly}
             writes={writes}
             types={types}
+            fitting={pending.busy}
+            onUnit={(unit) => refitIn(file, shownFit.column, unit)}
           />
         ) : null}
         <button type="button" className="link" onClick={onCanvas}>
           Go to the canvas
         </button>
-      </section>
+      </Pane>
       <Presence>
         {removing !== null ? (
           <RemoveDialog name={removing} onCancel={() => setRemoving(null)} onRemove={remove} />
@@ -862,25 +937,27 @@ function SheetChoice({
   return (
     <fieldset className="read-as">
       <legend className="heading">{legend}</legend>
-      <label htmlFor={`${id}-sheet`} className="field-label">
-        Worksheet
-      </label>
-      <select
-        ref={selectRef}
-        id={`${id}-sheet`}
-        value={known ? value : ""}
-        {...lock(false, busy)}
-        onChange={(event) => {
-          if (!busy && event.target.value !== "") onChange({ sheet: event.target.value });
-        }}
-      >
-        {known ? null : <option value="">Choose a worksheet</option>}
-        {sheets.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      <div className="panel-field">
+        <label htmlFor={`${id}-sheet`} className="field-label">
+          Worksheet
+        </label>
+        <select
+          ref={selectRef}
+          id={`${id}-sheet`}
+          value={known ? value : ""}
+          {...lock(false, busy)}
+          onChange={(event) => {
+            if (!busy && event.target.value !== "") onChange({ sheet: event.target.value });
+          }}
+        >
+          {known ? null : <option value="">Choose a worksheet</option>}
+          {sheets.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
       <p className="hint">
         Reading another worksheet imports the file again; choose its units after.
       </p>
@@ -914,39 +991,43 @@ function ReadAsChoice({
   return (
     <fieldset className="read-as">
       <legend className="heading">{legend}</legend>
-      <label htmlFor={`${id}-encoding`} className="field-label">
-        Encoding
-      </label>
-      <select
-        ref={encodingRef}
-        id={`${id}-encoding`}
-        value={value.encoding ?? ""}
-        {...lock(false, busy)}
-        onChange={choose("encoding")}
-      >
-        {value.encoding === undefined ? <option value="">Found by the service</option> : null}
-        {ENCODINGS.map(([code, words]) => (
-          <option key={code} value={code}>
-            {words}
-          </option>
-        ))}
-      </select>
-      <label htmlFor={`${id}-delimiter`} className="field-label">
-        Delimiter
-      </label>
-      <select
-        id={`${id}-delimiter`}
-        value={value.delimiter ?? ""}
-        {...lock(false, busy)}
-        onChange={choose("delimiter")}
-      >
-        {value.delimiter === undefined ? <option value="">Found by the service</option> : null}
-        {DELIMITERS.map(([code, words]) => (
-          <option key={code} value={code}>
-            {words}
-          </option>
-        ))}
-      </select>
+      <div className="panel-field">
+        <label htmlFor={`${id}-encoding`} className="field-label">
+          Encoding
+        </label>
+        <select
+          ref={encodingRef}
+          id={`${id}-encoding`}
+          value={value.encoding ?? ""}
+          {...lock(false, busy)}
+          onChange={choose("encoding")}
+        >
+          {value.encoding === undefined ? <option value="">Found by the service</option> : null}
+          {ENCODINGS.map(([code, words]) => (
+            <option key={code} value={code}>
+              {words}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="panel-field">
+        <label htmlFor={`${id}-delimiter`} className="field-label">
+          Delimiter
+        </label>
+        <select
+          id={`${id}-delimiter`}
+          value={value.delimiter ?? ""}
+          {...lock(false, busy)}
+          onChange={choose("delimiter")}
+        >
+          {value.delimiter === undefined ? <option value="">Found by the service</option> : null}
+          {DELIMITERS.map(([code, words]) => (
+            <option key={code} value={code}>
+              {words}
+            </option>
+          ))}
+        </select>
+      </div>
       <p className="hint">Reading the file another way imports it again; choose its units after.</p>
     </fieldset>
   );
@@ -992,6 +1073,31 @@ function SendingState({ sending }: { sending: Sending }) {
       <span className="hint">{share}%</span>
     </div>
   );
+}
+
+/** A request about a file that the service did not take: the file, what that means for it
+ * when the service refused, and the answer (issue 754). */
+interface FileProblem {
+  file: string;
+  refused: string;
+  result: ApiResult<unknown>;
+}
+
+/** The problem of a request about a file listed here: one the service no longer finds (E185) was
+ * removed elsewhere, so `refused` is not true of it (issue 754). */
+function listedProblem(file: string, refused: string, result: ApiResult<unknown>): FileProblem {
+  const gone = result.kind === "refused" && result.status === 404 && result.error.code === "E185";
+  return { file, refused: gone ? "is no longer imported" : refused, result };
+}
+
+/** The file a problem is about, first: it may be another than the one shown below it. With no
+ * answer, nothing is said of what became of it. */
+function problemWords(problem: FileProblem | null): string | undefined {
+  if (problem === null) return undefined;
+  const { file, refused, result } = problem;
+  return result.kind === "refused"
+    ? `${file} ${refused}.`
+    : `The service did not answer about ${file}.`;
 }
 
 /** What this window's own import of a file gave, and the import it was (its hash and time). */
@@ -1070,18 +1176,33 @@ function Columns({
         Columns
       </h3>
       <div className="table-wrap">
-        <table className="data-table" aria-labelledby={`${group}-heading`}>
+        <table className="data-table columns-table" aria-labelledby={`${group}-heading`}>
           <thead>
             <tr>
+              <th scope="col">Fit</th>
               <th scope="col">Column</th>
               <th scope="col">Type</th>
               <th scope="col">Unit</th>
-              <th scope="col">Fit this column</th>
             </tr>
           </thead>
           <tbody>
             {file.columns.map((item) => (
-              <tr key={item.name} data-selected={item.name === chosen}>
+              <tr
+                key={item.name}
+                data-selected={item.name === chosen}
+                onClick={(event) => {
+                  if (!(event.target instanceof HTMLSelectElement)) onChoose(item.name);
+                }}
+              >
+                <td>
+                  <input
+                    type="radio"
+                    name={group}
+                    aria-label={`Fit ${item.name}`}
+                    checked={item.name === chosen}
+                    onChange={() => onChoose(item.name)}
+                  />
+                </td>
                 <th scope="row" className="mono">
                   {item.name}
                 </th>
@@ -1109,15 +1230,6 @@ function Columns({
                     "—"
                   )}
                 </td>
-                <td>
-                  <input
-                    type="radio"
-                    name={group}
-                    aria-label={`Fit ${item.name}`}
-                    checked={item.name === chosen}
-                    onChange={() => onChoose(item.name)}
-                  />
-                </td>
               </tr>
             ))}
           </tbody>
@@ -1127,21 +1239,22 @@ function Columns({
   );
 }
 
-function FitResult({
-  fit,
-  model,
-  issues,
-  readOnly,
-  writes,
-  types,
-}: {
+/** What the fit's pane is given, and "Use for" in it. */
+interface FitParts {
   fit: FitBody;
   model: Model;
   issues: Issue[];
   readOnly: boolean;
   writes: ModelWrites;
   types: Record<string, ComponentType>;
-}) {
+  /** Whether a data request is waited for. */
+  fitting: boolean;
+  /** Changes the column's unit and fits it again. */
+  onUnit: (unit: string) => void;
+}
+
+function FitResult(parts: FitParts) {
+  const { fit } = parts;
   const [chosen, setChosen] = useState(0);
   const [table, setTable] = useState(false);
   const light = useRowLight();
@@ -1261,17 +1374,49 @@ function FitResult({
           </table>
         </div>
       ) : null}
-      <UseFor
-        fit={fit}
-        distribution={distribution}
-        name={name}
-        model={model}
-        issues={issues}
-        readOnly={readOnly}
-        writes={writes}
-        types={types}
-      />
+      <UseFor {...parts} distribution={distribution} name={name} />
     </>
+  );
+}
+
+/** Why the settings that take a time are not offered, and the unit that offers them (issue 694). */
+function UnitOffer({
+  column,
+  busy,
+  onUnit,
+}: {
+  column: string;
+  busy: boolean;
+  onUnit: (unit: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="panel-field">
+      <p>
+        <span className="mono">{column}</span> has no unit, so the model's settings that take a time
+        are not listed. Say what its numbers are in to use it for one.
+      </p>
+      <label htmlFor={id} className="field-label">
+        What {column} is in
+      </label>
+      <select
+        id={id}
+        value=""
+        {...lock(false, busy)}
+        onChange={(event) => {
+          if (!busy) onUnit(event.target.value);
+        }}
+      >
+        <option value="" disabled>
+          Choose a unit
+        </option>
+        {TIME_UNITS.map((unit) => (
+          <option key={unit} value={unit}>
+            {unitWords(unit)}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -1286,18 +1431,23 @@ function UseFor({
   readOnly,
   writes,
   types,
-}: {
-  fit: FitBody;
+  fitting,
+  onUnit,
+}: FitParts & {
   distribution: Record<string, unknown> | null;
   name: string;
-  model: Model;
-  issues: Issue[];
-  readOnly: boolean;
-  writes: ModelWrites;
-  types: Record<string, ComponentType>;
 }) {
   const busy = useBusy();
-  const targets = targetsOf(model, types).filter((item) => columnFits(item, fit.unit));
+  const all = targetsOf(model, types);
+  const targets = all.filter((item) => columnFits(item, fit.unit));
+  const picker = useRef<HTMLSelectElement>(null);
+  // The offer of a unit goes once one is chosen: the focus moves to what it opened.
+  const offered = useRef(false);
+  const offers = fit.unit === null && targets.length < all.length;
+  useEffect(() => {
+    if (offered.current && !offers) picker.current?.focus();
+    offered.current = offers;
+  }, [offers]);
   // Drafts of this action: they go whenever the model shown changes (rule 3).
   const [targetKey, setTargetKey] = useDraft<string>("");
   const [choice, setChoice] = useDraft<"fitted" | "data">("fitted");
@@ -1348,14 +1498,19 @@ function UseFor({
       <h3 className="heading" id={`${ids}-heading`}>
         Use for
       </h3>
-      {targets.length === 0 ? (
-        <p className="muted">The model has no block with a time to set. Add one on the canvas.</p>
+      {offers ? (
+        <UnitOffer column={fit.column} busy={fitting} onUnit={onUnit} />
+      ) : targets.length === 0 ? (
+        <p className="muted">
+          The model has no block that takes a distribution. Add one on the canvas.
+        </p>
       ) : null}
       <div className="panel-field">
         <label htmlFor={`${ids}-target`} className="field-label">
           Block setting
         </label>
         <select
+          ref={picker}
           id={`${ids}-target`}
           className="mono"
           value={target?.key ?? ""}

@@ -16,8 +16,8 @@ worked at `main` e61ea2a. The outcome and each report are in `docs/research/coun
 ## Decision
 
 - **Wrong answers come first.** M23f, "Answers you can trust", holds the reproduced faults that #786 and
-  #787 do not. It runs beside M23i and M24: on 2026-12-25 the
-  owner said "I think we can take another" and "You can look at parallel tasks" (rule 2's new text is #777's).
+  #787 do not. It is a fix sub-milestone worked as part
+  of M23i, so M23i and M24 stay the two that run at once (`2026-12-25-m24-beside-m23i.md`).
   #781 and #782 wait for #786, because they change the same capacity code.
 - **New rows in the guide's table:** M23f, M24a, M26a, M23b, M26b and M26c. The rows that were there kept
   their order in this step. M23b stands before M26b, because the modules use its sub-models.
