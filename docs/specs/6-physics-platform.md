@@ -270,10 +270,12 @@ For a physics model, the fidelity is a choice of mesh preset and element order w
 
 | Level | Meaning | Typical tier |
 | --- | --- | --- |
-| `sketch` | `coarse` preset, first-order elements where the engine allows them; seconds | Low |
+| `sketch` | `coarse` preset; first-order elements where the engine allows them, but never first-order tetrahedra for a solid; seconds | Low |
 | `standard` | `standard` preset, quadratic elements; minutes | Mid |
 | `detailed` | `fine` preset, quadratic elements, full physics | High or a remote target |
 
+- **No linear tetrahedra for solids.** In the council's CalculiX trial they gave a beam's deflection 52 % too low and passed every gate planned here; quadratic ones were within 1.3 %.
+- **A mesh check before `standard`** (Proposed). A result is called Standard only after three meshes at one constant refinement ratio, so that the observed order has a closed form (rule 7), with the grid convergence index beside the value. A stress that keeps rising at a sharp corner is named as one: in the trial it went from 19 to 38 MPa over four meshes and did not settle.
 - `Capabilities.fidelities` lists the levels an adapter offers. A model asking for another is E173.
 - "The app offers a lower level" means the coarser preset of the same model.
 - The label is `<Level>: <engine> <version>, <Results.method>`. The method text comes from the adapter (spec 5): for example "Standard: CalculiX 2.24, static, C3D10, 300114 equations". Numbers are written without separators.
@@ -529,6 +531,10 @@ Milestones are the placeholders of #315 until the owner confirms Phase 3's table
 The order "each annex passes its benchmarks before the next annex's work starts" is a milestone rule in the build guide (#315), not a test here.
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
 
 2026-12-04, review of #319, a reading (not an owner decision): "Generated names" gives each name built from a spec 1 identifier (`r_<id>`, `region_<id>`) its own grammar and limit, at most 66 and 71 characters. The array route accepts exactly those grammars, an engine with a shorter limit gets a hashed name derived from the id, and two acceptance rows use a 64-character region id.
 

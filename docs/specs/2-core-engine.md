@@ -659,7 +659,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
     HiGHS is given the objective multiplied so in every solve, and the constraints as written.
     It is given a model with a constraint in small numbers once more, with those multiplied, since its tolerances can hide a better plan of the first solve; not when the first solve stopped at a limit with no plan.
     The better of the plans that meet the limits is reported, and `unbounded` when the second solve finds the model so.
-    When the second solve stops with no answer, the first one's `infeasible` stands, unless such a constraint holds a coefficient of 10⁻⁹ or less.
+    When the second solve stops with no answer, the first one's plan is `feasible`, with no gap, and its `infeasible` stands, unless such a constraint holds a coefficient of 10⁻⁹ or less.
     A plan of the model as written, in this or a later solve, is `feasible`, with no gap, when such a constraint holds a coefficient of 10⁻⁹ or less, which HiGHS takes as 0.
     A constraint in small numbers with a nonlinear term is judged as written.
   - **When no plan of these solves meets the limits but one was found**, the model is solved again with feasibility tolerances of 10⁻⁹: on HiGHS with each constraint whose coefficients are all below 1 multiplied so, and then as written.
@@ -710,6 +710,10 @@ Each objective is made a minimization by its sign.
   The benchmark `trade_off` checks the five ε-constraint points of a front derived by hand.
 
 ### Nonlinear optimization
+
+**Blending** is the main use: mixing through a shared tank, or a property that follows a formula, is not linear.
+The council's runs gave the known best profits of Haverly's three pooling problems (400, 600 and 750); with 20 ingredients or more, plans were good but not proven.
+A formula is typed in the app from M26a (#853), and spec 8 holds the blending modules.
 
 A model whose objective or constraints hold an `expression` (spec 1 "Nonlinear expressions") runs on the `scip` adapter, named by `run.engine` (#348; owner decision B1; judge decision on #291, `docs/decisions/2026-12-03-nonlinear-engine.md`).
 It is SCIP 10 from the PySCIPOpt wheel, run as a separate process: the adapter writes `input.json` (each objective and constraint as one expression tree, `linear` terms added in), starts `python -m ithax_scip_driver` (a separately licensed driver that imports nothing from Ithax; spec 1 "Engine licence rule") in the run worker's process group, and reads `output/scip.json`.
@@ -876,6 +880,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`; no behaviour changes): "Nonlinear optimization" says what blending needs of it, and points to spec 8.
 - 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
 - 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Mathematical optimization in the model file" and "Nonlinear optimization" add the plan check, the solves after a broken plan and E524; before, such a plan was reported `optimal`.
 

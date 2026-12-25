@@ -40,6 +40,7 @@ Phase 1 covers machines and people as resources, materials as stock, and movemen
 Physical movement, material behaviour and physics arrive in Phases 2 and 3.
 A template's model may extend the example file of the same name.
 Phase 1 keeps the first ten templates; spec 5's two adapters add one each in Phase 2, Drug infusion and Epidemic among people (#442); an eleventh Phase 1 subject, forklift or AGV transport, and template expansion in general come in Phase 3 (2026-11-09 B7 item 3).
+From M26c an industry pack groups templates, lessons, sample data and example rules for one industry, as data only (spec 8).
 Home's gallery lists only the templates whose domain the Canvas draws (spec 3 "Domains the interface opens"): `process` and `optimization` now, and `system_dynamics` and `agent` from M23a (#538).
 Until then the two spec 5 templates are served by `GET /v1/templates` and `list_templates` and start a project through `create_model`, but are not listed in the gallery (#537).
 
@@ -68,7 +69,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
 - **Steps.** The interface reads `lesson.md` by the rules of "Template package".
   A step's text is shown as plain paragraphs, with text between backticks as code; nothing else of Markdown is interpreted.
   A step card, "Step k of n" with the step's heading and text, Back and Next, sits beside the model: above the side panel on the Canvas of a `process` model, beside the Table view of an `optimization` model.
-  The component a step names is highlighted: on the Canvas its block is selected (so the side panel shows its settings), centred and ringed in the `learn` colour with a "Step k of n" tag; in the Table view of a plan the decision or limit of that id, or the goal for `objective`, is ringed and scrolled into view (the Table view is shown when a step starts).
+  The component a step names is highlighted: on the Canvas its block is selected (so the side panel shows its settings), centred unless it is already in clear view, and ringed in the `learn` colour with a "Step k of n" tag; in the Table view of a plan the decision or limit of that id, or the goal for `objective`, is ringed and scrolled into view (the Table view is shown when a step starts).
   When the model no longer has it (the user removed or renamed it), the card says so and Next still works.
 - **The exercise.** The last step shows its Change text and the change itself: each of `template.json`'s exercise edits with the value it sets, beside the value the model shown holds ("tills: 1 → 2"), each place and value in words: a setting as "mean of service of till", from the innermost part out, a list entry by its place ("capacity of shift 1 of rota") and a key a user named as written ("2 of parts of assemble_1"; #264), a path as "objective coefficient of tables" or "wood: limit", a list entry of the model by its name, a distribution as "exponential, mean 1 min" (#91); each place keeps the edit's own form, `till/service/mean` or the path, as its tooltip.
   "Make the change" sends those edits as one batch, one undo step, under the Canvas's Save rule: the same change the template test makes.
@@ -549,7 +550,9 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, a station that cannot keep up, by option (#804, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Finding rules" judges `unstable` in each scenario that ran, with its values, and names it; it repeated the load-time W201 of the value as written.
+- 2026-12-25, a lesson's view (#753, #697, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`): "Learn and Build modes" says that a step centres its block only when it is not in clear view.
 - 2026-12-25, a plan's headline and numbers (#693, M23i; `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`): `optimization_result` of a mathematical optimization states the goal and the status in its first sentence and counts decisions and limits, in place of lists of ids; a stopped solve says how much better a plan may be; "Display units" gives a plan's numbers enough figures for a published optimum and reads as 0 what is noise beside the plan's other numbers; `get_results` keeps the first 50 variables not at 0 in that finding's evidence.
+- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Template library" names industry packs, which spec 8 describes.
 
 2026-11-05, version 0.3, spec review council:
 

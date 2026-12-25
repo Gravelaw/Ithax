@@ -439,7 +439,8 @@ def _first(
     if len(sound) == 2:
         return sound[1] if _better(program, sound[1], sound[0]) else sound[0]
     if sound or plans:
-        return (sound or plans)[0]
+        found = (sound or plans)[0]
+        return _unproven(found) if isinstance(second, SolverStopped) else found
     # Neither has a plan: the scaled program is the closer reading, and the only one of a
     # program some of whose coefficients HiGHS took as 0.
     if isinstance(second, SolverStopped) and not _drops(program):
@@ -457,10 +458,14 @@ def _asked(
         found = _attempt(program, continuous, given, small=small)
         if not found.planned or small != 0.0 or not _drops(program):
             return found
-        outcome = replace(found.outcome, status="feasible", gap=None, duals=None)
-        return replace(found, outcome=outcome, bound=None)
+        return _unproven(found)
     except SolverStopped as stopped:
         return stopped
+
+
+def _unproven(found: _Answer) -> _Answer:
+    outcome = replace(found.outcome, status="feasible", gap=None, duals=None, alternate=False)
+    return replace(found, outcome=outcome, bound=None)
 
 
 def _told(found: _Answer | SolverStopped) -> _Answer:

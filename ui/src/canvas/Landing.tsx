@@ -16,10 +16,29 @@ import { categoryOf, type Point, portsOf, typeName } from "./model";
 /** How far from a line, on the screen, a block is still held over it. */
 const REACH_PX = 8;
 
+/** The connection a carried block will join, as the model had it when the block came over it. */
+interface Join extends Connection {
+  /** The id of its line. */
+  edge: string;
+  /** What it was drawn from: the join ends when another program changes that. */
+  drawnFrom: string;
+  /** The line itself, before the blocks shown making room bent it. */
+  path: SVGPathElement;
+}
+
 export interface LandingPlace {
   at: Point;
-  /** The connection the block will join, and the id of its line. */
-  joins: (Connection & { edge: string }) | null;
+  joins: Join | null;
+  /** Where the blocks that make room for it go. */
+  moves: ReadonlyMap<string, Point>;
+}
+
+/** Where the pointer is, in the canvas's own units, and what the model has there. */
+export interface Over {
+  at: Point;
+  zoom: number;
+  nodes: readonly Node[];
+  edges: readonly Edge[];
 }
 
 function under(x: number, y: number): Element | null {
@@ -49,40 +68,67 @@ function distance(path: SVGPathElement, to: Point, reach: number, step: number):
   return nearest;
 }
 
+function endsOf({ source, sourceHandle, target, targetHandle }: Edge): Connection {
+  return { from: `${source}.${sourceHandle}`, to: `${target}.${targetHandle}` };
+}
+
+/** What the line of `edge` is drawn from: its ports, and the place and size of their blocks. */
+function drawnFrom(edge: Edge, nodes: readonly Node[]): string {
+  const blocks = nodes.filter(({ id }) => id === edge.source || id === edge.target);
+  return JSON.stringify([
+    endsOf(edge),
+    blocks.map(({ position, measured }) => [position, measured]),
+  ]);
+}
+
+function onBlock({ at, nodes }: Over): boolean {
+  return nodes.some(({ position: { x, y }, measured: { width = 0, height = 0 } = {} }) => {
+    return at.x >= x && at.x <= x + width && at.y >= y && at.y <= y + height;
+  });
+}
+
+/** Whether the pointer is still over the line it found, wherever that is drawn meanwhile. */
+export function stillOver(join: Join, over: Over): boolean {
+  const edge = over.edges.find(({ id }) => id === join.edge);
+  if (edge === undefined || drawnFrom(edge, over.nodes) !== join.drawnFrom) return false;
+  const reach = REACH_PX / over.zoom;
+  return !onBlock(over) && distance(join.path, over.at, reach, 1 / over.zoom) <= reach;
+}
+
 /**
- * The connection whose drawn line is nearest to (x, y) and within reach on the screen; none
- * where a block lies there. `at` is the same point in the canvas's own units, which the lines
- * are drawn in: not `elementFromPoint`, which finds React Flow's unseen wide line, whose
- * width on the screen changes with the zoom.
+ * The connection whose drawn line is nearest to the pointer and within reach on the screen;
+ * none where a block lies there. To be asked only while the lines are drawn as the model has
+ * them. Not by `elementFromPoint`, which finds React Flow's unseen wide line, whose width on
+ * the screen changes with the zoom.
  */
-export function lineAt(
-  x: number,
-  y: number,
-  at: Point,
-  zoom: number,
-  edges: readonly Edge[],
-): LandingPlace["joins"] {
-  if (under(x, y)?.closest(".react-flow__node")) return null;
+export function lineAt(over: Over): Join | null {
+  if (onBlock(over)) return null;
   const paths = new Map(
     [...document.querySelectorAll(".canvas-flow .react-flow__edge")].map((line) => [
       line.getAttribute("data-id"),
       line.querySelector<SVGPathElement>(".react-flow__edge-path"),
     ]),
   );
-  const reach = REACH_PX / zoom;
+  const reach = REACH_PX / over.zoom;
   let nearest = reach;
-  let found: LandingPlace["joins"] = null;
-  for (const edge of edges) {
+  let found: { edge: Edge; path: SVGPathElement } | null = null;
+  for (const edge of over.edges) {
     // A reference line and the ghost of a removed connection have no index in the model.
     const path = edge.data?.index === undefined ? null : paths.get(edge.id);
     if (!path) continue;
-    const away = distance(path, at, reach, 1 / zoom);
+    const away = distance(path, over.at, reach, 1 / over.zoom);
     if (away > nearest) continue;
     nearest = away;
-    const { source, sourceHandle, target, targetHandle } = edge;
-    found = { edge: edge.id, from: `${source}.${sourceHandle}`, to: `${target}.${targetHandle}` };
+    found = { edge, path };
   }
-  return found;
+  if (found === null) return null;
+  const { edge, path } = found;
+  return {
+    ...endsOf(edge),
+    edge: edge.id,
+    drawnFrom: drawnFrom(edge, over.nodes),
+    path: path.cloneNode() as SVGPathElement,
+  };
 }
 
 /** The input and output a new block of `type` would join a line by; `null` unless it has
@@ -113,12 +159,14 @@ export function Landing({
   onRedrawn: () => void;
 }) {
   const { x, y, zoom } = useViewport();
+  // A line let go of is drawn as the model has it again, and so are the others.
+  const joined = place?.joins?.edge;
   // biome-ignore lint/correctness/useExhaustiveDependencies: each is a reason to look again
   useEffect(() => {
     // React Flow draws a change of these after this effect.
     const frame = requestAnimationFrame(onRedrawn);
     return () => cancelAnimationFrame(frame);
-  }, [nodes, edges, x, y, zoom, onRedrawn]);
+  }, [nodes, edges, joined, x, y, zoom, onRedrawn]);
   const Glyph = iconOf(carried.type);
   const category = categoryOf(carried.type);
   if (place === null) {

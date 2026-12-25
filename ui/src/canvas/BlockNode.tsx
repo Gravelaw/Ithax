@@ -25,7 +25,7 @@ import {
   WrenchIcon,
 } from "@phosphor-icons/react";
 import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from "@xyflow/react";
-import { memo, useEffect } from "react";
+import { type CSSProperties, memo, useEffect } from "react";
 import type { Component } from "../api/types";
 import { plural } from "../components/counts";
 import { type Category, shown, typeLine } from "./model";
@@ -104,6 +104,14 @@ function portTop(index: number, count: number): string {
   return `${((index + 1) / (count + 1)) * 100}%`;
 }
 
+/** The room a branch keeps for its routes: a line each, and the width of the longest name. */
+function routesStyle(routes: readonly string[]): CSSProperties {
+  return {
+    ...(routes.length > 2 ? { minHeight: `${4 + (routes.length - 2) * 1.25}rem` } : {}),
+    "--route-chars": Math.max(0, ...routes.map((route) => [...route].length)),
+  } as CSSProperties;
+}
+
 function Badge({ data }: { data: BlockData }) {
   if (data.errors > 0) {
     return (
@@ -157,12 +165,8 @@ function BlockNodeView({ id, data, selected, isConnectable }: NodeProps<BlockNod
     <div
       className={`block block-${category}${data.errors > 0 ? " block-error" : ""}${
         selected ? " block-selected" : ""
-      }${mark ? ` block-mark block-mark-${mark}` : ""}${data.learn ? " block-learn" : ""}`}
-      style={
-        routes && data.outputs.length > 2
-          ? { minHeight: `${4 + (data.outputs.length - 2) * 1.25}rem` }
-          : undefined
-      }
+      }${mark ? ` block-mark block-mark-${mark}` : ""}${data.learn ? " block-learn" : ""}${routes ? " block-routes" : ""}`}
+      style={routes ? routesStyle(data.outputs) : undefined}
     >
       {data.inputs.map((port, index) => (
         <Handle

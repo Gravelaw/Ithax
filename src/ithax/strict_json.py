@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import islice
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -86,21 +86,18 @@ MAX_JSON_DEPTH = MAX_DEPTH + WRAPPING_DEPTH
 def nesting_depth(value: object, limit: int = MAX_DEPTH) -> int:
     """The nesting depth of ``value``: 0 for a scalar, 1 for an object or array of scalars,
     one more per level within. Counted with an explicit stack, never by recursion, and it
-    stops at ``limit + 1`` once the depth passes ``limit``."""
+    stops at ``limit + 1`` once the depth passes ``limit``. Only objects and arrays go on the
+    stack: a plan holds a hundred thousand numbers (#696)."""
     deepest = 0
-    stack: list[tuple[object, int]] = [(value, 1)]
+    stack: list[tuple[object, int]] = [(value, 1)] if isinstance(value, dict | list) else []
     while stack:
         item, depth = stack.pop()
-        if isinstance(item, dict):
-            children: list[object] = list(item.values())
-        elif isinstance(item, list):
-            children = item
-        else:
-            continue
         deepest = max(deepest, depth)
         if deepest > limit:
             return deepest
-        stack.extend((child, depth + 1) for child in children)
+        children = item.values() if isinstance(item, dict) else item
+        assert isinstance(children, Iterable)  # an object's values, or an array
+        stack.extend((child, depth + 1) for child in children if isinstance(child, dict | list))
     return deepest
 
 

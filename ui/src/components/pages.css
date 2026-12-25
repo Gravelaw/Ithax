@@ -1,0 +1,26 @@
+/* A long list read a page at a time: its filter, its place and the buttons that turn it. */
+
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.table-tools input {
+  min-height: 2rem;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+/* Previous and Next stay side by side where the line is narrow. */
+.page-buttons {
+  display: inline-flex;
+  gap: var(--space-2);
+}
