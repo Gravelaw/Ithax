@@ -55,9 +55,9 @@ test time here. The limit stays; the ceilings go down, and the times are of the 
 night. The three readers alone would leave 2,376 s, 1,213 s on that night. This is an estimate:
 no run on GitHub has been made with it.
 
-**Added 2026-12-25: the calculators, and the three longest tests (#891, M24's stabilisation)**
+**Added 2026-12-25: the calculators, and three of the longest tests (#891, M24's stabilisation)**
 
-Run 51765565923 on 73cf52b was stopped at 1,200 s with 278 of its 302 tests done and no test
+Run 51765565923 on 73cf52b was stopped at 1,200 s with 282 of its 302 tests done and no test
 failed. Run 51755240016 on c10f3cf, the same morning and with two calculators instead of twelve,
 had passed in 1,160.85 s, and 51665669435 the evening before in 855.82 s, on a faster machine: the
 same tests took 1.3 to 1.5 times as long on the slower one. The twelve calculators took 547 s of
