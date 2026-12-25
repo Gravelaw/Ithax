@@ -336,6 +336,11 @@
   padding: 0;
 }
 
+/* Under its question, never beside it: the question floats across the whole card (issue 797). */
+.waiting-question .choices-inline {
+  clear: both;
+}
+
 .choices-inline label,
 .stack label {
   display: inline-flex;
@@ -374,6 +379,24 @@
 .waiting-question .warning-text {
   margin-top: var(--space-2);
   color: var(--color-warning);
+}
+
+/* What Use it set. The status is there before its words, so that they are read out. */
+.used {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.use-for > .used:empty {
+  margin: 0;
+}
+
+.used svg {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--color-success);
 }
 
 .button-row {
