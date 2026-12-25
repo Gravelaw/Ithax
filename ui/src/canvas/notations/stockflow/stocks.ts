@@ -7,7 +7,7 @@ import type { Component, Model } from "../../../api/types";
 import { type Item, type Line, placesOf } from "../../graph/layout";
 import { components, type Point, pointAt } from "../../model";
 import { own } from "../../own";
-import { namedIn } from "../../sdExpression";
+import { usesIn } from "../../sdExpression";
 
 /** An end of a flow: which setting it is. */
 export type EndName = "from" | "to";
@@ -107,9 +107,12 @@ export function stockFlowOf(model: Model): StockFlow {
         to: endOf(component, "to"),
       });
     }
-    const named = namedIn(expression);
-    parameters.set(component.id, named.params);
-    for (const from of named.ids) {
+    const uses = usesIn(expression);
+    const named = (parameter: boolean) => [
+      ...new Set(uses.filter((use) => use.parameter === parameter).map(({ id }) => id)),
+    ];
+    parameters.set(component.id, named(true));
+    for (const from of named(false)) {
       if (items.has(from) && from !== component.id) {
         drawing.links.push({ from, to: component.id, starts: shape === "stock" });
       }
