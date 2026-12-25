@@ -61,6 +61,10 @@
   cursor: default;
 }
 
+.ag-other {
+  border-style: dashed;
+}
+
 .ag-corner {
   position: absolute;
   right: 0;

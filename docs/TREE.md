@@ -92,16 +92,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 15 open, 4 closed issues)
+    - **M23a Canvas for every model domain** (open; 14 open, 5 closed issues)
       - Chores (2 open, 1 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
         - [ ] #589 One request-ordering primitive for the interface's screens
         - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (10 open, 2 closed)
+      - Features (9 open, 3 closed)
         - [ ] #538 The interface cannot draw system dynamics or agent models
-        - [ ] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
         - [ ] #585 Canvas step 6: the stock-and-flow notation
         - [ ] #586 Canvas step 7: the agents notation
         - [ ] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
@@ -112,6 +111,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
         - [x] #580 Canvas step 1: the notation registry and its contract test
         - [x] #581 Canvas step 2: the read-only Outline for a domain with no notation
+        - [x] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (1 open, 1 closed)
@@ -303,7 +303,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 1 open, 8 closed issues)
+    - **M23f Answers you can trust** (open; 1 open, 9 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #846 Check each engine's answer against its own model, and each pair of features that share capacity
       - Fixes and bugs (1 open, 7 closed)
@@ -315,6 +315,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [x] #808 Peaks and averages of a stepped model use only the recorded samples
         - [x] #811 Undo can silently erase a change made to model.json outside the app
+      - Other (0 open, 1 closed)
+        - [x] #971 A finished run sometimes hangs until its time limit
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)

@@ -26,6 +26,9 @@ import {
   AgentsLanding,
   Gone,
   type GoneNode,
+  OtherItem,
+  type OtherNode,
+  otherName,
   PopulationItem,
   type PopulationNode,
   populationName,
@@ -141,7 +144,11 @@ function buildNodes(
     const data = { id: component.id, type: component.type, review };
     return [{ ...placed(where, before.get(id)), ...STILL, id, type: "gone", data }];
   });
-  return [...populations, ...transitions, ...gone];
+  const others = drawing.others.map((component): OtherNode => {
+    const data = dataOf(component);
+    return { ...common(component.id, null), type: "other", data, ariaLabel: otherName(data) };
+  });
+  return [...populations, ...transitions, ...others, ...gone];
 }
 
 const LINE = {
@@ -220,6 +227,7 @@ export const agentsGraph: GraphNotation = {
       return from === null || from.population === state.population;
     },
     refusal: "A transition joins two states of one population.",
+    same: "A transition from a state to itself changes nothing. Choose another state.",
     add: addTransition,
     move: moveEnd,
     onto: setContact,
@@ -265,11 +273,13 @@ export const agentsGraph: GraphNotation = {
   placesOf: (component) =>
     component.type === "population" ? [{ id: component.id, words: "Position" }] : [],
   sizeOf: (type) => (type === "population" ? SIZES.population : SIZES.transition),
+  wordsOf: (_model, id) => nameIn(id) ?? id,
   leadsTo,
   nodeTypes: {
     population: PopulationItem,
     state: StateItem,
     transition: TransitionItem,
+    other: OtherItem,
     gone: Gone,
   },
   edgeTypes: { arrow: Arrow, contact: Contact },

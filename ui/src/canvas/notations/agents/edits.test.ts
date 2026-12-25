@@ -145,9 +145,15 @@ describe("a transition", () => {
   });
 
   it("moves an end or takes a contact inside its population alone", () => {
-    expect(moveEnd(MODEL, "recovery", "to", { item: id("well") })?.edits).toEqual([
-      set("recovery", "/to", "well"),
-    ]);
+    const { from, to } = Object.fromEntries(
+      Object.entries((MODEL.components ?? []).find((one) => one.id === "recovery")?.params ?? {}),
+    ) as Record<string, string>;
+    expect(moveEnd(MODEL, "recovery", "to", { item: id("well") })).toMatchObject({
+      edits: [set("recovery", "/to", "well")],
+    });
+    // Let go where it was, and on the state at its other end.
+    expect(moveEnd(MODEL, "recovery", "to", { item: id(to ?? "") })).toMatchObject({ edits: [] });
+    expect(moveEnd(MODEL, "recovery", "to", { item: id(from ?? "") })).toBe("same");
     expect(moveEnd(MODEL, "recovery", "to", { item: id("well", "animals") })).toBeNull();
     expect(moveEnd(MODEL, "recovery", "to", { at: null })).toBeNull();
     expect(setContact(MODEL, id("ill"), "recovery")?.edits).toEqual([
@@ -159,6 +165,26 @@ describe("a transition", () => {
 });
 
 describe("moving and resizing", () => {
+  it("moves the first of two components with one id, and one of an unknown type", () => {
+    const model = {
+      domain: "agent",
+      components: [people(), people({}, { width: 900 }), { id: "odd", type: "server", params: {} }],
+    };
+    const at = { x: 80, y: 80 };
+    expect(
+      moveEdits(
+        model,
+        new Map([
+          ["people", at],
+          ["odd", at],
+        ]),
+      ),
+    ).toEqual([
+      { edit: "set_ui", id: "people", ui: at },
+      { edit: "set_ui", id: "odd", ui: at },
+    ]);
+  });
+
   it("moves a population and its states in one edit", () => {
     const at = new Map([
       ["people", { x: 80, y: 80 }],

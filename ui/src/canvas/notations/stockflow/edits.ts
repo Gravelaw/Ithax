@@ -72,15 +72,24 @@ export function addFlow(model: Model, id: string, type: string, ends: Ends, cent
   return [{ edit: "add_component", id, type, params, ui }];
 }
 
+/** Whether an end stays as it is: at the same stock, with no place of its own to give up. */
+const isThere = (flow: Component, end: EndName, item: string): boolean =>
+  own(flow.params, end) === item && own(flow.ui, `${end}_at`) === undefined;
+
 function setEnd(id: string, end: EndName, value: string | null): Edit {
   return { edit: "set_setting", id, path: pointer([end]), value };
 }
 
-/** Moves one end of a flow to a stock, or outside the model to a place of its own. */
+/** Moves one end of a flow to a stock, or outside the model to a place of its own; "same" where
+ * it would run from a stock to itself. */
 export function moveEnd(model: Model, id: string, end: EndName, to: End) {
   const label = `set ${end} of ${id}`;
   const flow = components(model).find((component) => component.id === id);
   if (flow === undefined) return { label, edits: [] };
+  if ("item" in to) {
+    if (own(flow.params, end === "from" ? "to" : "from") === to.item) return "same";
+    if (isThere(flow, end, to.item)) return { label, edits: [] };
+  }
   const { [`${end}_at`]: was, ...rest } = (flow.ui ?? {}) as Record<string, Json>;
   if ("item" in to) {
     const place: Edit[] = was === undefined ? [] : [{ edit: "set_ui", id, ui: rest }];
@@ -100,10 +109,16 @@ export function reverseEdits(flow: Component): Edit[] {
     ...(to_at === undefined ? {} : { from_at: to_at }),
     ...(from_at === undefined ? {} : { to_at: from_at }),
   };
-  const named = (end: EndName) => (own(flow.params, end) ?? null) as string | null;
+  /** An end that is not set stays unset at the other side: `null` would be a cloud. */
+  const turned = (end: EndName, other: EndName): Edit[] => {
+    const value = own<string | null>(flow.params, other);
+    if (value !== undefined) return [setEnd(flow.id, end, value)];
+    if (own(flow.params, end) === undefined) return [];
+    return [{ edit: "remove_setting", id: flow.id, path: pointer([end]) }];
+  };
   return [
-    setEnd(flow.id, "from", named("to")),
-    setEnd(flow.id, "to", named("from")),
+    ...turned("from", "to"),
+    ...turned("to", "from"),
     ...(Object.keys(held).length === 0
       ? []
       : [{ edit: "set_ui" as const, id: flow.id, ui: { ...rest, ...held } }]),
@@ -112,7 +127,7 @@ export function reverseEdits(flow: Component): Edit[] {
 
 /** Puts items and clouds at new places: a cloud's is held by its flow. */
 export function moveEdits(model: Model, to: ReadonlyMap<string, Point>): Edit[] {
-  return components(model).flatMap((component): Edit[] => {
+  return drawingOf(model).items.flatMap(({ component }): Edit[] => {
     const at = to.get(component.id);
     const held = Object.fromEntries(
       END_NAMES.flatMap((end) => {

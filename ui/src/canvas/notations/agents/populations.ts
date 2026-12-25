@@ -48,6 +48,7 @@ export interface Agents {
   populations: Population[];
   transitions: Transition[];
   /** Components of a type the drawing has no shape for, listed beside it. */
+  /** Components of a type the domain has not. */
   others: Component[];
 }
 
@@ -103,11 +104,13 @@ function agentsOf(model: Model): Agents {
   const states = new Map<string, ReadonlySet<string>>();
   for (const component of components(model)) {
     const { id, type } = component;
-    if (seen.has(id) || (type !== "population" && type !== "transition")) {
+    // The second of two with one id cannot be told from the first: its issue says so.
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (type !== "population" && type !== "transition") {
       drawing.others.push(component);
       continue;
     }
-    seen.add(id);
     if (type === "transition") {
       waiting.push(component);
       continue;
@@ -345,7 +348,7 @@ const placed = new WeakMap<Model, AgentPlaces>();
 export function agentPlaces(model: Model): AgentPlaces {
   const known = placed.get(model);
   if (known !== undefined) return known;
-  const { populations, transitions } = drawingOf(model);
+  const { populations, transitions, others } = drawingOf(model);
   const boxes = new Map<string, Box>();
   const bends = new Map<string, Bend>();
   const items = populations.map((population): Item => {
@@ -355,9 +358,10 @@ export function agentPlaces(model: Model): AgentPlaces {
     const at = heldPlace(population.component);
     return { id: population.component.id, ...size, ...(at === undefined ? {} : { at }) };
   });
-  // A transition of no population stands on the canvas, where its problem can be read.
-  for (const { component, population } of transitions) {
-    if (population !== null) continue;
+  // A transition of no population stands on the canvas, where its problem can be read, and so
+  // does a component of a type the domain has not.
+  const strays = transitions.filter(({ population }) => population === null);
+  for (const component of [...strays.map((stray) => stray.component), ...others]) {
     const at = heldPlace(component);
     items.push({ id: component.id, ...SIZES.transition, ...(at === undefined ? {} : { at }) });
   }
