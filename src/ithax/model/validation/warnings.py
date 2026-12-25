@@ -798,7 +798,7 @@ def _mean_on_shift(
             weight * max(min(units, there - failed) if moves else units - failed, 0)
             for failed, weight in enumerate(weights)
         )
-        for units in {int(units) for _, units in segments}
+        for units in dict.fromkeys(int(units) for _, units in segments)
     }
     whole = sum(weights)
     mean = sum((part * Fraction(working[int(units)], whole) for part, units in segments), _NONE)
