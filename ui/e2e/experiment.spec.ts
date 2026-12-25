@@ -288,6 +288,7 @@ for (const [template, domain, repeats, step] of [
     const added = { id: "short", length: base?.length, time_step: base?.time_step };
     expect((await held()).experiments[1]).toMatchObject(added);
     await enter(page, "Time step", step);
+    if (repeats > 0) await enter(page, "Repeat runs", "3");
     const checked = await service.api("POST", `/v1/projects/${pid}/validate`);
     expect((checked.body as { issues: unknown[] }).issues).toEqual([]);
 
