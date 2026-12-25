@@ -100,17 +100,15 @@ FINDINGS: dict[tuple[str, Run], list[tuple[str, str | None]]] = {
 #: The two wordings the re-check changed, as the templates give them (AKS-125).
 FINDING_TEXTS: dict[tuple[str, Run], str] = {
     ("three_machine_line", "template"): "weld is the bottleneck: busy 90% of the time.",
-    ("transport_plan", "template"): "Best found: ship[north,city] = 180, ship[north,harbour] = 20, "
-    "ship[north,market] = 70, ship[centre,harbour] = 200, ship[south,park] = 150, "
-    "ship[south,market] = 100, and 6 others at 0. The objective is 2,690, with supply[centre], "
-    "supply[south], demand[city], demand[harbour], demand[park] and demand[market] tight.",
+    ("transport_plan", "template"): "The best plan reaches a goal of 2,690 (status: optimal). "
+    "6 of 12 decisions are not at 0, and 6 of 7 limits are fully used.",
 }
 
 #: Runs with alternate optima (#176, owner option B): which optimal plan the solver shows
 #: depends on its version (HiGHS 1.15.1 and 1.16.0 show different rotas; #132), so the test
 #: checks that the plan shown is optimal and that the finding says it is one of several.
 ALTERNATE = {("staff_rota", "template")}
-SEVERAL = " Other plans reach the same objective; this is one of them."
+SEVERAL = " Other plans reach the same goal; this is one of them."
 
 
 def test_spec_4s_ten_templates_and_spec_5s_two_exist() -> None:
@@ -145,7 +143,9 @@ def test_the_template_reproduces_its_expected_values(tid: str, run: Run, tmp_pat
 def assert_one_of_several(finding: Finding, document: Mapping[str, Any]) -> None:
     """The staff rota's finding: a rota of 9 whole people that meets every day's need,
     said to be one of several (the 7 optimal rotas, #176)."""
-    assert finding.text.startswith("Best found: staff[") and finding.text.endswith(SEVERAL)
+    assert finding.text.startswith("The best plan reaches a goal of 9 ") and finding.text.endswith(
+        SEVERAL
+    )
     assert finding.evidence["alternate"] is True and finding.evidence["objective"] == 9
     variables = finding.evidence["variables"]
     assert isinstance(variables, dict)

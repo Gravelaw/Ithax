@@ -200,6 +200,41 @@ export function frontSummary(): Summary {
   };
 }
 
+/** A plan's finding, as the service words it (spec 4 `optimization_result`; issue 693). */
+export const PLAN_FINDINGS: Finding[] = [
+  {
+    rule: "optimization_result",
+    severity: "info",
+    component: null,
+    scenario: null,
+    text: "The best plan reaches a goal of 1,040,444.375 (status: optimal). 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
+    evidence: {},
+  },
+];
+
+/**
+ * A plan the size of OR-Library's cap41 (issue 693): 16 warehouses and 50 customers, 67
+ * decisions not at 0, one of the others at a solver's noise, and 66 limits.
+ */
+export function networkSummary(): Summary {
+  const variables: Record<string, number> = {};
+  for (let w = 1; w <= 16; w += 1) variables[`open[w${w}]`] = w <= 13 ? 1 : 0;
+  for (let w = 1; w <= 16; w += 1) {
+    for (let c = 1; c <= 50; c += 1) {
+      const used = w <= 13 && (c % 13 === w - 1 || (w === 1 && c <= 4));
+      variables[`ship[w${w},c${c}]`] = used ? 100 * c + w / 8 : 0;
+    }
+  }
+  variables["ship[w16,c50]"] = 4.37e-12;
+  const constraints = Object.fromEntries(
+    Array.from({ length: 66 }, (_, at) => [
+      `limit[${at + 1}]`,
+      { tight: at < 26, slack: at < 26 ? 0 : 1234.5678, dual: null },
+    ]),
+  );
+  return { ...planSummary(), model: "cap41", objective: 1040444.375, variables, constraints };
+}
+
 export function planSummary(): Summary {
   return {
     model: "Product mix",

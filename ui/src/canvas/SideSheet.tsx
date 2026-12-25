@@ -7,9 +7,16 @@
  * it is hidden and inert, so F6 passes it by and its fields keep what they hold. At the
  * designed width the same wrapper is `display: contents`, so the panel is the plain column
  * and crossing the width never remounts it, which would lose a draft (review of pull request 192).
+ *
+ * As a column it is a pane, which the user can resize and collapse (issue 714). A new
+ * selection leaves a collapsed one as it is; a problem chosen, F2, the review list and a
+ * lesson's start open it (`reveal`).
  */
 import { SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Pane } from "../panes/Pane";
+import { expanded } from "../panes/sizes";
+import { useSettings } from "../settings/SettingsContext";
 
 export interface Sheet {
   open: boolean;
@@ -24,6 +31,7 @@ export interface Sheet {
 
 /** Whether the overlay is open: opened by each new selection, at a lesson's start, and by `reveal`. */
 export function useSheet(learning: boolean, selected: string): Sheet {
+  const { setPane } = useSettings();
   const [open, setOpen] = useState(learning);
   const [target, setTarget] = useState<{ id: string | null } | null>(null);
   useEffect(() => {
@@ -35,10 +43,18 @@ export function useSheet(learning: boolean, selected: string): Sheet {
     const frame = requestAnimationFrame(() => document.getElementById(id)?.focus());
     return () => cancelAnimationFrame(frame);
   }, [target]);
-  const reveal = useCallback((id?: string) => {
-    setOpen(true);
-    setTarget({ id: id ?? null });
-  }, []);
+  const reveal = useCallback(
+    (id?: string) => {
+      setOpen(true);
+      setPane("side-panel", expanded);
+      setTarget({ id: id ?? null });
+    },
+    [setPane],
+  );
+  // The lesson's step card is in the panel.
+  useEffect(() => {
+    if (learning) setPane("side-panel", expanded);
+  }, [learning, setPane]);
   return { open, setOpen, reveal };
 }
 
@@ -66,7 +82,16 @@ export function SideSheet(props: {
           </button>
         </div>
       ) : null}
-      {props.children}
+      <Pane
+        name="side-panel"
+        side="right"
+        called="the side panel"
+        className="side-pane"
+        over={props.narrow}
+        title={<p className="muted small">Details</p>}
+      >
+        {props.children}
+      </Pane>
     </div>
   );
 }

@@ -5,7 +5,7 @@
  * end-to-end test; here it is a stand-in that shows its name and option.
  */
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -197,6 +197,83 @@ describe("files", () => {
     );
   });
 
+  const screenArea = () => document.querySelector(".data-screen") as HTMLElement;
+  const dropInput = () => document.querySelector(".drop-cover input") as HTMLInputElement;
+  const cover = () => screen.queryByText("Drop a CSV, Excel or Parquet file to import it");
+  const enter = (types = ["Files"]) =>
+    fireEvent.dragEnter(screenArea(), { dataTransfer: { types } });
+  /** What a browser does when files are let go on the cover's file input. */
+  function drop(...files: File[]) {
+    fireEvent.drop(dropInput(), { dataTransfer: { types: ["Files"], files } });
+    fireEvent.change(dropInput(), { target: { files } });
+  }
+
+  it("imports a file dropped on the screen by the button's route", async () => {
+    const { fake, toolbar } = renderScreen();
+    await screen.findByText("No files imported yet.");
+    await settled(toolbar);
+    enter();
+    expect(cover()).toBeVisible();
+    fireEvent.dragEnter(dropInput(), { dataTransfer: { types: ["Files"] } });
+    fireEvent.dragLeave(dropInput());
+    expect(cover()).toBeNull();
+    // Off again when the drag goes on, or out, without ever reaching the input.
+    const files = { dataTransfer: { types: ["Files"] } };
+    enter();
+    fireEvent.dragEnter(document.body, files);
+    fireEvent.dragLeave(screenArea(), files);
+    expect(cover()).toBeNull();
+    enter();
+    fireEvent.dragLeave(screenArea(), files);
+    expect(cover()).toBeNull();
+    // On while it goes from one child to the next.
+    enter();
+    fireEvent.dragEnter(screen.getByText("No files imported yet."), files);
+    fireEvent.dragLeave(screenArea(), files);
+    expect(cover()).toBeVisible();
+    fireEvent.dragEnter(dropInput(), files);
+    drop(csv());
+    expect(cover()).toBeNull();
+    // One request at a time, as with the button: no drop is taken until it is answered.
+    enter();
+    expect(cover()).toBeNull();
+    expect(dropInput()).toBeDisabled();
+    await screen.findByRole("heading", { name: "times.csv" });
+    expect(screen.getByRole("cell", { name: "Mon" })).toBeVisible();
+    const sent = fake.requested("POST", DATA);
+    expect(sent.map(({ body }) => ((body as FormData).get("file") as File).name)).toEqual([
+      "times.csv",
+    ]);
+  });
+
+  it("says in words why a drop is not imported, and leaves other drags alone", async () => {
+    const { fake, toolbar } = renderScreen();
+    await settled(toolbar);
+    drop(new File(["x"], "notes.pdf"));
+    expect(
+      await screen.findByText(
+        "notes.pdf was not imported: it is not a CSV, Excel (.xlsx) or Parquet file.",
+      ),
+    ).toBeVisible();
+    drop(csv(), csv());
+    expect(
+      await screen.findByText(
+        "Nothing was imported: 2 files were dropped. Drop one file at a time.",
+      ),
+    ).toBeVisible();
+    const folder = { webkitGetAsEntry: () => ({ isDirectory: true, name: "2026" }) };
+    fireEvent.drop(dropInput(), { dataTransfer: { types: ["Files"], items: [folder] } });
+    expect(
+      await screen.findByText("Nothing was imported: 2026 is a folder. Drop one file at a time."),
+    ).toBeVisible();
+    enter(["text/plain"]);
+    expect(cover()).toBeNull();
+    // WebKitGTK shows a dragged file as its address alone.
+    enter(["text/uri-list", "text/html"]);
+    expect(cover()).toBeVisible();
+    expect(fake.requested("POST", DATA)).toEqual([]);
+  });
+
   it("changes a unit in the column index, not importing the file again, and undoes it", async () => {
     const { fake, units, user } = renderScreen();
     await screen.findByText("No files imported yet.");
@@ -296,6 +373,59 @@ describe("files", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("E189");
     expect(screen.getByText("Row 2 has a cell beyond the header.")).toBeVisible();
     expect(screen.getByText("No files imported yet.")).toBeVisible();
+  });
+
+  it("names the file a problem is about, over the one shown (issue 754)", async () => {
+    const { fake, user } = renderScreen({ files: [entry("old.csv")] });
+    await screen.findByRole("heading", { name: "old.csv" });
+    const refusal = errorBody("E189", "It has no rows.", [
+      issue("E189", "It has no rows.", "/file"),
+    ]);
+    fake.answer(`POST ${DATA}`, refusal, 400);
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
+    expect(await screen.findByText("times.csv was not imported.")).toBeVisible();
+    fake.answer(`POST ${DATA}/old.csv/fit`, refusal, 400);
+    await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    expect(await screen.findByText("old.csv has no fit of minutes.")).toBeVisible();
+    fake.answer(`PATCH ${DATA}/old.csv`, refusal, 400);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min");
+    expect(await screen.findByText("old.csv keeps the unit of minutes it had.")).toBeVisible();
+    fake.answer(`DELETE ${DATA}/old.csv`, refusal, 400);
+    await user.click(screen.getByRole("button", { name: "Remove old.csv" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("old.csv was not removed.")).toBeVisible();
+    // With no answer, what became of the file is not known, and is not said.
+    fake.on(`POST ${DATA}`, () => "unreachable");
+    await user.upload(screen.getByLabelText("Import CSV, Excel or Parquet"), csv());
+    expect(await screen.findByText("The service did not answer about times.csv.")).toBeVisible();
+    expect(screen.queryByText(/was not imported/)).toBeNull();
+  });
+
+  const pressed = (name: string) => screen.getByRole("button", { name });
+  it.each<[string, string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>]>([
+    ["a fit", `POST ${DATA}/old.csv/fit`, (user) => user.click(pressed("Fit a distribution"))],
+    [
+      "a unit change",
+      `PATCH ${DATA}/old.csv`,
+      (user) =>
+        user.selectOptions(screen.getByRole("combobox", { name: "Unit of minutes" }), "min"),
+    ],
+    [
+      "a removal",
+      `DELETE ${DATA}/old.csv`,
+      async (user) => {
+        await user.click(pressed("Remove old.csv"));
+        await user.click(pressed("Remove"));
+      },
+    ],
+  ])("says a file is no longer imported when %s does not find it (issue 754)", async (...row) => {
+    const [, route, act] = row;
+    const { fake, user } = renderScreen({ files: [entry("old.csv")] });
+    await screen.findByRole("heading", { name: "old.csv" });
+    fake.answer(route, errorBody("E185", "The project has no imported file 'old.csv'."), 404);
+    await act(user);
+    expect(await screen.findByText("old.csv is no longer imported.")).toBeVisible();
+    expect(screen.queryByText(/has no fit|keeps the unit|was not removed/)).toBeNull();
   });
 
   it("lists a file imported in another window when the data event comes (issue 266)", async () => {
@@ -589,6 +719,7 @@ describe("files", () => {
     // The read was applied: the listing shows how it was read, and no re-read is offered.
     expect(screen.getByRole("combobox", { name: "Delimiter" })).toHaveValue(";");
     expect(screen.queryByRole("group", { name: "Read times.csv as" })).toBeNull();
+    expect(screen.getByText("times.csv was read without its units.")).toBeVisible();
   });
 
   it("clears the offer of a decomposed file name when the file is listed composed", async () => {
@@ -1321,7 +1452,9 @@ describe("Use for", () => {
     const { go, user } = renderScreen({ files: [entry("times.csv", "min")], model });
     await screen.findByRole("heading", { name: "times.csv" });
     await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
-    expect(await screen.findByText(/The model has no block with a time to set/)).toBeVisible();
+    expect(
+      await screen.findByText(/The model has no block that takes a distribution/),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Go to the canvas" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
   });
@@ -1410,5 +1543,68 @@ describe("the listing a data event reads (review of pull request 496)", () => {
     // The listing read after the change shows it, and its Undo stays.
     expect(screen.getByRole("combobox", { name: "Unit of minutes" })).toHaveValue("min");
     expect(screen.getByText(/The unit of/)).toBeVisible();
+  });
+});
+
+describe("which column to fit (issue 694)", () => {
+  /** A file with an id before its other columns. */
+  const calls = (): DataFile => {
+    const file = entry("times.csv");
+    const id = { name: "call_id", type: "number", unit: null, largest: 3 } as const;
+    return { ...file, columns: [{ ...id, evenly_rising: true }, ...file.columns] };
+  };
+  const row = (name: string) =>
+    screen.getByRole("rowheader", { name }).closest("tr") as HTMLTableRowElement;
+
+  it("passes over a column that looks like an id, and says so of one chosen", async () => {
+    const { user } = renderScreen({ files: [calls()] });
+    await screen.findByRole("heading", { name: "Fit a distribution to minutes" });
+    expect(screen.queryByText(/looks like an id/)).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Fit call_id" }));
+    expect(screen.getByText(/looks like an id/)).toHaveTextContent(/^call_id looks like an id/);
+  });
+
+  it("chooses none when every number column looks like an id, and says what to do", async () => {
+    const file = calls();
+    const { fake, user } = renderScreen({
+      files: [{ ...file, columns: file.columns.filter((item) => item.name !== "minutes") }],
+    });
+    const fit = await screen.findByRole("button", { name: "Fit a distribution" });
+    await screen.findByRole("heading", { name: "times.csv" });
+    expect(screen.getByText("Choose a column of numbers in the table first.")).toBeVisible();
+    expect(fit).toHaveAttribute("aria-disabled", "true");
+    await user.click(fit);
+    expect(fake.requested("POST", `${DATA}/times.csv/fit`)).toHaveLength(0);
+  });
+
+  it("chooses the column by a press anywhere in its row but its unit", async () => {
+    const { user } = renderScreen({ files: [calls()] });
+    await screen.findByRole("heading", { name: "times.csv" });
+    await user.click(within(row("call_id")).getByRole("cell", { name: "numbers" }));
+    expect(screen.getByRole("radio", { name: "Fit call_id" })).toBeChecked();
+    await user.click(screen.getByRole("combobox", { name: "Unit of minutes" }));
+    expect(screen.getByRole("radio", { name: "Fit call_id" })).toBeChecked();
+  });
+
+  it("says a missing unit is why no setting takes the column, and sets it there", async () => {
+    const { fake, units, user } = renderScreen({ files: [entry("times.csv")] });
+    fake.on(`POST ${DATA}/times.csv/fit`, () => ({
+      status: 200,
+      body: { ...FIT, unit: units.length === 0 ? null : "min" },
+    }));
+    await screen.findByRole("heading", { name: "times.csv" });
+    await user.click(screen.getByRole("button", { name: "Fit a distribution" }));
+    expect(await screen.findByText(/has no unit, so the model/)).toBeVisible();
+    expect(screen.queryByText(/The model has no block/)).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: "What minutes is in" }), "min");
+    // The unit is changed and the column fitted again, so the settings are offered at once.
+    const setting = await screen.findByRole("combobox", { name: "Block setting" });
+    await waitFor(() =>
+      expect(within(setting).getByRole("option", { name: /^till · service/ })).toBeVisible(),
+    );
+    expect(units).toEqual(['{"minutes":"min"}']);
+    expect(fake.requested("POST", `${DATA}/times.csv/fit`)).toHaveLength(2);
+    expect(screen.queryByText(/has no unit/)).toBeNull();
+    expect(setting).toHaveFocus();
   });
 });

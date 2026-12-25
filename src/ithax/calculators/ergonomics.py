@@ -81,9 +81,11 @@ def _place(values: Mapping[str, Any], name: str, place: Mapping[str, Any]) -> tu
     height, far, turn = place["vertical"], place["horizontal"], place["asymmetry"]
     distance = abs(values["destination"]["vertical"] - values["origin"]["vertical"])
     starts_high = values["origin"]["vertical"] >= units.knuckle
+    # Both ends must be within reach, also when only the origin's limit is worked out.
+    highest = max(values["origin"]["vertical"], values["destination"]["vertical"])
     multipliers = (
         0.0 if far > units.far else units.close / max(far, units.close),
-        0.0 if height > units.reach else 1 - units.slope * abs(height - units.knuckle),
+        0.0 if highest > units.reach else 1 - units.slope * abs(height - units.knuckle),
         0.0 if distance > units.reach else 0.82 + units.travel / max(distance, units.close),
         0.0 if turn > 135 else 1 - 0.0032 * turn,
         _frequency(values["frequency"], values["duration"], starts_high),
@@ -97,9 +99,17 @@ def _place(values: Mapping[str, Any], name: str, place: Mapping[str, Any]) -> tu
 
 
 def _lifting(values: Mapping[str, Any], problems: Problems) -> Answer | None:
+    destination = values["destination"]
+    if destination["horizontal"] is None and destination["asymmetry"] > 0:
+        problems.add(
+            ("inputs", "destination", "horizontal"),
+            "An asymmetry angle at the destination needs its horizontal distance too.",
+            "Give 'horizontal', or leave the angle out when the load is not put down with care.",
+        )
+        return None
     rows = [_place(values, "Origin", values["origin"])]
-    if values["destination"]["horizontal"] is not None:
-        rows.append(_place(values, "Destination", values["destination"]))
+    if destination["horizontal"] is not None:
+        rows.append(_place(values, "Destination", destination))
     mass = _UNITS[values["units"]].mass
     columns = (
         Column("place", "Place", None),

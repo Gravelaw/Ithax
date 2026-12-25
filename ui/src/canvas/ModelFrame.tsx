@@ -14,7 +14,7 @@
  * 6. Another client's write reloads the model, names the client and lists the changes to
  *    review with Accept and Reject, as the Canvas does.
  *
- * The top bar holds the save state, "N changes to review", Undo and Redo.
+ * The top bar holds the save state, "N changes to review", Undo, Redo and what the screen adds.
  */
 import { ArrowUUpLeftIcon, ArrowUUpRightIcon } from "@phosphor-icons/react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -87,9 +87,16 @@ export function ModelScreen({
   project,
   toolbar,
   heading,
+  tools,
   children,
 }: ModelScreenProps & {
   heading: string;
+  /** What the screen adds to the top bar, after Undo and Redo. */
+  tools?: (parts: {
+    state: SessionState;
+    session: CanvasSession;
+    writes: ModelWrites;
+  }) => ReactNode;
   children: (props: {
     state: SessionState;
     model: Model;
@@ -111,6 +118,7 @@ export function ModelScreen({
       project={project}
       toolbar={toolbar}
       heading={heading}
+      tools={tools}
     >
       {children}
     </SessionFrame>
@@ -122,6 +130,7 @@ function SessionFrame({
   project,
   toolbar,
   heading,
+  tools: added,
   children,
 }: Omit<Parameters<typeof ModelScreen>[0], "project"> & { project: Project }) {
   const { settings } = useSettings();
@@ -235,6 +244,7 @@ function SessionFrame({
         <ArrowUUpRightIcon aria-hidden="true" size={16} />
         Redo
       </button>
+      {added?.({ state, session, writes })}
     </div>
   );
 

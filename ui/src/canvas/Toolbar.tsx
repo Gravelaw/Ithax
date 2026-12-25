@@ -1,12 +1,15 @@
 /**
- * What the Canvas screen puts in the top bar for any model (spec 3 "Canvas behaviour",
- * Save and Run; owner review choice 9): the save state, and why Run waits.
+ * What the Canvas and Experiment screens put in the top bar for any model (spec 3 "Canvas
+ * behaviour", Save and Run; owner review choice 9): the save state, Run, and why it waits.
  */
 
-import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useCallback } from "react";
+import type { Route } from "../app/router";
 import { plural } from "../components/counts";
+import { useMounted } from "../components/useMounted";
 import { issueCounts } from "./model";
-import type { SessionState } from "./session";
+import type { CanvasSession, SessionState } from "./session";
 
 export const NOTICE_MS = 8000;
 /** Said when a change is tried while a write awaits its answer: it is not made. */
@@ -14,6 +17,9 @@ export const WAIT = "Not saved: the canvas was saving. Make the change again.";
 
 /** Said while `POST .../runs` awaits its answer (AKS-138). */
 export const STARTING = "Starting the run…";
+
+/** Said when Run is pressed while the model is saved or checked: nothing is started. */
+export const RUN_WAIT = "Not started: the model was being saved or checked. Press Run again.";
 
 /** Said when the model has no blocks (W204; #95, owner decision 188, option A). */
 export const EMPTY_MODEL = "Add a block to run the model.";
@@ -44,6 +50,74 @@ export function runBlocked(
     return { reason: EMPTY_MODEL, pointer: "empty" };
   }
   return null;
+}
+
+/**
+ * What Run does: it starts a run of `experiment` (`null` for a plan, which has none), and
+ * opens the Run monitor at it. A refusal is the session's, which the screen's notices show
+ * (spec 3 "Run monitor, Results and Settings").
+ */
+export function useRun(
+  session: CanvasSession,
+  projectId: string,
+  experiment: string | null,
+  onGo: (route: Route) => void,
+): () => void {
+  const mounted = useMounted();
+  return useCallback(() => {
+    if (runBlocked(session.getState()) !== null) return;
+    void session.startRun(experiment).then((result) => {
+      if (result?.kind === "ok" && mounted.current) {
+        onGo({ screen: "monitor", projectId, runId: result.data.run_id });
+      }
+    });
+  }, [session, onGo, projectId, experiment, mounted]);
+}
+
+/**
+ * Run, and before it why it waits, so that Run keeps its place at the bar's end while a press
+ * that also saves a field is under way. The count of errors goes to them where `onErrors` can.
+ */
+export function RunButton({
+  state,
+  what,
+  onRun,
+  onErrors,
+}: {
+  state: SessionState;
+  /** What is run, for the pointer. */
+  what?: string;
+  onRun: () => void;
+  onErrors?: () => void;
+}) {
+  const blocked = runBlocked(state);
+  const error = blocked?.pointer === "errors";
+  const look = `run-reason${error ? " run-reason-error" : ""}`;
+  return (
+    <span className="run-wrap">
+      {error && onErrors !== undefined ? (
+        <button type="button" id="run-reason" className={`link ${look}`} onClick={onErrors}>
+          {blocked?.reason}
+        </button>
+      ) : blocked ? (
+        <span id="run-reason" className={look}>
+          {blocked.reason}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        className="primary run"
+        aria-disabled={blocked !== null}
+        aria-describedby={blocked ? "run-reason" : undefined}
+        data-blocked={blocked?.pointer}
+        title={blocked?.reason ?? what}
+        onClick={onRun}
+      >
+        <PlayIcon aria-hidden="true" size={16} weight="fill" />
+        Run
+      </button>
+    </span>
+  );
 }
 
 export function SaveState({ state }: { state: SessionState }) {

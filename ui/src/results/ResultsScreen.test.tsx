@@ -16,7 +16,9 @@ import {
   frontSummary,
   LINE_FINDINGS,
   lineSummary,
+  networkSummary,
   optionsSummary,
+  PLAN_FINDINGS,
   paretoSummary,
   planSummary,
   RID,
@@ -446,6 +448,46 @@ describe("a run's results", () => {
     expect(document.querySelector(".results-footer")).toHaveTextContent(
       "Replications and confidence: not replicated",
     );
+  });
+
+  it("states a long plan's goal once, with the ids and zeros left to the table (issue 693)", async () => {
+    const { user } = show(service(networkSummary(), PLAN_FINDINGS));
+    const answer = "The best plan reaches a goal of 1,040,444.375 (status: optimal).";
+    expect(await screen.findByText(answer)).toHaveClass("headline-card");
+    expect(screen.getByRole("list", { name: "Findings" })).toHaveTextContent(
+      "Optimization result67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
+    );
+    expect(screen.getByText(/Goal:/)).toHaveTextContent("Goal: 1,040,444.375.");
+    expect(
+      screen.getByText("Drawn: the 16 largest decisions. Left out: 51 smaller and 749 at 0."),
+    ).toBeVisible();
+    const table = screen.getByRole("table", { name: "The value of each decision" });
+    const names = () =>
+      within(table)
+        .getAllByRole("rowheader")
+        .map((cell) => cell.textContent);
+    expect(names()).toHaveLength(25);
+    expect(names()).not.toContain("open[w14]");
+    await user.click(screen.getByRole("button", { name: "Show all 816" }));
+    expect(names()).toContain("open[w14]");
+    await user.type(screen.getByRole("searchbox", { name: "Filter decisions" }), "w16,c50");
+    expect(within(table).getByRole("rowheader").closest("tr")).toHaveTextContent("ship[w16,c50]0");
+    expect(document.body).not.toHaveTextContent("0.00000000000437");
+  });
+
+  it("shows a small plan in large units as it is, never as 0 (review of issue 693)", async () => {
+    const small = {
+      ...planSummary(),
+      objective: 4.8e-7,
+      variables: { x: 1e-7, y: 0 },
+      constraints: { need: { tight: true, slack: -7e-9, dual: 8e-7 } },
+    };
+    show(service(small, PLAN_FINDINGS));
+    expect(await screen.findByText(/Goal:/)).toHaveTextContent("Goal: 0.00000048.");
+    const table = screen.getByRole("table", { name: "The value of each decision" });
+    expect(within(table).getByRole("row", { name: "x 0.0000001" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "need Yes 0 0.0000008" })).toBeVisible();
+    expect(screen.queryByText("Every decision is at 0")).toBeNull();
   });
 
   it("shows a trade-off's front as a chart and a table (issue 351)", async () => {

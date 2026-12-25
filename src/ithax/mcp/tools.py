@@ -38,7 +38,8 @@ from ithax.mcp.limits import RunLimitReached, segment
 from ithax.model.edits import edit_schemas
 from ithax.model.issues import Issue, pointer
 from ithax.model.migration import FORMAT_VERSION
-from ithax.strict_json import is_unicode, is_whole, json_text
+from ithax.model.zero import noise_among
+from ithax.strict_json import all_unicode, is_unicode, is_whole, json_text
 
 __all__ = [
     "KINDS",
@@ -115,8 +116,9 @@ KINDS: Mapping[str, tuple[Mapping[str, Any], str, Callable[[object], bool]]] = {
     ),
     "object": (
         {"type": "object"},
-        f"an object whose numbers are finite, nested at most {MAX_DEPTH} levels deep",
-        lambda value: isinstance(value, dict) and _sendable(value),
+        "an object whose numbers are finite and whose text is valid Unicode, nested at most "
+        f"{MAX_DEPTH} levels deep",
+        lambda value: isinstance(value, dict) and _sendable(value) and all_unicode(value),
     ),
 }
 
@@ -584,9 +586,20 @@ def _cut_summary(summary: dict[str, Any], run: str) -> dict[str, Any]:
     return cut
 
 
+def _used(variables: dict[str, object]) -> dict[str, object]:
+    """The decisions that are not at 0, or are not a number to tell by."""
+    noise = noise_among(value for value in variables.values() if isinstance(value, int | float))
+    return {
+        name: value
+        for name, value in variables.items()
+        if not isinstance(value, int | float) or abs(value) > noise
+    }
+
+
 def _cut_finding(finding: object) -> object:
     """An ``optimization_result`` finding whose evidence holds at most ``SHOWN`` variables and
-    tight constraints, and ``cut_short`` with how many there are."""
+    tight constraints, and ``cut_short`` with how many there are. The variables are the first
+    that are not at 0: its text names none, and a plan's first 50 may all be 0 (#693)."""
     if not isinstance(finding, dict) or finding.get("rule") != "optimization_result":
         return finding
     evidence = finding.get("evidence")
@@ -596,7 +609,16 @@ def _cut_finding(finding: object) -> object:
     if not any(counts.values()):
         return finding
     cut = {key: _first(value) if key in counts else value for key, value in evidence.items()}
-    cut["cut_short"] = {key: count for key, count in counts.items() if count}
+    short: dict[str, object] = {key: count for key, count in counts.items() if count}
+    if counts["variables"]:
+        used = _used(evidence["variables"])
+        cut["variables"] = _first(used)
+        short["variables"] = {
+            "shown": min(len(used), SHOWN),
+            "not_at_zero": len(used),
+            "total": len(evidence["variables"]),
+        }
+    cut["cut_short"] = short
     return {**finding, "evidence": cut}
 
 
@@ -893,8 +915,9 @@ GET_RESULTS = ToolSpec(
         "paired difference excluding zero), and its metrics are the best candidate's. An "
         "optimization run's summary holds status, objective, variables and constraints "
         "instead, and it has no tables; when it has more than 50 variables or 50 "
-        "constraints, this answer holds the first 50 of each, in the model's order (and of "
-        "the optimization_result finding's evidence), and summary.cut_short gives the "
+        "constraints, this answer holds the first 50 of each, in the model's order (the "
+        "optimization_result finding's evidence holds the first 50 variables that are not "
+        "at 0), and summary.cut_short gives the "
         "totals: GET /v1/runs/{run_id}/summary holds every value. findings are short "
         "statements in plain language made from the summary by fixed rules, so the same run "
         "always gives the same findings; read them first and pass them on. Each is {rule, "
@@ -903,8 +926,9 @@ GET_RESULTS = ToolSpec(
         "up), idle_capacity (a server busy under 30% of the time), pool_use (a resource "
         "pool busy at least 85% or, unscheduled, under 30% of the time), not_enough_runs (an "
         "interval wider than 10% of its mean: the result is not yet reliable, and the text "
-        "says about how many replications would be needed) or optimization_result (the best "
-        "values found); severity is info or warning; component and scenario are null when "
+        "says about how many replications would be needed) or optimization_result (a "
+        "search's best values, or the goal a plan reaches and its status, the plan's values "
+        "being in evidence); severity is info or warning; component and scenario are null when "
         "the finding is not about one; text is in display units, ready to show the user; "
         "evidence holds the summary values it rests on, in SI units. An empty findings list "
         "means no rule fired. 85%, 30% and 10% are default thresholds, which the user can "

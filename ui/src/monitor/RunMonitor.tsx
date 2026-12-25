@@ -25,6 +25,17 @@ import "../results/results.css";
 export const NO_LIVE_NUMBERS =
   "Live numbers are not available: this engine reports them only when the run is done.";
 
+/** What is said of a run's key numbers, which only a run that is done has: averages with their
+ * likely ranges, or a plan's or a deterministic run's own, so it names neither (issue 754). */
+function keyNumbersText(state: RunState | null): string {
+  if (state === "done") return "The key numbers are on Results.";
+  if (state === "cancelled") {
+    return "The run was cancelled before its end, so it has no key numbers.";
+  }
+  if (state === "failed") return "The run failed before its end, so it has no key numbers.";
+  return "The key numbers are on Results once the run is done.";
+}
+
 /** Said when a cancel is pressed while another awaits its answer: it is not sent. */
 export const CANCEL_WAIT = "Not sent: a cancel was waiting for its answer. Press it again.";
 
@@ -361,11 +372,13 @@ function RunView({
         ) : null}
       </div>
       {progress.state === "failed" && run?.error ? <IssueList issues={[run.error]} /> : null}
-      <h3 className="subheading">Key numbers</h3>
-      <p className="live-note">{NO_LIVE_NUMBERS}</p>
-      <p className="chart-caption">
-        The averages and their likely ranges are on Results once the run is done.
-      </p>
+      {missing === null ? (
+        <>
+          <h3 className="subheading">Key numbers</h3>
+          {progress.state === null || going ? <p className="live-note">{NO_LIVE_NUMBERS}</p> : null}
+          <p className="chart-caption">{keyNumbersText(progress.state)}</p>
+        </>
+      ) : null}
     </section>
   );
 }

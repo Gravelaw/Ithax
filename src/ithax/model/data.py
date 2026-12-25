@@ -89,17 +89,26 @@ class DataColumn:
     ``number``, ``text`` or ``empty`` (``ithax.model.data_files``). ``largest`` is the
     largest absolute value of a ``number`` column as the file holds it (``None`` for
     another type), so validation can tell whether every value fits in seconds without
-    reading the file (``fits_in_seconds``; Codex on PR #37).
+    reading the file (``fits_in_seconds``; Codex on PR #37). ``evenly_rising`` says whether a
+    ``number`` column numbers its rows, as an id does (``_evenly_rising``; #694); ``None`` for
+    another type, and for a file imported before it was recorded.
     """
 
     name: str
     unit: str | None = None
     type: ColumnType = "number"
     largest: float | None = None
+    evenly_rising: bool | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """The column as the index and the API write it."""
-        return {"name": self.name, "type": self.type, "unit": self.unit, "largest": self.largest}
+        return {
+            "name": self.name,
+            "type": self.type,
+            "unit": self.unit,
+            "largest": self.largest,
+            "evenly_rising": self.evenly_rising,
+        }
 
 
 @dataclass(frozen=True)
@@ -261,7 +270,13 @@ def new_entry(
     return DataFile(
         name,
         tuple(
-            DataColumn(column.name, units.get(column.name), column.type, _largest(column))
+            DataColumn(
+                column.name,
+                units.get(column.name),
+                column.type,
+                _largest(column),
+                _evenly_rising(column),
+            )
             for column in table.columns
         ),
         hashlib.sha256(raw).hexdigest(),
@@ -366,6 +381,19 @@ def _largest(column: ColumnValues) -> float | None:
     return float(numpy.max(numpy.abs(column.values)))
 
 
+def _evenly_rising(column: ColumnValues) -> bool | None:
+    """Whether a ``number`` column holds three or more whole numbers, each above the one
+    before it by the same step, as a row number or an id does (#694)."""
+    if column.type != "number":
+        return None
+    if column.values.size < 3:  # any two numbers are evenly apart
+        return False
+    with numpy.errstate(over="ignore"):  # a step beyond the largest float is infinite
+        steps = numpy.diff(column.values)
+    whole = numpy.all(column.values == numpy.floor(column.values))
+    return bool(whole and 0 < steps[0] < numpy.inf and numpy.all(steps == steps[0]))
+
+
 def fits_in_seconds(value: float, unit: str) -> bool:
     """Whether ``value`` in ``unit`` is a finite number of seconds: the check an inline
     quantity goes through (spec 1 "Quantities": ``"1e308 min"`` is E141), so a column of
@@ -404,6 +432,8 @@ _ENTRY_KEYS = {"name", "format", "sheet", "size", "sha256", "imported", "rows", 
 # Written since the encodings were recorded (M21, #260); an older entry lacks them.
 _CSV_KEYS = {"encoding", "delimiter"}
 _COLUMN_KEYS = {"name", "type", "unit", "largest"}
+# Written since #694 (M23i); an older column lacks it.
+_ID_KEYS = {"evenly_rising"}
 
 
 def _files(document: object) -> list[DataFile]:
@@ -453,7 +483,7 @@ def _entry(entry: object) -> DataFile:
 
 
 def _column(column: object) -> DataColumn:
-    if not isinstance(column, dict) or set(column) != _COLUMN_KEYS:
+    if not isinstance(column, dict) or not (_COLUMN_KEYS <= set(column) <= _COLUMN_KEYS | _ID_KEYS):
         raise ValueError("not a column")
     name, kind, unit, largest = column["name"], column["type"], column["unit"], column["largest"]
     if not isinstance(name, str) or not name:
@@ -468,7 +498,10 @@ def _column(column: object) -> DataColumn:
             raise ValueError("not a largest value")
     elif largest is not None:
         raise ValueError("a largest value for a column without numbers")
-    return DataColumn(name, unit, kind, largest)
+    evenly_rising = column.get("evenly_rising")
+    if evenly_rising is not None and (kind != "number" or not isinstance(evenly_rising, bool)):
+        raise ValueError("not whether the column rises evenly")
+    return DataColumn(name, unit, kind, largest, evenly_rising)
 
 
 # A project with nothing imported: every data reference is E162.
