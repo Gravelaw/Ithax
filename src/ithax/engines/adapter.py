@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, TypeAlias, get_args, runtime_checkable
@@ -163,6 +163,9 @@ class Results:
     #: How the engine integrated, for the label after the fidelity (spec 5 "The method in
     #: the label", #234 item 5): "Euler, step 1/64 d". ``None`` says nothing.
     method: str | None = None
+    #: By scenario, each stock that fell below zero without being marked as allowed to, and
+    #: the time of the first step at which it was, in seconds (spec 5 "System dynamics", #818).
+    below_zero: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
 
 
 @runtime_checkable

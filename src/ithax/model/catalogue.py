@@ -655,10 +655,15 @@ SYSTEM_DYNAMICS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 inputs=(),
                 outputs=(),
                 outputs_from=None,
-                settings=(_expression("initial"),),
+                settings=(
+                    _expression("initial"),
+                    # Without it, a fall below zero is a finding (#818).
+                    SettingSpec("can_be_negative", SettingKind.BOOLEAN, False, default=None),
+                ),
                 metrics=_VALUE_METRICS,
                 description="A level, integrated from its flows; 'initial' is evaluated "
-                "once, before the first step.",
+                "once, before the first step. 'can_be_negative' says that a value below zero "
+                "is meant, such as a debt; it changes no number.",
             ),
             BlockType(
                 name="flow",

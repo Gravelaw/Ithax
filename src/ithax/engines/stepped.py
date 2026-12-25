@@ -42,6 +42,8 @@ __all__ = [
 
 #: How many of the last steps a ``Recorder`` keeps for the step check of ``system_dynamics``.
 TAIL = 6
+#: A value this small a share of the largest its measure has had is rounding, not below zero.
+_ROUNDING = 1e-9
 #: Spec 1 "Tables for the ``process`` domain", used by the stepped domains too.
 REPLICATIONS_SCHEMA = pa.schema(
     [
@@ -111,12 +113,15 @@ class Recorder:
         self._highest_at = [first] * measures
         self._lowest = np.full(measures, np.inf)
         self._start = self._end = np.zeros(measures)
+        self._size = np.zeros(measures)  # the largest absolute value so far
+        self._below: list[int | None] = [None] * measures
 
     def add(self, rows: np.ndarray) -> None:
         """The values at the steps after those already taken."""
         at, self.steps = self.steps, self.steps + len(rows)
         self.tail = np.concatenate([self.tail, rows[-TAIL:]])[-TAIL:]
         self._curve.append(np.array(rows[-at % self.every :: self.every]))
+        self._look_below(at, rows)
         kept = rows[max(0, self.first - at) :]
         if len(kept) == 0:
             return
@@ -131,6 +136,23 @@ class Recorder:
                 self._highest_at[column] = at + int(top)
             self._totals[column] += exact_sum(kept[:, column])
         self._lowest = np.minimum(self._lowest, np.min(kept, axis=0))
+
+    def _look_below(self, at: int, rows: np.ndarray) -> None:
+        """Notes each measure's first step below zero among ``rows``, which start at ``at``."""
+        if len(rows) == 0:
+            return
+        sizes = np.maximum.accumulate(np.vstack([self._size, np.abs(rows)]), axis=0)[1:]
+        self._size = sizes[-1]
+        below = rows < -_ROUNDING * sizes
+        for column in np.flatnonzero(below.any(axis=0)):
+            if self._below[column] is None:
+                self._below[column] = at + int(np.argmax(below[:, column]))
+
+    def below_zero_at(self, column: int) -> float | None:
+        """The time in seconds of the first step at which a measure is below zero, by more
+        than rounding; ``None`` when it never is (#818)."""
+        step = self._below[column]
+        return None if step is None else _time(self.step_s * step)
 
     def times_s(self) -> list[float]:
         """The recorded times: 0 and every ``every`` steps."""

@@ -201,7 +201,8 @@ A minor increase is additive: a reader accepts any file with its own major and a
 A major increase ships a migration that rewrites the file after asking the user.
 E101 is raised for an unknown major or a minor above the reader's, and for a string that is not two ASCII decimal integers without leading zeros joined by a dot (`"0.1.0"`, `"v0.1"`, `"0.01"`); a `format_version` that is not a string is E100.
 A file with E101 gets no other schema issue, because it may follow another version's schema.
-This reader is version 0.21, so it opens 0.0 to 0.21 (AKS-123, #77, #258, #348, #108, #347, #352, #349, #350, #353, #354, #357, #356, #355, #358, #437, #443, #781, #782, #809).
+This reader is version 0.22, so it opens 0.0 to 0.22 (AKS-123, #77, #258, #348, #108, #347, #352, #349, #350, #353, #354, #357, #356, #355, #358, #437, #443, #781, #782, #809, #818).
+Format 0.22 adds a stock's `can_be_negative` (#818, spec 5 "System dynamics"), true or false (E123 otherwise).
 Format 0.21 adds a failure's `crew`, the word `moves` or `stays`, and `stop_at_failed`, a whole number of at least 1 (#809, spec 2 "Failure"; E123 otherwise).
 Format 0.20 adds a pool's `absenteeism` (#782, spec 2 "Absenteeism"), an object `{probability, shift}`: `probability` at least 0 and below 1, and an optional `shift` above 0 s, 24 h when absent, which is E123 beside a schedule that targets the pool.
 Format 0.19 adds a server's `learning_rate` (#781, spec 2 "Learning curve"), a number above 0 and at most 1 (E123 otherwise).
@@ -224,7 +225,7 @@ Format 0.5 adds a nonlinear `expression` in the objective or a constraint ("Nonl
 Format 0.4 adds set aliases, a term's `index` and a table as a variable's bound ("Indexed optimization"); a file whose `format_version` is 0.0 to 0.3 that uses one is E100 at it (the alias set, the `index`, the bound), with a hint to set `format_version` to `"0.4"`.
 Format 0.3 adds the rate units of "Quantities" in a `process` constraint's `value`; such a value in a file whose `format_version` is 0.0 to 0.2 is E100 at that `value`, with a hint to set `format_version` to `"0.3"` or write the rate as a plain number of items per second.
 Format 0.2 adds the indexed optimization keys of "Top-level keys" (`sets`, `tables`, a variable's `over`, a constraint's `for`, `terms` in a constraint or the objective, and a `linear` that may then be left out); a file whose `format_version` is 0.0 or 0.1 and holds one of them is E100 at that key, with a hint to set `format_version` to `"0.2"`, since a reader of that minor would not know the key.
-A file written by the service (a new project) gets the reader's version, 0.21; a file of an older minor keeps its version when edited (owner to confirm), except that an edit bringing in a key, component type or setting of a later minor raises the file to the lowest minor that has everything it uses (review of PR #387, `docs/decisions/2026-12-05-an-edit-raises-the-format-minor.md`).
+A file written by the service (a new project) gets the reader's version, 0.22; a file of an older minor keeps its version when edited (owner to confirm), except that an edit bringing in a key, component type or setting of a later minor raises the file to the lowest minor that has everything it uses (review of PR #387, `docs/decisions/2026-12-05-an-edit-raises-the-format-minor.md`).
 Each new major version ships a migration that upgrades older files.
 The app never opens a file it cannot migrate without saying so.
 A migration is a function from one major version to another, registered for that pair of majors; a file is migrated through the fewest registered steps, and a file of the reader's major with a minor above the reader's is never migrated.
@@ -724,6 +725,7 @@ How the experiment manager fills `summary.json` for a process run (AKS-102, prop
 - **Length.** `length` and `warmup` are the experiment's run length and warm-up in seconds, as the run used them, so the interface can tell whether a later experiment runs as long before it takes the run's pace for an estimate (spec 3 "Screens" 4; #111).
 - **Scenarios.** `scenarios` follows the experiment's scenario order.
   A scenario's `set` gives each parameter value in SI units: a `quantity` parameter as seconds.
+  A scenario of a `system_dynamics` run in which stocks fell below zero without `can_be_negative` also has `below_zero`, `{stock: time}`: the first such step, in seconds from the run's start (#818).
 - **Differences.** `differences` holds the paired scenario differences of spec 2 "Between scenarios": one entry for each pair of scenarios, in the experiment's order (the first with the second, the first with the third and so on, then the second with the third), written `{"scenario": <later id>, "against": <earlier id>, "metrics": {<metric>: {mean, half_width, unit, n, separated}}}`.
   Each difference is `scenario` minus `against`; `separated` is `true` when the interval excludes zero.
   With one scenario, `differences` is empty.
@@ -883,6 +885,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): format 0.22; "Versioning" names `can_be_negative`; "Run folder and results" adds a scenario's `below_zero`.
 - 2026-12-25, a failure's crew and stop (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): format 0.21; "Versioning" names `crew` and `stop_at_failed`; "Validation issues" adds W208; W201 counts the crew and judges `per_unit` under a schedule, and W206 is silent for spare units a crew moves to.
 - 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
 - 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.

@@ -682,3 +682,57 @@ def test_the_hint_of_a_growing_stock_clears_the_warning(tmp_path: Path) -> None:
     assert "to 0.0125 s" in warning["hint"]
     document["experiments"][0]["time_step"] = "0.0125 s"
     assert warnings_of(document, tmp_path / "again") == []
+
+
+# --- a stock that falls below zero (#818) --------------------------------------------------
+
+
+def warehouse(sales: str, **params: Any) -> dict[str, Any]:
+    """A stock of 100 with ``sales`` a second for 30 s, in steps of a quarter of a second."""
+    document = tank(f"0 - ({sales})", length="30 s", time_step="0.25 s", record_interval="5 s")
+    document["format_version"] = "0.22"
+    document["components"][0]["params"] = {"initial": "100", **params}
+    return document
+
+
+def test_a_stock_that_falls_below_zero_is_named_with_the_time(tmp_path: Path) -> None:
+    """SYS-5: 100 less 15 a second is 0 at 6.67 s, so the step at 6.75 s is the first below."""
+    results = run(warehouse("15"), tmp_path)
+    assert results.below_zero == {"default": {"level": 6.75}}
+    assert values(results)["level.value.min"] == pytest.approx(-350)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        warehouse("15", can_be_negative=True),
+        warehouse("3"),  # 10 are left
+        warehouse("if_then_else(time < 10, 10, 0)"),  # it reaches zero and stays there
+    ],
+    ids=["marked", "enough", "empty"],
+)
+def test_a_stock_that_may_be_negative_or_never_is_gives_nothing(
+    document: dict[str, Any], tmp_path: Path
+) -> None:
+    assert run(document, tmp_path).below_zero == {"default": {}}
+
+
+def test_the_summary_holds_the_time_for_the_scenario_it_happens_in(tmp_path: Path) -> None:
+    document = warehouse("$sales")
+    document["parameters"] = {"sales": {"value": 3, "type": "number"}}
+    document["experiments"][0]["scenarios"] = [
+        {"id": "now", "set": {}},
+        {"id": "more", "set": {"sales": 15}},
+    ]
+    outcome = run_experiment(PysdAdapter(), load(document), "base", tmp_path)
+    assert outcome.summary is not None
+    scenarios = outcome.summary["scenarios"]
+    assert "below_zero" not in scenarios["now"]
+    assert scenarios["more"]["below_zero"] == {"level": 6.75}
+
+
+def test_a_stock_that_can_be_negative_needs_format_0_22() -> None:
+    document = warehouse("15", can_be_negative=True)
+    document["format_version"] = "0.21"
+    [issue] = load_document(document).issues
+    assert (issue.code, issue.path) == ("E100", "/components/0/params/can_be_negative")

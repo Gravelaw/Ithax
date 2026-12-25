@@ -106,3 +106,16 @@ def test_a_mean_whose_half_sums_cancel_is_exact() -> None:
     """Review of PR #460, the second finding: within the old float-safe range, 1e100 and
     -1e100 cancelled the 1.0 between them; the mean is (1e100 + 1 + 1 - 1e100) / 4."""
     assert mean([1e100, 1.0, -1e100]) == 0.5
+
+
+def test_the_first_step_below_zero_is_found_in_any_chunk() -> None:
+    for chunk in (1, 2, 100):
+        recorder = recorded([2.0, 1.0, 0.0, -1.0, -2.0, 3.0], 10.0, every=5, chunk=chunk)
+        assert recorder.below_zero_at(0) == 30.0
+    assert recorded([-1.0, 1.0]).below_zero_at(0) == 0.0
+    assert recorded([0.0, -1e-30]).below_zero_at(0) == 1.0  # small, but the largest it has had
+
+
+def test_a_value_below_zero_by_rounding_alone_is_not_below_zero() -> None:
+    assert recorded([100.0, 0.0, -1e-14, 1.0], chunk=1).below_zero_at(0) is None
+    assert recorded([0.0, 0.0]).below_zero_at(0) is None

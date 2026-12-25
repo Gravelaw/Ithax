@@ -87,7 +87,7 @@
     "type": "stock",
     "domain": "system_dynamics",
     "engine": "pysd",
-    "description": "A level, integrated from its flows; 'initial' is evaluated once, before the first step.",
+    "description": "A level, integrated from its flows; 'initial' is evaluated once, before the first step. 'can_be_negative' says that a value below zero is meant, such as a debt; it changes no number.",
     "inputs": [],
     "outputs": [],
     "outputs_from": null,
@@ -98,6 +98,11 @@
         "name": "initial",
         "kind": "expression",
         "required": true
+      },
+      {
+        "name": "can_be_negative",
+        "kind": "boolean",
+        "required": false
       }
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],

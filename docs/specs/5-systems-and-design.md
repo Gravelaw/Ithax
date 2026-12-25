@@ -129,7 +129,7 @@ The `timeseries` table holds each measure at every `record_interval` from 0 to `
 
 | Type | Settings | Behaviour |
 | --- | --- | --- |
-| `stock` | `initial` (expression) | A level, integrated from its flows; `initial` is evaluated once, before the first step |
+| `stock` | `initial` (expression), optional `can_be_negative` (true or false, format 0.22, #818) | A level, integrated from its flows; `initial` is evaluated once, before the first step. `can_be_negative` says that a value below zero is meant, such as a debt; it changes no number |
 | `flow` | `from`, `to` (stock ids, either may be `null` for outside the model), `rate` (expression, per `time_unit`) | Drains `from` and fills `to` |
 | `auxiliary` | `equation` (expression) | A named value computed each step |
 
@@ -147,6 +147,7 @@ The `timeseries` table holds each measure at every `record_interval` from 0 to `
   - When the run at half the step stops with E409, W212 says so, with that issue's message; when nothing else moved it points to the expression, not to a step.
   - The step suggested divides the model's own by 2, 4 or 5 times a power of ten, or by 10, so `length` and `record_interval` stay whole numbers of steps. It is sized so that Euler's error, which falls as the step does, comes within 1%, with a quarter to spare, and is at most 100 times shorter. When a stock swung above and below its balance, further each step, it is sized so that the stock changes by about a tenth of itself in a step.
   - The second run takes twice the steps, so a run does three times the steps.
+- **A stock below zero (#818).** Nothing stops a stock at zero, since a debt or a temperature may pass it. So the run notes, for each stock without `can_be_negative`, the first step at which it is below zero, by more than 1e-9 of the largest size it has had until then (less is rounding). Every step counts, not only the records. The `below_zero` finding (spec 4) names the stock and the time.
 - **Models the engine cannot take.** Validation bounds an expression's nesting (E404 past 32 levels), but PySD's parser and Python's compiler have limits of their own that a model within the bound can still reach: a very long sum, a long chain of components that each need the next, or nesting with operators at every level, such as a product of sums. Such a run stops before its first step with E411, an issue that names the component when it is known, never an engine error.
 - **Values that are not finite.** A division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a negative number to a power that is not whole (a complex value) stops the run with E409, naming the component and the time of the step where the value first appears, whether or not that step is a record time. This holds for every value the run computes: a stock's initial value, every auxiliary at every step (whether or not a flow uses it), a stock carried beyond the floats by its flows, and a value inside an expression that `min`, `max`, `abs`, a comparison or a division would otherwise hide (`if_then_else((0 - 8) ^ (1 / 3) > 0, 1, 0)` is E409, never a result). Time in an expression is the grid time correctly rounded, from the exact step. When a stock's last changes alternated in sign and each was larger than the one before, the cause is the step and not an expression: E409 then says that the step is too long, at `/experiments/<n>/time_step`, and suggests one (#805). It takes three such changes to tell, so a run that stops sooner keeps the message about the expression, whose hint names the step too. A parameter an expression names whose value, or a scenario's value for it, no float holds is E123 at load; a parameter no expression names is never read.
 - **Warnings.** PySD 3.15.0 raises one, a chardet `DeprecationWarning` on import. Ithax's tests turn warnings into errors, so the adapter filters exactly this one, by message and module, and a test shows that nothing else is raised (#278, #706).
@@ -401,6 +402,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
+- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): `stock` gains `can_be_negative`, and a run says when a stock without it first fell below zero.
 - 2026-12-25, the stock-and-flow diagram and the drawing of agent models (#585, #586, M23a): the "Canvas style" note says they are built.
 - 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
 - 2026-12-25, `decision_tree` is built (#950), as "Statistics, quality and money" says.

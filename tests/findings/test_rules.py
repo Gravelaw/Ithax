@@ -61,10 +61,11 @@ def test_each_rule_is_silent_on_its_silent_fixture(rule: str) -> None:
     assert rule not in rules_of(find(summary, model))
 
 
-def test_the_rules_are_the_seven_of_spec_4() -> None:
+def test_the_rules_are_the_eight_of_spec_4() -> None:
     assert RULES == (
         "bottleneck",
         "unstable",
+        "below_zero",
         "idle_capacity",
         "pool_use",
         "not_enough_runs",
@@ -383,6 +384,22 @@ def test_unstable_passes_over_a_set_it_cannot_read() -> None:
 
 
 # --- idle_capacity -------------------------------------------------------------------------
+
+
+def test_below_zero_names_the_stock_the_time_and_how_low_it_goes() -> None:
+    summary, model = read_run("below_zero_fires")
+    [found] = find(summary, model)
+    assert (found.severity, found.component, found.scenario) == ("warning", "warehouse", "default")
+    assert found.text == (
+        "warehouse falls below zero after 6.75 d and goes as low as -350. If that cannot "
+        "happen, limit what flows out of it; if it can, set 'Can be negative' on it."
+    )
+    assert found.evidence == {
+        "warehouse.below_zero_at": 583_200.0,
+        "warehouse.value.min": -350.0,
+    }
+    summary["scenarios"]["default"]["below_zero"]["warehouse"] = 0.0
+    assert find(summary, model)[0].text.startswith("warehouse is below zero from the start and")
 
 
 def test_idle_capacity_says_how_idle_the_server_is() -> None:

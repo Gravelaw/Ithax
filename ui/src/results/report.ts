@@ -38,6 +38,7 @@ import {
 export const RULE_NAMES: Readonly<Record<string, string>> = {
   bottleneck: "Bottleneck",
   unstable: "Cannot keep up",
+  below_zero: "Below zero",
   idle_capacity: "Idle capacity",
   pool_use: "Pool use",
   not_enough_runs: "Not enough runs",

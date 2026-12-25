@@ -84,6 +84,8 @@ REPLICATIONS_FILE = Path("output") / "replications.parquet"
 TIMESERIES_FILE = Path("output") / "timeseries.parquet"
 #: What the run at half the step showed (``step_check.as_record``).
 STEP_FILE = Path("output") / "step_check.json"
+#: When each stock that is not allowed to fell below zero, by scenario (#818).
+BELOW_FILE = Path("output") / "below_zero.json"
 #: The most steps PySD takes between two checks of ``cancel``: about 0.5 s in the trial,
 #: where 150,000 steps of four flows took 1.7 s.
 CHUNK_STEPS = 40_000
@@ -163,6 +165,7 @@ class PysdAdapter:
                     "measure": f"{item.id}.value",
                     "unit": f"1/{unit}" if item.type == "flow" else "1",
                     "stock": item.type == "stock",
+                    "floor": item.type == "stock" and not item.settings.get("can_be_negative"),
                 }
                 for item in model.components
             ],
@@ -179,10 +182,11 @@ class PysdAdapter:
         """Runs every scenario, each again at half the step, then writes the two tables and
         what halving the step moved; nothing when cancelled."""
         engine_input = read_json_object_file(workdir / INPUT_FILE)
-        for output in (REPLICATIONS_FILE, TIMESERIES_FILE, STEP_FILE):
+        for output in (REPLICATIONS_FILE, TIMESERIES_FILE, STEP_FILE, BELOW_FILE):
             remove(workdir / output)
         series: list[Series] = []
         checks: list[_Check] = []
+        below: dict[str, dict[str, float]] = {}
         for index, scenario in enumerate(engine_input["scenarios"]):
             whole, half = _passes(engine_input, scenario, index)
             found = _run_scenario(workdir, engine_input, whole, cancel, on_progress)
@@ -192,6 +196,7 @@ class PysdAdapter:
             if check is None:
                 return
             checks.append(check)
+            below[scenario["id"]] = _below_zero(engine_input, found)
             series += _series(engine_input, scenario["id"], found)
         for table, path in (
             (timeseries_table(series), TIMESERIES_FILE),
@@ -200,6 +205,7 @@ class PysdAdapter:
             (workdir / path).parent.mkdir(parents=True, exist_ok=True)
             atomic_write_with(workdir / path, partial(_write_parquet, table))
         atomic_write(workdir / STEP_FILE, encode_json(_step_record(engine_input, checks)))
+        atomic_write(workdir / BELOW_FILE, encode_json(below))
 
     def collect(self, workdir: Path) -> Results:
         """The two tables ``run`` wrote, W212 when halving the step moved a key number, and
@@ -219,6 +225,7 @@ class PysdAdapter:
             tables={"replications": replications, "timeseries": timeseries},
             warnings=[] if issue is None else [issue],
             method=method,
+            below_zero=read_json_object_file(workdir / BELOW_FILE),
         )
 
 
@@ -335,6 +342,15 @@ def _step_record(engine_input: Mapping[str, Any], checks: list[_Check]) -> dict[
         next((check.stopped for check in checks if check.stopped is not None), None),
         max(grew, default=None),
     )
+
+
+def _below_zero(engine_input: Mapping[str, Any], found: Recorder) -> dict[str, float]:
+    """When each stock that is not allowed to fell below zero, in seconds, by its id (#818)."""
+    return {
+        measure["measure"].removesuffix(".value"): time
+        for column, measure in enumerate(engine_input["measures"])
+        if measure["floor"] and (time := found.below_zero_at(column)) is not None
+    }
 
 
 def _growth(engine_input: Mapping[str, Any], rows: np.ndarray) -> float | None:
