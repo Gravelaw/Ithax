@@ -320,7 +320,8 @@ Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): the read-
     The message says that the worker could not start when it, or a thread that reads it (#725), could not, and nothing of the file, which was not read (#699); it names the wall limit when that ended the worker, and the memory limit when the decoder itself reports running out of memory (a `MemoryError` or Arrow's own); a memory limit reached in native code ends the worker like an abort, which the parent cannot tell apart, so that and every other end, and a decoder's failure of any other kind, is the caller's "cannot be read", which says that the file is damaged or needs more memory than is allowed.
     The service, its other requests and its runs go on.
   - The limits are set on Linux and macOS; the parent-death signal is Linux only.
-    A native Windows build sets the same limits by that system's means when it is built; under WSL 2 the Linux rule holds.
+    On Windows a job object sets both, on the memory the worker commits and on its processor time, and the service's own job for each worker ends it with the service; a run's memory is read from its job, and what its engine left running is ended with it (#833, `docs/decisions/2026-12-25-windows-limits.md`).
+    Under WSL 2 the Linux rule holds.
 - **What an input may cost** (M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`).
   An input is bounded in the time and memory it costs, not only in its shape.
   Besides the limits each route gives:
@@ -1192,6 +1193,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
