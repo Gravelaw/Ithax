@@ -60,6 +60,8 @@ The block categories group spec 2's block reference by role: what moves items (f
 
 ### Chart theme
 
+On Results each chart sits on a `surface` card at the raised level, with its caption and its "Show as table" (#693).
+
 One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart its frame and marks, so no chart sets its own; `theme.test.ts` fails on a colour, size or duration set elsewhere (#713).
 
 | Part | Look |
@@ -69,7 +71,7 @@ One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart 
 | Line | 2.5 px, never smoothed, its name in `text` at the line's end |
 | Band | The series colour at 12% with 1 px full-strength edges |
 | Average with its likely range | A dot on a rounded bar: the bar is the series colour at 30% with a full-strength edge, and the dot has a 2 px ring of `surface`, so that it stands out from the bar in every series colour (without the ring, some are under 3:1). A range narrower than the dot is hidden by it, and the caption says so |
-| Bar | Solid series colour, no gradient, 4 px corners at the value end. A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
+| Bar | Solid series colour, no gradient, 4 px corners at the value end. A plan's chart draws the largest decisions that fit in 32 rem and says how many it left out (#693). A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
 | Reference line | Dashed `text-muted`, always labelled |
 | Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats a row of the table, never the only copy, so the table is the keyboard's way to it |
 | Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row. In a chart it is the row the tooltip says: the nearest along the axis. The focused row is lit again when the pointer leaves |
@@ -418,3 +420,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: states and elevation are built (#711). Pages take `canvas` and their parts `surface` cards; ten colour pairs join the contrast table; icon buttons lose their outline and dialogs take the cards' 14 px radius.
 - 2026-12-24: motion is built for screens, dialogs, notices, the side panel and side sheet, the problems list, a new connection, the run's bar and result card, and "Show as table" (#712). The canvas view glides when its buttons or a chosen problem move it. On the graph's canvas a notice lies over the drawing.
 - 2026-12-24: the chart theme is built (#713, `docs/decisions/2026-12-24-one-chart-theme.md`).
+- 2026-12-25: Results places each chart on a card, and a plan's chart draws as many decisions as fit (#693).

@@ -35,7 +35,6 @@ import {
   barGroups,
   barRows,
   barsOption,
-  decisionsOption,
   frontOption,
   overTime,
   overTimeOption,
@@ -43,10 +42,11 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, meanText, metricWords, NO_DUAL, rangeText, roomText, UNDEFINED } from "./display";
+import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName } from "./front";
+import { Plan } from "./Plan";
 import { makePdf } from "./pdf";
-import { headline, reportBlocks, ruleName } from "./report";
+import { findingText, headline, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
 import {
   differencesOf,
@@ -54,10 +54,8 @@ import {
   kindOf,
   type Scenario,
   type Search,
-  type Solution,
   scenariosOf,
   searchesOf,
-  solutionOf,
   type TradeOff,
   type Trial,
   tradeOffOf,
@@ -372,7 +370,7 @@ function Shown({
               {scenarios.length > 1 && finding.scenario !== null ? (
                 <span className="finding-option">Option {finding.scenario}</span>
               ) : null}
-              <span>{finding.text}</span>
+              <span>{findingText(finding)}</span>
             </li>
           ))}
         </ul>
@@ -383,7 +381,7 @@ function Shown({
         </div>
       ) : null}
 
-      {kind === "optimization" ? <Plan solution={solutionOf(summary)} /> : null}
+      {kind === "optimization" ? <Plan summary={summary} /> : null}
       {tradeOff !== null ? <Front tradeOff={tradeOff} /> : null}
       {searches.length > 0 ? (
         <Searches client={client} project={project} searches={searches} />
@@ -837,79 +835,6 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
           </tbody>
         </table>
       </div>
-    </>
-  );
-}
-
-function Plan({ solution }: { solution: Solution }) {
-  const light = useRowLight();
-  const draw = useMemo(() => decisionsOption(solution), [solution]);
-  return (
-    <>
-      <h2 className="heading">The best plan</h2>
-      <p>
-        Status: <span className="mono">{solution.status}</span>. Goal:{" "}
-        {solution.objective === null ? UNDEFINED : figures(solution.objective, 4)}.
-      </p>
-      {solution.variables.length > 0 ? (
-        <figure className="result-chart">
-          <figcaption className="subheading">Decisions</figcaption>
-          <Chart
-            draw={draw}
-            label="The value of each decision. The table beside it gives the numbers."
-            light={light}
-            height={rowsHeight(solution.variables.map(([name]) => name))}
-          />
-          <div className="table-wrap">
-            <table className="data-table">
-              <caption className="visually-hidden">Decisions</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Decision</th>
-                  <th scope="col">Value</th>
-                </tr>
-              </thead>
-              <tbody {...light.body}>
-                {solution.variables.map(([name, value], row) => (
-                  <tr key={name} data-row={row}>
-                    <th scope="row" className="mono">
-                      {name}
-                    </th>
-                    <td>{figures(value, 4)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </figure>
-      ) : null}
-      {solution.limits.length > 0 ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <caption>Limits: the fully used ones hold the result back</caption>
-            <thead>
-              <tr>
-                <th scope="col">Limit</th>
-                <th scope="col">Fully used?</th>
-                <th scope="col">Room left</th>
-                <th scope="col">Goal change per unit more</th>
-              </tr>
-            </thead>
-            <tbody>
-              {solution.limits.map((limit) => (
-                <tr key={limit.name}>
-                  <th scope="row" className="mono">
-                    {limit.name}
-                  </th>
-                  <td>{limit.tight ? "Yes" : "No"}</td>
-                  <td>{roomText(limit)}</td>
-                  <td>{limit.dual === null ? NO_DUAL : figures(limit.dual, 4)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
     </>
   );
 }

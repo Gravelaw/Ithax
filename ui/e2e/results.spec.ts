@@ -9,7 +9,8 @@
  * load of the page while a run goes on finds the run and shows its progress until done
  * (spec 3's acceptance row "Reopening the interface mid-run shows its progress"). The
  * product mix's run shows 24 chairs, 14 tables and 2,200. The Pareto tills benchmark's run shows
- * its front, every till from 1 to 5 (issue 400).
+ * its front, every till from 1 to 5 (issue 400). A transport plan of 800 decisions keeps a short
+ * page (issue 693).
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -323,6 +324,63 @@ test("an optimization model's run shows the best plan", async ({ page, service }
   await expect(page.locator(".results-footer")).toContainText(
     "Replications and confidence: not replicated",
   );
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+});
+
+/** A transport plan of 16 warehouses and 50 customers: 800 decisions, at most 65 not at 0. */
+function network(): Record<string, unknown> {
+  const sources = Array.from({ length: 16 }, (_, at) => `w${at + 1}`);
+  const customers = Array.from({ length: 50 }, (_, at) => `c${at + 1}`);
+  const cost = Object.fromEntries(
+    sources.map((w, i) => [
+      w,
+      Object.fromEntries(customers.map((c, j) => [c, 1 + ((7 * i + 11 * j) % 23) + i / 16])),
+    ]),
+  );
+  return {
+    format_version: "0.2",
+    meta: { name: "Network" },
+    domain: "optimization",
+    sets: { o: sources, d: customers },
+    tables: { cost: { over: ["o", "d"], values: cost } },
+    variables: [{ id: "ship", type: "continuous", lower: 0, over: ["o", "d"] }],
+    objective: {
+      sense: "minimize",
+      terms: [{ variable: "ship", coefficient: { $table: "cost" } }],
+    },
+    constraints: [
+      { id: "supply", for: ["o"], terms: [{ variable: "ship" }], op: "<=", rhs: 400 },
+      { id: "demand", for: ["d"], terms: [{ variable: "ship" }], op: ">=", rhs: 100.125 },
+    ],
+  };
+}
+
+test("a plan of 800 decisions is read on a short page (issue 693)", async ({ page, service }) => {
+  await openProject(page, service, "Network", network());
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.locator(".headline-card")).toHaveText(
+    /^The best plan reaches a goal of [\d,.]+ \(status: optimal\)\.$/,
+  );
+  // Every customer takes the same, so those left out are not smaller.
+  await expect(
+    page.getByText(/^Drawn: 16 of the largest decisions\. Left out: \d+ no larger and \d+ at 0\.$/),
+  ).toBeVisible();
+  // It was 26,189 px for as many decisions; each table now holds a page of rows.
+  const height = await page
+    .locator(".results-screen")
+    .evaluate((screen) => screen.getBoundingClientRect().height);
+  expect(height).toBeLessThan(3_200);
+
+  await page.getByRole("button", { name: "Show all 800" }).click();
+  await page.getByRole("searchbox", { name: "Filter decisions" }).fill("w16,");
+  await expect(page.getByRole("rowheader", { name: "ship[w16,c1]", exact: true })).toBeVisible();
+  await expect(page.getByText("1 to 25 of 50 decisions match")).toBeVisible();
+  await page.getByRole("button", { name: "Next decisions" }).click();
+  await expect(page.getByRole("rowheader", { name: "ship[w16,c50]" })).toBeVisible();
+  // The charts' cards are the raised level on the page's canvas (design system "Elevation").
+  await expect(page.locator(".result-chart")).not.toHaveCSS("box-shadow", "none");
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
