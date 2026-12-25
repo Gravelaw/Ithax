@@ -16,7 +16,8 @@ The list is generated, so it cannot drift from what is installed:
   records for the package's Python.
 
 The licence list is read from the source checkout, or else from ``share/ithax`` under the
-Python prefix, where the Linux package puts it with the desktop shell's crates
+Python prefix, where the Linux package puts it with the desktop shell's crates, or else from
+the package itself, where the wheel carries it
 (``ithax.service.config.default_licences_file``). A list that cannot be read leaves each
 licence to the package's metadata and lists no bundled library and no crate.
 """

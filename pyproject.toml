@@ -180,7 +180,7 @@ known-third-party = ["mcp"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", "scripts/package_linux.py", "scripts/package_wheel.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py", "scripts/mutation_report.py", "scripts/mutation_run.py", "scripts/sd_rename_cases.py", "scripts/knowledge_tree.py", "scripts/coverage_packages.py", "scripts/run_estimates.py", "scripts/reflow_specs.py"]
+files = ["src", "tests", "scripts/package_linux.py", "scripts/package_wheel.py", "scripts/installed_pins.py", "scripts/hooks", "scripts/decisions_append_only.py", "scripts/fuzz_report.py", "scripts/api_types.py", "scripts/mutation_report.py", "scripts/mutation_run.py", "scripts/sd_rename_cases.py", "scripts/knowledge_tree.py", "scripts/coverage_packages.py", "scripts/run_estimates.py", "scripts/reflow_specs.py"]
 
 # pyarrow 26.0.1 ships no type information (no py.typed, no stubs); pyarrow-stubs follows
 # pyarrow 20. Its tables are typed as Any (docs/DECISIONS.md, AKS-97).

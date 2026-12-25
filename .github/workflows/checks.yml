@@ -490,8 +490,16 @@ jobs:
       - name: Reach a first template result
         run: |
           python="$(uv tool dir)/ithax/Scripts/python.exe"
+          "$python" -I scripts/installed_pins.py dist/wheel/ithax-*-pins.txt
           "$python" -I -m ithax.install_check
+          "$(uv tool dir --bin)/ithax-mcp.exe" --help
           "$python" -I tests/linux_package/first_result.py --launcher "$(uv tool dir --bin)/ithax.exe"
+      # As README.md says: the service still runs, and Windows removes no file in use.
+      - name: Stop the service and uninstall
+        shell: powershell
+        run: |
+          Stop-Process -Id (Get-Content $env:APPDATA\ithax\service.json | ConvertFrom-Json).pid -PassThru | Wait-Process
+          uv tool uninstall ithax
       - uses: actions/upload-artifact@v4
         with:
           name: ithax-windows-preview

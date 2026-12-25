@@ -71,8 +71,15 @@ ithax
 ```
 
 The install downloads the engines (a few hundred megabytes) and needs no administrator rights;
-after it, Ithax works offline. `uv tool uninstall ithax` removes it; your projects stay in
-`%LOCALAPPDATA%\ithax` and your settings in `%APPDATA%\ithax`.
+after it, Ithax works offline. Its service keeps running for 30 minutes after you close the browser. Stop it before
+you install a newer preview or remove this one, because Windows replaces no file in use:
+
+```powershell
+Stop-Process -Id (Get-Content $env:APPDATA\ithax\service.json | ConvertFrom-Json).pid -PassThru | Wait-Process
+uv tool uninstall ithax
+```
+
+Your projects stay in `%LOCALAPPDATA%\ithax` and your settings in `%APPDATA%\ithax`.
 
 ## Development
 

@@ -284,13 +284,13 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         "--ui-dir",
         type=Path,
         help="the built interface to serve at /v1/ui/ (default: the checkout's ui/dist, else "
-        "share/ithax/ui under the Python prefix)",
+        "share/ithax/ui under the Python prefix, else the package's own)",
     )
     parser.add_argument(
         "--templates-dir",
         type=Path,
         help="the template packages to serve at /v1/templates (default: the checkout's "
-        "templates, else share/ithax/templates under the Python prefix)",
+        "templates, else share/ithax/templates under the Python prefix, else the package's own)",
     )
     arguments = parser.parse_args(argv)
     if arguments.idle_minutes is not None and not arguments.idle_minutes >= 0:
