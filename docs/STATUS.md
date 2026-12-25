@@ -53,12 +53,12 @@ table above in its closing PR.
 | M21a Run monitor, results and the remote target in the app | Planned. #116 (decided by #545), #269 (decided by #548, option A), #270, the remote target in the app (#591), and #592 and #593. Parent: #553. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
 | M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
-| Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603 and the owner's #102. |
+| Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603, the native Windows preview (#833) and the owner's #102. |
 | M24 Spec 5: reliability, calculators and workforce | In progress since 2026-12-25, beside M23i (owner decision, `docs/decisions/2026-12-25-m24-beside-m23i.md`): #778 to #783 and #630. Parent: #286. |
 | M24a, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |
 | M26c Industry packs: metals, then paint | Planned (#857), after M26b. |
-| M27 Windows through WSL 2 | Planned (#106, with #271). |
+| M27 Windows installer | Planned (#106, with #271); the native preview comes before the beta (#833, #848). |
 | M28 MCP hardening | Planned (#275, with #274, #119, #608 and #609). |
 | M29 Phase 2 release | Planned (#276). |
 | M25 Spec 5: physical models | Planned (#287). |
