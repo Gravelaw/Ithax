@@ -23,7 +23,8 @@ Python package (owner decision F7, 2026-11-13).
 - **Wrong results in earlier versions: an agent model whose time step is long for its rates.** At
   the step of a new project, an epidemic of 5,000 people peaked at 1,911 instead of 1,519, with
   no warning. Such a model now warns and suggests a step, a new model takes its step from its
-  fastest rate when its transitions are added, and the results say that the likely range covers chance, not the step (#806).
+  fastest rate when its transitions are added, and the results say that the likely range covers
+  chance, not the step (#806).
 - The largest, smallest and mean values of system dynamics and agent models now count every step.
   A peak between two recorded points was missed (#808).
 - **Wrong results in earlier versions: a server with two or more units and a failure.** An item
