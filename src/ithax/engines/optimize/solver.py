@@ -419,20 +419,15 @@ def _first(
     given: Mapping[str, object],
     stop: Callable[[], bool],
 ) -> _Answer:
-    """HiGHS's answer to the program with its rows as written, and to the program with its rows
-    in small numbers scaled (``small`` of ``_pyomo_model``) when the first has no
-    sound plan or a number is so small that HiGHS's absolute tolerances can hide a better one.
-    The better sound plan is taken, the one as written when they are as good. As written, a
-    small row is lost in a tolerance; scaled, a large right-hand side can pass what a tolerance
-    leaves for rounding (reviews of PR #866), so neither is believed alone: once one has found
-    a plan, that the other finds none proves nothing. But the scaled program's ``unbounded`` is
-    believed beside a plan. A broken plan is returned when there is no sound one."""
+    """HiGHS's answer to the program with its rows as written, and to the program with its rows in
+    small numbers scaled (``small`` of ``_pyomo_model``), when it has such a row. The better sound
+    plan is taken, the one as written when they are as good. As written, a small row is lost in a
+    tolerance; scaled, a large right-hand side can pass what a tolerance leaves for rounding
+    (reviews of PR #866), so neither is believed alone: once one has found a plan, that the other
+    finds none proves nothing. But the scaled program's ``unbounded`` is believed beside a plan. A
+    broken plan is returned when there is no sound one."""
     first = _asked(program, continuous, given, 0.0)
     if not _is_scaled(program, SMALL_ROW) or _at_a_limit(first):
-        return _told(first)
-    hides = _hidden(program, 1e-6)
-    planned = isinstance(first, _Answer) and first.planned
-    if planned and not hides and _sound(program, _told(first)):
         return _told(first)
     second: _Answer | SolverStopped = SolverStopped("cancelled")
     if not stop():
@@ -447,7 +442,7 @@ def _first(
         return (sound or plans)[0]
     # Neither has a plan: the scaled program is the closer reading, and the only one of a
     # program some of whose coefficients HiGHS took as 0.
-    if isinstance(second, SolverStopped) and not _hidden(program, 1e-9):
+    if isinstance(second, SolverStopped) and not _drops(program):
         return _told(second if second.condition == "cancelled" else first)
     return _told(second)
 
@@ -460,7 +455,7 @@ def _asked(
     is of another program."""
     try:
         found = _attempt(program, continuous, given, small=small)
-        if not found.planned or small != 0.0 or not _hidden(program, 1e-9):
+        if not found.planned or small != 0.0 or not _drops(program):
             return found
         outcome = replace(found.outcome, status="feasible", gap=None, duals=None)
         return replace(found, outcome=outcome, bound=None)
@@ -490,12 +485,11 @@ def _better(program: LinearProgram, one: _Answer, other: _Answer) -> bool:
     return gained > margin or (proven and gained >= -margin)
 
 
-def _hidden(program: LinearProgram, tolerance: float) -> bool:
-    """Whether a row that scaling changes has a coefficient within HiGHS's ``tolerance``: 1e-6
-    on a row of an integer program (1e-7 of a linear one), so that a step of 1 in its variable
-    does not show, or 1e-9, from which down it takes a coefficient as 0."""
+def _drops(program: LinearProgram) -> bool:
+    """Whether a row that scaling changes has a coefficient of 1e-9 or less, which HiGHS takes
+    as 0."""
     return any(
-        0 < abs(value) <= tolerance
+        0 < abs(value) <= 1e-9
         for row in program.constraints
         if _row_scale(row, SMALL_ROW) != 1.0
         for value in row.linear.values()

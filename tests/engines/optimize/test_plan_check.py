@@ -333,6 +333,34 @@ def test_a_gain_within_the_tolerance_is_still_unbounded() -> None:
     assert solve(LinearProgram(variables, goal, (made,))).status == "unbounded"
 
 
+@pytest.mark.parametrize("cost", [1.0, 1e-5])
+@pytest.mark.parametrize("unit", [1.0, 6e-5, 2e-6, 1e-6, 9e-7])
+def test_a_covering_limit_in_a_small_unit_keeps_its_best_plan(unit: float, cost: float) -> None:
+    """Every number is above HiGHS's tolerance, and at 1e-6 it still called 362 optimal."""
+    covers, costs = (10, 5, 16, 20), (6, 22, 27, 28)
+    names = ("x0", "x1", "x2", "x3")
+    found = solve(
+        LinearProgram(
+            tuple(
+                Variable(name, "integer", 0, 1 if name in ("x1", "x3") else 10) for name in names
+            ),
+            LinearObjective(
+                "minimize", {name: each * cost for name, each in zip(names, costs, strict=True)}
+            ),
+            (
+                LinearConstraint(
+                    "cover",
+                    {name: each * unit for name, each in zip(names, covers, strict=True)},
+                    ">=",
+                    249 * unit,
+                ),
+            ),
+        )
+    )
+    assert found.status == "optimal"
+    assert found.objective == pytest.approx(324 * cost)
+
+
 def test_unbounded_is_believed_of_the_scaled_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     real = solver._attempt
 

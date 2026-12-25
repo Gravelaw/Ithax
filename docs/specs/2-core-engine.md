@@ -656,7 +656,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
     A linear objective whose coefficients are all below 10⁻³ is multiplied in the same way where a constraint is, since a saving can be within a solver's tolerance too, and `objective` is given in the model's own numbers.
     SCIP is given both multiplied.
     HiGHS is given the objective multiplied so in every solve, and the constraints as written.
-    It is given a model with a constraint in small numbers once more, with those multiplied, when the first solve finds no plan that meets the limits, or when such a constraint holds a coefficient of 10⁻⁶ or less, HiGHS's tolerance on an integer program; not when the first solve stopped at a limit with no plan.
+    It is given a model with a constraint in small numbers once more, with those multiplied, since its tolerances can hide a better plan of the first solve; not when the first solve stopped at a limit with no plan.
     The better of the plans that meet the limits is reported, and `unbounded` when the second solve finds the model so.
     When the second solve stops with no answer, the first one's `infeasible` stands, unless such a constraint holds a coefficient of 10⁻⁹ or less.
     A plan of the model as written, in this or a later solve, is `feasible`, with no gap, when such a constraint holds a coefficient of 10⁻⁹ or less, which HiGHS takes as 0.
