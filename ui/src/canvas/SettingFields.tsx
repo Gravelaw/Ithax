@@ -13,6 +13,7 @@
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import {
+  type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -222,8 +223,14 @@ export function CommitInput({
     insert: (added) => {
       const start = input.current?.selectionStart ?? text.length;
       const end = input.current?.selectionEnd ?? start;
-      setText(text.slice(0, start) + added + text.slice(end));
-      setCaret({ at: start + added.length });
+      // Tab into the box selects all of it, which nobody chose to replace: the name goes last.
+      const all = start === 0 && end === text.length;
+      const before = text.slice(0, all ? end : start);
+      const after = text.slice(end);
+      // Never joined to a name or a number beside it.
+      const name = `${/\w$/.test(before) ? " " : ""}${added}`;
+      setText(before + name + (/^\w/.test(after) ? " " : "") + after);
+      setCaret({ at: before.length + name.length });
     },
     commit,
   }));
@@ -1239,13 +1246,15 @@ export function SettingField({
   return <TextSetting ctx={ctx} setting={setting} segments={segments} required={required} />;
 }
 
-/**
- * An expression of a system dynamics model (spec 5 "System dynamics"), as text, with a list
- * that puts the name of an item or a parameter in it at the caret. The service says what is
- * wrong with it (E403, E404, E405).
- */
+/** What a click on an item sends to an expression in focus: its name (`graph/naming.ts`). */
 export const NAME_EVENT = "ithax-name";
 
+/**
+ * An expression of a system dynamics model (spec 5 "System dynamics"), as text, with a list of
+ * the names it can use and a button that puts the chosen one in it at the caret. The list alone
+ * puts in nothing, since the arrow keys choose each name they pass. The service says what is wrong
+ * with the expression (E403, E404, E405).
+ */
 function ExpressionField({
   ctx,
   setting,
@@ -1260,6 +1269,12 @@ function ExpressionField({
   const busy = useBusy();
   const id = useId();
   const draft = useRef<Draft>(null);
+  const [picked, setPicked] = useState("");
+  // The box commits when it is left; so does leaving what stands beside it.
+  const leave = (event: FocusEvent<HTMLElement>) => {
+    const beside = event.currentTarget.closest("[data-draft]");
+    if (!beside?.contains(event.relatedTarget)) draft.current?.commit();
+  };
   const issues = ctx.issues.get(pointer(segments));
   // An item clicked on the canvas (`graph/naming.ts`).
   const field = useRef<HTMLSpanElement>(null);
@@ -1272,6 +1287,10 @@ function ExpressionField({
   const items = components(ctx.model)
     .map((item) => item.id)
     .filter((name) => name !== ctx.component.id);
+  const given = parameters(ctx.model).map(([name]) => `$${name}`);
+  const builtIn = ["time"];
+  // One that has gone from the model since is no longer chosen.
+  const chosen = [...items, ...given, ...builtIn].includes(picked) ? picked : "";
   const unit = setting.name === "rate" ? timeUnit(ctx.model) : null;
   const hint = unit === null ? {} : { hint: `per ${unit}`, hintId: `${id}-unit` };
   return (
@@ -1291,24 +1310,32 @@ function ExpressionField({
             return clear(ctx, segments);
           }}
         />
-        <select
-          aria-label={`Insert a name into ${nameOf(setting)}`}
-          value=""
-          {...lock(ctx.readOnly, busy)}
-          onChange={(event) => draft.current?.insert(event.target.value)}
-          onBlur={(event) => {
-            const beside = event.currentTarget.closest("[data-draft]");
-            if (!beside?.contains(event.relatedTarget)) draft.current?.commit();
-          }}
-        >
-          <option value="">Insert a name</option>
-          <NameOptions label="In the model" names={items} />
-          <NameOptions
-            label="Parameters"
-            names={parameters(ctx.model).map(([name]) => `$${name}`)}
-          />
-          <NameOptions label="Built in" names={["time"]} />
-        </select>
+        <span className="expression-names">
+          <select
+            aria-label={`Name to insert into ${nameOf(setting)}`}
+            value={chosen}
+            {...lock(ctx.readOnly, busy)}
+            onChange={(event) => setPicked(event.target.value)}
+            onBlur={leave}
+          >
+            <option value="">Choose a name</option>
+            <NameOptions label="In the model" names={items} />
+            <NameOptions label="Parameters" names={given} />
+            <NameOptions label="Built in" names={builtIn} />
+          </select>
+          <button
+            type="button"
+            className="secondary small-button"
+            {...lock(ctx.readOnly || chosen === "", busy)}
+            onBlur={leave}
+            onClick={() => {
+              draft.current?.insert(chosen);
+              setPicked("");
+            }}
+          >
+            Insert
+          </button>
+        </span>
       </span>
     </Field>
   );

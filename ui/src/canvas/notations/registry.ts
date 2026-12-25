@@ -30,11 +30,18 @@ export interface Notation {
   /** Whether a run goes by a fixed `time_step` (spec 5 "Stepped domains"): its experiments
    *  hold one, and no `search`. */
   stepped: boolean;
+  /** Whether the model holds a `time_unit`, the unit of time in its expressions (spec 5). */
+  hasTimeUnit: boolean;
   /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
   wholeModelMeasures: boolean;
 }
 
-const shared = { noExperiments: null, stepped: false, wholeModelMeasures: false } as const;
+const shared = {
+  noExperiments: null,
+  stepped: false,
+  hasTimeUnit: false,
+  wholeModelMeasures: false,
+} as const;
 
 /** The nouns of a model made of components. */
 const COMPONENT_NOUNS = nouns({
@@ -82,6 +89,7 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Stocks and flows", hint: "Amounts fill and drain over time." },
     first: "stock",
     stepped: true,
+    hasTimeUnit: true,
     nouns: ITEM_NOUNS,
   },
   {
