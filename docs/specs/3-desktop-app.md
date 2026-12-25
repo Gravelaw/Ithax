@@ -154,6 +154,11 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
     The archive stays, for an installed menu entry and commands.
 - **Windows:** natively (owner decision of 2026-12-25 on #848, `docs/decisions/2026-12-25-native-windows.md`).
   The preview, before the beta, is the Python wheel with the interface in it, started with one command in the browser (#833).
+  - **The wheel.** `scripts/package_wheel.py` builds `ithax-<version>-py3-none-any.whl`, with the built interface, the templates and the licence list in the package itself (`ithax/_share`), where the service looks after the checkout's folders and the Python prefix's `share/ithax`, and beside it `ithax-<version>-pins.txt`, the versions `uv.lock` holds and CI tests.
+    A plain build of the wheel carries none of them, so a developer's install needs no Node.
+  - **Install.** `uv tool install --python 3.13 --overrides ithax-<version>-pins.txt <the wheel>` puts Ithax in an environment of its own, with uv's own Python, and two commands on the path: `ithax`, the launcher, which opens the interface in the default browser, and `ithax-mcp`, the MCP server.
+    It needs no administrator rights; it downloads the dependencies, so unlike the Linux package it needs a network to install, and none to run.
+  - **Checked** in CI on Windows: the install, its engines, and a first template result through the command `ithax`.
   M27 adds an installer and the desktop window; code signing is decided before it (B5).
   WSL 2, with the Linux package or the AppImage, is the fallback.
 - **Engines:** Phase 1 engines are bundled; an environment manager is introduced with the first Phase 3 engine, so later physics engines can be added without reinstalling the app.
@@ -1194,6 +1199,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.

@@ -259,12 +259,14 @@ def _licence(name: str, distribution: metadata.Distribution, recorded: Mapping[s
 
 
 def _packages(record: Mapping[str, Any], installed: _Found) -> list[dict[str, str]]:
-    listed = record.get("distributions")
-    recorded = (
-        {normalise(str(name)): entry for name, entry in listed.items()}
+    # The Linux package's, and what only native Windows needs besides (#833).
+    lists = (record.get("windows_distributions"), record.get("distributions"))
+    recorded = {
+        normalise(str(name)): entry
+        for listed in lists
         if isinstance(listed, Mapping)
-        else {}
-    )
+        for name, entry in listed.items()
+    }
     found = runtime_distributions([str(name) for name in recorded], installed)
     rows = [
         {
