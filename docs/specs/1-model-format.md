@@ -80,7 +80,7 @@ Two passes, both run before any engine starts:
 
 The JSON Schema checks only the top-level keys, the JSON type of each top-level value, and that every component, connection, parameter and experiment entry is an object with its required keys of the right JSON type.
 Identifiers and names (`domain`, a component's `type`, `metric`, `run.engine`) are typed as plain strings and component settings (`params`) as a plain object, with no patterns and no per-type required lists; quantities, plain numbers and the enumerated words (a parameter's or variable's `type`, `sense`, `op`, `run.target` and `run.fidelity`) may be any JSON value in the schema.
-This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
+This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206, W207, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
 The schema is `src/ithax/model/schema.json`; `GET /v1/schema` serves it (spec 3).
 Component type descriptions (settings, ports) come from the adapter's `Capabilities`; the model layer carries a type catalogue for each domain that has components (`process` from spec 2's block reference, the others from spec 5), and the adapter's `capabilities()` must equal it (tested).
 Flow rates for W201 are propagated from sources: a probability branch multiplies by weight/total, a batch divides by `size`, an unbatch multiplies by it, merges add; where a rate cannot be propagated (shortest-queue branches, stores, timeouts, and loss points: a `queue` with `on_full: discard`, or a source whose next block has a finite capacity, since either admits less than the offered rate) the check is skipped for every server downstream.
@@ -575,6 +575,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W204 | meaning | A `process` model with no components, or a `chain` with no `models` (at `/models`; #445): it loads, and a new project of either starts this way, but a run has nothing to simulate. A warning, so a run of it is not refused; for a process model the Canvas disables Run instead (spec 3), and the interface does not open a chain. W204 is not in the run response; carrying warnings there is deferred to #191 (Phase 3) (#95; owner decision #188, option A) |
 | W205 | all | More warnings than a model's issues may hold, none of those left out an error ("Validation"); at the whole file (#702) |
 | W206 | meaning | A `schedule` and its target disagree on how many units there are: the target's `capacity` is above that of every shift, so some units never work, or a shift's is above the target's, so the shift gets fewer than it asks for (spec 2 "Schedule"); at the schedule's `shifts`, with both numbers (#803). Silent when the fullest shift uses exactly the target's `capacity`; how long an experiment runs is not read |
+| W207 | meaning | An `agent` experiment's `time_step` is long for the model's rates: the rates out of a state, added up and with a `contact` share of 1, times the step can pass 0.1 with the values at `value` or in a scenario the experiment runs; at `/experiments/<n>/time_step`, with a shorter step to use (spec 5 "Agent-based models", Steps that are too long; #806) |
 | W210 | run | Results were still changing after warm-up; lengthen `warmup` |
 | W211 | run | An optimization's plan is one of several that reach the same objective: the HiGHS adapter found a second (spec 2 "Mathematical optimization in the model file", alternate optima; #176, owner option B) |
 | W212 | run | A `system_dynamics` run repeated at half its step moved a key number by more than 1% of its measure's size, or stopped: the step is too long, at `/experiments/<n>/time_step`; both values are given (spec 5 "System dynamics", Steps that are too long; #805) |
@@ -721,7 +722,7 @@ How the experiment manager fills `summary.json` for a process run (AKS-102, prop
 - **Differences.** `differences` holds the paired scenario differences of spec 2 "Between scenarios": one entry for each pair of scenarios, in the experiment's order (the first with the second, the first with the third and so on, then the second with the third), written `{"scenario": <later id>, "against": <earlier id>, "metrics": {<metric>: {mean, half_width, unit, n, separated}}}`.
   Each difference is `scenario` minus `against`; `separated` is `true` when the interval excludes zero.
   With one scenario, `differences` is empty.
-- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206, W500 and W520; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
+- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206, W207, W500 and W520; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
 - **Fidelity label.** "<fidelity, capitalised>: <replications> replications of <length>, <confidence × 100>% confidence".
   The length is written as a whole number in the largest Phase 1 time unit that gives one (`d`, `h`, `min`, `s`), and otherwise in seconds; `200 h` is "200 h" and `48 h` is "2 d".
   The percentage drops a trailing `.0` ("95%", "97.5%").
@@ -878,6 +879,7 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.
+- 2026-12-25, an agent step that is long for its rates (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Validation issues" adds W207.
 - 2026-12-25, numbers too far apart for a solver (#787, M23i; `docs/decisions/2026-12-25-a-warning-for-numbers-far-apart.md`): "Validation issues" adds W520.
 - 2026-12-25, a capacity and its shifts (#803, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Validation issues" adds W206, and W201's hint names the setting that holds the block back; its arrivals are averaged over the run when that is shorter than a period, as the capacity already was.
 - 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.

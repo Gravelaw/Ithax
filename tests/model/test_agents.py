@@ -195,3 +195,61 @@ def test_a_negative_rate_through_a_parameter_is_e123(where: str) -> None:
     else:
         document["experiments"][0]["scenarios"] = [{"id": "neg", "set": {"beta": "-1 1/d"}}]
     assert codes(document) == [("E123", "/components/1/params/rate")]
+
+
+# --- W207: a step that is long for the rates (#806) ------------------------------------
+
+
+def fast(step: str = "1 d", beta: str = "1.5 1/d") -> dict[str, Any]:
+    document = sir()
+    document["parameters"]["beta"]["value"] = beta
+    document["experiments"][0]["time_step"] = step
+    return document
+
+
+@pytest.mark.parametrize(
+    ("beta", "step", "reach", "suggested"),
+    [
+        ("1.5 1/d", "1 d", "1.5", "0.05 d"),
+        ("1.01 1/d", "0.1 d", "0.101", "0.05 d"),
+        ("1 1/h", "1 h", "1", "0.1 h"),
+        ("1 1/min", "1 d", "1440", "4.32 s"),
+    ],
+)
+def test_a_step_that_is_long_for_the_rates_warns_with_a_shorter_one(
+    beta: str, step: str, reach: str, suggested: str
+) -> None:
+    [issue] = issues(fast(step, beta))
+    assert (issue.code, issue.severity, issue.component) == ("W207", "warning", None)
+    assert issue.path == "/experiments/0/time_step"
+    assert f"'susceptible' of 'people' ('infection') times the step can reach {reach}," in (
+        issue.message
+    )
+    assert issue.hint == f"Use a 'time_step' of {suggested} or shorter."
+    assert codes(fast(suggested, beta)) == []
+
+
+def test_a_rate_times_the_step_of_a_tenth_does_not_warn() -> None:
+    assert codes(fast("0.1 d", "1 1/d")) == []
+
+
+def test_the_rates_out_of_one_state_add_up_and_a_move_to_itself_does_not_count() -> None:
+    document = fast("0.1 d", "0.6 1/d")
+    again = copy.deepcopy(document["components"][1])
+    again["id"] = "vaccination"
+    again["params"].update(to="recovered", rate="0.6 1/d")
+    document["components"].append(again)
+    [issue] = issues(document)
+    assert "('infection' and 'vaccination') times the step can reach 0.12" in issue.message
+    again["params"]["to"] = "susceptible"
+    assert codes(document) == []
+
+
+def test_the_step_is_judged_in_every_scenario_that_runs() -> None:
+    document = fast("0.1 d", "0.5 1/d")
+    document["experiments"][0]["scenarios"] = [
+        {"id": "mild", "set": {}},
+        {"id": "severe", "set": {"beta": "3 1/d"}},
+    ]
+    [issue] = issues(document)
+    assert "rates in scenario 'severe'" in issue.message and "can reach 0.3" in issue.message

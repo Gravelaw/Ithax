@@ -694,6 +694,65 @@ def test_a_new_stepped_experiment_never_copies_one_the_batch_removed(
     assert (made["length"], made["time_step"]) == times
 
 
+PEOPLE = {
+    "edit": "add_component",
+    "id": "people",
+    "type": "population",
+    "params": {"count": 10, "states": ["well", "ill"], "initial": {"well": 9, "ill": 1}},
+}
+
+
+RUN_ON_MESA = {"target": "local", "fidelity": "standard", "engine": "mesa"}
+
+
+def falling_ill(rate: str = "1.5 1/d") -> dict[str, Any]:
+    moves = {"population": "people", "from": "well", "to": "ill", "rate": rate, "contact": "ill"}
+    return {"edit": "add_component", "id": "falls_ill", "type": "transition", "params": moves}
+
+
+def grown(model: dict[str, Any], *edits: dict[str, Any]) -> dict[str, Any]:
+    outcome = apply_edits(model, list(edits), AGENT_TYPES)
+    assert outcome.issues == () and outcome.model is not None
+    return outcome.model
+
+
+def step_after(model: dict[str, Any], *edits: dict[str, Any]) -> str:
+    step: str = grown(model, *edits)["experiments"][0]["time_step"]
+    return step
+
+
+def test_a_new_agent_model_takes_its_step_from_its_fastest_rate() -> None:
+    """#806: a new model stepped by a day, whatever its rates."""
+    new = stepped("agent")
+    assert step_after(new, PEOPLE, falling_ill()) == "0.05 d"
+    assert step_after(grown(new, PEOPLE), falling_ill()) == "0.05 d"
+    assert load_document(grown(new, PEOPLE, falling_ill())).issues == ()
+    engine = {"edit": "set_path", "path": "/run", "value": RUN_ON_MESA}
+    assert step_after(new, PEOPLE, falling_ill(), engine) == "0.05 d"
+
+
+@pytest.mark.parametrize("rate", ["0.1 1/d", "1 1/s"])
+def test_a_new_agent_model_keeps_its_step_when_it_is_short_or_the_rates_need_too_many(
+    rate: str,
+) -> None:
+    assert step_after(stepped("agent"), PEOPLE, falling_ill(rate)) == "1 d"
+
+
+def test_a_step_that_was_chosen_is_never_changed() -> None:
+    new = stepped("agent")
+    chosen = {"edit": "set_experiment", "id": "base", "time_step": "1 d"}
+    assert step_after(new, PEOPLE, falling_ill(), chosen) == "1 d"
+    other = grown(new, {**chosen, "time_step": "0.5 d"})
+    assert step_after(other, PEOPLE, falling_ill()) == "0.5 d"
+    made = grown(new, PEOPLE, falling_ill())
+    back = grown(made, chosen)
+    assert step_after(back, {**falling_ill("9 1/d"), "id": "second"}) == "1 d"
+
+
+def test_a_rate_that_cannot_be_read_leaves_the_new_step() -> None:
+    assert step_after(stepped("agent"), PEOPLE, falling_ill("fast")) == "1 d"
+
+
 def test_a_step_in_a_process_model_is_e180() -> None:
     issue = rejected(shop(), {"edit": "set_experiment", "id": "base", "time_step": "1 s"})
     assert "time_step" in issue["message"]

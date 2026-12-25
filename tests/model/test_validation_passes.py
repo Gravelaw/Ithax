@@ -181,6 +181,7 @@ FIXTURES: dict[tuple[str, str], tuple[str, Change]] = {
     ("setting_issues", "agent"): ("E124", lambda d: _agents(d, population="nobody")),
     ("reference_issues", "agent"): ("E150", lambda d: _agents(d, rate={"$param": "missing"})),
     ("agent_issues", "agent"): ("E402", lambda d: _agents(d, to="gone")),
+    ("agent_step_issues", "agent"): ("W207", lambda d: _agents(d, rate="20 1/d")),
     ("range_issues", "agent"): ("E123", lambda d: _agents(d, rate="-1 1/d")),
 }
 #: Applied rows that a file of a stepped domain cannot reach, and why.
@@ -191,6 +192,9 @@ UNREACHABLE = {
     ),
     ("system_dynamics_issues", "agent"): "it checks system_dynamics models only",
     ("agent_issues", "system_dynamics"): "it checks agent models only",
+    ("agent_step_issues", "system_dynamics"): (
+        "it reads agent rates; a system_dynamics run is checked at half its step (W212)"
+    ),
     ("range_issues", "system_dynamics"): (
         "no system_dynamics setting has a minimum, an item count or shifts: each is an "
         "expression or a stock's id"

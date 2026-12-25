@@ -44,8 +44,9 @@ from ithax.model.catalogue import AGENT_TYPES
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import Component, Model, ParamRef, Scenario
+from ithax.model.steps import step_in_words, step_unit
 from ithax.model.streams import agent_generator
-from ithax.model.units import Quantity
+from ithax.model.units import UNIT_SIZES, Quantity
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["INPUT_FILE", "MesaAdapter"]
@@ -92,6 +93,7 @@ class MesaAdapter:
             "steps": int(grid.length / grid.time_step),
             "record_every": int(grid.record_interval / grid.time_step),
             "step_exact_s": [grid.time_step.numerator, grid.time_step.denominator],
+            "method": _method(grid.time_step),
             "warmup_steps": math.ceil(grid.warmup / grid.time_step),
             "scenarios": [_scenario(model, scenario) for scenario in experiment.scenarios],
         }
@@ -143,7 +145,9 @@ class MesaAdapter:
 
         replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
         timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
-        return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])
+        method = read_json_object_file(workdir / INPUT_FILE)["method"]
+        tables = {"replications": replications, "timeseries": timeseries}
+        return Results(tables=tables, warnings=[], method=method)
 
 
 def _scenario(model: Model, scenario: Scenario) -> dict[str, Any]:
@@ -227,6 +231,13 @@ def _replication(
         if released:
             wellmixed.discard()  # the emptied model, before the next build freezes what is alive
     return found if released else None
+
+
+def _method(step: Fraction) -> str:
+    """The method in the label (spec 5): the step, and what the range beside it leaves out."""
+    unit = step_unit(step)
+    words = step_in_words(step / UNIT_SIZES[unit], unit)
+    return f"step {words} (the range covers chance, not the step)"
 
 
 def _series(scenario: Mapping[str, Any], replication: int, found: Recorder) -> list[Series]:

@@ -11,8 +11,9 @@ import math
 from fractions import Fraction
 
 from ithax.model.exact import to_float
+from ithax.model.units import UNIT_SIZES
 
-__all__ = ["MAX_SHARE", "shorter_step", "step_share"]
+__all__ = ["MAX_SHARE", "shorter_step", "step_in_words", "step_share", "step_unit"]
 
 _LEADING = (1, 2, 4, 5, 10)
 #: The smallest share of a step ever suggested: past it, the estimate is no guide.
@@ -40,3 +41,25 @@ def shorter_step(step: Fraction, share: int, unit: str) -> str:
         return f"1/{share} of it"
     text = f"{number:.12g}"
     return f"{text} {unit}" if Fraction(text) == exact else f"about {number:.6g} {unit}"
+
+
+def step_unit(step: Fraction) -> str:
+    """The largest time unit in which ``step`` (in seconds) is a decimal of at most two
+    places, so 8,640 s is in days (0.1 d) and 90 s in minutes; seconds when none is."""
+    for unit in ("d", "h", "min"):
+        if (step / UNIT_SIZES[unit] * 100).denominator == 1:
+            return unit
+    return "s"
+
+
+def step_in_words(step: Fraction, unit: str) -> str:
+    """``step`` (in ``unit``) as the label writes it: a unit fraction as "1/64 d", else its
+    decimal (spec 5 "The method in the label")."""
+    if step.numerator == 1 and step.denominator > 1:
+        return f"1/{step.denominator} {unit}"
+    if step.denominator == 1:
+        return f"{step.numerator} {unit}"
+    number = to_float(step)
+    if number is None:
+        raise ValueError(f"{step} is beyond the largest float")
+    return f"{number!r} {unit}"
