@@ -135,7 +135,7 @@ Deferred: spec 6 "Deferred domains" names the candidates and the benchmark to us
 
 ## Rolling
 
-From the rolling-mill reference case (spec 6); P3-1 builds the calculators and the Sketch rolling template (#315). Each calculator needs a published worked example before it is offered (rule 2). A calculator whose formula is implicit in one unknown names, in its row, the unknown, its bracket and the bracket's source (build guide rule 7, #310); these are filled in before P3-1 starts. Quadrature and ODE integration (Orowan's equation, Tomé–Voce means) and dense linear algebra (the prototype's chatter matrix) are not calculators: they go to engines.
+From the rolling-mill reference case (spec 6); M37 (once the placeholder P3-1) builds the calculators and the Sketch rolling template (#315). Each calculator needs a published worked example before it is offered (rule 2). A calculator whose formula is implicit in one unknown names, in its row, the unknown, its bracket and the bracket's source (build guide rule 7, #310); these are filled in before M37 starts. Quadrature and ODE integration (Orowan's equation, Tomé–Voce means) and dense linear algebra (the prototype's chatter matrix) are not calculators: they go to engines.
 
 | Id | Effect | Standard model | Engine | Annex | Evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -242,6 +242,10 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 - [ ] A library value without a source or licence is E458.
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`): the Rolling group is M37, and M38 builds the first calculators for alloys and gases.
 
 2026-12-04, owner decisions by the owner's delegated judge (#121):
 

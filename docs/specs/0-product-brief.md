@@ -40,7 +40,7 @@ Every domain is in scope: process, systems, people, and the full range of physic
 | 3a | Performance: low- and mid-tier optimization (F6), with improvements made upstream in the engines first (C4) | All |
 | 4 | The cluster (Slurm) run target; graphics detection on Windows and macOS (D7); further multi-objective methods (B1) | 1 and 3 |
 
-Phase 3's order is spec 6's placeholder milestones, P3-1 to P3-5, then its unordered backlog of annexes and spec 5's Phase 3 items (#315, 2026-12-04); spec 6 is the single place it is kept. No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
+The build guide's "Milestones" is the single place where the order of Phase 3 is kept (proposed, #942; before it, #315's placeholders). No outside pull requests or contributors are taken until Phase 4 is complete (C9). Every phase keeps cheap performance budgets and regression checks (C4), and agent walkthroughs in assigned roles are a gate in every phase (C1). The phase letters are owner decisions of 2026-11-13 (F1, C4).
 
 **Many industries, one set of parts.** What industries share, such as blending materials to meet limits, is built once as generic modules. An industry pack puts names, units, example rules, sample data and lessons on top, and holds no code; an organisation's own rules stay in its own file. Metals and then paint come first, a reading of the owner's examples of 2026-12-25 (`docs/decisions/2026-12-25-generic-modules-and-packs.md`; spec 8).
 
@@ -49,6 +49,13 @@ Phase 3's order is spec 6's placeholder milestones, P3-1 to P3-5, then its unord
 **What Phase 1 does not do.** Phase 1 covers machines and people as resources, materials as stock, and movement as transport time. Physical movement, material behaviour and physics arrive in Phases 2 and 3. Phase 1 runs on the user's own machine only: the remote target arrives in Phase 2 and the cluster target in Phase 4 (owner decision A1, 2026-11-09). Phase 1 closes as Phase 1a, with release v0.1.0 (F7), which the owner tags (2026-11-15 item 2).
 
 **Release 1.0** holds queues, plans, blending and schedules, and it runs on Windows. Physical and multibody models, routing, forecasting and physics follow one at a time (owner decision, 2026-12-25, #849, `docs/decisions/2026-12-25-what-release-1-0-holds.md`; Windows is native, #848).
+
+
+**Every domain has a place.** The owner's goal is a full product for all domains (2026-12-25, `docs/decisions/2026-12-25-every-domain-planned.md`). The build guide's "Milestones" lists them, and their order is with the owner (#942). #940 lists domains that still need a research note, and #941 those that wait for something named.
+
+- **What Ithax can be better at in every domain:** free with no size cap, private and offline, one readable file across domains, and a result that says how far to trust it.
+- **What it will not match, and says so:** the largest optimisation models, 3D scale, certified use, and property data that is sold.
+- **Two facts are shown for each domain, never one word:** *checked*, and *used by N people*, with 0 shown as 0. A domain is checked when it has an engine or calculator with its licence record, two known answers in CI with one of them published, use in the app by pointer, a template with a lesson, the assistant with a parity test, and a guide page. No domain has all six on 2026-12-25.
 
 **Releases.** Versions are semantic, with a changelog (`CHANGELOG.md`). v0.1.0 follows Phase 1a's correctness and data safety. Within 0.x, the model format and the `/v1` API change only additively (owner decision F7, 2026-11-13). Each milestone's close from M23 on is an unannounced pre-release, `v0.2.0-alpha.<n>`, and `v0.2.0-beta.1` is the beta checkpoint after M21c; the compatibility promise binds released versions only, and a pre-release is not one (owner decision, 2026-12-17, `docs/decisions/2026-12-17-replan-releases.md`; the build guide's "Milestones" says who prepares and who publishes them).
 
@@ -195,6 +202,7 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 Unreleased:
 
+- 2026-12-25, the expert council's second round (owner request; `docs/decisions/2026-12-25-every-domain-planned.md`): "Scope and build order" says that every domain has a place, what Ithax can and cannot be better at, and which two facts are shown for each domain.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Scope and build order", "Platform and hardware" and "Risks and open items" say that Windows runs natively, a preview before the beta and an installer in M27, with WSL 2 as the fallback.
 - 2026-12-25, owner decision (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`): "Scope and build order" says what release 1.0 holds.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Scope and build order" says how one set of modules serves many industries, and names what Ithax does not try to be the best at; "AI access" says that what an assistant reads goes to its provider.

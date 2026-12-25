@@ -160,7 +160,16 @@ From the research, the CI trial (#228, run 43938942488 at head `e94ef9b`), the F
 - The adapter writes `model.mo` and a `.mos` script that sets `--fmiFlags=s:cvode` and calls `buildModelFMU(..., version = "2.0", fmuType = "cs", platforms = {"static"})` with every argument stated, since the API's defaults (`fmuType = "me"`, `platforms = {"static"}`) differ from the user's guide. Without the flag, the trial's FMU stepped with forward Euler at the communication step (largest error 3.87e-2 m at 0.01 s); with it, CVODE (relative tolerance 1e-6) gave 2.08e-7 m. The label names CVODE and its tolerance. FMUs are cached in the project, keyed by the generated file's SHA-256 and the OpenModelica version. FMPy runs the FMU only in the run worker.
 - The mass–spring–damper benchmark of the export passes when x stays within 1e-5 m of the closed form over 10 s at a communication step of 0.01 s, with CVODE.
 - **What an FMU contains** (#277). The CVODE FMU carries SUNDIALS 5.4.0 (`libsundials_cvode.so.5`, `libsundials_nvecserial.so.5`) beside the model library, found through `RUNPATH $ORIGIN`, so it runs where OpenModelica is not installed (CI runs 43938942488 and 44013052146). It carries no licence or notice file. A template or package that ships an FMU adds SUNDIALS's BSD-3-Clause `LICENSE` and `NOTICE` and the OpenModelica runtime's notice to its notices.
-- **Installation** (#236). OpenModelica is installed on request, with documented apt steps for Linux and WSL 2 (native Windows steps are M27's to write), and needs a C toolchain. Without it, physical models run only from FMUs Ithax built and cached. A project accepts only FMUs Ithax built: an FMU from elsewhere is native code from a third party.
+- **Installation** (#236). OpenModelica is installed on request. The plan is an add-on from conda packages (M51, spec 9), once a trial there matches the benchmark, as a reading that keeps #236's "on request"; until then, with documented apt steps for Linux and WSL 2 (native Windows steps are M27's to write), and needs a C toolchain. Without it, physical models run only from FMUs Ithax built and cached. A project accepts only FMUs Ithax built: an FMU from elsewhere is native code from a third party.
+
+**To be added before M25 starts** (the study of Modelica tools, 2026-12-25, `docs/research/council-2026-12-25/coverage/tools-modelica.md`). Each issue holds its known answers:
+
+- Inputs that change with time, and `degC` for a temperature (#932).
+- A model that cannot start says why, in the user's words, and "start at rest" is offered (#934).
+- A run repeats itself at a tighter tolerance, and a study builds the FMU once (#935).
+- A physical model saved as an FMU (#937). FMUs from elsewhere stay refused (#236).
+
+Signals, a simple controller and events (#933) follow in M42.
 
 ### Multibody (Specified, #231)
 
@@ -362,6 +371,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
+- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
 - 2026-12-25, the step of an agent model (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Agent-based models" adds "Steps that are too long", with W207 and the step of a new model; the label states an agent run's step; "Benchmarks" adds the fast SIR peak.
 - 2026-12-25, a step that is too long, and statistics over every step (#805, #808, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Statistic definitions" takes `max`, `min`, `time_of_max` and `mean` over every step, not over the records; "System dynamics" repeats a run at half its step, with W212 when a key number moves, and E409 names the step when the values swung further each step; "Benchmarks" adds the two-stock cycle and the stock that empties.
