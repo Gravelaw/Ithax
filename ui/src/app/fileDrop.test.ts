@@ -1,6 +1,6 @@
-import { createEvent, fireEvent } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
-import { ignoreDroppedFiles } from "./fileDrop";
+import { createEvent, fireEvent, renderHook } from "@testing-library/react";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { ignoreDroppedFiles, useFileDrop } from "./fileDrop";
 
 /** Fires a drag event on `on`; whether it was stopped, and the effect the drag then shows. */
 function drag(kind: "dragEnter" | "dragOver" | "drop", on: Element, types: string[]) {
@@ -43,5 +43,18 @@ describe("a file dropped on the window", () => {
       stopped: false,
       effect: "copy",
     });
+  });
+});
+
+describe("a drop area for files", () => {
+  it("covers itself as the drag enters, before the next event", () => {
+    const { result } = renderHook(() => useFileDrop<HTMLDivElement>(vi.fn()));
+    const area = document.body.appendChild(document.createElement("div"));
+    result.current.area.ref.current = area;
+    // Not through `fireEvent`, which draws what waits: a drop may come first on a busy page.
+    const enter = new Event("dragenter", { bubbles: true });
+    area.dispatchEvent(Object.assign(enter, { dataTransfer: { types: ["Files"] } }));
+    expect(result.current.over).toBe(true);
+    area.remove();
   });
 });

@@ -4,7 +4,7 @@
  */
 
 import { CheckCircleIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
 import { useMounted } from "../components/useMounted";
@@ -76,53 +76,72 @@ export function useRun(
 }
 
 /**
- * Run, and before it why it waits, so that Run keeps its place at the bar's end while a press
- * that also saves a field is under way. The count of errors goes to them where `onErrors` can.
+ * Why Run waits, which describes it. It comes and goes, and so does the save state: both stand
+ * first in the bar, so that Undo and what follows it keep their places (issue 799), and Tab
+ * visits it where it is drawn (WCAG 2.4.3). The count of errors goes to them where `onErrors` can.
  */
+export function RunReason({ state, onErrors }: { state: SessionState; onErrors?: () => void }) {
+  const blocked = runBlocked(state);
+  if (blocked === null) return null;
+  const error = blocked.pointer === "errors";
+  const look = `run-reason${error ? " run-reason-error" : ""}`;
+  return error && onErrors !== undefined ? (
+    <button type="button" id="run-reason" className={`link ${look}`} onClick={onErrors}>
+      {blocked.reason}
+    </button>
+  ) : (
+    <span id="run-reason" className={look}>
+      {blocked.reason}
+      {state.checking && !state.saving ? <Seconds /> : null}
+    </span>
+  );
+}
+
+/** Run, described by the `RunReason` of its bar while it waits. */
 export function RunButton({
   state,
   what,
   onRun,
-  onErrors,
 }: {
   state: SessionState;
   /** What is run, for the pointer. */
   what?: string;
   onRun: () => void;
-  onErrors?: () => void;
 }) {
   const blocked = runBlocked(state);
-  const error = blocked?.pointer === "errors";
-  const look = `run-reason${error ? " run-reason-error" : ""}`;
   return (
-    <span className="run-wrap">
-      {error && onErrors !== undefined ? (
-        <button type="button" id="run-reason" className={`link ${look}`} onClick={onErrors}>
-          {blocked?.reason}
-        </button>
-      ) : blocked ? (
-        <span id="run-reason" className={look}>
-          {blocked.reason}
-          {state.checking && !state.saving ? <Seconds /> : null}
-        </span>
-      ) : null}
-      <button
-        type="button"
-        className="primary run"
-        aria-disabled={blocked !== null}
-        aria-describedby={blocked ? "run-reason" : undefined}
-        data-blocked={blocked?.pointer}
-        title={blocked?.reason ?? what}
-        onClick={onRun}
-      >
-        <PlayIcon aria-hidden="true" size={16} weight="fill" />
-        Run
-      </button>
-    </span>
+    <button
+      type="button"
+      className="primary run"
+      aria-disabled={blocked !== null}
+      aria-describedby={blocked ? "run-reason" : undefined}
+      data-blocked={blocked?.pointer}
+      title={blocked?.reason ?? what}
+      onClick={onRun}
+    >
+      <PlayIcon aria-hidden="true" size={16} weight="fill" />
+      Run
+    </button>
   );
 }
 
-export function SaveState({ state }: { state: SessionState }) {
+/** The start of a bar: why its Run waits, `null` in a bar without Run, then the save state. */
+export function SaveState({
+  state,
+  reason = <RunReason state={state} />,
+}: {
+  state: SessionState;
+  reason?: ReactNode;
+}) {
+  return (
+    <>
+      {reason}
+      <Saved state={state} />
+    </>
+  );
+}
+
+function Saved({ state }: { state: SessionState }) {
   if (state.failing) {
     return (
       <span className="save-state save-failing" role="status">

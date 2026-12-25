@@ -20,7 +20,7 @@
  *   session and rules as the Canvas (`ModelFrame.tsx`). Before a column becomes a service
  *   or process time (a server's `service`, a delay's `time`) the screen asks "Does this
  *   column include time spent waiting?" (flows B7b): No sets it; Yes or Not sure shows the
- *   warning, and only "Use it anyway" sets it.
+ *   warning, and only "Use it anyway" sets it. What was set is said beside the button.
  *
  * - **Other windows.** A `data` event on the project's events (an import, a removal or a
  *   unit change anywhere; issue 266) reads the listing again, so it shows without a reload.
@@ -29,7 +29,7 @@
  * One data request at a time: its controls are unavailable until it is answered.
  */
 
-import { TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import {
   type ChangeEvent,
   type Ref,
@@ -63,8 +63,10 @@ import {
   settingEdit,
   settingPlaceWords,
   TIME_UNITS,
+  valueAt,
 } from "../canvas/model";
 import { own } from "../canvas/own";
+import { sameValue } from "../canvas/review";
 import { FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession } from "../canvas/session";
 import { Chart } from "../charts/Chart";
@@ -136,7 +138,7 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
 }
 
 /**
- * The notice of "Use for": `column` the data used as it is, or `distribution` in words. Led
+ * The confirmation of "Use for": `column` the data used as it is, or `distribution` in words. Led
  * by a verb, so a key a user named keeps its form (review of pull request 521).
  */
 export function usedText(
@@ -1290,7 +1292,7 @@ function FitResult(parts: FitParts) {
                   scope="col"
                   title="Kolmogorov–Smirnov statistic: 0 is a perfect fit, 1 the worst"
                 >
-                  How well it fits
+                  How well it fits <span className="hint">(lower is better)</span>
                 </th>
               </tr>
             </thead>
@@ -1420,6 +1422,14 @@ function UnitOffer({
   );
 }
 
+/** What "Use it" set, and the words that say so. */
+interface Applied {
+  id: string;
+  path: string[];
+  value: unknown;
+  text: string;
+}
+
 type Answer = "yes" | "no" | "unsure" | null;
 
 function UseFor({
@@ -1452,7 +1462,7 @@ function UseFor({
   const [targetKey, setTargetKey] = useDraft<string>("");
   const [choice, setChoice] = useDraft<"fitted" | "data">("fitted");
   const [answer, setAnswer] = useDraft<Answer>(null);
-  const [applied, setApplied] = useState<{ id: string; path: string[] } | null>(null);
+  const [applied, setApplied] = useState<Applied | null>(null);
   const target = targets.find((item) => item.key === targetKey) ?? null;
   const ids = useId();
   const value = usedValue(choice, fit, distribution);
@@ -1477,12 +1487,23 @@ function UseFor({
       })
       .then((result) => {
         if (result?.kind !== "ok") return;
-        setApplied({ id, path });
-        writes.say(
-          usedText(target, choice === "data" ? { column: fit.column } : fieldsTextOf(value)),
-        );
+        setApplied({
+          id,
+          path,
+          value,
+          text: usedText(target, choice === "data" ? { column: fit.column } : fieldsTextOf(value)),
+        });
       });
   };
+  // Said where Use it was pressed (issue 797), until another setting is chosen, and only
+  // while the model holds what was set: Undo, or another change of the setting, takes it away.
+  const holder = components(model).find((item) => item.id === applied?.id);
+  const done =
+    applied !== null &&
+    target === null &&
+    sameValue(valueAt(holder?.params, applied.path), applied.value)
+      ? applied.text
+      : null;
 
   const shownIssues =
     applied === null
@@ -1590,12 +1611,14 @@ function UseFor({
           type="button"
           className="primary"
           {...lock(readOnly, busy || reason !== null)}
-          aria-describedby={reason !== null ? `${ids}-reason` : undefined}
+          aria-describedby={
+            done !== null ? `${ids}-done` : reason !== null ? `${ids}-reason` : undefined
+          }
           onClick={apply}
         >
           {waiting && (answer === "yes" || answer === "unsure") ? "Use it anyway" : "Use it"}
         </button>
-        {reason !== null ? (
+        {reason !== null && done === null ? (
           <span className="hint" id={`${ids}-reason`}>
             {reason}
           </span>
@@ -1613,12 +1636,21 @@ function UseFor({
           </button>
         ) : null}
       </div>
+      <p id={`${ids}-done`} className="used" role="status">
+        {done === null ? null : (
+          <>
+            <CheckCircleIcon aria-hidden="true" weight="fill" size={16} />
+            <span>{done}</span>
+          </>
+        )}
+      </p>
       <FieldIssues issues={shownIssues} />
     </section>
   );
 }
 
+/** A distribution in words, its numbers rounded as the form shows them. */
 function fieldsTextOf(value: Record<string, unknown>): string {
-  const fields = fieldsText(value, true);
+  const fields = fieldsText(value);
   return fields === "" ? String(value.dist) : `${String(value.dist)}, ${fields}`;
 }

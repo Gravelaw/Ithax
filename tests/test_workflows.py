@@ -110,6 +110,8 @@ BELOW_ROOT = re.compile(
 )
 #: The same, relative to the file that names it: ``"../README.md"``, ``"../README.md?raw"``.
 RELATIVE = re.compile(r"""["'](?:\.\./)+((?!docs/)[\w/]+\.md)["'?]""")
+#: The same after the root's name in a string: ``f"{ROOT}/README.md"``.
+INTERPOLATED = re.compile(r"""(?:ROOT|REPOSITORY)\}/((?!docs/)[\w/]+\.md)["'`?]""")
 
 
 def named_paths(source: str) -> list[str]:
@@ -118,14 +120,24 @@ def named_paths(source: str) -> list[str]:
     found = {match.start(): match.group().replace("}/", '"') for match in BELOW.finditer(source)}
     for match in BELOW_ROOT.finditer(source):
         found.setdefault(match.start(1), match.group(1))
-    for match in RELATIVE.finditer(source):
-        found[match.start()] = f'"{match.group(1)}"'
+    for pattern in (RELATIVE, INTERPOLATED):
+        for match in pattern.finditer(source):
+            found[match.start()] = f'"{match.group(1)}"'
     paths = []
     for _, text in sorted(found.items()):
-        path = "/".join(re.findall(r"""["']([^"'`\n]+)["'`]""", text))
-        path = re.sub(r"^(?:\.\./)+", "", path)
-        paths.append(path if "." in path.rsplit("/", 1)[-1][1:] else f"{path}/")
+        path = ""
+        for part in re.findall(r"""["']([^"'`\n]+)["'`]""", text):
+            if is_file(path):  # The next item of a list, not the rest of the path.
+                paths.append(path)
+                path = ""
+            path = f"{path}/{part}" if path else re.sub(r"^(?:\.\./)+", "", part)
+        paths.append(path if is_file(path) else f"{path}/")
     return paths
+
+
+def is_file(path: str) -> bool:
+    """Whether the last part of ``path`` has an ending, as a file's name has."""
+    return "." in path.rsplit("/", 1)[-1][1:]
 
 
 #: Reads spec 3's table only for the route check at a session's end, whose answer a document
@@ -224,6 +236,11 @@ def test_the_interface_reads_no_document() -> None:
         ('open(f"{ROOT}/docs/specs/3.md")', ["docs/specs/3.md"]),
         ('(".github/workflows/checks.yml", "docs/specs/3.md")', ["docs/specs/3.md"]),
         ('["docs/design/tokens.json", "docs/x.md"]', ["docs/x.md"]),
+        ("read(`${REPOSITORY_ROOT}/README.md`)", ["README.md"]),
+        ('open(f"{ROOT}/ui/README.md")', ["ui/README.md"]),
+        ('["docs/design/tokens.json", "README.md"]', ["README.md"]),
+        ('("docs/specs/3.md", "AGENTS.md", "x.py")', ["docs/specs/3.md", "AGENTS.md"]),
+        ("read(`${folder}/README.md`)", []),
         ('ROOT / ".claude" / "skills"', [".claude/skills/"]),
         ('ROOT / ".github" / "pull_request_template.md"', [".github/pull_request_template.md"]),
         ('join(ROOT, "docs", "design", "tokens.json")', []),
@@ -299,6 +316,12 @@ def test_a_document_a_lane_test_opens_outside_the_list_is_found() -> None:
 
 def lane_session(tmp_path: Path, files: dict[str, str]) -> tuple[dict[str, str], str]:
     """Run ``files`` as a pytest session with the recorder: each test's result, and its output."""
+    here = (
+        "import os, pathlib, lane_files, mutation_tree\n"
+        "mutation_tree.ROOT = mutation_tree.TESTS = pathlib.Path(__file__).parent\n"
+        "lane_files.TESTS = f'{mutation_tree.TESTS}{os.sep}'\n"
+    )
+    files = {**files, "conftest.py": here + files["conftest.py"]}
     for name, source in files.items():
         (tmp_path / name).write_text(source, encoding="utf-8")
     done = subprocess.run(
@@ -339,6 +362,9 @@ def test_a_test_outside_the_lane_may_open_no_document(tmp_path: Path) -> None:
     files = {
         "test_at_import.py": f"{read}\ndef test_a(): pass\n",
         "test_at_run.py": f"def test_b():\n    {read}\ndef test_c(): pass\n",
+        "test_ids.py": "import pytest\n"
+        f"def read(value):\n    {read}\n    return 'x'\n"
+        "@pytest.mark.parametrize('value', [1], ids=read)\ndef test_e(value): pass\n",
         "test_lane.py": f"def test_d():\n    {read}\n",
         "conftest.py": "import lane_files as f\nf._watched = lambda p: True\n"
         "f._in_lane = lambda p: p.stem == 'test_lane'\n",
@@ -350,8 +376,27 @@ def test_a_test_outside_the_lane_may_open_no_document(tmp_path: Path) -> None:
         "test_b": "FAILED",
         "test_c": "PASSED",
         "test_d": "PASSED",
+        "test_e": "FAILED",
     }
     assert "outside the docs lane opened documents: ['docs/specs/overview.md']" in printed
+
+
+def test_what_a_helper_opens_at_import_counts_for_each_test_that_imports_it(tmp_path: Path) -> None:
+    """Python imports it once, for the lane's test that comes first (#801)."""
+    read = f"open({str(ROOT / 'docs' / 'specs' / 'overview.md')!r}).close()"
+    files = {
+        "helper.py": f"{read}\n",
+        "through.py": "import helper\n",
+        "test_a_lane.py": "import helper\ndef test_a(): pass\n",
+        "test_b.py": "import through\ndef test_b(): pass\n",
+        "test_c.py": "def test_c(): pass\n",
+        "conftest.py": "import lane_files as f\n"
+        "f._watched = lambda p: True\n"
+        "f._in_lane = lambda p: p.stem == 'test_a_lane'\n",
+        "pytest.ini": "[pytest]\n",
+    }
+    states, _ = lane_session(tmp_path, files)
+    assert states == {"test_a": "PASSED", "test_b": "FAILED", "test_c": "PASSED"}
 
 
 def test_the_plugins_load_in_a_tree_without_the_workflows(tmp_path: Path) -> None:

@@ -199,7 +199,7 @@ describe("the experiments list", () => {
     // An id the model already has is not added over it.
     await user.type(box("New experiment id"), "long");
     await user.click(screen.getByRole("button", { name: "Add experiment" }));
-    expect(screen.getByText("The model already has an experiment long.")).toBeVisible();
+    expect(screen.getByText("There is already an experiment named “long”.")).toBeVisible();
     expect(fake.requested("POST", EDITS)).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "base" }));
     expect(screen.getByRole("heading", { name: "base" })).toBeVisible();
@@ -379,6 +379,20 @@ describe("scenarios", () => {
     expect(fake.requested("POST", EDITS)).toHaveLength(1);
   });
 
+  it("keeps the mouse's drag when a finger taps another row's handle", async () => {
+    const { toolbar, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: /^busy/ });
+    await settled(toolbar);
+    const finger = { pointerId: 2, isPrimary: true, pointerType: "touch", clientY: 60 };
+    fireEvent.pointerDown(handle("quiet"), { ...MOUSE, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { ...MOUSE, buttons: 1, clientY: 110 });
+    fireEvent.pointerDown(handle("usual"), { ...finger, button: 0, buttons: 1 });
+    fireEvent.pointerUp(handle("usual"), { ...finger, button: 0 });
+    fireEvent.pointerUp(handle("quiet"), { ...MOUSE, clientY: 110 });
+    await waitFor(() => expect(order().at(-1)).toBe("quiet"));
+    await settled(toolbar);
+  });
+
   it("ends a drag when another program changes the rows, and not when it changes others", async () => {
     const { fake, service, toolbar, order } = withScenarios();
     await screen.findByRole("rowheader", { name: /^busy/ });
@@ -493,7 +507,7 @@ describe("scenarios", () => {
     // An id the experiment already has is not added again over it.
     await user.type(box("New scenario id"), "two_tills");
     await user.click(screen.getByRole("button", { name: "Add scenario" }));
-    expect(screen.getByText("The experiment already has a scenario two_tills.")).toBeVisible();
+    expect(screen.getByText("There is already a scenario named “two_tills”.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Remove scenario two_tills" }));
     await settled(toolbar);
     expect(lastEdits(fake)).toEqual([
@@ -524,6 +538,108 @@ describe("scenarios", () => {
     // Given a value of its own, it is no longer the model as written.
     await user.type(box("tills in baseline"), "2{Enter}");
     expect(await screen.findByText(said)).toBeVisible();
+  });
+
+  it("refuses a name the model would refuse where it is typed, and offers one (issue 798)", async () => {
+    const { fake, service, toolbar, user } = renderScreen();
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    await user.type(box("New scenario id"), "3 agents{Enter}");
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    expect(box("New scenario id")).toHaveValue("3 agents");
+    expect(box("New scenario id")).toHaveAccessibleDescription(/“3 agents” cannot be the name of/);
+    await user.click(screen.getByRole("button", { name: "Use scenario_3_agents" }));
+    await settled(toolbar);
+    expect(service.model.experiments?.[0]?.scenarios).toEqual([
+      { id: "scenario_3_agents", set: {} },
+    ]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(box("New scenario id")).toHaveFocus();
+    // An experiment's name by the same check; typing on takes the refusal away.
+    await user.type(box("New experiment id"), "Peak{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("“Peak” cannot be the name");
+    await user.type(box("New experiment id"), "s");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+  });
+
+  it("renames a scenario in its place, its values kept (issue 798)", async () => {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    base.scenarios = [
+      { id: "baseline", set: {} },
+      { id: "3 agents", set: { tills: 3 } },
+      { id: "four", set: { tills: 4 } },
+    ];
+    const { fake, service, toolbar, user } = renderScreen(model);
+    const name = await screen.findByRole("textbox", { name: "Name of scenario 3 agents" });
+    await settled(toolbar);
+    // A taken name is refused, and the box shows the saved one.
+    await user.clear(name);
+    await user.type(name, "four{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("already a scenario named “four”");
+    expect(name).toHaveValue("3 agents");
+    expect(screen.getByRole("button", { name: "Use four_2" })).toBeVisible();
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    await user.clear(name);
+    await user.type(name, "three_agents{Enter}");
+    await settled(toolbar);
+    expect(service.model.experiments?.[0]?.scenarios).toEqual([
+      { id: "baseline", set: {} },
+      { id: "three_agents", set: { tills: 3 } },
+      { id: "four", set: { tills: 4 } },
+    ]);
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    expect(box("Name of scenario three_agents")).toHaveFocus();
+    expect(
+      within(toolbar).getByRole("button", {
+        name: "Undo: rename scenario 3 agents to three_agents",
+      }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    ["Name of scenario one", "uno"],
+    ["service in one", "2 min"],
+  ])("refuses a change of “%s” that would round a number kept (review)", async (field, typed) => {
+    const model = coffeeShop();
+    model.parameters = {
+      ...model.parameters,
+      service: { value: "1 min", type: "quantity" },
+    };
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    // What the browser holds of 9007199254740993: the file's own number is lost here.
+    base.scenarios = [{ id: "one", set: { tills: 2 ** 53 } }];
+    const { fake, toolbar, user } = renderScreen(model);
+    const input = await screen.findByRole("textbox", { name: field });
+    await settled(toolbar);
+    await user.clear(input);
+    await user.type(input, `${typed}{Enter}`);
+    expect(
+      await screen.findByText(
+        "Not changed: a scenario sets tills to a whole number too large for this screen to keep exactly. Change that value first, or make this change in the model file or with an assistant.",
+      ),
+    ).toBeVisible();
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    expect(box("Name of scenario one")).toHaveValue("one");
+    // The value itself can be changed: the number typed replaces it.
+    await user.clear(box("tills in one"));
+    await user.type(box("tills in one"), "4{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "set_scenario", experiment_id: "base", id: "one", set: { tills: 4 } },
+    ]);
+  });
+
+  it("says where to add a parameter when the model has none (issue 798)", async () => {
+    const model = coffeeShop();
+    model.parameters = {};
+    const { go, toolbar, user } = renderScreen(model);
+    expect(await screen.findByText(/Add one in the Parameters panel of the canvas/)).toBeVisible();
+    await settled(toolbar);
+    expect(screen.queryByText(/One column per parameter/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Go to the canvas" }));
+    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PROJECT.id });
   });
 
   it("shows the service's refusal of an edit as its issue", async () => {
