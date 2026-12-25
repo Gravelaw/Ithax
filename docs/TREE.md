@@ -92,16 +92,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 17 open, 2 closed issues)
+    - **M23a Canvas for every model domain** (open; 16 open, 3 closed issues)
       - Chores (3 open, 0 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
         - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
         - [ ] #589 One request-ordering primitive for the interface's screens
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (11 open, 1 closed)
+      - Features (10 open, 2 closed)
         - [ ] #538 The interface cannot draw system dynamics or agent models
-        - [ ] #581 Canvas step 2: the read-only Outline for a domain with no notation
         - [ ] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
         - [ ] #585 Canvas step 6: the stock-and-flow notation
         - [ ] #586 Canvas step 7: the agents notation
@@ -112,6 +111,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #818 Say when a stock falls below zero
         - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
         - [x] #580 Canvas step 1: the notation registry and its contract test
+        - [x] #581 Canvas step 2: the read-only Outline for a domain with no notation
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (1 open, 1 closed)
@@ -378,15 +378,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (2 open, 0 closed)
         - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #901 M35: A new domain is a folder (parent)
-    - **M36 Statistics, quality and money** (open; 6 open, 1 closed issues)
+    - **M36 Statistics, quality and money** (open; 5 open, 2 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #952 M36: Stabilisation (fix-only)
-      - Features (5 open, 0 closed)
+      - Features (4 open, 1 closed)
         - [ ] #905 M36: Statistics, quality and money (parent)
-        - [ ] #948 Comparing groups and regression on statsmodels, and what an answer does not show
         - [ ] #949 Control charts: single measurements, defect counts and share defective
         - [ ] #950 Decision trees, loans and investments
         - [ ] #951 Calculators take their data from a file, and draw their control chart
+        - [x] #948 Comparing groups and regression on statsmodels, and what an answer does not show
       - Research (0 open, 1 closed)
         - [x] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
     - **M37 Machine parts and rolling** (open; 1 open, 0 closed issues)
@@ -447,7 +447,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #941 Domains that wait for something named
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (25 open issues with no milestone)
+  - **Backlog** (23 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -471,10 +471,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (3 open, 0 closed)
+    - Other (1 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
-      - [ ] #959 The MCP confinement test fails on Windows when WMI does not answer
-      - [ ] #960 A run's result files stay open for a moment after they are read
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
