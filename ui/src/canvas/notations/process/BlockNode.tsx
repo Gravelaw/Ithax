@@ -40,7 +40,7 @@ import {
   namesOf,
   stateClasses,
 } from "../../graph/ItemMarks";
-import { type Category, shown, typeLine } from "../../model";
+import { BLOCK_HEIGHT, type Category, shown, typeLine } from "../../model";
 import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import type { Change } from "../../review";
@@ -97,13 +97,20 @@ export function blockName(data: BlockData): string {
 }
 
 function portTop(index: number, count: number): string {
-  return `${((index + 1) / (count + 1)) * 100}%`;
+  return `${portShare(index, count) * 100}%`;
 }
+
+/** A block's height at 100% text: a branch grows with its routes. */
+export const heightOf = (routes: number) => BLOCK_HEIGHT + Math.max(0, routes - 2) * ROUTE_HEIGHT;
+const ROUTE_HEIGHT = 20;
+
+/** How far down its block's side a port stands, as a part of the block's height. */
+export const portShare = (index: number, count: number) => (index + 1) / (count + 1);
 
 /** The room a branch keeps for its routes: a line each, and the width of the longest name. */
 function routesStyle(routes: readonly string[]): CSSProperties {
   return {
-    ...(routes.length > 2 ? { minHeight: `${4 + (routes.length - 2) * 1.25}rem` } : {}),
+    ...(routes.length > 2 ? { minHeight: `${heightOf(routes.length) / 16}rem` } : {}),
     "--route-chars": Math.max(0, ...routes.map((route) => [...route].length)),
   } as CSSProperties;
 }

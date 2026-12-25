@@ -164,6 +164,17 @@ describe("processBoxes", () => {
     }
   });
 
+  it("lays out a line of 1,000 blocks that each have a way to one scrap within a second", () => {
+    const ids = Array.from({ length: 1000 }, (_, index) => `n${index}`);
+    const scrap = model(
+      [...ids.map((id) => block(id)), block("scrap", "sink")],
+      ids.flatMap((id, index) => (index === 0 ? [] : [`n${index - 1}>${id}`, `${id}>scrap`])),
+    );
+    const began = performance.now();
+    expect(processBoxes(scrap).size).toBe(1001);
+    expect(performance.now() - began).toBeLessThan(1000);
+  });
+
   it("lays out a line of 3,000 blocks", () => {
     const ids = Array.from({ length: 3000 }, (_, index) => `n${index}`);
     const long = model(

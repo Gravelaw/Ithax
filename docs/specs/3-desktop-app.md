@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.47 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.48 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -767,6 +767,7 @@ Each notation has its own rule below.
   The layout is a layered placement the interface holds itself (ranks from the flows or transitions, order from the model); no layout library is added.
   In a `process` model a pool, schedule or failure stands under or over the block it serves, and a line of more than five blocks goes on in the next row.
   "Tidy", beside "Fit", moves every item to its place in that layout, in one undo step (#817; `docs/decisions/2026-12-25-places-and-tidy.md`).
+  A `process` line that a block stands in the way of turns beside that block, and one that leads back runs under or over the blocks it passes (#817).
 - **View.** The opening view, the "Fit" button and Ctrl+0 are one fit: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap, as far as the canvas has the room (M23i, #753; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
 - **Connect.** A line is made by dragging from one end to the other, or by choosing one end and then the other; only ends the notation allows are offered.
   What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).
@@ -1228,8 +1229,8 @@ If a finding contradicts this spec, update the spec first.
 | The Run monitor shows the time taken and, for a run of replications, the time left, which is within a factor of two of the truth at half way on a 60 s run | M21a | agent; `ui/e2e/run-monitor.spec.ts` (new), and a unit test of the estimate, `ui/src/monitor/timeLeft.test.ts` (new) | |
 | At 1,280 × 800, in both themes and at 200% text, no screen has two vertical scrollbars, a cut-off or overlapping control, or a word broken in a table cell | M29 (a Medium finding; if the finding is moved, this row's tag moves with it and the reason is recorded) | agent; `ui/e2e/layout.spec.ts` (new) | |
 | A CSV with a column of timestamps gives the gaps between rows as a column that is fitted and used for a source's `interarrival` | M29 (a Medium finding; if the finding is moved, this row's tag moves with it and the reason is recorded) | agent; `ui/e2e/data.spec.ts`, and `tests/service/test_data.py` for the gaps | |
-| A calculator's lists are filled from the columns of a CSV, an Excel and a Parquet file, by pointer and by keyboard; rows with an empty cell are left out of every list that goes row by row, and their number is said | M36 | agent; `ui/e2e/calculators.spec.ts` | |
-| A control chart shows its limits and marks each point outside them by more than colour, and its table says the same; it meets WCAG 2.2 AA in both themes | M36 | agent; `ui/e2e/calculators.spec.ts` | |
+| A calculator's lists are filled from the columns of a CSV, an Excel and a Parquet file, by pointer and by keyboard; rows with an empty cell are left out of every list that goes row by row, and their number is said | M36 | agent; `ui/e2e/calculators.spec.ts` | `groups come from a file, divided by a column, and the answer names them` (CSV), `a workbook fills a regression by the keyboard, and a row with a gap leaves every list` and `a Parquet file fills a control chart's lists by the pointer`; the counts in `ui/src/calculators/fill.test.ts` |
+| A control chart shows its limits and marks each point outside them by more than colour, and its table says the same; it meets WCAG 2.2 AA in both themes | M36 | agent; `ui/e2e/calculators.spec.ts` | `a control chart is drawn from a file, with a mark on the point that signals`, and `the forms and an answer meet WCAG 2.2 AA` in the light and in the dark theme; `ui/src/calculators/controlChart.test.ts` |
 | Help's "Connect an assistant" gives the command and the configuration to copy, and shows when a client last connected to the open project | M28 | agent; `ui/e2e/help.spec.ts` | |
 | Fresh install to first result under ten minutes on Windows (F5, #848) | M27 | agent, in CI on a Windows runner | |
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container; the owner's low-tier measurement is listed, not gated (#102) | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). Not yet measured on the low tier |
@@ -1241,15 +1242,12 @@ Unreleased:
 - 2026-12-25, one order for a screen's requests (#589, M23a; `docs/decisions/2026-12-25-one-order-for-a-screens-requests.md`): "Run monitor, Results and Settings" says that a read an action or a newer read overtook is set aside and asked for again.
 - 2026-12-25, the rail and the side panel (#845, M23a; `docs/decisions/2026-12-25-the-rail-holds-places.md`): "Screens" says what the rail holds and what its words are; "Run monitor, Results and Settings" replaces the mark on the rail (planned) with the run chip, and gives Results a way to the runs; "Canvas behaviour" says what the side panel tells of the model with nothing selected, and that a narrow window is told of.
 - 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out and what "Tidy" does.
+- 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out, how its lines go round its blocks and what "Tidy" does.
 - 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.
 - 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
-- 2026-12-25, control charts are drawn (#951): "Screens", item 7, says what the chart shows, and "Endpoints" adds `chart` to a table of an answer.
 - 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.
 - 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.
-- 2026-12-25, a calculator's form is filled from a file (#951): "Screens", item 7, says how its lists take the columns and what is left out; "Endpoints" adds `rows` to a listed calculator.
-- 2026-12-25, a file's columns for a calculator (#951): "Endpoints" adds `POST /v1/calculators/columns`, and "Service rules" lets it take a file as large as an import's and `POST /v1/calculators/{kind}` 8 MiB.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
-- 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, the drawing of agent models (#586, M23a; `docs/decisions/2026-12-25-the-agents-drawing.md`): "Canvas behaviour", Agent models, is built; Home lists the epidemic template, and "New empty project" offers the domain.
@@ -1632,3 +1630,11 @@ Unreleased:
   Version 1.46.
 - 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
   Version 1.47.
+- 2026-12-25, M36's calculators on their screen (#947, #951; `docs/decisions/2026-12-25-m36-calculators.md`): "Screens", item 7, adds what an answer does not show, the lists filled from a file and the drawn control chart, with two acceptance rows.
+  Version 1.48.
+- 2026-12-25, a file's columns for a calculator (#951): "Endpoints" adds `POST /v1/calculators/columns`, and "Service rules" lets it take a file as large as an import's and `POST /v1/calculators/{kind}` 8 MiB.
+  Version 1.48.
+- 2026-12-25, a calculator's form is filled from a file (#951): "Screens", item 7, says how its lists take the columns and what is left out; "Endpoints" adds `rows` to a listed calculator.
+  Version 1.48.
+- 2026-12-25, control charts are drawn (#951): "Screens", item 7, says what the chart shows, and "Endpoints" adds `chart` to a table of an answer.
+  Version 1.48.
