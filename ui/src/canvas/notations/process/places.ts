@@ -42,19 +42,31 @@ function columnsOf(ids: readonly string[], lines: readonly Line[]): Map<number, 
   const ranks = ranksOf(ids, followers(ids, lines));
   const before = new Map<string, string[]>();
   const columns = new Map<number, string[]>();
-  const add = (id: string, rank: number) => columns.set(rank, [...(columns.get(rank) ?? []), id]);
+  const add = (id: string, rank: number) => {
+    const column = columns.get(rank);
+    if (column === undefined) columns.set(rank, [id]);
+    else column.push(id);
+  };
   for (const id of ids) add(id, ranks.get(id) ?? 0);
-  for (const [index, [from, to]] of lines.entries()) {
+  const lead = (from: string, to: string) => {
+    const all = before.get(to);
+    if (all === undefined) before.set(to, [from]);
+    else all.push(from);
+  };
+  for (const [from, to] of lines) {
     const [first, last] = [ranks.get(from) ?? 0, ranks.get(to) ?? 0];
     if (last <= first) continue; // it closes a loop
     let previous = from;
-    for (let rank = first + 1; rank < last; rank += 1) {
-      const passing = ` ${index}:${rank}`; // no block's id starts with a space
-      add(passing, rank);
-      before.set(passing, [previous]);
+    let isJoined = false;
+    // Lines to one block run together from where they meet: one row, however many they are.
+    for (let rank = first + 1; rank < last && !isJoined; rank += 1) {
+      const passing = ` ${rank}:${to}`; // no block's id starts with a space
+      isJoined = before.has(passing);
+      if (!isJoined) add(passing, rank);
+      lead(previous, passing);
       previous = passing;
     }
-    before.set(to, [...(before.get(to) ?? []), previous]);
+    if (!isJoined) lead(previous, to);
   }
   const height = new Map<string, number>();
   for (const rank of [...columns.keys()].sort((a, b) => a - b)) {
@@ -161,7 +173,9 @@ function cellsOf(model: Model): Map<string, Cell> {
       .sort((a, b) => (rankOf.get(a) ?? 0) - (rankOf.get(b) ?? 0));
     const middle = rankOf.get(hosts[Math.floor((hosts.length - 1) / 2)] ?? "");
     const column = columns.get(middle ?? 0) ?? [];
-    const host = column.find((id) => hosts.includes(id));
+    // The middle one of those it serves there, as near as it can stand to each.
+    const beside = column.filter((id) => hosts.includes(id));
+    const host = beside[Math.floor((beside.length - 1) / 2)];
     if (host === undefined) continue;
     if (!under.has(host)) under.set(host, helper);
     else if (!over.has(host)) over.set(host, helper);

@@ -760,6 +760,7 @@ Each notation has its own rule below.
   The layout is a layered placement the interface holds itself (ranks from the flows or transitions, order from the model); no layout library is added.
   In a `process` model a pool, schedule or failure stands under or over the block it serves, and a line of more than five blocks goes on in the next row.
   "Tidy", beside "Fit", moves every item to its place in that layout, in one undo step (#817; `docs/decisions/2026-12-25-places-and-tidy.md`).
+  A `process` line that a block stands in the way of turns beside that block, and one that leads back runs under or over the blocks it passes (#817).
 - **View.** The opening view, the "Fit" button and Ctrl+0 are one fit: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap, as far as the canvas has the room (M23i, #753; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
 - **Connect.** A line is made by dragging from one end to the other, or by choosing one end and then the other; only ends the notation allows are offered.
   What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).
@@ -1230,7 +1231,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out and what "Tidy" does.
+- 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out, how its lines go round its blocks and what "Tidy" does.
 - 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.
 - 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
 - 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.

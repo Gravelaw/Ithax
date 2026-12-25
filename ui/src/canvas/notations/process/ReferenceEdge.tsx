@@ -15,7 +15,8 @@ import {
   useInternalNode,
 } from "@xyflow/react";
 import { memo } from "react";
-import { borderPoint, boxOf } from "../../graph/box";
+import { type Box, borderPoint, boxOf, centreOf } from "../../graph/box";
+import { useTextScale } from "../../graph/textScale";
 import type { ReferenceKind } from "../../model";
 
 export const REFERENCE_STYLE: Record<ReferenceKind, { dash: string; word: string; icon: Icon }> = {
@@ -24,25 +25,44 @@ export const REFERENCE_STYLE: Record<ReferenceKind, { dash: string; word: string
   failure: { dash: "8 4 2 4", word: "breaks down", icon: WrenchIcon },
 };
 
-export type ReferenceEdgeType = Edge<{ kind: ReferenceKind }, "reference">;
+export type ReferenceEdgeType = Edge<{ kind: ReferenceKind; round?: boolean }, "reference">;
 
-/** A reference line runs between the two blocks' borders, on the line joining their centres. */
+/** How far beside a column the line runs that goes round a block, and how far from the block it
+ * names its word stands: between two rows, clear of both. */
+const BESIDE = 14;
+const WORD = 28;
+
+/** The line from a helper to a block beyond another one of its column: out to the left of it,
+ * along it, and in under the block's input. */
+function roundPath(from: Box, to: Box, scale: number) {
+  const x = Math.min(from.x, to.x) - BESIDE * scale;
+  const out = centreOf(from).y;
+  const end = { x: to.x, y: to.y + to.height * 0.8 };
+  const wordAt = from.y > to.y ? to.y + to.height + WORD * scale : to.y - WORD * scale;
+  return { path: `M${from.x},${out}H${x}V${end.y}H${end.x}`, end, word: { x, y: wordAt } };
+}
+
+/** A reference line runs between the two blocks' borders, on the line joining their centres,
+ * unless another block of their column stands between them. */
 function ReferenceEdgeView({ id, source, target, data }: EdgeProps<ReferenceEdgeType>) {
   const kind = data?.kind ?? "pool";
   const style = REFERENCE_STYLE[kind];
   const from = boxOf(useInternalNode(source));
   const to = boxOf(useInternalNode(target));
+  const scale = useTextScale();
   if (from === null || to === null) return null;
   const start = borderPoint(from, to);
   const end = borderPoint(to, from);
-  const [path, labelX, labelY] = getStraightPath({
+  const [straight, middleX, middleY] = getStraightPath({
     sourceX: start.x,
     sourceY: start.y,
     targetX: end.x,
     targetY: end.y,
   });
-  const targetX = end.x;
-  const targetY = end.y;
+  const round = data?.round === true ? roundPath(from, to, scale) : null;
+  const path = round?.path ?? straight;
+  const { x: targetX, y: targetY } = round?.end ?? end;
+  const { x: labelX, y: labelY } = round?.word ?? { x: middleX, y: middleY };
   const Glyph = style.icon;
   return (
     <>
