@@ -3,7 +3,7 @@
  * problems list draw a page of each, a filter finds a parameter, and a parameter added or whose
  * problem is chosen is turned to.
  */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Issue, Model, Project } from "../api/types";
@@ -38,7 +38,11 @@ const outOfRange = (id: string, field = "value"): Issue => ({
 
 async function open(count: number, issues: Issue[] = []) {
   const fake = new FakeService();
-  new ModelService(fake, { model: many(count), revision: 3, validate: () => issues });
+  const service = new ModelService(fake, {
+    model: many(count),
+    revision: 3,
+    validate: () => issues,
+  });
   fake.on("PUT /v1/settings", () => ({ status: 200, body: { settings: SETTINGS, issues: [] } }));
   const client = fake.client();
   render(
@@ -47,7 +51,7 @@ async function open(count: number, issues: Issue[] = []) {
     </SettingsProvider>,
   );
   await drawn("till");
-  return userEvent.setup();
+  return Object.assign(userEvent.setup(), { fake, service });
 }
 /** The parameters drawn, by their ids. */
 const shown = () =>
@@ -114,6 +118,20 @@ describe("a model of 9,001 parameters", () => {
     expect(shown()).toHaveLength(25);
     expect(screen.queryByRole("searchbox", { name: "Filter parameters" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next parameters" })).toBeNull();
+  });
+
+  it("shows every row of a list that falls to one page while a filter is typed", async () => {
+    const { fake, service, ...user } = await open(26);
+    await user.type(screen.getByRole("searchbox", { name: "Filter parameters" }), "p26");
+    expect(shown()).toEqual(["p26"]);
+    service.outsideWrite((model) => {
+      model.parameters = many(25).parameters;
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("searchbox", { name: "Filter parameters" })).toBeNull(),
+    );
+    expect(shown()).toHaveLength(25);
   });
 });
 

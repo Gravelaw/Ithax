@@ -279,7 +279,9 @@ export function Parameters({
   const mine = useMemo(() => issuesByParameter(issues), [issues]);
   const filterId = useId();
   const [filter, setFilter] = useState("");
-  const wanted = filter.trim().toLowerCase();
+  // A list of one page has no filter box, so what was typed in it must not hide a row.
+  const paged = rows.length > PAGE;
+  const wanted = paged ? filter.trim().toLowerCase() : "";
   const matching = useMemo(
     () => (wanted === "" ? rows : rows.filter(([id]) => id.toLowerCase().includes(wanted))),
     [rows, wanted],
@@ -307,7 +309,7 @@ export function Parameters({
         Parameters
       </h2>
       {rows.length === 0 ? <p className="muted">No parameters yet.</p> : null}
-      {rows.length > PAGE ? (
+      {paged ? (
         <div className="table-tools">
           <label htmlFor={filterId}>Filter parameters</label>
           <input
