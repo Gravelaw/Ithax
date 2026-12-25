@@ -40,7 +40,8 @@ Random numbers come only from the component's own stream (spec 1 "Random streams
 source draws each interarrival time after creating an item, a server draws each service
 time when that service starts, a delay draws each time when the item arrives, a
 ``probability`` branch draws once per item when it arrives, and a store draws each lead
-time when it places the order.
+time when it places the order; a pool with ``absenteeism`` draws the units absent at the
+start of each shift.
 
 Settings arrive as the process adapter's engine input holds them
 (``ithax.engines.process.translate``): SI floats, whole numbers, words, and distributions
@@ -61,7 +62,7 @@ from typing import Any, ClassVar
 import numpy
 import simpy
 
-from ithax.engines.process.arrivals import RateSchedule
+from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, RateSchedule
 from ithax.engines.process.clock import delay_until, exact
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
@@ -712,6 +713,14 @@ class _Patience:
         return self.reneged / self.block.context.window.period
 
 
+def _learned(first: float, unit: int, exponent: float) -> float:
+    """The time of the ``unit``-th service (from 1) whose first-unit time is ``first``, in
+    Crawford's unit form, ``first`` x unit^b (spec 2 "Learning curve"; #781; the formula
+    and its worked example: ``docs/research/spec-5-people-methods.md``). A time without
+    end stays so, where the factor has fallen to 0."""
+    return first * float(unit) ** exponent if math.isfinite(first) else first
+
+
 class Server(Units):
     """Items wait in the server's own queue, then hold one unit of capacity for one service
     time; ``discipline`` ``fifo`` (default) or ``lifo`` picks the next waiting item. With
@@ -726,12 +735,18 @@ class Server(Units):
     one, otherwise the unit of the item in service that started last, which is suspended
     with its remaining service time and resumes at the repair (``repair``); otherwise a unit
     holding a finished item, which still moves on; otherwise a unit whose item waits for the
-    pool, whose service then begins only at the repair (spec 2 "Failure")."""
+    pool, whose service then begins only at the repair (spec 2 "Failure").
+
+    With ``learning_rate`` the n-th service the server starts takes its drawn time times
+    n^b (spec 2 "Learning curve"; ``_learned``)."""
 
     outputs = ("out",)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.service = sampler_from_json(settings["service"])
+        rate = settings.get("learning_rate")
+        # Crawford's exponent b = log2(learning rate), 0 or below (#781).
+        self.learning: float | None = None if rate is None else math.log2(rate)
         queue_capacity = settings.get("queue_capacity")
         self.queue_capacity: int | None = None if queue_capacity is None else int(queue_capacity)
         pool = settings.get("pool")
@@ -838,7 +853,10 @@ class Server(Units):
         hold.state = "serving"
         self._serving[hold.started] = hold
         self.track()
-        self._serve(hold, self.service(self.rng))
+        work = self.service(self.rng)
+        if self.learning is not None:
+            work = _learned(work, self._started, self.learning)
+        self._serve(hold, work)
 
     def _serve(self, hold: _Hold, work: float | Fraction) -> None:
         """Serves ``work`` seconds of full-speed service on the hold's unit. At full speed
@@ -1559,18 +1577,72 @@ class Store(Block):
         return {"stock": float(self.on_hand), "queue_length": float(len(self.waiting))}
 
 
+#: The most units one binomial draw takes: numpy's generator counts in 64-bit integers.
+MOST_DRAWN = 2**63 - 1
+
+
+class _Absence:
+    """A pool's ``absenteeism`` (spec 2 "Absenteeism"; #782): each unit of a shift is absent
+    for all of it with ``probability``, independently, so the number absent is one binomial
+    draw at the shift's start; ``shift`` is the shifts' length in a pool no schedule
+    targets."""
+
+    def __init__(self, setting: Mapping[str, Any], rng: numpy.random.Generator) -> None:
+        self.probability = float(setting["probability"])
+        self.shift = float(setting.get("shift", DEFAULT_PERIOD_S))
+        self._rng = rng
+
+    def present(self, units: int) -> int:
+        """How many of a shift's ``units`` are there; a shift without units draws nothing. A
+        shift beyond ``MOST_DRAWN`` units, which a model may hold, is drawn at that size and
+        scaled."""
+        if units == 0:
+            return 0
+        drawn = min(units, MOST_DRAWN)
+        absent = int(self._rng.binomial(drawn, self.probability))
+        return units - (absent if drawn == units else absent * units // drawn)
+
+
 class ResourcePool(Units):
     """Shared units that servers name in their ``pool`` (spec 2 "Pool"). A server's item
     asks for a unit with ``take``; it gets one at once when nobody is waiting and a unit is
     available, and otherwise waits in ``line``, first come first served across servers.
     ``release`` gives the unit back; the next item in line gets it in a transfer step.
-    ``utilization`` is over the pool's units, as a server's; a schedule may change them."""
+    ``utilization`` is over the pool's units, as a server's; a schedule may change them.
+
+    With ``absenteeism`` the scheduled capacity of each shift is drawn at its start
+    (``_Absence``): the shifts are those of the schedule that targets the pool, or, without
+    one, shifts of a set length one after another from time 0."""
 
     def configure(self, settings: Mapping[str, Any]) -> None:
+        absence = settings.get("absenteeism")
+        self.absence = None if absence is None else _Absence(absence, self.rng)
         # ``busy`` counts the units held.
         self.line: deque[tuple[Server, _Hold]] = deque()
         self._granting = False
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
+
+    def start(self) -> None:
+        if self.absence is not None and not self.has_schedule:
+            self.has_schedule = True  # its capacity varies as under a schedule
+            self.set_scheduled(self.capacity)
+            self.context.env.process(self._shifts(self.absence.shift))
+
+    def _shifts(self, length: float) -> Generator[simpy.Event, Any, None]:
+        """A shift starts at each multiple of ``length`` after 0, timed from 0 so no error
+        adds up (``clock.delay_until``)."""
+        env = self.context.env
+        count = 0
+        while True:  # bound: none; SimPy stops it at the run's end
+            count += 1
+            yield env.timeout(delay_until(env.now, count * length))
+            self.set_scheduled(self.capacity)
+
+    def set_scheduled(self, capacity: int) -> None:
+        """A shift of ``capacity`` units starts now, less its absent units."""
+        if self.absence is not None:
+            capacity = self.absence.present(min(capacity, self.capacity))
+        super().set_scheduled(capacity)
 
     def take(self, server: Server, hold: _Hold) -> bool:
         """Whether ``hold`` gets a unit now; otherwise it joins the line."""
@@ -1614,7 +1686,8 @@ class Schedule(Block):
     "Schedule"): the sum of the ``shifts`` covering the time within each ``period``, 0
     where none does. The capacity at time 0 is set when the blocks are bound, before any
     event; each later change is a SimPy timeout of this block's process. SimPy's resource
-    capacity cannot change, so the adapter does this itself (the M2 "Engine gap")."""
+    capacity cannot change, so the adapter does this itself (the M2 "Engine gap"). For a
+    pool with ``absenteeism`` every shift is a change, since each has its own draw (#782)."""
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.target_id = str(settings["target"])
@@ -1628,12 +1701,16 @@ class Schedule(Block):
             | {start for start, _, _ in shifts}
             | {end for _, end, _ in shifts if end < self.period}
         )
-        # (offset within the period, capacity from there), merging equal neighbours.
+        # (offset within the period, capacity from there): each shift and each gap, and then
+        # merging equal neighbours.
+        self.each = [
+            (cut, sum(units for start, end, units in shifts if start <= cut < end)) for cut in cuts
+        ]
         self.segments: list[tuple[float, int]] = []
-        for cut in cuts:
-            capacity = sum(units for start, end, units in shifts if start <= cut < end)
+        for cut, capacity in self.each:
             if not self.segments or self.segments[-1][1] != capacity:
                 self.segments.append((cut, capacity))
+        self.redraws = False
         self.subject: Units | None = None
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
@@ -1641,10 +1718,12 @@ class Schedule(Block):
         assert isinstance(subject, Units)  # validation checks the type (E124)
         self.subject = subject
         subject.has_schedule = True
+        if isinstance(subject, ResourcePool) and subject.absence is not None:
+            self.segments, self.redraws = self.each, True
         subject.set_scheduled(self.segments[0][1])
 
     def start(self) -> None:
-        if len(self.segments) > 1:
+        if len(self.segments) > 1 or self.redraws:
             self.context.env.process(self._run())
 
     def _run(self) -> Generator[simpy.Event, Any, None]:

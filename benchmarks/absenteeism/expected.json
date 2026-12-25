@@ -1,0 +1,37 @@
+[
+  {
+    "metric": "desk_a.utilization",
+    "value": 0.9,
+    "method": "three_se",
+    "source": "Mean available capacity = capacity x (1 - p), the mean of a binomial number of units there (spec 5 'People in models' (a)). Every unit there is busy, with a desk unit each, so the desk's utilization is the pool's mean available capacity over the desk's own units: 5 x 0.9 / 5.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit_a.throughput",
+    "value": 0.00125,
+    "method": "three_se",
+    "source": "Mean available capacity = capacity x (1 - p), the mean of a binomial number of units there (spec 5 'People in models' (a)). 4.5 units on average, each finishing an item every hour: 4.5 / 3600 per s. Services start on the hour, which divides a shift, so none runs past its shift.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "staff_a.utilization",
+    "value": 1.0,
+    "method": "exact",
+    "source": "Utilization is over the units there, and all of them are always busy.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "desk_b.utilization",
+    "value": 0.375,
+    "method": "three_se",
+    "source": "Mean available capacity = capacity x (1 - p), the mean of a binomial number of units there (spec 5 'People in models' (a)). Every unit there is busy, with a desk unit each, so the desk's utilization is the pool's mean available capacity over the desk's own units: over the observed hours 10 to 200 the schedule gives 6 h x 2 on day 0, 7 days of 8 h x 4 + 8 h x 2 and 8 h x 4 on day 8, 380 unit-hours; 380 x 0.75 / (4 x 190).",
+    "milestone": "M24"
+  },
+  {
+    "metric": "staff_b.utilization",
+    "value": 1.0,
+    "method": "exact",
+    "source": "As for staff a: busy whenever on shift and there.",
+    "milestone": "M24"
+  }
+]
