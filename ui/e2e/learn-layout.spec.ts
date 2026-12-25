@@ -4,7 +4,7 @@
  * Next or "Run the exercise", and "Exit lesson" whole, without scrolling the card, as
  * `wireframes/01b-canvas-learn.svg` draws them. Before #90 they followed the step's text and
  * the exercise's choices inside a card capped at 60% of the column, so a long step pushed
- * them below its fold.
+ * them below its fold. The exercise also shows two of its choices (#697).
  */
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
@@ -22,6 +22,17 @@ async function inView(page: Page, controls: Locator[]): Promise<void> {
     expect(box.y).toBeGreaterThanOrEqual(card.y);
     expect(box.y + box.height).toBeLessThanOrEqual(card.y + card.height + 0.5);
   }
+}
+
+/** At least two of the exercise's choices are whole without scrolling the card (#697). */
+async function twoChoices(card: Locator, title: string): Promise<void> {
+  const whole = await card.locator(".step-body").evaluate((body) => {
+    const bottom = Math.min(body.getBoundingClientRect().bottom, window.innerHeight);
+    return [...body.querySelectorAll(".choice")].filter(
+      (choice) => choice.getBoundingClientRect().bottom <= bottom + 0.5,
+    ).length;
+  });
+  expect.soft(whole, `choices of "${title}" in view`).toBeGreaterThanOrEqual(2);
 }
 
 test.setTimeout(300_000);
@@ -47,7 +58,10 @@ test("every lesson step shows its buttons whole at 1,280 × 800", async ({ page,
       await expect(back).toBeVisible();
       const last = (await run.count()) > 0;
       await inView(page, [back, last ? run : next, exit]);
-      if (last) break;
+      if (last) {
+        await twoChoices(card, title);
+        break;
+      }
       const label = await card.locator(".step-label").textContent();
       await next.click();
       await expect(card.locator(".step-label")).not.toHaveText(label ?? "");

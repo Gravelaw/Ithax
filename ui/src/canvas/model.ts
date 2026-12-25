@@ -505,6 +505,8 @@ export function typeLine(component: Component): string {
   if (typeof value === "object" && value !== null && paramOf(value) === null) {
     return `${type} · ${shown((value as Record<string, unknown>).dist ?? name)}`;
   }
+  // A rule is one of a few words, which say enough by themselves beside the routes' names.
+  if (component.type === "branch") return `${type} · ${shown(value).replace(/_/g, " ")}`;
   const joiner = paramOf(value) !== null ? " = " : " ";
   return `${type} · ${name}${joiner}${shown(value)}`;
 }
