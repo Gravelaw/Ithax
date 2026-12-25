@@ -165,6 +165,15 @@ describe("stockFlowPlaces", () => {
     expect(turned[cloudId("f", "from")]?.x).toBeGreaterThan(turned.f?.x ?? 5000);
   });
 
+  it("keeps a cloud off no spot that what was laid out leaves", () => {
+    const places = placesIn(
+      { ...stock("s"), ui: { x: 312, y: 40 } },
+      flow("g", ["s", null]),
+      flow("f", [null, "s"], { x: 555, y: 63 }),
+    );
+    expect(places[cloudId("f", "from")]).toEqual({ x: 731, y: 71 });
+  });
+
   it("keeps a flow's two clouds apart when one has a place where the other was", () => {
     const model = sd(flow("f", [null, null], { to_at: { x: 42, y: 50 } }));
     expect(overlapping(model)).toEqual([]);

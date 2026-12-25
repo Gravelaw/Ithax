@@ -3,8 +3,9 @@ import type { ComponentProps } from "react";
 import type { Edit } from "../../../api/types";
 import { ConnectDialog } from "../../Dialogs";
 import type { GraphNotation } from "../../graph/types";
-import { components, connections, portsOf } from "../../model";
+import { categoryOf, components, connections, portsOf, typeName } from "../../model";
 import { own } from "../../own";
+import { iconOf } from "./BlockNode";
 
 /** The fidelities a process run takes (spec 2 "Fidelity for process models"), in words. */
 const FIDELITIES: Readonly<Record<string, string>> = {
@@ -57,7 +58,7 @@ export function LinkDialog({
   from: block,
   onCancel,
   onLink,
-}: ComponentProps<GraphNotation["LinkDialog"]>) {
+}: ComponentProps<NonNullable<GraphNotation["links"]>["LinkDialog"]>) {
   return (
     <ConnectDialog
       block={block.id}
@@ -71,6 +72,22 @@ export function LinkDialog({
       onCancel={onCancel}
       onConnect={onLink}
     />
+  );
+}
+
+/** A block held over the canvas. */
+export function BlockLanding({ type, joins }: ComponentProps<GraphNotation["Landing"]>) {
+  const Glyph = iconOf(type);
+  return (
+    <div className={`block block-${categoryOf(type)}`}>
+      <span className="block-disc">
+        <Glyph size={20} weight="duotone" />
+      </span>
+      <span className="block-text">
+        <span className="block-title">{typeName(type)}</span>
+        {joins ? <span className="block-type small">Joins this line</span> : null}
+      </span>
+    </div>
   );
 }
 

@@ -5,10 +5,18 @@
  */
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react";
 import { memo } from "react";
-import { Badge, type ItemData, ItemMarks, stateClasses } from "../../graph/ItemMarks";
+import {
+  Badge,
+  type ItemData,
+  ItemMarks,
+  markWords,
+  namesOf,
+  stateClasses,
+} from "../../graph/ItemMarks";
+import { typeName } from "../../model";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import type { Change } from "../../review";
-import type { EndName, Shape } from "./stocks";
+import { END_NAMES, type EndName, type Shape, shapeOf } from "./stocks";
 
 export interface StockFlowData extends ItemData {
   shape: Exclude<Shape, "cloud">;
@@ -16,8 +24,10 @@ export interface StockFlowData extends ItemData {
   expression: string;
   /** The parameters its expression names. */
   uses: readonly string[];
-  /** The ends of a flow that name no stock. */
-  broken: readonly EndName[];
+  /** Where a flow runs, in words: "from bag to outside the model". */
+  runs?: string;
+  /** What is wrong with each end of a flow that names no stock. */
+  broken: Partial<Record<EndName, string>>;
 }
 
 export type StockFlowNode = Node<StockFlowData, "stock" | "flow" | "auxiliary">;
@@ -67,21 +77,52 @@ function Valve() {
   );
 }
 
+/** "infusion, flow, from bag to body, $rate, uses rate, 1 error", for a screen reader. */
+export function itemName(data: StockFlowData): string {
+  const { component, shape, runs, uses } = data;
+  return [
+    ...namesOf(component),
+    shape,
+    ...(runs === undefined ? [] : [runs]),
+    ...said(data),
+    ...(uses.length === 0 ? [] : [`uses ${uses.join(", ")}`]),
+    ...markWords(data),
+  ].join(", ");
+}
+
+/** What the item holds, if anything: "starts at 1000", or the expression. */
+function said({ shape, expression }: StockFlowData): string[] {
+  if (expression === "") return [];
+  return [shape === "stock" ? `starts at ${expression}` : expression];
+}
+
+/** The gap where a flow's end meets no stock. */
+function Gap({ end, why }: { end: EndName; why: string }) {
+  return <span className={`sf-gap sf-gap-${end}`} title={why} />;
+}
+
 function ItemView({ data, selected }: NodeProps<StockFlowNode>) {
-  const { component, shape, expression } = data;
-  const said = shape === "stock" ? `starts at ${expression}` : expression;
+  const { component, shape, broken } = data;
   return (
     <div className={`sf-item sf-${shape}${stateClasses(data, selected)}`}>
       <Ends />
       {shape === "flow" ? <Valve /> : null}
+      {END_NAMES.map((end) => {
+        const why = broken[end];
+        return why === undefined ? null : <Gap key={end} end={end} why={why} />;
+      })}
       <span className="sf-title" title={component.label ? component.id : undefined}>
         {component.label ?? component.id}
       </span>
-      {expression === "" ? null : (
-        <span className={`sf-value small${shape === "stock" ? "" : " mono"}`} title={said}>
-          {said}
+      {said(data).map((text) => (
+        <span
+          key={shape}
+          className={`sf-value small${shape === "stock" ? "" : " mono"}`}
+          title={text}
+        >
+          {text}
         </span>
-      )}
+      ))}
       <Uses names={data.uses} />
       <Badge data={data} />
       <ItemMarks data={data} noun={shape} />
@@ -103,6 +144,17 @@ function CloudView() {
 }
 
 export const Cloud = memo(CloudView);
+
+/** An item held over the canvas, before it is let go. */
+export function StockFlowLanding({ type }: { type: string }) {
+  const shape = shapeOf({ id: "", type, params: {} }) ?? "stock";
+  return (
+    <div className={`sf-item sf-${shape}`}>
+      {shape === "flow" ? <Valve /> : null}
+      <span className="sf-title">{typeName(type)}</span>
+    </div>
+  );
+}
 
 /** An item another client removed, where it was until its change is reviewed. */
 function GoneView({ data }: NodeProps<GoneNode>) {

@@ -301,7 +301,10 @@ export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
     height,
   });
   const fixed = held.map(boxOf);
-  const others = free.map(boxOf);
+  // Where the others go before those clouds are there, so that none is kept off a spot that
+  // what was laid out leaves in any case.
+  const around = besideHeld([...held, ...free], laid);
+  const others = free.map((item) => ({ ...boxOf(item), ...around.get(item.id) }));
   for (const [id, valve] of valves) {
     if (valve.at === undefined) continue;
     for (const end of valve.loose) {

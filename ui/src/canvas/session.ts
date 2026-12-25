@@ -422,6 +422,8 @@ export class CanvasSession {
   move(
     positions: ReadonlyMap<string, Point>,
     burst = false,
+    /** How the notation of the model's domain writes places. */
+    moves: typeof movesIn = movesIn,
   ): Promise<ApiResult<ModelWriteBody> | null> {
     if (!this.canWrite() || positions.size === 0) return Promise.resolve(null);
     const ids = [...positions.keys()];
@@ -433,7 +435,7 @@ export class CanvasSession {
     return this.send(
       joins ? "merge" : "do",
       (model) => {
-        const edits = movesIn(model, positions);
+        const edits = moves(model, positions);
         return edits.length === 0 ? null : { kind: "edits", label, edits };
       },
       moved,

@@ -10,9 +10,11 @@ import type { ApiResult } from "../../api/client";
 import type { Component, ComponentType, Edit, Issue, Model } from "../../api/types";
 import type { DeletePlan } from "../Dialogs";
 import type { LandingPlace } from "../Landing";
+import type { Point } from "../model";
 import type { EditPlan } from "../plans";
 import type { Change } from "../review";
 import type { Selection } from "../SidePanel";
+import type { Box } from "./box";
 
 type Types = Record<string, ComponentType>;
 
@@ -44,9 +46,61 @@ export interface Through {
   output: string;
 }
 
+interface Links {
+  /** Whether a line may be let go there. */
+  canLink(line: Edge | Connection): boolean;
+  /** Links two ends; `notice` says what the link replaces. */
+  link(
+    model: Model,
+    from: string,
+    to: string,
+  ): { label: string; edits: Edit[]; notice: string | null };
+  LinkDialog: ReactComponent<{
+    model: Model;
+    types: Types;
+    from: Component;
+    onCancel: () => void;
+    onLink: (from: string, to: string) => void;
+  }>;
+}
+
+/** An end the user chose: an item, or a place outside the model (`null`: anywhere there). */
+export type End = { item: string } | { at: Point | null };
+
+/** Items that run from one end to another, and so are added by choosing both. */
+export interface Between {
+  /** Whether an item of `type` is one. */
+  is(type: string): boolean;
+  /** Whether an item of the model can be an end. */
+  takes(model: Model, id: string): boolean;
+  /** What to tell when it cannot. */
+  refusal: string;
+  add(model: Model, id: string, type: string, ends: Ends, centre: Point): Edit[];
+  /** Moves one end of an item. */
+  move(model: Model, id: string, end: keyof Ends, to: End): { label: string; edits: Edit[] };
+  /** Chooses the ends by keyboard. */
+  Dialog: ReactComponent<{ model: Model; onCancel: () => void; onAdd: (ends: Ends) => void }>;
+}
+export interface Ends {
+  from: End;
+  to: End;
+}
+
 export interface GraphNotation {
   /** What an item is called: "block". */
   noun: string;
+  /** What can be moved and where it is drawn, by its id in the drawing: every item, and what
+   * else has a place of its own. The sizes are those at 100% text, which the places are for. */
+  places(model: Model): ReadonlyMap<string, Box>;
+  /** The edits that put them at new places. */
+  moves(model: Model, to: ReadonlyMap<string, Point>): Edit[];
+  /** The places a component holds, each with the words of its "Position" fields. */
+  placesOf(component: Component): readonly { id: string; words: string }[];
+  /** The size an item is added at, at 100% text. */
+  sizeOf(type: string): { width: number; height: number };
+  /** What an item leads to, for the table that says the drawing in words; `null` when an item
+   * of its kind can lead nowhere. */
+  leadsTo(model: Model, component: Component, types: Types): string[] | null;
   nodeTypes: NodeTypes;
   edgeTypes: EdgeTypes;
   marks(marks: readonly Change[]): GraphMarks;
@@ -85,22 +139,22 @@ export interface GraphNotation {
   ): Edit[];
   /** What deleting the selection removes; `null` when nothing is selected. */
   planDelete(model: Model, selection: Selection): BlockDelete | null;
-  remove(model: Model, plan: BlockDelete): { label: string; edits: Edit[] };
-  /** Whether a line may be let go there. */
-  canLink(line: Edge | Connection): boolean;
-  /** Links two ends; `notice` says what the link replaces. */
-  link(
-    model: Model,
-    from: string,
-    to: string,
-  ): { label: string; edits: Edit[]; notice: string | null };
-  LinkDialog: ReactComponent<{
-    model: Model;
-    types: Types;
-    from: Component;
-    onCancel: () => void;
-    onLink: (from: string, to: string) => void;
+  /** `detach` frees what the plan's `flows` name from the items removed. */
+  remove(model: Model, plan: BlockDelete, detach: boolean): { label: string; edits: Edit[] };
+  /** An item of `type` as it is held over the canvas, before it is let go. */
+  Landing: ReactComponent<{ type: string; joins: boolean }>;
+  between?: Between;
+  /** Whether an item's name can be used in another's expression: with such a field in focus, a
+   * click on an item puts its name there. */
+  hasNames: boolean;
+  /** What else can be done with an item, in the side panel. */
+  Actions?: ReactComponent<{
+    component: Component;
+    readOnly: boolean;
+    edit: (label: string, edits: EditPlan) => void;
   }>;
+  /** Lines a user draws from one item to another; without this the domain has none. */
+  links?: Links;
   /** The guide on an empty canvas. */
   Blank: ReactComponent;
   /** What the domain adds to the top bar, before Run. */

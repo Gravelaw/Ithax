@@ -6,7 +6,7 @@ This spec covers what makes the tool usable by non-experts: ready-made templates
 
 > **Warning: partly tested.** The MCP tools have run against one real assistant, Claude Code with Claude Opus 5.5 (M7, `docs/research/spec-4-mcp-trial-2026-11-08.md`), which changed two descriptions, and at M10 built and ran each of the ten templates' problems from a text description (`docs/research/mcp/`), which changed two more; other assistants may still find names, inputs or descriptions to change.
 > The finding thresholds (0.85, 0.30, 10%) were checked at M8 on the coffee shop and the three-machine line, on their fixtures (AKS-117) and end to end through the service (AKS-135), and at M10 on all ten templates and their exercises, and kept (AKS-125, owner to confirm); the user can change them in `settings.json` (spec 3).
-> All twelve templates are written; Home lists the ten whose model the interface can open, and all twelve from M23a, when the Canvas draws the other two's domains (#538).
+> All twelve templates are written; Home lists the eleven whose model the interface can open, and all twelve from M23a, when the Canvas draws the other's domain (#538).
 > The ten of Phase 1 (coffee shop, three-machine line and machine breakdowns, AKS-122; clinic patient flow, warehouse pick and pack and inventory reorder point, AKS-139; transport plan, AKS-123; product mix, staff rota and how many machines, AKS-140) and spec 5's two (drug infusion and epidemic among people, #442) are each checked by the template test; Learn mode and the Build form are built in the interface (AKS-124), checked end to end against the coffee shop and the product mix only, and no outside user has tried them yet.
 > Verify each at its milestone and update this spec.
 > See "Known gaps" in the Build guide.
@@ -41,7 +41,7 @@ Physical movement, material behaviour and physics arrive in Phases 2 and 3.
 A template's model may extend the example file of the same name.
 Phase 1 keeps the first ten templates; spec 5's two adapters add one each in Phase 2, Drug infusion and Epidemic among people (#442); an eleventh Phase 1 subject, forklift or AGV transport, and template expansion in general come in Phase 3 (2026-11-09 B7 item 3).
 From M26c an industry pack groups templates, lessons, sample data and example rules for one industry, as data only (spec 8).
-Home's gallery lists only the templates whose domain the Canvas draws (spec 3 "Domains the interface opens"): `process` and `optimization` now, and `system_dynamics` and `agent` from M23a (#538).
+Home's gallery lists only the templates whose domain the Canvas draws (spec 3 "Domains the interface opens"): `process`, `optimization` and `system_dynamics` now, and `agent` from M23a (#538).
 Until then the two spec 5 templates are served by `GET /v1/templates` and `list_templates` and start a project through `create_model`, but are not listed in the gallery (#537).
 
 ## Learn and Build modes
@@ -57,7 +57,7 @@ Both modes use the same canvas and the same model file.
 
 How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says where):
 
-- **Starting.** Home's gallery lists the templates of `GET /v1/templates` whose `domain` the Canvas draws (#537; from M23a that includes `system_dynamics` and `agent`, so Drug infusion and Epidemic among people are listed, #538); each card has "Start the lesson".
+- **Starting.** Home's gallery lists the templates of `GET /v1/templates` whose `domain` the Canvas draws (#537; that includes `system_dynamics`, so Drug infusion is listed, #585, and from M23a `agent`, so Epidemic among people is, #538); each card has "Start the lesson".
   It reads the template with `GET /v1/templates/{tid}` and then creates a project from it with `POST /v1/projects` `{name, template}`, the project named after the template's `title`, and opens it on the Canvas with the lesson's first step.
   A refusal of either request is shown on Home as the service's issues; when the template cannot be read, no project is made.
   Each start makes a new project, so a lesson can be done again from the start.
@@ -553,6 +553,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the stock-and-flow diagram (#585, M23a): Home lists the drug infusion template.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 - 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.
 

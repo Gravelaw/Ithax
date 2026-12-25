@@ -10,7 +10,7 @@
 import { own, record } from "../own";
 
 /** The part of the Canvas that draws the model; `CanvasScreen.tsx` has one screen for each. */
-export type CanvasKind = "blocks" | "plan" | "outline";
+export type CanvasKind = "blocks" | "stock-flow" | "plan" | "outline";
 
 export interface Notation {
   /** The model's `domain`, whose component types the palette offers. */
@@ -20,6 +20,9 @@ export interface Notation {
   canvas: CanvasKind;
   /** How "New empty project" offers it; a domain without this is not offered. */
   offer?: { label: string; hint: string };
+  /** What to add first to a model with no components, where the service does not warn of one
+   * (its W204 is for a process alone). */
+  first?: string;
   /** What an entry of each top-level key is called; a key without a name is called by itself. */
   nouns: Readonly<Record<string, string>>;
   /** Why a model has no experiments, for the Experiment screen; `null` when it has them. */
@@ -50,6 +53,9 @@ const COMPONENT_NOUNS = nouns({
   constraints: "constraint",
 });
 
+/** The same, where a component is no block. */
+const ITEM_NOUNS = nouns({ ...COMPONENT_NOUNS, components: "item" });
+
 /** Every domain the interface knows by name, in the order "New empty project" offers them. */
 export const NOTATIONS: readonly Notation[] = [
   {
@@ -79,10 +85,12 @@ export const NOTATIONS: readonly Notation[] = [
     ...shared,
     domain: "system_dynamics",
     words: "system dynamics",
-    canvas: "outline",
+    canvas: "stock-flow",
+    offer: { label: "Stocks and flows", hint: "Amounts fill and drain over time." },
+    first: "stock",
     stepped: true,
     hasTimeUnit: true,
-    nouns: COMPONENT_NOUNS,
+    nouns: ITEM_NOUNS,
   },
   {
     ...shared,

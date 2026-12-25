@@ -2,7 +2,7 @@
  * What every item drawn on the canvas carries besides its shape (`design-system.md` "Block
  * states"): its count of issues, its review mark after an outside change and the lesson's tag.
  */
-import type { Component } from "../../api/types";
+import type { Component, Issue } from "../../api/types";
 import { plural } from "../../components/counts";
 import { MarkButtons, MarkChip } from "../ReviewParts";
 import { type Change, type ChangeKind, changeKind } from "../review";
@@ -17,6 +17,24 @@ export interface ItemData extends Record<string, unknown> {
   review?: Change;
   /** The lesson's tag ("Step 2 of 4") while a Learn step highlights it (AKS-124). */
   learn?: string;
+}
+
+/** What an item carries, from its issues, the review's marks and the lesson. */
+export function itemData(
+  component: Component,
+  issues: readonly Issue[],
+  review: Change | undefined,
+  learn: { id: string; tag: string } | null,
+): ItemData {
+  const errors = issues.filter((issue) => issue.severity === "error").length;
+  return {
+    component,
+    errors,
+    warnings: issues.length - errors,
+    messages: issues.map((issue) => `${issue.code} ${issue.message}`).join("\n"),
+    ...(review ? { review } : {}),
+    ...(learn?.id === component.id ? { learn: learn.tag } : {}),
+  };
 }
 
 const MARK_WORDS: Readonly<Record<ChangeKind, string>> = {

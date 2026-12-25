@@ -11,26 +11,39 @@ import { Dialog } from "../components/Dialog";
 
 export interface DeletePlan {
   blocks: string[];
-  /** Every connection the delete removes: the blocks' own and the selected ones. */
-  connections: number;
+  /** Every connection the delete removes, the blocks' own and the selected ones, in a domain
+   * that has connections. */
+  connections?: number;
+  /** The flows that end at a removed stock, which the delete can detach. */
+  flows?: string[];
+}
+
+/** What a delete removes: "till and 2 connections". */
+export function deleted({ blocks, connections }: DeletePlan): string {
+  const names = blocks.join(", ");
+  return connections === undefined ? names : `${names} and ${plural(connections, "connection")}`;
 }
 
 export function deleteSentence(plan: DeletePlan): string {
-  const names = plan.blocks.join(", ");
-  return `This removes ${names} and ${plural(plan.connections, "connection")}. You can undo it with Ctrl+Z.`;
+  return `This removes ${deleted(plan)}. You can undo it with Ctrl+Z.`;
 }
 
 export function DeleteDialog({
   plan,
+  noun,
   onCancel,
   onDelete,
 }: {
   plan: DeletePlan;
+  /** What one of `blocks` is called. */
+  noun: string;
   onCancel: () => void;
-  onDelete: (dontAskAgain: boolean) => void;
+  onDelete: (dontAskAgain: boolean, detach: boolean) => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const [dontAsk, setDontAsk] = useState(false);
+  const [detach, setDetach] = useState(true);
+  const flows = plan.flows ?? [];
   return (
     <Dialog
       labelledBy="delete-title"
@@ -39,9 +52,19 @@ export function DeleteDialog({
       initialFocus={cancel}
     >
       <h2 className="subheading" id="delete-title">
-        Delete {plural(plan.blocks.length, "block")}?
+        Delete {plural(plan.blocks.length, noun)}?
       </h2>
       <p id="delete-sentence">{deleteSentence(plan)}</p>
+      {flows.length === 0 ? null : (
+        <label className="tick">
+          <input
+            type="checkbox"
+            checked={detach}
+            onChange={(event) => setDetach(event.target.checked)}
+          />
+          Detach these flows, so that they end outside the model: {flows.join(", ")}
+        </label>
+      )}
       <label className="tick">
         <input
           type="checkbox"
@@ -54,7 +77,7 @@ export function DeleteDialog({
         <button ref={cancel} type="button" className="secondary" onClick={onCancel}>
           Cancel
         </button>
-        <button type="button" className="danger" onClick={() => onDelete(dontAsk)}>
+        <button type="button" className="danger" onClick={() => onDelete(dontAsk, detach)}>
           <TrashIcon aria-hidden="true" size={16} />
           Delete
         </button>
