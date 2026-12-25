@@ -160,7 +160,7 @@ From the research, the CI trial (#228, run 43938942488 at head `e94ef9b`), the F
 - The adapter writes `model.mo` and a `.mos` script that sets `--fmiFlags=s:cvode` and calls `buildModelFMU(..., version = "2.0", fmuType = "cs", platforms = {"static"})` with every argument stated, since the API's defaults (`fmuType = "me"`, `platforms = {"static"}`) differ from the user's guide. Without the flag, the trial's FMU stepped with forward Euler at the communication step (largest error 3.87e-2 m at 0.01 s); with it, CVODE (relative tolerance 1e-6) gave 2.08e-7 m. The label names CVODE and its tolerance. FMUs are cached in the project, keyed by the generated file's SHA-256 and the OpenModelica version. FMPy runs the FMU only in the run worker.
 - The mass–spring–damper benchmark of the export passes when x stays within 1e-5 m of the closed form over 10 s at a communication step of 0.01 s, with CVODE.
 - **What an FMU contains** (#277). The CVODE FMU carries SUNDIALS 5.4.0 (`libsundials_cvode.so.5`, `libsundials_nvecserial.so.5`) beside the model library, found through `RUNPATH $ORIGIN`, so it runs where OpenModelica is not installed (CI runs 43938942488 and 44013052146). It carries no licence or notice file. A template or package that ships an FMU adds SUNDIALS's BSD-3-Clause `LICENSE` and `NOTICE` and the OpenModelica runtime's notice to its notices.
-- **Installation** (#236). OpenModelica is installed on request, with documented apt steps for Linux and WSL 2, and needs a C toolchain. Without it, physical models run only from FMUs Ithax built and cached. A project accepts only FMUs Ithax built: an FMU from elsewhere is native code from a third party.
+- **Installation** (#236). OpenModelica is installed on request, with documented apt steps for Linux and WSL 2 (native Windows steps are M27's to write), and needs a C toolchain. Without it, physical models run only from FMUs Ithax built and cached. A project accepts only FMUs Ithax built: an FMU from elsewhere is native code from a third party.
 
 ### Multibody (Specified, #231)
 
@@ -354,7 +354,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | A user fills in, runs and reads each calculator in the interface, with its citation | M24 | agent | |
 | Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent | Not met as written: no published worked example has been found. `benchmarks/failure_preventive` checks the availability, not the cost rate (#357) |
 | Every new adapter runs on the `remote` target; FMUs are built where the run is created | each adapter's milestone (M23, M25, M25a), after M22 | agent | M23: `test_each_m23_adapter_runs_on_the_remote_target_as_it_runs_here` in `tests/runs/test_remote_sshd.py` (CI job `remote`) |
-| The bundled engines of spec 5 run under WSL 2, and OpenModelica installs there with the documented steps | M27 | agent or owner | |
+| The bundled engines of spec 5 run on native Windows, and OpenModelica installs there with the documented steps | M27 | agent or owner | |
 | Every new feature has its `/v1` route and MCP tool with a parity test; new component types need no new tools | M28 | agent | |
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain built by then: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
 
@@ -362,6 +362,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
+- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
 - 2026-12-25, the step of an agent model (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Agent-based models" adds "Steps that are too long", with W207 and the step of a new model; the label states an agent run's step; "Benchmarks" adds the fast SIR peak.
 - 2026-12-25, a step that is too long, and statistics over every step (#805, #808, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Statistic definitions" takes `max`, `min`, `time_of_max` and `mean` over every step, not over the records; "System dynamics" repeats a run at half its step, with W212 when a key number moves, and E409 names the step when the values swung further each step; "Benchmarks" adds the two-stock cycle and the stock that empties.
 - 2026-12-25, the inventory calculators (#630): "Inventory" gives each its kind, says which are closed forms, and states the inputs of `service_times` and the limits of `lot_sizing`.

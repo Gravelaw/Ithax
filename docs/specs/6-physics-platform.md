@@ -339,7 +339,7 @@ Decided by #308 (2026-12-04, option A with conditions). The environment manager 
   - DAMASK waits because it has no verified route; the council found conda-forge's PETSc 3.26 builds depending on `parmetis` (F2).
 - **Never installed:** OpenCourant's released package, or any build linking `libhm_reader`, `libh3dwriter` or `libh3dreader`; CI installs none of them either (#309). Their Siemens licence grants use only and is silent on redistribution.
 - **The licences page** names OpenFOAM, the OpenFOAM Foundation, Scotch and AdditiveFOAM (ORNL), and carries the OPENFOAM trademark acknowledgement, whose wording is verified first; Ithax claims no endorsement (#306). It also carries "This product includes Kratos Multi-Physics technology", in any advertising of a Kratos-backed feature too (#307).
-- **WSL 2.** Every route is a Linux route and runs under WSL 2 as on Linux (owner decision of 2026-11-16, #207). None was tried under WSL 2. An acceptance row below covers it.
+- **WSL 2.** Every route is a Linux route, so on Windows these engines run under WSL 2 as on Linux, although Ithax itself runs natively there (#848); a native route is looked at engine by engine when Phase 3 starts. None was tried under WSL 2. An acceptance row below covers it.
 - Option C of #308 (ParMETIS builds after a lawyer's reading) may reopen after the legal review. Publishing an Elmer build artefact is a separate annex G question.
 
 ## Annexes
@@ -534,6 +534,7 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 Unreleased:
 
+- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
 
 2026-12-04, review of #319, a reading (not an owner decision): "Generated names" gives each name built from a spec 1 identifier (`r_<id>`, `region_<id>`) its own grammar and limit, at most 66 and 71 characters. The array route accepts exactly those grammars, an engine with a shorter limit gets a hashed name derived from the id, and two acceptance rows use a 64-character region id.
