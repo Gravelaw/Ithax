@@ -221,8 +221,8 @@ def _available_time(model: Model) -> set[str]:
     return _scheduled(model) | (_targets(model, "failure") & set(_servers(model)))
 
 
-def _of_the_time(server: str, varying: set[str]) -> str:
-    return "of the time it was available" if server in varying else "of the time"
+def _of_the_time(component: str, varying: set[str]) -> str:
+    return "of the time it was available" if component in varying else "of the time"
 
 
 # --- reading the summary -------------------------------------------------------------------
@@ -357,10 +357,13 @@ def _pool_use(
     scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
 ) -> list[Finding]:
     """Each pool at least ``bottleneck_utilization`` busy, or below ``idle_utilization``
-    with no ``schedule`` on it (spec 4 "Finding rules"; M8-5, M10-67, #257)."""
+    with no ``schedule`` on it (spec 4 "Finding rules"; M8-5, M10-67, #257). A pool with
+    ``absenteeism`` is judged, over the units that came (#782)."""
     scheduled = _targets(model, "schedule")
+    pools = [item for item in model.components if item.type == "resource_pool"]
+    varying = scheduled | {item.id for item in pools if "absenteeism" in item.settings}
     found: list[Finding] = []
-    for pool in (item.id for item in model.components if item.type == "resource_pool"):
+    for pool in (item.id for item in pools):
         utilization = _mean(metrics, f"{pool}.utilization")
         if utilization is None:
             continue
@@ -370,12 +373,11 @@ def _pool_use(
                 for item in model.components
                 if item.type == "server" and item.settings.get("pool") == pool
             ]
-            time = "of the time it was available" if pool in scheduled else "of the time"
-            text = f"{pool} is busy {percent(utilization)} {time}"
+            text = f"{pool} is busy {percent(utilization)} {_of_the_time(pool, varying)}"
             verb = "waits" if len(users) == 1 else "wait"  # one server waits (#425)
             text += f": {_listed(users)} {verb} for its units." if users else "."
         elif utilization < thresholds.idle_utilization and pool not in scheduled:
-            text = f"{pool} is idle {percent(1 - utilization)} of the time."
+            text = f"{pool} is idle {percent(1 - utilization)} {_of_the_time(pool, varying)}."
         else:
             continue
         evidence: dict[str, JsonValue] = {f"{pool}.utilization": utilization}

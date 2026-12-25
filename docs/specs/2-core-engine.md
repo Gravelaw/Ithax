@@ -104,7 +104,7 @@ Where they differ from the summary above, these win.
 | Type | Ports | Settings | Behaviour |
 | --- | --- | --- | --- |
 | `source` | `out` | `interarrival` (distribution) or, from format 0.8, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer), `attributes` (object of distributions of plain numbers, by attribute name, format 0.16, see "Attributes") | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
-| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | Items wait in the server's own queue, then hold one unit of capacity for one service time |
+| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
 | `delay` | `in`, `out` | `time` (distribution) | Holds each item for the sampled time; no queue, no capacity limit |
 | `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue` or, from format 0.16, `attribute`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute` | Sends each item down one route |
 | `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
@@ -112,7 +112,7 @@ Where they differ from the summary above, these win.
 | `unbatch` | `in`, `out` | none | Splits a batch back into its items |
 | `assemble` | one input per key of `parts`, `out` | `parts` (object from input port name to a whole number of at least 1; format 0.12) | Takes that many items from each input and makes one item of them (see "Assembly") |
 | `store` | `in`, `out` | `initial`, `reorder_point`, `order_quantity` (integers), `lead_time` (distribution); from format 0.15 optional `review_period` (time above 0), `order_up_to` (integer at least 1) and `multiples` (true or false), which choose the policy (see "Store"; #355) | Each item arriving at `in` takes one unit of stock and leaves by `out` at once. If stock is zero the item waits, first in first out, until a delivery; each such item counts as a stock-out. When the inventory position (stock on hand plus on order minus the items waiting for stock) falls to `reorder_point`, an order of `order_quantity` is placed and arrives after `lead_time` (a distribution) |
-| `resource_pool` | none | `capacity` (integer) | Shared staff or tools; servers name it in their `pool` setting |
+| `resource_pool` | none | `capacity` (integer), optional `absenteeism` (`{probability, shift}`, format 0.20, see "Absenteeism") | Shared staff or tools; servers name it in their `pool` setting |
 | `schedule` | none | `target`, `shifts`, optional `period` (time quantity, default 24 h) | Changes the capacity of a server or pool over time |
 | `failure` | none | `target`, `time_to_failure`, `time_to_repair`, optional `per_unit` (true or false) and `preventive` (`{age, duration}`), both format 0.13, and `speed` (a number at least 0 and below 1, format 0.14) (see "Failure") | Takes a server out of service at random and returns it after repair |
 | `sink` | `in` | none | Removes the item and records its statistics |
@@ -228,6 +228,13 @@ Rules that apply across blocks:
   A batch reneges as one unit.
   The expiry is an ordinary event ("Simultaneous events").
   A block with `patience` is a loss point for W201 (spec 1): no W201 on it, and none propagated past it.
+- **Learning curve** (#781, M24; spec 5 "People in models" (a); research note `docs/research/spec-5-people-methods.md`, "Workforce settings"; `docs/decisions/2026-12-25-learning-curve-counts-services-started.md`).
+  With `learning_rate` r the n-th service a server starts takes its drawn time × n^b, b = log2(r): Crawford's unit form, in which each doubling of the units multiplies the time by r, so `service` is the time of the first unit.
+  n counts the services the server has started in the replication, from 1, over all its units and with those of the warm-up; an item of any kind counts one, a batch too, and a service that a failure suspends and that resumes is one service.
+  Each replication starts again from the first unit.
+  A `learning_rate` of 1, and a server without the setting, give the drawn time unchanged.
+  The setting draws nothing, so the server's stream is the same with it.
+  There is no floor on the time (a plateau); one would be a later setting.
 - **Schedule.** The scheduled capacity of the target at time t is the sum of the `capacity` of every shift with `start` ≤ t mod `period` < `end`, and 0 where no shift is listed.
   Shifts of one schedule do not overlap: a shift that starts before another ends and ends after it starts is E198 (spec 1), and shifts that touch (one ends where the next starts) do not overlap (M4-29, #256); so at most one shift is listed at each instant.
   It never exceeds the target's own `capacity` (its nominal capacity): a larger value is taken as the nominal capacity, since the target has no more units.
@@ -236,6 +243,14 @@ Rules that apply across blocks:
   When it falls, no unit stops an item: a unit holding an item finishes it (and, if refused, holds it until it moves), and an item starts only while fewer units hold items than are available.
   Built in the adapter, since SimPy's resource capacity cannot change (DECISIONS, "Engine gap: SimPy lacks resource capacity that changes over time").
   Proposed default (AKS-107), owner to confirm.
+- **Absenteeism** (#782, M24; spec 5 "People in models" (a); research note `docs/research/spec-5-people-methods.md`, "Workforce settings"; `docs/decisions/2026-12-25-absenteeism-is-drawn-per-shift.md`).
+  With `absenteeism` `{"probability": p, "shift": <time>}` each unit of a pool is absent for a whole shift with probability p, independently of the others and of other shifts; p is at least 0 and below 1.
+  When a `schedule` targets the pool, the shifts are the schedule's: each listed shift, in each period, is one shift of its `capacity` units (at most the pool's own), also when it touches the shift before it or has the same capacity, and `shift` may not be given (E123); a night shift listed in two parts, to the end of the period and from its start, is two shifts.
+  Without a schedule the shifts follow one another from time 0, each `shift` long (above 0 s, 24 h when absent), with the pool's `capacity` units.
+  At the start of a shift the pool draws the number of absent units from its own stream, one binomial(units, p) draw, and the scheduled capacity is the shift's units less the absent ones until the shift ends; a shift of 0 units, the time outside every shift, and a pool without the setting draw nothing.
+  The draw at time 0 comes before any other event.
+  A change of capacity acts as "Schedule" says: a unit in use when a shift starts with fewer units finishes its item and is counted against the units there, and waiting items start at the instant a shift brings more.
+  The mean available capacity is the scheduled capacity × (1 − p).
 - **Failure.** One `failure` block is one alternating process on its target: it draws a `time_to_failure` from its own stream at time 0, and when that has passed one unit of the target fails and it draws a `time_to_repair`; when that has passed the unit is repaired and it draws the next `time_to_failure`.
   So at most one unit of the target is failed at a time (W203, spec 1, warns of this on a target of capacity above 1; `per_unit` runs one process per unit, "Failure per unit and preventive replacement" below, owner decision D13), and the time to failure runs on calendar time from each repair, whether the units are busy, idle or off shift.
   The available capacity is the scheduled capacity minus the failed units, at least 0, so the failed unit counts against the units on shift.
@@ -300,7 +315,7 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | `<server\|queue\|store>.queue_length.max` | Largest number waiting at any instant in the observed period |
 | `<queue>.wait.mean` | Mean time an item spends in the queue, from its arrival to the moment it moves to the next block, over items moving on after warm-up; an item passing straight through counts 0 s, and a discarded item is not counted (confirmed at M4, AKS-105; owner to confirm) |
 | `<batch>.wait.mean` | Mean time from an item's arrival at the batch to its release, the moment its batch moves on to the next block (later than forming when that block refuses it), over the items of batches moving on after warm-up, whenever each item arrived; a unit counts once, a batch of batches as its batches (confirmed at M4, AKS-105; owner to confirm) |
-| `<pool>.utilization` | As a server, over the pool's units: the granted pool units, counted at each instant at most up to the pool's available (scheduled) capacity, integrated over the observed period and divided by the integral of that capacity; a pool unit held by a finished item refused downstream is busy; NaN when the pool has no capacity over the whole period (confirmed at M4, AKS-107; owner to confirm) |
+| `<pool>.utilization` | As a server, over the pool's units: the granted pool units, counted at each instant at most up to the pool's available (scheduled) capacity, its absent units left out ("Absenteeism", #782), integrated over the observed period and divided by the integral of that capacity; a pool unit held by a finished item refused downstream is busy; NaN when the pool has no capacity over the whole period (confirmed at M4, AKS-107; owner to confirm) |
 | `<store>.stock.mean` | Time-weighted stock on hand over the observed period; units taken by items refused downstream are no longer on hand (confirmed at M4, AKS-106; owner to confirm) |
 | `<store>.stockouts` | Items that found stock at zero, counted when they arrive, at or after warm-up: a count of items, like `<sink>.count`, not a rate; an item that arrives before warm-up and gets its unit after it is not counted (confirmed at M4, AKS-106; owner to confirm) |
 | `<store>.orders` | Orders placed at or after warm-up, counted when placed, divided by the period: a rate, like throughput (confirmed at M4, AKS-106; owner to confirm) |
@@ -331,8 +346,8 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
   In M2 these are, per server, `<server>.queue_length` (items waiting) and `<server>.utilization` (busy units, blocked ones included, over `capacity`), and `model.wip` (items in the system); each is its summary metric without `.mean`, so its time average is that metric.
   From M4 each `queue` adds `<queue>.queue_length`, for its `queue_length.mean`, and from M19 each `store` adds `<store>.queue_length` after its `<store>.stock` (#255); a `batch` and an `unbatch` add none, since `<batch>.wait.mean` is not time-persistent (AKS-105, owner to confirm).
   Each `resource_pool` adds `<pool>.utilization` (AKS-107, owner to confirm).
-  For a server or pool with a schedule or a failure, a `utilization` sample is the busy units, at most the available capacity, over the available capacity, and 0 while no capacity is available; its time average is then not the summary metric, which is a ratio of two integrals.
-  Without a schedule or failure it is busy units over `capacity`, as before.
+  For a server or pool with a schedule, a failure or `absenteeism`, a `utilization` sample is the busy units, at most the available capacity, over the available capacity, and 0 while no capacity is available; its time average is then not the summary metric, which is a ratio of two integrals.
+  Without a schedule, a failure or `absenteeism` it is busy units over `capacity`, as before.
   Each `store` adds `<store>.stock`, the stock on hand, for its `stock.mean`; `<store>.stockouts` and `<store>.orders` are counts, not time-persistent, so they have none, whatever the summary's "each comes as … a time series" says (AKS-106, owner to confirm).
   Samples are taken at k × `record_interval` for k = 0, 1, 2, … while the time is before the end of the run, from the run start and through warm-up, so there is a sample at 0 s and none at the end.
   A time short of the end by less than a billionth of `record_interval` counts as the end, so the rounding of `length` / 200 (for example 200 × (29 s / 200) is just below 29 s) never adds a 201st sample.
@@ -390,6 +405,8 @@ Each benchmark is a folder `benchmarks/<case>/` holding `model.json` (fixed `see
 | Capacity under failures | Three units that always have items waiting (one every 0.5 min, `queue_capacity` 100), service exponential mean 3 min, with a `failure` of `time_to_failure` exponential mean 100 min, `time_to_repair` exponential mean 25 min and `per_unit` `true` | Throughput c·A·μ = 3 × 0.8 / 3 min = 0.8 per min; `utilization` 1 (#786) | M23 |
 | Preventive replacement | One unit, lightly loaded; `time_to_failure` uniform 0 h to 10 h, `time_to_repair` constant 2 h, `preventive` age 6 h and duration constant 1 h | `availability` 4.2/5.8 = 0.724138 (renewal-reward: E[min(X, 6 h)] = 4.2 h up, 0.6 × 2 h + 0.4 × 1 h down) | M19 |
 | Partial availability | A saturated server (items every 0.5 min, `queue_capacity` 1, service constant 1 min) with a `failure` up constant 90 min, then slowed to `speed` 0.5 for constant 30 min; 100 h | `exit.count` 5,249 (renewal-reward: (90 · 1 + 30 · 0.5)/120 = 0.875 of the nominal rate, 105 items per 120 min cycle, 50 cycles, the completion at the run's end not counted); `availability` 0.75 | M19 |
+| Learning curve, 80% | 1,000 items, one every 1,000 s, into a server of capacity 1 with constant `service` 1,000 s and `learning_rate` 0.8; 2 replications of 300 h, no warm-up | Unit times 1, 2, 3, 4, 5, 10, 50, 100, 500, 1000: 1000, 800, 702, 640, 596, 477, 284, 227, 135, 108 s after rounding (ICEAA table, spec 5 "Benchmarks"); `cycle_time.mean` 158.67 s, the mean of 1000 n^b over the 1,000 units; `utilization` 0.14692; `exit.count` 1,000 | M24 |
+| Absenteeism | Two lines, each with all its items created at 0 s and constant service of 1 h, a server and a pool of equal `capacity`: a, 5 units, `absenteeism` p 0.1 and `shift` 8 h; b, 4 units, p 0.25, under a schedule of 4 units from 0 h to 8 h and 2 from 8 h to 16 h each day | Mean available capacity = scheduled capacity × (1 − p), read as the server's `utilization`: a 0.9 (4.5 of 5 units), b 0.375 (285 of 760 unit-hours); a's throughput 4.5/h; each pool's `utilization` 1 | M24 |
 | Product mix | Maximize 45 chairs + 80 tables; wood 5 and 20 per unit, 400 available; labour 10 and 15 per unit, 450 available | 24 chairs, 14 tables, profit 2,200 (unique: dual values 1 and 4 both positive) | M5 |
 | Knapsack (binary) | Maximize 10a + 13b + 8c + 7d, 5a + 6b + 4c + 3d ≤ 10 | 21 with b = c = 1 | M5 |
 | Assignment (binary) | 3×3 costs [[9, 2, 7], [6, 4, 3], [5, 8, 1]], each row and column once | 9 | M5 |
@@ -456,6 +473,15 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
 - **Attribute routing** (#358).
   `benchmarks/attribute_routing` (seed 1044; the stochastic defaults) as the table says, every row `three_se`: an `empirical` kind of 1, 2, 2, 2 is 1 with probability 1/4, so the branch thins the Poisson stream into rates of 1/240 and 1/80 per s.
   The engine gave 0.0041465 ± 0.0000080 and 0.0124769 ± 0.0000126.
+- **Learning curve** (#781).
+  `benchmarks/learning_curve` (seed 1045, which nothing draws from) as the table says, every row `exact`: Σ 1000 n^b for n = 1 to 1,000 is 158,670.9230 s, over 1,000 items for the mean cycle time (no item waits, since none is served longer than the 1,000 s between two) and over 1,080,000 s for the utilization.
+  The ten unit times of the published table, which no metric reports, are checked by `test_the_unit_times_are_the_published_table` (`tests/engines/process/test_learning_curve.py`), marked `benchmark`.
+- **Absenteeism** (#782).
+  `benchmarks/absenteeism` (seed 1046; the stochastic defaults) as the table says; the utilizations of the servers and the throughput are `three_se`, those of the pools `exact`.
+  The items are created at once (`interarrival` 0 s, `max_items` 1,000 and 450), more than the run can serve, so every unit that is there is busy; a service of 1 h divides each shift, so no item runs past its shift, and the busy units of the server are the units there.
+  The number there in a shift of n units is binomial(n, 1 − p), of mean n(1 − p).
+  For b the observed hours 10 to 200 hold 6 h × 2, 7 × (8 h × 4 + 8 h × 2) and 8 h × 4, 380 scheduled unit-hours, of which 285 are there on average, over the 4 × 190 of the server.
+  The engine gave 0.90034 ± 0.00275 and 0.37574 ± 0.00284, and 0.00125047 ± 0.00000381 items per s.
 - **Resource pool** (AKS-107, owner to confirm).
   `benchmarks/resource_pool` (seed 1009) holds both cases of the table in one model, as two lines that share nothing, since the harness runs one experiment and each component draws from its own stream: source `arrivals_a` (exponential interarrival times of mean 2 min) → server `server_a` (capacity 2, exponential service of mean 1.5 min, `pool` `pool_a` of capacity 1) → sink `exit_a`; and `arrivals_b` (mean 1 min) → `server_b` (capacity 2, mean 1.5 min, `pool` `pool_b` of capacity 2) → `exit_b`.
   With one pool unit, one item at a time is in service, first come first served, so line a is the M/M/1 queue: `server_a.wait.mean` 270 s, `server_a.queue_length.mean` 2.25 (an item holding a server unit while it waits for the pool unit is waiting, "Pool"), `pool_a.utilization` 0.75, and `server_a.utilization` 0.375, one busy unit of two for 0.75 of the time (a unit waiting for the pool is not busy).
@@ -646,6 +672,29 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   The slacks and the objective are read at the values reported.
   Other values are not rounded; the interface chooses the display.
   For `infeasible` and `unbounded`, `objective` is `null` and `variables` and `constraints` are empty objects: an unbounded program has no optimum to report.
+- **Plan check** (#787; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`).
+  A plan is `optimal` or `feasible` only when it meets every bound and every constraint at the values reported, on HiGHS, on SCIP and for each point of a trade-off.
+  A constraint is broken when it is missed by more than 10⁻⁶, or 10⁻⁶ times its largest term with a `continuous` variable when that is larger, beside 64 units in the last place of its largest number.
+  A bound is broken when it is missed by more than 10⁻⁶, relative above 1, beside 64 units in the last place of the plan's largest value.
+  So a very large coefficient buys no room: with `ship <= 100000000 * open`, HiGHS takes `open` = 2.9 × 10⁻⁷ as 0 within its tolerance, and 29 units shipped with `open` reported as 0 break the constraint.
+  - **A linear constraint in small numbers**, whose coefficients are all below 10⁻³, is judged multiplied by the power of two that brings its largest one between 1 and 2, unless its right-hand side would reach 10²⁰; its `slack` and `dual` are given in the model's own numbers.
+    Unscaled, `1e-10 x >= 1e-8` was met by `x` = 0.
+    A linear objective whose coefficients are all below 10⁻³ is multiplied in the same way where a constraint is, since a saving can be within a solver's tolerance too, and `objective` is given in the model's own numbers.
+    SCIP is given both multiplied.
+    HiGHS is given the objective multiplied so in every solve, and the constraints as written.
+    It is given a model with a constraint in small numbers once more, with those multiplied, since its tolerances can hide a better plan of the first solve; not when the first solve stopped at a limit with no plan.
+    The better of the plans that meet the limits is reported, and `unbounded` when the second solve finds the model so.
+    When the second solve stops with no answer, the first one's `infeasible` stands, unless such a constraint holds a coefficient of 10⁻⁹ or less.
+    A plan of the model as written, in this or a later solve, is `feasible`, with no gap, when such a constraint holds a coefficient of 10⁻⁹ or less, which HiGHS takes as 0.
+    A constraint in small numbers with a nonlinear term is judged as written.
+  - **When no plan of these solves meets the limits but one was found**, the model is solved again with feasibility tolerances of 10⁻⁹: on HiGHS with each constraint whose coefficients are all below 1 multiplied so, and then as written.
+  - **Then, on HiGHS,** the same two ways with the `integer` and `binary` variables fixed at the values found.
+    That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
+  - **When no plan holds** the run fails with E524 (spec 1); a point of a trade-off is left out.
+    A solve that finds no plan does not make the model `infeasible` when another found a broken one: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
+    A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
+  - Each of these solves has the model's `time_limit`, as each probe for other plans has.
+    Such a probe's plan counts only when it meets the limits too.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above).
   A constraint is `tight` when |`slack`| ≤ 10⁻⁶, at least as loose as HiGHS's default feasibility tolerances (10⁻⁷ for a linear program, 10⁻⁶ for an integer one).
 - **Edge cases.** A constraint whose `linear` is empty has the left-hand side 0 and is judged without the solver, exactly: one that does not hold makes the model `infeasible`.
@@ -704,6 +753,9 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 - **Never approximated** (guide rule 7).
   Every node spec 1 allows is one SCIP's expression handlers take; anything else is E520 at load.
   HiGHS refuses an `expression` with E523 ("Features an engine supports").
+- **Plan check.** As "Mathematical optimization in the model file" says, for expressions too: a term that is not a coefficient times a variable counts as one with the coefficient 1, and an expression with no value at the plan breaks its constraint.
+  A broken plan is solved for once more, with SCIP's `numerics/feastol` at 10⁻⁹; when that plan is broken too, the run fails with E524.
+  A plan with an infinite value is not checked.
 - **Benchmarks.** HS71 (Hock and Schittkowski 1981), the six-hump camel (Dixon and Szegő 1978), a server-count MINLP and a two-of-three-sites MINLP (both enumerated); `pytest -m package` solves HS71 and the server count with the package's own SCIP, offline.
 
 ### Features an engine supports
@@ -853,8 +905,11 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, a server's learning curve (#781; spec 5 "People in models" (a), M24): "Block reference" gives `server` the optional `learning_rate` (format 0.19); the new rule "Learning curve" says what is counted; "Benchmark definitions" adds the learning curve case.
+- 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24): "Block reference" gives `resource_pool` the optional `absenteeism` (format 0.20); the new rule "Absenteeism" says what a shift is, when absences are drawn and what happens to units in use; `<pool>.utilization` and its time series leave the absent units out; "Benchmark definitions" adds the absenteeism case.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`; no behaviour changes): "Nonlinear optimization" says what blending needs of it, and points to spec 8.
 - 2026-12-25, the good units of a server with a failed one (#786, M23i; `docs/decisions/2026-12-25-a-failed-unit-holds-no-good-one.md`): "Failure" says that an item on a failed unit does not keep an available unit idle, as it did in every version before; "Statistic definitions" says that a failed unit is not busy, also with a refused item, and "Blocking" follows; the benchmark "Capacity under failures" is added.
+- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Mathematical optimization in the model file" and "Nonlinear optimization" add the plan check, the solves after a broken plan and E524; before, such a plan was reported `optimal`.
 
 2026-11-05, version 0.3, spec review council:
 
