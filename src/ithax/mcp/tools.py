@@ -985,9 +985,10 @@ LIST_CALCULATORS = ToolSpec(
     summary=(
         "List the calculators: published formulas answered at once, without a project, a model "
         "or a run (GET /v1/calculators). Each is {kind, title, summary, domain, inputs, "
-        "citation, example}: inputs is the JSON Schema of what calculate takes for that kind, "
-        "citation names the source of the formula and the published worked example it "
-        "reproduces, and example is that example's inputs."
+        "citation, example, rows}: inputs is the JSON Schema of what calculate takes for that "
+        "kind, citation names the source of the formula and the published worked example it "
+        "reproduces, example is that example's inputs, and rows says what one row of a file is "
+        "to the lists: apart, together (one row of all of them) or periods."
     ),
     inputs=(),
     example_arguments={},
@@ -1007,7 +1008,8 @@ CALCULATE = ToolSpec(
         "Answer one calculator (POST /v1/calculators/{kind} with {inputs}). Ask "
         "list_calculators first for the kinds and the inputs each takes. Returns {kind, answer, "
         "citation, issues}: answer holds values, each {name, title, value, unit}, and tables, "
-        "each {name, title, columns, rows}, in SI units or the units the inputs chose, and "
+        "each {name, title, columns, rows, chart} (chart: control for the points of a control "
+        "chart, else null), in SI units or the units the inputs chose, and "
         "not_shown, sentences on what the answer does not show: pass them on with it. When the "
         "inputs cannot be answered, answer is null and each issue says which input to change "
         "(its path points into the arguments). Give the citation with the answer. Nothing is "

@@ -120,6 +120,10 @@
   padding: 0;
 }
 
+.calculator-chart {
+  align-self: stretch;
+}
+
 .calculator-rows {
   margin-block: var(--space-2);
 }

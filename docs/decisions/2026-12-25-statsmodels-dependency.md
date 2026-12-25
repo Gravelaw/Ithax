@@ -39,3 +39,6 @@ interface-meta 2.0.1 (MIT), narwhals 2.31.0 (MIT).
 
 Later, 2026-12-25 (#948): a factor is refused when what the others leave of it is under 10⁻⁸ of its size, or
 only the rounding of the numbers given. 10⁻¹⁰ let through sums written with a few decimals.
+
+Later the same day (#951): at most eight groups are compared each with its own spread, not ten. The 45
+pairs of ten took more than the 20 s on a Windows runner once.
