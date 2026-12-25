@@ -193,7 +193,12 @@ function apply(model: Model, edit: Edit): string | null {
       const { edit: _kind, id, ...fields } = edit;
       let found = model.experiments.find((item) => item.id === id);
       if (found === undefined) {
-        found = { id, length: "8 h", warmup: "0 s", replications: 30 };
+        const first = model.experiments[0];
+        found =
+          model.domain === "process" || first === undefined
+            ? { id, length: "8 h", warmup: "0 s", replications: 30 }
+            : { id, length: first.length, time_step: first.time_step };
+        if (model.domain === "agent") found.replications = 30;
         model.experiments.push(found);
       }
       Object.assign(found, structuredClone(fields));

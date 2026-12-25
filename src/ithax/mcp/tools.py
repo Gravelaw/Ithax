@@ -773,8 +773,8 @@ EDIT_MODEL = ToolSpec(
         "(min, max, unit) and remove_parameter {id}, a "
         'setting using a parameter as {"$param": "<id>"}; '
         "set_experiment {id, and any experiment fields such as length, warmup, "
-        "replications, seed, search, time_step in a stepped model}, where length includes "
-        "the warmup (results cover "
+        "replications, seed, search, time_step in a stepped model}; a new one there copies "
+        "the first's length and time_step; length includes the warmup (results cover "
         "length minus warmup: 200 h measured after a 10 h warm-up is length 210 h and "
         "warmup 10 h), remove_experiment_field {id, field} and remove_experiment {id}; "
         "set_scenario "
@@ -782,7 +782,7 @@ EDIT_MODEL = ToolSpec(
         "value} and remove_path {path}, a JSON Pointer on the whole model for /meta, /run, "
         "/objectives, /constraints, /experiments/<n>/search and, in an optimization model, "
         "/variables, /objective, /sets, /tables and /solver or, in a system_dynamics model, "
-        "/time_unit, a list entry by index from 0 "
+        "/time_unit (converts nothing), a list entry by index from 0 "
         "(set_path with '-' adds one at the end, remove_path closes the gap); set_ui {id, "
         "ui}; set_label {id, label}. "
         "get_schema gives each block type's settings. A batch that applies is saved and "
@@ -797,8 +797,7 @@ EDIT_MODEL = ToolSpec(
         "changed the model meanwhile nothing is applied, and the refusal, E181, carries the "
         "current model and revision. Randomness is set by an "
         "experiment's seed (set_experiment), never per component. "
-        "The example: two servers share a pool of two staff; the night shift is split, "
-        "since none crosses the period end."
+        "No shift crosses the period end."
     ),
     inputs=(
         _PROJECT_ID,

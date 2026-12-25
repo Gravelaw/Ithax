@@ -694,15 +694,16 @@ def _remove_parameter(
         del parameters[ident]
 
 
-def _new_experiment(model: Model) -> dict[str, Any]:
+def _new_experiment(batch: Batch) -> dict[str, Any]:
     """The fields a new experiment starts with: its domain's (``NEW_EXPERIMENT``), but in a
     stepped domain the ``length`` and ``time_step`` of the model's first experiment, so that a
     step the user has repaired is kept (#807)."""
-    domain = model.get("domain")
+    domain = batch.model.get("domain")
     known = domain if isinstance(domain, str) and domain in NEW_EXPERIMENT else "process"
     fields = dict(NEW_EXPERIMENT[known])
-    experiments = model.get("experiments")
-    first = experiments[0] if isinstance(experiments, list) and experiments else None
+    experiments = batch.model.get("experiments")
+    at = batch.position(experiments, 0)  # past those that this batch has removed
+    first = experiments[at] if isinstance(experiments, list) and at is not None else None
     if known in STEPPED_DOMAINS and isinstance(first, dict):
         pair = {name: first[name] for name in ("length", "time_step") if name in first}
         fields.update(copy.deepcopy(pair) if len(pair) == 2 else {})
@@ -714,7 +715,7 @@ def _set_experiment(batch: Batch, edit: Mapping[str, Any], _types: object) -> No
     fields = {name: value for name, value in edit.items() if name not in ("edit", "id")}
     found = batch.first(batch.model.get("experiments"), ident)
     if found is None:
-        found = {"id": ident, **_new_experiment(batch.model)}
+        found = {"id": ident, **_new_experiment(batch)}
         batch.append(_list(batch, "experiments"), found)
     for name, value in fields.items():
         with batch.changing("experiments", found, name):

@@ -670,6 +670,30 @@ def test_a_new_stepped_experiment_takes_the_length_and_step_of_the_first(
     assert load_document(applied(empty, new)).model is not None
 
 
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
+@pytest.mark.parametrize("kept", [True, False])
+def test_a_new_stepped_experiment_never_copies_one_the_batch_removed(
+    domain: str, kept: bool
+) -> None:
+    """Review of #807: a removed experiment stays in its list until the batch settles."""
+    model = stepped(domain)
+    long = {"id": "long", "length": "9 d", "time_step": "3 d"}
+    model["experiments"] = [long, *(model["experiments"] if kept else [])]
+    if kept:
+        model["experiments"][1].update(length="50 d", time_step="0.5 d")
+    remove = {"edit": "remove_experiment", "id": "long"}
+    new = {"edit": "set_experiment", "id": "new"}
+    together = applied(model, remove, new)
+    assert together == applied(applied(model, remove), new)
+    made = together["experiments"][-1]
+    times = (
+        ("50 d", "0.5 d")
+        if kept
+        else tuple(NEW_EXPERIMENT[domain][name] for name in ("length", "time_step"))
+    )
+    assert (made["length"], made["time_step"]) == times
+
+
 def test_a_step_in_a_process_model_is_e180() -> None:
     issue = rejected(shop(), {"edit": "set_experiment", "id": "base", "time_step": "1 s"})
     assert "time_step" in issue["message"]
