@@ -29,7 +29,6 @@ import {
   type Edge,
   type EdgeChangeset,
   type Connection as FlowConnection,
-  MarkerType,
   MiniMap,
   type Node,
   type NodeChangeset,
@@ -67,17 +66,9 @@ import { StepCard } from "../learn/StepCard";
 import { expanded, limitsOf } from "../panes/sizes";
 import { useSettings } from "../settings/SettingsContext";
 import { SETTLE_LIMIT_MS, whenSettled } from "../theme/motion";
-import {
-  type BlockData,
-  BlockNode,
-  type BlockNodeType,
-  blockName,
-  GhostNode,
-  type GhostNodeType,
-} from "./BlockNode";
 import { RevisionContext } from "./busy";
 import type { Carried } from "./carry";
-import { ConnectDialog, DeleteDialog, type DeletePlan } from "./Dialogs";
+import { ConnectDialog, DeleteDialog } from "./Dialogs";
 import { ExperimentPicker, experimentShown } from "./ExperimentPicker";
 import { useFitOnce } from "./fitOnce";
 import { type Glide, useGlide } from "./glide";
@@ -85,24 +76,28 @@ import { Landing, type LandingPlace, lineAt, onCanvas, stillOver, throughPorts }
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
-  categoryOf,
   components,
   connections,
   experiments,
   freePlace,
   issueParameter,
-  issuesByComponent,
-  movesIn,
   nextId,
   type Point,
   portsOf,
   positionOf,
-  readComponent,
-  references,
   snap,
-  splitEnd,
 } from "./model";
 import { NewLine } from "./NewLine";
+import { BlockNode, GhostNode } from "./notations/process/BlockNode";
+import { addEdits, type BlockDelete, deleteEdits, planDelete } from "./notations/process/edits";
+import {
+  blockMarks,
+  buildEdges,
+  buildNodes,
+  type CanvasNode,
+  type Drawing,
+} from "./notations/process/graph";
+import { ReferenceEdge } from "./notations/process/ReferenceEdge";
 import { notationOf } from "./notations/registry";
 import { OutlineScreen } from "./outline/OutlineScreen";
 import { own, record } from "./own";
@@ -111,7 +106,6 @@ import { type AskedParameter, issueField } from "./Parameters";
 import { PlanScreen } from "./PlanScreen";
 import { ProblemsList } from "./ProblemsList";
 import { type EditPlan, editsWrite } from "./plans";
-import { ReferenceEdge } from "./ReferenceEdge";
 import {
   OutsideNotice,
   type ReviewActions,
@@ -137,7 +131,6 @@ export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 
 const nodeTypes = { block: BlockNode, ghost: GhostNode };
 
-type CanvasNode = BlockNodeType | GhostNodeType;
 const edgeTypes = { reference: ReferenceEdge, new: NewLine };
 
 type CanvasProps = {
@@ -263,206 +256,6 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-/** The marks on blocks, by the block's id now; and the removed blocks, by their old id. */
-function blockMarks(marks: readonly Change[]): {
-  live: Map<string, Change>;
-  removed: Change[];
-  connections: Map<string, Change>;
-  gone: Change[];
-} {
-  const live = new Map<string, Change>();
-  const removed: Change[] = [];
-  const linked = new Map<string, Change>();
-  const gone: Change[] = [];
-  for (const item of marks) {
-    const { ref } = item;
-    if (ref.kind === "list" && ref.key === "components") {
-      if (item.after === undefined) removed.push(item);
-      else live.set(ref.id, item);
-    } else if (ref.kind === "list" && ref.key === "connections") {
-      if (item.after === undefined) gone.push(item);
-      else linked.set(ref.id, item);
-    }
-  }
-  return { live, removed, connections: linked, gone };
-}
-
-function buildNodes(
-  model: Model,
-  types: Record<string, ComponentType>,
-  issues: Issue[],
-  previous: CanvasNode[],
-  wanted: string[] | null,
-  locked: boolean,
-  renamed: Readonly<Record<string, string>>,
-  marks: ReturnType<typeof blockMarks>,
-  learn: { id: string; tag: string } | null,
-  landing: string | null,
-): CanvasNode[] {
-  // A renamed block keeps its selection and size under its new id.
-  const before = new Map(previous.map((node) => [own<string>(renamed, node.id) ?? node.id, node]));
-  const all = components(model);
-  const linked = connections(model);
-  const byBlock = issuesByComponent(issues, model);
-  const blocks = all.map((component, index): BlockNodeType => {
-    const ports = portsOf(component, own(types, component.type));
-    const mine = byBlock.get(component.id) ?? [];
-    const errors = mine.filter((issue) => issue.severity === "error").length;
-    const connected = record<string[]>();
-    for (const connection of linked) {
-      const from = splitEnd(connection.from);
-      const to = splitEnd(connection.to);
-      if (from?.[0] === component.id)
-        connected[from[1]] = [...(connected[from[1]] ?? []), connection.to];
-      if (to?.[0] === component.id)
-        connected[to[1]] = [...(connected[to[1]] ?? []), connection.from];
-    }
-    const data: BlockData = {
-      component,
-      category: categoryOf(component.type),
-      inputs: ports.inputs,
-      outputs: ports.outputs,
-      connected,
-      errors,
-      warnings: mine.length - errors,
-      messages: mine.map((issue) => `${issue.code} ${issue.message}`).join("\n"),
-    };
-    const mark = marks.live.get(component.id);
-    if (mark) data.review = mark;
-    if (learn?.id === component.id) data.learn = learn.tag;
-    const old = before.get(component.id);
-    const node: BlockNodeType = {
-      id: component.id,
-      type: "block",
-      position: old?.dragging ? old.position : positionOf(component, index),
-      data,
-      ariaLabel: blockName(data),
-      selected: wanted !== null ? wanted.includes(component.id) : (old?.selected ?? false),
-      // Locked while read-only or while a write awaits its answer: a node's own flags win
-      // over the flow's (review of PR #45).
-      draggable: !locked,
-      connectable: !locked,
-      deletable: false,
-    };
-    if (component.id === landing) node.className = "landing";
-    if (old?.measured) node.measured = old.measured;
-    if (old?.dragging) node.dragging = true;
-    return node;
-  });
-  // A removed block stays as a ghost where it was, until its change is reviewed.
-  const ghosts = marks.removed.flatMap((item): GhostNodeType[] => {
-    const component = readComponent(item.before);
-    if (component === null) return [];
-    const id = `ghost:${component.id}`;
-    const node: GhostNodeType = {
-      id,
-      type: "ghost",
-      position: positionOf(component, item.index ?? 0),
-      data: { component, category: categoryOf(component.type), review: item },
-      draggable: false,
-      connectable: false,
-      selectable: false,
-      deletable: false,
-      focusable: false,
-    };
-    const old = before.get(id);
-    if (old?.measured) node.measured = old.measured;
-    return [node];
-  });
-  return [...blocks, ...ghosts];
-}
-
-function buildEdges(
-  model: Model,
-  types: Record<string, ComponentType>,
-  previous: Edge[],
-  clear: boolean,
-  marks: ReturnType<typeof blockMarks>,
-  drawing: { from: string; to: string; onDrawn: () => void } | null,
-): Edge[] {
-  const selected = new Set(previous.filter((edge) => edge.selected).map((edge) => edge.id));
-  const all = components(model);
-  const byId = new Map(all.map((component) => [component.id, component]));
-  const edges: Edge[] = [];
-  connections(model).forEach((connection, index) => {
-    const from = splitEnd(connection.from);
-    const to = splitEnd(connection.to);
-    if (!from || !to) return;
-    const source = byId.get(from[0]);
-    const target = byId.get(to[0]);
-    if (!source || !target) return;
-    if (!portsOf(source, own(types, source.type)).outputs.includes(from[1])) return;
-    if (!portsOf(target, own(types, target.type)).inputs.includes(to[1])) return;
-    const id = `c${index}:${connection.from}>${connection.to}`;
-    const mark = marks.connections.get(connection.from);
-    const isNew = drawing?.from === connection.from && drawing.to === connection.to;
-    const kind = mark ? (mark.before === undefined ? "added" : "changed") : null;
-    edges.push({
-      ...(kind
-        ? { className: `review-${kind}`, label: kind === "added" ? "Added" : "Changed" }
-        : {}),
-      id,
-      source: from[0],
-      sourceHandle: from[1],
-      target: to[0],
-      targetHandle: to[1],
-      type: isNew ? "new" : "smoothstep",
-      markerEnd: { type: MarkerType.ArrowClosed },
-      ariaLabel: `Connection from ${connection.from} to ${connection.to}`,
-      selected: !clear && selected.has(id),
-      deletable: false,
-      data: isNew ? { index, onDrawn: drawing.onDrawn } : { index },
-    });
-  });
-  // A removed connection is drawn as a ghost line while both its ends are drawn.
-  const ghosts = new Set(marks.removed.map((item) => (item.before as { id: string }).id));
-  for (const item of marks.gone) {
-    const removed = item.before as { from?: unknown; to?: unknown };
-    const from = typeof removed.from === "string" ? splitEnd(removed.from) : null;
-    const to = typeof removed.to === "string" ? splitEnd(removed.to) : null;
-    if (!from || !to) continue;
-    const end = (id: string, port: string, side: "inputs" | "outputs") => {
-      if (ghosts.has(id))
-        return { node: `ghost:${id}`, handle: side === "outputs" ? "ghost-out" : "ghost-in" };
-      const component = byId.get(id);
-      if (!component || !portsOf(component, own(types, component.type))[side].includes(port))
-        return null;
-      return { node: id, handle: port };
-    };
-    const source = end(from[0], from[1], "outputs");
-    const target = end(to[0], to[1], "inputs");
-    if (!source || !target) continue;
-    edges.push({
-      id: `g:${String(removed.from)}>${String(removed.to)}`,
-      source: source.node,
-      sourceHandle: source.handle,
-      target: target.node,
-      targetHandle: target.handle,
-      type: "smoothstep",
-      className: "review-removed",
-      label: "Removed",
-      selectable: false,
-      focusable: false,
-      deletable: false,
-    });
-  }
-  for (const reference of references(model)) {
-    edges.push({
-      id: `r:${reference.kind}:${reference.from}>${reference.to}`,
-      source: reference.from,
-      sourceHandle: "ref-out",
-      target: reference.to,
-      targetHandle: "ref-in",
-      type: "reference",
-      data: { kind: reference.kind },
-      selectable: false,
-      focusable: false,
-      deletable: false,
-    });
-  }
-  return edges;
-}
-
 function ZoomControls({ glide, onFit }: { glide: Glide; onFit: () => void }) {
   const { zoom } = useViewport();
   return (
@@ -554,12 +347,12 @@ function ProcessCanvas({
     return counts;
   }, [model]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<(DeletePlan & { edges: number[] }) | null>(null);
+  const [deleting, setDeleting] = useState<BlockDelete | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [experiment, setExperiment] = useState<string>("");
   const wanted = useRef<string[] | null>(null);
   // The connection the user has just made, until its line is drawn.
-  const [drawing, setDrawing] = useState<Parameters<typeof buildEdges>[5]>(null);
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
   // A line outside the view is not mounted, so it never says it is drawn: without a limit it
   // would be drawn when the user pans to it, long after it was made.
   useEffect(() => {
@@ -762,16 +555,7 @@ function ProcessCanvas({
         .write((current) => {
           made = nextId(current, type);
           landing.current = byPointer ? { id: made, joined: line !== null } : null;
-          const edits: Edit[] = [
-            { edit: "add_component", id: made, type, params: {}, ui: { x: at.x, y: at.y } },
-          ];
-          if (line !== null && ports !== null) {
-            edits.push(
-              { edit: "connect", from: line.from, to: `${made}.${ports.input}` },
-              { edit: "connect", from: `${made}.${ports.output}`, to: line.to },
-              ...movesIn(current, moves),
-            );
-          }
+          const edits = addEdits(current, made, type, { at, joins: line, moves }, ports);
           return { kind: "edits", label: `add ${made}`, edits };
         })
         .then((result) => {
@@ -845,40 +629,11 @@ function ProcessCanvas({
     if (onCanvas(x, y)) addAtPointer(type, x, y);
   };
 
-  const deletePlan = useCallback((): (DeletePlan & { edges: number[] }) | null => {
-    const blocks = selection.blocks;
-    const removed = new Set(blocks);
-    const all = connections(model);
-    const own = all.filter(
-      (item) =>
-        removed.has(splitEnd(item.from)?.[0] ?? "") || removed.has(splitEnd(item.to)?.[0] ?? ""),
-    ).length;
-    const others = selection.connections.filter((index) => {
-      const item = all[index];
-      return (
-        item !== undefined &&
-        !removed.has(splitEnd(item.from)?.[0] ?? "") &&
-        !removed.has(splitEnd(item.to)?.[0] ?? "")
-      );
-    });
-    if (blocks.length === 0 && others.length === 0) return null;
-    return { blocks, connections: own + others.length, edges: others };
-  }, [selection, model]);
+  const deletePlan = useCallback(() => planDelete(model, selection), [selection, model]);
 
   const doDelete = useCallback(
-    (plan: DeletePlan & { edges: number[] }) => {
-      const all = connections(model);
-      const edits: Edit[] = [
-        ...plan.blocks.map((id): Edit => ({ edit: "remove_component", id })),
-        ...plan.edges
-          .map((index) => all[index])
-          .filter((item) => item !== undefined)
-          .map((item): Edit => ({ edit: "disconnect", from: item.from })),
-      ];
-      const label =
-        plan.blocks.length > 0
-          ? `delete ${plan.blocks.join(", ")}`
-          : `disconnect ${plan.edges.map((index) => all[index]?.from).join(", ")}`;
+    (plan: BlockDelete) => {
+      const { label, edits } = deleteEdits(model, plan);
       const order = components(model).map((item) => item.id);
       const next = order.find(
         (id, index) =>
