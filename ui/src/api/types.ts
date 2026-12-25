@@ -293,6 +293,8 @@ export interface SettingDescription {
   required_unless?: string;
   excludes?: string[];
   takes_parameter?: boolean;
+  /** Whether the setting may be `null`, such as a flow's end outside the model. */
+  nullable?: boolean;
 }
 
 /** `GET /v1/schema/components/{type}`. */
