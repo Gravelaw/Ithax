@@ -12,6 +12,8 @@ export interface Item {
   height: number;
   /** The place the model holds, which is kept as it is. */
   at?: Point;
+  /** The item it goes with, which need not make room for it. */
+  of?: string;
 }
 
 /** A line from one item to another, which stands one rank further on. */
@@ -106,11 +108,11 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
   }
   const places = new Map<string, Point>();
   // By their tops, so that one pass from the top down finds the room for an item.
-  const placed: Box[] = [];
-  const place = ({ id, width, height }: Item, at: Point) => {
+  const placed: (Box & Pick<Item, "of">)[] = [];
+  const place = ({ id, width, height, of }: Item, at: Point) => {
     places.set(id, at);
     const next = firstBelow(placed, at.y);
-    placed.splice(next, 0, { ...at, width, height });
+    placed.splice(next, 0, { ...at, width, height, of });
   };
   for (const item of byId.values()) {
     if (item.at !== undefined) place(item, item.at);
@@ -122,8 +124,11 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
     let top = y;
     for (const other of placed) {
       if (other.y >= top + item.height) break;
-      const beside = other.x >= x + item.width || x >= other.x + other.width;
-      if (!beside && other.y + other.height > top) top = other.y + other.height + DOWN;
+      if (other.of === item.id) continue;
+      if (other.x >= x + item.width || x >= other.x + other.width) continue;
+      const under = other.y + other.height;
+      // Once it has to move, it keeps the gap to all it goes under.
+      if (under + (top > y ? DOWN : 0) > top) top = under + DOWN;
     }
     place(item, { x, y: top });
   }

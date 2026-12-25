@@ -143,20 +143,53 @@ export function drawingOf(model: Model): StockFlow {
 const BESIDE = 40;
 const LEVEL = 8;
 
-/** A flow's box with the clouds that hold no place of their own beside it, its start on the left. */
+const CLOUD_ROOM = SIZES.cloud.width + BESIDE;
+
+/** Whether a flow's end is a cloud that holds no place of its own. */
+function isLoose(component: Component, pipe: Pipe, end: EndName): boolean {
+  return pipe[end].kind === "cloud" && heldPlace(component, end) === undefined;
+}
+
+/** A laid out flow's box with room for its clouds, its start on the left. The room is there for a
+ * cloud with a place of its own too, so that moving a cloud moves nothing else. */
 function flowRoom(component: Component, pipe: Pipe): { item: Item; beside: Map<string, Point> } {
   const { width, height } = SIZES.flow;
-  const beside = new Map<string, Point>([[component.id, { x: 0, y: 0 }]]);
-  const room = SIZES.cloud.width + BESIDE;
-  const isLoose = (end: EndName) =>
-    pipe[end].kind === "cloud" && heldPlace(component, end) === undefined;
-  const left = isLoose("from") ? room : 0;
-  const right = isLoose("to") ? room : 0;
-  if (left > 0) beside.set(cloudId(component.id, "from"), { x: -left, y: LEVEL });
-  if (right > 0) beside.set(cloudId(component.id, "to"), { x: width + BESIDE, y: LEVEL });
-  const held = heldPlace(component);
-  const at = held === undefined ? {} : { at: { x: held.x - left, y: held.y } };
-  return { item: { id: component.id, width: left + width + right, height, ...at }, beside };
+  const left = pipe.from.kind === "cloud" ? CLOUD_ROOM : 0;
+  const right = pipe.to.kind === "cloud" ? CLOUD_ROOM : 0;
+  const beside = new Map<string, Point>([[component.id, { x: left, y: 0 }]]);
+  if (isLoose(component, pipe, "from")) {
+    beside.set(cloudId(component.id, "from"), { x: 0, y: LEVEL });
+  }
+  if (isLoose(component, pipe, "to")) {
+    beside.set(cloudId(component.id, "to"), { x: left + width + BESIDE, y: LEVEL });
+  }
+  return { item: { id: component.id, width: left + width + right, height }, beside };
+}
+
+/** Where a cloud stands beside a flow with a place: across from the flow's other end, or where
+ * nothing else that has a place stands. */
+function besideFlow(at: Point, end: EndName, other: Point | undefined, taken: readonly Item[]) {
+  const { width, height } = SIZES.flow;
+  const { cloud } = SIZES;
+  const left = { x: at.x - CLOUD_ROOM, y: at.y + LEVEL };
+  const right = { x: at.x + width + BESIDE, y: at.y + LEVEL };
+  const middle = at.x + (width - cloud.width) / 2;
+  const isLeft = other === undefined ? end === "from" : other.x > at.x;
+  const places = [
+    ...(isLeft ? [left, right] : [right, left]),
+    { x: middle, y: at.y - BESIDE - cloud.height },
+    { x: middle, y: at.y + height + BESIDE },
+  ];
+  const isFree = ({ x, y }: Point) =>
+    !taken.some(
+      ({ at: box, width: across, height: down }) =>
+        box !== undefined &&
+        x < box.x + across &&
+        box.x < x + cloud.width &&
+        y < box.y + down &&
+        box.y < y + cloud.height,
+    );
+  return places.find(isFree) ?? (places[0] as Point);
 }
 
 /**
@@ -169,6 +202,7 @@ export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
   const piped = new Set<string>();
   const flows = new Map(drawing.pipes.map((pipe) => [pipe.flow, pipe]));
   const rooms = new Map<string, Map<string, Point>>();
+  const placed: { component: Component; pipe: Pipe; at: Point }[] = [];
   for (const { component, shape } of drawing.items) {
     const { id } = component;
     const pipe = flows.get(id);
@@ -177,18 +211,40 @@ export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
       items.push({ id, ...SIZES[shape], ...(at === undefined ? {} : { at }) });
       continue;
     }
-    const { item, beside } = flowRoom(component, pipe);
-    items.push(item);
-    rooms.set(id, beside);
+    const at = heldPlace(component);
+    if (at === undefined) {
+      const { item, beside } = flowRoom(component, pipe);
+      items.push(item);
+      rooms.set(id, beside);
+    } else {
+      items.push({ id, ...SIZES.flow, at });
+      placed.push({ component, pipe, at });
+    }
     piped.add(id);
     for (const end of END_NAMES) {
-      const at = pipe[end];
-      if (at.kind === "stock") {
-        piped.add(at.id);
-        lines.push(end === "from" ? [at.id, id] : [id, at.id]);
+      const to = pipe[end];
+      if (to.kind === "stock") {
+        piped.add(to.id);
+        lines.push(end === "from" ? [to.id, id] : [id, to.id]);
       }
-      const held = at.kind === "cloud" ? heldPlace(component, end) : undefined;
-      if (held !== undefined) items.push({ id: cloudId(id, end), ...SIZES.cloud, at: held });
+      const held = to.kind === "cloud" ? heldPlace(component, end) : undefined;
+      if (held !== undefined) {
+        items.push({ id: cloudId(id, end), ...SIZES.cloud, at: held, of: id });
+      }
+    }
+  }
+  const holds = new Map(items.map((item) => [item.id, item.at]));
+  for (const { component, pipe, at } of placed) {
+    for (const end of END_NAMES) {
+      if (!isLoose(component, pipe, end)) continue;
+      const other = pipe[end === "from" ? "to" : "from"];
+      const place = besideFlow(
+        at,
+        end,
+        other.kind === "stock" ? holds.get(other.id) : undefined,
+        items,
+      );
+      items.push({ id: cloudId(component.id, end), ...SIZES.cloud, at: place, of: component.id });
     }
   }
   // An item without a pipe goes before what names it; one that nothing names, after what it names.
@@ -200,8 +256,7 @@ export function stockFlowPlaces(drawing: StockFlow): Map<string, Point> {
   for (const [flow, beside] of rooms) {
     const room = places.get(flow);
     if (room === undefined) continue;
-    const left = Math.min(...[...beside.values()].map(({ x }) => x));
-    for (const [id, { x, y }] of beside) places.set(id, { x: room.x - left + x, y: room.y + y });
+    for (const [id, { x, y }] of beside) places.set(id, { x: room.x + x, y: room.y + y });
   }
   return places;
 }
