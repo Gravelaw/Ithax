@@ -117,7 +117,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 | Zoom to fit | "Fit" button | Ctrl+0 |
 | Put everything in order from left to right | "Tidy" button, one undo step (#817) | Tab to the button, Enter |
 | Zoom to 100% | Click the zoom percentage | Ctrl+1 |
-| Pan | Drag on empty canvas; or Space+drag anywhere; or drag in the minimap | Arrow keys when nothing is selected and no item has the focus (40 px per press) |
+| Pan | Drag on empty canvas; or Space+drag anywhere; or drag in the minimap | Arrow keys when nothing is selected and no item was reached with Tab (40 px per press) |
 | Overview | Minimap at the bottom right: click or drag to move the view | |
 
 - **Range:** 20% to 200% (at larger text the least zoom is 20% divided by the text size, since the drawing grows with it) **(design choice; React Flow's default is 50% to 200%, too narrow to fit 200 blocks on one screen; `spec-3-node-editor-patterns.md`)**.

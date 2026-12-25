@@ -38,7 +38,7 @@ Level AAA criterion 2.3.3 (animation from interactions) is followed: Settings, A
 
 Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action listed in `canvas-interactions.md` appears here, so the canvas can be used without a pointer.
 
-**The focus and the selection.** Tab moves the focus and leaves the selection. The arrow keys, Delete, C and F2 act on the item that has the focus: when it is not selected, the key selects it first, alone, and then acts. On a selected item they act on the whole selection. So a key never changes an item other than the ones the user is on (#886).
+**The focus and the selection.** Tab moves the focus and leaves the selection. The arrow keys, Delete, C and F2 act on the item that has the focus: when it is not selected, the key selects it first, alone, and then acts. On a selected item they act on the whole selection. So a key never changes an item other than the ones the user is on (#886). This is for a focus the user has moved since the selection was made: after a delete the canvas gives the focus to the next item, after Ctrl+A everything is selected, and a pointer's click selects by itself, and there the keys act on the selection alone, so a second or a held Delete removes nothing more.
 
 | Action | Keys | Spec 3 rule served |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Edit settings | F6 to the side panel, Tab through fields | |
 | Undo, redo | Ctrl+Z; Ctrl+Shift+Z or Ctrl+Y | Undo and redo |
 | Zoom in, out, fit, 100% | Ctrl+=, Ctrl+−, Ctrl+0, Ctrl+1 | |
-| Pan (nothing selected, and the focus on no item) | Arrow keys | |
+| Pan (nothing selected, and no item reached with Tab) | Arrow keys | |
 | Open the context menu | Shift+F10 or the Menu key | |
 | Resize a pane | Tab to its divider, then an arrow key (Shift with it for a larger step), Home or End; Enter collapses and restores | |
 | Go to the problems list | F6 to it, or activate the "N errors" link that starts the top bar | Validate, Run |

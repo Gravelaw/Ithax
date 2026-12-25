@@ -915,7 +915,7 @@ Each notation has its own rule below.
     A `population` is a container with its id and `count` ("1,000 agents").
     Each entry of its `states` is a box inside it, with the state's name and its `initial` count (0 when `initial` leaves it out).
     A `transition` is an arrow inside its `population`'s container, from its `from` state to its `to` state, labelled with its id and `rate`: a component drawn as a line, which selecting opens in the side panel.
-    A transition's `contact` is a dashed line from that state to the transition's label, with the words "by contact with".
+    A transition's `contact` is a dashed line from that state to the transition's label, with the words "by contact with" where they have room near the line.
     A component of a type the domain has not is a dashed card with its id and type.
     The drawing makes no transition from a state to itself and says why.
   - *Palette.*
