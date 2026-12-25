@@ -94,6 +94,7 @@ def test_w201_still_counts_what_learning_does_not_cure() -> None:
     shifts = [{"start": "0 h", "end": "8 h", "capacity": 0}]
     params = {"target": "till", "shifts": shifts, "period": "8 h"}
     closed["components"].append({"id": "shut", "type": "schedule", "params": params})
-    (empty,) = issues(closed)
+    empty, unused = issues(closed)
     assert (empty.code, empty.component) == ("W201", "till")
+    assert (unused.code, unused.component) == ("W206", "shut")  # the till's own unit (#803)
     assert "its mean service time (0 s, counted as 0 since it learns)" in empty.message
