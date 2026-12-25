@@ -138,7 +138,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #814 A plan that runs out of time is lost, though the solver had found one
       - Other (1 open, 0 closed)
         - [ ] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
-    - **M21b Editing indexed models, and the review follow-ups** (open; 7 open, 0 closed issues)
+    - **M21b Editing indexed models, and the review follow-ups** (open; 9 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
       - Features (6 open, 0 closed)
@@ -148,6 +148,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #508 M21 follow-up: show a parameter's rename in the review as one change
         - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
         - [ ] #822 Paste a block of spreadsheet cells into the plan table
+      - Other (2 open, 0 closed)
+        - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
+        - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
     - **M21c First use: the answer, the words and the starting state** (open; 13 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
@@ -230,7 +233,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #106 Windows through WSL 2: a documented install that reaches a first template result
         - [ ] #271 M21: The desktop shell's capabilities, plugins and folder picker
         - [ ] #834 Tell the user when a newer Ithax exists, only when asked to check
-    - **M28 MCP hardening** (open; 7 open, 0 closed issues)
+    - **M28 MCP hardening** (open; 8 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #275 M28: MCP parity for every Phase 2 feature, every route typed, and a trial with a different assistant
       - Features (6 open, 0 closed)
@@ -240,7 +243,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #609 A service edit that renames an entry of a list setting and what names it (an agent state)
         - [ ] #840 An assistant that explains the model back, answers in bounds and says what each tool can do
         - [ ] #841 A command and a small Python client for researchers
-    - **M29 Phase 2 release** (open; 10 open, 0 closed issues)
+      - Other (1 open, 0 closed)
+        - [ ] #875 Assistant: the summary of a plan's results holds its first 50 decisions, which may all be 0
+    - **M29 Phase 2 release** (open; 12 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #276 M29: Phase 2 release
       - Features (5 open, 0 closed)
@@ -254,7 +259,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #615 Accessibility: 200% text on the Canvas, page titles, and a keyboard-only walkthrough
         - [ ] #631 A job shop's makespan is reported as 54.999999 where the optimum is 55 (HiGHS)
         - [ ] #844 One folder that does not answer stops the whole app
-    - **M23i Interface feel: panes, motion and charts** (open; 8 open, 20 closed issues)
+      - Other (2 open, 0 closed)
+        - [ ] #874 Names: Add parameter accepts a name the model refuses, and an experiment cannot be renamed
+        - [ ] #876 Settings: two windows can undo each other's interface and warning settings
+    - **M23i Interface feel: panes, motion and charts** (open; 9 open, 20 closed issues)
       - Chores (1 open, 1 closed)
         - [ ] #801 The guard of the docs job misses a document read in two rare ways
         - [x] #775 Docs-only pull requests that touch the specs or the design still run every check
@@ -275,12 +283,13 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #710 Interface faults the feel review found: hidden likely range, 200% text on four screens, a guard for dropped files
         - [x] #769 The weekly mutation run never finishes: its runner is lost partway
         - [x] #786 A failure on a server with capacity 2 or more idles a good unit too: waits and throughput are wrong
-      - Other (5 open, 6 closed)
+      - Other (6 open, 6 closed)
         - [ ] #795 Typing on in a plan can lose or misplace a value: focus after a rename, and edits made during a save
         - [ ] #796 Plan: the table and the diagram cannot be read with more than a few decisions
         - [ ] #797 Data: the waiting question falls outside its card, and Use it looks as if it failed
         - [ ] #798 Experiment: a scenario named "3 agents" is accepted and then blocks Run, with no way to rename it
         - [ ] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
+        - [ ] #871 M23i: Stabilisation (fix-only)
         - [x] #704 Upgrade React Flow (@xyflow/react) from 12.12.1 to 13
         - [x] #752 The Canvas is slow with thousands of parameters: 32 s to show the problems of 9,001
         - [x] #753 Canvas view: a notice pushes blocks under the minimap, and the opening fit differs from Ctrl+0
