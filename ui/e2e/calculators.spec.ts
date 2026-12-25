@@ -33,7 +33,7 @@ test("every calculator answers its published worked example", async ({ page, ser
   await open(page, service);
   const { body } = await service.api("GET", "/v1/calculators");
   const calculators = body as { kind: string; title: string }[];
-  expect(calculators.length).toBeGreaterThanOrEqual(14);
+  expect(calculators.length).toBeGreaterThanOrEqual(17);
   for (const { title } of calculators) {
     await choose(page, title);
     await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();

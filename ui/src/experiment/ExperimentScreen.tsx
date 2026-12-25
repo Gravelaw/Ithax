@@ -374,10 +374,10 @@ function ExperimentForm({
   );
 }
 
-/** The unit of a model's `time_unit`, where it has one: what its rates are read in (spec 5). */
+/** A model's `time_unit`, in a domain that has one: what its rates are read in (spec 5). */
 function TimeUnit({ model, issues, readOnly, writes }: Parts) {
   const busy = useBusy();
-  if (!hasOwn(model, "time_unit")) return null;
+  if (!notationOf(model.domain).hasTimeUnit) return null;
   const unit = shown(own(model, "time_unit"));
   const known = TIME_UNITS.includes(unit as (typeof TIME_UNITS)[number]);
   return (
@@ -396,7 +396,7 @@ function TimeUnit({ model, issues, readOnly, writes }: Parts) {
           ])
         }
       >
-        {known ? null : <option value={unit}>{unit}</option>}
+        {known ? null : <option value={unit}>{unit === "" ? "Choose" : unit}</option>}
         {TIME_UNITS.map((name) => (
           <option key={name} value={name}>
             {unitWords(name)}
