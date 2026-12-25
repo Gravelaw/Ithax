@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -658,15 +658,14 @@ def _without_huge_integers(document: object) -> object:
     same paths; messages name a number's kind, never its value. Both walks use an explicit
     stack, so a deeply nested file cannot exhaust Python's recursion limit here.
     """
-    stack: list[object] = [document]
+    stack: list[Iterable[object]] = [(document,)]
     while stack:
-        value = stack.pop()
-        if isinstance(value, dict):
-            stack.extend(value.values())
-        elif isinstance(value, list):
-            stack.extend(value)
-        elif _is_huge_integer(value):
+        values = stack.pop()
+        if any(isinstance(value, int) and _is_huge_integer(value) for value in values):
             break
+        # Only objects and arrays go on the stack, never their numbers (#696).
+        stack.extend(value.values() for value in values if isinstance(value, dict))
+        stack.extend(value for value in values if isinstance(value, list))
     else:
         return document
     holder: list[object] = [document]
