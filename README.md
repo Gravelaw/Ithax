@@ -56,6 +56,31 @@ or later) and glibc 2.34 or later for the browser (Ubuntu 22.04, Debian 12); tes
 Ubuntu 24.04. To remove it, run `uninstall.sh` in its folder and delete the folder; your
 projects and settings stay in `~/.local/share/ithax` and `~/.config/ithax`.
 
+## Try the Windows preview
+
+The preview runs directly on 64-bit Windows 10 or 11 and opens in your browser; an installer and
+the desktop window come later. It is two files, `ithax-<version>-py3-none-any.whl` and
+`ithax-<version>-pins.txt`, in the `ithax-windows-preview` artifact of a CI run. In PowerShell,
+in the folder where you unpacked them:
+
+```powershell
+winget install --id astral-sh.uv -e        # once; then open a new PowerShell window
+uv tool install --python 3.13 --overrides (Resolve-Path ithax-*-pins.txt) (Resolve-Path ithax-*.whl)
+uv tool update-shell                       # once; then open a new PowerShell window
+ithax
+```
+
+The install downloads the engines (a few hundred megabytes) and needs no administrator rights;
+after it, Ithax works offline. Its service keeps running for 30 minutes after you close the browser. Stop it before
+you install a newer preview or remove this one, because Windows replaces no file in use:
+
+```powershell
+Stop-Process -Id (Get-Content $env:APPDATA\ithax\service.json | ConvertFrom-Json).pid -PassThru | Wait-Process
+uv tool uninstall ithax
+```
+
+Your projects stay in `%LOCALAPPDATA%\ithax` and your settings in `%APPDATA%\ithax`.
+
 ## Development
 
 Python 3.12 or later, Node 22, and for the desktop shell Rust with Tauri's Linux packages

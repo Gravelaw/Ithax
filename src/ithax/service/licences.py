@@ -16,7 +16,8 @@ The list is generated, so it cannot drift from what is installed:
   records for the package's Python.
 
 The licence list is read from the source checkout, or else from ``share/ithax`` under the
-Python prefix, where the Linux package puts it with the desktop shell's crates
+Python prefix, where the Linux package puts it with the desktop shell's crates, or else from
+the package itself, where the wheel carries it
 (``ithax.service.config.default_licences_file``). A list that cannot be read leaves each
 licence to the package's metadata and lists no bundled library and no crate.
 """
@@ -259,12 +260,14 @@ def _licence(name: str, distribution: metadata.Distribution, recorded: Mapping[s
 
 
 def _packages(record: Mapping[str, Any], installed: _Found) -> list[dict[str, str]]:
-    listed = record.get("distributions")
-    recorded = (
-        {normalise(str(name)): entry for name, entry in listed.items()}
+    # The Linux package's, and what only native Windows needs besides (#833).
+    lists = (record.get("windows_distributions"), record.get("distributions"))
+    recorded = {
+        normalise(str(name)): entry
+        for listed in lists
         if isinstance(listed, Mapping)
-        else {}
-    )
+        for name, entry in listed.items()
+    }
     found = runtime_distributions([str(name) for name in recorded], installed)
     rows = [
         {
