@@ -25,9 +25,9 @@ from typing import Any
 
 __all__ = ["OUT_OF_TIME", "contain", "end", "limit_this_process", "memory", "physical_memory"]
 
-#: The exit status of a process its job ended for its processor time
-#: (``ERROR_NOT_ENOUGH_QUOTA``).
-OUT_OF_TIME = 1816
+#: The status of a process ended at its processor time: STATUS_QUOTA_EXCEEDED, as seen on
+#: Windows Server in CI (``test_processor_time_past_the_limit_ends_the_child``).
+OUT_OF_TIME = 0xC0000044
 
 _WINDOWS = os.name == "nt"
 

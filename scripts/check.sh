@@ -60,6 +60,7 @@ LINUX_TESTS=(
     tests/test_audit.py
     tests/test_conventions.py
     tests/test_decisions_append_only.py
+    tests/test_fuzz_report.py
     tests/test_mutation_report.py
     tests/test_mutation_run.py
     tests/test_processes.py
@@ -93,7 +94,7 @@ shard() {
         unit)
             selection=(-m "not (benchmark or template) and $excluded")
             for folder in "${SERVICE_FOLDERS[@]}"; do selection+=("--ignore=$folder"); done
-            if [[ "${OSTYPE:-}" == msys* ]]; then
+            if [[ "${OS:-}" == Windows_NT ]]; then
                 for path in "${LINUX_TESTS[@]}"; do selection+=("--ignore=$path"); done
             fi
             ;;
