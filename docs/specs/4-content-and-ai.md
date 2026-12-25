@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.21 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.22 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -555,7 +555,6 @@ Unreleased:
 
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 - 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.
-- 2026-12-25, absenteeism (#782, M24): "Finding rules", `pool_use`, gives a pool with `absenteeism` the words "of the time it was available" and judges it idle too.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -706,3 +705,5 @@ Unreleased:
   Version 1.21.
 - 2026-12-25, a station that cannot keep up, by option (#804, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Finding rules" judges `unstable` in each scenario that ran, with its values and the length of the run, and names it; it repeated the load-time W201 of the value as written.
   Version 1.21.
+- 2026-12-25, absenteeism (#782, M24): "Finding rules", `pool_use`, gives a pool with `absenteeism` the words "of the time it was available" and judges it idle too.
+  Version 1.22.
