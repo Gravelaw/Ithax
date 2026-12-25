@@ -1060,7 +1060,7 @@ EXEMPT: dict[str, str] = {
             "ithax.engines.agent.adapter:MesaAdapter.collect",
             "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
             "ithax.engines.optimize.adapter:HighsAdapter.collect",
-            "ithax.engines.process.adapter:ProcessAdapter.collect",
+            "ithax.engines.run_tables:read_run_table",
             "ithax.engines.system_dynamics.adapter:PysdAdapter.collect",
         ),
         _COLLECT,
