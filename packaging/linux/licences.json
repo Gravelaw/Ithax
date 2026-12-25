@@ -513,6 +513,11 @@
       "version": "1.10.0",
       "licence": "BSD-3-Clause"
     },
+    "stockpyl": {
+      "version": "1.0.2",
+      "licence": "MIT",
+      "note": "LICENSE in .dist-info; the inventory calculators; installed without the documentation tools it declares (docs/decisions/2026-12-25-stockpyl-dependency.md) (#630)"
+    },
     "tqdm": {
       "version": "4.70.1",
       "licence": "MPL-2.0 AND MIT",

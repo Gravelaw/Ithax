@@ -52,6 +52,9 @@ dependencies = [
     "python-multipart>=0.0.33",
     "scipy>=1.17.1",
     "simpy>=4.1.2",
+    # Inventory calculators (spec 5; #630). Run only in the calculators' child process, and
+    # without the documentation tools it declares (docs/decisions/2026-12-25-stockpyl-dependency.md).
+    "stockpyl>=1.0.2",
     "uvicorn>=0.54.0",
     "websockets>=17.4",
 ]
@@ -220,6 +223,12 @@ ignore_missing_imports = true
 module = ["faultree", "faultree.*"]
 ignore_missing_imports = true
 
+# stockpyl 1.0.2 ships no py.typed and has no stubs; only ithax.calculators.supply imports it
+# (docs/decisions/2026-12-25-stockpyl-dependency.md).
+[[tool.mypy.overrides]]
+module = ["stockpyl", "stockpyl.*"]
+ignore_missing_imports = true
+
 [tool.coverage.run]
 # Branches as well as lines (docs/retrospective/proposed-agent-setup.md, P9; #99); the gate in
 # scripts/check.sh is 99% of lines and branches combined.
@@ -292,9 +301,18 @@ timeout_multiplier = 3.0
 # dd, faultree's decision diagrams, declares setuptools, which only its own build uses; pythran,
 # Mesa's requirement on macOS, does need it. ply 3.11 has a wheel and 3.10, dd's upper bound, has
 # none; the two read the same parse tables (docs/decisions/2026-12-25-faultree-dependency.md).
+#
+# stockpyl declares the tools that build its documentation, which the calculators never import
+# (docs/decisions/2026-12-25-stockpyl-dependency.md).
 override-dependencies = [
     "matplotlib; sys_platform == 'never'",
     "pandas>=3.1.2",
     "ply>=3.11",
+    "build; sys_platform == 'never'",
+    "jsonpickle; sys_platform == 'never'",
+    "sphinx; sys_platform == 'never'",
+    "sphinx-rtd-theme; sys_platform == 'never'",
+    "sphinx-toolbox; sys_platform == 'never'",
+    "tabulate; sys_platform == 'never'",
     "setuptools; sys_platform == 'darwin'",
 ]

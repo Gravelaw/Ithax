@@ -1,5 +1,5 @@
 /**
- * The Settings screen (spec 3 "Screens" 7, `GET`/`PUT /v1/settings`, "Run monitor, Results
+ * The Settings screen (spec 3 "Screens" 8, `GET`/`PUT /v1/settings`, "Run monitor, Results
  * and Settings") against a fake service that keeps the settings as `PUT` writes them.
  */
 import { render, screen, waitFor, within } from "@testing-library/react";

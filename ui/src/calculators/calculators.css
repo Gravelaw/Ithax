@@ -1,0 +1,152 @@
+/* The Calculators screen (issue 783): the list on the left, the calculator chosen beside it. */
+.calculators-screen {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  gap: var(--space-5) var(--space-6);
+  align-items: start;
+  max-width: 80rem;
+}
+
+.calculators-screen > h1,
+.calculators-screen > .problem {
+  grid-column: 1 / -1;
+}
+
+.calculator-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.calculator-list ul {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+}
+
+.calculator {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.calculator p,
+.calculator h2,
+.calculator h3 {
+  margin: 0;
+}
+
+.calculator .field {
+  max-width: 32rem;
+}
+
+.calculator input:not([type="checkbox"]),
+.calculator select,
+.calculator textarea {
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.calculator textarea {
+  padding-block: var(--space-1);
+  resize: vertical;
+}
+
+.calculator :is(input, select, textarea)[aria-invalid="true"][data-path],
+.calculator select[aria-invalid="true"] + input {
+  border-color: var(--color-error);
+}
+
+.calculator-part {
+  min-width: 0;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.calculator-part > legend {
+  padding: 0 var(--space-1);
+  font-weight: 700;
+}
+
+.calculator-include {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.calculator-include input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.calculator-rows {
+  margin-block: var(--space-2);
+}
+
+.calculator-rows td input[inputmode="decimal"] {
+  width: 5.5rem;
+}
+
+.calculator-rows td input:not([inputmode]) {
+  width: 12rem;
+}
+
+.calculator-rows .link {
+  min-height: 2rem;
+  white-space: nowrap;
+}
+
+.calculator-rows th > .small {
+  display: block;
+  max-width: 14rem;
+  font-weight: 400;
+}
+
+/* A row's own problem stands beside its number: without a width, the column shrinks to a letter. */
+.calculator-rows th .calculator-problems {
+  width: 14rem;
+}
+
+.calculator-buttons {
+  margin-top: var(--space-4);
+}
+
+.calculator .calculator-answer,
+.calculator .calculator-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.calculator-answer caption {
+  padding-block: var(--space-2) var(--space-1);
+  font-weight: 700;
+  text-align: left;
+}
+
+.calculator-source a {
+  overflow-wrap: anywhere;
+}
+
+/* Below 64 rem of the text size the list goes above the calculator (WCAG 1.4.10). */
+@container window (max-width: 64rem) {
+  .calculators-screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

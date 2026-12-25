@@ -1,5 +1,5 @@
 /**
- * Data, Experiment, Home and Settings at 200% text and below 1,024 px (#710; WCAG 1.4.4 and
+ * Data, Experiment, Home, Calculators and Settings at 200% text and below 1,024 px (#710; WCAG 1.4.4 and
  * 1.4.10, `docs/design/accessibility.md`; design-system.md "Spacing and layout": "1024 px"
  * is 64 rem of the text size). When narrow their columns stack, every column has the
  * screen's width and nothing scrolls sideways; at the designed size they stand side by side.
@@ -14,6 +14,7 @@ const SCREENS = [
   ["Home", "home", ".home"],
   ["Data", "data", ".data-screen"],
   ["Experiment", "experiment", ".experiment-screen"],
+  ["Calculators", "calculators", ".calculators-screen"],
   ["Settings", "settings", ".settings-screen"],
 ] as const;
 
@@ -38,6 +39,8 @@ async function show(page: Page, screen: string, pid: string): Promise<void> {
     },
     inProject ? `#/${screen}/${encodeURIComponent(pid)}` : `#/${screen}`,
   );
+  // Its second column is there once the service has listed the calculators.
+  if (screen === "calculators") await expect(page.locator(".calculator")).toBeVisible();
 }
 
 /** Imports a file, so the Data screen's three columns all have their content. */

@@ -1,5 +1,5 @@
 /**
- * The Settings screen (spec 3 "Screens" 7 and "Run monitor, Results and Settings";
+ * The Settings screen (spec 3 "Screens" 8 and "Run monitor, Results and Settings";
  * `docs/design/wireframes/07-settings.svg`).
  *
  * It reads `GET /v1/settings`, `GET /v1/system` and `GET /v1/engines` when it opens, and
