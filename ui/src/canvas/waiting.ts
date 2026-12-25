@@ -13,11 +13,15 @@ import { editsWrite } from "./plans";
 import type { RowKeys } from "./rows";
 import type { Write } from "./session";
 
+const PLAN_LISTS = ["variables", "constraints"] as const;
+
 /** A field of the model's: `words` name it in a notice, and may be another's too (two rows of
  * one name); `place` is its own. */
 export interface FieldName {
   place: string;
   words: string;
+  /** The keys of the rows it stands in; none for a field in no row. */
+  rows?: readonly string[];
 }
 
 export interface Commit {
@@ -32,7 +36,9 @@ export interface Commit {
 
 /** A value that was not saved, and what the notice says of it. */
 export interface Unsaved {
-  place: string;
+  field: FieldName;
+  /** The rows shown when it was told, by their keys. */
+  known: ReadonlySet<string>;
   text: string;
 }
 
@@ -42,9 +48,21 @@ export const LOST_WHY =
   "Another has the same name, so its place is not known. Make the change again.";
 export const UNREAD_WHY = "The service's answer could not be read. Make the change again.";
 
-export function unsaved({ place, words }: FieldName, typed: string, why: string): Unsaved {
+export function unsaved(field: FieldName, typed: string, why: string, keys: RowKeys): Unsaved {
   const value = typed.trim() === "" ? "emptied" : `"${typed.trim()}"`;
-  return { place, text: `Not saved: ${words}, ${value}. ${why}` };
+  const known = new Set(PLAN_LISTS.flatMap((list) => keys[list]));
+  return { field, known, text: `Not saved: ${field.words}, ${value}. ${why}` };
+}
+
+/**
+ * Whether saving `saved` answers the notice `told`: it is the same field, or one of the same name
+ * in a row that came after the notice, as a row does that an undo brings back or that could not be
+ * followed. Another row of that name, there all along, does not.
+ */
+export function answers(saved: FieldName, told: Unsaved): boolean {
+  if (saved.place === told.field.place) return true;
+  if (saved.words !== told.field.words) return false;
+  return (saved.rows ?? []).some((key) => !told.known.has(key));
 }
 
 /** Why the service refused a write, in its own words. */
@@ -59,8 +77,6 @@ export interface PlanRows {
   constraints?: number;
 }
 
-const PLAN_LISTS = ["variables", "constraints"] as const;
-
 /** The field drawn at `path` in `rows`: its place is told by the rows' keys, not by their
  * places or names, which a write may change. */
 export function planField(
@@ -72,7 +88,7 @@ export function planField(
   const keys = PLAN_LISTS.map((list) => drawn[list][rows[list] ?? -1] ?? "");
   const column = path.replace(/^\/(variables|constraints)\/\d+/, "/$1");
   const inRow = keys[0] === "" ? column : column.replace(/\/linear\/.*$/, "/linear");
-  return { place: [...keys, inRow].join(" "), words };
+  return { place: [...keys, inRow].join(" "), words, rows: keys.filter((key) => key !== "") };
 }
 
 /**

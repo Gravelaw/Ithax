@@ -227,6 +227,37 @@ describe("a value typed while another is saved", () => {
     expect(screen.getByText('Not saved: Limit of wood, "77". It was removed.')).toBeVisible();
   });
 
+  it("is told no more once its row is back and the field is saved", async () => {
+    const { fake, service, user } = await open(mix());
+    const release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove limit wood" }));
+    await typeLimit(user, 0, "500");
+    release();
+    expect(await screen.findByText(/^Not saved: Limit of wood, "500"/)).toBeVisible();
+    await saved();
+    await user.click(screen.getByRole("button", { name: /^Undo/ }));
+    await waitFor(() => expect(entry(service.model, "constraints", 0)?.id).toBe("wood"));
+    await saved();
+    await typeLimit(user, 0, "500");
+    await waitFor(() => expect(entry(service.model, "constraints", 0)?.rhs).toBe(500));
+    await waitFor(() => expect(screen.queryByText(/^Not saved/)).toBeNull());
+  });
+
+  it("is told no more once it is saved, though its row could not be followed", async () => {
+    const { fake, outside, service, user } = await open(twoOfOneName());
+    const release = fake.holdWrites();
+    await typeLimit(user, 0, "77");
+    outside((model) => {
+      (model.constraints as Record<string, unknown>[]).splice(1, 1, { id: "wood", op: "<=" });
+    });
+    release();
+    expect(await screen.findByText(/^Not saved: Limit of wood, "77"/)).toBeVisible();
+    await saved();
+    await typeLimit(user, 0, "77");
+    await waitFor(() => expect(entry(service.model, "constraints", 0)?.rhs).toBe(77));
+    await waitFor(() => expect(screen.queryByText(/^Not saved/)).toBeNull());
+  });
+
   it("is told for each of two rows of one name", async () => {
     const { fake, outside, user } = await open(twoOfOneName());
     const release = fake.holdWrites();

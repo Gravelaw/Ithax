@@ -120,7 +120,7 @@ export function UnsavedNotices({
   state: SessionState;
   session: CanvasSession;
 }) {
-  return state.unsaved.map(({ place, text }) => (
+  return state.unsaved.map(({ field: { place }, text }) => (
     <Notice key={place} kind="error" onDismiss={() => session.dismissUnsaved(place)}>
       {text}
     </Notice>

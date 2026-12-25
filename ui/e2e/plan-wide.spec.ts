@@ -205,7 +205,9 @@ for (const text_size of [100, 200]) {
       {
         variables: ids.map((id) => ({ id, type: "continuous", lower: 0 })),
         objective: { sense: "maximize", linear: Object.fromEntries(ids.map((id) => [id, 1750])) },
-        constraints: [],
+        constraints: [
+          { id: "wood", linear: Object.fromEntries(ids.map((id) => [id, 2])), op: "<=", rhs: 400 },
+        ],
       },
       { text_size },
     );
@@ -246,12 +248,21 @@ for (const text_size of [100, 200]) {
         .evaluate(
           (words) => words.clientHeight / Number.parseFloat(getComputedStyle(words).fontSize),
         );
-    await expect.poll(lines).toBeGreaterThan(4);
+    await expect.poll(lines).toBeGreaterThan(3);
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await page.keyboard.press("End");
+    await expect.poll(seen).toEqual([false, true]);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.keyboard.press("Home");
     await expect.poll(seen).toEqual([true, false]);
     for (let press = 0; press < 200; press += 1) await page.keyboard.press("ArrowDown");
     await expect.poll(seen).toEqual([false, true]);
+
+    // The words that scroll are no stop between two cards.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: /^wood/ })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(goal).toBeFocused();
 
     await page.keyboard.press("Escape");
     await expect(page.locator(".plan-card-whole")).toHaveCount(0);
