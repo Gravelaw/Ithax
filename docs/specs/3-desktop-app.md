@@ -797,6 +797,8 @@ Each notation has its own rule below.
   A new decision is `{"id": "decision_<n>", "type": "continuous"}` and a new limit `{"id": "limit_<n>", "linear": {}, "op": "<=", "rhs": 0}` (the schema needs `op` and `rhs`), `n` as in Add.
   A field shows the issues whose `path` names it.
   The Diagram view draws each decision as a card on the left and the goal and each limit as a card on the right, with a line from a decision to each card whose coefficients name it, labelled with the coefficient; the layout is computed and nothing about it is stored, and choosing a card opens its row in the Table view.
+  No coefficient lies over another: one with no room on its line is not written there, and is read in the card's words or the Table view; what a card cuts is shown whole beside it on hover and on focus (M23i, #796).
+  The tables of the Table view scroll in their own boxes, with the header and the Name column in view, and the page does not scroll sideways (M23i, #796).
   The screen has no experiment picker.
   A plan with nothing to decide (spec 1 E179: no decisions, or a limit with no coefficient) shows a warning mark beside the plan's heading and on the Diagram view's goal and limit cards, with the issue's message as the tooltip; a new plan starts empty, so it shows the mark until its first decision (#80, D2).
   Spec 1's variables hold no unit or icon, so a decision's name is its id (AKS-137, owner to confirm).
@@ -1163,6 +1165,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, plans with many decisions (#796, M23i; `docs/decisions/2026-12-25-a-plan-with-many-decisions.md`): "Canvas behaviour", Optimization models, says that the tables scroll in their own boxes under their header and beside their names, that no coefficient of the Diagram view lies over another, and that what a card cuts is shown on hover and on focus.
 - 2026-12-25, a typed value waits (#795, M23i; `docs/decisions/2026-12-25-a-typed-value-waits.md`): "Canvas behaviour", Save, says that a value given in a plan's Table view or in the Parameters panel while a write awaits its answer is saved after it, and that one that is not saved is told with its field and value.
 - 2026-12-25, one fit and room on a line (#753, M23i; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`, `docs/decisions/2026-12-25-a-joining-block-makes-room.md`): "Canvas behaviour" adds View, and Add says that a block let go on a short connection moves the blocks after it in the same batch.
 - 2026-12-25, large models (#696, #752, M23i; `docs/decisions/2026-12-25-large-models.md`): "Performance targets" gives a plan of 100,100 decisions and a model of 9,001 parameters time budgets, each a gate; "Canvas behaviour", Save, shows the seconds of a wait over one second, and Validate says that the problems list and the Parameters panel hold 25 rows at a time.

@@ -22,7 +22,15 @@ import {
   TargetIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Edit, Issue, LinearConstraint, Model, Project, Variable } from "../api/types";
 import type { Route } from "../app/router";
@@ -39,8 +47,7 @@ import { ProblemsList } from "./ProblemsList";
 import {
   addDecision,
   addLimit,
-  CARD_HEIGHT,
-  CARD_WIDTH,
+  type Card,
   coefficientEdits,
   constraintsOf,
   diagramLayout,
@@ -60,6 +67,7 @@ import {
   textEdits,
   variablesOf,
 } from "./plan";
+import { CARD_HEIGHT, CARD_WIDTH, LABEL_HEIGHT, placeLabels } from "./planLabels";
 import { editsWrite } from "./plans";
 import {
   MarkButtons,
@@ -231,7 +239,11 @@ function Cell({
   const issues = at(ctx.issues, path);
   const field = label.replace(" (optional)", "");
   return (
-    <span className="plan-cell" data-path={path}>
+    <span
+      className="plan-cell"
+      data-path={path}
+      title={path.endsWith("/id") ? text(value) : undefined}
+    >
       <CommitInput
         id={`plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`}
         value={text(value)}
@@ -342,6 +354,44 @@ function GhostRows({
   );
 }
 
+/** A table that scrolls in its own box, its header and names staying; as wide a Name column
+ * as the longest name, up to a limit (issue 796). */
+function TableBox({
+  rows,
+  children,
+}: {
+  rows: readonly Row<{ id?: unknown }>[];
+  children: ReactNode;
+}) {
+  const longest = rows.reduce((most, { item }) => Math.max(most, text(item.id).length), 0);
+  const frame = useRef<HTMLDivElement>(null);
+  // The browser scrolls the page no further than the field that takes the focus, which can
+  // leave the header out of it. Not on a press, which must end where it began.
+  useEffect(() => {
+    const box = frame.current;
+    if (box === null) return;
+    let pressed = false;
+    const onPress = () => {
+      pressed = true;
+    };
+    const onFocus = () => {
+      if (!pressed) requestAnimationFrame(() => box.scrollIntoView?.({ block: "nearest" }));
+      pressed = false;
+    };
+    box.addEventListener("pointerdown", onPress);
+    box.addEventListener("focusin", onFocus);
+    return () => {
+      box.removeEventListener("pointerdown", onPress);
+      box.removeEventListener("focusin", onFocus);
+    };
+  }, []);
+  return (
+    <div ref={frame} className="plan-box" style={{ "--name-letters": longest } as CSSProperties}>
+      {children}
+    </div>
+  );
+}
+
 function Decisions({ ctx }: { ctx: PlanContext }) {
   const decisions = variablesOf(ctx.model);
   return (
@@ -352,28 +402,30 @@ function Decisions({ ctx }: { ctx: PlanContext }) {
       </h3>
       <FieldIssues issues={at(ctx.issues, "/variables")} />
       {decisions.length === 0 ? <p className="muted">No decisions yet.</p> : null}
-      <table className="plan-table">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Kind</th>
-            <th scope="col">Lower bound</th>
-            <th scope="col">Upper bound</th>
-            <th scope="col">
-              <span className="visually-hidden">Remove</span>
-            </th>
-            <th scope="col">
-              <span className="visually-hidden">Review</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {decisions.map((row) => (
-            <DecisionRow key={ctx.keys.variables[row.index]} ctx={ctx} row={row} />
-          ))}
-          <GhostRows ctx={ctx} list="variables" noun="decision" columns={5} />
-        </tbody>
-      </table>
+      <TableBox rows={decisions}>
+        <table className="plan-table">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Lower bound</th>
+              <th scope="col">Upper bound</th>
+              <th scope="col">
+                <span className="visually-hidden">Remove</span>
+              </th>
+              <th scope="col">
+                <span className="visually-hidden">Review</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {decisions.map((row) => (
+              <DecisionRow key={ctx.keys.variables[row.index]} ctx={ctx} row={row} />
+            ))}
+            <GhostRows ctx={ctx} list="variables" noun="decision" columns={5} />
+          </tbody>
+        </table>
+      </TableBox>
       <AddButton
         label="Add decision"
         readOnly={ctx.readOnly}
@@ -535,43 +587,45 @@ function Limits({ ctx }: { ctx: PlanContext }) {
       </h3>
       <FieldIssues issues={at(ctx.issues, "/constraints")} />
       {limits.length === 0 ? <p className="muted">No limits yet.</p> : null}
-      <table className="plan-table">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            {decisions.map(({ index, name }) => (
-              <th scope="col" key={ctx.keys.variables[index]} className="mono">
-                {name}
+      <TableBox rows={limits}>
+        <table className="plan-table">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              {decisions.map(({ index, name }) => (
+                <th scope="col" key={ctx.keys.variables[index]} className="mono">
+                  {name}
+                </th>
+              ))}
+              {ctx.readsAs ? <th scope="col">Reads as</th> : null}
+              <th scope="col">Must be</th>
+              <th scope="col">Limit</th>
+              <th scope="col">
+                <span className="visually-hidden">Remove</span>
               </th>
+              <th scope="col">
+                <span className="visually-hidden">Review</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {limits.map((row) => (
+              <LimitRow
+                key={ctx.keys.constraints[row.index]}
+                ctx={ctx}
+                row={row}
+                decisions={decisions}
+              />
             ))}
-            {ctx.readsAs ? <th scope="col">Reads as</th> : null}
-            <th scope="col">Must be</th>
-            <th scope="col">Limit</th>
-            <th scope="col">
-              <span className="visually-hidden">Remove</span>
-            </th>
-            <th scope="col">
-              <span className="visually-hidden">Review</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {limits.map((row) => (
-            <LimitRow
-              key={ctx.keys.constraints[row.index]}
+            <GhostRows
               ctx={ctx}
-              row={row}
-              decisions={decisions}
+              list="constraints"
+              noun="limit"
+              columns={decisions.length + reads + 4}
             />
-          ))}
-          <GhostRows
-            ctx={ctx}
-            list="constraints"
-            noun="limit"
-            columns={decisions.length + reads + 4}
-          />
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </TableBox>
       <AddButton
         label="Add limit"
         readOnly={ctx.readOnly}
@@ -769,6 +823,82 @@ function CardWarning({ messages }: { messages: string[] }) {
   );
 }
 
+/** A length of the Diagram view, which grows with the text size. */
+const rem = (length: number) => `${length / 16}rem`;
+
+/**
+ * A card of the Diagram view: its name and one line of words. What the card cuts is shown whole
+ * beside it, over the lines, on hover and on focus, until Escape (issue 796).
+ */
+function PlanCard({
+  card,
+  gap,
+  height,
+  icon,
+  name,
+  words,
+  warnings = [],
+  onOpen,
+}: {
+  card: Card;
+  gap: number;
+  /** The diagram's, so that a low card's words go up from it. */
+  height: number;
+  icon: ReactNode;
+  /** `null` for the goal, which has no id. */
+  name: string | null;
+  words: string;
+  warnings?: string[];
+  onOpen: () => void;
+}) {
+  const [whole, setWhole] = useState(false);
+  const show = (button: HTMLElement) => {
+    const cut = [...button.querySelectorAll(".plan-cut")];
+    setWhole(cut.some((part) => part.scrollWidth > part.clientWidth));
+  };
+  const hide = () => setWhole(false);
+  const side = card.x === 0 ? "left" : "right";
+  const edge = card.y > height / 2 ? "bottom" : "top";
+  return (
+    <button
+      type="button"
+      className="plan-card"
+      style={{
+        left: rem(card.x),
+        top: rem(card.y),
+        width: rem(CARD_WIDTH),
+        height: rem(CARD_HEIGHT),
+      }}
+      title={warnings.length > 0 ? warnings.join("\n") : undefined}
+      onClick={onOpen}
+      onPointerEnter={(event) => show(event.currentTarget)}
+      onPointerLeave={hide}
+      onFocus={(event) => show(event.currentTarget)}
+      onBlur={hide}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") hide();
+      }}
+    >
+      <CardWarning messages={warnings} />
+      <span className="plan-card-title">
+        {icon}
+        <span className={`plan-cut${name === null ? "" : " mono"}`}>{name ?? "Goal"}</span>
+      </span>{" "}
+      <span className="plan-cut small muted">{words}</span>
+      {whole ? (
+        <span
+          className="plan-card-whole small"
+          aria-hidden="true"
+          style={{ [side]: "100%", [edge]: 0, width: rem(gap - 16) }}
+        >
+          <strong className={name === null ? undefined : "mono"}>{name ?? "Goal"}</strong>
+          <span className="plan-card-words">{words}</span>
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 /** The Diagram view: decision cards linked to the goal and limit cards that use them. */
 function Diagram({
   model,
@@ -779,36 +909,53 @@ function Diagram({
   issues: Issue[];
   onOpen: (path: string) => void;
 }) {
-  const layout = diagramLayout(model);
+  const layout = useMemo(() => diagramLayout(model), [model]);
   const variables = variablesOf(model);
   const limits = new Map(constraintsOf(model).map((row) => [row.index, row.item]));
+  const labels = useMemo(() => placeLabels(layout), [layout]);
   const centre = new Map<string, { x: number; y: number }>();
   for (const card of layout.decisions)
     centre.set(`decision:${card.id}`, { x: card.x + CARD_WIDTH, y: card.y + CARD_HEIGHT / 2 });
   for (const card of layout.targets)
     centre.set(card.key, { x: card.x, y: card.y + CARD_HEIGHT / 2 });
   return (
-    <div className="plan-diagram" style={{ width: layout.width, height: layout.height }}>
-      <svg className="plan-lines" width={layout.width} height={layout.height} aria-hidden="true">
+    <div className="plan-diagram" style={{ width: rem(layout.width), height: rem(layout.height) }}>
+      <svg
+        className="plan-lines"
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        aria-hidden="true"
+      >
         {layout.lines.map((line) => {
           const from = centre.get(`decision:${line.from}`);
           const to = centre.get(line.to);
           if (!from || !to) return null;
-          const lx = from.x + (to.x - from.x) * 0.72;
-          const ly = from.y + (to.y - from.y) * 0.72;
+          return (
+            <line
+              key={`${line.from}>${line.to}`}
+              x1={from.x}
+              y1={from.y}
+              x2={to.x}
+              y2={to.y}
+              className="plan-line"
+            />
+          );
+        })}
+        {/* Over every line, so that none crosses a number. */}
+        {layout.lines.map((line, at) => {
+          const label = labels[at];
+          if (!label) return null;
           return (
             <g key={`${line.from}>${line.to}`}>
-              <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="plan-line" />
               <rect
-                x={lx - 16}
-                y={ly - 10}
-                width={32}
-                height={20}
-                rx={10}
+                x={label.x - label.width / 2}
+                y={label.y - LABEL_HEIGHT / 2}
+                width={label.width}
+                height={LABEL_HEIGHT}
+                rx={LABEL_HEIGHT / 2}
                 className="plan-line-label"
               />
-              <text x={lx} y={ly + 4} textAnchor="middle" className="plan-line-text">
-                {line.label}
+              <text x={label.x} y={label.y + 4} textAnchor="middle" className="plan-line-text">
+                {label.text}
               </text>
             </g>
           );
@@ -821,23 +968,16 @@ function Diagram({
           variable?.upper !== undefined ? `≤ ${text(variable.upper)}` : null,
         ].filter(Boolean);
         return (
-          <button
-            type="button"
+          <PlanCard
             key={card.key}
-            className="plan-card"
-            style={{ left: card.x, top: card.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
-            onClick={() => onOpen(`/variables/${card.index}/id`)}
-          >
-            <span className="plan-card-title">
-              <SlidersHorizontalIcon aria-hidden="true" size={16} />
-              <span className="mono">{card.id}</span>
-            </span>{" "}
-            <span className="small muted">
-              decision, {text(variable?.type)}
-              {bounds.length > 0 ? ` ${bounds.join(", ")}` : ""}
-              {repeatsText(variable) ? `, ${repeatsText(variable)}` : ""}
-            </span>
-          </button>
+            card={card}
+            gap={layout.gap}
+            height={layout.height}
+            icon={<SlidersHorizontalIcon aria-hidden="true" size={16} />}
+            name={card.id}
+            words={`decision, ${text(variable?.type)}${bounds.length > 0 ? ` ${bounds.join(", ")}` : ""}${repeatsText(variable) ? `, ${repeatsText(variable)}` : ""}`}
+            onOpen={() => onOpen(`/variables/${card.index}/id`)}
+          />
         );
       })}
       {layout.targets.map((card) => {
@@ -848,27 +988,23 @@ function Diagram({
           goal ? undefined : `/constraints/${card.index}/linear`,
         );
         return (
-          <button
-            type="button"
+          <PlanCard
             key={card.key}
-            className="plan-card"
-            style={{ left: card.x, top: card.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
-            title={warnings.length > 0 ? warnings.join("\n") : undefined}
-            onClick={() => onOpen(goal ? "/objective/sense" : `/constraints/${card.index}/id`)}
-          >
-            <CardWarning messages={warnings} />
-            <span className="plan-card-title">
-              {goal ? (
+            card={card}
+            gap={layout.gap}
+            height={layout.height}
+            icon={
+              goal ? (
                 <TargetIcon aria-hidden="true" size={16} />
               ) : (
                 <GaugeIcon aria-hidden="true" size={16} />
-              )}
-              {goal ? "Goal" : <span className="mono">{text(limit?.id)}</span>}
-            </span>{" "}
-            <span className="small muted">
-              {goal ? goalSentence(model) : limit ? limitText(limit, model) : ""}
-            </span>
-          </button>
+              )
+            }
+            name={goal ? null : text(limit?.id)}
+            words={goal ? goalSentence(model) : limit ? limitText(limit, model) : ""}
+            warnings={warnings}
+            onOpen={() => onOpen(goal ? "/objective/sense" : `/constraints/${card.index}/id`)}
+          />
         );
       })}
     </div>
@@ -1106,7 +1242,9 @@ export function PlanScreen({
         <SolverLimits ctx={ctx} />
       </div>
     ) : (
-      <Diagram model={model} issues={state.issues} onOpen={open} />
+      <div className="plan-diagram-box">
+        <Diagram model={model} issues={state.issues} onOpen={open} />
+      </div>
     );
 
   return (
