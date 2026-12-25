@@ -15,7 +15,8 @@ reaches ``sys.path``) and ``-B`` (so importing writes no ``.pyc`` file). What th
 hold: the interpreter reading its own modules (read-only, under an entry of the child's
 ``sys.path`` or the folder holding the ``ithax`` package); the null device opened
 read-only, which the SDK's stdio transport points standard input at while it serves the
-protocol on a private copy of it (``mcp.server.stdio``), no file in any folder; and the read
+protocol on a private copy of it (``mcp.server.stdio``), no file in any folder; on Windows,
+Python's own look at the system's version (``VERSION_QUERY``); and the read
 of ``service.json`` in the configuration folder, which is discovery (spec 3), not a tool's
 read. Anything else, a read inside a project folder included, would be listed; there is
 none, so no tool reads or writes a file at all, and the spec 4 rule ("only inside project
@@ -37,8 +38,9 @@ from mcp_support import in_process_service
 
 #: The child: open the log, install the hook, then run the MCP server's ``main``.
 CHILD = r"""
-import importlib.util, json, os, sys
+import importlib.util, json, os, platform, sys
 
+platform._wmi = None  # as when Windows does not answer it: see VERSION_QUERY
 log = open(sys.argv[1], "w", encoding="utf-8", buffering=1)
 package = importlib.util.find_spec("ithax").submodule_search_locations[0]
 roots = sys.path + [os.path.dirname(package)]
@@ -71,7 +73,12 @@ def hook(event, args):
         path = text(args[0]) if args else None
         log.write(json.dumps({"event": event, "path": path}) + "\n")
     elif event in PROGRAMS:
-        log.write(json.dumps({"event": event, "path": repr(args[:1])}) + "\n")
+        callers, frame = [], sys._getframe(1)
+        while frame is not None:
+            callers.append(frame.f_globals.get("__name__", "") + "." + frame.f_code.co_name)
+            frame = frame.f_back
+        log.write(json.dumps({"event": event, "path": repr(args[:1]), "callers": callers,
+                              "command": repr(args[1:2])}) + "\n")
 
 sys.addaudithook(hook)
 from ithax.mcp.server import main
@@ -79,6 +86,11 @@ raise SystemExit(main(sys.argv[2:]))
 """
 
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+#: The one program that may start, on Windows (#959). flexcache, which pint imports, asks
+#: ``platform.system()`` as it is imported. Python then asks WMI for the version of Windows, and,
+#: when WMI does not answer in time, runs ``cmd /c "ver"``, its input and errors on the null
+#: device. The child leaves WMI out, so this happens at every run and not at one in some.
+VERSION_QUERY = "platform._syscmd_ver"
 FINAL = ("done", "failed", "cancelled")
 
 
@@ -249,15 +261,23 @@ def test_no_mcp_tool_reads_or_writes_outside_the_project_folder(tmp_path: Path) 
     def transport(record: dict[str, Any]) -> bool:
         # The interpreter's own reads: the null device, and the entropy device that
         # CPython 3.12.13's ``random`` opens to seed itself on import (#281).
-        return record["path"] in (os.devnull, "/dev/urandom") and not writes(record)
+        reads = record["path"] in (os.devnull, "/dev/urandom") and not writes(record)
+        # Windows: ``VERSION_QUERY`` opens the null device for both.
+        return reads or (os.name == "nt" and record["path"] == os.devnull)
+
+    def version_query(record: dict[str, Any]) -> bool:
+        asked = VERSION_QUERY in record.get("callers", ()) and '/c "ver"' in record["command"]
+        return os.name == "nt" and asked
 
     assert "" not in roots and all(os.path.isabs(root) for root in roots)
     # The hook saw the process work: its own modules, among them the tools.
     tools = os.path.join("ithax", "mcp", "")
     assert any(code(r) and tools in r["path"] for r in records)
     service_file = os.path.realpath(config_dir / "service.json")
-    others = [r for r in records if not code(r) and not transport(r)]
-    # No program started, nothing written anywhere.
+    others = [r for r in records if not (code(r) or transport(r) or version_query(r))]
+    # Windows took the path the exception is for, so this test covers it; Linux has none.
+    assert any(version_query(r) for r in records) is (os.name == "nt")
+    # No program of Ithax's started, nothing written anywhere.
     assert [r for r in others if r["event"] not in ("open", "os.listdir", "os.scandir")] == []
     assert [r for r in others if writes(r)] == []
     # The one read outside the interpreter's modules is discovery's read of service.json.
