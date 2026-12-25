@@ -150,9 +150,10 @@ def test_a_pool_whose_thread_cannot_start_leaves_no_process(
 
 def test_cancel_stops_a_long_run_quickly(make_model: ModelMaker, tmp_path: Path) -> None:
     """Two scenarios of three replications of 10,000 h would take minutes; in this process
-    the run stops within a second of the cancel."""
+    the run stops within a second of the cancel. The token is this process's own: the SimPy
+    graphs are cycles that hold it, and would leave a semaphore to the collector (#860)."""
     engine = two_scenarios(make_model, tmp_path, length="10000 h")
-    cancel = multiprocessing.Event()
+    cancel = threading.Event()
     after = 0.3
     timer = threading.Timer(after, cancel.set)
     started = time.monotonic()

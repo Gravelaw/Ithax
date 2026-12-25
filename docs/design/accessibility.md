@@ -79,7 +79,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 | Drop a data file on the Data screen | The Import button |
 | Drag from an output port to an input port | Click the output port, then click the input port; or the side panel's picker |
 | Drag a block to move it | The side panel's "Position" fields (x, y); or the context menu's "Move to…" which then takes one click on the canvas |
-| Drag the canvas to pan | Click in the minimap; zoom buttons and "Fit" |
+| Drag the canvas to pan | Click in the minimap (not in a canvas lower than 20 rem); zoom buttons and "Fit" |
 | Shift+drag to box-select | Ctrl+click each block |
 | Resize a pane | The size menu: Narrow, Standard, Wide (Short, Standard, Tall for the problems list). Where a pane collapses, "Collapse" and "Expand" buttons |
 | Drag a scenario, or a route of a branch, to change the order | "Move up" and "Move down" on each row; the focus goes with the row, and a status message says its new place |
