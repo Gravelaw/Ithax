@@ -5,14 +5,16 @@ import {
   frontSummary,
   LINE_FINDINGS,
   lineSummary,
+  networkSummary,
   optionsSummary,
+  PLAN_FINDINGS,
   paretoSummary,
   planSummary,
   SEARCH_FINDINGS,
   searchSummary,
 } from "../test/runs";
 import { metricPhrase } from "./display";
-import { headline, NO_FINDING, reportBlocks, ruleName } from "./report";
+import { findingText, headline, NO_FINDING, reportBlocks, ruleName } from "./report";
 
 const texts = (blocks: { text: string }[]) => blocks.map((block) => block.text);
 
@@ -90,6 +92,28 @@ describe("the report", () => {
         "a: not fully used, slack not defined, goal change per unit more not given",
       ]),
     );
+  });
+
+  it("leads a long plan with one sentence, and lists only the decisions not at 0 (issue 693)", () => {
+    const lines = texts(reportBlocks(networkSummary(), PLAN_FINDINGS, []));
+    expect(lines).toContain("The best plan reaches a goal of 1,040,444.375 (status: optimal).");
+    expect(lines).toContain(
+      "Optimization result: 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
+    );
+    expect(lines).toContain("Goal: 1,040,444.375");
+    expect(lines.filter((line) => /^(open|ship)\[/.test(line))).toHaveLength(67);
+    expect(lines).toContain("749 decisions at 0");
+    expect(lines.join("\n")).not.toContain("0.00000000000437");
+  });
+
+  it("keeps a finding whole when it is one sentence, or a search's", () => {
+    const [plan] = PLAN_FINDINGS;
+    if (plan === undefined) throw new Error("the fixture has a finding");
+    const none = "No values meet every constraint: the problem is infeasible.";
+    const infeasible = { ...plan, text: none };
+    expect([headline([infeasible]), findingText(infeasible)]).toEqual([none, none]);
+    const search = { ...plan, scenario: "default" };
+    expect([headline([search]), findingText(search)]).toEqual([plan.text, plan.text]);
   });
 
   it("names the rules in plain words", () => {

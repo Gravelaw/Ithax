@@ -6,15 +6,18 @@
  */
 
 import type { Estimate, TableRow } from "../api/types";
-import { nameLines } from "../charts/names";
+import { nameLines, rowsThatFit } from "../charts/names";
 import { type Draw, withUnit } from "../charts/theme";
+import { counted } from "../components/counts";
 import {
+  atZero,
   figures,
   inSize,
   inUnit,
   isShare,
   meanText,
   metricWords,
+  planNumber,
   timeUnit,
   UNDEFINED,
   valueText,
@@ -402,12 +405,49 @@ export function trialsOption(search: Search, points: TrialPoints): Draw {
 
 // --- an optimization: the decisions -------------------------------------------------------
 
-export function decisionsOption(solution: Solution): Draw {
-  const said = solution.variables.map(([name, value]) => ({ name, value: figures(value, 4) }));
+/** The tallest the decisions' chart gets, in rem: it is seen whole at 800 px high. */
+const DECISIONS_REM = 32;
+
+export interface DrawnDecisions {
+  /** The decisions drawn, by their place in `Solution.variables`, in the model's order. */
+  rows: number[];
+  /** How many not at 0 are left out: each is nearer 0 than every one drawn. */
+  smaller: number;
+  /** How many are at 0, which have no bar to draw. */
+  zero: number;
+}
+
+/** The decisions with a bar: of those not at 0, the largest by size, as many as fit (issue 693). */
+export function drawnDecisions({ variables }: Solution): DrawnDecisions {
+  const size = (row: number) => Math.abs(variables[row]?.[1] ?? 0);
+  const used = variables.flatMap(([, value], row) => (atZero(value) ? [] : [row]));
+  const largest = [...used].sort((a, b) => size(b) - size(a) || a - b);
+  const names = largest.map((row) => variables[row]?.[0] ?? "");
+  const rows = largest.slice(0, rowsThatFit(names, DECISIONS_REM)).sort((a, b) => a - b);
+  return { rows, smaller: used.length - rows.length, zero: variables.length - used.length };
+}
+
+/** What the chart leaves out, in words; `null` when it draws every decision. */
+export function leftOutText({ rows, smaller, zero }: DrawnDecisions): string | null {
+  const zeros = zero > 0 ? [`${counted(zero)} at 0`] : [];
+  if (smaller > 0) {
+    const left = [`${counted(smaller)} smaller`, ...zeros].join(" and ");
+    return `Drawn: the ${counted(rows.length)} largest decisions. Left out: ${left}.`;
+  }
+  return zero === 0 ? null : `Drawn: every decision not at 0. Left out: ${zeros.join("")}.`;
+}
+
+/** A bar for each decision of `rows`; a mark's row is its decision's place in the plan. */
+export function decisionsOption(solution: Solution, { rows }: DrawnDecisions): Draw {
+  const shown = rows.flatMap((row) => {
+    const found = solution.variables[row];
+    return found === undefined ? [] : [{ row, name: found[0], value: found[1] }];
+  });
+  const said = shown.map(({ name, value }) => ({ name, value: planNumber(value) }));
   return (theme) =>
     theme.chart({
       tip: (row) => {
-        const found = said[row];
+        const found = said[rows.indexOf(row)];
         return found === undefined ? null : { lines: [{ text: `${found.name}: ${found.value}` }] };
       },
       // Not cut at zero: a decision may be negative (a free or a negative bound, spec 2).
@@ -417,7 +457,7 @@ export function decisionsOption(solution: Solution): Draw {
         theme.bars(
           0,
           "Decisions",
-          solution.variables.map(([, value], row) => ({ value, row })),
+          shown.map(({ value, row }) => ({ value, row })),
         ),
       ],
     });

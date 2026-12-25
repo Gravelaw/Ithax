@@ -7,13 +7,15 @@
 
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
-import { counted } from "../components/counts";
+import { counted, plural } from "../components/counts";
 import {
+  atZero,
   figures,
   meanText,
   metricPhrase,
   metricWords,
   NO_DUAL,
+  planNumber,
   rangeText,
   roomText,
   UNDEFINED,
@@ -68,7 +70,24 @@ const CAUSES = ["bottleneck", "idle_capacity", "pool_use"];
  */
 export function headline(findings: readonly Finding[], summary?: Summary): string {
   const compared = summary === undefined ? null : comparison(summary, findings);
-  return compared ?? findings[0]?.text ?? NO_FINDING;
+  const [first] = findings;
+  return compared ?? (first === undefined ? NO_FINDING : (planSentences(first)?.[0] ?? first.text));
+}
+
+/**
+ * A mathematical optimization's finding (spec 4 `optimization_result`): its first sentence, the
+ * goal's value and the status, and the sentences after it; `null` for another finding, or one
+ * sentence (issue 693). A search's finding names its scenario.
+ */
+function planSentences({ rule, scenario, text }: Finding): [string, string] | null {
+  if (rule !== "optimization_result" || scenario !== null) return null;
+  const end = text.indexOf(". ");
+  return end < 0 ? null : [text.slice(0, end + 1), text.slice(end + 2)];
+}
+
+/** A finding as Findings lists it: a plan's without the sentence that is the headline. */
+export function findingText(finding: Finding): string {
+  return planSentences(finding)?.[1] ?? finding.text;
 }
 
 function comparison(summary: Summary, findings: readonly Finding[]): string | null {
@@ -146,7 +165,7 @@ export function reportBlocks(
   const options = scenariosOf(summary).length > 1;
   for (const finding of findings) {
     const option = options && finding.scenario !== null ? ` (option ${finding.scenario})` : "";
-    line(`${ruleName(finding.rule)}${option}: ${finding.text}`, 4);
+    line(`${ruleName(finding.rule)}${option}: ${findingText(finding)}`, 4);
   }
   for (const issue of issues) line(`${issue.code} ${issue.message}`, 4);
 
@@ -155,12 +174,15 @@ export function reportBlocks(
     const solution = solutionOf(summary);
     heading("Best plan");
     line(`Status: ${solution.status}`);
-    line(`Goal: ${solution.objective === null ? UNDEFINED : figures(solution.objective, 4)}`);
-    for (const [name, value] of solution.variables) line(`${name}: ${figures(value, 4)}`);
+    line(`Goal: ${solution.objective === null ? UNDEFINED : planNumber(solution.objective)}`);
+    const used = solution.variables.filter(([, value]) => !atZero(value));
+    for (const [name, value] of used) line(`${name}: ${planNumber(value)}`);
+    const zero = solution.variables.length - used.length;
+    if (zero > 0) line(`${plural(zero, "decision")} at 0`);
     heading("Limits");
     for (const limit of solution.limits) {
       const slack = roomText(limit);
-      const dual = limit.dual === null ? NO_DUAL : figures(limit.dual, 4);
+      const dual = limit.dual === null ? NO_DUAL : planNumber(limit.dual);
       line(
         `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
           `goal change per unit more ${dual}`,
