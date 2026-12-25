@@ -141,6 +141,21 @@ def is_unicode(text: str) -> bool:
     return True
 
 
+def all_unicode(value: object) -> bool:
+    """Whether every text in ``value``, JSON content of any depth, is valid Unicode
+    (``is_unicode``), its keys included. Walked without recursion."""
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str) and not is_unicode(item):
+            return False
+        if isinstance(item, dict):
+            pending.extend((*item, *item.values()))
+        elif isinstance(item, list):
+            pending.extend(item)
+    return True
+
+
 def unicode_text(value: str | None) -> str | None:
     """``value`` when it is ``None`` or valid Unicode (``is_unicode``); ``ValueError``
     otherwise, for a request model's field validator (E184)."""

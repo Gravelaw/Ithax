@@ -235,12 +235,12 @@ root_package = "ithax"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Layers: model < engines < runs, templates, findings < service < mcp, launcher"
+name = "Layers: model < engines < runs, templates, findings, calculators < service < mcp, launcher"
 type = "layers"
 layers = [
     "ithax.mcp | ithax.launcher",
     "ithax.service",
-    "ithax.runs | ithax.templates | ithax.findings",
+    "ithax.runs | ithax.templates | ithax.findings | ithax.calculators",
     "ithax.engines",
     "ithax.model",
 ]
