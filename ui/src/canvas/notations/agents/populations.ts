@@ -342,12 +342,14 @@ function cardsOf(mine: readonly Transition[], states: ReadonlyMap<string, Box>, 
 
 /** The room of the words "by contact with". */
 const WORDS = { width: 108, height: 20 } as const;
+const BADGE = { up: 16, right: 8 } as const;
 /** How far from the line of their contact the words may stand. */
 const ASIDE = [0, -16, 16, -32, 32, -48, 48, -64, 64, -80, 80] as const;
 const PARTS = [0.5, 0.35, 0.65, 0.2, 0.8] as const;
 
 /** Where the words of each contact stand: on its line or near it, clear of every state, card and
- * other words, so that they hide no name. */
+ * other words, so that they hide no name. Where there is no such place near the line they are left
+ * out: further off they would read as another item's, and the dashed line says the same. */
 function wordsOf(
   mine: readonly Transition[],
   states: ReadonlyMap<string, Box>,
@@ -359,7 +361,14 @@ function wordsOf(
     const state = ends.contact === undefined ? undefined : states.get(ends.contact);
     const card = cards.get(component.id);
     if (state === undefined || card === undefined) continue;
-    const taken = [...states.values(), ...cards.values(), ...words.values()];
+    // The badge of a card's issues stands over its upper right corner.
+    const marked = [...cards.values()].map(({ x, y, width, height }) => ({
+      x,
+      y: y - BADGE.up,
+      width: width + BADGE.right,
+      height: height + BADGE.up,
+    }));
+    const taken = [...states.values(), ...marked, ...words.values()];
     const { pointAt, isAbove } = contactCurve(state, card, 1);
     const boxAt = (part: number, x: number, y: number): Box => {
       const at = pointAt(part);
@@ -374,9 +383,8 @@ function wordsOf(
     );
     const isClear = (box: Box) =>
       box.x >= least.x && box.y >= least.y && !taken.some((other) => meets(box, other));
-    const middle = boxAt(0.5, 0, 0);
-    const first = { ...middle, x: Math.max(least.x, middle.x), y: Math.max(least.y, middle.y) };
-    words.set(component.id, tries.find(isClear) ?? downClear(first, taken));
+    const found = tries.find(isClear);
+    if (found !== undefined) words.set(component.id, found);
   }
   return words;
 }
@@ -441,7 +449,7 @@ export interface AgentPlaces {
    * the corner of its population. */
   boxes: ReadonlyMap<string, Box>;
   bends: ReadonlyMap<string, Bend>;
-  /** The middle of the words of each contact, from the corner of its transition's card. */
+  /** The middle of the words of a contact that has room for them, from the corner of its transition's card. */
   words: ReadonlyMap<string, Point>;
 }
 

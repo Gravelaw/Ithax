@@ -11,7 +11,7 @@ import { arrowOf, contactCurve, GRIP } from "./path";
 import { type Bend, SIZES } from "./populations";
 
 export type ArrowEdgeType = Edge<{ transition: string; bend: Bend }, "arrow">;
-export type ContactEdgeType = Edge<{ words: Point }, "contact">;
+export type ContactEdgeType = Edge<{ words: Point | null }, "contact">;
 
 function ArrowView({ id, source, target, data }: EdgeProps<ArrowEdgeType>) {
   const cardNode = useInternalNode(data?.transition ?? "");
@@ -60,7 +60,8 @@ function ContactView({ id, source, target, data }: EdgeProps<ContactEdgeType>) {
   if (state === null || card === null || data === undefined) return null;
   const scale = state.width / SIZES.state.width;
   const { start, over, end } = contactCurve(state, card, scale);
-  const at = { x: card.x + data.words.x * scale, y: card.y + data.words.y * scale };
+  const { words } = data;
+  const at = words === null ? null : { x: card.x + words.x * scale, y: card.y + words.y * scale };
   return (
     <>
       <path
@@ -69,16 +70,18 @@ function ContactView({ id, source, target, data }: EdgeProps<ContactEdgeType>) {
         className="ag-contact"
       />
       <circle cx={end.x} cy={end.y} r={4} className="ag-contact-dot" />
-      <EdgeLabelRenderer>
-        <span
-          className="ag-contact-words small"
-          style={{
-            transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)`,
-          }}
-        >
-          by contact with
-        </span>
-      </EdgeLabelRenderer>
+      {at === null ? null : (
+        <EdgeLabelRenderer>
+          <span
+            className="ag-contact-words small"
+            style={{
+              transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)`,
+            }}
+          >
+            by contact with
+          </span>
+        </EdgeLabelRenderer>
+      )}
     </>
   );
 }

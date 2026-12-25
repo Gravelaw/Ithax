@@ -180,7 +180,7 @@ function buildEdges(model: Model): Edge[] {
           ];
     const at = words.get(id);
     const line: ContactEdgeType[] =
-      contact === undefined || at === undefined
+      contact === undefined
         ? []
         : [
             {
@@ -189,7 +189,7 @@ function buildEdges(model: Model): Edge[] {
               type: "contact",
               source: contact,
               target: id,
-              data: { words: at },
+              data: { words: at ?? null },
             },
           ];
     return [...arrow, ...line];
