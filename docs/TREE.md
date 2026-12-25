@@ -92,14 +92,14 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 20 open, 0 closed issues)
+    - **M23a Canvas for every model domain** (open; 19 open, 0 closed issues)
       - Chores (3 open, 0 closed)
         - [ ] #582 Canvas step 3: GraphView and the process notation, by moving
         - [ ] #583 Canvas step 4: the plan notation, and one frame for both domains
         - [ ] #589 One request-ordering primitive for the interface's screens
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (13 open, 0 closed)
+      - Features (12 open, 0 closed)
         - [ ] #538 The interface cannot draw system dynamics or agent models
         - [ ] #580 Canvas step 1: the notation registry and its contract test
         - [ ] #581 Canvas step 2: the read-only Outline for a domain with no notation
@@ -109,7 +109,6 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
         - [ ] #588 Canvas step 9: a read-only drawing of a chain
         - [ ] #636 Show the run count beside the Canvas toolbar's Run button
-        - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #817 Every model opens as a tidy drawing: automatic layout, a Tidy command and placed templates
         - [ ] #818 Say when a stock falls below zero
         - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
@@ -172,7 +171,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Fixes and bugs (2 open, 0 closed)
         - [ ] #810 Warn when a shared pool can lock a process model for ever
         - [ ] #824 A template's hidden search silently replaces the options the user adds
-    - **Beta checkpoint v0.2.0-beta.1** (open; 17 open, 0 closed issues)
+    - **Beta checkpoint v0.2.0-beta.1** (open; 16 open, 1 closed issues)
       - Chores (6 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
         - [ ] #103 Release v0.1.0
@@ -180,8 +179,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #603 Scan the bundled licences at build time
         - [ ] #830 A front page and a way to report: README, SECURITY.md and CONTRIBUTING.md
         - [ ] #831 A release that can be checked: attestation, SBOM, pinned actions and a current Python
-      - Decisions and change requests (1 open, 0 closed)
-        - [ ] #848 Owner decision: does Ithax run natively on Windows, or only through WSL 2?
+      - Decisions and change requests (0 open, 1 closed)
+        - [x] #848 Owner decision: does Ithax run natively on Windows, or only through WSL 2?
       - Features (4 open, 0 closed)
         - [ ] #556 Beta checkpoint: v0.2.0-beta.1 (stabilisation ticket and tag)
         - [ ] #828 The beta is tried by outside people, five first and five more after the fixes
@@ -212,10 +211,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #783 Calculator screen: a form for each calculator, with the answer and its citation
       - Research (0 open, 1 closed)
         - [x] #778 M24 research note: a formula and a published worked example for each calculator
-    - **M26 Spec 5: design studies and surrogates** (open; 9 open, 0 closed issues)
+    - **M26 Spec 5: design studies and surrogates** (open; 11 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
-      - Features (8 open, 0 closed)
+      - Features (10 open, 0 closed)
         - [ ] #288 M26: Spec 5 design studies and surrogates
         - [ ] #607 Setting up a search is a hunt across screens
         - [ ] #836 Searches that respect a budget, and settings that are "too close to call"
@@ -224,17 +223,21 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #839 The everyday words of system dynamics: lookup, delay, smooth, pulse, step, units, and import from Vensim or Stella
         - [ ] #858 Learn a mixing rule from a table of trials
         - [ ] #859 Plan the next trials
-    - **M25 Spec 5: physical models** (open; 2 open, 0 closed issues)
-      - Chores (1 open, 0 closed)
-        - [ ] #605 A SteppedAdapter base for the stepped engines
-      - Features (1 open, 0 closed)
+        - [ ] #926 Add runs to a finished run until the range is narrow enough
+        - [ ] #927 Search settings: step, starting guesses and a time limit
+    - **M25 Spec 5: physical models** (open; 5 open, 0 closed issues)
+      - Features (5 open, 0 closed)
         - [ ] #287 M25: Spec 5 physical and multibody models
+        - [ ] #932 Physical models: inputs that change with time, and degrees Celsius
+        - [ ] #934 Say why a physical model cannot start
+        - [ ] #935 Physical runs that check their own accuracy, and compile once
+        - [ ] #937 Save a physical model as an FMU
     - **M25a Spec 5: multibody models** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #557 M25a: Spec 5 multibody models (parent)
-    - **M27 Windows through WSL 2** (open; 3 open, 0 closed issues)
+    - **M27 Windows installer** (open; 3 open, 0 closed issues)
       - Features (3 open, 0 closed)
-        - [ ] #106 Windows through WSL 2: a documented install that reaches a first template result
+        - [ ] #106 Windows installer: a native install that reaches a first template result
         - [ ] #271 M21: The desktop shell's capabilities, plugins and folder picker
         - [ ] #834 Tell the user when a newer Ithax exists, only when asked to check
     - **M28 MCP hardening** (open; 8 open, 0 closed issues)
@@ -300,11 +303,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 3 open, 6 closed issues)
-      - Chores (1 open, 0 closed)
-        - [ ] #846 Check each engine's answer against its own model, and each pair of features that share capacity
-      - Fixes and bugs (2 open, 6 closed)
-        - [ ] #811 Undo can silently erase a change made to model.json outside the app
+    - **M23f Answers you can trust** (open; 1 open, 8 closed issues)
+      - Chores (0 open, 1 closed)
+        - [x] #846 Check each engine's answer against its own model, and each pair of features that share capacity
+      - Fixes and bugs (1 open, 7 closed)
         - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
         - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
         - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
@@ -312,20 +314,27 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #806 Agent models can miss the answer by 26% at the default step, outside their own 95% range
         - [x] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [x] #808 Peaks and averages of a stepped model use only the recorded samples
+        - [x] #811 Undo can silently erase a change made to model.json outside the app
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)
-    - **M24a Process models for real projects** (open; 2 open, 0 closed issues)
+    - **M24a Process models for real projects** (open; 7 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #809 Owner decision: are failed machines taken from the crew on shift?
-      - Features (1 open, 0 closed)
+      - Features (6 open, 0 closed)
         - [ ] #851 M24a: Process models for real projects (parent)
-    - **M26a Plans you can vary: formulas, parameters, scenarios** (open; 4 open, 0 closed issues)
-      - Features (4 open, 0 closed)
+        - [ ] #921 Costs, revenue and profit in a process model
+        - [ ] #922 A repair needs a person
+        - [ ] #923 Stop the line when a station stops
+        - [ ] #924 Keep a resource through several steps
+        - [ ] #925 Arrivals in groups, and from a list of times
+    - **M26a Plans you can vary: formulas, parameters, scenarios** (open; 5 open, 0 closed issues)
+      - Features (5 open, 0 closed)
         - [ ] #835 Plans that take parameters and scenarios
         - [ ] #852 M26a: Plans you can vary: formulas, parameters, scenarios and ranges (parent)
         - [ ] #853 Type a formula in a plan's goal or limit
         - [ ] #854 Benchmarks for nonlinear blending: pooling, a mixture and copper concentrate
+        - [ ] #939 Units in a plan: warn when unlike things are added
     - **M26b Blending modules and recipe sheet** (open; 2 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #855 M26b: Blending modules and a recipe sheet (parent)
@@ -334,6 +343,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M26c Industry packs: metals, then paint** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #857 Industry packs: metals first, then paint and coatings (parent)
+    - **M24b Movement: travel, conveyors and tanks** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #904 M24b: Movement: travel, conveyors and tanks (parent)
   - **Planning workbench**
     - **M30 Planning: templates on today's engines** (open; 3 open, 0 closed issues)
       - Chores (1 open, 0 closed)
@@ -342,9 +354,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #624 M30: Planning templates on today's engines
       - Research (1 open, 0 closed)
         - [ ] #629 Detail the planning spec: research notes, council and owner decisions
-    - **M31 Planning: scheduling** (open; 2 open, 0 closed issues)
-      - Chores (1 open, 0 closed)
-        - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
+    - **M31 Planning: scheduling** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #625 M31: Scheduling: a `scheduling` domain on CP-SAT, with a Gantt view
     - **M32 Planning: larger indexed models** (open; 1 open, 0 closed issues)
@@ -353,9 +363,82 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M33 Planning: routing** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #627 M33: Routing: a `routing` domain on PyVRP, with a route plot
-    - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
+    - **M34 Planning: forecasting** (open; 2 open, 0 closed issues)
+      - Features (2 open, 0 closed)
+        - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
+        - [ ] #938 A chain passes a curve, not only a number
+  - **Later phases**
+    - **M35 A new domain is a folder** (open; 7 open, 0 closed issues)
+      - Chores (4 open, 0 closed)
+        - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
+        - [ ] #605 A SteppedAdapter base for the stepped engines
+        - [ ] #902 Change notes in files, so spec changes stop conflicting
+        - [ ] #903 One format number for each pre-release, not one for each setting
+      - Decisions and change requests (1 open, 0 closed)
+        - [ ] #942 Owner decision: when does work on the new domains start, beside release 1.0?
+      - Features (2 open, 0 closed)
+        - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
+        - [ ] #901 M35: A new domain is a folder (parent)
+    - **M36 Statistics, quality and money** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
-        - [ ] #628 M34: Forecasting: statistical forecasts on statsforecast
+        - [ ] #905 M36: Statistics, quality and money (parent)
+    - **M37 Machine parts and rolling** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #906 M37: Machine parts and rolling (parent)
+    - **M38 Alloys and gases** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #907 M38: Alloys and gases (parent)
+    - **M39 Projects and staff rosters** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #908 M39: Projects and staff rosters (parent)
+    - **M40 Learn from a table: prediction and choice** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #909 M40: Learn from a table: prediction and choice (parent)
+    - **M41 Pipe networks** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #910 M41: Pipe networks (parent)
+    - **M42 Controllers and their settings** (open; 2 open, 0 closed issues)
+      - Features (2 open, 0 closed)
+        - [ ] #911 M42: Controllers and their settings (parent)
+        - [ ] #933 Physical models: signals, a simple controller and events
+    - **M43 Energy systems** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #912 M43: Energy systems (parent)
+    - **M44 Spread through a network of contacts** (open; 2 open, 0 closed issues)
+      - Features (2 open, 0 closed)
+        - [ ] #913 M44: Spread through a network of contacts (parent)
+        - [ ] #931 Agents that stay a set time in a state
+    - **M45 Will this part hold? Simple shapes** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #914 M45: Will this part hold? Simple shapes (parent)
+    - **M46 Your own part in 3D** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #915 M46: Your own part in 3D (parent)
+    - **M47 Shake, buckle, overheat** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #916 M47: Shake, buckle, overheat (parent)
+    - **M48 Parts pressed together, and yielding** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #917 M48: Parts pressed together, and yielding (parent)
+    - **M49 Flow and pressure loss** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #918 M49: Flow and pressure loss (parent)
+    - **M50 Cooling with a heat sink** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #919 M50: Cooling with a heat sink (parent)
+    - **M51 Add-ons** (open; 1 open, 0 closed issues)
+      - Features (1 open, 0 closed)
+        - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
+  - **Other milestones**
+    - **Later: not placed yet** (open; 6 open, 0 closed issues)
+      - Features (5 open, 0 closed)
+        - [ ] #928 Holidays, and what the end of a shift does
+        - [ ] #929 Results by hour of day
+        - [ ] #930 Start with items already waiting
+        - [ ] #936 The best schedule over time for a stock-and-flow model
+        - [ ] #941 Domains that wait for something named
+      - Research (1 open, 0 closed)
+        - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
   - **Backlog** (25 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
@@ -382,8 +465,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #617 The memory limit is not enforced on a remote run
     - Other (3 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
-      - [ ] #890 Nightly: a performance, package or benchmark run failed
       - [ ] #891 Fuzz: a property test failed
+      - [ ] #897 Nightly: a performance, package or benchmark run failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
