@@ -7,6 +7,24 @@ import type { Bend } from "./populations";
 export const GRIP = 12;
 const HEAD = { length: 12, width: 12 } as const;
 
+/** The dashed line of a contact: out of the state's top or bottom, and into the side of the card
+ * that faces it. */
+export function contactCurve(state: Box, card: Box, scale: number) {
+  const [a, b] = [centreOf(state), centreOf(card)];
+  const isAbove = b.y < a.y;
+  const start = { x: a.x, y: isAbove ? state.y : state.y + state.height };
+  const end = { x: a.x < b.x ? card.x : card.x + card.width, y: b.y };
+  const over = { x: start.x, y: b.y + (isAbove ? -8 : 8) * scale };
+  const pointAt = (part: number): Point => {
+    const [one, two, three] = [(1 - part) ** 2, 2 * part * (1 - part), part ** 2];
+    return {
+      x: one * start.x + two * over.x + three * end.x,
+      y: one * start.y + two * over.y + three * end.y,
+    };
+  };
+  return { start, over, end, isAbove, pointAt };
+}
+
 export interface Arrow {
   path: string;
   /** The filled head, its point on the state's border. */

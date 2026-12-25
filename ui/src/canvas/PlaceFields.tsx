@@ -27,17 +27,26 @@ function Pair<Name extends string>({
   onCommit: (name: Name, text: string) => void;
 }) {
   const id = useId();
-  const [wrong, setWrong] = useState<Name | null>(null);
+  const [wrong, setWrong] = useState<{ name: Name; shown: string } | null>(null);
+  // The words are of what was typed: they go once the place changes or something else is typed.
+  const shown = names.map(numberOf).join();
+  const wrongName = wrong?.shown === shown ? wrong.name : null;
   /** Text that is no such number is not sent: the box shows what is saved, and why. */
   const commit = (name: Name, text: string) => {
     const value = readNumber(text);
     const isFit = typeof value === "number" && isRight(value);
-    setWrong(isFit ? null : name);
+    setWrong(isFit ? null : { name, shown });
     if (!isFit) return false;
     onCommit(name, text);
   };
   return (
-    <fieldset className="group">
+    <fieldset
+      className="group"
+      onInput={() => setWrong(null)}
+      onKeyDown={({ key }) => {
+        if (key === "Escape") setWrong(null);
+      }}
+    >
       <legend className="field-label">{words}</legend>
       <div className="panel-pair">
         {names.map((name) => (
@@ -49,13 +58,13 @@ function Pair<Name extends string>({
               id={fieldOf(name)}
               value={String(numberOf(name) ?? "")}
               readOnly={readOnly}
-              {...(wrong === name ? { invalid: true, describedBy: id } : {})}
+              {...(wrongName === name ? { invalid: true, describedBy: id } : {})}
               onCommit={(text) => commit(name, text)}
             />
           </div>
         ))}
       </div>
-      {wrong === null ? null : (
+      {wrongName === null ? null : (
         <p className="field-issue error" id={id} role="alert">
           {need}
         </p>

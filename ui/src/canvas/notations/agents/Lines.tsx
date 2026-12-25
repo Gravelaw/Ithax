@@ -5,13 +5,13 @@
  */
 import { type Edge, EdgeLabelRenderer, type EdgeProps, useInternalNode } from "@xyflow/react";
 import { memo } from "react";
-import { borderPoint, boxOf, centreOf } from "../../graph/box";
+import { borderPoint, boxOf } from "../../graph/box";
 import type { Point } from "../../model";
-import { arrowOf, GRIP } from "./path";
+import { arrowOf, contactCurve, GRIP } from "./path";
 import { type Bend, SIZES } from "./populations";
 
 export type ArrowEdgeType = Edge<{ transition: string; bend: Bend }, "arrow">;
-export type ContactEdgeType = Edge<Record<string, never>, "contact">;
+export type ContactEdgeType = Edge<{ words: Point }, "contact">;
 
 function ArrowView({ id, source, target, data }: EdgeProps<ArrowEdgeType>) {
   const cardNode = useInternalNode(data?.transition ?? "");
@@ -54,22 +54,13 @@ function ArrowView({ id, source, target, data }: EdgeProps<ArrowEdgeType>) {
 }
 export const Arrow = memo(ArrowView);
 
-function ContactView({ id, source, target }: EdgeProps<ContactEdgeType>) {
+function ContactView({ id, source, target, data }: EdgeProps<ContactEdgeType>) {
   const state = boxOf(useInternalNode(source));
   const card = boxOf(useInternalNode(target));
-  if (state === null || card === null) return null;
+  if (state === null || card === null || data === undefined) return null;
   const scale = state.width / SIZES.state.width;
-  const [a, b] = [centreOf(state), centreOf(card)];
-  // Out of the state's top or bottom, and into the side of the card that faces it.
-  const isAbove = b.y < a.y;
-  const start = { x: a.x, y: isAbove ? state.y : state.y + state.height };
-  const isLeft = a.x < b.x;
-  const end = { x: isLeft ? card.x : card.x + card.width, y: b.y };
-  const over = { x: start.x, y: b.y + (isAbove ? -8 : 8) * scale };
-  const middle = {
-    x: (start.x + 2 * over.x + end.x) / 4,
-    y: (start.y + 2 * over.y + end.y) / 4,
-  };
+  const { start, over, end } = contactCurve(state, card, scale);
+  const at = { x: card.x + data.words.x * scale, y: card.y + data.words.y * scale };
   return (
     <>
       <path
@@ -82,7 +73,7 @@ function ContactView({ id, source, target }: EdgeProps<ContactEdgeType>) {
         <span
           className="ag-contact-words small"
           style={{
-            transform: `translate(-50%, ${isAbove ? "-100%" : "0"}) translate(${middle.x}px, ${middle.y}px)`,
+            transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)`,
           }}
         >
           by contact with

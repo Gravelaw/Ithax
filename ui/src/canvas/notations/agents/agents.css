@@ -123,6 +123,12 @@
   border: 2px solid var(--color-error);
 }
 
+/* A card is low: at a block's place the badge would lie over its name. */
+.ag-transition .badge {
+  top: -1rem;
+  right: -0.5rem;
+}
+
 /* The grip a transition starts from: a port's circle in a port's target. */
 .ag-grip {
   position: absolute;
@@ -213,7 +219,7 @@
   fill: var(--color-cat-resource);
 }
 
-/* Over the filled population, and over one selected, which React Flow raises by 1,000. */
+/* Over the filled population (they have a place clear of its items), and over one selected, which React Flow raises by 1,000. */
 .ag-contact-words {
   position: absolute;
   z-index: 1002;

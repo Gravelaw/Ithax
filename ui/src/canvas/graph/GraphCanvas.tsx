@@ -91,7 +91,7 @@ import { ShowPanel, SideSheet, useSheet } from "../SideSheet";
 import { marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
-import { MAX_ZOOM, MIN_ZOOM } from "../zoom";
+import { leastZoom, MAX_ZOOM } from "../zoom";
 import { useEnds } from "./ends";
 import { ItemActionsContext } from "./itemActions";
 import { useNaming } from "./naming";
@@ -1031,7 +1031,7 @@ export function GraphCanvas({
                 onPaneClick={onPaneClick}
                 onNodeClick={onNodeClick}
                 onEdgeClick={onEdgeClick}
-                minZoom={MIN_ZOOM}
+                minZoom={leastZoom(scale)}
                 maxZoom={MAX_ZOOM}
                 snapToGrid
                 snapGrid={[GRID * scale, GRID * scale]}
@@ -1044,7 +1044,7 @@ export function GraphCanvas({
                 elevateEdgesOnSelect={false}
                 connectOnClick
               >
-                <Background variant={BackgroundVariant.Dots} gap={16} />
+                <Background variant={BackgroundVariant.Dots} gap={16 * scale} />
                 {carried !== null ? (
                   <Landing
                     carried={carried}

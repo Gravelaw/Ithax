@@ -10,6 +10,7 @@ import { type Box, centreOf } from "../../graph/box";
 import { besideHeld, type Item, type Line, layered, placesOf } from "../../graph/layout";
 import { components, type Point, paramOf, pointAt, shown } from "../../model";
 import { own } from "../../own";
+import { contactCurve } from "./path";
 
 /** The settings of a transition that name a state of its population. */
 export type StateSetting = "from" | "to" | "contact";
@@ -339,6 +340,47 @@ function cardsOf(mine: readonly Transition[], states: ReadonlyMap<string, Box>, 
   return { cards, bends };
 }
 
+/** The room of the words "by contact with". */
+const WORDS = { width: 108, height: 20 } as const;
+/** How far from the line of their contact the words may stand. */
+const ASIDE = [0, -16, 16, -32, 32, -48, 48, -64, 64, -80, 80] as const;
+const PARTS = [0.5, 0.35, 0.65, 0.2, 0.8] as const;
+
+/** Where the words of each contact stand: on its line or near it, clear of every state, card and
+ * other words, so that they hide no name. */
+function wordsOf(
+  mine: readonly Transition[],
+  states: ReadonlyMap<string, Box>,
+  cards: ReadonlyMap<string, Box>,
+  least: Point,
+) {
+  const words = new Map<string, Box>();
+  for (const { component, ends } of mine) {
+    const state = ends.contact === undefined ? undefined : states.get(ends.contact);
+    const card = cards.get(component.id);
+    if (state === undefined || card === undefined) continue;
+    const taken = [...states.values(), ...cards.values(), ...words.values()];
+    const { pointAt, isAbove } = contactCurve(state, card, 1);
+    const boxAt = (part: number, x: number, y: number): Box => {
+      const at = pointAt(part);
+      return { x: at.x + x - WORDS.width / 2, y: at.y + y - WORDS.height / 2, ...WORDS };
+    };
+    const tries = ASIDE.flatMap((away) =>
+      PARTS.flatMap((part) => [
+        boxAt(part, 0, isAbove ? away : -away),
+        boxAt(part, away, 0),
+        boxAt(part, away, isAbove ? -Math.abs(away) : Math.abs(away)),
+      ]),
+    );
+    const isClear = (box: Box) =>
+      box.x >= least.x && box.y >= least.y && !taken.some((other) => meets(box, other));
+    const middle = boxAt(0.5, 0, 0);
+    const first = { ...middle, x: Math.max(least.x, middle.x), y: Math.max(least.y, middle.y) };
+    words.set(component.id, tries.find(isClear) ?? downClear(first, taken));
+  }
+  return words;
+}
+
 /** Inside a population: its states and its transitions' cards, from its corner. */
 function insideOf({ component, states }: Population, all: readonly Transition[]) {
   const mine = all.filter(({ population }) => population === component.id);
@@ -370,15 +412,17 @@ function insideOf({ component, states }: Population, all: readonly Transition[])
   };
   const placed = boxesOf(besideHeld(items, moved(laid, over), GAPS.down));
   const { cards, bends } = cardsOf(mine, placed, least);
+  const words = wordsOf(mine, placed, cards, least);
   const inside = new Map([...placed, ...cards]);
   const sideOf = (side: "width" | "height", ends: number[]) => {
     const held = heldSize(component, side);
     return Math.max(held > 0 ? held : SIZES.population[side], ...ends.map((end) => end + PAD));
   };
-  const drawn = [...inside.values()];
+  const drawn = [...inside.values(), ...words.values()];
   return {
     inside,
     bends,
+    words,
     size: {
       width: sideOf(
         "width",
@@ -397,6 +441,8 @@ export interface AgentPlaces {
    * the corner of its population. */
   boxes: ReadonlyMap<string, Box>;
   bends: ReadonlyMap<string, Bend>;
+  /** The middle of the words of each contact, from the corner of its transition's card. */
+  words: ReadonlyMap<string, Point>;
 }
 
 const placed = new WeakMap<Model, AgentPlaces>();
@@ -407,10 +453,15 @@ export function agentPlaces(model: Model): AgentPlaces {
   const { populations, transitions, others } = drawingOf(model);
   const boxes = new Map<string, Box>();
   const bends = new Map<string, Bend>();
+  const words = new Map<string, Point>();
   const items = populations.map((population): Item => {
-    const { inside, size, bends: mine } = insideOf(population, transitions);
+    const { inside, size, bends: mine, words: said } = insideOf(population, transitions);
     for (const [id, box] of inside) boxes.set(id, box);
     for (const [id, bend] of mine) bends.set(id, bend);
+    for (const [id, box] of said) {
+      const [middle, card] = [centreOf(box), inside.get(id)];
+      if (card !== undefined) words.set(id, { x: middle.x - card.x, y: middle.y - card.y });
+    }
     const at = heldPlace(population.component);
     return { id: population.component.id, ...size, ...(at === undefined ? {} : { at }) };
   });
@@ -426,7 +477,7 @@ export function agentPlaces(model: Model): AgentPlaces {
     const { width, height } = sizes.get(id) ?? SIZES.population;
     boxes.set(id, { ...at, width, height });
   }
-  const found = { boxes, bends };
+  const found = { boxes, bends, words };
   placed.set(model, found);
   return found;
 }

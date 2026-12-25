@@ -154,6 +154,38 @@ describe("the drawing of an agent model", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("writes the words of a contact clear of every state and card", () => {
+    const states = ["a", "b", "c", "d"];
+    const wrong: string[] = [];
+    for (const pairs of [
+      ["ab", "bc", "cd"],
+      ["ab", "bc", "cd", "da"],
+      ["ab", "ba", "bc", "cb", "cd", "dc"],
+      ["ab", "ac", "ad", "bd"],
+    ]) {
+      for (const held of [{}, { b: { x: 24, y: 260 }, d: { x: 300, y: 200 } }]) {
+        for (const contact of states) {
+          const model = joined(states, pairs, held);
+          for (const { type, params } of model.components ?? []) {
+            if (type === "transition" && params) params.contact = contact;
+          }
+          const { boxes, words } = agentPlaces(model);
+          expect(words.size).toBe(pairs.length);
+          for (const [id, at] of words) {
+            const card = boxes.get(id) ?? { x: 0, y: 0 };
+            const [x, y] = [card.x + at.x, card.y + at.y];
+            for (const [other, box] of insideOf(model)) {
+              const isAcross = x + 54 > box.x && x - 54 < box.x + box.width;
+              const isDown = y + 10 > box.y && y - 10 < box.y + box.height;
+              if (isAcross && isDown) wrong.push(`${pairs} ${contact}: ${id} over ${other}`);
+            }
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it("moves no other state when one is given a place", () => {
     const of = (places: Record<string, unknown>) =>
       insideOf(joined(["a", "b", "c"], ["ab", "ab", "ba"], places)).filter(

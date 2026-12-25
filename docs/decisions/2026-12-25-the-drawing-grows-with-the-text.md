@@ -19,7 +19,8 @@ at any text size Settings offers.
   before it is written, so the file holds the same places whatever the text size.
 - **The grid grows too:** a step is still 8 px of a place.
 - **The first view fits the whole drawing as before,** so at 200% text its zoom is lower. The items
-  and the room between them keep their proportions, and zooming in shows them at the full text size.
+  and the room between them keep their proportions, and zooming in shows them at the full text size. The least zoom, 20%, is divided by the text size, so
+  a model that fits at 100% text fits at 200%.
 
 ## Consequences
 

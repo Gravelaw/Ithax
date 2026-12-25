@@ -122,6 +122,13 @@ test("the epidemic template is drawn as it is written", async ({ page, service }
       return top === element;
     });
   expect(await isOnTop()).toBe(true);
+  // No larger than the room the layout keeps for them.
+  const room = await words.evaluate(({ offsetWidth, offsetHeight }: HTMLElement) => ({
+    width: offsetWidth,
+    height: offsetHeight,
+  }));
+  expect(room.width).toBeLessThanOrEqual(108);
+  expect(room.height).toBeLessThanOrEqual(20);
   await node(page, "people").locator(".ag-title").click();
   await expect(node(page, "people")).toHaveClass(/selected/);
   expect(await isOnTop()).toBe(true);
@@ -377,6 +384,8 @@ test("a place or a size that is no number is refused in its field", async ({ pag
   await page.getByRole("textbox", { name: "x" }).fill("abc");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "Type a number" })).toBeVisible();
+  await page.getByRole("textbox", { name: "x" }).press("Escape");
+  await expect(page.getByRole("alert").filter({ hasText: "Type a number" })).toHaveCount(0);
   await node(page, "people").locator(".ag-title").click();
   await page.getByRole("textbox", { name: "width" }).fill("-50");
   await page.keyboard.press("Enter");
