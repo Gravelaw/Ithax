@@ -160,7 +160,7 @@ def test_a_file_that_cannot_be_opened_is_refused_for_what_the_system_says(
 ) -> None:
     path, opened = written(tmp_path, replications(1)), Path.open
 
-    def unopened(one: Path, *given: Any, **named: Any) -> Any:  # noqa: ANN401 - as Path.open
+    def unopened(one: Path, *given: Any, **named: Any) -> Any:
         if one == path:
             raise error
         return opened(one, *given, **named)  # a file the test's own tools read meanwhile
