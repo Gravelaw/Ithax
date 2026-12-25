@@ -116,8 +116,8 @@ The council compared the build guide's table with what users need. It added six 
 M24 runs now, beside M23i. M27 depends on #848, and M32's filters and lags move into M26a, the rest of it
 after 1.0.
 
-The guide's table takes the new rows. It does not move the rows that were there: that order, and what
-1.0 must hold, is the owner's (#849). So are native Windows (#848), failed machines and the crew (#809),
+The guide's table takes the new rows. On 2026-12-25 the owner chose what 1.0 holds:
+queues, plans, blending and schedules. The table's order after the beta follows it (#849). Still the owner's are native Windows (#848), failed machines and the crew (#809),
 and who may report bugs and test the beta (#126, #131).
 
 ## Journeys

@@ -54,14 +54,14 @@ table above in its closing PR.
 | M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603 and the owner's #102. |
 | M24 Spec 5: reliability, calculators and workforce | Planned (#286). Unblocked by #430. |
-| M24a, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). Their place in the order waits for #849. |
+| M24a, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |
 | M26c Industry packs: metals, then paint | Planned (#857), after M26b. |
-| M25 Spec 5: physical models | Planned (#287). |
-| M25a Spec 5: multibody models | Planned (#557). |
 | M27 Windows through WSL 2 | Planned (#106, with #271). |
 | M28 MCP hardening | Planned (#275, with #274, #119, #608 and #609). |
 | M29 Phase 2 release | Planned (#276). |
+| M25 Spec 5: physical models | Planned (#287). |
+| M25a Spec 5: multibody models | Planned (#557). |
 
 Released: the pre-releases `v0.2.0-alpha.1` on 79bf9af, published 2026-12-17, and
 `v0.2.0-alpha.2` on d9d5a39 (M21's close), published 2026-12-22 (read from
@@ -69,6 +69,6 @@ Released: the pre-releases `v0.2.0-alpha.1` on 79bf9af, published 2026-12-17, an
 and #103 are the owner's). Issue numbers and merge commits in this section were read from
 `gh api repos/Gravelaw/Ithax/issues` and `git log origin/main` on 2026-12-17.
 
-After M29, by the owner's decision of 2026-12-17: the planning workbench, M30 to M34 (templates on
-today's engines, scheduling, larger indexed models, routing, forecasting), as the guide's table
-holds them (`docs/decisions/2026-12-17-planning-workbench.md`).
+Release 1.0 holds queues, plans, blending and schedules (owner decision, 2026-12-25,
+`docs/decisions/2026-12-25-what-release-1-0-holds.md`): M30 (#624) and M31 (#625) come before M29, which
+closes it. M34, M33, M32, M25, M25a and then Phase 3 follow, one at a time, in the guide's order.
