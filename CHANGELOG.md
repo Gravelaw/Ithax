@@ -23,6 +23,12 @@ Python package (owner decision F7, 2026-11-13).
   chain). Each opens on a worked example and names its source. Scripts reach them at
   `/v1/calculators`, assistants through `list_calculators` and `calculate` (#779, #780, #630,
   #783).
+- Calculators for **statistics, quality and money**: compare two or more groups (yes, yes but
+  by less than matters, no, or not enough data), linear regression, control charts for single measurements, defects and the share
+  defective, decision trees, loan payments, and what an investment is worth. Each says in plain
+  words what its answer does not show (#948, #949, #950).
+- A calculator's lists are filled from the columns of a CSV, Excel or Parquet file, and a control
+  chart is drawn above its table (#951).
 - A server can learn: with a `learning_rate`, each doubling of the items it has started
   multiplies its service time by that rate (format 0.19) (#781).
 - People in a pool can be absent for whole shifts, with a probability: `absenteeism` (format 0.20)
