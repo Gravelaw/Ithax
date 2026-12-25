@@ -32,6 +32,9 @@ _D2 = Fraction("1.128")
 _ENOUGH = 25
 #: Below this many defects expected in a sample, three standard deviations are a rough limit.
 _FEW_EXPECTED = 5
+#: Fewer measurements than this cannot signal by any rule, whatever they are: one of four lies at
+#: most 0.75 of all the moves together from the mean, and the limit 0.88 of them.
+_CAN_SIGNAL = 5
 _MOST = 5000
 _MOST_NAMED = 10
 
@@ -45,10 +48,11 @@ def _exact(value: float) -> Fraction:
     return Fraction(repr(value))
 
 
-def _root(value: Fraction) -> float:
-    """The square root of ``value``, also of one so small that no float holds it."""
-    shift = (value.numerator.bit_length() - value.denominator.bit_length()) // 2
-    return math.ldexp(math.sqrt(value / Fraction(4) ** shift), shift)
+def _root(value: Fraction) -> Fraction:
+    """The square root of ``value``: exact when it is a fraction, else to 128 bits, so that a
+    limit near 0 loses no digits as the centre and its reach cancel."""
+    whole = value.numerator * value.denominator
+    return Fraction(math.isqrt(whole << 256), value.denominator << 128)
 
 
 @dataclass(frozen=True)
@@ -61,18 +65,18 @@ class _Point:
     share: bool = False
 
     @property
-    def reach(self) -> float:
+    def reach(self) -> Fraction:
         return 3 * _root(self.variance)
 
     @property
     def lower(self) -> float | None:
         none = self.counted and self._past(self.centre, 3)
-        return None if none else float(self.centre) - self.reach
+        return None if none else float(self.centre - self.reach)
 
     @property
     def upper(self) -> float | None:
         none = self.share and self._past(1 - self.centre, 3)
-        return None if none else float(self.centre) + self.reach
+        return None if none else float(self.centre + self.reach)
 
     def _past(self, room: Fraction, sds: int) -> bool:
         """Whether so many standard deviations are more than ``room``."""
@@ -115,16 +119,18 @@ def _answer(
     titles: tuple[str, str],
     told: Sequence[str],
     given: tuple[tuple[Column, ...], Sequence[tuple[Cell, ...]]] = ((), ()),
+    unable: str | None = None,
 ) -> Answer:
     """The chart of ``points``, whose ``titles`` name one and its value; ``given`` holds more
-    columns of the inputs."""
+    columns of the inputs, and ``unable`` says why no point can lie outside the limits."""
     kept = _RULES if rules == "all" else _RULES[:1]
     zones = [one.zone for one in points]
     signals = [_signal(zones, at, kept) for at in range(len(points))]
     out = [at + 1 for at, signal in enumerate(signals) if signal is not None]
     first = points[0]
+    verdict = "no" if out else "yes" if unable is None else "not enough data"
     values = [
-        Value("verdict", "Is the process in control?", "no" if out else "yes", None),
+        Value("verdict", "Is the process in control?", verdict, None),
         Value("signals", "Points that signal", _named(out) or "none", None),
         Value("centre", "Centre line", float(first.centre)),
     ]
@@ -152,18 +158,18 @@ def _answer(
         ),
         rows,
     )
-    return Answer(tuple(values), (table,), (*_not_shown(len(points), out, rules), *told))
+    return Answer(tuple(values), (table,), (*_not_shown(len(points), out, rules, unable), *told))
 
 
-def _not_shown(count: int, out: Sequence[int], rules: str) -> list[str]:
-    told = []
+def _not_shown(count: int, out: Sequence[int], rules: str, unable: str | None) -> list[str]:
+    told = [] if unable is None else [unable]
     if out:
         told.append(
             f"It does not say why {'a point signals' if len(out) == 1 else 'points signal'}: look "
             f"for what changed at {_named(out)}. A signal whose cause was found belongs out of "
             "the limits, so leave it out and work them out again."
         )
-    else:
+    elif unable is None:
         told.append(
             "In control means steady, not good: it does not say that what is made meets its "
             "specification."
@@ -194,7 +200,7 @@ def _individuals(values: Mapping[str, Any], problems: Problems) -> Answer | None
     centre = sum(given, Fraction(0)) / len(given)
     moving = sum((abs(b - a) for a, b in itertools.pairwise(given)), Fraction(0))
     variance = (moving / (len(given) - 1) / _D2) ** 2
-    same = "Every measurement is the same, so nothing shows how far chance moves one."
+    same = "The measurements are all alike, so nothing shows how far chance moves one."
     finer = "Give values measured more finely, or more of them."
     if not _varies(problems, "values", not alike(values["values"]), same, finer):
         return None
@@ -203,7 +209,12 @@ def _individuals(values: Mapping[str, Any], problems: Problems) -> Answer | None
         "a process that wanders slowly signals without a cause.",
     )
     points = [_Point(value, centre, variance) for value in given]
-    return _answer(points, values["rules"], ("Measurement", "Value"), told)
+    unable = (
+        f"Fewer than {_CAN_SIGNAL} measurements cannot lie outside limits worked out from them, "
+        "whatever they are: give more."
+    )
+    few = unable if len(given) < _CAN_SIGNAL else None
+    return _answer(points, values["rules"], ("Measurement", "Value"), told, unable=few)
 
 
 def _defects(values: Mapping[str, Any], problems: Problems) -> Answer | None:
@@ -217,15 +228,15 @@ def _defects(values: Mapping[str, Any], problems: Problems) -> Answer | None:
         "chart of defects for each area."
     ]
     if centre < _FEW_EXPECTED:
-        told.append(_rough("a unit"))
+        told.append(_rough("defects", "a unit"))
     points = [_Point(Fraction(value), centre, centre, counted=True) for value in given]
     return _answer(points, values["rules"], ("Unit", "Defects"), told)
 
 
-def _rough(of: str) -> str:
+def _rough(what: str, of: str) -> str:
     return (
-        f"Fewer than {_FEW_EXPECTED} are expected in {of}, so the limits are rough: chance may "
-        "pass one much more often, or less, than three times in a thousand."
+        f"Fewer than {_FEW_EXPECTED} {what} are expected in {of}, so the limits are rough: "
+        "chance may pass one much more often, or less, than three times in a thousand."
     )
 
 
@@ -258,10 +269,14 @@ def _defectives(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     ]
     fewest = min(inspected) * min(centre, 1 - centre)
     if fewest < _FEW_EXPECTED:
-        told.append(_rough("the smallest sample"))
+        rarer = "defective pieces" if centre <= Fraction(1, 2) else "good pieces"
+        told.append(_rough(rarer, "the smallest sample"))
     given = (Column("defective", "Defective"), Column("inspected", "Inspected"))
     cells = list(zip(defective, inspected, strict=True))
-    return _answer(points, values["rules"], ("Sample", "Share defective"), told, (given, cells))
+    unable = "The samples are so small that no share can lie outside the limits: inspect more."
+    none = all(one.lower is None and one.upper is None for one in points)
+    titles = ("Sample", "Share defective")
+    return _answer(points, values["rules"], titles, told, (given, cells), unable if none else None)
 
 
 _RULE_FIELD = Field(

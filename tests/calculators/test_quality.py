@@ -5,6 +5,8 @@ import math
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from ithax.calculators import CALCULATORS, Answer
 
@@ -135,8 +137,11 @@ def test_what_it_does_not_show_is_drawn_from_the_data() -> None:
     assert rough is not None and "expected in the smallest sample" in rough.not_shown[-1]
     rare = DEFECTS.calculate({"defects": [0, 1]}).answer
     most = DEFECTIVES.calculate({"defective": [19, 18, 20, 19], "inspected": [20] * 4}).answer
-    assert most is not None and "rough" in most.not_shown[-1]
-    assert rare is not None and "expected in a unit" in rare.not_shown[-1]
+    assert most is not None and "5 good pieces are expected in the smallest" in most.not_shown[-1]
+    assert rare is not None and "5 defects are expected in a unit" in rare.not_shown[-1]
+    # Two of the three samples are large enough, and the smallest is not.
+    one = DEFECTIVES.calculate({"defective": [2, 30, 30], "inspected": [6, 90, 90]}).answer
+    assert one is not None and "5 defective pieces are expected" in one.not_shown[-1]
 
 
 def test_many_signals_are_counted_and_not_all_named() -> None:
@@ -206,3 +211,48 @@ def test_equal_counts_have_limits_from_their_mean() -> None:
 def test_counts_with_nothing_in_them_are_told_as_counts() -> None:
     issue = DEFECTIVES.calculate({"defective": [5, 5], "inspected": [5, 5]}).issues[0]
     assert issue.message.startswith("Every piece is defective") and "finely" not in str(issue.hint)
+
+
+@pytest.mark.parametrize("size", [1, 6, 14, 27, 100, 399])
+def test_a_limit_of_exactly_0_or_1_is_shown_as_it_is(size: int) -> None:
+    """Found in review: the centre less its reach came out a hair below 0, or above a point."""
+    # The share is 9 / (n + 9), and so are three standard deviations of a sample of n.
+    bad = [size] * 9 + [0] * size
+    good = [size - one for one in bad]
+    for counts, name, limit in ((bad, "lower", 0), (good, "upper", 1)):
+        answer = DEFECTIVES.calculate({"defective": counts, "inspected": [size] * len(counts)})
+        assert answer.answer is not None and value(answer.answer, name) == limit
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.lists(st.tuples(st.integers(1, 40), st.integers(0, 40)), min_size=4, max_size=14))
+def test_a_point_with_no_signal_is_within_the_limits_shown(samples: list[tuple[int, int]]) -> None:
+    sizes = [size for size, _ in samples]
+    bad = [min(size, count) for size, count in samples]
+    for kind, inputs in (
+        ("defectives_chart", {"defective": [*bad, 1], "inspected": [*sizes, 2]}),
+        ("defects_chart", {"defects": [*bad, 1]}),
+        ("individuals_chart", {"values": [one / 10 for one in [*bad, 41]]}),
+    ):
+        answer = CALCULATORS[kind].calculate(inputs).answer
+        assert answer is not None
+        for row in rows(answer):
+            low, high = row["lower"], row["upper"]
+            inside = (low is None or low <= row["value"]) and (high is None or row["value"] <= high)
+            assert inside == (row["signal"] is None)
+
+
+@pytest.mark.parametrize("rules", ["limits", "all"])
+def test_too_few_measurements_are_not_said_to_be_in_control(rules: str) -> None:
+    for values in ([0, 0, 0, 9], [0, 9], [0, 0, 9, 9]):
+        few = SINGLE.calculate({"values": values, "rules": rules}).answer
+        assert few is not None and value(few, "verdict") == "not enough data"
+        assert "Fewer than 5 measurements" in few.not_shown[0]
+    five = SINGLE.calculate({"values": [0, 0, 0, 0, 9], "rules": rules}).answer
+    assert five is not None and value(five, "verdict") == "no"
+
+
+def test_samples_too_small_for_limits_are_not_said_to_be_in_control() -> None:
+    answer = DEFECTIVES.calculate({"defective": [0, 1], "inspected": [1, 1]}).answer
+    assert answer is not None and limits(answer) == (None, 0.5, None)
+    assert value(answer, "verdict") == "not enough data"
