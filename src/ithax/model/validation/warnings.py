@@ -1,5 +1,6 @@
 """The meaning pass's warnings: W200 (unreachable), W201 (load against capacity),
-W202 (a clipped normal), W203 (a failure on a server above capacity 1) and W204.
+W202 (a clipped normal), W203 (a failure on a server above capacity 1), W204 and W206
+(a capacity and its shifts that do not match).
 """
 
 from __future__ import annotations
@@ -128,6 +129,12 @@ def _run_cases(model: Model) -> list[_Case]:
             if scenario.set
         ]
     return cases
+
+
+def ran_case(values: Mapping[str, ParameterValue], length: Fraction | None) -> _Case:
+    """The case of a run of ``length`` seconds that has ended, with ``values`` in place of the
+    written ones."""
+    return _Case(values, " with the values that ran" if values else "", length)
 
 
 def _exact(
@@ -348,10 +355,19 @@ def _outputs(
     return {port: inflow for port in ports}  # server, delay, blocking queue
 
 
+def _horizon(model: Model, period: Fraction, case: _Case) -> Fraction:
+    """The time a setting that repeats every ``period`` is averaged over: one period, or the
+    run when that is shorter, which is the longest experiment unless the case names one."""
+    lengths = [Fraction(experiment.length.magnitude) for experiment in model.experiments]
+    longest = max(lengths, default=period) if case.length is None else case.length
+    return min(period, longest)
+
+
 def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
-    """A source's mean arrival rate per second: 1 over the mean interarrival time, or with
-    an ``arrival_rate`` the expected arrivals per period over the period (judge decision on
-    #359), 0 when every rate is 0; ``None`` when it cannot be read."""
+    """A source's mean arrival rate per second: 1 over the mean interarrival time, or with an
+    ``arrival_rate`` the expected arrivals of a period over the period (judge decision on #359),
+    or of the run over the run when that is shorter (``_horizon``), 0 when every rate is 0;
+    ``None`` when it cannot be read."""
     table = source.settings.get("arrival_rate")
     if not isinstance(table, Mapping):
         interarrival = source.settings["interarrival"]
@@ -361,18 +377,22 @@ def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | Non
     period = table.get("period", _DAY)
     assert isinstance(period, Quantity | ParamRef)
     length = _exact(model, period, "quantity", case, Dimension.TIME)
-    per_period = _per_period(model, table, case)
-    if per_period is None or length is None or length <= 0:
+    if length is None or length <= 0:
         return None
-    return per_period / length
+    horizon = _horizon(model, length, case)
+    arrivals = _arrivals(model, table, case, horizon)
+    return None if arrivals is None or horizon <= 0 else arrivals / horizon
 
 
 _DAY = Quantity(86_400.0, Dimension.TIME)
 
 
-def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) -> Fraction | None:
-    """The expected arrivals per period of an ``arrival_rate`` in the case: the sum of rate
-    times length over its pieces; ``None`` when a piece cannot be read (an error says so)."""
+def _arrivals(
+    model: Model, table: Mapping[str, SettingValue], case: _Case, horizon: Fraction
+) -> Fraction | None:
+    """The expected arrivals of an ``arrival_rate`` before ``horizon``, at most a period, in the
+    case: the sum of rate times length over its pieces; ``None`` when a piece cannot be read (an
+    error says so)."""
     pieces = table["pieces"]
     assert isinstance(pieces, tuple)
     total = Fraction(0)
@@ -387,7 +407,7 @@ def _per_period(model: Model, table: Mapping[str, SettingValue], case: _Case) ->
         start, end, rate = (value for value in values if value is not None)
         if end <= start or rate < 0:
             return None
-        total += rate * (end - start)
+        total += rate * max(min(end, horizon) - start, Fraction(0))
     return total
 
 
@@ -506,7 +526,7 @@ def flow_rates(
     }
 
 
-def load_issues(model: Model) -> list[Issue]:
+def load_issues(model: Model, ran: _Case | None = None) -> list[Issue]:
     """W201 for a server whose mean arrival rate times its mean service time is at least
     its mean available capacity while its queue is unlimited (no ``queue_capacity``), so
     the queue will grow without limit (spec 1 "Validation issues"); and for a pool whose
@@ -518,11 +538,13 @@ def load_issues(model: Model) -> list[Issue]:
     a server or pool whose rate or capacity cannot be known is not checked. A server
     that learns counts with a service time of 0 (``_service_mean``). Each is
     checked with the parameters at their ``value`` and in each scenario; the first case
-    that fails is named.
+    that fails is named. With ``ran``, only the case of that run is checked (the finding
+    ``unstable``, #804).
     """
     graph = _graph(model)
     found: dict[int, Issue] = {}
-    for case in _run_cases(model):
+    cases = _run_cases(model) if ran is None else [ran]
+    for case in cases:
         inflow = _inflows(model, graph, case)
         for index, component in graph.nodes:
             if index in found:
@@ -540,11 +562,11 @@ def load_issues(model: Model) -> list[Issue]:
 def _schedule_segments(
     model: Model, schedule: Component, nominal: Fraction, case: _Case
 ) -> list[tuple[Fraction, Fraction]] | None:
-    """The scheduled capacity as (share of the time, capacity) pieces over the first
-    ``period`` of the run, or over the longest experiment when that is shorter (a day
-    shift in a run of one shift is never off): the sum of the shifts covering each
-    instant, at most ``nominal`` (spec 2 "Schedule"). ``None`` when a value cannot be read
-    or the shifts do not lie within a period above 0 s (E123 then)."""
+    """The scheduled capacity as (share of the time, capacity) pieces over the first ``period``
+    of the run, or over the run when that is shorter (a day shift in a run of one shift is
+    never off), which is the longest experiment unless the case names one: the sum of the
+    shifts covering each instant, at most ``nominal`` (spec 2 "Schedule"). ``None`` when a
+    value cannot be read or the shifts do not lie within a period above 0 s (E123 then)."""
     period_spec = PROCESS_TYPES["schedule"].setting("period")
     assert period_spec is not None and isinstance(period_spec.default, Quantity)
     period = _exact(
@@ -569,8 +591,7 @@ def _schedule_segments(
         spans.append((start, end, units))
     if period is None or period <= 0:
         return None
-    lengths = [Fraction(experiment.length.magnitude) for experiment in model.experiments]
-    horizon = min(period, max(lengths)) if lengths else period
+    horizon = _horizon(model, period, case)
     cuts = {e for s, f, _ in spans for e in (s, f) if e < horizon}
     edges = sorted({Fraction(0), horizon, *cuts})
     return [
@@ -813,6 +834,103 @@ def _learns(model: Model, server: Component, case: _Case) -> bool | None:
     return None if rate is None else rate < 1
 
 
+def _shift_units(
+    model: Model, graph: _Graph, target: Component, case: _Case
+) -> tuple[Component, list[Fraction]] | None:
+    """The one schedule on ``target`` and each of its shifts' ``capacity``; ``None`` without
+    one, or when a capacity cannot be read (an error says so)."""
+    schedules = graph.schedules.get(target.id, ())
+    if len(schedules) != 1:
+        return None
+    shifts = schedules[0].settings["shifts"]
+    assert isinstance(shifts, tuple)
+    units: list[Fraction] = []
+    for shift in shifts:
+        assert isinstance(shift, Mapping)
+        found = _exact(model, _scalar(shift["capacity"]), "integer", case, None)
+        if found is None:
+            return None
+        units.append(found)
+    return schedules[0], units
+
+
+def _more_capacity(model: Model, graph: _Graph, component: Component, case: _Case) -> str:
+    """The setting to raise for ``component`` to have more units on shift, which are the
+    smaller of its ``capacity`` and the shift's (#803): the start of W201's hint."""
+    name = _quote(component.id)
+    capacity = _exact(model, _scalar(component.settings["capacity"]), "integer", case, None)
+    found = _shift_units(model, graph, component, case)
+    if found is None or capacity is None or max(found[1], default=capacity) > capacity:
+        return f"Raise the 'capacity' of {name}"
+    schedule = _quote(found[0].id)
+    if not found[1]:
+        return f"Add a shift to schedule {schedule}"
+    segments = _schedule_segments(model, found[0], capacity, case) or []
+    off = min(found[1]) > 0 and any(units == 0 for _, units in segments)
+    longer = ", make the shifts longer" if off else ""
+    if min(found[1]) < capacity:
+        return (
+            f"Raise the 'capacity' of the shifts in schedule {schedule} that are below "
+            f"{_figures(capacity, 15)}{longer}"
+        )
+    return (
+        f"Raise the 'capacity' of {name} and of the shifts in schedule {schedule} together{longer}"
+    )
+
+
+def shift_capacity_issues(model: Model) -> list[Issue]:
+    """W206 (#803) for a ``schedule`` whose shifts all have a ``capacity`` below its
+    target's, or one of whose shifts asks for more than its target has: the units on shift
+    are the smaller of the two (spec 2 "Schedule"), so the rest of the larger number does
+    nothing. Checked with the parameters at their ``value`` and in each scenario; the first
+    case that fails is named."""
+    graph = _graph(model)
+    cases = _run_cases(model)
+    issues: list[Issue] = []
+    for index, component in graph.nodes:
+        target = component.settings.get("target") if component.type == "schedule" else None
+        block = graph.by_id.get(target) if isinstance(target, str) else None
+        if block is None or block.type not in ("server", "resource_pool"):
+            continue
+        for case in cases:
+            issue = _shift_capacity_issue(model, graph, index, block, case)
+            if issue is not None:
+                issues.append(issue)
+                break
+    return issues
+
+
+def _shift_capacity_issue(
+    model: Model, graph: _Graph, index: int, block: Component, case: _Case
+) -> Issue | None:
+    capacity = _exact(model, _scalar(block.settings["capacity"]), "integer", case, None)
+    found = _shift_units(model, graph, block, case)
+    if capacity is None or found is None:
+        return None
+    schedule, units = found
+    most = max(units, default=Fraction(0))
+    if most == capacity or capacity < 1 or min(units, default=0) < 0:  # E123 below those
+        return None
+    if to_float(most) is None or to_float(capacity) is None:  # E123 beyond the floats
+        return None
+    name, shifts = _quote(block.id), f"the 'shifts' of schedule {_quote(schedule.id)}"
+    if most < capacity:
+        message = (
+            f"The 'capacity' of {name} is {_figures(capacity, 15)}, but {shifts} put at most "
+            f"{_figures(most, 15)} to work{case.text}, so the rest never work."
+        )
+        hint = f"Raise the 'capacity' of the shifts, or lower that of {name}."
+        if not units:
+            hint = f"Add a shift to schedule {_quote(schedule.id)}."
+    else:
+        message = (
+            f"One of {shifts} asks for {_figures(most, 15)}, but the 'capacity' of {name} is "
+            f"{_figures(capacity, 15)}{case.text}, so only {_figures(capacity, 15)} can work."
+        )
+        hint = f"Raise the 'capacity' of {name}, or lower that of the shift."
+    return _issue("W206", ("components", index, "params", "shifts"), message, hint, schedule.id)
+
+
 def _load_issue(
     model: Model,
     graph: _Graph,
@@ -839,7 +957,8 @@ def _load_issue(
         f"service time ({_duration(mean)}{learnt}) is {_figures(rate * mean)}, which is at least "
         f"{_capacity_text(graph, component, capacity[0])}, and its queue is "
         f"unlimited, so the queue will grow without limit{case.text}.",
-        f"Raise the 'capacity' of {name}, shorten its service time, or send less work to it.",
+        f"{_more_capacity(model, graph, component, case)}, shorten its service time, or send "
+        "less work to it.",
         component.id,
     )
 
@@ -890,8 +1009,8 @@ def _pool_load_issue(
         f"time, added up{learnt}), which is at least "
         f"{_capacity_text(graph, pool, capacity[0])}, so their queues will grow "
         f"without limit{case.text}.",
-        f"Raise the 'capacity' of {name}, shorten the servers' service times, or send less "
-        "work to them.",
+        f"{_more_capacity(model, graph, pool, case)}, shorten the servers' service times, or "
+        "send less work to them.",
         pool.id,
     )
 
