@@ -55,6 +55,9 @@ dependencies = [
     # Inventory calculators (spec 5; #630). Run only in the calculators' child process, and
     # without the documentation tools it declares (docs/decisions/2026-12-25-stockpyl-dependency.md).
     "stockpyl>=1.0.2",
+    # Comparing groups and regression (spec 5 "Statistics, quality and money"; #948). Run only in
+    # the calculators' child process (docs/decisions/2026-12-25-statsmodels-dependency.md).
+    "statsmodels>=0.15.0",
     "uvicorn>=0.54.0",
     "websockets>=17.4",
 ]
@@ -236,6 +239,12 @@ ignore_missing_imports = true
 # (docs/decisions/2026-12-25-stockpyl-dependency.md).
 [[tool.mypy.overrides]]
 module = ["stockpyl", "stockpyl.*"]
+ignore_missing_imports = true
+
+# statsmodels 0.15.0 ships no py.typed; only ithax.calculators.comparing and .regression import
+# it (docs/decisions/2026-12-25-statsmodels-dependency.md).
+[[tool.mypy.overrides]]
+module = ["statsmodels", "statsmodels.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

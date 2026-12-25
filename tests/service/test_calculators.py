@@ -22,7 +22,9 @@ def test_each_calculator_answers_its_own_example(client: TestClient) -> None:
         body = response.json()
         assert set(body) == {"kind", "answer", "citation", "issues"}
         assert (body["kind"], body["citation"]) == (entry["kind"], entry["citation"])
-        assert body["issues"] == [] and set(body["answer"]) == {"values", "tables"}
+        assert body["issues"] == [] and set(body["answer"]) == {
+            *("values", "tables", "not_shown"),
+        }
 
 
 def test_inputs_with_no_answer_are_issues_and_not_a_refusal(client: TestClient) -> None:
