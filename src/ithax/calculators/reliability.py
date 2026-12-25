@@ -36,13 +36,12 @@ class _Works:
 
 
 def _all(parts: Sequence[_Works]) -> _Works:
-    """All of ``parts`` work: the product rule (NIST 8.1.8.2)."""
+    """All of ``parts`` work: the product rule (NIST 8.1.8.2). A ``no`` of 1 may be a rounded
+    one, whose ``yes`` still counts."""
+    works = math.prod(part.yes for part in parts)
     if any(part.no == 1 for part in parts):
-        return _Works(0.0, 1.0)
-    return _Works(
-        math.prod(part.yes for part in parts),
-        -math.expm1(math.fsum(math.log1p(-part.no) for part in parts)),
-    )
+        return _Works(works, 1.0)
+    return _Works(works, -math.expm1(math.fsum(math.log1p(-part.no) for part in parts)))
 
 
 def _at_least(needed: int, parts: Sequence[_Works]) -> _Works:

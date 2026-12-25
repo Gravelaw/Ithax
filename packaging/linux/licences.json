@@ -173,7 +173,7 @@
     "dd": {
       "version": "0.6.0",
       "licence": "BSD-3-Clause",
-      "note": "BSD classifier; LICENSE in .dist-info; required by faultree. The wheel links CUDD into two extension modules that Ithax never loads (faultree uses the pure-Python diagrams) and carries CUDD_LICENSE; it links the system's glibc, whose notices it carries too (#780)",
+      "note": "BSD classifier; LICENSE in .dist-info; required by faultree. The wheel links CUDD into two extension modules that Ithax never loads (faultree uses the pure-Python diagrams) and carries CUDD_LICENSE; it links the system's glibc, whose notices it carries too, and Python's own licence (PYTHON_LICENSE, PSF-2.0) (#780)",
       "bundled": [
         "CUDD: BSD-3-Clause"
       ]

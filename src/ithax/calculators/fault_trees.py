@@ -60,7 +60,8 @@ def _fault_tree(values: Mapping[str, Any], problems: Problems) -> Answer | None:
     if order is None:
         return None
     tree = _tree(events, order)
-    exact = float(faultree.analyze(tree)["Q"])
+    compiled = faultree.compile_tree(tree, include_expressions=False)
+    exact = float(faultree.quantify_compiled(compiled)[tree["id"]])
     found = faultree.minimal_cut_sets(
         tree,
         max_order=len(events),
@@ -89,10 +90,23 @@ def _fault_tree(values: Mapping[str, Any], problems: Problems) -> Answer | None:
             Value("probability", "Probability of the top event", exact),
             Value("rare_event", "Rare-event approximation", rare),
             Value("upper_bound", "Upper bound from the cut sets", _bound(chances, whole)),
-            Value("cut_sets", "Minimal cut sets listed", "all" if whole else "the smallest", None),
+            Value("cut_sets", "Minimal cut sets listed", _listed(found), None),
         ),
         (Table("cut_sets", "Minimal cut sets", columns, listed),) if listed else (),
     )
+
+
+def _listed(found: Mapping[str, Any]) -> str:
+    """Which cut sets are in the list. faultree tries the combinations by size and stops part-way
+    through one, so of that size any may be missing, also the most probable."""
+    if found["complete"]:
+        return "all"
+    left, whole = found["candidates_checked"], -1
+    while (left := left - math.comb(len(found["basic_events"]), whole + 1)) >= 0:
+        whole += 1
+    if not found["cut_sets"]:
+        return f"none: each has more than {whole} events, too many to try"
+    return f"not all: those of up to {whole} events, and only some of the larger ones"
 
 
 def _bound(chances: Sequence[float], whole: bool) -> float | None:
