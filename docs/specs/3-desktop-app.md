@@ -27,9 +27,10 @@ That split is what lets a Windows interface drive Linux engines.
 | Storage | One folder per project: model file, imported data, runs | Files, plus SQLite as a run index |
 
 On Linux both parts run natively.
-Phase 1 is packaged and tested on Linux only (owner decision B4, 2026-11-09); on Windows both parts run inside WSL 2, from the Linux package or the AppImage, until after Phase 3; M27 documents and tests that install (F5; owner decision of 2026-11-16 on #207, which replaces the native installer of 2026-11-15 item 3).
-A native Windows version comes after Phase 3, as refactoring and API work for the libraries that have no Windows build; every Phase 1 dependency already ships Windows wheels or is pure Python (highspy, numpy, scipy, pyarrow, pyomo, simpy, optuna, pint, fastapi; PyPI file lists read on 2026-11-05), but later engines may not.
-Service code stays platform-neutral (no fork-only process code, no Linux-only paths), so the native version needs no rewrite (B4).
+Phase 1 is packaged and tested on Linux only (owner decision B4, 2026-11-09).
+On Windows both parts run natively: a preview before the beta (#833) and an installer in M27 (owner decision of 2026-12-25 on #848, `docs/decisions/2026-12-25-native-windows.md`); WSL 2, with the Linux package or the AppImage, is the fallback.
+Every locked dependency ships Windows wheels or is pure Python (expert council, 2026-12-25), but later engines may not.
+Service code stays platform-neutral (no fork-only process code, no Linux-only paths), so neither platform needs a rewrite (B4).
 
 ## API
 
@@ -151,9 +152,10 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
     `AppRun` keeps every descriptor it inherits, since the runtime's keepalive pipe among them holds the mount.
     Either way `AppRun` ends only after they have, so the files are never removed or unmounted under a running process.
     The archive stays, for an installed menu entry and commands.
-- **Windows:** through WSL 2 until after Phase 3 (owner decision of 2026-11-16 on #207): the Linux package or the AppImage is installed in a WSL 2 distribution, and M27 documents that install and tests it (F5): in CI on a WSL runner, or by the same steps as an owner check on a Windows machine, whichever M27's research note says.
-  A native installer comes after Phase 3, and code signing is decided before it (B5).
-  The code stays platform-neutral meanwhile.
+- **Windows:** natively (owner decision of 2026-12-25 on #848, `docs/decisions/2026-12-25-native-windows.md`).
+  The preview, before the beta, is the Python wheel with the interface in it, started with one command in the browser (#833).
+  M27 adds an installer and the desktop window; code signing is decided before it (B5).
+  WSL 2, with the Linux package or the AppImage, is the fallback.
 - **Engines:** Phase 1 engines are bundled; an environment manager is introduced with the first Phase 3 engine, so later physics engines can be added without reinstalling the app.
 
 ## Detailed specification
@@ -194,7 +196,7 @@ Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): the read-
   `--config-dir`, `--data-dir`, `--ui-dir` and `--idle-minutes` are passed to a service it starts.
   A browser started with an address holds the token in its command line for a moment, where another user of the same machine could read it; the desktop shell opens its own window instead, and reads the address on a pipe.
 - **Desktop shell** (AKS-142, owner to confirm).
-  On Linux the interface's window is the desktop shell, a Tauri 2 program in `desktop/`, built and tested on Linux, and run under WSL 2 on Windows (#207); its native Windows build, with WebView2, comes with the native Windows version after Phase 3.
+  On Linux the interface's window is the desktop shell, a Tauri 2 program in `desktop/`, built and tested on Linux, and its Windows build, with WebView2, comes with M27's installer (#848).
   It opens on its own page ("Starting the engine service…"), then runs the launcher with `--print-url`, with the Python that `ITHAX_PYTHON` names, else `python3` (`python` on Windows) on the search path; the Linux package's `ithax` command sets `ITHAX_PYTHON` to the package's own Python ("Packaging", AKS-127).
   Of its own arguments it passes on `--config-dir`, `--data-dir`, `--ui-dir` and `--idle-minutes` with their values, and nothing else.
   It reads the address from the launcher's output on a pipe, so the token is on no command line, and loads it in its window: the interface comes from the service, so the window's origin is the service's own, as in a browser, and the interface makes the same documented `/v1` calls.
@@ -1130,8 +1132,8 @@ If a finding contradicts this spec, update the spec first.
   What do users praise and complain about?
 - **M9 · Node-editor patterns.** How general workflow tools handle large graphs, grouping and errors.
 - **M6 (service) and M9 (interface) · Framework check.** Current state, licences and Linux support of Tauri, Electron, Qt and React Flow.
-- **M27 · WSL 2 install** (F5, #207).
-  How the Linux package or the AppImage is installed and updated in a WSL 2 distribution, whether a WSL runner can test it in CI, and its memory cost on a low-tier machine.
+- **M27 · Windows installer** (F5, #848).
+  How Ithax is packaged, signed, installed and updated on Windows, and its memory cost on a low-tier machine.
 - **M23a · Notations.** How stock-and-flow editors (Vensim, Stella, Insight Maker, NetLogo's modeller, XMILE's views), statechart and agent tools (AnyLogic, Mesa), Modelica editors (OMEdit) and reliability tools draw and edit their models, and what React Flow gives for nested nodes, custom lines and layout: `docs/research/spec-3-canvas-notations.md`.
   The survey in `docs/design/canvas-redesign.md` is its start.
 - **Phase 3 · Engine packaging.** Environment managers that can install compiled solvers reproducibly.
@@ -1183,13 +1185,14 @@ If a finding contradicts this spec, update the spec first.
 | At 1,280 × 800, in both themes and at 200% text, no screen has two vertical scrollbars, a cut-off or overlapping control, or a word broken in a table cell | M29 (a Medium finding; if the finding is moved, this row's tag moves with it and the reason is recorded) | agent; `ui/e2e/layout.spec.ts` (new) | |
 | A CSV with a column of timestamps gives the gaps between rows as a column that is fitted and used for a source's `interarrival` | M29 (a Medium finding; if the finding is moved, this row's tag moves with it and the reason is recorded) | agent; `ui/e2e/data.spec.ts`, and `tests/service/test_data.py` for the gaps | |
 | Help's "Connect an assistant" gives the command and the configuration to copy, and shows when a client last connected to the open project | M28 | agent; `ui/e2e/help.spec.ts` | |
-| Fresh install to first result under ten minutes on Windows, through WSL 2 (F5, #207) | M27 | agent, in CI on a WSL runner, or owner, by the same steps on a Windows machine: M27's research note says which, and this cell then names that one only | |
+| Fresh install to first result under ten minutes on Windows (F5, #848) | M27 | agent, in CI on a Windows runner | |
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container; the owner's low-tier measurement is listed, not gated (#102) | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). Not yet measured on the low tier |
 
 ## Changes in this version
 
 Unreleased:
 
+- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.

@@ -58,7 +58,7 @@ table above in its closing PR.
 | M24a, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |
 | M26c Industry packs: metals, then paint | Planned (#857), after M26b. |
-| M27 Windows through WSL 2 | Planned (#106, with #271). |
+| M27 Windows installer | Planned (#106, with #271); the native preview comes before the beta (#833, #848). |
 | M28 MCP hardening | Planned (#275, with #274, #119, #608 and #609). |
 | M29 Phase 2 release | Planned (#276). |
 | M25 Spec 5: physical models | Planned (#287). |
