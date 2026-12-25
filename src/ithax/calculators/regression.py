@@ -100,39 +100,43 @@ def _fits(values: Mapping[str, Any], problems: Problems) -> bool:
     return len(problems.issues) == before
 
 
+def _left(column: _Scaled, others: Sequence[_Scaled], constant: bool) -> tuple[float, float]:
+    """What least squares on ``others`` leaves of ``column``, as a root mean square, and the most
+    that the rounding of the numbers given may leave: its own, and that of each of the others as
+    far as its slope carries it into the column."""
+    import numpy
+
+    left, carried = column.values, 0.0
+    if others or constant:
+        first = [numpy.ones(len(left))] if constant else []
+        columns = numpy.column_stack([*first, *(one.values for one in others)])
+        slopes = numpy.linalg.lstsq(columns, left)[0]
+        left = left - columns @ slopes
+        left = left - columns @ numpy.linalg.lstsq(columns, left)[0]  # for its own rounding
+        carried = sum(
+            abs(slope) * (one.rounding + _FIT_ROUNDING)
+            for slope, one in zip(slopes[len(first) :].tolist(), others, strict=True)
+        )
+    return _size(left), column.rounding + _FIT_ROUNDING + carried
+
+
+def _size(column: Any) -> float:  # noqa: ANN401
+    import numpy
+
+    return float(numpy.sqrt(numpy.mean(column**2)))
+
+
 def _inflation(factors: Sequence[_Scaled]) -> list[float | None]:
     """The variance inflation of each factor: its squares over those the other factors leave;
     ``None`` where they leave next to nothing, or only the rounding of the numbers given, as a
     time of day leaves of the time since the start."""
-    import numpy
-
-    least = max(_LEAST_SHARE, *(_ROUNDINGS * one.rounding for one in factors))
     found: list[float | None] = []
     for at, factor in enumerate(factors):
-        others = [one.values for place, one in enumerate(factors) if place != at]
-        left = factor.values
-        if others:
-            columns = numpy.column_stack(others)
-            left = left - columns @ numpy.linalg.lstsq(columns, left)[0]
-        share = float(numpy.linalg.norm(left) / numpy.linalg.norm(factor.values))
-        found.append(None if share < least else share**-2)
+        left, rounded = _left(factor, [*factors[:at], *factors[at + 1 :]], constant=False)
+        share = left / _size(factor.values)
+        lost = share < _LEAST_SHARE or left <= _ROUNDINGS * rounded
+        found.append(None if lost else share**-2)
     return found
-
-
-def _exact(outcome: _Scaled, factors: Sequence[_Scaled], columns: Any) -> bool:  # noqa: ANN401
-    """Whether the fit leaves no more of ``outcome`` than the numbers given are rounded by: its own,
-    and each factor's as far as its slope carries it into the outcome."""
-    import numpy
-
-    slopes = numpy.linalg.lstsq(columns, outcome.values)[0]
-    left = outcome.values - columns @ slopes
-    left = left - columns @ numpy.linalg.lstsq(columns, left)[0]  # once more, for its own rounding
-    carried = sum(
-        abs(slope) * (one.rounding + _FIT_ROUNDING)
-        for slope, one in zip(slopes[1:].tolist(), factors, strict=True)
-    )
-    most = outcome.rounding + _FIT_ROUNDING + carried
-    return float(numpy.sqrt(numpy.mean(left**2))) <= most
 
 
 def _fitted(
@@ -157,7 +161,8 @@ def _fitted(
         units = numpy.array([outcome.size, *(outcome.size / one.size for one in factors)])
         effects = back @ fit.params
         effects[0] += outcome.middle / outcome.size
-        if _exact(outcome, factors, columns):
+        left, rounded = _left(outcome, factors, constant=True)
+        if left <= rounded:
             rows = [(one, 0.0, one, one, None, None) for one in (effects * units).tolist()]
             return _Fit(_with(rows, inflation), None, None, 1.0, 0.0, int(fit.df_resid))
         errors = numpy.linalg.norm(back @ fit.model.pinv_wexog, axis=1) * fit.mse_resid**0.5

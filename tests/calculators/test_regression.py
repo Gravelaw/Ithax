@@ -260,6 +260,15 @@ def test_scatter_beside_a_factor_far_from_0_is_still_scatter(step: int) -> None:
     assert value(answer, "residual_sd") == pytest.approx(expected, rel=2e-2)
 
 
+def test_a_factor_rounded_coarsely_does_not_refuse_the_others() -> None:
+    a = [18.2, 24.1, 20.5, 29.3, 22.7, 27.8, 19.6, 25.4, 21.9, 28.5, 23.3, 26.6]
+    b = [18.5, 23.9, 20.6, 29.0, 22.9, 28.1, 19.5, 25.1, 22.1, 28.6, 23.1, 26.5]
+    y = [37.1, 47.5, 42.2, 58.0, 45.9, 55.1, 38.8, 51.6, 43.1, 57.7, 46.0, 53.9]
+    stamp = [1766620800 + at * 1e-6 for at in range(12)]
+    rows = coefficients(answered(y, {"a": a, "b": b, "stamp": stamp}))
+    assert rows[2]["inflation"] == pytest.approx(279, rel=0.05)
+
+
 def exact_cases() -> list[tuple[list[float], dict[str, list[float]]]]:
     at = [float(one) for one in range(2000)]
     wave = [math.sin(one) for one in at]
