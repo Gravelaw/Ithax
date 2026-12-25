@@ -30,7 +30,7 @@ export interface StockFlowData extends ItemData {
   broken: Partial<Record<EndName, string>>;
 }
 
-export type StockFlowNode = Node<StockFlowData, "stock" | "flow" | "auxiliary">;
+export type StockFlowNode = Node<StockFlowData, StockFlowData["shape"]>;
 export type CloudNode = Node<{ flow: string; end: EndName }, "cloud">;
 export type GoneNode = Node<{ id: string; shape: StockFlowData["shape"]; review: Change }, "gone">;
 
@@ -79,15 +79,20 @@ function Valve() {
 
 /** "infusion, flow, from bag to body, $rate, uses rate, 1 error", for a screen reader. */
 export function itemName(data: StockFlowData): string {
-  const { component, shape, runs, uses } = data;
+  const { component, runs, uses } = data;
   return [
     ...namesOf(component),
-    shape,
+    kindOf(data),
     ...(runs === undefined ? [] : [runs]),
     ...said(data),
     ...(uses.length === 0 ? [] : [`uses ${uses.join(", ")}`]),
     ...markWords(data),
   ].join(", ");
+}
+
+/** What an item is, in words. */
+function kindOf({ shape, component }: StockFlowData): string {
+  return shape === "other" ? `${component.type}, a type this model cannot have` : shape;
 }
 
 /** What the item holds, if anything: "starts at 1000", or the expression. */
@@ -114,6 +119,7 @@ function ItemView({ data, selected }: NodeProps<StockFlowNode>) {
       <span className="sf-title" title={component.label ? component.id : undefined}>
         {component.label ?? component.id}
       </span>
+      {shape === "other" ? <span className="sf-value small">{component.type}</span> : null}
       {said(data).map((text) => (
         <span
           key={shape}
@@ -125,7 +131,7 @@ function ItemView({ data, selected }: NodeProps<StockFlowNode>) {
       ))}
       <Uses names={data.uses} />
       <Badge data={data} />
-      <ItemMarks data={data} noun={shape} />
+      <ItemMarks data={data} noun={shape === "other" ? "item" : shape} />
     </div>
   );
 }
@@ -147,7 +153,7 @@ export const Cloud = memo(CloudView);
 
 /** An item held over the canvas, before it is let go. */
 export function StockFlowLanding({ type }: { type: string }) {
-  const shape = shapeOf({ id: "", type, params: {} }) ?? "stock";
+  const shape = shapeOf({ id: "", type, params: {} });
   return (
     <div className={`sf-item sf-${shape}`}>
       {shape === "flow" ? <Valve /> : null}
@@ -166,7 +172,10 @@ function GoneView({ data }: NodeProps<GoneNode>) {
       <span className="visually-hidden">, removed by another client, to review</span>
       <span className="block-review-mark">
         <MarkChip kind="removed" />
-        <MarkButtons item={data.review} subject={`${data.shape} ${data.id}`} />
+        <MarkButtons
+          item={data.review}
+          subject={`${data.shape === "other" ? "item" : data.shape} ${data.id}`}
+        />
       </span>
     </div>
   );

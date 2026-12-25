@@ -33,6 +33,7 @@ import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
 import {
   components,
   DISTRIBUTIONS,
+  fieldOf,
   isRequired,
   parameterOf,
   parameters,
@@ -457,7 +458,7 @@ function ValueField({
   label?: string;
 }) {
   const busy = useBusy();
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const hintId = `${id}-hint`;
   const value = valueAt(ctx.component.params, segments);
   const bound = paramOf(value);
@@ -720,7 +721,7 @@ function DistributionField({
   label?: string;
 }) {
   const busy = useBusy();
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const value = valueAt(ctx.component.params, segments);
   const object =
     typeof value === "object" && value !== null && !Array.isArray(value)
@@ -810,7 +811,7 @@ function ChoiceField({
   options: string[];
 }) {
   const busy = useBusy();
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const value = valueAt(ctx.component.params, segments);
   const current = typeof value === "string" ? value : "";
   const empty =
@@ -868,7 +869,7 @@ function ListField({
   required: boolean;
   numbers?: boolean;
 }) {
-  const id = `field-${ctx.component.id}${pointer(segments)}`;
+  const id = fieldOf(ctx.component.id, segments);
   const hintId = `${id}-hint`;
   const value = valueAt(ctx.component.params, segments);
   const text = Array.isArray(value) ? value.map(shown).join(", ") : shown(value);
@@ -1267,7 +1268,7 @@ function ExpressionField({
   required: boolean;
 }) {
   const busy = useBusy();
-  const id = useId();
+  const id = fieldOf(ctx.component.id, segments);
   const draft = useRef<Draft>(null);
   const [picked, setPicked] = useState("");
   // The box commits when it is left; so does leaving what stands beside it.

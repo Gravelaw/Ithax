@@ -28,6 +28,7 @@ import {
   drawingOf,
   END_NAMES,
   type EndName,
+  expressionSetting,
   type FlowEnd,
   type Pipe as PipeOf,
   SIZES,
@@ -113,8 +114,8 @@ function buildNodes(
   );
   const gone = marks.removed.flatMap((review): GoneNode[] => {
     const component = readComponent(review.before);
-    const shape = component === null ? null : shapeOf(component);
-    if (component === null || shape === null) return [];
+    if (component === null) return [];
+    const shape = shapeOf(component);
     const id = `ghost:${component.id}`;
     const where = positionOf(component, review.index ?? 0);
     const data = { id: component.id, shape, review };
@@ -152,6 +153,19 @@ function buildEdges(model: Model): Edge[] {
   return [...pipes, ...links];
 }
 
+/** What the undo step of a move calls what moved. */
+function wordsOf(model: Model, id: string): string {
+  for (const { flow, ...ends } of drawingOf(model).pipes) {
+    for (const end of END_NAMES) {
+      const at = ends[end];
+      if (at.kind === "cloud" && at.id === id) {
+        return `the ${end === "from" ? "start" : "end"} of ${flow}`;
+      }
+    }
+  }
+  return id;
+}
+
 /** Where what an item holds goes: a stock's flows out, a flow's end, and what uses its name. */
 function leadsTo(model: Model, { id }: { id: string }): string[] {
   const { pipes, links } = drawingOf(model);
@@ -172,6 +186,7 @@ export const stockFlowGraph: GraphNotation = {
         ({ component, shape }) => shape === "stock" && component.id === id,
       ),
     refusal: "A flow starts and ends at a stock, or outside the model.",
+    same: "A flow from a stock to itself changes nothing. Choose another end.",
     add: addFlow,
     move: moveEnd,
     Dialog: FlowDialog,
@@ -180,12 +195,20 @@ export const stockFlowGraph: GraphNotation = {
   places: stockFlowBoxes,
   moves: moveEdits,
   placesOf,
-  sizeOf: (type) => SIZES[shapeOf({ id: "", type, params: {} }) ?? "stock"],
+  wordsOf,
+  opens: (model, { type, target }) => {
+    if (type !== "link") return null;
+    const item = drawingOf(model).items.find(({ component }) => component.id === target);
+    const setting = item && expressionSetting(item.component.type);
+    return setting === undefined ? null : { item: target, setting };
+  },
+  sizeOf: (type) => SIZES[shapeOf({ id: "", type, params: {} })],
   leadsTo,
   nodeTypes: {
     stock: StockFlowItem,
     flow: StockFlowItem,
     auxiliary: StockFlowItem,
+    other: StockFlowItem,
     cloud: Cloud,
     gone: Gone,
   },

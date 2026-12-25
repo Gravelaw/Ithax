@@ -41,14 +41,21 @@ const ENDS: Readonly<Record<EndName, string>> = { from: "From", to: "To" };
 export function FlowDialog({ model, onCancel, onAdd }: ComponentProps<Between["Dialog"]>) {
   const [chosen, setChosen] = useState<Record<EndName, string>>({ from: "", to: "" });
   const field = useId();
-  const stocks = drawingOf(model).items.filter(({ shape }) => shape === "stock");
-  const endOf = (id: string): End => (id === "" ? { at: null } : { item: id });
+  const stocks = drawingOf(model)
+    .items.filter(({ shape }) => shape === "stock")
+    .map(({ component }) => component.id);
+  // One that another client has removed since is no longer chosen.
+  const shown = (end: EndName) => (stocks.includes(chosen[end]) ? chosen[end] : "");
+  const endOf = (end: EndName): End => {
+    const id = shown(end);
+    return id === "" ? { at: null } : { item: id };
+  };
   return (
     <Dialog labelledBy="flow-title" onEscape={onCancel}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onAdd({ from: endOf(chosen.from), to: endOf(chosen.to) });
+          onAdd({ from: endOf("from"), to: endOf("to") });
         }}
       >
         <h2 className="subheading" id="flow-title">
@@ -61,15 +68,17 @@ export function FlowDialog({ model, onCancel, onAdd }: ComponentProps<Between["D
             </label>
             <select
               id={`${field}-${end}`}
-              value={chosen[end]}
+              value={shown(end)}
               onChange={(event) => setChosen({ ...chosen, [end]: event.target.value })}
             >
               <option value="">Outside the model</option>
-              {stocks.map(({ component: { id } }) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
+              {stocks
+                .filter((id) => id !== shown(end === "from" ? "to" : "from"))
+                .map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
             </select>
           </div>
         ))}

@@ -190,6 +190,10 @@ export function movesIn(model: Model, positions: ReadonlyMap<string, Point>): Ed
   return edits;
 }
 
+/** The id of the side panel's field for a setting of a component. */
+export const fieldOf = (component: string, segments: readonly (string | number)[]): string =>
+  `field-${component}${pointer(segments)}`;
+
 type Size = Pick<Box, "width" | "height">;
 
 /** Where a new item goes when added from the keyboard: down 24 px until it overlaps none. */

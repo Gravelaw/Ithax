@@ -885,6 +885,7 @@ Each notation has its own rule below.
     Each stock, flow or auxiliary that an expression names is joined to the item holding the expression by a thin arrow, an information link; one that only a stock's `initial` uses is dotted and says "starts from".
     A parameter an expression names (`$id`) is a chip on the item, not a node.
     The kinds differ by shape and line pattern, so they read without colour.
+    A component of a type the domain has not is a dashed rectangle with its id and type, so that it can be read, changed and deleted.
   - *Palette.*
     Stock, Flow, Auxiliary.
   - *Adding.*
@@ -893,7 +894,8 @@ Each notation has its own rule below.
     The place of a cloud is kept as `from_at` or `to_at` in the flow's `ui`.
   - *Changing a flow's ends.*
     Dragging a pipe's end onto a stock, or choosing the stock in the side panel's From or To, sends `set_setting` at `/from` or `/to`; dragging it to empty canvas, or choosing "Outside the model", sends `null`.
-    "Reverse" sends both in one batch, with `set_ui` exchanging `from_at` and `to_at` where the flow holds either.
+    "Reverse" sends both in one batch, with `set_ui` exchanging `from_at` and `to_at` where the flow holds either; an end that is not set stays unset at the other side (`remove_setting`).
+    The drawing makes no flow from a stock to itself and says why; one a file holds is drawn.
   - *Information links* are read from the expressions each time the model changes, by whole names, and never stored (owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
     The interface does not judge an expression (it parses one only to rename inside it, as the review below does, #642): an unknown name, a syntax error and a loop are the service's issues (E403, E404, E405), shown on the field and the item.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.

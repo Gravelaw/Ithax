@@ -81,12 +81,14 @@ describe("stockFlowOf", () => {
     expect(drawing.uses.get("a")).toEqual(["pop"]);
   });
 
-  it("lists a component of a type it has no shape for, and a second one with an id", () => {
+  it("draws a component of a type the domain has not, and the first of two with one id", () => {
     const drawing = stockFlowOf(
       sd(stock("a"), stock("a"), { id: "d", type: "delay_line", params: {} }),
     );
-    expect(drawing.items).toHaveLength(1);
-    expect(drawing.others.map((item) => item.id)).toEqual(["a", "d"]);
+    expect(drawing.items.map((item) => `${item.shape} ${item.component.id}`)).toEqual([
+      "stock a",
+      "other d",
+    ]);
   });
 });
 

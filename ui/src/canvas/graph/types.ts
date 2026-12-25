@@ -75,9 +75,11 @@ export interface Between {
   takes(model: Model, id: string): boolean;
   /** What to tell when it cannot. */
   refusal: string;
+  /** What to tell when both ends are one item. */
+  same: string;
   add(model: Model, id: string, type: string, ends: Ends, centre: Point): Edit[];
-  /** Moves one end of an item. */
-  move(model: Model, id: string, end: keyof Ends, to: End): { label: string; edits: Edit[] };
+  /** Moves one end of an item; `null` when both ends would then be one item. */
+  move(model: Model, id: string, end: keyof Ends, to: End): { label: string; edits: Edit[] } | null;
   /** Chooses the ends by keyboard. */
   Dialog: ReactComponent<{ model: Model; onCancel: () => void; onAdd: (ends: Ends) => void }>;
 }
@@ -96,6 +98,10 @@ export interface GraphNotation {
   moves(model: Model, to: ReadonlyMap<string, Point>): Edit[];
   /** The places a component holds, each with the words of its "Position" fields. */
   placesOf(component: Component): readonly { id: string; words: string }[];
+  /** What the undo step of a move calls something with a place; its id when left out. */
+  wordsOf?(model: Model, id: string): string;
+  /** The setting a click on a line opens, when the line comes from that setting's text. */
+  opens?(model: Model, line: Edge): { item: string; setting: string } | null;
   /** The size an item is added at, at 100% text. */
   sizeOf(type: string): { width: number; height: number };
   /** What an item leads to, for the table that says the drawing in words; `null` when an item

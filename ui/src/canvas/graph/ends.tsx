@@ -40,6 +40,20 @@ export function useEnds({ between, model, choosing, locked, onAdd, onMove, say }
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: another choice begins again
   useEffect(drop, [choosing, model]);
+  // Escape lets go of an end being dragged, and does nothing else.
+  const isDragging = held !== null && "id" in held;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: drop only sets state
+  useEffect(() => {
+    if (!isDragging) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      drop();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [isDragging]);
 
   const place = (x: number, y: number) => flow.screenToFlowPosition({ x, y });
 
@@ -65,7 +79,8 @@ export function useEnds({ between, model, choosing, locked, onAdd, onMove, say }
   const onPointerDownCapture = (event: PointerEvent) => {
     if (between === undefined || locked || event.button !== 0) return;
     const grip = (event.target as Element).closest<SVGElement>("[data-end-of]");
-    if (grip !== null) {
+    // With a type chosen in the palette, a press begins a new item, whatever is selected.
+    if (grip !== null && !choosing) {
       const { endOf: id = "", end } = grip.dataset;
       begin(event, { id, end: end === "from" ? "from" : "to" }, true);
       return;
@@ -103,11 +118,15 @@ export function useEnds({ between, model, choosing, locked, onAdd, onMove, say }
       if ("id" in held || from.isFirst) drop();
       return;
     }
+    if ("from" in held && "item" in to && "item" in held.from && to.item === held.from.item) {
+      // The start stays chosen, so that a double click on it is no mistake.
+      say(between.same);
+      if (from.isFirst) drop();
+      return;
+    }
     drop();
     if ("id" in held) onMove(held.id, held.end, to);
-    else if (!("item" in to && "item" in held.from && to.item === held.from.item)) {
-      onAdd({ from: held.from, to });
-    }
+    else onAdd({ from: held.from, to });
   };
 
   /** While an end is being chosen the pointer neither drags an item nor pans the view. */

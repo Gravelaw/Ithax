@@ -80,23 +80,34 @@ describe("adding", () => {
 describe("changing a flow's ends", () => {
   it("moves an end to a stock, and forgets the cloud's place", () => {
     const model = sd(stock("bag", 0), flow("in", { from: null, to: "bag" }, { from_at: AT }));
-    expect(moveEnd(model, "in", "from", { item: "bag" }).edits).toEqual([
-      set("in", "from", "bag"),
+    const both = { ...model, components: [...(model.components ?? []), stock("cup", 0)] };
+    expect(moveEnd(both, "in", "from", { item: "cup" })?.edits).toEqual([
+      set("in", "from", "cup"),
       { edit: "set_ui", id: "in", ui: { x: 240, y: 0 } },
     ]);
-    expect(moveEnd(TWO, "drip", "to", { item: "bag" }).edits).toEqual([set("drip", "to", "bag")]);
+    const three = sd(...(TWO.components ?? []), stock("cup", 0));
+    expect(moveEnd(three, "drip", "to", { item: "cup" })?.edits).toEqual([
+      set("drip", "to", "cup"),
+    ]);
   });
 
   it("moves an end outside the model, to the place it was let go at", () => {
-    const { edits } = moveEnd(TWO, "drip", "to", { at: { x: 496, y: 332 } });
-    expect(edits).toEqual([
+    const moved = moveEnd(TWO, "drip", "to", { at: { x: 496, y: 332 } });
+    expect(moved?.edits).toEqual([
       set("drip", "to", null),
       { edit: "set_ui", id: "drip", ui: { x: 240, y: 0, to_at: { x: 480, y: 320 } } },
     ]);
   });
 
   it("sends nothing for a flow that is gone", () => {
-    expect(moveEnd(sd(), "drip", "to", { item: "bag" }).edits).toEqual([]);
+    expect(moveEnd(sd(), "drip", "to", { item: "bag" })?.edits).toEqual([]);
+  });
+
+  it("sends nothing for an end let go where it was, and refuses a flow to itself", () => {
+    const model = sd(stock("bag", 0), stock("cup", 0), flow("in", { from: "bag", to: "cup" }));
+    expect(moveEnd(model, "in", "from", { item: "bag" })?.edits).toEqual([]);
+    expect(moveEnd(model, "in", "from", { item: "cup" })).toBeNull();
+    expect(moveEnd(model, "in", "to", { item: "bag" })).toBeNull();
   });
 
   it("reverses both ends and exchanges the clouds' places", () => {
@@ -105,11 +116,16 @@ describe("changing a flow's ends", () => {
       set("in", "to", null),
       { edit: "set_ui", id: "in", ui: { x: 240, y: 0, to_at: AT } },
     ]);
-    // An end that is not set yet goes outside the model.
+    // An end that is not set yet stays so, for its issue to say.
     expect(reverseEdits(flow("in", { to: "bag" }))).toEqual([
       set("in", "from", "bag"),
-      set("in", "to", null),
+      { edit: "remove_setting", id: "in", path: "/to" },
     ]);
+    expect(reverseEdits(flow("in", { from: "bag" }))).toEqual([
+      { edit: "remove_setting", id: "in", path: "/from" },
+      set("in", "to", "bag"),
+    ]);
+    expect(reverseEdits(flow("in", {}))).toEqual([]);
   });
 });
 
@@ -126,6 +142,14 @@ describe("moving", () => {
         id: "in",
         ui: { note: "kept", x: 16, y: 16, to_at: { x: 320, y: 16 } },
       },
+    ]);
+  });
+
+  it("moves the first of two components with one id, with its own `ui`", () => {
+    const second = flow("in", { from: null, to: null }, { to_at: AT });
+    const model = sd(flow("in", { from: null, to: null }), second);
+    expect(moveEdits(model, new Map([["in", { x: 8, y: 8 }]]))).toEqual([
+      { edit: "set_ui", id: "in", ui: { x: 8, y: 8 } },
     ]);
   });
 

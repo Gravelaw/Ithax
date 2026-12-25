@@ -8,7 +8,7 @@ import type { Model } from "../../api/types";
 import { components } from "../model";
 import { NAME_EVENT } from "../SettingFields";
 
-export function useNaming(isOn: boolean, model: Model) {
+export function useNaming(isOn: boolean, model: Model, selected: readonly string[]) {
   const named = useRef(false);
   return {
     /** Takes a press on an item while an expression has the focus; whether it did. */
@@ -23,7 +23,8 @@ export function useNaming(isOn: boolean, model: Model) {
       event.preventDefault();
       event.stopPropagation();
       named.current = true;
-      field.dispatchEvent(new CustomEvent(NAME_EVENT, { detail: id }));
+      // An expression cannot use the item it belongs to, the one the side panel shows.
+      if (!selected.includes(id)) field.dispatchEvent(new CustomEvent(NAME_EVENT, { detail: id }));
       return true;
     },
     click: (event: MouseEvent) => {
