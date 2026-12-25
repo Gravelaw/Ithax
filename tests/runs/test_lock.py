@@ -3,11 +3,13 @@
 import os
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
 import pytest
 
+from ithax import files
 from ithax.runs.lock import (
     LOCK_FILE,
     PosixLocker,
@@ -65,7 +67,11 @@ def test_the_lock_is_released_when_its_process_ends(tmp_path: Path) -> None:
         finally:
             child.kill()
             child.wait()
-    assert not is_held(path)
+    # ``python.exe`` of a Windows environment ends just before the Python it started.
+    deadline = time.monotonic() + 10
+    while is_held(path):  # bound: deadline
+        assert time.monotonic() < deadline, "the lock outlived its process"
+        time.sleep(0.02)  # sleep: between two looks at the lock
 
 
 class FakeMsvcrt(types.ModuleType):
@@ -85,7 +91,7 @@ class FakeMsvcrt(types.ModuleType):
             raise PermissionError(13, "locked")
 
 
-def test_the_windows_locker_locks_the_first_byte(
+def test_the_windows_locker_locks_one_byte_past_what_the_file_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeMsvcrt()
@@ -93,9 +99,10 @@ def test_the_windows_locker_locks_the_first_byte(
     locker = WindowsLocker()
     path = tmp_path / LOCK_FILE
     lock = take_lock(path, locker=locker)
-    assert fake.calls == [(0, FakeMsvcrt.LK_NBLCK, 1)]
+    assert fake.calls == [(WindowsLocker.AT, FakeMsvcrt.LK_NBLCK, 1)]
+    assert path.read_text() == str(os.getpid())  # a locked byte could not be read (#833)
     lock.release()
-    assert fake.calls[-1] == (0, FakeMsvcrt.LK_UNLCK, 1)
+    assert fake.calls[-1] == (WindowsLocker.AT, FakeMsvcrt.LK_UNLCK, 1)
     fake.held = True
     assert is_held(path, locker=locker)
     with pytest.raises(BlockingIOError):
@@ -103,6 +110,22 @@ def test_the_windows_locker_locks_the_first_byte(
 
 
 def test_the_locker_follows_the_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert isinstance(default_locker("posix"), PosixLocker)
+    if os.name == "posix":  # Windows has no fcntl to import
+        assert isinstance(default_locker("posix"), PosixLocker)
     monkeypatch.setitem(sys.modules, "msvcrt", FakeMsvcrt())  # Windows' module, faked
     assert isinstance(default_locker("nt"), WindowsLocker)
+
+
+def test_a_lock_file_that_cannot_be_removed_is_left_and_the_lock_is_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #900: the run is final by then, and an error would hide its end."""
+    path = tmp_path / LOCK_FILE
+    lock = take_lock(path)
+
+    def refuse(_path: Path) -> None:
+        raise PermissionError("the file is used by another process")
+
+    monkeypatch.setattr(files, "remove", refuse)
+    lock.release(remove=True)
+    assert path.exists() and not is_held(path)

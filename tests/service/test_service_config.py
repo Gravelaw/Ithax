@@ -17,6 +17,7 @@ from ithax.service.config import (
     default_data_dir,
     new_token,
 )
+from platforms import posix_only
 
 HOME = Path("/home/someone")
 
@@ -32,6 +33,7 @@ def test_each_token_is_new() -> None:
     assert len({new_token() for _ in range(50)}) == 50
 
 
+@posix_only("/xdg is not an absolute path on Windows")
 def test_linux_folders_follow_xdg() -> None:
     env = {"XDG_CONFIG_HOME": "/xdg/config", "XDG_DATA_HOME": "/xdg/data"}
     assert default_config_dir(env, "linux", HOME) == Path("/xdg/config/ithax")

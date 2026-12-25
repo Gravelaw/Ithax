@@ -55,7 +55,7 @@ from ithax.service.main import (
     main,
     raise_again,
 )
-from processes import kill_quietly, process_alive, process_ended
+from processes import kill_quietly, process_alive, process_ended, runs_as
 from signals import default_sighup
 
 
@@ -263,7 +263,7 @@ def test_python_dash_m_ithax_service_runs_as_a_process(tmp_path: Path) -> None:
         wait_for(lambda: read_service_file(config_dir) is not None or process.poll() is not None)
         info = read_service_file(config_dir)
         assert info is not None, process.communicate()
-        assert info.pid == process.pid
+        assert runs_as(process, info.pid)
         assert get_system(info).status_code == 200
         stdout, stderr = process.communicate(timeout=60)
     finally:

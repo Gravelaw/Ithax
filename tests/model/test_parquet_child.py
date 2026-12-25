@@ -25,6 +25,7 @@ from failing_threads import fail_thread_start
 from ithax.model import data_child, data_files
 from ithax.model.data_files import Table, UnreadableData, read_bounded, read_table
 from ithax.strict_json import json_text
+from platforms import posix_only
 from properties.hostile_files import aborting, parquet, understating
 
 #: What a file whose reader failed is told: memory cannot be ruled out (reviews of PR #676).
@@ -77,9 +78,9 @@ def test_a_footer_that_understates_its_sizes_is_counted_after_all() -> None:
 def test_the_child_s_memory_limit_holds_and_its_end_is_e189() -> None:
     raw = parquet(pa.table({"x": pa.array([1.0, 2.0])}))
     assert read_parquet_bounded(raw).records == 2
-    # A 64 MiB data segment is too little to load pyarrow: the child ends, the read is E189.
+    # 32 MiB are too little to load pyarrow: the child ends, the read is E189.
     with pytest.raises(UnreadableData) as caught:
-        read_parquet_bounded(raw, memory_bytes=64 * 2**20)
+        read_parquet_bounded(raw, memory_bytes=32 * 2**20)
     assert caught.value.message == FAILED
 
 
@@ -143,6 +144,7 @@ def test_an_answer_outside_the_protocol_is_e189(answer: bytes) -> None:
     assert caught.value.message == FAILED
 
 
+@posix_only("the child is a shell script")
 def test_a_valid_answer_from_a_child_that_then_fails_is_e189(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

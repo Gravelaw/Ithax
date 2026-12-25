@@ -35,7 +35,7 @@ from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
 from ithax.engines.optimize.values import is_tight
-from ithax.files import atomic_write
+from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
 from ithax.strict_json import encode_json, read_json_object_file
@@ -140,7 +140,7 @@ class HighsAdapter:
 
         program = read_input(workdir)
         output = workdir / SOLUTION_FILE
-        output.unlink(missing_ok=True)
+        remove(output)
         if cancel.is_set():
             return
         on_progress(Progress(0.0, "Solving with HiGHS"))

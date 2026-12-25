@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ithax.files import open_read
 from ithax.model.issues import Issue
 from ithax.strict_json import encode_json, json_text
 
@@ -36,7 +37,7 @@ class ModelFileTooLarge(ValueError):
 def read_model_file(path: Path) -> bytes:
     """The bytes of the ``model.json`` at ``path``, read no further than one byte past the
     limit; ``ModelFileTooLarge`` past it, ``OSError`` when it cannot be read."""
-    with path.open("rb") as file:
+    with open_read(path) as file:
         raw = file.read(MAX_MODEL_BYTES + 1)
     if len(raw) > MAX_MODEL_BYTES:
         raise ModelFileTooLarge

@@ -3,9 +3,9 @@ spec 1 E192; AKS-103).
 
 The time limit counts from the run's ``started``. The memory limit is compared with the
 resident memory of the worker process and every process it started (the process adapter's
-workers), read from ``/proc``. Where ``/proc`` or the machine's memory size cannot be read
-(Windows, macOS), the reading is ``None`` and the memory limit is not enforced
-(docs/DECISIONS.md, AKS-103).
+workers), read from ``/proc``, or on Windows from the worker's job (``ithax.windows``; #833).
+Where neither, nor the machine's memory size, can be read (macOS), the reading is ``None`` and
+the memory limit is not enforced (docs/DECISIONS.md, AKS-103).
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from ithax import windows
 from ithax.runs.proc import PROC, read_process, read_processes
 
 __all__ = [
@@ -38,11 +39,11 @@ PAGE_SIZE = mmap.PAGESIZE
 
 def system_memory() -> int | None:
     """The machine's physical memory in bytes, or ``None`` where it cannot be read
-    (``os.sysconf`` is missing on Windows)."""
+    (``os.sysconf`` is missing on Windows, which has a call of its own)."""
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (AttributeError, ValueError, OSError):
-        return None
+        return windows.physical_memory()
 
 
 def default_memory_limit() -> int | None:
@@ -108,10 +109,11 @@ def descendant_ids(pid: int, proc: Path = PROC) -> tuple[list[int], bool]:
 
 def process_tree_memory(pid: int, proc: Path = PROC) -> int | None:
     """The resident memory in bytes of process ``pid`` and every process it started,
-    directly or not, read from ``proc``; ``None`` without ``/proc``, when ``pid`` is not
-    there, or when the memory of one of them cannot be read."""
+    directly or not, read from ``proc``, or without it (Windows) from the job ``adopt_group``
+    put it in; ``None`` when ``pid`` is in neither, or when the memory of one of them cannot
+    be read."""
     if not (proc / str(pid)).is_dir():
-        return None
+        return windows.memory(pid)
     try:
         return sum(_resident(proc, current) for current in [pid, *descendant_ids(pid, proc)[0]])
     except OSError:

@@ -41,6 +41,8 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from ithax.files import open_read
+
 __all__ = [
     "MAX_DEPTH",
     "MAX_JSON_DEPTH",
@@ -279,7 +281,8 @@ def read_json(raw: bytes, *, unique_keys: bool = False) -> object:
 
 def read_json_file(path: Path) -> object:
     """``read_json`` of the file at ``path``; ``OSError`` when it cannot be read."""
-    return read_json(path.read_bytes())
+    with open_read(path) as file:
+        return read_json(file.read())
 
 
 def is_whole(value: object) -> TypeGuard[int]:

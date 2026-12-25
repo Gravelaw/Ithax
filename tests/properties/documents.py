@@ -21,6 +21,7 @@ import contextlib
 import functools
 import io
 import json
+import re
 import sys
 import tarfile
 import tempfile
@@ -144,7 +145,10 @@ def _reader_raised(end: ChildFailed) -> bool:
     signal, a negative status, and one that takes too long is ended for its time. Told by the
     end and never by the words of its standard error, which is cut to its last 2,000 bytes, so
     a long traceback loses its first line (review of PR #719)."""
-    return end.reason != "time" and not end.details.startswith("status -")
+    ended = re.match(r"status (-?[0-9]+)", end.details)
+    # A Windows abort is a status with the high bit set, 0xC0000409 for one.
+    by_the_system = ended is not None and not 0 <= int(ended[1]) < 2**31
+    return end.reason != "time" and not by_the_system
 
 
 @contextlib.contextmanager

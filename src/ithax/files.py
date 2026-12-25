@@ -11,8 +11,12 @@ without, it gets what ``open`` gives. Ruff's ``banned-api`` sends every other
 ``os.replace`` and ``os.rename`` here, and ``tests/test_conventions.py`` the method forms.
 
 The multi-file commit of ``ithax.service.commit`` writes its temporaries with
-``write_synced`` and names them with ``temporary_path``, but renames them itself: its order
-and roll-back are its own.
+``write_synced`` and names them with ``temporary_path``, but renames them itself, with
+``move``: its order and roll-back are its own.
+
+``move`` is the one rename: on Windows a file that any program has open cannot be renamed or
+replaced, and a virus scanner or the search index opens a new file for a moment, so it tries
+again for a while (#833). ``remove`` is the one removal of a file, for the same reason.
 
 ``remove_tree`` is the one way the product removes a folder; the same rule bans ``shutil.rmtree``.
 """
@@ -25,13 +29,18 @@ import os
 import re
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO
 
 __all__ = [
     "atomic_write",
     "atomic_write_with",
     "is_temporary",
+    "move",
+    "open_read",
+    "remove",
     "remove_tree",
     "sync_folder",
     "temporary_path",
@@ -40,6 +49,12 @@ __all__ = [
 
 #: The mode a new file is created with when none is asked for, before the umask.
 _OPEN_MODE = 0o666
+#: How long ``move`` tries again while another program holds a file (Windows), and how often.
+HELD_WAIT_S = 2.0
+_HELD_LOOK_S = 0.02
+# Windows' "access is denied" and "the file is used by another process": the first is also
+# what a target that is a folder gives, which waiting does not change.
+_HELD = (5, 32)
 # How many hexadecimal digits of the target name's hash a temporary name carries.
 _TAG_LENGTH = 16
 
@@ -67,8 +82,14 @@ def is_temporary(name: str) -> bool:
     return _TEMPORARY.fullmatch(name) is not None
 
 
+# Windows flushes only a file open for writing, and opens no folder so. Elsewhere a folder
+# opens for reading alone.
+_WINDOWS = os.name == "nt"
+_SYNC_FLAGS = os.O_RDWR if _WINDOWS else os.O_RDONLY
+
+
 def _sync(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY)
+    descriptor = os.open(path, _SYNC_FLAGS)
     try:
         os.fsync(descriptor)
     finally:
@@ -80,6 +101,46 @@ def sync_folder(folder: Path) -> None:
     nothing to flush this way."""
     with contextlib.suppress(OSError):
         _sync(folder)
+
+
+def _while_held[T](step: Callable[[], T], held: Callable[[PermissionError], bool]) -> T:
+    """``step``'s answer. While it is refused for a file that ``held`` says another program
+    has open, it is tried again for ``HELD_WAIT_S``; then the refusal is raised."""
+    deadline = time.monotonic() + HELD_WAIT_S
+    while True:  # bound: deadline, HELD_WAIT_S
+        try:
+            return step()
+        except PermissionError as refused:
+            if not held(refused) or time.monotonic() >= deadline:
+                raise
+        time.sleep(_HELD_LOOK_S)
+
+
+def _is_held(refused: PermissionError) -> bool:
+    return getattr(refused, "winerror", None) in _HELD
+
+
+def move(source: Path, target: Path) -> None:
+    """Renames ``source`` to ``target``, replacing a file there. Where Windows refuses because
+    a program has one of them open, it tries again for ``HELD_WAIT_S``, then raises."""
+    _while_held(
+        lambda: os.replace(source, target),
+        lambda refused: _is_held(refused) and not target.is_dir(),
+    )
+
+
+def remove(path: Path) -> None:
+    """Removes the file ``path``, if it is there, waiting for a program that has it open as
+    ``move`` does."""
+    _while_held(lambda: path.unlink(missing_ok=True), _is_held)
+
+
+def open_read(path: Path) -> BinaryIO:
+    """``path`` opened to read its bytes: how a file that ``move`` may replace meanwhile is
+    opened. On Windows that is refused for the moment the rename takes, so it waits as ``move``
+    does; the reader sees the old file or the new one there too."""
+    # ``open`` gives no Windows error code.
+    return _while_held(lambda: path.open("rb"), lambda _refused: _WINDOWS and not path.is_dir())
 
 
 def remove_tree(folder: Path) -> bool:
@@ -119,8 +180,7 @@ def atomic_write_with(
     an empty file created beforehand. Whatever ``writer`` or the rename raises is raised,
     after the temporary is removed."""
     temporary = temporary_path(path)
-    with contextlib.suppress(FileNotFoundError):
-        temporary.unlink()
+    remove(temporary)
     try:
         # Created here, exclusively and with its mode, so the writer fills a file that was
         # never readable more widely than ``mode``.
@@ -131,10 +191,10 @@ def atomic_write_with(
             os.chmod(temporary, mode)
         writer(temporary)
         _sync(temporary)
-        os.replace(temporary, path)
+        move(temporary, path)
     except BaseException:
         with contextlib.suppress(OSError):
-            temporary.unlink()
+            remove(temporary)
         raise
     sync_folder(path.parent)
 

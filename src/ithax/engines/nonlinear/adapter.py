@@ -24,6 +24,7 @@ driver once more with the feasibility tolerance ``STRICT`` when one is broken, a
 
 from __future__ import annotations
 
+import contextlib
 import math
 import subprocess
 import sys
@@ -42,7 +43,7 @@ from ithax.engines.optimize.plan_check import (
     row_scale,
 )
 from ithax.engines.optimize.values import clean, is_tight
-from ithax.files import atomic_write
+from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Expression,
@@ -375,7 +376,7 @@ class ScipAdapter:
         more, strictly (#787): ``PlanBroken`` when that one does too. ``RuntimeError`` when
         the driver fails."""
         output = workdir / OUTPUT_FILE
-        output.unlink(missing_ok=True)
+        remove(output)
         if cancel.is_set():
             return
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -422,7 +423,8 @@ class ScipAdapter:
                 raise RuntimeError(f"the SCIP driver failed ({process.returncode}): {errors}")
             return read_json_object_file(partial)
         finally:
-            partial.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):  # one that stays is no reason to lose the answer
+                remove(partial)
 
     def collect(self, workdir: Path) -> Results:
         """The solution in spec 2's layout, as ``Results.solution``; ``RuntimeError`` when
