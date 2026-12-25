@@ -90,6 +90,19 @@ describe("placesOf", () => {
     ).toBe(5000);
   });
 
+  it("steps past held places from the top down, once, and keeps the gap", () => {
+    const items = [item("a"), item("b", { x: 40, y: 60 }), item("c", { x: 90, y: 30 })];
+    expect(placesOf(items, []).get("a")).toEqual({ x: 40, y: 140 });
+    // 2,000 free items over 2,000 held ones: the time once grew with the cube (review of 976).
+    const many = Array.from({ length: 2000 }, (_, index) => [
+      item(`free${index}`),
+      item(`held${index}`, { x: 40, y: 40 + 80 * index }),
+    ]).flat();
+    const started = performance.now();
+    expect(placesOf(many, []).size).toBe(4000);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it("never lets an item it places overlap another, and always gives the same picture", () => {
     // A small repeatable generator (mulberry32's step), so a failure shows the same again.
     let state = 585;

@@ -4,6 +4,7 @@
  * Pure: the same items and lines always give the same picture, and no two items overlap.
  */
 import type { Point } from "../model";
+import type { Box } from "./box";
 
 export interface Item {
   id: string;
@@ -63,13 +64,16 @@ function ranksOf(ids: readonly string[], after: ReadonlyMap<string, string[]>) {
   return ranks;
 }
 
-function overlap(one: Item, a: Point, other: Item, b: Point): boolean {
-  return (
-    a.x < b.x + other.width &&
-    b.x < a.x + one.width &&
-    a.y < b.y + other.height &&
-    b.y < a.y + one.height
-  );
+/** Where in `placed`, which goes by the tops, the first one stands whose top is below `y`. */
+function firstBelow(placed: readonly Box[], y: number): number {
+  let low = 0;
+  let high = placed.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((placed[middle] as Box).y <= y) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 /** A place for every item: the model's own where it holds one. */
@@ -100,28 +104,28 @@ export function placesOf(items: readonly Item[], lines: readonly Line[]): Map<st
     }
     x += Math.max(...column.map((item) => item.width)) + ACROSS;
   }
-  const placed: Item[] = [];
   const places = new Map<string, Point>();
+  // By their tops, so that one pass from the top down finds the room for an item.
+  const placed: Box[] = [];
+  const place = ({ id, width, height }: Item, at: Point) => {
+    places.set(id, at);
+    const next = firstBelow(placed, at.y);
+    placed.splice(next, 0, { ...at, width, height });
+  };
   for (const item of byId.values()) {
-    if (item.at === undefined) continue;
-    places.set(item.id, item.at);
-    placed.push(item);
+    if (item.at !== undefined) place(item, item.at);
   }
   // One that a held place has come to stand on makes room downwards.
   for (const item of byId.values()) {
     if (item.at !== undefined) continue;
-    let at = laid.get(item.id) ?? { x: START, y: START };
-    // bound: each pass moves below one of the items placed, and never up.
-    for (;;) {
-      const under = at;
-      const hit = placed.find((other) =>
-        overlap(item, under, other, places.get(other.id) as Point),
-      );
-      if (hit === undefined) break;
-      at = { x: at.x, y: (places.get(hit.id) as Point).y + hit.height + DOWN };
+    const { x, y } = laid.get(item.id) ?? { x: START, y: START };
+    let top = y;
+    for (const other of placed) {
+      if (other.y >= top + item.height) break;
+      const beside = other.x >= x + item.width || x >= other.x + other.width;
+      if (!beside && other.y + other.height > top) top = other.y + other.height + DOWN;
     }
-    places.set(item.id, at);
-    placed.push(item);
+    place(item, { x, y: top });
   }
   return places;
 }
