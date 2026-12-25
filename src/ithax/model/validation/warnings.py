@@ -764,7 +764,8 @@ def _mean_on_shift(
     reduced it from ``capacity`` (#73): the time average over the schedule's period of
     E[min(scheduled, capacity - failed units)], or E[max(scheduled - failed units, 0)] when
     the ``crew`` ``stays`` (#809), the failures independent of the schedule and of each other
-    (spec 2 "Schedule", "Failure"). ``None`` when it cannot be known, or when two schedules or two failures target the block."""
+    (spec 2 "Schedule", "Failure"). ``None`` when it cannot be known, or when
+    two schedules or two failures target the block."""
     nominal = _exact(model, _scalar(component.settings["capacity"]), "integer", case, None)
     schedules = graph.schedules.get(component.id, ())
     failures = graph.failures.get(component.id, ())
