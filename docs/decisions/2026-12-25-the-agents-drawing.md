@@ -16,8 +16,7 @@ transitions of a population that is deleted, and what clicking State outside a p
   the left of the way it runs, and goes where the arrow goes. A second transition between the same
   states, the way back, and a way that would pass through another state are bent apart. Where a
   state or another label already stands, the label takes the nearest clear place, and its hairline
-  still joins it to its arrow. The words "by contact with" stand clear of both in the same way, and are
-  left out where there is no such room near their dashed line.
+  still joins it to its arrow. The words "by contact with" stand clear of both in the same way.
 - **A population is drawn no smaller than what it holds.** Its `width` and `height` are kept as the
   user set them, and used where they are large enough. Without them it is 336 by 200, or as large
   as its states need, so that it does not shrink around its first state.
@@ -41,3 +40,6 @@ under `ui` can be added later without changing these.
 ## Dependencies added
 
 None.
+
+2026-12-25 (#587, review of PR #978): the words "by contact with" are left out where there is no
+clear room near their dashed line. Further off they would read as another state's.

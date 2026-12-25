@@ -45,11 +45,11 @@ lesson that opens on a misleading diagram teaches the wrong structure and the ow
 about to use the app; and a `domain` key in `template.json`, which would repeat what the
 model says and need a loader check that the two agree.
 
+## Dependencies added
+
+None.
+
 2026-12-25 (#587, M23a, for #538): the Canvas draws `system_dynamics` and `agent` models, so Home
 lists the two spec 5 templates and all twelve are shown. What can be opened is read from the
 registry of notations (`isDrawn`), not from `OPENABLE_DOMAINS`, which is gone. The rule stands for
 a template of a domain that no canvas draws.
-
-## Dependencies added
-
-None.
