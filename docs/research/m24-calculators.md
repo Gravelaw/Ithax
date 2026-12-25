@@ -53,7 +53,8 @@ so beside the number.
   `sphinx-rtd-theme`, `sphinx-toolbox`, `setuptools`, `matplotlib`, `tabulate`, `jsonpickle`,
   `tqdm`. A plain install brings some 50 packages, and one of them (`sphinx-jinja2-compat`)
   runs at every start of Python through a `.pth` file. The modules the calculators use import
-  only `numpy`, `scipy` and `networkx`: with the others absent, every example above ran.
+  only `numpy`, `scipy` and `networkx`. The trial needs `jsonpickle` too, because it reads
+  Example 6.5's tree from `stockpyl.instances`, which no calculator imports.
 - **Two loops need a bound.** `r_q_eil_approximation` iterates until two values stop moving,
   with no limit, and the tree's dynamic programme grows with the square of the longest
   replenishment time.
@@ -66,18 +67,20 @@ so beside the number.
 - stockpyl is installed without the packages its calculators never import, by
   `[tool.uv] override-dependencies`, as matplotlib already is (`2026-12-05-pymoo-dependency.md`).
 - Every calculator that calls a library that iterates, or whose work grows faster than its
-  input, runs in `ithax.model.bounded_child.run_child`, with a time and memory limit. stockpyl
+  input, runs in `ithax.model.bounded_child.run_child`, limited to 20 seconds and 1 GiB. stockpyl
   is then never imported in the service, and the child silences its `SyntaxWarning` around the
   import alone.
 - Safety stock for a service level has no stockpyl function. It is a closed form, so the
   calculator uses SciPy's normal quantile and cites the lecture.
-- (r, Q) is the expected-inventory-level approximation, the oldest and best known. The answer
+- (r, Q) is the expected-inventory-level approximation, which stockpyl's documentation calls
+  one of the oldest and most widely known. The answer
   says that it is an approximation.
 
 ## Tested
 
-On 2026-12-25, Python 3.13.18, Linux: stockpyl 1.0.2, faultree 0.4.0, numpy 2.5.5, scipy 1.18.1,
-networkx 3.7. `m24-trials/inventory_formulas.py` gave `output-inventory_formulas.txt`.
+On 2026-12-25, Python 3.13.18, Linux: stockpyl 1.0.2, numpy 2.5.5, scipy 1.18.1, networkx 3.7.
+`m24-trials/inventory_formulas.py` gave `output-inventory_formulas.txt`. The life-data, block
+diagram and fault tree answers are those of `spec-5-reliability.md`, not run again here.
 
 Not tested: stockpyl on Windows or Python 3.14; its functions other than the six above.
 

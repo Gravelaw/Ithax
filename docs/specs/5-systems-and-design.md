@@ -182,15 +182,16 @@ From `spec-5-people-engines.md`, `spec-5-people-methods.md` and `spec-5-transiti
 
 From `spec-5-reliability.md`; M24. **Specified.** The calculators are stateless, at `POST /v1/calculators/{kind}` (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; "Service and MCP"):
 
-- **Life-data fitting.** `scipy.stats` `fit` with `CensoredData` (right-censored), in-process, for the spec 1 families `exponential`, `weibull`, `lognormal` and `normal`, as `src/ithax/model/fit.py` fits them today: `floc = 0` for `exponential`, `weibull` and `lognormal`, whose location is a threshold that life data starts from, and a free location for `normal`, whose location is its mean. It extends spec 3's distribution fit, and its result can fill a `failure` block's `time_to_failure`.
+- **Life-data fitting.** `scipy.stats` `fit` with `CensoredData` (right-censored), for the spec 1 families `exponential`, `weibull`, `lognormal` and `normal`, as `src/ithax/model/fit.py` fits them today: `floc = 0` for `exponential`, `weibull` and `lognormal`, whose location is a threshold that life data starts from, and a free location for `normal`, whose location is its mean. It extends spec 3's distribution fit, and its result can fill a `failure` block's `time_to_failure`.
 - **Block diagrams.** Calculators for nested series, parallel and k-out-of-n blocks, from each block's reliability, or from its MTTF and MTTR for steady-state availability A = MTTF / (MTTF + MTTR). A diagram that does not reduce by those steps is E410 (NIST 8.1.8.6).
-- **Fault trees.** `faultree` 0.4 (BSD-3-Clause, in-process), for AND, OR and k-of-n gates: the exact top-event probability and the minimal cut sets, with the rare-event approximation and the cut-set upper bound shown beside them.
+- **Fault trees.** `faultree` 0.4 (BSD-3-Clause), for AND, OR and k-of-n gates: the exact top-event probability and the minimal cut sets, with the rare-event approximation and the cut-set upper bound shown beside them.
+- **Limits.** Life-data fitting, fault trees and the inventory calculators that stockpyl answers run in a child process of the service, limited to 20 seconds and 1 GiB (proposed), since they iterate or grow faster than their input; past a limit the calculator gives an issue and no answer (#778).
 - **MTTF of redundant units.** k-out-of-n units with one constant failure rate λ: MTTF = (1/λ) Σ 1/i for i from k to n (Rausand, chapter 4).
 - **Maintenance-policy comparison (#239; M19).** The `failure` and `schedule` blocks cannot renew a unit before it fails, so `failure` gains optional settings: a preventive replacement interval or age, with its own duration. It is a spec 2 and model format change that only adds, built with D13's failure process per unit at M19 (#357; spec 2 "Failure per unit and preventive replacement"). Its test against the age-replacement cost-rate formula waits for a published worked example, still to be found; until then the benchmark `failure_preventive` checks its availability by renewal-reward.
 
 ## Inventory
 
-From `m24-calculators.md`; M24 (#630; owner decision, 2026-12-17, `docs/decisions/2026-12-17-planning-workbench.md`). **Specified.** Stateless calculators on the same routes, wrapped from stockpyl (MIT) except where a closed form is named. Costs and quantities are plain numbers; every rate, cost and time is over one period, the same throughout one calculation.
+From `m24-calculators.md`; M24 (#630; owner decision, 2026-12-17, `docs/decisions/2026-12-17-planning-workbench.md`). **Specified.** Stateless calculators on the same routes, wrapped from stockpyl (MIT), in the limited child process of "Reliability and maintenance" (Limits), except where a closed form is named. Costs and quantities are plain numbers; every rate, cost and time is over one period, the same throughout one calculation.
 
 - **Economic order quantity**: the order size that balances the fixed cost of an order with holding stock.
 - **Newsvendor**: the order for one period of normal demand, from the cost of an item left over and of one short.
@@ -331,7 +332,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Each calculator reproduces its published worked example, NIOSH within 2% | M24 | agent | |
 | The learning curve and absenteeism settings pass their benchmarks | M24 | agent | |
 | Each inventory calculator reproduces its published worked example ("Benchmarks", domain inventory) | M24 | agent | |
-| No input makes a calculator raise, and none takes more time or memory than its stated limit | M24 | agent | |
+| No input makes a calculator raise, and none takes more time or memory than its stated limit ("Reliability and maintenance", Limits) | M24 | agent | |
 | Every calculator that `GET /v1/calculators` lists is answered through the route and through MCP's `calculate` with the same result | M24 | agent | |
 | A user fills in, runs and reads each calculator in the interface, with its citation | M24 | agent | |
 | Preventive replacement on `failure` matches the age-replacement cost rate of a published worked example | M19 | agent | Not met as written: no published worked example has been found. `benchmarks/failure_preventive` checks the availability, not the cost rate (#357) |
@@ -344,7 +345,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
-- 2026-12-25, M24's calculators named with their examples (#778; `docs/research/m24-calculators.md`): "Inventory" is added, with six benchmarks; "Reliability and maintenance" adds the MTTF of redundant units, which the 1-out-of-2 benchmark checks; the acceptance table gains M24's inventory, never-raises, parity and interface rows.
+- 2026-12-25, M24's calculators named with their examples (#778; `docs/research/m24-calculators.md`): "Inventory" is added, with six benchmarks; "Reliability and maintenance" adds the MTTF of redundant units, which the 1-out-of-2 benchmark checks, and the limits of the calculators that run in a child process, which replaces "in-process"; the acceptance table gains M24's inventory, never-raises, parity and interface rows.
 
 2026-12-24, version 0.15, M23h closed (#748):
 

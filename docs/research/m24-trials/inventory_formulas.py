@@ -3,7 +3,7 @@ formulas alone, without stockpyl, beside what stockpyl 1.0.2 returns.
 
 Install and run (stockpyl without the documentation and plotting packages it declares):
 
-    uv pip install --no-deps stockpyl==1.0.2 && uv pip install numpy scipy networkx
+    uv pip install --no-deps stockpyl==1.0.2 && uv pip install numpy scipy networkx jsonpickle
     python -I inventory_formulas.py > output-inventory_formulas.txt
 
 The formulas and the examples' inputs are those of Snyder and Shen, "Fundamentals of Supply
