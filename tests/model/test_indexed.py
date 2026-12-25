@@ -76,8 +76,8 @@ def test_the_reader_is_format_0_9() -> None:
     0.11 patience (#353); 0.12 assemble (#354); 0.13 failure per unit (#357); 0.14 speed (#356);
     0.15 a store's policy (#355); 0.16 item attributes (#358); 0.17 the stepped domains
     (#437); 0.18 chain files (#443); 0.19 a learning rate (#781);
-    0.20 absenteeism (#782)."""
-    assert FORMAT_VERSION == "0.20"
+    0.20 absenteeism (#782); 0.21 a failure's crew (#809)."""
+    assert FORMAT_VERSION == "0.21"
 
 
 def test_the_transport_benchmark_is_format_0_2_and_loads() -> None:

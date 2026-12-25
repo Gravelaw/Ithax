@@ -19,6 +19,7 @@ import pytest
 
 from ithax.model.issues import Issue
 from ithax.model.loading import build_document, load_document
+from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model import Distribution, Model
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation import (
@@ -151,7 +152,7 @@ def test_the_coffee_shop_raises_no_warning(group: Callable[[Model], list[Issue]]
     assert group(built(coffee())) == []
 
 
-@pytest.mark.parametrize("code", ["W200", "W201", "W202", "W203", "W204", "W206"])
+@pytest.mark.parametrize("code", ["W200", "W201", "W202", "W203", "W204", "W206", "W208"])
 def test_a_warning_fixture_loads_with_its_warning_and_no_error(code: str) -> None:
     """Spec 1 "Validation issues": warnings do not block a run, so the model loads."""
     fixtures = sorted(FIXTURES.glob(f"{code}_*.json"))
@@ -716,17 +717,30 @@ def test_w201_compares_the_load_with_the_mean_available_capacity(
         assert_plain(issues[0])
 
 
-@pytest.mark.parametrize(("service", "warned"), [("2 min", True), ("1.9 min", False)])
-def test_w201_a_schedule_and_a_failure_together_exactly(service: str, warned: bool) -> None:
+@pytest.mark.parametrize(
+    ("crew", "service", "warned"),
+    [
+        ("stays", "2 min", True),
+        ("stays", "1.9 min", False),
+        ("moves", "2.5 min", True),
+        ("moves", "2.4 min", False),
+    ],
+)
+def test_w201_a_schedule_and_a_failure_together_exactly(
+    crew: str, service: str, warned: bool
+) -> None:
     """Capacity 2, on shift with 2 units for 12 h and 1 for the other 12, and a failure
-    down half the time: E[max(2 - D, 0)] = 3/2 and E[max(1 - D, 0)] = 1/2, a mean of 1.
-    A load of exactly 1 (one arrival per 2 min, 2 min each) is reported; 0.95 is not."""
+    down half the time. When the crew stays E[max(2 - D, 0)] = 3/2 and E[max(1 - D, 0)] =
+    1/2, a mean of 1; when it moves (#809) E[min(1, 2 - D)] = 1, a mean of 5/4. A load of
+    exactly that (one arrival per 2 min) is reported; one below it is not."""
     document = with_service(exponential(service))
     document["parameters"]["tills"]["value"] = 2
     document["components"] += [
         rota(("0 h", "12 h", 2), ("12 h", "24 h", 1)),
         breakdowns("1 h", "1 h"),
     ]
+    document["components"][-1]["params"]["crew"] = crew
+    document["format_version"] = FORMAT_VERSION
     assert codes(load_issues(built(document))) == ([("W201", "/components/1")] if warned else [])
 
 

@@ -1,0 +1,30 @@
+[
+  {
+    "metric": "moves_out.throughput",
+    "value": 0.022222174435555565,
+    "method": "three_se",
+    "source": "The crew works while two of ten machines are up: min(2, 10 - F) machines are in use, F binomial(10, 0.2), so the rate is 2/1.5 per min less 0.000003 = 80 an hour. Before #809 the rate was that of 'stays'.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "stays_out.throughput",
+    "value": 0.005618264377799381,
+    "method": "three_se",
+    "source": "Balance equations of the Markov chain on (machines down, machines in use, items on a machine down), solved exactly: each working machine fails at 1/100 per min, each failed one is repaired at 1/25 per min, each machine in use ends an item at 1/1.5 per min. A failure takes a machine from the crew's two (spec 2 'Failure', crew stays), and an item on it goes on at the repair of the machine that failed first: 20.2 an hour.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "stops_out.throughput",
+    "value": 0.015752998236626046,
+    "method": "three_se",
+    "source": "Balance equations of the Markov chain on (machines down, machines in use, items on a machine down), solved exactly: each working machine fails at 1/100 per min, each failed one is repaired at 1/25 per min, each machine in use ends an item at 1/1.5 per min. No item starts while three machines or more are down, and the items in service then finish: 56.7 an hour.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "stops.availability",
+    "value": 0.6777995264,
+    "method": "three_se",
+    "source": "The share of time fewer than 3 of 10 machines are down: sum over k = 0, 1, 2 of C(10, k) 0.2^k 0.8^(10 - k).",
+    "milestone": "M23"
+  }
+]

@@ -8,6 +8,7 @@
   "batch_unbatch": "A batch's timeout; a batch that the next block refuses.",
   "branch": "Waits; routes by the shortest queue; a route that refuses an item.",
   "camel": "The decisions, since two plans reach the same objective; limits.",
+  "crew_and_breakdowns": "Waits; a crew whose number changes during the day; a slowed unit or preventive replacement beside a stop; other blocks that stop with this one.",
   "delay": "A delay whose item the next block refuses.",
   "diet": "The prices of the limits; yes/no and whole decisions.",
   "failure": "Waits, throughput and the items a failure suspends: it checks availability only. Those are checked in shared_capacity and failure_capacity.",

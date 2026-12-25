@@ -128,13 +128,16 @@ STATED_SETTINGS = {
     "learning_curve": (2, 300, 0),
     # "Features that share capacity" (#846): four items a line, from 1 h on.
     "shared_capacity": (2, 140 / 60, 0),
+    # "Crew and breakdowns" (#809): three saturated lines.
+    "crew_and_breakdowns": (30, 200, 10),
 }
 
 #: The warnings a model is meant to load with, by its name: one unit of several failing is
-#: what the lines with a failure are about (W203), and a very large limit what a linked
-#: decision is (W520).
+#: what the lines with a failure are about (W203), a very large limit what a linked decision
+#: is (W520), and machines no crew can use what a crew that stays has (W206).
 STATED_WARNINGS = {
     "Features that share capacity benchmark": {"W203"},
+    "Crew and breakdowns benchmark": {"W206"},
     "Quantity linked to a yes/no decision benchmark": {"W520"},
 }
 

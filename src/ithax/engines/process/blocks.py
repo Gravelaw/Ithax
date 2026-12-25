@@ -570,8 +570,10 @@ class Units(Block):
 
     ``capacity`` is the nominal number of units. A ``schedule`` sets ``scheduled`` (capped
     at ``capacity``) and a ``failure`` counts ``failed`` units; the available capacity is
-    the scheduled capacity minus the failed units, at least 0 (spec 2 "Schedule" and
-    "Failure"). Without either, it is ``capacity`` for ever and the statistics are computed
+    the smaller of the scheduled capacity and the units that have not failed, or, when the
+    failure's ``crew`` ``stays``, the scheduled capacity minus the failed units, at least 0;
+    it is 0 while ``stop_at_failed`` units are down (spec 2 "Schedule", "Failure"; #809).
+    Without either block, it is ``capacity`` for ever and the statistics are computed
     exactly as before the two blocks existed, so no result changes.
 
     With either, ``utilization`` is the time-integral of the busy units, counted at each
@@ -587,6 +589,10 @@ class Units(Block):
         self.scheduled = capacity
         self.failed = 0
         self.degraded = 0
+        #: A failure's ``crew`` and ``stop_at_failed``, and whether the block is stopped (#809).
+        self.crew_moves = True
+        self.stop_at: int | None = None
+        self.stopped = False
         self.has_schedule = False
         self.has_failure = False
         window = self.context.window
@@ -599,6 +605,10 @@ class Units(Block):
     @property
     def available(self) -> int:
         """The units that may hold an item now."""
+        if self.stopped:
+            return 0
+        if self.crew_moves:
+            return min(self.scheduled, self.capacity - self.failed)
         return max(0, min(self.scheduled, self.capacity) - self.failed)
 
     @property
@@ -614,15 +624,24 @@ class Units(Block):
         available = self.available
         self.available_units.set(now, available)
         self.scheduled_units.set(now, min(self.scheduled, self.capacity))
-        # A slowed unit counts as failed for ``availability`` (judge decision on #359).
-        down = self.failed + self.degraded - self._slowed_and_failed()
-        self.up.set(now, 1.0 if down < self.capacity else 0.0)
+        self.up.set(now, 1.0 if self._down() < self.capacity and not self.stopped else 0.0)
         self.counted_busy.set(now, min(self.busy, available))
 
+    def _down(self) -> int:
+        """The units that are down for ``availability`` and ``stop_at_failed``: a slowed one
+        counts as failed (judge decision on #359)."""
+        return self.failed + self.degraded - self._slowed_and_failed()
+
     def _slowed_and_failed(self) -> int:
-        """Units both slowed and failed, counted once for ``availability`` (#356); none
-        on a block without slowing."""
+        """Units both slowed and failed, counted once in ``_down`` (#356); none on a block
+        without slowing."""
         return 0
+
+    def track_failures(self) -> None:
+        """After a unit has failed or been repaired: whether the block is stopped, and the
+        statistics."""
+        self.stopped = self.stop_at is not None and self._down() >= self.stop_at
+        self.track()
 
     def set_scheduled(self, capacity: int) -> None:
         """The scheduled capacity becomes ``capacity`` now (spec 2 "Schedule")."""
@@ -731,9 +750,9 @@ class Server(Units):
     wait and service begin when it holds both, and it releases both when it moves on (spec
     2 "Pool"). While it waits for the pool unit it counts as waiting, not busy.
 
-    A ``failure`` takes one unit (``fail``): an available unit holding no item if there is
-    one, otherwise the unit of the item in service that started last, which is suspended
-    with its remaining service time and resumes at the repair (``repair``); otherwise a unit
+    A ``failure`` takes one unit (``fail``): a unit that holds no item and that the crew could
+    use if there is one (``_idle``), otherwise the unit of the item in service that started
+    last, which is suspended with its remaining service time and resumes at the repair (``repair``); otherwise a unit
     holding a finished item, which still moves on; otherwise a unit whose item waits for the
     pool, whose service then begins only at the repair (spec 2 "Failure").
 
@@ -815,8 +834,8 @@ class Server(Units):
 
     def _seize(self, item: Item) -> None:
         """The item takes a unit, then a pool unit when the server has a pool."""
-        # ``available`` is read only when a unit is slowed: it is a cost on every item
-        free = self.available - self.held if self._slow_free else 0
+        # ``_idle`` is read only when a unit is slowed: it is a cost on every item
+        free = self._idle() if self._slow_free else 0
         self.held += 1
         self._seized += 1
         hold = _Hold(item, self._seized)
@@ -924,14 +943,21 @@ class Server(Units):
         self._fill()
         self.space_freed()
 
+    def _idle(self) -> int:
+        """The units holding no item that a failure may take or slow: every unit that works
+        when the crew moves between them, else those the crew on shift has left (#809). A
+        stopped block has them too."""
+        crew = self.capacity if self.crew_moves else min(self.scheduled, self.capacity)
+        return crew - self.failed - self.held
+
     def fail(self) -> None:
         """One unit fails now (spec 2 "Failure")."""
-        before = self.available
+        idle = self._idle()
         self.failed += 1
-        if self.held < before:  # a free unit fails: a slowed one only if none is at full speed
-            if before - self.held <= len(self._slow_free):
+        if idle > 0:  # a free unit fails: a slowed one only if none is at full speed
+            if idle <= len(self._slow_free):
                 self._stop(self._slow_free.popleft())
-        elif self._serving:  # no available unit is free
+        elif self._serving:  # no unit is free
             hold = self._serving.pop(max(self._serving))
             hold.timer += 1  # cancels its end
             hold.remaining = self._work_left(hold)
@@ -941,7 +967,7 @@ class Server(Units):
             self._break(self._done.pop(max(self._done)))
         elif self._reserving:
             self._break(self._reserving.pop(max(self._reserving)))
-        self.track()
+        self.track_failures()
 
     def _break(self, hold: _Hold) -> None:
         """The hold's unit is the failed one: neither counts among the units in use, so the
@@ -989,7 +1015,7 @@ class Server(Units):
             slow = self._stopped.popleft()
             slow.stopped = False
             self._slow_free.append(slow)
-        self.track()
+        self.track_failures()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
 
@@ -1010,7 +1036,7 @@ class Server(Units):
         # Then the unit of the item waiting for a pool that seized last, whose service
         # begins slowed (review of PR #390).
         waiting = [hold for hold in self._reserving.values() if hold.slow is None]
-        if self.available - self.held > len(self._slow_free) or not (fast or waiting):
+        if self._idle() > len(self._slow_free) or not (fast or waiting):
             self._slow_free.append(slow)
         else:
             hold = (
@@ -1020,11 +1046,12 @@ class Server(Units):
             )
             hold.slow, slow.hold = slow, hold
             self._rescale(hold, speed)
-        self.track()
+        self.track_failures()
         return slow
 
     def restore(self, slow: _Slow) -> None:
         """The slowed unit works at full speed again."""
+        before = self.available
         self.degraded -= 1
         if slow.stopped:  # still failed, now at full speed
             slow.stopped = False
@@ -1035,7 +1062,9 @@ class Server(Units):
             hold, slow.hold = slow.hold, None
             hold.slow = None
             self._rescale(hold, 1.0)
-        self.track()
+        self.track_failures()
+        if self.available > before:  # the block was stopped (#809)
+            self.context.transfers.run(self._capacity_rose)
 
     def _rescale(self, hold: _Hold, speed: float) -> None:
         """The hold's unit works at ``speed`` from now; its service in progress keeps its
@@ -1748,7 +1777,10 @@ class Failure(Block):
     such process runs for each unit of the target's nominal capacity; with ``preventive``
     a process whose drawn life reaches ``age`` takes its unit down at ``age`` for a drawn
     ``duration`` instead (#357, D13, #239). With ``speed`` above 0 a failure slows a unit to
-    that fraction of its rate until the repair instead of stopping it (#356)."""
+    that fraction of its rate until the repair instead of stopping it (#356). ``crew`` says
+    whether the units on shift move to units that work (``moves``) or are short of the failed
+    ones (``stays``), and with ``stop_at_failed`` the target takes no item while that many
+    units are down (#809)."""
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.target_id = str(settings["target"])
@@ -1759,6 +1791,9 @@ class Failure(Block):
         self.age: float | None = None if preventive is None else float(preventive["age"])
         self.duration = None if preventive is None else sampler_from_json(preventive["duration"])
         self.speed = float(settings.get("speed", 0.0))
+        self.crew_moves = settings.get("crew", "moves") == "moves"
+        stop_at = settings.get("stop_at_failed")
+        self.stop_at: int | None = None if stop_at is None else int(stop_at)
         self.subject: Server | None = None
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
@@ -1766,6 +1801,8 @@ class Failure(Block):
         assert isinstance(subject, Server)  # validation checks the type (E124)
         self.subject = subject
         subject.has_failure = True
+        subject.crew_moves = self.crew_moves
+        subject.stop_at = self.stop_at
 
     def start(self) -> None:
         assert self.subject is not None
