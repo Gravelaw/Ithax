@@ -9,9 +9,9 @@ import { type Edge, type Node, useViewport, ViewportPortal } from "@xyflow/react
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { ComponentType, Connection } from "../api/types";
-import { iconOf } from "./BlockNode";
 import type { Carried } from "./carry";
 import { categoryOf, type Point, portsOf, typeName } from "./model";
+import { iconOf } from "./notations/process/BlockNode";
 
 /** How far from a line, on the screen, a block is still held over it. */
 const REACH_PX = 8;

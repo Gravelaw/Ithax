@@ -15,7 +15,7 @@ import {
   useInternalNode,
 } from "@xyflow/react";
 import { memo } from "react";
-import type { ReferenceKind } from "./model";
+import type { ReferenceKind } from "../../model";
 
 export const REFERENCE_STYLE: Record<ReferenceKind, { dash: string; word: string; icon: Icon }> = {
   pool: { dash: "10 5", word: "staffs", icon: UsersThreeIcon },
