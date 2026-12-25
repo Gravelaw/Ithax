@@ -159,7 +159,7 @@ known-third-party = ["mcp"]
 "json.dumps".msg = "Write JSON with ithax.strict_json.encode_json (files) or json_text (messages, streams, bodies)."
 "json.dump".msg = "Write JSON with ithax.strict_json.encode_json."
 "os.replace".msg = "Write a file with ithax.files.atomic_write or atomic_write_with; rename one already written with ithax.files.move, which waits while Windows holds it."
-"pyarrow.parquet.read_table".msg = "Read a Parquet file the product wrote with ithax.engines.run_tables.read_run_table: Arrow may hold a path open after it returns."
+"pyarrow.parquet.read_table".msg = "Read a Parquet file the product wrote with ithax.engines.run_tables.read_run_table: Arrow may hold the file after it returns, and then a process that exits can hang."
 "shutil.rmtree".msg = "Remove a folder with ithax.files.remove_tree: it never raises, however deep the folder is."
 "os.rename".msg = "Replace a file with ithax.files.atomic_write or atomic_write_with: one helper, one naming scheme, flushed to disk."
 
@@ -168,7 +168,6 @@ known-third-party = ["mcp"]
 # The helpers themselves, and the repository's tools, which are not product code.
 "src/ithax/strict_json.py" = ["TID251"]
 "src/ithax/files.py" = ["TID251"]
-"src/ithax/engines/run_tables.py" = ["TID251"]
 "scripts/**" = ["TID251"]
 # The SCIP driver imports nothing from ithax (spec 1 "Engine licence rule"), so it reads and
 # writes its two files with json, refusing NaN and infinity itself.

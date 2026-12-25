@@ -70,6 +70,31 @@ export interface CalculatorIssue {
 }
 
 /**
+ * A column of a file read: its cells in the records' order, `null` where one is empty.
+ */
+export interface FileColumn {
+  name: string;
+  type: "number" | "text" | "empty";
+  values: (number | string | null)[];
+  cut: boolean;
+}
+
+/**
+ * The body of `POST /v1/calculators/columns`; `sheet` and `sheets` are a workbook's, and
+ * `rows` numbers the records as the file does, from `first`, the row after the header: a
+ * number passed over is a row all empty.
+ */
+export interface FileColumns {
+  name: string;
+  sheet: string | null;
+  sheets: string[];
+  records: number;
+  first: number;
+  rows: number[];
+  columns: FileColumn[];
+}
+
+/**
  * A project as `GET /v1/projects` lists it (`ProjectRegistry.view`): its record's fields, each
  * `null` when the project cannot be read (`available` `false`), the interface's notes, each
  * `null` when unknown (issue 97), and when its model was last saved, `edited` (issue 265). The
@@ -103,6 +128,7 @@ export interface SystemInfo {
 
 /** Each typed route's response body, by method and path. */
 export interface Responses {
+  "POST /v1/calculators/columns": FileColumns;
   "POST /v1/calculators/{kind}": Calculated;
   "GET /v1/projects": ProjectEntry[];
   "GET /v1/system": SystemInfo;

@@ -22,7 +22,8 @@ name and every text part pass ``ithax.service.form_text`` first (#480).
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -34,13 +35,28 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from ithax.model import data_files
 from ithax.model.issues import Issue, pointer
 from ithax.service.auth import request_client
-from ithax.service.data_store import UNUSABLE, checked_units, parse_options, parse_units
+from ithax.service.data_store import (
+    UNUSABLE,
+    ReadOptions,
+    checked_units,
+    parse_options,
+    parse_units,
+)
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.form_text import form_text
 from ithax.service.state import ServiceState, service_state
 from ithax.strict_json import is_unicode, unicode_text
 
-__all__ = ["MAX_FORM_BYTES", "MAX_REQUEST_BYTES", "FitRequest", "UnitsChange", "router"]
+__all__ = [
+    "MAX_FORM_BYTES",
+    "MAX_REQUEST_BYTES",
+    "UPLOAD_PARTS",
+    "FitRequest",
+    "UnitsChange",
+    "Uploaded",
+    "read_upload",
+    "router",
+]
 
 router = APIRouter(prefix="/v1/projects")
 
@@ -51,8 +67,8 @@ MAX_FORM_BYTES = 64 * 2**10
 #: The largest upload request (spec 3: 64 MiB plus 64 KiB for the form).
 MAX_REQUEST_BYTES = data_files.MAX_FILE_BYTES + MAX_FORM_BYTES
 
-_PARTS = ("file", "units", "encoding", "delimiter", "sheet")
-_TEXT_PARTS = _PARTS[1:]
+#: What an import may send: the file, and text parts.
+UPLOAD_PARTS = ("file", "units", "encoding", "delimiter", "sheet")
 #: Every control character (Unicode category Cc: U+0000 to U+001F and U+007F to U+009F).
 _EVERY_CONTROL = "".join(chr(code) for code in (*range(0x20), *range(0x7F, 0xA0)))
 #: The control characters each text part may hold: `units` is JSON, a tab delimits, and a
@@ -92,15 +108,15 @@ async def _capped(request: Request) -> AsyncGenerator[bytes, None]:
         yield chunk
 
 
-def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
+def _parts(form: FormData, takes: Sequence[str]) -> tuple[UploadFile | None, dict[str, str]]:
     """The upload's file part and its text parts by name; E184 for a part sent twice, of
-    the wrong kind, or not one the request takes."""
+    the wrong kind, or not one of those the request ``takes``."""
     upload: UploadFile | None = None
     texts: dict[str, str] = {}
     for key, value in form.multi_items():
         if key == "file" and isinstance(value, UploadFile):
             upload = value
-        elif key in _TEXT_PARTS and isinstance(value, str):
+        elif key in takes and key != "file" and isinstance(value, str):
             if key in texts:  # one each: a second is not taken in place of the first
                 raise _bad(
                     pointer(key),
@@ -108,7 +124,7 @@ def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
                     f"Send the part '{key}' once.",
                 )
             texts[key] = value
-        elif key in _PARTS:
+        elif key in takes:
             raise _bad(
                 pointer(key),
                 f"The part '{key}' is not " + ("a file." if key == "file" else "text."),
@@ -121,15 +137,25 @@ def _parts(form: FormData) -> tuple[UploadFile | None, dict[str, str]]:
                 f"The form part '{key}' is not one this request takes."
                 if shown
                 else "The form has a part this request does not take.",
-                "Send only the parts 'file', 'units', 'encoding', 'delimiter' and 'sheet'.",
+                "Send only the parts "
+                + ", ".join(f"'{part}'" for part in takes[:-1])
+                + f" and '{takes[-1]}'.",
             )
     return upload, texts
 
 
-@router.post("/{pid}/data")
-async def import_data(pid: str, request: Request, state: State) -> dict[str, Any]:
-    """Import an uploaded CSV, Excel or Parquet file."""
-    await run_in_threadpool(state.data.check_project, pid)
+@dataclass(frozen=True)
+class Uploaded:
+    """A file sent as a form: its name, its bytes, and how the other parts say to read it."""
+
+    name: str
+    raw: bytes
+    units: dict[str, str | None]
+    options: ReadOptions
+
+
+async def read_upload(request: Request, takes: Sequence[str] = UPLOAD_PARTS) -> Uploaded:
+    """The file of a request, which may have the parts it ``takes``, ``file`` among them."""
     content_type = request.headers.get("content-type", "")
     if not content_type.lower().startswith("multipart/form-data"):
         raise _not_a_form()
@@ -140,7 +166,7 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
         request.headers,
         _capped(request),
         max_files=1,
-        max_fields=len(_TEXT_PARTS),
+        max_fields=len(takes) - 1,
         max_part_size=MAX_FORM_BYTES,
     )
     try:
@@ -148,7 +174,7 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
     except MultiPartException:
         raise _not_a_form() from None
     try:
-        upload, texts = _parts(form)
+        upload, texts = _parts(form, takes)
         if upload is None:
             raise _bad(
                 "/file",
@@ -167,10 +193,20 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
             checked.get("encoding"), checked.get("delimiter"), checked.get("sheet")
         )
         name = form_text("file", upload.filename or "", max_length=MAX_FORM_BYTES)
-        who = request_client(request)
-        return await run_in_threadpool(state.data.upload, pid, name, raw, declared, options, who)
+        return Uploaded(name, raw, declared, options)
     finally:
         await form.close()
+
+
+@router.post("/{pid}/data")
+async def import_data(pid: str, request: Request, state: State) -> dict[str, Any]:
+    """Import an uploaded CSV, Excel or Parquet file."""
+    await run_in_threadpool(state.data.check_project, pid)
+    sent = await read_upload(request)
+    who = request_client(request)
+    return await run_in_threadpool(
+        state.data.upload, pid, sent.name, sent.raw, sent.units, sent.options, who
+    )
 
 
 @router.get("/{pid}/data")

@@ -9,9 +9,10 @@ from what the middleware kept. The limits are ``limit_of``'s:
 
 - ``MAX_MODEL_BYTES`` for the bodies that carry a model: ``PUT .../model``,
   ``POST /v1/projects`` (a template's model) and ``POST .../model/edits``, whose batch may
-  set as much as a model holds;
-- none here for ``POST .../data``, whose route counts its own body against the upload's
-  limit and refuses with E189 (``ithax.service.data``);
+  set as much as a model holds; and for ``POST /v1/calculators/{kind}``, whose lists may hold
+  a file's columns (#951);
+- none here for ``POST .../data`` and ``POST /v1/calculators/columns``, whose routes count
+  their own body against the upload's limit and refuse with E189 (``ithax.service.data``);
 - ``MAX_BODY_BYTES`` for every other body, none of which carries model content.
 
 ``MAX_MODEL_BYTES`` is also the most a ``model.json`` may hold (``ithax.model.model_file``).
@@ -36,20 +37,24 @@ __all__ = ["MAX_BODY_BYTES", "MAX_MODEL_BYTES", "BodyLimit", "limit_of", "too_la
 #: The most any other request body may hold (proposed).
 MAX_BODY_BYTES = 2**20
 
-_MODEL_BODIES = (
+_LARGE_BODIES = (
     ("PUT", re.compile(r"/v1/projects/[^/]+/model")),
     ("POST", re.compile(r"/v1/projects")),
     ("POST", re.compile(r"/v1/projects/[^/]+/model/edits")),
+    ("POST", re.compile(r"/v1/calculators/[^/]+")),
 )
-_OWN_LIMIT = (("POST", re.compile(r"/v1/projects/[^/]+/data")),)
+_OWN_LIMIT = (
+    ("POST", re.compile(r"/v1/projects/[^/]+/data")),
+    ("POST", re.compile(r"/v1/calculators/columns")),
+)
 
 
 def limit_of(method: str, path: str) -> int | None:
     """The most the body of ``method path`` may hold; ``None`` for a route that counts its
-    own body (the data upload)."""
+    own body (an uploaded file)."""
     if any(method == m and pattern.fullmatch(path) for m, pattern in _OWN_LIMIT):
         return None
-    if any(method == m and pattern.fullmatch(path) for m, pattern in _MODEL_BODIES):
+    if any(method == m and pattern.fullmatch(path) for m, pattern in _LARGE_BODIES):
         return MAX_MODEL_BYTES
     return MAX_BODY_BYTES
 
@@ -65,8 +70,8 @@ def too_large(limit: int) -> Issue:
         component=None,
         path="",
         message=f"The request body is larger than {_mib(limit)}, the most this request takes.",
-        hint="Send a smaller body; a model, its request and an edit batch may hold "
-        f"{_mib(MAX_MODEL_BYTES)}, and any other request {_mib(MAX_BODY_BYTES)}.",
+        hint="Send a smaller body; a model, its request, an edit batch and a calculator's inputs "
+        f"may hold {_mib(MAX_MODEL_BYTES)}, and any other request {_mib(MAX_BODY_BYTES)}.",
     )
 
 
