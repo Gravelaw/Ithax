@@ -306,6 +306,13 @@ function Shown({
           Results
         </h1>
         <div className="button-row" aria-busy={exports.busy}>
+          <button
+            type="button"
+            className="link"
+            onClick={() => onGo({ screen: "monitor", projectId: project.id, runId: rid })}
+          >
+            See the runs
+          </button>
           {kind !== "optimization" ? (
             <>
               <button

@@ -32,6 +32,7 @@ import { cycleRegion } from "./regions";
 import { HOME, SCREEN_WORDS, useRoute } from "./router";
 import { type KeepWrite, UnsavedWrites, useUnsaved } from "./unsaved";
 import { useProjectQueue } from "./useProjectQueue";
+import { WideNotice } from "./WideNotice";
 
 /** Said when the place reached in a lesson could not be saved. */
 export const STEP_UNSAVED = "Your place in the lesson was not saved.";
@@ -174,6 +175,7 @@ export function App({ client }: { client: ApiClient }) {
         <div className="topbar-notices">
           <ServiceProblem result={saveProblem} />
           <UnsavedWrites unsaved={unsaved} />
+          <WideNotice screen={route.screen} />
         </div>
       </header>
       <main

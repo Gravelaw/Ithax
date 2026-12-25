@@ -75,7 +75,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 | Clear selection | Click empty canvas | Escape |
 | Find and select a block | | Ctrl+F opens "Find block": type part of an id, label or type; Enter selects the block and centres the view on it |
 
-- **Side panel follows the selection.** One block: its issues, id, label, position (x, y), settings form and connections. One connection: its `from` and `to`, with a "Disconnect" button. Several items: their count and a "Delete" button. Nothing: the model's parameters, with "Add parameter" (`set_parameter`), 25 at a time with a filter by id when there are more (#752), and below them a table of every block with its type, connections and issue count, each row with a "Select" button. The table is the text alternative to the drawing (`accessibility.md`, "Screen readers").
+- **Side panel follows the selection.** One block: its issues, id, label, position (x, y), settings form and connections. One connection: its `from` and `to`, with a "Disconnect" button. Several items: their count and a "Delete" button. Nothing: the model's name, question, run length, key measure and last answer (#845), then its parameters, with "Add a parameter", closed until it is wanted (`set_parameter`), 25 at a time with a filter by id when there are more (#752), and below them a table of every block with its type, connections and issue count, each row with a "Select" button. The table is the text alternative to the drawing (`accessibility.md`, "Screen readers").
 - **Selection is not a model edit** and is not saved. It is not undone by Undo.
 
 ## Moving

@@ -92,7 +92,7 @@ Notes:
 
 ## Returning users
 
-- **Home → a recent project** opens the Canvas at the model's last state. If a run of that project is still going, the top bar shows "Run in progress" with a link to the Run monitor (spec 3 acceptance: "Reopening the interface mid-run shows its progress").
+- **Home → a recent project** opens the Canvas at the model's last state. If a run of that project is still going, the top bar's chip says "Running" and opens the Run monitor (spec 3 acceptance: "Reopening the interface mid-run shows its progress").
 - **An assistant built the model** (spec 4 "Visible to the user"): the project appears in Home's recent list (`GET /v1/projects`); opening it shows the model on the Canvas like any other.
 
 ## Error and edge paths

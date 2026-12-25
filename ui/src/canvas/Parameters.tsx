@@ -253,89 +253,88 @@ function AddParameter({
     setMax("");
   };
   return (
-    <form
-      className="add-parameter"
-      aria-labelledby={`${base}-title`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        add();
-      }}
-    >
-      <h3 className="subheading" id={`${base}-title`}>
-        Add parameter
-      </h3>
-      <div className="parameter-grid">
-        <label htmlFor={`${base}-id`} className="field-label">
-          Id
-        </label>
-        <input
-          id={`${base}-id`}
-          className="mono"
-          value={id}
-          disabled={readOnly}
-          onChange={(event) => setId(event.target.value)}
-        />
-        <label htmlFor={`${base}-type`} className="field-label">
-          Type
-        </label>
-        <select
-          id={`${base}-type`}
-          value={type}
-          disabled={readOnly}
-          onChange={(event) => setType(event.target.value)}
-        >
-          {TYPES.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <label htmlFor={`${base}-value`} className="field-label">
-          Value
-        </label>
-        <input
-          id={`${base}-value`}
-          value={value}
-          disabled={readOnly}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        {type === "quantity" ? (
-          <>
-            <label htmlFor={`${base}-unit`} className="field-label">
-              {LABELS.unit}
-            </label>
-            <input
-              id={`${base}-unit`}
-              value={unit}
-              disabled={readOnly}
-              onChange={(event) => setUnit(event.target.value)}
-            />
-          </>
-        ) : null}
-        <label htmlFor={`${base}-min`} className="field-label">
-          Min (optional)
-        </label>
-        <input
-          id={`${base}-min`}
-          value={min}
-          disabled={readOnly}
-          onChange={(event) => setMin(event.target.value)}
-        />
-        <label htmlFor={`${base}-max`} className="field-label">
-          Max (optional)
-        </label>
-        <input
-          id={`${base}-max`}
-          value={max}
-          disabled={readOnly}
-          onChange={(event) => setMax(event.target.value)}
-        />
-      </div>
-      {type === "quantity" ? <p className="hint">{UNIT_HINT}</p> : null}
-      <button type="submit" className="secondary" disabled={readOnly}>
-        Add parameter
-      </button>
-    </form>
+    <details className="add-parameter">
+      <summary>Add a parameter</summary>
+      <form
+        aria-label="Add parameter"
+        onSubmit={(event) => {
+          event.preventDefault();
+          add();
+        }}
+      >
+        <div className="parameter-grid">
+          <label htmlFor={`${base}-id`} className="field-label">
+            Id
+          </label>
+          <input
+            id={`${base}-id`}
+            className="mono"
+            value={id}
+            disabled={readOnly}
+            onChange={(event) => setId(event.target.value)}
+          />
+          <label htmlFor={`${base}-type`} className="field-label">
+            Type
+          </label>
+          <select
+            id={`${base}-type`}
+            value={type}
+            disabled={readOnly}
+            onChange={(event) => setType(event.target.value)}
+          >
+            {TYPES.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <label htmlFor={`${base}-value`} className="field-label">
+            Value
+          </label>
+          <input
+            id={`${base}-value`}
+            value={value}
+            disabled={readOnly}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          {type === "quantity" ? (
+            <>
+              <label htmlFor={`${base}-unit`} className="field-label">
+                {LABELS.unit}
+              </label>
+              <input
+                id={`${base}-unit`}
+                value={unit}
+                disabled={readOnly}
+                onChange={(event) => setUnit(event.target.value)}
+              />
+            </>
+          ) : null}
+          <label htmlFor={`${base}-min`} className="field-label">
+            Min (optional)
+          </label>
+          <input
+            id={`${base}-min`}
+            value={min}
+            disabled={readOnly}
+            onChange={(event) => setMin(event.target.value)}
+          />
+          <label htmlFor={`${base}-max`} className="field-label">
+            Max (optional)
+          </label>
+          <input
+            id={`${base}-max`}
+            value={max}
+            disabled={readOnly}
+            onChange={(event) => setMax(event.target.value)}
+          />
+        </div>
+        {type === "quantity" ? <p className="hint">{UNIT_HINT}</p> : null}
+        <button type="submit" className="secondary" disabled={readOnly}>
+          Add parameter
+        </button>
+      </form>
+    </details>
   );
 }
 

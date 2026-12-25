@@ -1,0 +1,86 @@
+/** What the side panel says of the model with nothing selected (issue 845). */
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { Model } from "../api/types";
+import { FakeService } from "../test/fakes";
+import { aRun, LINE_FINDINGS, lineSummary, RID } from "../test/runs";
+import { firstSentence, ModelAbout, useLastAnswer } from "./ModelAbout";
+
+const MODEL: Model = {
+  meta: { name: "Three-machine line", description: "Where do parts wait? Each part is cut." },
+};
+const RUNS = "GET /v1/projects/p1/runs";
+const go = vi.fn();
+
+function About({ client, model }: { client: ReturnType<FakeService["client"]>; model: Model }) {
+  return (
+    <ModelAbout
+      model={model}
+      fallback="Line"
+      experiment={{ id: "base", length: "110 h" }}
+      answer={useLastAnswer(client, "p1")}
+      projectId="p1"
+      onGo={go}
+    />
+  );
+}
+
+function answered(): FakeService {
+  return new FakeService()
+    .answer(RUNS, [aRun(), aRun({ run_id: "later", state: "failed" })])
+    .answer(`GET /v1/runs/${RID}/summary`, {
+      summary: lineSummary(),
+      findings: LINE_FINDINGS,
+      issues: [],
+    });
+}
+
+describe("the model in the side panel", () => {
+  it("names it, its question, run length, key measure and last answer", async () => {
+    render(<About client={answered().client()} model={MODEL} />);
+    expect(screen.getByRole("heading", { name: "Three-machine line" })).toBeVisible();
+    expect(screen.getByText("Where do parts wait?")).toBeVisible();
+    expect(screen.getByText("110 h")).toBeVisible();
+    expect(await screen.findByText("cut: average wait, 1.8 min")).toBeVisible();
+    expect(screen.getByText(new RegExp(LINE_FINDINGS[0]?.text ?? "none"))).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "See the results" }));
+    expect(go).toHaveBeenLastCalledWith({ screen: "results", projectId: "p1", runId: RID });
+  });
+
+  it("says there is no answer yet, and shows the first one when its run is done", async () => {
+    const fake = answered().answer(RUNS, []);
+    const client = fake.client();
+    render(<About client={client} model={{}} />);
+    expect(screen.getByRole("heading", { name: "Line" })).toBeVisible();
+    expect(screen.getByText("None yet. Press Run to get one.")).toBeVisible();
+    await waitFor(() => expect(fake.sockets).toHaveLength(1));
+    fake.answer(RUNS, [aRun()]);
+    await act(async () => fake.sockets[0]?.emit({ type: "run", run_id: RID, state: "done" }));
+    expect(await screen.findByText(/^From the run of 8 Nov 2026/)).toBeVisible();
+  });
+
+  it.each([
+    ["One sentence only", "One sentence only", ""],
+    ["About 1.5 min each. Then more.", "About 1.5 min each.", "Then more."],
+    ["Is it full? 3 rooms.", "Is it full?", "3 rooms."],
+    ["", "", ""],
+  ])("shows %j as its first sentence and the rest", (text, first, rest) => {
+    expect(firstSentence(text)).toEqual([first, rest]);
+  });
+
+  it("says that nothing stands out when no finding rule fired", async () => {
+    const fake = answered().answer(`GET /v1/runs/${RID}/summary`, {
+      summary: lineSummary(),
+      findings: [],
+      issues: [],
+    });
+    render(<About client={fake.client()} model={MODEL} />);
+    expect(await screen.findByText(/^Nothing stands out\./)).toBeVisible();
+  });
+
+  it("reads a file whose name and description are no text", () => {
+    render(<About client={answered().client()} model={{ meta: { name: 3, description: [] } }} />);
+    expect(screen.getByRole("heading", { name: "Line" })).toBeVisible();
+  });
+});

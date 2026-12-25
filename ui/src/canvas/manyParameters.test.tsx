@@ -57,7 +57,8 @@ async function open(count: number, issues: Issue[] = []) {
 const shown = () =>
   within(screen.getByRole("region", { name: "Parameters" }))
     .getAllByRole("group")
-    .map((group) => group.querySelector("legend")?.textContent);
+    // "Add a parameter" opens a group too, which has no legend.
+    .flatMap((group) => group.querySelector("legend")?.textContent ?? []);
 const panel = () => within(screen.getByRole("region", { name: "Parameters" }));
 
 describe("a model of 9,001 parameters", () => {

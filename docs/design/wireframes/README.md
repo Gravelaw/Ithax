@@ -6,7 +6,7 @@ Each file is a plain SVG at 1280 × 800, drawn in the light theme's tokens (`../
 
 ## After the owner design review (2026-11-06)
 
-The wireframes show **layout and content**; the look is set by `../design-system.md` version 2. After the owner review they were recoloured to the Sanzo Wada light palette, and the placeholder squares were replaced by the Phosphor icons of `../design-system.md` "Icons": the navigation rail (filled icon on the current screen), the palette and block icons, and the Undo, Redo, Run and zoom buttons. Fonts in the drawings stay generic.
+The wireframes show **layout and content**; the look is set by `../design-system.md` version 2. After the owner review they were recoloured to the Sanzo Wada light palette, and the placeholder squares were replaced by the Phosphor icons of `../design-system.md` "Icons": the navigation rail (filled icon on the current screen), the palette and block icons, and the Undo, Redo, Run and zoom buttons. Fonts in the drawings stay generic. The rail in them is the one of that review; since #845 it holds Home, Model, Data, Study, Results, Calculators and Settings, and the Run monitor (05) is part of Results.
 
 The approved look itself (block shapes per category, after-run overlay, results headline card, charts, the delete dialog) is shown in `../preview/owner-review.html`, section "Proposed new look", with example data. These approved changes are specified in the text files; the M9 session draws each before building its screen, and the table says which are drawn:
 

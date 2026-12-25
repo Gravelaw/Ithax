@@ -186,6 +186,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await rename(page, "source_1", "arrivals");
   await exponential(page, "Interarrival", "2");
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+  await page.getByText("Add a parameter", { exact: true }).click();
   const parameter = page.getByRole("form", { name: "Add parameter" });
   await parameter.getByRole("textbox", { name: "Id" }).fill("tills");
   await parameter.getByRole("combobox", { name: "Type" }).selectOption("integer");

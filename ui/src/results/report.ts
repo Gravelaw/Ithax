@@ -57,6 +57,20 @@ export const NO_FINDING = "No finding rule fired at the thresholds in Settings."
 /** The measures a comparison headline names first, by the end of their name. */
 const HEADLINE_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
 
+/** The measure a model is about, with its value in the run's first option: the first of the
+ * headline's measures it has, else its first; `null` for a plan, whose goal is the headline. */
+export function keyMeasure(summary: Summary): { name: string; text: string } | null {
+  const metrics = scenariosOf(summary)[0]?.metrics ?? [];
+  const [name, estimate] =
+    HEADLINE_MEASURES.map((end) => metrics.find(([each]) => each.endsWith(end))).find(
+      (found) => found !== undefined,
+    ) ??
+    metrics[0] ??
+    [];
+  if (name === undefined || estimate === undefined) return null;
+  return { name, text: meanText(name, estimate.mean, estimate.unit, estimate.half_width) };
+}
+
 /** The findings that name a cause (spec 4 "Finding rules"). */
 const CAUSES = ["bottleneck", "idle_capacity", "pool_use"];
 
