@@ -32,8 +32,8 @@ describe("turnsOf", () => {
   it("takes a line that leads back under or over the blocks it passes, two of them apart", () => {
     const loops = model(row, ["a>b", "b>c", "c>a", "c>b"]);
     expect(turns(loops)).toEqual([
-      [2, { y: 40 + 64 + 18 }],
-      [3, { y: 40 - 18 }],
+      [2, { y: 40 + 64 + 18, stub: 20 }],
+      [3, { y: 40 - 18, stub: 20 }],
     ]);
   });
 
@@ -50,6 +50,20 @@ describe("turnsOf", () => {
     expect(turns(placed)).toEqual([[0, { x: 176 + 32 }]]);
   });
 
+  it("runs along a free row where neither one fall nor the middle is free", () => {
+    const at = (x: number, y: number) => ({ x, y });
+    const three = model(
+      [
+        block("a", "server", {}, at(0, -20)),
+        block("over", "server", {}, at(240, -40)),
+        block("x", "server", {}, at(240, 80)),
+        block("c", "server", {}, at(480, 80)),
+      ],
+      ["a>c"],
+    );
+    expect(turns(three)).toEqual([[0, { y: 62, stub: 32 }]]);
+  });
+
   it("goes the usual way when no way is free", () => {
     const at = (x: number, y: number) => ({ x, y });
     const wall = Array.from({ length: 9 }, (_, index) =>
@@ -60,6 +74,18 @@ describe("turnsOf", () => {
       ["a>c"],
     );
     expect(turns(shut)).toEqual([]);
+  });
+
+  it("finds the ways of 1,000 lines back to the first block within a second", () => {
+    const ids = Array.from({ length: 1000 }, (_, index) => `n${index}`);
+    const back = model(
+      ids.map((id) => block(id)),
+      ids.slice(1).flatMap((id, index) => [`n${index}>${id}`, `${id}>n0`]),
+    );
+    const boxes = processBoxes(back);
+    const began = performance.now();
+    expect(turnsOf(back, boxes, middle).size).toBe(999);
+    expect(performance.now() - began).toBeLessThan(1000);
   });
 
   it("finds the ways of 1,000 loops within a second", () => {
@@ -95,15 +121,16 @@ describe("a change under review", () => {
     const names = ["a", "b", "c", "d"];
     const parts = names.map((id) => block(id));
     const before = model(parts, ["a>b", "b>c", "c>d"]);
+    // Its neighbours are joined again, as a deletion on the canvas can do.
     const after = model(
       parts.filter(({ id }) => id !== "b"),
-      ["c>d"],
+      ["a>c", "c>d"],
     );
     const removed = { before: block("b"), index: 1 };
-    const gone = (before.connections ?? []).slice(0, 2).map((line) => ({ before: line }));
+    const gone = [{ before: before.connections?.[1] }];
     const marks = {
       live: new Map(),
-      connections: new Map(),
+      connections: new Map([["a.out", { before: before.connections?.[0] }]]),
       removed: [removed],
       gone,
     } as unknown as GraphMarks;
@@ -112,6 +139,8 @@ describe("a change under review", () => {
     const stood = processBoxes(before);
     for (const id of ["a", "c", "d"]) expect(at.get(id)).toMatchObject(place(stood.get(id)));
     expect(at.get("ghost:b")).toMatchObject(place(stood.get("b")));
+    // A key or a field moves a block from where it is drawn.
+    expect(processGraph.places(after, marks)).toEqual(stood);
   });
   const place = (box: { x: number; y: number } | undefined) => ({ x: box?.x, y: box?.y });
 });

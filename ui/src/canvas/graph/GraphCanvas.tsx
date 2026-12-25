@@ -222,7 +222,6 @@ export function GraphCanvas({
   // The block the pointer has just added, until it has settled where it landed.
   const landing = useRef<{ id: string; joined: boolean } | null>(null);
   const updateInternals = useUpdateNodeInternals();
-  const places = useMemo(() => graph.places(model), [graph, model]);
   // How many blocks of each type the model holds: the palette's "Most used" order.
   const typeCounts = useMemo(() => {
     const counts: Record<string, number> = record<number>();
@@ -261,6 +260,7 @@ export function GraphCanvas({
     [state.baseline, model, state.types],
   );
   const marked = useMemo(() => graph.marks(marks), [graph, marks]);
+  const places = useMemo(() => graph.places(model, marked), [graph, model, marked]);
   const [openReview, setOpenReview] = useState(0);
   // A Learn lesson on this project: the step card, and the block its step highlights.
   const { learning } = useLessonFor(project.id);

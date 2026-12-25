@@ -40,10 +40,11 @@ import {
   namesOf,
   stateClasses,
 } from "../../graph/ItemMarks";
-import { BLOCK_HEIGHT, type Category, shown, typeLine } from "../../model";
+import { type Category, shown, typeLine } from "../../model";
 import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import type { Change } from "../../review";
+import { heightOf } from "./places";
 
 export const ICONS: Record<string, Icon> = {
   source: SignInIcon,
@@ -99,10 +100,6 @@ export function blockName(data: BlockData): string {
 function portTop(index: number, count: number): string {
   return `${portShare(index, count) * 100}%`;
 }
-
-/** A block's height at 100% text: a branch grows with its routes. */
-export const heightOf = (routes: number) => BLOCK_HEIGHT + Math.max(0, routes - 2) * ROUTE_HEIGHT;
-const ROUTE_HEIGHT = 20;
 
 /** How far down its block's side a port stands, as a part of the block's height. */
 export const portShare = (index: number, count: number) => (index + 1) / (count + 1);

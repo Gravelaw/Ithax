@@ -5,7 +5,7 @@
  * pool, a schedule or a failure stands under or over the block it serves.
  * Pure: the same model always gives the same picture, and no two blocks overlap.
  */
-import type { Model } from "../../../api/types";
+import type { Component, Model } from "../../../api/types";
 import type { Box } from "../../graph/box";
 import { besideHeld, followers, type Item, type Line, ranksOf } from "../../graph/layout";
 import {
@@ -19,8 +19,17 @@ import {
   snap,
   splitEnd,
 } from "../../model";
+import { own } from "../../own";
 
-const SIZE = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
+/** A block's height at 100% text: a branch grows with its routes. */
+export const heightOf = (routes: number) => BLOCK_HEIGHT + Math.max(0, routes - 2) * ROUTE_HEIGHT;
+const ROUTE_HEIGHT = 20;
+
+function sizeOf({ type, params }: Component) {
+  const routes = type === "branch" ? own(params, "routes") : undefined;
+  return { width: BLOCK_WIDTH, height: heightOf(Array.isArray(routes) ? routes.length : 0) };
+}
+
 /** From one block to the next: room for a line's bend, and above a block for a reference's word. */
 const STEP = { x: BLOCK_WIDTH + 64, y: BLOCK_HEIGHT + 56 };
 const START = 40;
@@ -158,6 +167,10 @@ function cellsOf(model: Model): Map<string, Cell> {
     return known.has(one) && known.has(other) && one !== other ? [[one, other]] : [];
   });
   const flows = new Set(lines.flat());
+  // By how many rows a block is taller than most.
+  const tall = new Map(
+    components(model).map((one) => [one.id, (sizeOf(one).height - BLOCK_HEIGHT) / STEP.y]),
+  );
   const helpers = helpersOf(model, flows);
   const columns = columnsOf(
     ids.filter((id) => flows.has(id)),
@@ -183,8 +196,16 @@ function cellsOf(model: Model): Map<string, Cell> {
   const cells = new Map<string, Cell>();
   for (const [rank, column] of columns) {
     const rows = column.flatMap((id) => [over.get(id) ?? [], id, under.get(id) ?? []].flat());
-    const middle = mean(column.map((id) => rows.indexOf(id)));
-    for (const [row, id] of rows.entries()) {
+    // A row down for each, and more beside a tall one, so that all keep the same room.
+    const downs = new Map<string, number>();
+    let down = 0;
+    for (const id of rows) {
+      down += (tall.get(id) ?? 0) / 2;
+      downs.set(id, down);
+      down += 1 + (tall.get(id) ?? 0) / 2;
+    }
+    const middle = mean(column.map((id) => downs.get(id) ?? 0));
+    for (const [id, row] of downs) {
       if (known.has(id)) cells.set(id, { rank, row: row - middle });
     }
   }
@@ -221,21 +242,30 @@ const boxes = new WeakMap<Model, ReadonlyMap<string, Box>>();
 export function processBoxes(model: Model): ReadonlyMap<string, Box> {
   const known = boxes.get(model);
   if (known !== undefined) return known;
-  const items = components(model).map(({ id, ui }): Item => {
-    const at = pointAt(ui);
-    return { id, ...SIZE, ...(at === undefined ? {} : { at }) };
+  const items = components(model).map((component): Item => {
+    const at = pointAt(component.ui);
+    return { id: component.id, ...sizeOf(component), ...(at === undefined ? {} : { at }) };
   });
+  const sizes = new Map(items.map((item) => [item.id, item]));
   const laid = new Map<string, Point>();
   if (items.some(({ at }) => at === undefined)) {
     const cells = [...cellsOf(model)];
     const left = Math.min(...cells.map(([, { rank }]) => rank));
     const top = Math.min(...cells.map(([, { row }]) => row));
     for (const [id, { rank, row }] of cells) {
-      laid.set(id, { x: START + (rank - left) * STEP.x, y: START + snap((row - top) * STEP.y) });
+      // A tall one keeps its middle, and so its line from the left, in its row.
+      const taller = ((sizes.get(id)?.height ?? BLOCK_HEIGHT) - BLOCK_HEIGHT) / 2;
+      const y = START + snap((row - top) * STEP.y - taller);
+      laid.set(id, { x: START + (rank - left) * STEP.x, y });
     }
   }
   const places = besideHeld(items, laid, STEP.y - BLOCK_HEIGHT);
-  const found = new Map([...places].map(([id, at]) => [id, { ...at, ...SIZE }]));
+  const found = new Map(
+    items.map(({ id, width, height }) => {
+      const { x, y } = places.get(id) ?? { x: START, y: START };
+      return [id, { x, y, width, height }];
+    }),
+  );
   boxes.set(model, found);
   return found;
 }

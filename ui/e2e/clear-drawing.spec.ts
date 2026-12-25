@@ -55,6 +55,7 @@ async function open(page: Page, service: Service, name: string, model: Written):
 function inTheWay(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const EDGE = 3; // a line that only touches an item's border does not cross it
+    const WITHIN = 8;
     const inside = ({ x, y }: DOMPoint, box: DOMRect, room: number) =>
       x > box.left - room && x < box.right + room && y > box.top - room && y < box.bottom + room;
     const items = [...document.querySelectorAll<HTMLElement>(".react-flow__node")]
@@ -69,13 +70,18 @@ function inTheWay(page: Page): Promise<string[]> {
         const at = line.getPointAtLength(length * share);
         return new DOMPoint(at.x, at.y).matrixTransform(matrix);
       };
-      const others = items.filter(
-        ({ box }) => !inside(point(0), box, 12) && !inside(point(1), box, 12),
-      );
+      // It may touch the block it starts or ends at, and not run through it: a pipe alone goes
+      // on to its valve, inside the item.
+      const isPipe = line.closest(".react-flow__edge-pipe") !== null;
+      const isEnd = (box: DOMRect) => inside(point(0), box, 12) || inside(point(1), box, 12);
+      const others = items.flatMap((item) => {
+        const isOwn = isEnd(item.box);
+        return isPipe && isOwn ? [] : [{ ...item, room: isOwn ? -WITHIN : -EDGE }];
+      });
       const name = line.closest(".react-flow__edge")?.getAttribute("data-id") ?? "a line";
       for (let step = 0; step <= 400; step += 1) {
-        for (const { id, box } of others) {
-          if (inside(point(step / 400), box, -EDGE)) found.add(`${name} crosses ${id}`);
+        for (const { id, box, room } of others) {
+          if (inside(point(step / 400), box, room)) found.add(`${name} crosses ${id}`);
         }
       }
     }
@@ -155,6 +161,18 @@ const SHAPES: Record<string, Written> = {
   "two loops back": drawn([
     ...["in>a", "a>b", "b>test", "test>c", "test>a", "c>check", "check>out", "check>a"],
   ]),
+  "a loop back to the block before a tall branch": drawn([
+    ...["in>a", "a>b", "b>check", "check>out", "check>scrap", "check>b", "check>a"],
+  ]),
+  "a way past one of three": drawn(["in>sort", "sort>scrap", "sort>x", "sort>out", "x>out"]),
+  "a pool on both sides of a tall branch": drawn(
+    [
+      ...["in>first", "first>r1", "first>sort", "first>r2", "r1>out", "r2>out"],
+      ...["sort>out", "sort>scrap", "sort>a", "sort>b", "sort>c", "sort>d"],
+      ...["a>out", "b>out", "c>out", "d>out"],
+    ],
+    { pool: {}, r1: STAFF, r2: STAFF },
+  ),
   "a pool for three side by side": drawn(
     ["in>sort", "sort>r1", "sort>r2", "sort>r3", "r1>out", "r2>out", "r3>out"],
     { pool: {}, r1: STAFF, r2: STAFF, r3: STAFF },
