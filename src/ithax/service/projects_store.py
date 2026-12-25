@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ithax.files import atomic_write
+from ithax.model.edits import NEW_EXPERIMENT
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model_file import too_large_to_write
 from ithax.service.commit import RECORD, CommitFailed, replay
@@ -104,9 +105,7 @@ def default_model(name: str, domain: Domain) -> dict[str, Any]:
                 "parameters": {},
                 "components": [],
                 "connections": [],
-                "experiments": [
-                    {"id": "base", "length": "8 h", "warmup": "0 s", "replications": 30}
-                ],
+                "experiments": [{"id": "base", **NEW_EXPERIMENT["process"]}],
             }
         )
     elif domain == "optimization":
@@ -134,14 +133,14 @@ _STEPPED_DEFAULTS: dict[str, dict[str, Any]] = {
         "parameters": {},
         "components": [],
         "experiments": [
-            {"id": "base", "length": "100 d", "time_step": "0.25 d", "record_interval": "1 d"}
+            {"id": "base", **NEW_EXPERIMENT["system_dynamics"], "record_interval": "1 d"}
         ],
     },
     "agent": {
         "domain": "agent",
         "parameters": {},
         "components": [],
-        "experiments": [{"id": "base", "length": "100 d", "time_step": "1 d", "replications": 30}],
+        "experiments": [{"id": "base", **NEW_EXPERIMENT["agent"]}],
     },
     "chain": {"domain": "chain", "models": [], "links": []},
 }

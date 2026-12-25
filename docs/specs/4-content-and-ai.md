@@ -398,7 +398,7 @@ Inputs and outputs are JSON.
 | Tool | Input | Output | Calls |
 | --- | --- | --- | --- |
 | `list_templates` | none | Array of `template.json`, each with at least `{id, title, summary}` and its model's `domain` (#537) | `GET /v1/templates` |
-| `get_schema` | optional `component_type` | The JSON Schema, or one component type's settings, ports and description | `GET /v1/schema` or `GET /v1/schema/components/{type}` |
+| `get_schema` | optional `component_type` | The JSON Schema, or one component type's settings, ports and description, with how an expression is written for a type that has one | `GET /v1/schema` or `GET /v1/schema/components/{type}` |
 | `list_projects` | none | Array of `{id, name, created, layout_version, model_revision, path, available, opened, template, lesson_step, edited}`, as spec 3 lists projects; `id` is the `project_id` the other tools take | `GET /v1/projects` |
 | `create_model` | `name`, optional `template_id`, optional `domain` | The new project, as `list_projects` lists it; its `id` is the `project_id` the other tools take | `POST /v1/projects` |
 | `rename_project` | `project_id`, `name` | The project, as `list_projects` lists it; only its name changes | `PATCH /v1/projects/{pid}` |
@@ -553,6 +553,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.
 - 2026-12-25, absenteeism (#782, M24): "Finding rules", `pool_use`, gives a pool with `absenteeism` the words "of the time it was available" and judges it idle too.
 
 2026-11-05, version 0.3, spec review council:
