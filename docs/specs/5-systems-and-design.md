@@ -167,7 +167,7 @@ From `spec-5-people-engines.md`, `spec-5-people-methods.md` and `spec-5-transiti
 
 - **(a) Workforce in process models (Specified, #237; M24).** Spec 0 and the Phase 2 table hold "people and workforce models", so two settings come in Phase 2 as spec 2 extensions, a model format change that only adds, each with a benchmark:
   - a learning curve on `server`, Crawford's unit form: the n-th unit's service time is the first unit's × n^b, b = log2(learning rate); built as a server's `learning_rate` (#781; spec 2 "Learning curve");
-  - absenteeism on `resource_pool`: each unit is absent for a shift with probability p, drawn from the pool's stream; mean available capacity = capacity × (1 − p).
+  - absenteeism on `resource_pool`: each unit is absent for a shift with probability p, drawn from the pool's stream; mean available capacity = capacity × (1 − p); built as a pool's `absenteeism` (#782; spec 2 "Absenteeism").
 
   Fatigue and skill matching: Phase 3 (no published model chosen).
 - **(b) Crowds and pedestrians (Phase 3, #237).** JuPedSim 1.4 is the candidate, after a legal check, next to spec 6's geometry. In the trial, door flows were 0.979 to 1.185 persons/(m·s) with default settings and 1.616 to 1.839 with a time gap of 0.5 s, against 1.2 to 1.8 published (Seyfried et al. 2008), for doors from 1.0 to 2.0 m; a 0.8 m door jammed. Its wheel compiles in CGAL packages under GPL-3.0-or-later (Boolean_set_operations_2, Triangulation_2, Surface_mesh; read from its source, #279), not only the LGPL its metadata states, and carries no notice for pybind11 (BSD-3-Clause). It needs 2D geometry (spec 6). Mesa stays for agents that are not walking.
@@ -323,6 +323,7 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 Unreleased:
 
 - 2026-12-25, the learning curve is built (#781, M24): "People in models" (a) names the setting, a server's `learning_rate`, and spec 2's rule; the 80% benchmark is `benchmarks/learning_curve` and the unit times of `tests/engines/process/test_learning_curve.py`.
+- 2026-12-25, absenteeism is built (#782, M24): "People in models" (a) names the setting, a pool's `absenteeism`, and spec 2's rule; its benchmark is `benchmarks/absenteeism`.
 
 2026-12-24, version 0.15, M23h closed (#748):
 

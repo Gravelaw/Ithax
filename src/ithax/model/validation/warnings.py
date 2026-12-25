@@ -709,7 +709,30 @@ def _slowed_speed(model: Model, failures: Sequence[Component], case: _Case) -> F
     return _exact(model, _scalar(given[0]), "number", case, None)
 
 
+def _present_share(model: Model, component: Component, case: _Case) -> Fraction | None:
+    """The mean share of a pool's units that are there: 1 less the ``probability`` of its
+    ``absenteeism`` (#782), 1 for any other block; ``None`` when it cannot be known."""
+    absence = component.settings.get("absenteeism")
+    if not isinstance(absence, Mapping):
+        return Fraction(1)
+    absent = _exact(model, _scalar(absence["probability"]), "number", case, None)
+    return None if absent is None or not 0 <= absent <= 1 else 1 - absent
+
+
 def _mean_capacity(
+    model: Model, graph: _Graph, component: Component, case: _Case
+) -> tuple[Fraction, bool] | None:
+    """``_mean_on_shift`` less the units absent: a pool, the only block with
+    ``absenteeism``, is never a failure's target, so the mean is the scheduled one times the
+    share there."""
+    share = _present_share(model, component, case)
+    found = _mean_on_shift(model, graph, component, case)
+    if share is None or found is None:
+        return None
+    return found[0] * share, found[1] or share < 1
+
+
+def _mean_on_shift(
     model: Model, graph: _Graph, component: Component, case: _Case
 ) -> tuple[Fraction, bool] | None:
     """The mean available capacity of a server or pool, and whether a schedule or failure
@@ -760,10 +783,12 @@ def _mean_capacity(
 
 def _capacity_text(graph: _Graph, component: Component, mean: Fraction) -> str:
     changers = [*graph.schedules.get(component.id, ()), *graph.failures.get(component.id, ())]
-    if not changers:
+    names = [f"{changer.type} {_quote(changer.id)}" for changer in changers]
+    if "absenteeism" in component.settings:
+        names.append("its 'absenteeism'")
+    if not names:
         return f"its 'capacity' of {_figures(mean)}"
-    names = ", ".join(f"{changer.type} {_quote(changer.id)}" for changer in changers)
-    return f"its mean available capacity of {_figures(mean)} (under {names})"
+    return f"its mean available capacity of {_figures(mean)} (under {', '.join(names)})"
 
 
 def _learns(model: Model, server: Component, case: _Case) -> bool:

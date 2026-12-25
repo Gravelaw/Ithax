@@ -44,3 +44,6 @@ project has (review of #529).
 
 On 2026-12-25 (M24, #781) it gained `0.19/`: `benchmarks-learning_curve.json` is the learning
 curve benchmark at 0.19, whose addition is a server's `learning_rate`.
+
+On 2026-12-25 (M24, #782) it gained `0.20/`: `benchmarks-absenteeism.json` is the absenteeism
+benchmark at 0.20, whose addition is a pool's `absenteeism`.

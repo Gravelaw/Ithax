@@ -582,7 +582,7 @@
     "type": "resource_pool",
     "domain": "process",
     "engine": "simpy",
-    "description": "Shared staff or tools; servers name it in their pool setting.",
+    "description": "Shared staff or tools; servers name it in their pool setting; with absenteeism, each unit is absent for a whole shift with a probability.",
     "inputs": [],
     "outputs": [],
     "outputs_from": null,
@@ -595,6 +595,30 @@
         "required": true,
         "integer": true,
         "minimum": 1
+      },
+      {
+        "name": "absenteeism",
+        "kind": "object",
+        "required": false,
+        "fields": [
+          {
+            "name": "probability",
+            "kind": "number",
+            "required": true,
+            "minimum": 0,
+            "maximum": 1,
+            "exclusive_maximum": true
+          },
+          {
+            "name": "shift",
+            "kind": "quantity",
+            "required": false,
+            "dimension": "time",
+            "minimum": 0,
+            "exclusive_minimum": true,
+            "default": "86400 s"
+          }
+        ]
       }
     ],
     "metrics": ["utilization"]

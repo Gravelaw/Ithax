@@ -319,6 +319,25 @@ _LEARNING_RATE = SettingSpec(
     maximum=1,
 )
 
+# Units of a pool absent for whole shifts (spec 2 "Absenteeism"; #782). A schedule's shifts
+# take the place of `shift` (E123 for both, `absenteeism_issues`).
+_ABSENTEEISM = SettingSpec(
+    "absenteeism",
+    SettingKind.OBJECT,
+    False,
+    fields=(
+        SettingSpec(
+            "probability",
+            SettingKind.NUMBER,
+            True,
+            minimum=0,
+            maximum=1,
+            exclusive_maximum=True,
+        ),
+        _time("shift", required=False, default=_DAY, above_zero=True),
+    ),
+)
+
 # Spec 2 "Statistic definitions", by component type.
 _SERVER_METRICS = (
     "wait.mean",
@@ -524,9 +543,12 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 inputs=(),
                 outputs=(),
                 outputs_from=None,
-                settings=(_number("capacity", minimum=1),),
+                settings=(_number("capacity", minimum=1), _ABSENTEEISM),
                 metrics=("utilization",),
-                description=("Shared staff or tools; servers name it in their pool setting."),
+                description=(
+                    "Shared staff or tools; servers name it in their pool setting; with "
+                    "absenteeism, each unit is absent for a whole shift with a probability."
+                ),
             ),
             BlockType(
                 "schedule",

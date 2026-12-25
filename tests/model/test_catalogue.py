@@ -143,6 +143,7 @@ SETTINGS = [
     ("branch", "attribute", SettingKind.IDENTIFIER, False),
     ("branch", "matches", SettingKind.OBJECT, False),
     ("resource_pool", "capacity", SettingKind.NUMBER, True),
+    ("resource_pool", "absenteeism", SettingKind.OBJECT, False),
     ("schedule", "target", SettingKind.IDENTIFIER, True),
     ("schedule", "shifts", SettingKind.OBJECT, True),
     ("schedule", "period", SettingKind.QUANTITY, False),
