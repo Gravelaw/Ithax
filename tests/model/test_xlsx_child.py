@@ -28,6 +28,7 @@ from ithax.model.data_files import (
     read_here,
     read_table,
 )
+from platforms import posix_only
 from properties.hostile_files import shared_relationships
 
 
@@ -147,7 +148,15 @@ def test_a_workbook_with_a_warning_for_every_cell_is_read() -> None:
     assert read_table(out.getvalue(), "xlsx").records == 2000
 
 
-@pytest.mark.parametrize("ended", ["memory", "time", "signal", "start"])
+@pytest.mark.parametrize(
+    "ended",
+    [
+        "memory",
+        "time",
+        pytest.param("signal", marks=posix_only("the child is a shell script")),
+        "start",
+    ],
+)
 def test_each_way_the_child_can_end_is_one_e189_and_the_next_read_works(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ended: str
 ) -> None:

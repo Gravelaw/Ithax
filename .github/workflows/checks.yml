@@ -427,6 +427,39 @@ jobs:
         env:
           ITHAX_REQUIRE_REMOTE: "1"
 
+  # Native Windows (#833; docs/decisions/2026-12-25-native-windows.md): the unit and service
+  # shards on a Windows runner.
+  windows:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [unit, service]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The files as they are in the repository: tests compare them byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python 3.13
+          cygpath -w "$GITHUB_WORKSPACE/.venv/Scripts" >> "$GITHUB_PATH"
+      # A test that waits for ever fails by its name, with where each thread stood, and the rest
+      # still run.
+      - run: bash scripts/check.sh shard ${{ matrix.shard }}
+        env:
+          PYTEST_ADDOPTS: "-o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true"
+
   # docs/DECISIONS.md is append-only (the Phase 1 log, frozen from Phase 2 by P15): lines were
   # lost from it in two merges, #189 and #213. A pull request is compared with its merge base
   # with the branch it goes into; a push with the commit before it.
@@ -448,7 +481,7 @@ jobs:
   # as a failure here, so a red or missing job can never be merged past.
   all-green:
     if: always()
-    needs: [changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote]
+    needs: [changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -457,7 +490,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           DOCS: ${{ needs.docs.result }}
           DECISIONS: ${{ needs.decisions.result }}
-          HEAVY: ${{ needs.lint.result }} ${{ needs.checks.result }} ${{ needs.coverage.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }}
+          HEAVY: ${{ needs.lint.result }} ${{ needs.checks.result }} ${{ needs.coverage.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }} ${{ needs.windows.result }}
         run: |
           echo "code=$CODE changes=$CHANGES docs=$DOCS decisions=$DECISIONS heavy=$HEAVY"
           fail() { echo "::error::$1"; exit 1; }

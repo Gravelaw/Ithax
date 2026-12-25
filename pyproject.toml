@@ -146,7 +146,7 @@ known-third-party = ["mcp"]
 "json.load".msg = "Read JSON with ithax.strict_json.read_json_file or read_json_object_file."
 "json.dumps".msg = "Write JSON with ithax.strict_json.encode_json (files) or json_text (messages, streams, bodies)."
 "json.dump".msg = "Write JSON with ithax.strict_json.encode_json."
-"os.replace".msg = "Replace a file with ithax.files.atomic_write or atomic_write_with: one helper, one naming scheme, flushed to disk."
+"os.replace".msg = "Write a file with ithax.files.atomic_write or atomic_write_with; rename one already written with ithax.files.move, which waits while Windows holds it."
 "shutil.rmtree".msg = "Remove a folder with ithax.files.remove_tree: it never raises, however deep the folder is."
 "os.rename".msg = "Replace a file with ithax.files.atomic_write or atomic_write_with: one helper, one naming scheme, flushed to disk."
 

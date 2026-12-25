@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import os
 import subprocess
 import sys
 import time
@@ -35,6 +34,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from ithax.file_lock import RunLock, take_lock
+from ithax.files import move
 from ithax.service_protocol import (
     SERVICE_LOCK,
     ServiceInfo,
@@ -150,7 +150,7 @@ def rotate_log(log: Path) -> None:
         try:
             if log.stat().st_size > MAX_LOG_BYTES:  # another launcher may have moved it
                 # A move of the file as it is, not a write: nothing to flush.
-                os.replace(log, log.with_name(PREVIOUS_LOG_FILE))  # noqa: TID251
+                move(log, log.with_name(PREVIOUS_LOG_FILE))
         finally:
             lock.release()
 

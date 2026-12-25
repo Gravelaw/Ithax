@@ -38,3 +38,6 @@ Applied in #319: Spec 6 "Engine installation" and the annex table; the notes cor
 ## Dependencies added
 
 None. Each engine, library or dataset gets its own record, with its licence and how it was checked, when an annex adopts it.
+
+- 2026-12-25 (#942): add-on work (M51) may start before the Phase 2 release when release 1.0 does not need the
+  place: `2026-12-25-new-domains-start-now.md`.

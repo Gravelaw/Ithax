@@ -18,6 +18,8 @@ answer, with every resource bounded in one place:
   Python thread) use more processor time than wall time, so the processor limit is theirs
   times the wall limit, and is reached only when the parent is gone; a child it ends is
   ``ChildFailed("time")`` all the same (fifth review of PR #539);
+- **on Windows** the child's own job object sets the same two limits, on the memory it commits and
+  on its processor time (``ithax.windows``; #833);
 - **answer**: the parent reads at most ``answer_bytes`` of standard output and
   ``error_bytes`` of standard error; more ends the child;
 - **number**: at most ``allow_children``'s count run at once, whoever asks; the next reads
@@ -49,6 +51,8 @@ from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, Literal
+
+from ithax import windows
 
 __all__ = [
     "CHILD_ENVIRONMENT",
@@ -139,10 +143,11 @@ class ChildrenEnded(Exception):
 def limit_self(memory_bytes: int, cpu_seconds: int) -> None:
     """In the child, first: limits its data segment and processor time where the platform
     has ``resource``, never above a hard limit it inherited, and on Linux ends it with its
-    parent."""
+    parent. On Windows a job of its own sets both, and the parent's job ends it."""
     try:
         import resource
-    except ImportError:  # pragma: no cover - Windows has no resource module (B4)
+    except ImportError:  # pragma: no cover - Windows
+        windows.limit_this_process(memory_bytes, cpu_seconds)
         return
     for kind, soft, hard in (
         (resource.RLIMIT_DATA, memory_bytes, memory_bytes),
@@ -180,10 +185,11 @@ def _read(stream: IO[bytes], cap: int, into: bytearray, over: Callable[[], None]
 
 def _end(child: subprocess.Popen[bytes]) -> None:
     """Ends the child and anything it started (its own session); where the platform has no
-    process groups (Windows), the child itself."""
+    process groups (Windows), the child and its job."""
     killpg = getattr(os, "killpg", None)
     with contextlib.suppress(ProcessLookupError, PermissionError):
         if killpg is None:
+            windows.end(child.pid)
             child.kill()
         else:
             killpg(child.pid, signal.SIGKILL)
@@ -260,8 +266,9 @@ def end_children(wait_s: float) -> bool:
         time.sleep(_LOOK_S)
 
 
-#: The status of a child its processor limit ended: the signal ``RLIMIT_CPU`` sends first.
-_OUT_OF_CPU = -getattr(signal, "SIGXCPU", 0) or None
+#: The status of a child its processor limit ended: the signal ``RLIMIT_CPU`` sends first,
+#: or on Windows the status its job gives it.
+_OUT_OF_CPU = -getattr(signal, "SIGXCPU", 0) or windows.OUT_OF_TIME
 
 
 def _write(stream: IO[bytes], data: bytes) -> None:
@@ -328,6 +335,7 @@ def _let_go(child: subprocess.Popen[bytes]) -> None:
             with contextlib.suppress(OSError):
                 if stream is not None:
                     stream.close()
+    windows.end(child.pid)
     with _turn:
         _running.discard(child)
         _turn.notify_all()
@@ -349,6 +357,7 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
                 env={**os.environ, **CHILD_ENVIRONMENT},
                 start_new_session=True,
             )
+            windows.contain(child.pid)
             _running.add(child)
     except OSError as failed:
         raise ChildFailed("start", str(failed)) from None

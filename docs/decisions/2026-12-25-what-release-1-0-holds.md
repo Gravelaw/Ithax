@@ -34,3 +34,5 @@ outside the project has used Ithax yet (`docs/research/council-2026-12-25/README
 ## Dependencies added
 
 None.
+
+- 2026-12-25 (#942): lanes replace "one at a time", and one new domain at a time is built beside 1.0: `2026-12-25-new-domains-start-now.md`.

@@ -29,6 +29,7 @@ from ithax.model.loading import load_document
 from ithax.model.model import Expression, LinearConstraint, LinearObjective, LinearProgram, Variable
 from ithax.strict_json import encode_json
 from large_limits import job_shop
+from platforms import posix_only
 from processes import processes_naming
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -139,6 +140,7 @@ def test_a_cancel_stops_the_driver_and_writes_nothing(tmp_path: Path) -> None:
     assert not (tmp_path / OUTPUT_FILE).exists()
 
 
+@posix_only("Windows has no SIGTERM to ignore")
 def test_a_driver_that_ignores_sigterm_is_killed_on_a_cancel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -193,6 +195,7 @@ def test_an_end_of_scip_with_no_status_of_spec_2_fails_the_collect(tmp_path: Pat
         ScipAdapter().collect(tmp_path)
 
 
+@posix_only("the driver is looked for in /proc")
 def test_a_token_that_cannot_be_read_ends_the_driver(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

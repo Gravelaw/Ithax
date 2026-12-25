@@ -20,6 +20,7 @@ from pathlib import Path
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.process.translate import read_input, write_input
+from ithax.files import remove
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -80,7 +81,7 @@ class ProcessAdapter:
 
         engine_input = read_input(workdir)
         for output in (REPLICATIONS_FILE, TIMESERIES_FILE):
-            (workdir / output).unlink(missing_ok=True)
+            remove(workdir / output)
         done = runner.run_all(workdir, engine_input, on_progress, cancel, workers)
         if done is not None:
             timeseries = runner.timeseries_table(engine_input, done)

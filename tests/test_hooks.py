@@ -102,8 +102,9 @@ def test_fast_sh_lint_mode_passes_on_the_repository() -> None:
 CHECK = ROOT / "scripts" / "check.sh"
 
 
-def check_dry(*stage: str) -> str:
-    """The commands ``check.sh`` would run for ``stage``, printed, not run (``ITHAX_CHECK_DRY``)."""
+def check_dry(*stage: str, system: str = "") -> str:
+    """The commands ``check.sh`` would run for ``stage``, printed, not run (``ITHAX_CHECK_DRY``);
+    ``system`` is ``Windows_NT`` for native Windows, which sets it in ``OS``."""
     bash = shutil.which("bash")
     assert bash is not None
     finished = subprocess.run(
@@ -112,7 +113,7 @@ def check_dry(*stage: str) -> str:
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "ITHAX_CHECK_DRY": "1"},
+        env={**os.environ, "ITHAX_CHECK_DRY": "1", "OS": system},
     )
     assert finished.returncode == 0, finished.stdout + finished.stderr
     return finished.stdout
@@ -152,6 +153,15 @@ def test_the_shards_together_run_the_whole_suite_once() -> None:
     assert marker_of(statistical).startswith("(benchmark or template) and ")
     assert marker_of(unit).split(" and ", 1)[1] == marker_of(statistical).split(" and ", 1)[1]
     assert not any(word.startswith(("tests/", "--ignore")) for word in statistical)
+
+
+def test_on_windows_the_shards_leave_out_only_tests_that_are_there() -> None:
+    for name in ("unit", "service"):
+        usual = pytest_line(check_dry("shard", name))
+        windows = pytest_line(check_dry("shard", name, system="Windows_NT"))
+        assert windows[: len(usual)] == usual
+        left_out = [word.split("=", 1)[1] for word in windows[len(usual) :]]
+        assert left_out and all((ROOT / path.split("::")[0]).exists() for path in left_out)
 
 
 def test_verified_benchmarks_leave_only_the_templates(monkeypatch: pytest.MonkeyPatch) -> None:

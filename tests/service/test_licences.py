@@ -33,6 +33,7 @@ from ithax.service.licences import (
     runtime_distributions,
 )
 from ithax.strict_json import encode_json, read_json_object_file
+from platforms import posix_only
 from service.service_support import AUTH, BASE_URL
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +80,7 @@ def test_the_product_and_its_engines_are_listed(client: TestClient) -> None:
     assert "Ontje" in rows["simpy"]["authors"]
 
 
+@posix_only("the list is the Linux package's: Windows also needs colorama and pywin32")
 def test_every_run_time_package_is_listed_with_the_recorded_licence(client: TestClient) -> None:
     body = client.get("/v1/licences").json()
     record = read_json_object_file(RECORD)["distributions"]

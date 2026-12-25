@@ -23,6 +23,7 @@ from ithax.model import data as data_module
 from ithax.model.bounded_child import MOST_CHILDREN, allow_children
 from ithax.runs.manifest import read_manifest
 from ithax.service.run_service import MOST_READS
+from platforms import posix_only
 from service.service_support import assert_error
 from service.test_runs import (  # noqa: F401 (client and run_config are fixtures)
     FINAL,
@@ -141,6 +142,7 @@ class Asked:
         return self.answer
 
 
+@posix_only("a script with a #! line does not start on Windows")
 @pytest.mark.parametrize("kind", ["run", "chain member"])
 def test_another_project_s_slow_read_holds_up_no_request_of_a_starting_run(
     client: TestClient,  # noqa: F811

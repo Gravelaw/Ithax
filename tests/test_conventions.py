@@ -16,7 +16,9 @@ Ruff bans ``os.replace`` and ``os.rename``; this test finds the method form ruff
 see, ``path.replace(target)`` or ``path.rename(target)``: a call of an attribute named
 ``replace`` or ``rename`` with one argument and no keywords (``str.replace`` takes two,
 ``dataclasses.replace`` keywords). A line marked ``# noqa: TID251`` carries its reason
-beside it and is allowed.
+beside it and is allowed. A file is removed in one way too, ``ithax.files.remove``, which waits
+for a program that has it open on Windows (#833; review of PR #900): the test finds
+``path.unlink()`` and ``os.unlink`` or ``os.remove`` anywhere else.
 
 A quantity is converted to or from a unit in one place, ``ithax.model.units`` (``UNIT_SIZES``,
 ``in_unit``; review of PR #165): a hand-written ``value * 3600`` overflows near 1e308, an
@@ -147,6 +149,26 @@ def test_the_check_finds_each_shape_and_only_numeric_ones() -> None:
         ]
     )
     assert number_checks(ast.parse(source)) == [1, 2, 3, 4, 5]
+
+
+def unlinks(source: str) -> list[int]:
+    """Lines that name an attribute ``unlink``, or ``os.remove``."""
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Attribute)
+        and (node.attr == "unlink" or ast.unparse(node) == "os.remove")
+    ]
+
+
+def test_files_are_removed_only_through_the_files_helper() -> None:
+    assert unlinks("path.unlink()\nos.unlink(p)\nos.remove(p)\nitems.remove(p)\n") == [1, 2, 3]
+    found = {
+        str(path.relative_to(SRC)): lines
+        for path in sorted(SRC.rglob("*.py"))
+        if path not in FILE_HELPERS and (lines := unlinks(path.read_text(encoding="utf-8")))
+    }
+    assert found == {}, "use ithax.files.remove"
 
 
 def renames(source: str) -> list[int]:

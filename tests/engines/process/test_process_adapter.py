@@ -109,7 +109,7 @@ def test_the_coffee_shop_runs_end_to_end(tmp_path: Path) -> None:
     # record_interval is length / 200: 756,000 s / 200 = 3,780 s.
     assert sorted(set(series["time_s"].to_pylist())) == [3780.0 * k for k in range(200)]
 
-    files = sorted(str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*"))
+    files = sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*"))
     assert files == [
         "runs",
         "runs/r1",
