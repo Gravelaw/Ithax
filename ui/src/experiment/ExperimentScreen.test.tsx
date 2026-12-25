@@ -4,7 +4,7 @@
  * the Canvas's rules (one write at a time, drafts gone with the model shown, outside
  * changes reviewed).
  */
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Engine, Model, Project, Run, Settings } from "../api/types";
@@ -219,6 +219,102 @@ describe("the experiments list", () => {
 });
 
 describe("scenarios", () => {
+  /** Three scenarios in the base experiment, whose rows are drawn 40 px apart from y = 0. */
+  function withScenarios() {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    base.scenarios = ["quiet", "usual", "busy"].map((id, tills) => ({
+      id,
+      set: { tills: tills + 1 },
+    }));
+    const shown = renderScreen(model);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+      return { top: at * 40, height: 40 } as DOMRect;
+    });
+    const order = () =>
+      ((shown.service.model.experiments?.[0]?.scenarios ?? []) as { id: string }[]).map(
+        ({ id }) => id,
+      );
+    return { ...shown, order };
+  }
+  const handle = (name: string) =>
+    screen
+      .getByRole("rowheader", { name })
+      .closest("tr")
+      ?.querySelector(".row-handle") as HTMLElement;
+
+  it("moves a scenario by its buttons, in one step, and keeps the focus on it", async () => {
+    const { fake, toolbar, user, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    expect(screen.getByText(/the order sets the sign of a difference/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Move quiet up" })).toHaveAttribute("aria-disabled");
+    screen.getByRole("button", { name: "Move busy up" }).focus();
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(order()).toEqual(["quiet", "busy", "usual"]);
+    const named = { experiment_id: "base" };
+    expect(lastEdits(fake)).toEqual([
+      { edit: "remove_scenario", ...named, id: "busy" },
+      { edit: "remove_scenario", ...named, id: "usual" },
+      { edit: "set_scenario", ...named, id: "busy", set: { tills: 3 } },
+      { edit: "set_scenario", ...named, id: "usual", set: { tills: 2 } },
+    ]);
+    expect(screen.getByText("busy is now 2 of 3.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move busy up" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await settled(toolbar);
+    expect(order()).toEqual(["busy", "quiet", "usual"]);
+    // First now: the button is off and keeps the focus.
+    expect(screen.getByRole("button", { name: "Move busy up" })).toHaveFocus();
+    await user.click(within(toolbar).getByRole("button", { name: "Undo: move scenario busy" }));
+    await settled(toolbar);
+    expect(order()).toEqual(["quiet", "busy", "usual"]);
+  });
+
+  it("moves a scenario by its handle to the line shown; Escape puts it back", async () => {
+    const { fake, toolbar, user, order } = withScenarios();
+    await screen.findByRole("rowheader", { name: "busy" });
+    await settled(toolbar);
+    const row = (name: string) => screen.getByRole("rowheader", { name }).closest("tr");
+    fireEvent.pointerDown(handle("quiet"), { button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle("quiet"), { clientY: 110 });
+    expect(row("quiet")).toHaveAttribute("data-held");
+    expect(row("busy")).toHaveAttribute("data-lands", "after");
+    await user.keyboard("{Escape}");
+    expect(row("busy")).not.toHaveAttribute("data-lands");
+    fireEvent.pointerUp(handle("quiet"), { clientY: 110 });
+    expect(fake.requested("POST", EDITS)).toEqual([]);
+
+    fireEvent.pointerDown(handle("busy"), { button: 0, clientY: 100 });
+    fireEvent.pointerMove(handle("busy"), { clientY: 5 });
+    expect(row("quiet")).toHaveAttribute("data-lands", "before");
+    fireEvent.pointerUp(handle("busy"), { clientY: 5 });
+    await settled(toolbar);
+    await waitFor(() => expect(order()).toEqual(["busy", "quiet", "usual"]));
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+  });
+
+  it("offers no order where it means nothing or cannot be told apart", async () => {
+    const model = coffeeShop();
+    const base = model.experiments?.[0] as { scenarios?: unknown };
+    base.scenarios = [
+      { id: "twice", set: {} },
+      { id: "twice", set: {} },
+    ];
+    model.constraints = [
+      { id: "one", metric: "till.wait.mean", op: "<=", value: 1 },
+      { id: "two", metric: "till.wait.mean", op: "<=", value: 2 },
+    ] as never;
+    const { toolbar } = renderScreen(model);
+    await screen.findAllByRole("rowheader", { name: "twice" });
+    await settled(toolbar);
+    expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+  });
+
   it("adds a scenario, sets a parameter in it, clears it and removes the scenario", async () => {
     const { fake, service, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });

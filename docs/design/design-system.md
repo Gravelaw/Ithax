@@ -295,6 +295,13 @@ Places are fixed and sizes are the user's. No pane docks elsewhere or floats. Th
 - **Below 64 rem** a pane has no divider and no size menu; the palette and the search pane still collapse. Where the columns stack, a pane is as tall as what it holds.
 - **Remembered** per user in `settings.json`, in `rem`, never in the model (spec 3 "Service rules", Panes). Settings has "Reset layout".
 
+## Rows with an order
+
+Only where the order means something: an experiment's scenarios, and a branch's routes under a rule that reads their order (`docs/decisions/2026-12-24-rows-whose-order-matters.md`). A line of text says what it means.
+
+- **Handle:** six dots in `text-muted`. While a row is dragged it takes `selected`, and a 2 px `accent` line shows the edge where it will land. Nothing glides, and Escape puts it back.
+- **Without dragging:** "Move up" and "Move down" on each row, as icon buttons. At an end the button is off and keeps the focus.
+
 ## Controls
 
 | Control | Style |
@@ -426,3 +433,4 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - 2026-12-24: the panes are built (#714, `docs/decisions/2026-12-24-panes-as-built.md`). An empty problems list takes one line, and the palette's order "Most used in this model" is "Most used", which fits at 11 rem (#697).
 - 2026-12-24: a block dragged from the palette shows where it will land, and joins the connection it is let go on (#715).
 - 2026-12-24: the Data screen is a drop area for one data file (#715, `docs/decisions/2026-12-24-a-file-input-takes-the-drop.md`).
+- 2026-12-24: rows whose order means something can be dragged by a handle, or moved with two buttons (#715, `docs/decisions/2026-12-24-rows-whose-order-matters.md`).

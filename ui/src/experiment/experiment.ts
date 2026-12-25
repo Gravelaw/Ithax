@@ -12,6 +12,8 @@ import type { ComponentType, Edit, Experiment, Model } from "../api/types";
 import { identifier } from "../canvas/identifiers";
 import { components, pointer, readNumber } from "../canvas/model";
 import { hasOwn, own, record, setOwn } from "../canvas/own";
+import { moved } from "../components/RowOrder";
+
 /** A plan built from the model shown: the edits, or `null` to send nothing. */
 export type ModelPlan = (model: Model) => Edit[] | null;
 
@@ -201,6 +203,31 @@ export function addScenarioPlan(experimentId: string, scenarioId: string): Model
     if (experiment === undefined) return null;
     if (scenariosOf(experiment).some((item) => item.id === scenarioId)) return null;
     return [{ edit: "set_scenario", experiment_id: experimentId, id: scenarioId, set: {} }];
+  };
+}
+
+/** Whether the scenarios' order can be changed: two or more, each with an id of its own. */
+export function canOrder(experiment: Experiment): boolean {
+  const scenarios = scenariosOf(experiment);
+  const ids = new Set(scenarios.map((item) => item.id));
+  const { scenarios: held } = experiment;
+  return ids.size > 1 && Array.isArray(held) && ids.size === held.length;
+}
+
+/**
+ * Moves scenario `from` to be scenario `to`. `set_scenario` puts a new scenario last, so those
+ * from the first place that changes are removed and set again in their new order, as one batch.
+ */
+export function moveScenarioPlan(experimentId: string, from: number, to: number): ModelPlan {
+  return (model) => {
+    const experiment = experimentIn(model, experimentId);
+    if (experiment === undefined || from === to || !canOrder(experiment)) return null;
+    const ordered = moved(scenariosOf(experiment), from, to).slice(Math.min(from, to));
+    const named = { experiment_id: experimentId };
+    return [
+      ...ordered.map(({ id }): Edit => ({ edit: "remove_scenario", ...named, id })),
+      ...ordered.map(({ id, set }): Edit => ({ edit: "set_scenario", ...named, id, set })),
+    ];
   };
 }
 

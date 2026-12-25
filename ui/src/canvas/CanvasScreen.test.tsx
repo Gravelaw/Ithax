@@ -926,6 +926,37 @@ describe("the properties panel", () => {
     expect(service.component("server_1")?.params).toEqual({ discipline: "lifo" });
   });
 
+  it("orders a branch's routes where its rule reads the order, and only there", async () => {
+    const model = coffeeShop();
+    const params = { rule: "attribute", attribute: "kind", routes: ["left", "middle", "right"] };
+    model.components?.push({ id: "split", type: "branch", params, ui: { x: 0, y: 200 } });
+    const { fake, toolbar, user } = renderCanvas({ model });
+    await select(user, "split");
+    await settled(toolbar);
+    const order = () => within(screen.getByRole("group", { name: "Order of the routes" }));
+    expect(order().getByText(/and the last route when it matches none/)).toBeVisible();
+    await user.click(order().getByRole("button", { name: "Move left down" }));
+    await settled(toolbar);
+    expect(sentEdits(fake)).toEqual([
+      [
+        {
+          edit: "set_setting",
+          id: "split",
+          path: "/routes",
+          value: ["middle", "left", "right"],
+        },
+      ],
+    ]);
+    expect(order().getByRole("button", { name: "Move left down" })).toHaveFocus();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Rule" }), "shortest_queue");
+    await settled(toolbar);
+    expect(order().getByText(/takes the first of these routes/)).toBeVisible();
+    // By probability each route has its share, whatever its place.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Rule" }), "probability");
+    await settled(toolbar);
+    expect(screen.queryByRole("group", { name: "Order of the routes" })).toBeNull();
+  });
+
   // Many user events through three property panels: near the default 5 s on a loaded
   // machine, so it timed out on CI (PR #50) and locally while the Python gate ran.
   it("edits a branch's routes and weights, a pool reference and a schedule's shifts", {

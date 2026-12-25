@@ -2,7 +2,7 @@
  * The Experiment screen (spec 3 "Screens" 4; `docs/design/flows.md` B9;
  * `docs/design/wireframes/04-experiment.svg`): an experiment's run length, settling-in time,
  * repeat runs, seed, how sure the likely range is and record interval (`set_experiment`),
- * its scenarios (`set_scenario`, `remove_scenario`), the model's objectives and constraints
+ * its scenarios (`set_scenario`, `remove_scenario`) and their order, the model's objectives and constraints
  * (`set_path`, `remove_path` on `/objectives` and `/constraints`) and the experiment's
  * search (`set_path`, `remove_path` on `/experiments/<n>/search`). Model edits only, through
  * the same session and rules as the Canvas (`ModelFrame.tsx`). An `optimization` model has
@@ -22,11 +22,13 @@ import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/Mo
 import { shown, splitQuantity, TIME_UNITS } from "../canvas/model";
 import { own } from "../canvas/own";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
+import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
 import {
   addScenarioPlan,
   appendPlan,
+  canOrder,
   clearFieldPlan,
   type ExperimentField,
   experimentPointer,
@@ -37,6 +39,7 @@ import {
   type MetricConstraint,
   type MetricObjective,
   metricNames,
+  moveScenarioPlan,
   nextName,
   parameterKind,
   renameObjectivePlan,
@@ -444,6 +447,16 @@ function Scenarios({
 }: Parts & { experiment: Experiment; scenarios: Scenario[] }) {
   const busy = useBusy();
   const columns = scenarioColumns(model, scenarios);
+  const ordered = canOrder(experiment);
+  const { row, controls, said } = useRowOrder({
+    names: scenarios.map((item) => item.id),
+    off: readOnly || busy,
+    onMove: (from, to) =>
+      void writes.edit(
+        `move scenario ${scenarios[from]?.id}`,
+        moveScenarioPlan(experiment.id, from, to),
+      ),
+  });
   return (
     <section className="experiment-section" aria-labelledby="scenarios-heading">
       <h3 className="heading" id="scenarios-heading">
@@ -459,6 +472,7 @@ function Scenarios({
           <table className="data-table">
             <thead>
               <tr>
+                {ordered ? <th scope="col">Order</th> : null}
                 <th scope="col">Scenario</th>
                 {columns.map((name) => (
                   <th key={name} scope="col" className="mono">
@@ -473,7 +487,8 @@ function Scenarios({
             <tbody>
               {scenarios.map((scenario, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: two scenarios may share an id until the service reports it
-                <tr key={`${scenario.id}-${index}`}>
+                <tr key={`${scenario.id}-${index}`} {...(ordered ? row(index) : {})}>
+                  {ordered ? <td>{controls(index)}</td> : null}
                   <th scope="row" className="mono">
                     {scenario.id}
                   </th>
@@ -526,6 +541,13 @@ function Scenarios({
             </tbody>
           </table>
           <p className="hint">One column per parameter; an empty cell uses its value.</p>
+          {ordered ? (
+            <p className="hint">
+              Results compare each scenario with those above it, as the lower one minus the upper
+              one, so the order sets the sign of a difference.
+            </p>
+          ) : null}
+          {said}
         </div>
       )}
       <FieldIssues issues={issues} />

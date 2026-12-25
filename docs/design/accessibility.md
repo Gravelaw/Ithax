@@ -82,6 +82,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 | Drag the canvas to pan | Click in the minimap; zoom buttons and "Fit" |
 | Shift+drag to box-select | Ctrl+click each block |
 | Resize a pane | The size menu: Narrow, Standard, Wide (Short, Standard, Tall for the problems list). Where a pane collapses, "Collapse" and "Expand" buttons |
+| Drag a scenario, or a route of a branch, to change the order | "Move up" and "Move down" on each row; the focus goes with the row, and a status message says its new place |
 
 ## Focus order
 
