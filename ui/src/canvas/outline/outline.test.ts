@@ -182,6 +182,22 @@ describe("the outline of a model", () => {
     expect(links(row(outline, "/objectives/0"))).toEqual(["/components/0"]);
   });
 
+  it("links the parameters a scenario sets and a search varies, and no other key", () => {
+    const outline = outlineOf(
+      {
+        parameters: { dose: { type: "number", value: 1 } },
+        experiments: [
+          { id: "try", scenarios: [{ id: "high", set: { dose: 2 } }], tags: { dose: "x" } },
+          { id: "best", search: { variables: ["dose"], objective: "dose" } },
+        ],
+      } as unknown as Model,
+      {},
+    );
+    expect(links(row(outline, "/experiments/0"))).toEqual(["/parameters/dose"]);
+    expect(lines(row(outline, "/experiments/0"))).toContain("Scenarios: (id high, set (dose 2))");
+    expect(links(row(outline, "/experiments/1"))).toEqual(["/parameters/dose"]);
+  });
+
   it("says a distribution by its name, and keeps a key a user named dist", () => {
     const settings = [
       { name: "time", kind: "distribution" },

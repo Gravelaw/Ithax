@@ -80,10 +80,13 @@ export function OutlineScreen({
     const row = rows.find((one) => one.path === path);
     if (row !== undefined) choose(row.key);
   };
-  /** The key of the first thing shown of the model's top-level `part`: a row, or a fact. */
-  const partKey = (part: string) =>
-    outline.sections.find(({ key }) => key === part)?.rows[0]?.key ??
-    (outline.facts.some(({ of }) => of === part) ? factKey(part) : HEADING);
+  /** The key of the first thing shown of the model's top-level `part`, if anything is, as
+   * nothing is of an empty list: a row, a single value or the heading. */
+  const partKey = (part: string) => {
+    const isShown = part === "meta" || outline.facts.some(({ of }) => of === part);
+    const row = outline.sections.find(({ key }) => key === part)?.rows[0];
+    return row?.key ?? (isShown ? factKey(part) : undefined);
+  };
   const changeKey = ({ ref }: Change) => {
     if (ref.kind === "top") return partKey(ref.key);
     const listed = outline.sections.filter(({ key }) => key === ref.key);
@@ -171,7 +174,7 @@ export function OutlineScreen({
                 rowAt(rows, issue.path) ??
                 rows.find(({ id, path }) => id === component && path.startsWith("/components/"));
               // A problem of the model itself shows the part it is in.
-              choose(row?.key ?? partKey(issue.path.split("/")[1] ?? ""));
+              choose(row?.key ?? partKey(issue.path.split("/")[1] ?? "") ?? HEADING);
             }}
           />
         </div>
