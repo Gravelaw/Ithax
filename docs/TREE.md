@@ -196,20 +196,20 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (2 open, 0 closed)
         - [ ] #127 Measure and optimize on low- and mid-tier hardware
         - [ ] #602 Spike: the AppImage under WSL 2, and a WebGL page in its window
-    - **M24 Spec 5: reliability, calculators and workforce** (open; 5 open, 6 closed issues)
+    - **M24 Spec 5: reliability, calculators and workforce** (open; 3 open, 8 closed issues)
       - Chores (1 open, 1 closed)
         - [ ] #784 M24: Stabilisation (fix-only)
         - [x] #777 Milestones may run in parallel when they do not share files; M24 runs beside M23i
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #766 Owner decision: what spec 5's preventive-replacement row checks, since no published cost-rate example was found (#239)
-      - Features (3 open, 4 closed)
+      - Features (1 open, 6 closed)
         - [ ] #286 M24: Spec 5 reliability, calculators and workforce
-        - [ ] #630 M24: inventory calculators on stockpyl
-        - [ ] #783 Calculator screen: a form for each calculator, with the answer and its citation
+        - [x] #630 M24: inventory calculators on stockpyl
         - [x] #779 Calculators: the routes, the MCP tools, and the NIOSH and SPAR-H calculators
         - [x] #780 Reliability calculators: life data, block diagrams, redundant MTTF and fault trees
         - [x] #781 Learning curve on `server`
         - [x] #782 Absenteeism on `resource_pool`
+        - [x] #783 Calculator screen: a form for each calculator, with the answer and its citation
       - Research (0 open, 1 closed)
         - [x] #778 M24 research note: a formula and a published worked example for each calculator
     - **M26 Spec 5: design studies and surrogates** (open; 9 open, 0 closed issues)

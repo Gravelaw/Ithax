@@ -84,7 +84,12 @@ Anything it can do, a script or an assistant can do through the same API.
 6. **Results:** the answer first, a sentence that states the model's key measure (planned for M21c, "The answer first"); then what to watch out for, plain-language findings, charts and tables; export to CSV and PDF.
    Every results page and exported PDF carries a footer: model name, run id, fidelity label, replications and confidence, engine name and version, and "Simulation results are estimates and carry no warranty."
    ("Results are the solver's answer to the model as written and carry no warranty." for an optimization; #426)
-7. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
+7. **Calculators** (`#/calculators`; #783, M24): the calculators of `GET /v1/calculators`, by domain, without a project (spec 5 "Service and MCP", Calculators).
+   Its form is drawn from the JSON Schema of the calculator's inputs, so a new calculator needs no code in the interface, and opens filled in from the published worked example.
+   The service checks the inputs: text that is no number is sent as typed, each issue shows at its field, and one about no single field shows by the buttons.
+   The answer is its values and tables, then the source of the formula; a change to a field takes the answer away, since it was to other inputs.
+   Nothing is stored: what was typed is kept until the screen is left.
+8. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
    Help (`#/help`, the navigation rail showing Settings as current), reached from Settings, About, holds "Open source licences": every package and engine the product uses, with its licence and authors, generated from the package's licence list and the installed packages, so it cannot drift (#89; owner decisions B4, C7 and F4, 2026-11-13).
    Help also holds "Connect an assistant" (planned for M28; spec 4 "Connecting an assistant"), and every sentence of the interface that says "with an assistant" links to it.
 
@@ -1176,6 +1181,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, the Calculators screen (#783, M24; `docs/decisions/2026-12-25-calculators-have-a-screen.md`): "Screens" adds it as item 7, and Settings becomes item 8.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
 
 2026-11-05, version 0.3, spec review council:
