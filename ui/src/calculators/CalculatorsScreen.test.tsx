@@ -6,7 +6,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { Calculated, Calculator, Issue } from "../api/types";
+import type { Calculated, Calculator, CalculatorIssue } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { FakeService } from "../test/fakes";
 import { CalculatorsScreen } from "./CalculatorsScreen";
@@ -94,7 +94,7 @@ const answer = (kind: string, own: Partial<Calculated> = {}): Calculated => ({
   ...own,
 });
 
-const issue = (path: string, message: string): Issue => ({
+const issue = (path: string, message: string): CalculatorIssue => ({
   code: "E412",
   severity: "error",
   component: null,

@@ -5,7 +5,7 @@
  * `schema.ts` (scripts/api_types.py, issue 250) and taken from there; M28 does this for all.
  */
 
-import type { ProjectEntry } from "./schema";
+import type { CalculatorCitation, ProjectEntry } from "./schema";
 
 /** A spec 1 issue object: the interface shows these as the service wrote them. */
 export interface Issue {
@@ -26,7 +26,13 @@ export interface ErrorBody {
 export type TierName = "low" | "mid" | "high";
 
 /** `GET /v1/system`, generated from the route's response model (`schema.ts`, issue 250). */
-export type { SystemInfo } from "./schema";
+export type {
+  Calculated,
+  CalculatedTable,
+  CalculatorCitation,
+  CalculatorIssue,
+  SystemInfo,
+} from "./schema";
 
 export type Domain = "process" | "optimization";
 
@@ -500,13 +506,6 @@ export interface CalculatorSchema {
   anyOf?: CalculatorSchema[];
 }
 
-/** Where a calculator's formula is published, and the worked example it is tested against. */
-export interface Citation {
-  formula: string;
-  example: string;
-  url: string | null;
-}
-
 /** An entry of `GET /v1/calculators`. */
 export interface Calculator {
   kind: string;
@@ -514,29 +513,9 @@ export interface Calculator {
   summary: string;
   domain: string;
   inputs: CalculatorSchema;
-  citation: Citation;
+  citation: CalculatorCitation;
   /** The inputs of the published worked example. */
   example: Record<string, unknown>;
-}
-
-export type CalculatedCell = number | string | null;
-
-export interface CalculatedTable {
-  name: string;
-  title: string;
-  columns: { name: string; title: string; unit: string | null }[];
-  rows: CalculatedCell[][];
-}
-
-/** The body of `POST /v1/calculators/{kind}`; `answer` is null when an issue is an error. */
-export interface Calculated {
-  kind: string;
-  answer: {
-    values: { name: string; title: string; value: CalculatedCell; unit: string | null }[];
-    tables: CalculatedTable[];
-  } | null;
-  citation: Citation;
-  issues: Issue[];
 }
 
 /** `GET /v1/licences`: everything the service runs on, with its licence and authors. */

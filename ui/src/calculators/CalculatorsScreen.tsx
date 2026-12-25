@@ -6,7 +6,13 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Calculated, CalculatedTable, Calculator, Citation, Issue } from "../api/types";
+import type {
+  Calculated,
+  CalculatedTable,
+  Calculator,
+  CalculatorCitation,
+  Issue,
+} from "../api/types";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { cellText, domainWords, type Fields, fieldsOf, headed, inputsOf, placeOf } from "./draft";
@@ -246,7 +252,7 @@ function AnswerTable({ table }: { table: CalculatedTable }) {
   );
 }
 
-function Source({ citation }: { citation: Citation }) {
+function Source({ citation }: { citation: CalculatorCitation }) {
   return (
     <section className="calculator-source" aria-label="Source">
       <h3 className="subheading">Source</h3>
