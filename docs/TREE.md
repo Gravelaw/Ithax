@@ -92,7 +92,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 10 open, 9 closed issues)
+    - **M23a Canvas for every model domain** (open; 9 open, 10 closed issues)
       - Chores (1 open, 2 closed)
         - [ ] #589 One request-ordering primitive for the interface's screens
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
@@ -112,8 +112,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #585 Canvas step 6: the stock-and-flow notation
         - [x] #586 Canvas step 7: the agents notation
         - [x] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
-      - Fixes and bugs (1 open, 0 closed)
-        - [ ] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
+      - Fixes and bugs (0 open, 1 closed)
+        - [x] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (1 open, 1 closed)
         - [ ] #590 Decide whether an edit answers with the whole model; cache the last load
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
@@ -380,11 +380,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (2 open, 0 closed)
         - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
         - [ ] #901 M35: A new domain is a folder (parent)
-    - **M36 Statistics, quality and money** (open; 2 open, 5 closed issues)
-      - Chores (1 open, 0 closed)
-        - [ ] #952 M36: Stabilisation (fix-only)
-      - Features (1 open, 4 closed)
-        - [ ] #905 M36: Statistics, quality and money (parent)
+    - **M36 Statistics, quality and money** (closed; 0 open, 7 closed issues)
+      - Chores (0 open, 1 closed)
+        - [x] #952 M36: Stabilisation (fix-only)
+      - Features (0 open, 5 closed)
+        - [x] #905 M36: Statistics, quality and money (parent)
         - [x] #948 Comparing groups and regression on statsmodels, and what an answer does not show
         - [x] #949 Control charts: single measurements, defect counts and share defective
         - [x] #950 Decision trees, loans and investments
