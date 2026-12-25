@@ -1,5 +1,5 @@
 {
-  "about": "Every component the Linux package bundles, with its licence (SPDX), checked against the installed package at build time by scripts/package_linux.py: each installed distribution must be listed here with its version, and each licence term must be in 'compatible', the terms judged compatible with distributing the whole under AGPL-3.0 (docs/research/spec-3-linux-packaging.md; docs/DECISIONS.md, 2026-11-09 · M11, The Linux package). Licences of distributions were read from their PyPI metadata (License-Expression, License, classifiers) and licence files on 2026-11-09. 'separate_process' lists terms that are not judged compatible for a combined work but may be distributed in code that runs only in its own process, never imported by Ithax: they are allowed only in a distribution recorded with \"invocation\": \"process\", whose licence texts and source pointers are in its 'notices' folder (spec 1 'Engine licence rule'; docs/decisions/2026-12-03-nonlinear-engine.md and 2026-12-04-pyscipopt-dependency.md).",
+  "about": "Every component the Linux package bundles, with its licence (SPDX), checked against the installed package at build time by scripts/package_linux.py: each installed distribution must be listed here with its version, and each licence term must be in 'compatible', the terms judged compatible with distributing the whole under AGPL-3.0 (docs/research/spec-3-linux-packaging.md; docs/DECISIONS.md, 2026-11-09 · M11, The Linux package). Licences of distributions were read from their PyPI metadata (License-Expression, License, classifiers) and licence files on 2026-11-09. 'windows_distributions' lists what only native Windows needs besides (#833), from the same metadata; the Linux package holds none of it. 'separate_process' lists terms that are not judged compatible for a combined work but may be distributed in code that runs only in its own process, never imported by Ithax: they are allowed only in a distribution recorded with \"invocation\": \"process\", whose licence texts and source pointers are in its 'notices' folder (spec 1 'Engine licence rule'; docs/decisions/2026-12-03-nonlinear-engine.md and 2026-12-04-pyscipopt-dependency.md).",
   "compatible": [
     "0BSD",
     "Apache-2.0",
@@ -27,6 +27,16 @@
     "EPL-1.0",
     "EPL-2.0"
   ],
+  "windows_distributions": {
+    "colorama": {
+      "version": "0.4.6",
+      "licence": "BSD-3-Clause"
+    },
+    "pywin32": {
+      "version": "312",
+      "licence": "PSF-2.0"
+    }
+  },
   "python": {
     "name": "CPython",
     "version": "3.13.16",
