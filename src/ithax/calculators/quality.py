@@ -191,8 +191,9 @@ def _not_shown(count: int, out: Sequence[int], rules: str, notes: _Notes) -> lis
             f"With {count:,} points, fewer than {_ENOUGH}, these are trial limits, which will move "
             "as more points come in."
         )
-    # A run may signal though no point can lie outside; of so few points, none can.
-    runs = rules == "all" and (notes.unable is None or count >= _CAN_SIGNAL)
+    # Where no point can lie outside, a run may still signal: surely so of more than eight points,
+    # eight of which may lie on one side of the centre. Of fewer it is said when one did.
+    runs = rules == "all" and (notes.unable is None or bool(out) or count > 8)
     few = None if notes.few is None else f"Fewer than {_FEW_EXPECTED} {notes.few}"
     if few is not None and notes.unable is None:
         told.append(

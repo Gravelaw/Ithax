@@ -309,3 +309,22 @@ def test_a_chart_of_all_rules_never_says_it_looks_for_points_outside_only() -> N
         short = DEFECTS.calculate({"defects": [9] * (count - 1) + [8], "rules": "all"}).answer
         assert answer is not None and short is not None
         assert "looks only" not in " ".join([*answer.not_shown, *short.not_shown])
+
+
+@pytest.mark.parametrize(
+    ("defective", "inspected", "warned"),
+    [
+        ([9, 9, 0, 0], [9] * 4, True),
+        ([0, 1, 0, 1, 0], [1] * 5, False),
+        ([0, 1] * 5, [1] * 10, True),
+    ],
+)
+def test_small_samples_warn_of_runs_by_chance_only_where_a_run_can_signal(
+    defective: list[int], inspected: list[int], warned: bool
+) -> None:
+    """Found in review: four samples signalled unwarned, and five that cannot were warned."""
+    given = {"defective": defective, "inspected": inspected, "rules": "all"}
+    answer = DEFECTIVES.calculate(given).answer
+    assert answer is not None and value(answer, "verdict") != "yes"
+    told = " ".join(answer.not_shown)
+    assert ("come up by chance" in told) == ("make more signals" in told) == warned
