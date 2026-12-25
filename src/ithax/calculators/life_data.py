@@ -30,8 +30,8 @@ _FIELDS = ("mean", "sd", "shape", "scale")
 
 @dataclass(frozen=True)
 class _Fitted:
-    """A family's spec 1 fields in the unit given, and how well it fits; without ``fields`` when
-    the optimiser found none."""
+    """A family's spec 1 fields in the unit given, those too large for a number left out, and how
+    well it fits; with nothing when the optimiser found no fit."""
 
     family: str
     fields: Mapping[str, float]
@@ -45,8 +45,11 @@ class _Fitted:
 
 def _lognormal(sigma: float, _: float, scale: float) -> dict[str, float]:
     # scipy: s = sigma and scale = exp(mu); the variable's own mean and sd, as model.fit gives.
-    mean = scale * math.exp(sigma * sigma / 2)
-    return {"mean": mean, "sd": mean * math.sqrt(math.expm1(sigma * sigma))}
+    try:
+        mean = scale * math.exp(sigma * sigma / 2)
+        return {"mean": mean, "sd": mean * math.sqrt(math.expm1(sigma * sigma))}
+    except OverflowError:  # the fit stands, and is compared with the others
+        return {}
 
 
 def _weibull(shape: float, _: float, scale: float) -> dict[str, float]:
@@ -92,9 +95,10 @@ def _fitted(family: str, failed: Sequence[float], removed: Sequence[float]) -> _
     likely = float(law.logpdf(ends, *given).sum() + law.logsf(stays, *given).sum())
     likely -= len(failed) * math.log(largest)
     fields = {key: value if key == "shape" else value * largest for key, value in fields.items()}
-    if not all(math.isfinite(value) for value in (likely, *fields.values())):
+    if not math.isfinite(likely):
         return _Fitted(family, {})
-    return _Fitted(family, fields, likely, 2 * len(fields) - 2 * likely)
+    fields = {key: value for key, value in fields.items() if math.isfinite(value)}
+    return _Fitted(family, fields, likely, 2 * (1 if family == "exponential" else 2) - 2 * likely)
 
 
 def _life_data(values: Mapping[str, Any], problems: Problems) -> Answer | None:

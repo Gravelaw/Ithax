@@ -106,4 +106,9 @@ def test_a_family_whose_fit_fails_has_no_numbers(monkeypatch: pytest.MonkeyPatch
 
 
 def test_a_lognormal_too_wide_for_a_number_has_none() -> None:
+    """Found in review: its likelihood is a number, so it is compared, here as the best."""
     assert fits([1e-9, 1e-9, 1e-9, 2e-9], [1e12] * 40)["lognormal"]["mean"] is None
+    found = fits([1, 3], [1e5] * 500)
+    assert next(iter(found)) == "lognormal" and found["lognormal"]["sd"] is None
+    assert found["lognormal"]["aic"] == pytest.approx(45.680, abs=1e-3)
+    assert found["weibull"]["aic"] == pytest.approx(45.867, abs=1e-3)
