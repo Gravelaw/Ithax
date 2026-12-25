@@ -2,7 +2,9 @@
 
 A calculator is a closed-form formula or a published empirical law. It names its formula's
 source and a published worked example, whose inputs are its ``example`` and whose known answer a
-test checks. It stores nothing.
+test checks. It stores nothing. One that wraps an engine is worked out in a child process within
+its ``limits`` (``ithax.calculators.bounded``), since no list length bounds what a fault tree or
+a fit takes.
 """
 
 from __future__ import annotations
@@ -12,7 +14,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeAlias
 
+from ithax.calculators.answers import NO_ANSWER, Answer, Cell, Column, Table, Value
+from ithax.calculators.bounded import calculate_in_child
 from ithax.calculators.fields import Field, Group, Problems, read_inputs
+from ithax.model.bounded_child import ChildLimits
 from ithax.model.issues import Issue
 
 __all__ = [
@@ -27,12 +32,6 @@ __all__ = [
     "Value",
 ]
 
-#: A calculator cannot answer inputs it accepts: past its time or memory limit, or the formula
-#: has no finite answer for them.
-NO_ANSWER = "E413"
-
-Cell: TypeAlias = float | str | None
-
 
 @dataclass(frozen=True)
 class Citation:
@@ -41,42 +40,6 @@ class Citation:
     formula: str
     example: str
     url: str | None = None
-
-
-@dataclass(frozen=True)
-class Value:
-    """One number or word of an answer. ``unit`` is an SI symbol, ``1`` for a number with none
-    (as in a results table), or a unit the inputs chose, such as ``lb``; ``None`` for a word."""
-
-    name: str
-    title: str
-    value: Cell
-    unit: str | None = "1"
-
-
-@dataclass(frozen=True)
-class Column:
-    name: str
-    title: str
-    unit: str | None = "1"
-
-
-@dataclass(frozen=True)
-class Table:
-    name: str
-    title: str
-    columns: tuple[Column, ...]
-    rows: tuple[tuple[Cell, ...], ...]
-
-
-@dataclass(frozen=True)
-class Answer:
-    values: tuple[Value, ...]
-    tables: tuple[Table, ...] = ()
-
-    def cells(self) -> list[Cell]:
-        shown = [item.value for item in self.values]
-        return shown + [cell for table in self.tables for row in table.rows for cell in row]
 
 
 @dataclass(frozen=True)
@@ -102,6 +65,8 @@ class Calculator:
     citation: Citation
     example: Mapping[str, Any]
     compute: Compute
+    #: The bounds of the child process that works it out; ``None`` for a formula worked out here.
+    limits: ChildLimits | None = None
 
     def entry(self) -> dict[str, Any]:
         """The calculator as ``GET /v1/calculators`` lists it."""
@@ -119,6 +84,17 @@ class Calculator:
         """The answer to ``inputs``, whatever they hold. Never raises."""
         problems = Problems()
         values = read_inputs(self.fields, inputs, self.title, problems)
+        if values is not None and self.limits is not None:
+            answer = calculate_in_child(self.kind, inputs, self.limits, problems)
+            return Calculation(answer, tuple(problems.issues))
+        return self._computed(values, problems)
+
+    def calculate_here(self, inputs: object) -> Calculation:
+        """``calculate`` without a child process: what the child itself runs."""
+        problems = Problems()
+        return self._computed(read_inputs(self.fields, inputs, self.title, problems), problems)
+
+    def _computed(self, values: Mapping[str, Any] | None, problems: Problems) -> Calculation:
         answer = None if values is None else self.compute(values, problems)
         if answer is not None and not _finite(answer.cells()):
             problems.add(

@@ -31,3 +31,6 @@ one of the options, and adds it in one step.
 ## Dependencies added
 
 None.
+
+- 2026-12-25, as built (#792): times and rates are compared by the decimals they are written with, not
+  as seconds in floating point.

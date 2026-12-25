@@ -1,8 +1,10 @@
-# Build backend for the ithax wheel, for pip's isolated build (PIP_CONSTRAINT), so the
-# package build uses the versions it was made with (scripts/package_linux.py).
+# Build backends for pip's isolated builds, so the package build uses the versions it was made
+# with (scripts/package_linux.py): hatchling and its needs for the ithax wheel, setuptools for
+# the distributions PyPI has no wheel of (SOURCE_ONLY).
 hatchling==1.33.0
 packaging==26.3
 pathspec==1.1.1
 pluggy==1.7.0
+setuptools==84.2.1
 tomlkit==0.15.2
 trove-classifiers==2026.9.21.13

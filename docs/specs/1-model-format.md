@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.50 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.51 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -880,9 +880,6 @@ Unreleased:
 
 - 2026-12-25, a server's learning curve (#781; spec 5 "People in models" (a), M24; `docs/decisions/2026-12-25-learning-curve-counts-services-started.md`): format 0.19, the next minor after 0.18; "Versioning" makes this reader 0.19, whose addition is a server's `learning_rate`, above 0 and at most 1; the W201 row says how a server that learns is counted.
 - 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24; `docs/decisions/2026-12-25-absenteeism-is-drawn-per-shift.md`): format 0.20, the next minor after 0.19; "Versioning" makes this reader 0.20, whose addition is a pool's `absenteeism`; the E123 row adds its `shift` beside a schedule; the W201 row takes the mean capacity of such a pool less its absent units.
-- 2026-12-25, numbers too far apart for a solver (#787, M23i; `docs/decisions/2026-12-25-a-warning-for-numbers-far-apart.md`): "Validation issues" adds W520.
-- 2026-12-25, a capacity and its shifts (#803, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Validation issues" adds W206, and W201's hint names the setting that holds the block back; its arrivals are averaged over the run when that is shorter than a period, as the capacity already was.
-- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -1174,3 +1171,9 @@ Unreleased:
   Version 1.50.
 - 2026-12-24, M23h closed (#748): "Run folder and results" no longer calls a run folder as outside input planned, since its bounds are built; it says that `collect` reads its `engine/` files under the run's limits, without the check of the footer (#770); the acceptance row on a run folder's Parquet files says the same and names its tests.
   Version 1.50.
+- 2026-12-25, no plan that breaks its own limits (#787, M23i; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`): "Validation issues" adds E524, and "Manifest values" names it among the issues a run fails with.
+  Version 1.51.
+- 2026-12-25, a capacity and its shifts (#803, M23i; `docs/decisions/2026-12-25-what-holds-a-station-back.md`): "Validation issues" adds W206, and W201's hint names the setting that holds the block back; its arrivals are averaged over the run when that is shorter than a period, as the capacity already was.
+  Version 1.51.
+- 2026-12-25, numbers too far apart for a solver (#787, M23i; `docs/decisions/2026-12-25-a-warning-for-numbers-far-apart.md`): "Validation issues" adds W520.
+  Version 1.51.
