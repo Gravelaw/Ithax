@@ -174,7 +174,7 @@ export function MarkButtons({ item, subject }: { item: Change; subject: string }
     <span className="mark-buttons nodrag nopan">
       <button
         type="button"
-        className="small-button"
+        className="secondary small-button"
         aria-label={`Accept the change to ${subject}`}
         {...lock(actions.readOnly, busy)}
         onPointerDown={stop}
@@ -188,7 +188,7 @@ export function MarkButtons({ item, subject }: { item: Change; subject: string }
       </button>
       <button
         type="button"
-        className="small-button"
+        className="secondary small-button"
         aria-label={`Reject the change to ${subject}`}
         {...lock(actions.readOnly, busy)}
         onPointerDown={stop}

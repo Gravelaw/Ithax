@@ -21,29 +21,6 @@
   --space-7: 3rem;
   --radius-control: 0.5rem;
   --radius-card: 0.875rem;
-  --shadow: 0 1px 2px rgb(52 69 76 / 0.08), 0 4px 14px rgb(52 69 76 / 0.1);
-  --duration: 150ms;
-}
-
-:root[data-theme="dark"] {
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.4);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] {
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.4);
-  }
-}
-
-:root[data-motion="off"],
-:root[data-motion="reduced"] {
-  --duration: 0ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root[data-motion="system"] {
-    --duration: 0ms;
-  }
 }
 
 *,
@@ -59,7 +36,7 @@ body {
 }
 
 body {
-  background: var(--color-surface);
+  background: var(--color-canvas);
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: 0.875rem;
@@ -148,7 +125,7 @@ a {
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: "rail top" "rail main";
   height: 100%;
-  background: var(--color-surface);
+  background: var(--color-canvas);
   /* The window's width for the screens' stacking rules. In a container query a rem is the
      root's, so the text-size setting narrows the window; in a media query it is the browser's
      and the setting is ignored (issue 710). `app/narrow.ts` measures the same for the Canvas. */
@@ -190,7 +167,7 @@ a {
 }
 
 .rail-item[aria-current="page"] {
-  background: var(--color-surface);
+  background: var(--color-selected);
   border-left-color: var(--color-accent);
   color: var(--color-text);
   font-weight: 700;
@@ -213,7 +190,7 @@ a {
   gap: var(--space-2) var(--space-4);
   min-height: 3.25rem;
   padding: var(--space-2) var(--space-5);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-raised);
   background: var(--color-surface);
 }
 
@@ -243,7 +220,7 @@ a {
   grid-area: main;
   overflow: auto;
   padding: var(--space-5) var(--space-6);
-  background: var(--color-surface);
+  background: var(--color-canvas);
 }
 
 /* Controls. */
@@ -262,7 +239,6 @@ button {
   border-radius: 999px;
   font-weight: 700;
   cursor: pointer;
-  transition: filter var(--duration);
 }
 
 .primary {
@@ -333,7 +309,7 @@ button {
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   cursor: pointer;
 }
@@ -358,7 +334,7 @@ button {
   display: grid;
   place-items: center;
   padding: var(--space-4);
-  background: rgb(0 0 0 / 0.4);
+  background: var(--scrim);
   z-index: 10;
 }
 
@@ -366,11 +342,12 @@ button {
   width: min(37.5rem, 100%);
   max-height: 100%;
   overflow: auto;
+  border: 1px solid var(--overlay-border);
   padding: var(--space-6);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-overlay);
   color: var(--color-text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-dialog);
 }
 
 .dialog .subheading {
@@ -457,12 +434,12 @@ button {
   width: 100%;
   min-height: 9rem;
   padding: var(--space-5);
-  border: 1px solid var(--color-border-strong);
+  border: none;
   border-radius: var(--radius-card);
   background: var(--color-surface);
   color: var(--color-text);
   text-align: left;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-raised);
   cursor: pointer;
 }
 
@@ -505,7 +482,7 @@ button {
   padding: var(--space-3);
   border-radius: var(--radius-card);
   background: var(--color-surface);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-raised);
 }
 
 .recent {
@@ -515,7 +492,7 @@ button {
   padding: var(--space-4);
   border-radius: var(--radius-card);
   background: var(--color-surface);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-raised);
 }
 
 .projects {
@@ -533,7 +510,7 @@ button {
   gap: 0.125rem;
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-strong);
+  border: none;
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
@@ -559,10 +536,6 @@ button {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-}
-
-.project:hover {
-  background: var(--color-surface-alt);
 }
 
 .project[aria-disabled="true"] {

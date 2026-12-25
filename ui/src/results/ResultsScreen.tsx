@@ -679,7 +679,12 @@ function Searches({
         <p className="notice" role="status">
           <span>{used.text}</span>{" "}
           {undoable ? (
-            <button type="button" onClick={undo} aria-disabled={using || undefined}>
+            <button
+              type="button"
+              className="secondary small-button"
+              onClick={undo}
+              aria-disabled={using || undefined}
+            >
               Undo
             </button>
           ) : (
