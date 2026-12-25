@@ -5,16 +5,18 @@ of PR #539; openpyxl since #561).
 (``bounded_child.limit_self``: its data segment to ``N`` bytes and its processor time to
 ``S`` s where the platform has ``resource``, and on Linux its life to its parent's; Windows
 has no such limits here, and its packaging is deferred, owner decision B4), then reads its
-standard input: a JSON line, ``{"format", "sheet", "decoded"}`` (``data_files.reader_request``),
-and the file's bytes. ``data_files.read_here`` reads them as ``xlsx``, from the worksheet named
-(``null`` for the first), or as ``parquet``, what it decodes to capped at ``decoded`` bytes. It
-writes one JSON line, its preview bounded (``cut_preview``: at most ``PREVIEW_CELLS`` cells,
-text cut to ``PREVIEW_CHARACTERS`` characters or fewer), then each number column's values as
-little-endian float64:
+standard input: a JSON line, ``{"format", "sheet", "decoded", "preview"}``
+(``data_files.reader_request``), and the file's bytes. ``data_files.read_here`` reads them as
+``xlsx``, from the worksheet named (``null`` for the first), or as ``parquet``, what it decodes
+to capped at ``decoded`` bytes, and keeps the first ``preview`` records. It writes one JSON line,
+its preview bounded (``cut_preview``: at most ``PREVIEW_CELLS`` cells, text cut to
+``PREVIEW_CHARACTERS`` characters or fewer), then each number column's values as little-endian
+float64:
 
 - ``{"records": n, "columns": [{"name", "type", "numbers": count}, ...], "preview": [...],
-  "sheet": name or null, "sheets": [...]}`` for a table, the values of each column in order
-  after the line;
+  "first": n, "rows": [...], "sheet": name or null, "sheets": [...]}`` for a table, ``first`` the
+  number in the file of the row after the header, ``rows`` those of the preview's records,
+  the values of each column in order after the line;
 - ``{"refused": {"message", "hint", "kind", "sheets"}}`` for a refusal, its ``kind``
   ``content``, ``sheet`` (a worksheet the workbook lacks), ``failed`` (the
   decoder, for no known cause) or ``stopped`` (a ``MemoryError``);
@@ -75,7 +77,7 @@ def _answer_line(table: Table) -> bytes | None:
     whose cells number at most ``PREVIEW_CELLS``, their text cut to fit the smaller of
     ``PREVIEW_TEXT_BYTES`` and what the line leaves once the names and the preview's other
     values are written."""
-    head = {
+    head: dict[str, object] = {
         "records": table.records,
         "columns": [
             {"name": column.name, "type": column.type, "numbers": len(column.values)}
@@ -83,13 +85,18 @@ def _answer_line(table: Table) -> bytes | None:
         ],
         "sheet": table.sheet,
         "sheets": list(table.sheets),
+        "first": table.first,
+        "rows": [],
     }
     if len(_line({**head, "preview": []})) > ANSWER_LINE_BYTES:
         return None
-    kept = table.preview[: PREVIEW_CELLS // max(len(table.columns), 1)]
+    most = PREVIEW_CELLS // max(len(table.columns), 1)
+    kept, head["rows"] = table.preview[:most], list(table.rows[:most])
     untexted = [["" if isinstance(cell, str) else cell for cell in row] for row in kept]
     room = ANSWER_LINE_BYTES - len(_line({**head, "preview": untexted}))
-    return _line({**head, "preview": cut_preview(kept, min(PREVIEW_TEXT_BYTES, room))})
+    preview = cut_preview(kept, min(PREVIEW_TEXT_BYTES, room))
+    head["rows"] = table.rows[: len(preview)]
+    return _line({**head, "preview": preview})
 
 
 def _refusal(refused: UnreadableData) -> bytes:
@@ -125,7 +132,9 @@ def main(
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            table = read_here(raw, asked["format"], asked["sheet"], asked["decoded"])
+            table = read_here(
+                raw, asked["format"], asked["sheet"], asked["decoded"], asked["preview"]
+            )
         line = _answer_line(table)
     except UnreadableData as refused:
         sink.write(_refusal(refused))
