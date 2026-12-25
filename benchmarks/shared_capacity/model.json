@@ -174,7 +174,7 @@
         },
         "time_to_repair": {
           "dist": "constant",
-          "value": "33 min"
+          "value": "44 min"
         }
       }
     },

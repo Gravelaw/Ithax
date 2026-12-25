@@ -85,6 +85,8 @@ M20_OPTIMIZATION_CASES = {
     "server_count",
     "two_sites",
 }
+# A quantity linked to a yes/no decision by a very large limit (#787, #846).
+M23_OPTIMIZATION_CASES = {"linked_decision"}
 # The M5 simulation-based search (AKS-109).
 M5_SEARCH_CASES = {"machine_count"}
 M2_BLOCKS = {"source", "server", "delay", "branch", "sink"}
@@ -129,8 +131,12 @@ STATED_SETTINGS = {
 }
 
 #: The warnings a model is meant to load with, by its name: one unit of several failing is
-#: what the lines with a failure are about (W203).
-STATED_WARNINGS = {"Features that share capacity benchmark": {"W203"}}
+#: what the lines with a failure are about (W203), and a very large limit what a linked
+#: decision is (W520).
+STATED_WARNINGS = {
+    "Features that share capacity benchmark": {"W203"},
+    "Quantity linked to a yes/no decision benchmark": {"W520"},
+}
 
 MILESTONE = re.compile(r"^M(\d+)$")
 
@@ -464,7 +470,12 @@ def test_the_four_m5_optimization_cases_exist() -> None:
     """Spec 2 "Benchmark definitions": product mix, knapsack, assignment and diet."""
     assert M5_OPTIMIZATION_CASES <= set(CASES)
     found = {case for case in CASES if is_optimization(read_case(case)[0])}
-    assert found == M5_OPTIMIZATION_CASES | M10_OPTIMIZATION_CASES | M20_OPTIMIZATION_CASES
+    assert found == (
+        M5_OPTIMIZATION_CASES
+        | M10_OPTIMIZATION_CASES
+        | M20_OPTIMIZATION_CASES
+        | M23_OPTIMIZATION_CASES
+    )
 
 
 def test_the_m10_transport_case_uses_the_indexed_layout() -> None:
@@ -557,6 +568,45 @@ def test_each_pair_that_shares_capacity_has_a_known_wait(one: str, other: str) -
     }
     assert {name for name, there in has.items() if there} == {one, other}
     assert f"{line}.wait.mean" in {row.metric for row in expected}
+
+
+def without(document: Mapping[str, Any], line: str, feature: str) -> dict[str, Any]:
+    """The model with one of the features of ``line`` taken away."""
+    changed: dict[str, Any] = copy.deepcopy(dict(document))
+    parts = {item["id"]: item for item in changed["components"]}
+    gone = {"failure": f"{line}_failure", "shift": f"{line}_shift", "pool": f"{line}_crew"}
+    if feature == "blocking":
+        parts[f"{line}_pack"]["params"]["queue_capacity"] = 4
+    else:
+        parts.pop(gone[feature])
+    if feature == "pool":
+        parts.pop(f"{line}_shift", None)  # the pool's own
+        del parts[line]["params"]["pool"]
+    changed["components"] = list(parts.values())
+    return changed
+
+
+@pytest.mark.benchmark
+def test_each_feature_of_a_pair_changes_its_answer(tmp_path: Path) -> None:
+    """Review of #846: one line gave the same wait and time with no failure at all."""
+    document, expected = read_case("shared_capacity")
+    for one, other in itertools.combinations(("failure", "shift", "pool", "blocking"), 2):
+        line = f"{one}_{other}"
+        rows = [row for row in expected if row.metric.startswith((f"{line}.", f"{line}_out."))]
+        assert len(rows) == 2
+        for feature in (one, other):
+            model = load_document(without(document, line, feature)).model
+            assert model is not None
+            adapter = select_adapter(model.domain, model.run.engine).adapter
+            assert adapter is not None
+            folder = tmp_path / f"{line}-{feature}"
+            adapter.translate(model, "benchmark", folder)
+            adapter.run(folder, lambda progress: None, threading.Event(), 1)
+            table = adapter.collect(folder).tables["replications"].to_pylist()
+            found = {row["metric"]: row["value"] for row in table}
+            assert any(
+                four_figures(found[row.metric]) != four_figures(row.value) for row in rows
+            ), f"{line} without its {feature}"
 
 
 def test_every_m2_block_appears_in_an_m2_benchmark() -> None:

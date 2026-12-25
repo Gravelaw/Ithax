@@ -31,14 +31,14 @@
     "metric": "failure_blocking.wait.mean",
     "value": 450.0,
     "method": "exact",
-    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; two units before a pack server of one unit, 15 min each and no queue; a unit fails at 12 and is repaired at 45. a is served 0-10 and packed 10-25. b ends at 11 and is refused until 25, packed 25-40. c starts at 10, is suspended at 12 with 8 left, goes on 45-53 and is packed 55-70. b's unit is free at 25, so d is served 25-35, refused, and packed 40-55. Waits 0, 0, 8, 22 min.",
+    "source": "Worked by hand, item by item (#846). Times in min after the first arrival; items a, b, c, d arrive at 0, 1, 2, 3; two units before a pack server of one unit, 15 min each and no queue; a unit fails at 12 and is repaired at 56. a is served 0-10 and packed 10-25. b ends at 11 and is refused until 25, packed 25-40. c starts at 10, is suspended at 12 with 8 left, goes on 56-64 and is packed 64-79. b's unit is free at 25, so d is served 25-35, refused, and packed 40-55. Waits 0, 0, 8, 22 min.",
     "milestone": "M23"
   },
   {
     "metric": "failure_blocking_out.cycle_time.mean",
-    "value": 2760.0,
+    "value": 2895.0,
     "method": "exact",
-    "source": "The same hand calculation: times in the model 25, 39, 68, 52 min.",
+    "source": "The same hand calculation: times in the model 25, 39, 77, 52 min.",
     "milestone": "M23"
   },
   {

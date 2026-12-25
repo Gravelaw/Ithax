@@ -1,0 +1,30 @@
+[
+  {
+    "metric": "objective",
+    "value": 69.0,
+    "method": "sig_figs_4",
+    "source": "Both choices worked out: open the route and ship all 29, 40 + 29 x 1 = 69, or buy all, 29 x 3 = 87; with the route open shipping one more always saves 2. Before #787 the answer was 29, with the route closed and 29 shipped.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "variables.open",
+    "value": 1.0,
+    "method": "sig_figs_4",
+    "source": "Both choices worked out: open the route and ship all 29, 40 + 29 x 1 = 69, or buy all, 29 x 3 = 87; with the route open shipping one more always saves 2. Before #787 the answer was 29, with the route closed and 29 shipped.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "variables.ship",
+    "value": 29.0,
+    "method": "sig_figs_4",
+    "source": "Both choices worked out: open the route and ship all 29, 40 + 29 x 1 = 69, or buy all, 29 x 3 = 87; with the route open shipping one more always saves 2. Before #787 the answer was 29, with the route closed and 29 shipped.",
+    "milestone": "M23"
+  },
+  {
+    "metric": "variables.buy",
+    "value": 0.0,
+    "method": "sig_figs_4",
+    "source": "Both choices worked out: open the route and ship all 29, 40 + 29 x 1 = 69, or buy all, 29 x 3 = 87; with the route open shipping one more always saves 2. Before #787 the answer was 29, with the route closed and 29 shipped.",
+    "milestone": "M23"
+  }
+]
