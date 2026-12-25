@@ -20,6 +20,7 @@ from pathlib import Path
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.process.translate import read_input, write_input
+from ithax.engines.run_tables import read_run_table
 from ithax.files import remove
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
@@ -92,10 +93,8 @@ class ProcessAdapter:
     def collect(self, workdir: Path) -> Results:
         """The ``replications`` and ``timeseries`` tables ``run`` wrote;
         ``FileNotFoundError`` when ``run`` did not finish."""
-        import pyarrow.parquet as pq
-
         from ithax.engines.process.runner import REPLICATIONS_SCHEMA, TIMESERIES_SCHEMA
 
-        replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
-        timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
+        replications = read_run_table(workdir / REPLICATIONS_FILE, REPLICATIONS_SCHEMA)
+        timeseries = read_run_table(workdir / TIMESERIES_FILE, TIMESERIES_SCHEMA)
         return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])

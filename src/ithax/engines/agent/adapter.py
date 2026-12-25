@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
+from ithax.engines.run_tables import read_run_table
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
     TIMESERIES_SCHEMA,
@@ -141,10 +142,8 @@ class MesaAdapter:
 
     def collect(self, workdir: Path) -> Results:
         """The two tables ``run`` wrote; ``FileNotFoundError`` when ``run`` did not finish."""
-        import pyarrow.parquet as pq
-
-        replications = pq.read_table(workdir / REPLICATIONS_FILE, schema=REPLICATIONS_SCHEMA)
-        timeseries = pq.read_table(workdir / TIMESERIES_FILE, schema=TIMESERIES_SCHEMA)
+        replications = read_run_table(workdir / REPLICATIONS_FILE, REPLICATIONS_SCHEMA)
+        timeseries = read_run_table(workdir / TIMESERIES_FILE, TIMESERIES_SCHEMA)
         method = read_json_object_file(workdir / INPUT_FILE)["method"]
         tables = {"replications": replications, "timeseries": timeseries}
         return Results(tables=tables, warnings=[], method=method)
