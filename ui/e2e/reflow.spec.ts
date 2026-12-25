@@ -57,18 +57,19 @@ async function layout(page: Page, grid: string) {
   return page.locator(grid).evaluate((element) => {
     const main = document.querySelector("main") as HTMLElement;
     const box = element.getBoundingClientRect();
+    // An empty notices area is not drawn, so it is no column.
+    const parts = [...element.children]
+      .filter((child) => getComputedStyle(child).display !== "none")
+      .map((child) => {
+        const part = child.getBoundingClientRect();
+        return { left: part.left, right: part.right, width: part.width };
+      });
     return {
-      columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
+      columns: new Set(parts.map((part) => Math.round(part.left))).size,
       sideways: main.scrollWidth - main.clientWidth,
       width: box.width,
       room: main.clientWidth,
-      // An empty notices area is not drawn, so it is no column.
-      parts: [...element.children]
-        .filter((child) => getComputedStyle(child).display !== "none")
-        .map((child) => {
-          const part = child.getBoundingClientRect();
-          return { left: part.left, right: part.right, width: part.width };
-        }),
+      parts,
     };
   });
 }

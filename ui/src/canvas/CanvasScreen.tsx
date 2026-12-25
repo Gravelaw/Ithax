@@ -62,6 +62,7 @@ import { LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { useLessonFor } from "../learn/LearnContext";
 import { StepCard } from "../learn/StepCard";
+import { expanded, limitsOf } from "../panes/sizes";
 import { useSettings } from "../settings/SettingsContext";
 import { SETTLE_LIMIT_MS } from "../theme/motion";
 import {
@@ -121,7 +122,16 @@ import { undoSteps, useSession } from "./useSession";
  */
 const margin = (share: number): `${number}%` => `${(50 * share) / (1 + share)}%`;
 const FIT = { padding: margin(0.1) };
-const OPENING_FIT = { maxZoom: 1, padding: margin(0.15) };
+const OPENING = 0.15;
+function openingFit(canvas: HTMLElement | null, list: number) {
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const share = OPENING / 2 / (1 + OPENING);
+  const bottom = Math.round((canvas?.clientHeight ?? 0) * share + list * rem);
+  return {
+    maxZoom: 1,
+    padding: { x: margin(OPENING), top: margin(OPENING), bottom: `${bottom}px` as const },
+  };
+}
 
 export { NOTICE_MS, runBlocked, WAIT } from "./Toolbar";
 
@@ -500,7 +510,7 @@ function ProcessCanvas({
   session,
   types,
 }: ProcessProps) {
-  const { settings, save } = useSettings();
+  const { settings, save, setPane } = useSettings();
   const flow = useReactFlow();
   const glide = useGlide();
   const readOnly = state.failing;
@@ -592,12 +602,15 @@ function ProcessCanvas({
     return () => cancelAnimationFrame(frame);
   }, [nodes, focusAfter]);
 
-  // On opening, the view fits the whole model once its blocks are measured.
+  // On opening, the view fits the whole model once its blocks are measured. Until the first
+  // check is answered, it leaves the room the problems list then takes.
+  const list = settings.panes?.problems ?? {};
+  const listRoom = list.collapsed ? 0 : (list.size ?? limitsOf("problems").standard);
   const fitted = useFitOnce(
     components(model).length === 0,
     nodes.length > 0 && nodes.every((node) => node.measured),
     nodes,
-    () => flow.fitView(OPENING_FIT),
+    () => flow.fitView(openingFit(area.current, state.checking ? listRoom : 0)),
   );
 
   // Notices go after 8 seconds (or at the next one).
@@ -1157,7 +1170,10 @@ function ProcessCanvas({
             type="button"
             id="run-reason"
             className="link run-reason run-reason-error"
-            onClick={() => problems.current?.focus()}
+            onClick={() => {
+              setPane("problems", expanded);
+              problems.current?.focus();
+            }}
           >
             {blocked.reason}
           </button>

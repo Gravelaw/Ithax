@@ -75,6 +75,7 @@ import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
+import { Pane } from "../panes/Pane";
 import { unitWords } from "../results/display";
 import { useFileDraft, useFileDraftMap } from "./fileDraft";
 import { DELIMITERS, ENCODINGS } from "./readAs";
@@ -697,10 +698,20 @@ function DataParts({
           </>
         )}
       </section>
-      <section className="fit-panel" aria-labelledby="fit-heading">
-        <h2 className="heading" id="fit-heading">
-          {chosenColumn === null ? "Fit a distribution" : `Fit a distribution to ${chosenColumn}`}
-        </h2>
+      <Pane
+        name="data-fit"
+        side="right"
+        called="the fit pane"
+        collapses={false}
+        as="section"
+        className="fit-panel"
+        aria-labelledby="fit-heading"
+        title={
+          <h2 className="heading" id="fit-heading">
+            {chosenColumn === null ? "Fit a distribution" : `Fit a distribution to ${chosenColumn}`}
+          </h2>
+        }
+      >
         <button
           type="button"
           className="secondary"
@@ -725,7 +736,7 @@ function DataParts({
         <button type="button" className="link" onClick={onCanvas}>
           Go to the canvas
         </button>
-      </section>
+      </Pane>
       <Presence>
         {removing !== null ? (
           <RemoveDialog name={removing} onCancel={() => setRemoving(null)} onRemove={remove} />
