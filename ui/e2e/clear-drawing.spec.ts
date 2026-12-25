@@ -111,6 +111,78 @@ for (const [kept, change] of [
   });
 }
 
+/** A process model without places: `lines` joins its blocks, `rest` serves them. */
+function drawn(lines: string[], rest: Record<string, object> = {}): Written {
+  const clinic = GRAPHS.find(([name]) => name === "clinic_patient_flow")?.[1] as Written;
+  const ends = lines.map((line) => line.split(">") as [string, string]);
+  const ids = [...new Set(ends.flat())];
+  const routes = (id: string) => ends.filter(([from]) => from === id).map(([, to]) => to);
+  const component = (id: string) => {
+    if (id === "in")
+      return {
+        id,
+        type: "source",
+        params: { interarrival: { dist: "exponential", mean: "5 min" } },
+      };
+    if (id === "out" || id === "scrap") return { id, type: "sink", params: {} };
+    const ways = routes(id);
+    if (ways.length > 1) {
+      const names = ways.map((to) => `to_${to}`);
+      const weights = Object.fromEntries(names.map((name) => [name, 1]));
+      return { id, type: "branch", params: { routes: names, rule: "probability", weights } };
+    }
+    const params = { capacity: 1, service: { dist: "constant", value: "1 min" } };
+    return { id, type: "server", params: { ...params, ...rest[id] } };
+  };
+  return {
+    ...clinic,
+    components: [
+      ...ids.map(component),
+      ...("pool" in rest ? [{ id: "staff", type: "resource_pool", params: { capacity: 2 } }] : []),
+    ],
+    connections: ends.map(([from, to]) => ({
+      from: `${from}.${routes(from).length > 1 ? `to_${to}` : "out"}`,
+      to: `${to}.in`,
+    })),
+  };
+}
+const STAFF = { pool: "staff" };
+const SHAPES: Record<string, Written> = {
+  "a loop back": drawn(["in>cut", "cut>weld", "weld>check", "check>out", "check>cut"]),
+  "a loop back over four": drawn([
+    ...["in>a", "a>b", "b>c", "c>d", "d>check", "check>out", "check>a"],
+  ]),
+  "two loops back": drawn([
+    ...["in>a", "a>b", "b>test", "test>c", "test>a", "c>check", "check>out", "check>a"],
+  ]),
+  "a pool for three side by side": drawn(
+    ["in>sort", "sort>r1", "sort>r2", "sort>r3", "r1>out", "r2>out", "r3>out"],
+    { pool: {}, r1: STAFF, r2: STAFF, r3: STAFF },
+  ),
+  "a pool for five side by side": drawn(
+    [1, 2, 3, 4, 5].flatMap((n) => [`sort>r${n}`, `r${n}>out`]).concat("in>sort"),
+    { pool: {}, r1: STAFF, r2: STAFF, r3: STAFF, r4: STAFF, r5: STAFF },
+  ),
+  "a way to scrap after each step": drawn([
+    ...["in>a", "a>qa", "qa>b", "qa>scrap", "b>qb", "qb>c", "qb>scrap", "c>qc", "qc>out"],
+    "qc>scrap",
+  ]),
+};
+
+test("no line or word is in the way of an item with loops, shared pools and scrap", async ({
+  page,
+  service,
+}) => {
+  const found: Record<string, string[]> = {};
+  for (const [name, model] of Object.entries(SHAPES)) {
+    await open(page, service, name, model);
+    found[name] = await inTheWay(page);
+    const folder = process.env.SHOTS;
+    if (folder) await page.screenshot({ path: join(folder, `${name}.png`) });
+  }
+  expect(found).toEqual(Object.fromEntries(Object.keys(SHAPES).map((name) => [name, []])));
+});
+
 test("the check sees a block on a line and words on a block, and Tidy clears them in one step", async ({
   page,
   service,

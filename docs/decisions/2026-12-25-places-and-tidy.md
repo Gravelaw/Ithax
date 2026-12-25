@@ -20,10 +20,16 @@ view, and suggests the library dagre.
   blocks goes on in the next row.
 - **Tidy is a button beside Fit.** It moves every item to where the layout puts it, those the user
   has placed too, in one write and so one undo step. A size the user gave stays.
+- **A line goes round a block that stands in its way** (`routes.ts`): one that leads back runs under
+  or over the blocks it passes, one that leads on turns beside a block and not halfway, and a pool's
+  line to a server beyond another one runs beside the column. So a rework loop needs no row of its
+  own. A line whose every such way is blocked is drawn as before.
+- **While a removal is under review** the blocks without places stand as they stood before it.
 - **Nine templates hold places.** The other three are plans, drawn as a table, and have none.
   Their places are the layout's, looked at in the opening view one by one.
 - **The check is a browser test** (`ui/e2e/clear-drawing.spec.ts`) of those nine templates, with
-  their places and without: no line crosses an item and no line's words cover one.
+  their places and without, and of six shapes no template has (loops back, a pool for three and
+  for five side by side, a way to scrap after each step): no line crosses an item and no line's words cover one.
 
 ## Consequences
 
