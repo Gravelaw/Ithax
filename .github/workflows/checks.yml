@@ -24,9 +24,9 @@ concurrency:
 jobs:
   # Path filter (owner requests, 2026-12-21 and 2026-12-25; AGENTS.md "CI"). `code` is false when
   # every changed file is documentation (the specs and the design included), research, mockups, a
-  # root Markdown file, a README, the licence or agent prompts. Then only the light `docs` job
+  # root Markdown file, a README or agent prompts. Then only the light `docs` job
   # runs, with the tests that read them. docs/design/tokens.json stays code: the interface is
-  # built from it. So do the templates' lesson.md files: the app shows them.
+  # built from it. So do LICENSE and the templates' lesson.md files: the app ships them.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -40,7 +40,7 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: |
-          light='^(docs/|[^/]+\.md$|LICENSE$|(ui|tests/compat/models)/README\.md$|(.*/)?mockups/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|\.claude/agents/|\.claude/skills/)'
+          light='^(docs/|[^/]+\.md$|(ui|tests/compat/models)/README\.md$|(.*/)?mockups/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|\.claude/agents/|\.claude/skills/)'
           heavy='^docs/design/tokens\.json$'
           if ! files=$(git diff --name-only --no-renames "$BASE...HEAD" 2>/dev/null) || [[ -z "$files" ]]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "no usable diff: full run"; exit 0

@@ -20,7 +20,8 @@ table with the application, and three MCP test files read spec 4.
   documents. A pull request that changes only documents runs `changes`, `docs`, `decisions`,
   `all-green` and `pr-title`.
 - `docs/design/tokens.json` stays code, because the interface is built from it. So do the
-  templates' `lesson.md` files, which the app shows and the template tests check. The Markdown
+  templates' `lesson.md` files, which the app shows and the template tests check. `LICENSE` moves
+  to code: the interface and the Linux package ship it, and an end-to-end test reads it. The Markdown
   files in `tests/decisions_fixtures/` are test data.
 - The job `docs` runs `bash scripts/check.sh docs`: ruff and the tests that read documents, now
   with the design tests, spec 3's route tests and the MCP tests that read spec 4. A session runs
@@ -34,7 +35,7 @@ table with the application, and three MCP test files read spec 4.
 ## Consequences
 
 - `tests/test_workflows.py` fails when a test outside the job reads a document, now also through
-  a chain of helpers. `tests/mcp/tool_table.py` holds the reader of spec 4's table for this.
+  a chain of helpers, or when a file of the interface does. `tests/mcp/tool_table.py` holds the reader of spec 4's table for this.
 - The review of a pull request is unchanged (guide "Merge readiness").
 - A pull request with one line of code still runs everything.
 
