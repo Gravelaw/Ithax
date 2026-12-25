@@ -34,12 +34,6 @@ export type {
   SystemInfo,
 } from "./schema";
 
-export type Domain = "process" | "optimization";
-
-/** The domains the interface can open on a Canvas; the Home gallery lists only templates of
- * these (issue 537). Widen it with `Domain` when the interface draws another (issue 538). */
-export const OPENABLE_DOMAINS: readonly string[] = ["process", "optimization"] satisfies Domain[];
-
 /** A project as `GET /v1/projects` lists it, generated from the route's response model
  * (`schema.ts`, issue 250). The notes (issue 97) are always present, `null` when unknown. */
 export type Project = ProjectEntry;
@@ -54,7 +48,7 @@ export interface ChangeProject {
 /** `POST /v1/projects`. */
 export interface CreateProject {
   name: string;
-  domain?: Domain;
+  domain?: string;
   template?: string;
   path?: string;
 }
@@ -74,12 +68,6 @@ export interface Template {
   /** The exercise's change, as spec 3 model edits. */
   exercise?: { edits: Edit[] };
   [key: string]: unknown;
-}
-
-/** Whether the interface can open a project made from `template`: a template without a
- * `domain` is a `process` one, as a model without one is (spec 1). */
-export function canOpen(template: Template): boolean {
-  return OPENABLE_DOMAINS.includes(template.domain ?? "process");
 }
 
 /** `GET /v1/templates/{tid}`: `template.json`, `lesson.md`'s text and `expected.json`. */

@@ -11,7 +11,10 @@ guard. Left out and logged, never fatal:
 - one that fails to import, whose object cannot be created with no arguments, whose
   object does not provide the ``EngineAdapter`` members (with ``name`` and ``version`` as
   text), whose ``capabilities()`` fails or does not return ``Capabilities``, or whose
-  ``name`` differs from its entry-point name.
+  ``name`` differs from its entry-point name;
+- every adapter that gives a component type the name another domain's adapter gives one:
+  ``GET /v1/schema`` describes the types by name alone, so one of the two would be lost
+  (#580). Two engines of one domain describe the same types, and both stay.
 
 A product adapter imports its engine where it runs, so loading one costs the service no
 engine (#658): an engine that is not installed is found here, by its missing metadata, and
@@ -77,7 +80,29 @@ def load_adapters() -> dict[str, EngineAdapter]:
     for point in points:
         if counts[point.name] == 1 and (adapter := _load(point)) is not None:
             adapters[point.name] = adapter
-    return adapters
+    clashing = _clashing(adapters)
+    return {name: adapter for name, adapter in adapters.items() if name not in clashing}
+
+
+def _clashing(adapters: Mapping[str, EngineAdapter]) -> set[str]:
+    """The adapters that share a component type's name across domains, after logging each."""
+    owners: dict[str, dict[str, tuple[str, ...]]] = {}
+    for name, adapter in adapters.items():
+        capabilities = adapter.capabilities()
+        for type_name in capabilities.component_types:
+            owners.setdefault(type_name, {})[name] = capabilities.domains[:1]
+    clashing: set[str] = set()
+    for type_name, found in owners.items():
+        if len(set(found.values())) > 1:
+            _log.warning(
+                "Engine adapters %s give the component type %r in different domains; all %d are "
+                "left out.",
+                ", ".join(repr(name) for name in found),
+                type_name,
+                len(found),
+            )
+            clashing.update(found)
+    return clashing
 
 
 def _load(point: EntryPoint) -> EngineAdapter | None:

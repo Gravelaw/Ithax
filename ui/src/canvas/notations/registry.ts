@@ -1,0 +1,122 @@
+/**
+ * The notations: how the interface shows a model of each domain (spec 3 "Canvas behaviour",
+ * Notations; issue 580; `docs/design/canvas-redesign.md`).
+ *
+ * This is the one place that names a domain. Every screen asks `notationOf` for what it needs
+ * to know, and none compares `model.domain` with a name (`domainNames.test.ts`). A domain
+ * that is not listed gets the fallback, so an engine installed later is never shown as
+ * another domain's model.
+ */
+import { own, record } from "../own";
+
+/** The part of the Canvas that draws the model; `CanvasScreen.tsx` has one screen for each. */
+export type CanvasKind = "blocks" | "plan" | "outline";
+
+export interface Notation {
+  /** The model's `domain`, whose component types the palette offers. */
+  domain: string;
+  /** The domain in words, as in "Ithax cannot draw chain models yet". */
+  words: string;
+  canvas: CanvasKind;
+  /** How "New empty project" offers it; a domain without this is not offered. */
+  offer?: { label: string; hint: string };
+  /** What an entry of each top-level key is called; a key without a name is called by itself. */
+  nouns: Readonly<Record<string, string>>;
+  /** Why a model has no experiments, for the Experiment screen; `null` when it has them. */
+  noExperiments: string | null;
+  /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
+  wholeModelMeasures: boolean;
+}
+
+const shared = { noExperiments: null, wholeModelMeasures: false } as const;
+
+/** The nouns of a model made of components. */
+const COMPONENT_NOUNS = nouns({
+  components: "component",
+  connections: "connection",
+  parameters: "parameter",
+  experiments: "experiment",
+  objectives: "objective",
+  constraints: "constraint",
+});
+
+/** Every domain the interface knows by name, in the order "New empty project" offers them. */
+export const NOTATIONS: readonly Notation[] = [
+  {
+    ...shared,
+    domain: "process",
+    words: "process",
+    canvas: "blocks",
+    offer: { label: "Process (flows and queues)", hint: "Items move through steps." },
+    nouns: nouns({ ...COMPONENT_NOUNS, components: "block" }),
+    wholeModelMeasures: true,
+  },
+  {
+    ...shared,
+    domain: "optimization",
+    words: "optimization",
+    canvas: "plan",
+    offer: {
+      label: "Plan (decisions and limits)",
+      hint: "Choose the best values within limits.",
+    },
+    nouns: nouns({ variables: "decision", constraints: "limit", objective: "the goal" }),
+    noExperiments:
+      "A plan has no experiments: it is solved once, so it has no run length, repeat runs or " +
+      "scenarios. Its goal and limits are set on the Canvas.",
+  },
+  {
+    ...shared,
+    domain: "system_dynamics",
+    words: "system dynamics",
+    canvas: "outline",
+    nouns: COMPONENT_NOUNS,
+  },
+  { ...shared, domain: "agent", words: "agent", canvas: "outline", nouns: COMPONENT_NOUNS },
+  {
+    ...shared,
+    domain: "chain",
+    words: "chain",
+    canvas: "outline",
+    nouns: nouns({ models: "model", links: "link" }),
+    noExperiments:
+      "A chain has no experiments of its own: each of its models names the one it runs.",
+  },
+];
+
+/** The domains whose run has one replication (`ithax.model.catalogue.DETERMINISTIC_DOMAINS`,
+ * held equal by `tests/runs/test_search_run_counts.py`; spec 5): `replications` is not
+ * allowed in them. */
+export const DETERMINISTIC_DOMAINS: readonly string[] = ["system_dynamics"];
+
+/** Whether every run of a model of this domain gives the same numbers. */
+export function isDeterministic(domain: unknown): boolean {
+  return DETERMINISTIC_DOMAINS.includes(notationOf(domain).domain);
+}
+
+/** A domain without a notation: read-only, and called by its own name. */
+function fallback(domain: string): Notation {
+  const words = domain.replaceAll("_", " ");
+  return { ...shared, domain, words, canvas: "outline", nouns: COMPONENT_NOUNS };
+}
+
+/** The notation of a model's `domain`; a model without one is a `process` model (spec 1). */
+export function notationOf(domain: unknown): Notation {
+  // A file edited by hand can hold any value here (issue 751).
+  const name = domain === undefined ? "process" : typeof domain === "string" ? domain : "unknown";
+  return NOTATIONS.find((notation) => notation.domain === name) ?? fallback(name);
+}
+
+/** Whether the Canvas draws the model, so that Home lists its template (issue 537). */
+export function isDrawn(domain: unknown): boolean {
+  return notationOf(domain).canvas !== "outline";
+}
+
+/** What the notation calls an entry of the model's top-level `key`. */
+export function nounOf(domain: unknown, key: string): string {
+  return own<string>(notationOf(domain).nouns, key) ?? key;
+}
+
+function nouns(words: Record<string, string>): Readonly<Record<string, string>> {
+  return Object.assign(record<string>(), words);
+}

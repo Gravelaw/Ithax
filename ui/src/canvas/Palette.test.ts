@@ -5,7 +5,7 @@ import componentTypes from "../test/component-types.json";
 import { paletteGroups } from "./Palette";
 
 const TYPES = componentTypes as unknown as Record<string, ComponentType>;
-const ALL = { filter: "", kind: "all", order: "kind", counts: {} } as const;
+const ALL = { domain: "process", filter: "", kind: "all", order: "kind", counts: {} } as const;
 const shown = (options: Partial<Parameters<typeof paletteGroups>[1]>) =>
   paletteGroups(TYPES, { ...ALL, ...options }).map((group) => [group.label, group.types]);
 

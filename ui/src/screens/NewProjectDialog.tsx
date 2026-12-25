@@ -6,21 +6,16 @@
  */
 import { type FormEvent, useState } from "react";
 import type { ApiResult } from "../api/client";
-import type { Domain, Project } from "../api/types";
+import type { Project } from "../api/types";
 import type { ProjectApi, RunProjects } from "../app/projectActions";
+import { NOTATIONS } from "../canvas/notations/registry";
 import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
 
-export const DOMAINS: readonly { value: Domain; label: string; hint: string }[] = [
-  { value: "process", label: "Process (flows and queues)", hint: "Items move through steps." },
-  {
-    value: "optimization",
-    label: "Plan (decisions and limits)",
-    hint: "Choose the best values within limits.",
-  },
-];
+/** The domains offered, the first chosen at the start. */
+const OFFERED = NOTATIONS.flatMap(({ domain, offer }) => (offer ? [{ domain, ...offer }] : []));
 
 export function NewProjectDialog({
   projects,
@@ -34,7 +29,7 @@ export function NewProjectDialog({
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const [domain, setDomain] = useState<Domain>("process");
+  const [domain, setDomain] = useState(OFFERED[0]?.domain);
   const { busy, run } = usePendingRequest();
   const mounted = useMounted();
   const [refused, setRefused] = useState<ApiResult<Project> | null>(null);
@@ -67,14 +62,14 @@ export function NewProjectDialog({
         </label>
         <fieldset className="choices">
           <legend>What will you model?</legend>
-          {DOMAINS.map((choice) => (
-            <label key={choice.value} className="choice">
+          {OFFERED.map((choice) => (
+            <label key={choice.domain} className="choice">
               <input
                 type="radio"
                 name="domain"
-                value={choice.value}
-                checked={domain === choice.value}
-                onChange={() => setDomain(choice.value)}
+                value={choice.domain}
+                checked={domain === choice.domain}
+                onChange={() => setDomain(choice.domain)}
               />
               <span>
                 <strong>{choice.label}</strong>
