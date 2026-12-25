@@ -127,6 +127,8 @@ Each one maps to an API endpoint of the engine service from spec 3.
 | `get_run_status` | Progress and state |
 | `get_results` | Summary, findings and requested tables |
 | `list_engines` | What is installed and what it can do |
+| `list_calculators` | The calculators, their inputs and their sources |
+| `calculate` | Answers one calculator |
 
 Rules for assistant access:
 
@@ -400,6 +402,8 @@ Inputs and outputs are JSON.
 | `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, error, chain}`, `replicating` saying when its replications ran and how many can run at once (#739), `chain` listing a chain run's members (#444) | `GET /v1/runs/{rid}` |
 | `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, tables}`: `summary`, `findings` and `issues` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
 | `list_engines` | none | Installed adapters and capabilities | `GET /v1/engines` |
+| `list_calculators` | none | Array of `{kind, title, summary, domain, inputs, citation, example}`; `inputs` is the JSON Schema `calculate` takes for that kind | `GET /v1/calculators` |
+| `calculate` | `kind`, `inputs` | `{kind, answer, citation, issues}`; `answer` is `null` when the inputs cannot be answered, and the result is then marked as an error | `POST /v1/calculators/{kind}` |
 
 Behaviour an assistant can rely on:
 
@@ -477,7 +481,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
   How it is met (AKS-134, owner to confirm): no tool reads or writes a file at all; every tool is requests to the service, which reads and writes the project's folder (spec 3 "Project folder") and its own files.
   The MCP server's one file read is `service.json` in the configuration folder, to find the service (spec 3 "Discovery"); that is discovery, not a tool's read, and it writes no file.
   `create_model` takes no `path`, and `POST /v1/projects/open`, which registers a folder named by its path, is not a tool (spec 3).
-  `tests/mcp/test_mcp_confinement.py` runs `python -m ithax.mcp` as its own process with an audit hook (`sys.addaudithook`) recording every file the process opens, lists, creates, renames or removes while each of the thirteen tools is called, and finds only the interpreter reading its own modules, the null device opened read-only (the SDK's stdio transport points standard input at it while it serves the protocol on a private copy), and `service.json`.
+  `tests/mcp/test_mcp_confinement.py` runs `python -m ithax.mcp` as its own process with an audit hook (`sys.addaudithook`) recording every file the process opens, lists, creates, renames or removes while each of the fifteen tools is called, and finds only the interpreter reading its own modules, the null device opened read-only (the SDK's stdio transport points standard input at it while it serves the protocol on a private copy), and `service.json`.
 - No data import tool (AKS-134).
   An assistant has no file to send, so the MCP server has no tool for the data endpoints (data import through the assistant is planned for M28, #119; owner decision D15, 2026-11-13); data files are imported through the interface or `POST /v1/projects/{pid}/data`, within spec 3's limits (a request of at most 64 MiB plus 64 KiB, a file of at most 64 MiB, an `.xlsx` of at most 512 MiB unpacked, at most 1,048,576 records and 10,000,000 cells; E189 beyond them).
   A model written through `edit_model` may name an imported file in an `empirical` `data` reference.
@@ -538,6 +542,10 @@ If a finding contradicts this spec, update the spec first.
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, calculators (#430, #779, M24): "MCP server" and "MCP tools" add `list_calculators` and `calculate`.
 
 2026-11-05, version 0.3, spec review council:
 

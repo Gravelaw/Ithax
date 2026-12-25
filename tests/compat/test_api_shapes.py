@@ -112,6 +112,9 @@ def responses(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Js
         ok("get-settings", client.get("/v1/settings"))
         ok("get-engines", client.get("/v1/engines"))
         ok("get-schema-component-server", client.get("/v1/schema/components/server"))
+        ok("get-calculators", client.get("/v1/calculators"))
+        example = {"action": {"time": "extra"}}
+        ok("post-calculator", client.post("/v1/calculators/spar_h", json={"inputs": example}))
         ok("get-templates", client.get("/v1/templates"))
         ok("get-template-coffee_shop", client.get("/v1/templates/coffee_shop"))
         project = ok(

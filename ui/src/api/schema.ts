@@ -4,6 +4,68 @@
  */
 
 /**
+ * The body of `POST /v1/calculators/{kind}`; `answer` is `null` with an error.
+ */
+export interface Calculated {
+  kind: string;
+  answer: CalculatedAnswer | null;
+  citation: CalculatorCitation;
+  issues: CalculatorIssue[];
+}
+
+export interface CalculatedAnswer {
+  values: CalculatedValue[];
+  tables: CalculatedTable[];
+}
+
+export interface CalculatedColumn {
+  name: string;
+  title: string;
+  unit: string | null;
+}
+
+/**
+ * Rows of an answer, each with a cell for every column.
+ */
+export interface CalculatedTable {
+  name: string;
+  title: string;
+  columns: CalculatedColumn[];
+  rows: ((number | string | null)[])[];
+}
+
+/**
+ * One number or word of an answer; `unit` as in a results table, `null` for a word.
+ */
+export interface CalculatedValue {
+  name: string;
+  title: string;
+  value: number | string | null;
+  unit: string | null;
+}
+
+/**
+ * Where a calculator's formula is published, and the worked example it is tested against.
+ */
+export interface CalculatorCitation {
+  formula: string;
+  example: string;
+  url: string | null;
+}
+
+/**
+ * A spec 1 issue object; `path` points into the request's body.
+ */
+export interface CalculatorIssue {
+  code: string;
+  severity: "error" | "warning";
+  component: string | null;
+  path: string;
+  message: string;
+  hint: string;
+}
+
+/**
  * A project as `GET /v1/projects` lists it (`ProjectRegistry.view`): its record's fields, each
  * `null` when the project cannot be read (`available` `false`), the interface's notes, each
  * `null` when unknown (issue 97), and when its model was last saved, `edited` (issue 265). The
@@ -37,6 +99,7 @@ export interface SystemInfo {
 
 /** Each typed route's response body, by method and path. */
 export interface Responses {
+  "POST /v1/calculators/{kind}": Calculated;
   "GET /v1/projects": ProjectEntry[];
   "GET /v1/system": SystemInfo;
 }

@@ -81,6 +81,8 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E409 | run | A system dynamics run reaches a value that is not a finite real number: a division by zero, the logarithm of 0 or less, an exponential beyond the floats, or a negative number to a power that is not whole; the run stops, naming the component and the step where the value first appears |
 | E410 | calculator | A block diagram does not reduce by series, parallel and k-out-of-n steps |
 | E411 | run | A system dynamics model that validation accepts is nested too deeply or is too long for the engine (PySD's parser or Python's compiler; approximately, with PySD 3.15.0 on Python 3.12 or 3.13, since the limits move with the Python version and the stack depth: products of sums nested about 20 levels, a chain of about 480 components that each need the next, a sum of about 9,900 terms); the run stops before its first step, naming the component when it is known |
+| E412 | calculator | An input of a calculator is missing, unknown, of the wrong kind or outside its stated range (a quantity's unit keeps E123, E140 or E141) |
+| E413 | calculator | A calculator cannot answer inputs it accepts: the formula has no finite answer for them, or a time or memory limit was reached |
 | E421 | meaning | Chained models form a cycle |
 | E422 | meaning | A chain's member model is itself a chain or names an `experiment` its model lacks; a link names a member, metric or parameter its chain lacks; a link's value is not one value: the upstream experiment has several scenarios or a `search`, or the fed parameter is set by a downstream scenario, varied by a downstream `search`, or fed by two links |
 | E430 | study | A surrogate's run budget is below the larger of 5 per input and 10 |
@@ -174,7 +176,8 @@ From `spec-5-people-engines.md`, `spec-5-people-methods.md` and `spec-5-transiti
 - **(c) Biomechanics (Phase 3, #237).** OpenSim 4.6 ran the pendulum benchmark to a relative 2e-11. Its wheel holds no licence file. It bundles Ipopt 3.14.16, which is EPL-2.0 with no Secondary License named, so OpenSim runs as a separate worker process; MUMPS (CeCILL-C) and METIS (Apache-2.0) are read again at OpenSim's own versions before Phase 3 (#279).
 - **(d) Ergonomics and human reliability (#238; M24).** Calculators under the guide's rule 7, each citing its formula and a published worked example. They are stateless and store nothing in a project (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; "Service and MCP"):
   - NIOSH revised lifting equation: public domain (NIOSH Applications Manual, 1994). Ithax computes by the formulas, as the manual says (#238): example 1 gives 16.03, 14.31, 34.93 and 24.68 lb, and the test checks each within 2% of the printed limits (16.3, 14.5, 35.1, 24.6 lb), which come from rounded tables.
-  - SPAR-H: NUREG/CR-6883. Ithax applies the adjustment by the worksheets' rule, only with three or more negative factors (#238), so example 2 gives 6.40E-5. The two printed discrepancies are recorded beside the test: example 2 prints 6.41E-5 (the adjustment applied with no negative factors), and example 1 prints 0.81 where the formula gives 0.8016.
+  - NIOSH, the inputs (#779): the manual's two unit systems, `metric` (cm, kg) and `us` (in, lb), as plain numbers, since each has its own constants and neither is an exact conversion of the other. The limit is worked out at the origin, and at the destination when its horizontal distance is given. The frequency table is interpolated linearly, and gives 0 above the last frequency it allows.
+  - SPAR-H: NUREG/CR-6883. Ithax applies the adjustment by the worksheets' rule, only with three or more negative factors (#238), so example 2 gives 6.40E-5. The two printed discrepancies are recorded beside the test: example 2 prints 6.41E-5 (the adjustment applied with no negative factors), and example 1 prints 0.81 where the formula gives 0.8016. The inputs (#779) are a `diagnosis` part, an `action` part or both, whose probabilities are added (at most 1); each of the eight factors is a level of the at-power worksheets (Appendix A) or a number, and nominal when left out.
   - HEART, RULA and REBA: held until a lawyer confirms that Ithax may ship their scoring tables (#238). NIOSH and SPAR-H, US government works, go first.
   - Excluded: MTM and MOST (proprietary); users enter their own standard times.
 
@@ -248,7 +251,7 @@ Every Phase 2 feature gets its thin `/v1` route and MCP tool at the milestone th
 
 - **Studies (M26).** No new route or tool: a study is a run.
 - **Surrogates (M26).** `POST /v1/projects/{pid}/surrogates` fits one from a `done` run whose `study.kind` is `design` (the run's id, inputs and outputs), read through the run store, so the run's target does not matter; the fit has a time limit. `GET /v1/projects/{pid}/surrogates` and `.../surrogates/{sid}` list and show, `POST .../surrogates/{sid}/predict` predicts and `DELETE .../surrogates/{sid}` removes. `{sid}` follows the identifier pattern. MCP tools: `fit_surrogate`, `predict_surrogate`, `list_surrogates` and `get_surrogate`; a delete tool waits for M28.
-- **Calculators (M24).** `GET /v1/calculators` lists the kinds with their input schemas, and `POST /v1/calculators/{kind}` takes inputs and returns the answer with its formula's citation and `issues` (E410 and the like), never a raised error. Nothing is stored; inputs with units are converted on entry by the model layer's converter. `life_data` takes inline times with a censored flag, and fitting from a project's data column extends `POST .../data/{file}/fit` with an optional field. MCP tools: `calculate` and `list_calculators`. Saved inputs (`calculations/<id>.json`) are built only if the owner asks, and would add to these routes.
+- **Calculators (M24).** `GET /v1/calculators` lists the kinds with their input schemas, and `POST /v1/calculators/{kind}` takes `{inputs}` and returns the answer with its formula's citation and `issues` (E410, E412 and E413), never a raised error (spec 3 "Endpoints" gives the fields). At most 50 issues are listed. Nothing is stored; inputs with units are converted on entry by the model layer's converter. `life_data` takes inline times with a censored flag, and fitting from a project's data column extends `POST .../data/{file}/fit` with an optional field. MCP tools: `calculate` and `list_calculators`. Saved inputs (`calculations/<id>.json`) are built only if the owner asks, and would add to these routes.
 - The study, surrogate and calculator code goes in packages the import contract of `pyproject.toml` lists, below `ithax.service`; MCP reaches them only through `ithax.service_protocol`.
 
 A chain is one run that lists its member runs (#235). Component types of the new domains need no new tools: `GET /v1/schema/components/{type}` and the existing edit tools serve them, with the additive changes listed under "New engine adapters".
@@ -319,6 +322,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
 
 ## Changes in this version
+
+Unreleased:
+
+- 2026-12-25, the calculators' routes and tools, and the first two kinds, `niosh_lifting` and `spar_h` (#779): "Issue codes" adds E412 and E413; "People in models" (d) states their inputs; "Service and MCP" states the request.
 
 2026-12-24, version 0.15, M23h closed (#748):
 

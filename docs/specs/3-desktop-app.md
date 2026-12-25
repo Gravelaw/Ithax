@@ -327,6 +327,8 @@ Not built yet (#538, `docs/decisions/2026-12-17-canvas-notations.md`): the read-
 | `GET /v1/ui/{path}` |  | A file of the built interface; no token needed |
 | `GET /v1/engines` |  | Installed adapters with their capabilities |
 | `GET /v1/licences` |  | `{product, engines, python, packages, crates}`: every package and engine with its licence and authors (not exposed as an MCP tool) |
+| `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example}`: the calculators, `inputs` a JSON Schema (#779) |
+| `POST /v1/calculators/{kind}` | `{inputs}` | `{kind, answer, citation, issues}`: the answer, or `null` with the issues (#779) |
 | `GET /v1/schema` |  | The composed JSON Schema (static schema plus installed adapters' component types) |
 | `GET /v1/schema/components/{type}` |  | One component type's settings, ports and description |
 | `GET /v1/templates` |  | Array of `template.json` |
@@ -375,6 +377,10 @@ Notes on the rows:
   The response has the file's media type, `Cache-Control: no-cache`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that lets the page load and connect only to the service itself (`default-src 'self'`, `connect-src 'self'` and the service's `ws://` addresses, inline styles allowed, `frame-ancestors 'none'`), so nothing is fetched from the network at run time (spec 0 principle 6).
   `HEAD` is answered as `GET`; another method needs the token and is then 405 with E185.
 - `GET /v1/engines`: an array, by adapter name, of `{name, version, domains, component_types, hardware, parallel_modes, licence, invocation}`, the adapter's `Capabilities` (spec 1) with `component_types` as the list of type names.
+- `GET /v1/calculators` and `POST /v1/calculators/{kind}` (#430, #779): formulas answered without a project; nothing is stored (spec 5 "Service and MCP", Calculators).
+  `citation` is `{formula, example, url}` and `example` the inputs of the published worked example.
+  `answer` is `{values, tables}`: a value is `{name, title, value, unit}` and a table `{name, title, columns, rows}`, a column `{name, title, unit}`; `unit` is as in a results table (`s`, `1`) or one the inputs chose (`lb`), and `null` for a word.
+  Inputs that cannot be answered are 200 with `answer` `null` and the issues (spec 5 "Issue codes", E410, E412 and E413), whose `path` points into the request's body; a `kind` that does not exist is 404 with E185.
 - `GET /v1/licences` (#89, owner to confirm): `product` is `{name, version, licence, source}` (Ithax, AGPL-3.0-only, its repository).
   `engines` lists the installed adapters by name as `{name, version, licence, distribution, authors}`, `licence` and `distribution` from their `Capabilities` (spec 1).
   `packages` lists, by name, the installed distributions that the package's licence list records and every run-time requirement of the installed `ithax` distribution, followed through theirs with the extras each asks for (mcp's `pyjwt[crypto]` brings cryptography), as `{name, version, licence, authors}`: the installed version, the licence the list records (or else the metadata's `License-Expression`, or "not given"), and the authors the metadata names without e-mail addresses (`Author`, else the names in `Author-email`, else `Maintainer`, else `Maintainer-email`; when none, or only a pointer such as "See AUTHORS.txt", the copyright holder its licence file names).
@@ -1121,6 +1127,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-25, calculators (#430, #779, M24): "Endpoints" adds `GET /v1/calculators` and `POST /v1/calculators/{kind}` with their note.
 - 2026-12-24, one chart theme (#713, M23i; `docs/decisions/2026-12-23-interface-feel.md`, `docs/decisions/2026-12-24-one-chart-theme.md`): "Run monitor, Results and Settings" (Results) says that an average and its likely range are a dot on a bar, one row per component and scenario, in place of a bar with an error mark, and that every chart has a tooltip that repeats its table and lights the table's row.
 
 2026-11-05, version 0.3, spec review council:
