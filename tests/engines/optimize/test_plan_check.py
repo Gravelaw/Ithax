@@ -21,6 +21,7 @@ from ithax.engines.optimize import solver
 from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
 from ithax.engines.optimize.front import front
 from ithax.engines.optimize.plan_check import (
+    SMALL_ROW,
     PlanBroken,
     Term,
     bounds_hold,
@@ -181,6 +182,96 @@ def test_a_coefficient_highs_refuses_gives_no_plan(limit: float) -> None:
         solve(one_row(limit, ">=", 1.0))
 
 
+def transport(unit: float) -> LinearProgram:
+    """Flows in small units between two sources and two sinks, which balance: one of the four
+    rows follows from the others, but for its rounding."""
+    totals = {"s1": 488.87, "s2": 1646.77, "d1": 983.69, "d2": 1151.95}
+    ends = {"s1": ("a", "b"), "s2": ("c", "d"), "d1": ("a", "c"), "d2": ("b", "d")}
+    rows = tuple(
+        LinearConstraint(name, dict.fromkeys(ends[name], unit), "==", total)
+        for name, total in totals.items()
+    )
+    cost = LinearObjective("minimize", {"a": 1, "b": 2, "c": 3, "d": 1})
+    return LinearProgram(tuple(Variable(n, "continuous", 0, None) for n in "abcd"), cost, rows)
+
+
+def test_a_small_unit_does_not_make_a_balance_infeasible() -> None:
+    """Review of PR #866: scaled to about 1, the rows held totals of 1e9, whose rounding was
+    past HiGHS's tolerance."""
+    found = solve(transport(1e-6))
+    assert found.status == "optimal"
+    assert found.objective == pytest.approx(3_125_280_000)
+
+
+def test_a_plan_found_only_with_a_coefficient_lost_is_not_called_optimal() -> None:
+    """The same at 1e-8, within HiGHS's tolerance: the rows are scaled first, have no plan, and
+    are solved as written."""
+    found = solve(transport(1e-8))
+    assert (found.status, found.gap, found.duals) == ("feasible", None, None)
+    assert found.objective == pytest.approx(312_528_000_000)
+
+
+def test_the_first_solve_is_asked_both_ways_before_it_stops_or_is_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[float] = []
+
+    def attempt(*args: Any, small: float) -> Any:
+        asked.append(small)
+        raise SolverStopped("unknown")
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    with pytest.raises(SolverStopped, match="unknown"):
+        solve(transport(1e-6))
+    assert asked == [0.0, SMALL_ROW]
+    asked.clear()
+    with pytest.raises(SolverStopped, match="cancelled"):
+        solve(transport(1e-6), stop=lambda: bool(asked))
+    assert asked == [0.0]
+
+
+def test_a_broken_plan_does_not_replace_infeasible() -> None:
+    """The row needs ``x`` = 1; as written, HiGHS takes 0 to meet it within its tolerance."""
+    row = one_row(1e-8, ">=", 1e-8)
+    bounded = replace(row, variables=(Variable("x", "continuous", 0, 0.5),))
+    assert solve(bounded).status == "infeasible"
+
+
+def test_a_time_limit_is_not_spent_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[float] = []
+
+    def attempt(*args: Any, small: float) -> Any:
+        asked.append(small)
+        raise SolverStopped("maxTimeLimit")
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    with pytest.raises(SolverStopped, match="maxTimeLimit"):
+        solve(transport(1e-6))
+    assert len(asked) == 1
+
+
+def test_a_dual_beyond_the_floats_gives_no_plan() -> None:
+    costly = replace(one_row(1e-308, ">=", 1e-306), objective=LinearObjective("minimize", {"x": 5}))
+    with pytest.raises(PlanBroken):
+        solve(costly)
+
+
+def test_a_trade_off_in_small_units_keeps_its_points() -> None:
+    """Flows of 1e9 at a cost of 1e-4 each: scaled rows left 1 of 6 points, and a flow of -8e-6
+    in place of 0, the rounding of the large ones, broke its bound."""
+    names = [f"x{at}" for at in range(5)]
+    for seed in (0, 5):
+        draw = random.Random(seed)
+        room = tuple(
+            Variable(name, "continuous", 0, draw.randint(10**9, 10**10) + 0.37) for name in names
+        )
+        total = LinearConstraint("total", dict.fromkeys(names, 1.0), ">=", 1.2e10 + 0.11)
+        goal = Goal("co2", "minimize", {name: draw.randint(1, 9999) * 1e-7 for name in names})
+        cost = LinearObjective("minimize", {name: draw.randint(1, 9999) * 1e-7 for name in names})
+        wanted = TradeOff("epsilon_constraint", (goal,), 6)
+        assert len(front(LinearProgram(room, cost, (total,), trade_off=wanted))) == 6
+
+
 # --- the steps after a broken plan ------------------------------------------------------------
 
 
@@ -241,6 +332,31 @@ def test_no_plan_with_the_whole_values_fixed_is_no_plan(
     monkeypatch.setattr(solver, "_attempt", attempt)
     with pytest.raises(PlanBroken):
         solve(sites(1e4, *TWO_SITES))
+
+
+def test_the_strict_solve_scales_every_row_below_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    broken_at(monkeypatch, 0)
+    real, asked = solver._attempt, []
+
+    def attempt(*args: Any, small: float) -> Any:
+        asked.append(small)
+        return real(*args, small=small)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    assert solve(one_row(0.5, ">=", 1.0), probe=False).objective == pytest.approx(2)
+    assert asked == [0.0, 1.0]
+
+
+@pytest.mark.parametrize("sound", [True, False])
+def test_another_plan_counts_only_when_it_meets_the_limits(
+    monkeypatch: pytest.MonkeyPatch, sound: bool
+) -> None:
+    if not sound:
+        broken_at(monkeypatch, 1, 2)
+    row = LinearConstraint("room", {"x": 1, "y": 1}, "<=", 10)
+    variables = tuple(Variable(name, "continuous", 0, None) for name in "xy")
+    goal = LinearObjective("maximize", {"x": 1, "y": 1})
+    assert solve(LinearProgram(variables, goal, (row,))).alternate is sound
 
 
 def test_a_linear_program_has_no_third_solve(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -350,6 +466,8 @@ def test_a_row(terms: list[tuple[float, float, bool]], op: str, rhs: float, hold
 def test_a_bound(value: float, holds: bool) -> None:
     bounded = (Variable("x", "continuous", 0, 10), Variable("free", "continuous", None, None))
     assert bounds_hold(bounded, {"x": value, "free": -1e9}) is holds
+    # Beside 1e13, a difference of 0.1 is the rounding of the large value.
+    assert bounds_hold(bounded, {"x": value, "free": 1e13})
     program = LinearProgram(bounded, LinearObjective("minimize", {}), ())
     assert plan_holds(program, {"x": value, "free": 0.0}) is holds
 

@@ -43,9 +43,9 @@ slacks and the objective are read at the values reported, so they agree with the
 A plan is reported only when it meets the model's own limits at the values reported
 (``plan_check``, #787): rounding a yes/no variable HiGHS holds at 2.9e-7 to 0 breaks a limit
 such as ``ship <= 1e8 open``. ``_checked`` solves such a program again with small tolerances
-(``_STRICT``) and each row of coefficients below 1 scaled up by a power of two (rows below
-``SMALL_ROW`` always are), then with the whole variables fixed at their values. When none of
-these plans holds, the solve ends with ``PlanBroken`` (E524), never with a status.
+(``_STRICT``) and each row of coefficients below 1 scaled up by a power of two, then with the
+whole variables fixed at their values. ``_first`` says when rows below ``SMALL_ROW`` are
+scaled. When none of these plans holds, the solve ends with ``PlanBroken`` (E524), never with a status.
 
 Two cases never reach HiGHS, because Pyomo cannot express them: a constraint with no
 terms, whose left-hand side is the constant 0, is judged here (a violated one makes the
@@ -201,7 +201,7 @@ def _holds(constraint: LinearConstraint) -> bool:
     return constraint.rhs == 0
 
 
-def _pyomo_model(program: LinearProgram, small: float = SMALL_ROW) -> _Built:
+def _pyomo_model(program: LinearProgram, small: float = 0.0) -> _Built:
     model = pyo.ConcreteModel()
     variables: dict[str, Any] = {}
     for variable in program.variables:
@@ -380,13 +380,13 @@ def _checked(
     given: Mapping[str, object],
     stop: Callable[[], bool],
 ) -> _Answer:
-    """The first answer whose plan meets the program's own limits (#787): HiGHS as it is set,
+    """The first answer whose plan meets the program's own limits (#787): ``_first``'s,
     then with ``_STRICT``, then with the whole variables fixed at the values found, a plan
     whose gap is taken to the bound of the solve before. Once a solve has found a plan, a
     strict one that finds none proves nothing: rounded data can meet a limit within the
     check's tolerance and not within the strict one. ``PlanBroken`` when no plan holds;
     ``SolverStopped`` when ``stop`` is true before a further solve."""
-    answer = _attempt(program, continuous, given)
+    answer = _first(program, continuous, given, stop)
     if not answer.planned or _sound(program, answer):
         return answer
     if stop():
@@ -406,6 +406,58 @@ def _checked(
     if fixed is None:
         raise PlanBroken("HiGHS")
     return fixed
+
+
+def _first(
+    program: LinearProgram,
+    continuous: bool,
+    given: Mapping[str, object],
+    stop: Callable[[], bool],
+) -> _Answer:
+    """HiGHS's answer to the rows as written; to the rows in small numbers scaled where they
+    hold a coefficient within its tolerance (``_lost``). When that has no plan, the other way
+    of the two is tried, and a sound plan it finds is believed: unscaled, a small row can be
+    lost in a tolerance; scaled, a large right-hand side can pass what a tolerance leaves for
+    rounding (review of PR #866). A plan of rows as written that hold such a coefficient is
+    sound but maybe not the best, so it is only ``feasible``, with no gap."""
+    scaled = [row for row in program.constraints if _row_scale(row, SMALL_ROW) != 1.0]
+    lost = any(map(_lost, scaled))
+    ways = ((SMALL_ROW, 0.0) if lost else (0.0, SMALL_ROW)) if scaled else (0.0,)
+    answers: dict[float, _Answer] = {}
+    stopped: SolverStopped | None = None
+    for small in ways:
+        if (answers or stopped) and stop():
+            raise SolverStopped("cancelled")
+        try:
+            answer = _attempt(program, continuous, given, small=small)
+        except SolverStopped as error:
+            if error.condition in {limit.name for limit in _LIMITS}:
+                raise
+            stopped = stopped or error
+            continue
+        if answer.planned and (small == ways[0] or _sound(program, answer)):
+            if not lost or small != 0.0:
+                return answer
+            outcome = replace(answer.outcome, status="feasible", gap=None, duals=None)
+            return replace(answer, outcome=outcome)
+        if not answer.planned:
+            answers[small] = answer
+    # Neither has a plan: the scaled rows are the closer reading.
+    for small in (SMALL_ROW, 0.0):
+        if small in answers:
+            return answers[small]
+    assert stopped is not None
+    raise stopped
+
+
+def _row_scale(row: LinearConstraint, small: float) -> float:
+    return row_scale(map(float, row.linear.values()), float(row.rhs), small)
+
+
+def _lost(row: LinearConstraint) -> bool:
+    """Whether a coefficient is within HiGHS's tolerance on a row, 1e-7, so that a step of 1 in
+    its variable does not show; from 1e-9 down HiGHS takes it as 0."""
+    return any(0 < abs(coefficient) <= 1e-7 for coefficient in row.linear.values())
 
 
 def _sound(program: LinearProgram, answer: _Answer) -> bool:
@@ -448,7 +500,7 @@ def _attempt(
     continuous: bool,
     options: Mapping[str, object],
     *,
-    small: float = SMALL_ROW,
+    small: float,
 ) -> _Answer:
     """One solve of ``program`` as HiGHS answers it, its plan not yet checked; one more
     without presolve when HiGHS leaves infeasible or unbounded open."""
@@ -476,14 +528,15 @@ def _attempt(
     if continuous and status == "optimal":
         # An integer program has none: get_duals() raises NoDualsError for it.
         found = loader.get_duals()
-        duals = {
-            item.id: clean(
-                float(found[built.constraints[item.id]]) * built.scales.get(item.id, 1.0)
-            )
+        raw = {
+            item.id: float(found[built.constraints[item.id]]) * built.scales.get(item.id, 1.0)
             if item.linear
             else 0.0
             for item in program.constraints
         }
+        if not all(map(math.isfinite, raw.values())):  # a row's own numbers near 1e-308
+            raise PlanBroken("HiGHS")
+        duals = {name: clean(value) for name, value in raw.items()}
     objective = clean(
         float(pyo.value(built.model.objective)), _size(program.objective.linear, values)
     )

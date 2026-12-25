@@ -23,9 +23,13 @@ came out as 47 at a limit of 10,000,000, on HiGHS and on SCIP. A constraint in t
   rule 7).
 - When no plan holds, the run fails with a new code, E524. A plan known to be wrong is not
   shown, not even with a warning.
-- A constraint whose coefficients are all below 1e-3 is given to both solvers multiplied by a
-  power of two. HiGHS takes a coefficient of 1e-9 or less as 0, and a limit written in very
-  small units gave wrong optima and false "infeasible" answers, which no check of a plan sees.
+- A linear constraint whose coefficients are all below 1e-3 is judged multiplied by a power of
+  two, and SCIP is given it so. HiGHS is given it as written, and multiplied when that finds no
+  plan or a broken one: always multiplied, a balance of 1e-6 t per gram and totals of 1,000 t
+  became "infeasible" by its own rounding (review of PR #866).
+- With a coefficient of 1e-7 or less, HiGHS's tolerance, the order is the other way round, since
+  HiGHS then missed better plans without breaking a limit. A plan found only as written is
+  reported as `feasible`, not `optimal`.
 - Any other model whose first plan holds is solved as before, so its result does not change.
 - A strict solve that finds no plan after a broken one proves nothing, since rounded data can
   meet a limit within 1e-6 and not within 1e-9. The run then ends with E524, not `infeasible`.

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from ithax.engines.nonlinear.adapter import (
 from ithax.engines.optimize.plan_check import PlanBroken
 from ithax.engines.registry import installed_adapters
 from ithax.model.loading import load_document
-from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
+from ithax.model.model import Expression, LinearConstraint, LinearObjective, LinearProgram, Variable
 from ithax.strict_json import encode_json
 from large_limits import job_shop
 from processes import processes_naming
@@ -299,9 +300,13 @@ def test_a_strict_solve_with_no_plan_after_a_broken_one_proves_nothing(
         ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
 
 
+@pytest.mark.parametrize("written", ["linear", "expression"])
 @pytest.mark.parametrize("unit", [1.0, 1e-8, 1e-10])
-def test_a_linear_row_in_tiny_numbers_is_met(tmp_path: Path, unit: float) -> None:
+def test_a_linear_row_in_tiny_numbers_is_met(tmp_path: Path, unit: float, written: str) -> None:
     row = LinearConstraint("row", {"x": unit}, ">=", 100 * unit)
+    if written == "expression":
+        parts = (Expression("number", number=unit), Expression("variable", name="x"))
+        row = replace(row, linear={}, expression=Expression("product", parts))
     x = Variable("x", "continuous", 0, None)
     program = LinearProgram((x,), LinearObjective("minimize", {"x": 1}), (row,))
     (tmp_path / INPUT_FILE).write_bytes(encode_json(driver_input(program)))

@@ -127,20 +127,32 @@ def _bound(value: int | float | None) -> float | None:
     return None if value is None else float(value)
 
 
+def _linear_part(part: JsonValue) -> tuple[float, JsonValue] | None:
+    """The coefficient and the variable node of a part that is one times the other."""
+    product = part.get("product") if isinstance(part, dict) else None
+    if not isinstance(product, list) or len(product) != 2:
+        return None
+    factor, other = product
+    if isinstance(factor, float) and isinstance(other, dict) and "variable" in other:
+        return factor, other
+    return None
+
+
 def _row(item: LinearConstraint) -> dict[str, JsonValue]:
-    """The driver's row for a constraint. A linear one in tiny numbers is multiplied by
+    """The driver's row for a constraint. One in tiny numbers whose every part is a number
+    times a variable, also when written as an ``expression``, is multiplied by
     ``row_scale``, given as ``scale``, which the driver does not read (#787)."""
-    scale = 1.0
-    if item.expression is None:
-        scale = row_scale(map(float, item.linear.values()), float(item.rhs))
-    linear = {name: float(coefficient) * scale for name, coefficient in item.linear.items()}
-    row: dict[str, JsonValue] = {
-        "name": item.id,
-        "expression": _expression(linear if scale != 1.0 else item.linear, item.expression),
-        "op": item.op,
-        "rhs": float(item.rhs) * scale,
-    }
-    return row if scale == 1.0 else {**row, "scale": scale}
+    node = _expression(item.linear, item.expression)
+    rhs = float(item.rhs)
+    row: dict[str, JsonValue] = {"name": item.id, "expression": node, "op": item.op, "rhs": rhs}
+    parts = node.get("sum") if isinstance(node, dict) else None
+    linear = [_linear_part(part) for part in parts] if isinstance(parts, list) else []
+    known = [part for part in linear if part is not None]
+    scale = row_scale((factor for factor, _ in known), rhs) if len(known) == len(linear) else 1.0
+    if scale == 1.0:
+        return row
+    scaled: list[JsonValue] = [{"product": [factor * scale, other]} for factor, other in known]
+    return {**row, "expression": {"sum": scaled}, "rhs": rhs * scale, "scale": scale}
 
 
 def driver_input(program: LinearProgram) -> dict[str, Any]:
@@ -250,10 +262,8 @@ def _term(node: Node, values: Mapping[str, float], whole: Set[str]) -> Term:
     """One part of a row's sum: a coefficient times a variable as such, any other
     expression as its value times 1."""
     exact = _names(node) <= whole
-    if isinstance(node, Mapping) and len(product := node.get("product", ())) == 2:
-        factor, other = product
-        if isinstance(factor, float) and isinstance(other, Mapping) and "variable" in other:
-            return Term(factor, values[other["variable"]], exact)
+    if isinstance(node, dict) and (part := _linear_part(node)) is not None:
+        return Term(part[0], _evaluated(node["product"][1], values), exact)
     return Term(1.0, _evaluated(node, values), exact)
 
 
