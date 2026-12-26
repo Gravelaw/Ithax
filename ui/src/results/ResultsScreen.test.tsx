@@ -1279,6 +1279,19 @@ describe("another run beside the one shown (issue 800)", () => {
     expect(warnings).toHaveTextContent("The step is too long.");
   });
 
+  it("says that a queue of the other run grows (review)", async () => {
+    const text = "Work arrives at weld faster than it can be served.";
+    const finding = { ...(LINE_FINDINGS[0] as Finding), rule: "unstable", text };
+    const fake = other(lineSummary(), LINE_FINDINGS).answer("GET /v1/runs/before/summary", {
+      summary: lineSummary(),
+      findings: [finding],
+      issues: [],
+    });
+    await pick(fake);
+    const grows = await screen.findByRole("region", { name: "What grows in the other run" });
+    expect(within(grows).getAllByRole("listitem")).toHaveLength(1);
+  });
+
   it("says that the other run found no plan (review)", async () => {
     const fake = other(planSummary(), PLAN_FINDINGS, { experiment_id: null }).answer(
       "GET /v1/runs/before/summary",

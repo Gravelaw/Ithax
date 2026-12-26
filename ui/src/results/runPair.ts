@@ -4,12 +4,13 @@
  * not the options of one, so a difference has no likely range of its own.
  */
 import type { Estimate, Finding, Summary } from "../api/types";
-import { UNDEFINED } from "./display";
+import { NOISE, planNumber, UNDEFINED } from "./display";
 import { type Units, unitsBeside } from "./measureUnits";
 import { goalOf } from "./Plan";
 import type { Cell } from "./sideBySide";
 import {
   dependsOnStep,
+  hasWarning,
   keyNumbersOf,
   noiseOf,
   type Scenario,
@@ -45,6 +46,11 @@ export interface PlanPair {
   same: number;
   /** The size up to which a decision, or a change of one, reads as 0. */
   noise: number;
+  /** The same for a change of the goal: a billionth of it, as solvers round the same goal. */
+  goalNoise: number;
+  /** Whether other plans reach the goal of either run too (W211), so that their decisions can
+   * differ though nothing was gained. */
+  isOneOfMany: boolean;
 }
 
 /** Goals told by their size or a table's name (`_goal_text` in `findings/rules.py`): the same words
@@ -73,7 +79,11 @@ export function planPair(one: Results, two: Results): PlanPair {
     }),
   );
   const changed = all.filter(
-    ({ before, after }) => before === null || after === null || Math.abs(after - before) > noise,
+    ({ before, after }) =>
+      before === null ||
+      after === null ||
+      // Two that read alike would be listed for a solver's rounding.
+      (Math.abs(after - before) > noise && planNumber(before) !== planNumber(after)),
   );
   const size = (row: ChangedDecision) => Math.abs(changeOf(row) ?? row.after ?? row.before ?? 0);
   return {
@@ -85,6 +95,11 @@ export function planPair(one: Results, two: Results): PlanPair {
     changed: changed.sort((a, b) => size(b) - size(a)),
     same: all.length - changed.length,
     noise,
+    goalNoise: Math.max(
+      NOISE.floor,
+      NOISE.share * Math.max(Math.abs(first.objective ?? 0), Math.abs(second.objective ?? 0)),
+    ),
+    isOneOfMany: [one, two].some(({ summary }) => hasWarning(summary, "W211")),
   };
 }
 
@@ -102,6 +117,9 @@ export interface MeasurePair {
   second: Cell;
   difference: Cell;
 }
+
+/** The share of a number that its last binary figures can take. */
+const ROUNDING = 1e-12;
 
 const NONE: Cell = { mean: UNDEFINED, range: "", note: null };
 
@@ -156,7 +174,8 @@ function differenceOf(
   if (one.mean === null || two.mean === null || one.unit !== two.unit) return NONE;
   const mean = two.mean - one.mean;
   const meet = rangesMeet(one, two);
-  if (mean === 0 && one.half_width === two.half_width) return { ...NONE, mean: "the same" };
+  const isNoise = Math.abs(mean) <= ROUNDING * Math.max(Math.abs(one.mean), Math.abs(two.mean));
+  if (isNoise && one.half_width === two.half_width) return { ...NONE, mean: "the same" };
   const note = !isJudged
     ? "not judged: see the warning"
     : meet === null

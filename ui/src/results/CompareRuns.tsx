@@ -14,7 +14,7 @@ import { runNames, sizeText } from "../monitor/runNames";
 import { confidenceText, planNumber, quantity, UNDEFINED } from "./display";
 import { Value } from "./KeyNumbers";
 import { type PagedColumn, PagedTable } from "./PagedTable";
-import { KEY_MEASURES } from "./report";
+import { findingText, KEY_MEASURES } from "./report";
 import {
   type ChangedDecision,
   changeOf,
@@ -181,6 +181,8 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
   }
   const warnings = warningsOf(other.summary);
   const stopped = partialText(other.summary);
+  // What Results says as a finding, and not as a warning.
+  const growing = other.findings.filter(({ rule }) => rule === "unstable");
   return (
     <>
       {stopped === null ? null : (
@@ -192,6 +194,16 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
         <section className="problem caution" aria-label="Warnings of the other run">
           <p>Of {names[1]}:</p>
           <IssueList issues={warnings} />
+        </section>
+      ) : null}
+      {growing.length > 0 ? (
+        <section className="problem caution" aria-label="What grows in the other run">
+          <p>Of {names[1]}:</p>
+          <ul>
+            {growing.map((finding) => (
+              <li key={`${finding.scenario} ${finding.component}`}>{findingText(finding)}</li>
+            ))}
+          </ul>
         </section>
       ) : null}
       {plan ? (
@@ -263,7 +275,7 @@ function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
               <th scope="row">{(pair.sameGoal && goals[0]) || "What the plan reaches"}</th>
               <td>{goalText(first, floors[0])}</td>
               <td>{goalText(second, floors[1])}</td>
-              <td>{changeText(change, Math.max(...floors))}</td>
+              <td>{changeText(change, Math.max(pair.goalNoise, ...floors))}</td>
             </tr>
             <tr>
               <th scope="row">Status</th>
@@ -286,7 +298,12 @@ function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
           have the same goal.
         </p>
       ) : null}
-      <p>{decisionsText(pair, names)}</p>
+      <p>
+        {decisionsText(pair, names)}
+        {pair.isOneOfMany && changed.length > 0
+          ? " Other plans reach the same goal as well, so a decision can differ though nothing is gained by it."
+          : ""}
+      </p>
       {changed.length > 0 ? (
         <PagedTable
           caption="The decisions that differ, the largest change first"
@@ -328,11 +345,13 @@ export function firstMeasures(metrics: readonly string[]): string[] {
 /** How the runs were set up, where they are not alike. */
 export function setupText({ summary: one }: Results, { summary: two }: Results): string | null {
   const time = (value: unknown) => (typeof value === "number" ? quantity(value, "s") : UNDEFINED);
+  const word = (value: unknown) => (typeof value === "string" ? value : UNDEFINED);
   const level = (value: unknown) => (typeof value === "number" ? confidenceText(value) : UNDEFINED);
   const parts = [
     ["length", "run length", time],
     ["warmup", "settling-in time", time],
     ["confidence", "confidence level", level],
+    ["fidelity", "detail", word],
   ] as const;
   const unlike = parts.flatMap(([key, words, text]) => {
     if (one[key] === two[key]) return [];

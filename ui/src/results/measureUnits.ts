@@ -5,7 +5,7 @@
  */
 import type { Estimate, Summary } from "../api/types";
 import { isShare, meanText, type RateUnit, rangeText, valueText } from "./display";
-import { familyOf, likesAmong, likesOf, rateUnitOf, type Scenario } from "./summary";
+import { familyOf, keyNumbersOf, likesAmong, likesOf, rateUnitOf, type Scenario } from "./summary";
 
 type Average = Pick<Estimate, "mean" | "half_width" | "unit">;
 
@@ -56,7 +56,8 @@ function unitsFor(likes: ReadonlyMap<string, number>, rate: RateUnit): Units {
 export function unitsBeside(summary: Summary, other: Scenario): Units {
   const likes = likesOf(summary);
   const others = likesAmong(other.metrics);
-  for (const [metric, { mean }] of other.metrics) {
+  // Of what the comparison shows, not of the percentiles that it leaves out.
+  for (const [metric, , { mean }] of keyNumbersOf(other)) {
     if (mean === null || mean === 0) continue;
     const family = familyOf(metric);
     const like = likes.get(family) ?? others.get(family) ?? Number.POSITIVE_INFINITY;

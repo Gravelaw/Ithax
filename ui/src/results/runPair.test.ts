@@ -31,6 +31,19 @@ describe("two plans", () => {
     expect([pair.same, pair.sameGoal]).toEqual([1, true]);
   });
 
+  it("takes a solver's rounding for no difference, and says when a goal has other plans (review)", () => {
+    const [first, second] = [
+      planned({ a: 33.33333331 }, 93_715.179),
+      planned({ a: 33.33333338 }, 93_715.17900000002),
+    ];
+    const pair = planPair(first, second);
+    expect(pair.changed).toEqual([]);
+    expect(pair.goalNoise).toBeGreaterThan(1e-10);
+    expect(pair.isOneOfMany).toBe(false);
+    const warned = { ...second.summary, warnings: [{ code: "W211", message: "" }] };
+    expect(planPair(first, { ...second, summary: warned }).isOneOfMany).toBe(true);
+  });
+
   it("does not set the values of two goals against each other", () => {
     expect(planPair(one, planned({ a: 10 }, 7, "the least y")).sameGoal).toBe(false);
     expect(planPair(one, { ...one, findings: [] }).sameGoal).toBeNull();
@@ -150,6 +163,19 @@ describe("two simulations", () => {
     );
     expect(share?.difference.mean).toBe("+5 points");
     expect(count?.difference.mean).toBe("-2,489");
+  });
+
+  it("takes the last binary figures for no difference, and keeps the unit of the page (review)", () => {
+    const [share, wait] = pairs(
+      run({ "a.utilization": measure(0.3, 0, "1"), "b.wait.mean": measure(7200, 1) }),
+      run({
+        "a.utilization": measure(0.1 + 0.2, 0, "1"),
+        "b.wait.mean": measure(7300, 1),
+        "b.wait.p50": measure(10, 1),
+      }),
+    );
+    expect(share?.difference.mean).toBe("the same");
+    expect(wait?.first.mean).toBe("2 h");
   });
 
   it("judges no difference when a run hangs on its step (review)", () => {

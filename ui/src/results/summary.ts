@@ -63,6 +63,11 @@ export function dependsOnStep(summary: Summary): boolean {
   return warningsOf(summary).some(({ code }) => code === "W212");
 }
 
+/** Whether a run has the warning `code`, those that `warningsOf` leaves to a finding included. */
+export function hasWarning({ warnings }: Summary, code: string): boolean {
+  return Array.isArray(warnings) && warnings.some((item) => isRecord(item) && item.code === code);
+}
+
 /** A metric's estimate, when it has the shape spec 1 gives it. */
 export function estimateOf(value: unknown): Estimate | null {
   if (!isRecord(value)) return null;
