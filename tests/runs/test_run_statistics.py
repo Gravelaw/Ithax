@@ -18,6 +18,7 @@ from ithax.runs.statistics import (
     ScenarioDifference,
     across_replications,
     estimate,
+    paired,
     paired_differences,
     t_quantile,
 )
@@ -188,6 +189,8 @@ def test_a_rounding_is_no_spread_and_no_difference() -> None:
     found = estimate([share, share, math.nextafter(share, 1.0)], 0.95)
     assert found.half_width == 0.0
     assert estimate([share, share, share + 1e-9], 0.95).half_width != 0.0
+    assert estimate([-share, -share, -math.nextafter(share, 1.0)], 0.95).half_width == 0.0
+    assert estimate([-1e-20, 1e-20], 0.95).half_width != 0.0  # small, and of its own size
     rows = [
         (scenario, rep, "press.state.idle", value, "1")
         for scenario, value in (("a", 0.1 + 0.2), ("b", 0.3))
@@ -196,6 +199,16 @@ def test_a_rounding_is_no_spread_and_no_difference() -> None:
     [pair] = paired_differences(replications(rows), ["a", "b"], 0.95)
     assert pair.metrics["press.state.idle"].estimate == Estimate(0.0, 0.0, 3)
     assert not pair.metrics["press.state.idle"].estimate.separated
+
+
+def test_a_small_difference_of_large_values_is_told_without_a_spread() -> None:
+    before = {rep: 100.0 * (rep + 1) for rep in range(30)}
+    after = {rep: value + 0.001 for rep, value in before.items()}
+    found = paired(after, before, 0.95)
+    assert found.mean == pytest.approx(0.001, rel=1e-6)
+    assert found.half_width == 0.0
+    assert found.separated
+    assert paired({0: math.inf}, {0: 5.0, 1: 3.0}, 0.95).mean == math.inf
 
 
 def test_one_scenario_has_no_differences() -> None:
