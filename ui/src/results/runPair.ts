@@ -122,7 +122,7 @@ export interface MeasurePair {
 const ROUNDING = 1e-12;
 
 /** Whether two numbers differ by no more than their last binary figures. */
-function isRounding(one: number | null, two: number | null): boolean {
+export function isRounding(one: number | null, two: number | null): boolean {
   if (one === null || two === null) return one === two;
   return Math.abs(one - two) <= ROUNDING * Math.max(Math.abs(one), Math.abs(two));
 }
