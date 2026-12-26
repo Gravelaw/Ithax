@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.52 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.53 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -885,12 +885,10 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): format 0.22; "Versioning" names `can_be_negative`; "Run folder and results" adds a scenario's `below_zero`.
 - 2026-12-25, a failure's crew and stop (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): format 0.21; "Versioning" names `crew` and `stop_at_failed`; "Validation issues" adds W208; W201 counts the crew and judges `per_unit` under a schedule, and W206 is silent for spare units a crew moves to.
 - 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
 - 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.
 - 2026-12-25, an agent step that is long for its rates (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Validation issues" adds W207.
-- 2026-12-25, a component type's name in two domains (#580, M23a): "Engine contract" says that the registry leaves both adapters out, as built, and that two engines of one domain may describe the same types.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -1192,3 +1190,7 @@ Unreleased:
   Version 1.52.
 - 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24; `docs/decisions/2026-12-25-absenteeism-is-drawn-per-shift.md`): format 0.20, the next minor after 0.19; "Versioning" makes this reader 0.20, whose addition is a pool's `absenteeism`; the E123 row adds its `shift` beside a schedule; the W201 row takes the mean capacity of such a pool less its absent units.
   Version 1.52.
+- 2026-12-25, a component type's name in two domains (#580, M23a): "Engine contract" says that the registry leaves both adapters out, as built, and that two engines of one domain may describe the same types.
+  Version 1.53.
+- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): format 0.22; "Versioning" names `can_be_negative`; "Run folder and results" adds a scenario's `below_zero`.
+  Version 1.53.
