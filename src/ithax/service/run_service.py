@@ -51,7 +51,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines
@@ -96,10 +96,11 @@ from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
-from ithax.service.run_table import UnreadableTable, read_run_table
+from ithax.service.run_table import UnreadableTable, read_run_table, write_run_csv
+from ithax.service.table_query import asked_part
 from ithax.strict_json import MAX_WHOLE, read_json, read_json_file, whole_in
 
-__all__ = ["STOP_WAIT_S", "TABLE_FORMATS", "RunService", "Table"]
+__all__ = ["STOP_WAIT_S", "RunService"]
 
 _log = logging.getLogger(__name__)
 
@@ -112,18 +113,6 @@ HOST_FOLDERS = "remote-folders"
 #: How often a run's start reads data files, in all its steps, before it is refused: again only
 #: when a file, or the model, was changed while they were read (#655).
 MOST_READS = 3
-
-#: Spec 3 ``GET .../tables/{name}``: ``?format=json`` (the default) or ``csv``.
-TABLE_FORMATS = ("json", "csv")
-
-
-@dataclass(frozen=True)
-class Table:
-    """A table as the API returns it: the UTF-8 bytes of its JSON or CSV text."""
-
-    format: str
-    content: bytes
-
 
 #: A run the service drives: an ordinary run, or a chain run (spec 5 "Combining engines").
 ServiceRun = LocalRun | ChainRun
@@ -814,33 +803,21 @@ class RunService:
             "issues": [issue.as_dict() for issue in settings.issues],
         }
 
-    def table(self, rid: str, name: str, form: str | None) -> Table:
-        """Table ``name`` of run ``rid`` in ``form`` (``json`` when ``None``)."""
-        chosen = "json" if form is None else form
-        if chosen not in TABLE_FORMATS:
-            raise malformed(
-                [
-                    Issue(
-                        code=MALFORMED,
-                        component=None,
-                        path="",
-                        message=f"The query parameter 'format' is '{form}', which is not json "
-                        "or csv.",
-                        hint="Send ?format=json or ?format=csv, or leave it out for json.",
-                    )
-                ]
-            )
+    def table(self, rid: str, name: str, query: Mapping[str, str]) -> bytes | IO[bytes]:
+        """The rows of table ``name`` of run ``rid`` that ``query`` asks for
+        (``table_query.asked_part``): JSON text, or a file of CSV the caller closes."""
+        form, part = asked_part(name, query)
         if name not in TABLE_NAMES:
             self.find(rid)
             raise _not_found(
                 f"There is no table '{name}'; a run's tables are {' and '.join(TABLE_NAMES)}."
             )
         folder, _ = self._done(rid)
+        read = read_run_table if form == "json" else write_run_csv
         try:
-            content = read_run_table(folder / TABLES_FOLDER / f"{name}.parquet", name, chosen)
+            return read(folder / TABLES_FOLDER / f"{name}.parquet", name, part)
         except UnreadableTable as refused:
             raise _not_found(f"The run '{rid}' has no readable table '{name}'. {refused}") from None
-        return Table(chosen, content)
 
 
 class _Checked(RemoteTarget):

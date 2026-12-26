@@ -8,8 +8,8 @@
 - ``GET /v1/runs/{rid}/events``: the run's progress events (WebSocket);
 - ``GET /v1/runs/{rid}/summary``: ``{summary, findings, issues}``: ``summary.json``, its
   findings and the W220 issues of the finding thresholds (AKS-135);
-- ``GET /v1/runs/{rid}/tables/{name}``: ``replications`` or ``timeseries``, as JSON rows or
-  CSV.
+- ``GET /v1/runs/{rid}/tables/{name}``: ``replications`` or ``timeseries``, or a part of
+  it (``ithax.service.table_query``), as JSON rows or CSV.
 
 The work is ``ithax.service.run_service``'s; this module is the HTTP and WebSocket side. A
 run's ``client`` is the request's ``X-Client`` (``script`` when absent).
@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket
@@ -34,6 +34,7 @@ from ithax.runs.states import FINAL_STATES
 from ithax.service.auth import POLICY_VIOLATION, Client, authenticate_websocket, request_client
 from ithax.service.errors import ServiceError
 from ithax.service.events import Listener, attend
+from ithax.service.export import parts
 from ithax.service.run_feed import Snapshot, progress_event, state_event
 from ithax.service.state import ServiceState, service_state
 from ithax.strict_json import unicode_text
@@ -96,10 +97,11 @@ def get_summary(rid: str, state: State) -> dict[str, Any]:
 
 @router.get("/runs/{rid}/tables/{name}", response_model=None)
 def get_table(rid: str, name: str, request: Request, state: State) -> Response:
-    """Table rows, as JSON or CSV."""
-    table = state.runs.table(rid, name, request.query_params.get("format"))
-    media = "application/json" if table.format == "json" else "text/csv; charset=utf-8"
-    return Response(content=table.content, media_type=media)
+    """Table rows, as JSON, or as CSV sent from a file."""
+    table = state.runs.table(rid, name, request.query_params)
+    if isinstance(table, bytes):
+        return Response(content=table, media_type="application/json")
+    return StreamingResponse(parts(table), media_type="text/csv; charset=utf-8")
 
 
 async def _follow(websocket: WebSocket, listener: Listener) -> None:

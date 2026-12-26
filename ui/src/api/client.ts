@@ -43,6 +43,7 @@ import type {
   StartedRun,
   SummaryBody,
   SystemInfo,
+  TablePart,
   TableRow,
   Template,
   TemplateBody,
@@ -516,11 +517,13 @@ export class ApiClient {
     return this.request("GET", `/v1/runs/${encodeURIComponent(rid)}/summary`);
   }
 
-  /** `GET .../tables/{name}?format=json`: one object per row. */
-  getTable(rid: string, name: string): Promise<ApiResult<TableRow[]>> {
+  /** `GET .../tables/{name}?format=json`: one object per row; with `part`, only its rows. */
+  getTable(rid: string, name: string, part: TablePart = {}): Promise<ApiResult<TableRow[]>> {
+    const query = new URLSearchParams({ format: "json" });
+    for (const [key, value] of Object.entries(part)) query.set(key, String(value));
     return this.request(
       "GET",
-      `/v1/runs/${encodeURIComponent(rid)}/tables/${encodeURIComponent(name)}?format=json`,
+      `/v1/runs/${encodeURIComponent(rid)}/tables/${encodeURIComponent(name)}?${query}`,
     );
   }
 

@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A long run shows its values over time and exports them as CSV, however many rows its table has:
+  Results reads one value at a time, and the service can answer a part of a table (#606).
 - A stocks-and-flows run warns when a short pulse falls between two steps and is left out (#1024).
 - A plan that runs out of time shows the best one found and how far from the best it may be; it
   used to be lost. A trade-off keeps and marks the plans whose solve stopped early (#814).
