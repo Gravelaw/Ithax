@@ -441,6 +441,24 @@ export function solutionOf(summary: Summary): Solution {
   };
 }
 
+/** What every summary of a model solved once holds, and a plan's own keys. */
+const NOT_AN_ANSWER = ["model", "status", "fidelity_label", "warnings"];
+const OF_A_PLAN = ["objective", "variables", "constraints"];
+const MOST_ANSWER = 300;
+
+/** The answer of a model solved once that is no plan (issue 604): each key its engine gave, with
+ * the value as text; `null` for a plan. */
+export function answerOf(summary: Summary): [name: string, value: string][] | null {
+  if (OF_A_PLAN.some((key) => hasOwn(summary, key))) return null;
+  const given = Object.entries(summary).filter(([key]) => !NOT_AN_ANSWER.includes(key));
+  if (given.length === 0) return null;
+  return given.map(([key, value]) => {
+    const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+    const shown = text.length <= MOST_ANSWER ? text : `${text.slice(0, MOST_ANSWER)}…`;
+    return [key.replaceAll("_", " "), shown];
+  });
+}
+
 /**
  * The sizes up to which a solution's decisions, duals and goal read as 0 (issue 693). The engine
  * took away what is noise beside the goal's own terms, so the goal is 0 only when it is, or when

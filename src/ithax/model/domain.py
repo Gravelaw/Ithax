@@ -31,6 +31,7 @@ from ithax.model.catalogue import (
 )
 from ithax.model.extensions import Found, Refused, find
 from ithax.model.issues import Issue
+from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model import Model
 from ithax.model.shapes import misshapen
 
@@ -85,6 +86,7 @@ PRODUCT_KEYS = frozenset(TOP_LEVEL_KEYS) - {
     "time_unit",
 }
 _MINOR = re.compile(r"[0-9]+")
+_LATEST = int(FORMAT_VERSION.partition(".")[2])
 #: The kinds of setting whose values have a dimension.
 _MEASURED = (SettingKind.QUANTITY, SettingKind.DISTRIBUTION)
 
@@ -248,9 +250,16 @@ def _domain(taken: dict[str, str], name: str, given: object) -> Domain:
     return given
 
 
+#: The JSON of the top-level keys that are no array.
+_SHAPES: Mapping[str, type] = {"parameters": dict, "time_unit": str}
+_JSON_WORDS: Mapping[type, str] = {dict: "object", str: "text", list: "array"}
+
+
 def _check_extension(given: Domain) -> None:
     """Raises ``Refused`` for what would fail, of a domain from another package, only where a
     model of it is made, checked or described."""
+    if not given.words.strip():
+        raise Refused("it has no words for its models")
     keys = {*given.required, *given.allowed}
     if given.program or given.every_check or keys & PRODUCT_KEYS:
         named = "".join(f" {key!r}" for key in sorted(keys & PRODUCT_KEYS)[:1])
@@ -260,8 +269,17 @@ def _check_extension(given: Domain) -> None:
             if spec.dimension is None and spec.kind in _MEASURED:
                 raise Refused(f"its setting {spec.name!r} of {block.name!r} has no 'dimension'")
         minors = (given.since, block.since, *(spec.since for spec in _specs(block.settings)))
-        if any(minor is not None and _MINOR.fullmatch(minor) is None for minor in minors):
-            raise Refused("a 'since' is not a format minor, such as '23'")
+        if any(minor is not None and not _is_minor(minor) for minor in minors):
+            raise Refused(f"a 'since' is not a minor of the format up to '{_LATEST}'")
+    _check_starts(given, keys)
+
+
+def _is_minor(minor: str) -> bool:
+    return _MINOR.fullmatch(minor) is not None and int(minor) <= _LATEST
+
+
+def _check_starts(given: Domain, keys: set[str]) -> None:
+    """Raises ``Refused`` for a new model, or a new experiment, that could not be edited."""
     for starts in (given.new_model, given.experiments.new if given.experiments else {}):
         try:
             strict_json.encode_json(dict(starts))
@@ -269,6 +287,14 @@ def _check_extension(given: Domain) -> None:
             raise Refused(f"what a new model starts with is not JSON ({error})") from None
     if set(given.new_model) - keys or set(given.required) - set(given.new_model):
         raise Refused("a new model does not start with the keys that its model file must have")
+    for key, value in given.new_model.items():
+        kind = _SHAPES.get(key, list)
+        if not isinstance(value, kind):
+            raise Refused(f"a new model starts with {key!r} that is no {_JSON_WORDS[kind]}")
+    if given.experiments is not None:
+        needed = {"length", "time_step"} if given.stepped else {"length"}
+        if needed - set(given.experiments.new):
+            raise Refused("a new experiment does not start with its length and time step")
 
 
 def discover() -> Found[Domain]:

@@ -45,6 +45,10 @@ def other(**changes: Any) -> Domain:
     return replace(TIDES, **changes)
 
 
+def starting(**changes: Any) -> Domain:
+    return replace(TIDES, new_model={**TIDES.new_model, **changes})
+
+
 def depth(**changes: Any) -> SettingSpec:
     return replace(DEPTH, **changes)
 
@@ -121,7 +125,16 @@ def test_the_schema_s_keys_are_the_ones_a_domain_may_ask_for() -> None:
         ("tides", block(settings=("depth",)), "'component_types.harbour.settings.0' is not"),
         ("tides", block(settings=(depth(minimum="0"),)), "settings.0.minimum' is not"),
         ("tides", block(settings=(depth(kind=SettingKind.QUANTITY),)), "no 'dimension'"),
-        ("tides", block(since="0.23"), "a 'since' is not a format minor"),
+        ("tides", block(since="0.23"), "a 'since' is not a minor"),
+        ("tides", replace(TIDES, since="99"), "a 'since' is not a minor"),
+        ("tides", replace(TIDES, words=" "), "it has no words"),
+        ("tides", starting(components={}), "starts with 'components' that is no array"),
+        ("tides", starting(parameters=[]), "starts with 'parameters' that is no object"),
+        (
+            "tides",
+            replace(TIDES, experiments=Experiments(new={"length": "1 d"}, stepped=True)),
+            "does not start with its length and time step",
+        ),
         ("tides", replace(TIDES, every_check=True), "or have ports"),
         ("tides", replace(TIDES, program=True), "or have ports"),
         ("tides", replace(TIDES, allowed=("connections",)), "or have 'connections'"),

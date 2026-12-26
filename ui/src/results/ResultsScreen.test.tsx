@@ -530,6 +530,15 @@ describe("a run's results", () => {
     expect(screen.queryByRole("heading", { name: "The best plan" })).toBeNull();
   });
 
+  it("lists the answer of a model solved once that is no plan (issue 604)", async () => {
+    show(service({ model: "D", status: "feasible", depot: "middle", distance: 10 }, []));
+    expect(await screen.findByRole("heading", { name: "The answer" })).toBeVisible();
+    expect(screen.getAllByRole("definition").map((item) => item.textContent)).toEqual(
+      expect.arrayContaining(["middle", "10", "feasible"]),
+    );
+    expect(screen.queryByText(/^Goal/)).toBeNull();
+  });
+
   it("shows an optimization's plan and limits, without simulation tables", async () => {
     const fake = service(planSummary(), []);
     show(fake);

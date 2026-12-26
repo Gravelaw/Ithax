@@ -15,7 +15,15 @@ import { reportBlocks } from "./report";
 import { mainMeasures, type ReportChart, reportCharts, timeChart } from "./reportCharts";
 import { reportFaces } from "./reportFonts";
 import { FIRST_PAGE_OPTIONS, inputBlocks, modelledRows, type Ran } from "./reportInputs";
-import { dependsOnStep, footerOf, isPlan, noiseOf, scenariosOf, solutionOf } from "./summary";
+import {
+  answerOf,
+  dependsOnStep,
+  footerOf,
+  isPlan,
+  noiseOf,
+  scenariosOf,
+  solutionOf,
+} from "./summary";
 
 export interface Report {
   client: ApiClient;
@@ -99,6 +107,11 @@ export function mainNumbers({ summary, findings }: SummaryBody): Block[] {
   const heading = (text: string): Block => ({
     ...{ text, size: 14, bold: true, before: 12, keep: true },
   });
+  const answer = isPlan(summary) ? answerOf(summary) : null;
+  if (answer !== null) {
+    const rows = [...answer.map((row) => [...row]), ["Status", solutionOf(summary).status]];
+    return [heading("The answer"), { rows, before: 4 }];
+  }
   if (isPlan(summary)) {
     const solution = solutionOf(summary);
     const { objective, status } = solution;

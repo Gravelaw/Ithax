@@ -107,7 +107,10 @@ describe("what the service says of a domain", () => {
       words: domain.words,
       stepped: domain.experiment_kind?.stepped ?? false,
       searches: domain.experiment_kind?.search ?? false,
-      hasGoals: domain.keys.includes("objectives"),
+      // A plan's constraints are its limits, not limits on what a run measures.
+      goals: ["objectives", "constraints"].filter(
+        (key) => domain.experiment_kind !== null && domain.keys.includes(key),
+      ),
       hasTimeUnit: domain.keys.includes("time_unit"),
       wholeModelMeasures: domain.model_measures.length > 0,
     });
@@ -138,10 +141,13 @@ describe("what the service says of a domain", () => {
     const model = { domain: "tides" } as unknown as Model;
     expect(fieldsOf(model).map(({ key }) => key)).not.toContain("replications");
     expect(fieldsOf(model).map(({ key }) => key)).not.toContain("time_step");
-    expect(notationOf("tides")).toMatchObject({ searches: true, hasGoals: false });
+    expect(notationOf("tides")).toMatchObject({ searches: true, goals: [] });
     const keys = [...tides.keys, "objectives", "constraints"];
     learnDomains({ tides: { ...tides, keys } });
-    expect(notationOf("tides")).toMatchObject({ searches: false, hasGoals: true });
+    expect(notationOf("tides")).toMatchObject({
+      searches: false,
+      goals: ["objectives", "constraints"],
+    });
   });
 
   it("is how a domain of an extension is shown", () => {

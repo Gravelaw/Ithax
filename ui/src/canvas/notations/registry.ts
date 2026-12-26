@@ -34,19 +34,24 @@ export interface Notation {
   stepped: boolean;
   /** Whether an experiment may hold a `search` (spec 2). */
   searches: boolean;
-  /** Whether the model may hold `objectives` and `constraints` on what a run measures. */
-  hasGoals: boolean;
+  /** Which of `objectives` and `constraints`, on what a run measures, the model may hold. */
+  goals: readonly string[];
+  /** Whether a run may be sent to a target: a chain takes none. */
+  hasTarget: boolean;
   /** Whether the model holds a `time_unit`, the unit of time in its expressions (spec 5). */
   hasTimeUnit: boolean;
   /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
   wholeModelMeasures: boolean;
 }
 
+const GOALS = ["objectives", "constraints"] as const;
+
 const shared = {
   noExperiments: null,
   stepped: false,
   searches: false,
-  hasGoals: false,
+  goals: [],
+  hasTarget: true,
   hasTimeUnit: false,
   wholeModelMeasures: false,
 } as const;
@@ -74,7 +79,7 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Process (flows and queues)", hint: "Items move through steps." },
     nouns: COMPONENT_NOUNS,
     searches: true,
-    hasGoals: true,
+    goals: GOALS,
     wholeModelMeasures: true,
   },
   {
@@ -99,7 +104,7 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Stocks and flows", hint: "Amounts fill and drain over time." },
     first: "stock",
     stepped: true,
-    hasGoals: true,
+    goals: GOALS,
     hasTimeUnit: true,
     nouns: ITEM_NOUNS,
   },
@@ -111,7 +116,7 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Agents (people and states)", hint: "People change from state to state." },
     first: "population",
     stepped: true,
-    hasGoals: true,
+    goals: GOALS,
     nouns: ITEM_NOUNS,
   },
   {
@@ -119,6 +124,7 @@ export const NOTATIONS: readonly Notation[] = [
     domain: "chain",
     words: "chain",
     canvas: "outline",
+    hasTarget: false,
     nouns: nouns({ models: "model", links: "link" }),
     noExperiments:
       "A chain has no experiments of its own: each of its models names the one it runs.",
@@ -192,7 +198,7 @@ function fallback(domain: string): Notation {
         : null,
     stepped: runs?.stepped ?? false,
     searches: runs?.search ?? false,
-    hasGoals: ["objectives", "constraints"].every((key) => other?.keys.includes(key)),
+    goals: runs ? GOALS.filter((key) => other?.keys.includes(key)) : [],
     hasTimeUnit: other?.keys.includes("time_unit") ?? false,
     wholeModelMeasures: (other?.model_measures.length ?? 0) > 0,
   };

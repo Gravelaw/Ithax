@@ -15,6 +15,7 @@ import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, shownTradeOff } from "./front";
 import { type PagedColumn, PagedTable } from "./PagedTable";
 import {
+  answerOf,
   type FrontPoint,
   noiseOf,
   type PlanLimit,
@@ -99,6 +100,22 @@ export function Plans({
   );
   // It stays as the plan changes, so the keyboard's place is kept when the button back goes.
   const title = useRef<HTMLHeadingElement>(null);
+  const answer = useMemo(() => answerOf(summary), [summary]);
+  if (answer !== null) {
+    return (
+      <>
+        <h2 className="heading">The answer</h2>
+        <dl className="outline-facts">
+          {[...answer, ["Status", solution.status] as const].map(([name, value]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </>
+    );
+  }
   if (tradeOff === null) {
     return (
       <Plan heading={planHeading(solution.status)} solution={solution}>

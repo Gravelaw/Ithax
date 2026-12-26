@@ -10,8 +10,9 @@ load-time warnings W200 to W204 and W206 to W209, then the adapter's ``validate`
 AKS-103), then the adapter's ``collect`` warnings, then W210 from the warm-up check
 (``ithax.runs.warmup``), which runs on the ``timeseries`` table of a plain experiment.
 
-An optimization run's summary is ``model``, then the adapter's ``solution``, then
-``fidelity_label`` and ``warnings``; the manager computes no statistics for it.
+The summary of a model solved once (its domain has no experiments) is ``model``, then the
+adapter's ``solution``, then ``fidelity_label`` and ``warnings``; the manager computes no
+statistics for it.
 
 A table the adapter did not return is treated as empty: no metrics, or no warm-up check.
 """
@@ -123,7 +124,7 @@ def build_summary(
     """The ``summary.json`` dict of a run of ``model``'s experiment ``experiment_id``.
 
     ``warnings`` are issues to list before the adapter's (its ``validate`` warnings). When
-    ``results.solution`` is set (an optimization run), ``experiment_id`` is not used.
+    ``results.solution`` is set (a model solved once), ``experiment_id`` is not used.
     An experiment the model does not have raises ``ValueError``. With ``stopped_early`` the
     results are of the replications that had finished (#813): ``partial`` counts them for each
     scenario, and a scenario with none is left out of the rest.

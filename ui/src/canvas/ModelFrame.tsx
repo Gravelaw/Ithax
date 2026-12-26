@@ -74,6 +74,9 @@ export interface ModelScreenProps {
 
 /** What a screen gives the frame round it. */
 interface FrameParts {
+  /** Whether what it shows depends on the domain, so that it waits for the service to describe
+   * one that the interface has no notation for. */
+  byDomain?: boolean;
   heading: string;
   /** Why the screen's Run waits, first in the top bar; none for a screen without Run. */
   reason?: (state: SessionState) => ReactNode;
@@ -102,6 +105,7 @@ export function ModelScreen({
   heading,
   reason,
   tools,
+  byDomain,
   children,
 }: ModelScreenProps & FrameParts) {
   if (project === null) {
@@ -120,6 +124,7 @@ export function ModelScreen({
       heading={heading}
       reason={reason}
       tools={tools}
+      byDomain={byDomain}
     >
       {children}
     </SessionFrame>
@@ -133,6 +138,7 @@ function SessionFrame({
   heading,
   reason,
   tools: added,
+  byDomain = false,
   children,
 }: Omit<Parameters<typeof ModelScreen>[0], "project"> & { project: Project }) {
   const { settings } = useSettings();
@@ -152,7 +158,7 @@ function SessionFrame({
   if (state.model === null || session === null) {
     return <Waiting why="A large model takes a few seconds.">Loading the model…</Waiting>;
   }
-  if (isUnfamiliar(state.model.domain) && schema?.kind !== "ok") {
+  if (byDomain && isUnfamiliar(state.model.domain) && schema?.kind !== "ok") {
     // What the model may hold is the service's to say; nothing is shown on a guess.
     return schema === null ? (
       <Waiting why="The service says what a model of this kind holds.">Loading the model…</Waiting>
