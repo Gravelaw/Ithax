@@ -46,8 +46,11 @@ State = Annotated[ServiceState, Depends(service_state)]
 #: The annotation the composed schema adds (spec 3 "Endpoints" notes).
 COMPONENT_TYPES_KEY = "x-component-types"
 
+#: ``since`` is the version gates' (spec 1 "Versioning"), not part of what a setting takes.
 _SETTING_DEFAULTS = {
-    spec.name: spec.default for spec in fields(SettingSpec) if spec.name not in ("name", "kind")
+    spec.name: spec.default
+    for spec in fields(SettingSpec)
+    if spec.name not in ("name", "kind", "since")
 }
 
 
@@ -72,7 +75,7 @@ def _json_value(value: object) -> object:
 
 def describe_setting(spec: SettingSpec) -> dict[str, Any]:
     """A setting as JSON: ``name``, ``kind`` and ``required``, then each other key of
-    the catalogue whose value differs from its default."""
+    the catalogue but ``since`` whose value differs from its default."""
     described: dict[str, Any] = {
         "name": spec.name,
         "kind": spec.kind.value,

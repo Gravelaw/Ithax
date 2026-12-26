@@ -140,6 +140,10 @@ class SettingSpec:
     # and `to`, outside the model; spec 5, #438). A null setting is left out of the
     # loaded component.
     nullable: bool = False
+    # The format minor that added the setting, for one added after format 0.3: in a file of
+    # an older minor it is E100. A new setting takes the minor of
+    # `ithax.model.migration.FORMAT_VERSION` (spec 1 "Versioning"; #903).
+    since: str | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +170,8 @@ class BlockType:
     # The measure that each of these settings adds when it is given (spec 2 "Percentiles";
     # #819): a server's `wait_target` its `wait.within_target`.
     metrics_if: Mapping[str, str] = MappingProxyType({})
+    # The format minor that added the type, as a setting's `since` (`assemble`, #354).
+    since: str | None = None
 
     def setting(self, name: str) -> SettingSpec | None:
         """The setting called ``name``, or ``None`` when the type has no such setting."""
@@ -205,9 +211,16 @@ def output_ports(block: BlockType, routes: Sequence[str]) -> tuple[str, ...]:
 
 
 def _number(
-    name: str, *, required: bool = True, integer: bool = True, minimum: int = 0
+    name: str,
+    *,
+    required: bool = True,
+    integer: bool = True,
+    minimum: int = 0,
+    since: str | None = None,
 ) -> SettingSpec:
-    return SettingSpec(name, SettingKind.NUMBER, required, integer=integer, minimum=minimum)
+    return SettingSpec(
+        name, SettingKind.NUMBER, required, integer=integer, minimum=minimum, since=since
+    )
 
 
 def _time(
@@ -216,6 +229,7 @@ def _time(
     required: bool = True,
     default: Quantity | None = None,
     above_zero: bool = False,
+    since: str | None = None,
 ) -> SettingSpec:
     return SettingSpec(
         name,
@@ -225,6 +239,7 @@ def _time(
         default=default,
         minimum=0,
         exclusive_minimum=above_zero,
+        since=since,
     )
 
 
@@ -280,12 +295,17 @@ _ARRIVAL_RATE = SettingSpec(
         _time("period", required=False, default=_DAY, above_zero=True),
     ),
     excludes=("interarrival", "first_arrival"),
+    since="8",
 )
 
 
-def _word(name: str, choices: tuple[str, ...], default: str | None) -> SettingSpec:
+def _word(
+    name: str, choices: tuple[str, ...], default: str | None, *, since: str | None = None
+) -> SettingSpec:
     required = default is None
-    return SettingSpec(name, SettingKind.IDENTIFIER, required, choices=choices, default=default)
+    return SettingSpec(
+        name, SettingKind.IDENTIFIER, required, choices=choices, default=default, since=since
+    )
 
 
 def _reference(name: str, refers_to: tuple[str, ...], *, required: bool = True) -> SettingSpec:
@@ -299,6 +319,7 @@ _PRIORITY = SettingSpec(
     SettingKind.IDENTIFIER,
     False,
     required_when=("discipline", "priority"),
+    since="16",
 )
 # Each item's attributes, by name: a distribution of plain numbers each (#358).
 _ATTRIBUTES = SettingSpec(
@@ -308,14 +329,17 @@ _ATTRIBUTES = SettingSpec(
     values=SettingSpec(
         "attribute", SettingKind.DISTRIBUTION, True, dimension=Dimension.DIMENSIONLESS
     ),
+    since="16",
 )
 
 # The wait, or the time in the system, that items should be within (spec 2 "Percentiles"; #819).
-_WAIT_TARGET = _time("wait_target", required=False, above_zero=True)
+_WAIT_TARGET = _time("wait_target", required=False, above_zero=True, since="23")
 _WITHIN_WAIT = MappingProxyType({"wait_target": "wait.within_target"})
 
 # How long an item waits before it leaves (spec 2 "Reneging"; #353, D11).
-_PATIENCE = SettingSpec("patience", SettingKind.DISTRIBUTION, False, dimension=Dimension.TIME)
+_PATIENCE = SettingSpec(
+    "patience", SettingKind.DISTRIBUTION, False, dimension=Dimension.TIME, since="11"
+)
 
 # The learning curve's rate: the share of the first unit's time that a doubling of the
 # units leaves (spec 2 "Learning curve"; #781).
@@ -326,6 +350,7 @@ _LEARNING_RATE = SettingSpec(
     minimum=0,
     exclusive_minimum=True,
     maximum=1,
+    since="19",
 )
 
 # Units of a pool absent for whole shifts (spec 2 "Absenteeism"; #782). A schedule's shifts
@@ -345,6 +370,7 @@ _ABSENTEEISM = SettingSpec(
         ),
         _time("shift", required=False, default=_DAY, above_zero=True),
     ),
+    since="20",
 )
 
 
@@ -454,6 +480,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                         SettingKind.IDENTIFIER,
                         False,
                         required_when=("rule", "attribute"),
+                        since="16",
                     ),
                     SettingSpec(
                         "matches",
@@ -462,6 +489,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                         keyed_by="routes",
                         values=SettingSpec("match", SettingKind.NUMBER, True),
                         required_when=("rule", "attribute"),
+                        since="16",
                     ),
                 ),
                 metrics=(),
@@ -533,6 +561,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     "a batch of the parts."
                 ),
                 inputs_from="parts",
+                since="12",
             ),
             BlockType(
                 "store",
@@ -546,9 +575,9 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _distribution("lead_time"),
                     # The policy (#355): periodic review, an order-up-to level in place of
                     # the quantity (and, optionally, of the reorder point), and multiples.
-                    _time("review_period", required=False, above_zero=True),
-                    _number("order_up_to", required=False, minimum=1),
-                    SettingSpec("multiples", SettingKind.BOOLEAN, False, default=None),
+                    _time("review_period", required=False, above_zero=True, since="15"),
+                    _number("order_up_to", required=False, minimum=1, since="15"),
+                    SettingSpec("multiples", SettingKind.BOOLEAN, False, since="15"),
                 ),
                 metrics=(
                     "stock.mean",
@@ -616,11 +645,12 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _distribution("time_to_failure"),
                     _distribution("time_to_repair"),
                     # One process per unit, and preventive replacement (#357, D13, #239).
-                    SettingSpec("per_unit", SettingKind.BOOLEAN, False, default=None),
+                    SettingSpec("per_unit", SettingKind.BOOLEAN, False, since="13"),
                     SettingSpec(
                         "speed",
                         SettingKind.NUMBER,
                         False,
+                        since="14",
                         minimum=0,
                         maximum=1,
                         exclusive_maximum=True,
@@ -629,6 +659,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                         "preventive",
                         SettingKind.OBJECT,
                         False,
+                        since="13",
                         fields=(
                             _time("age", above_zero=True),
                             SettingSpec(
@@ -640,8 +671,8 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                         ),
                     ),
                     # What the crew on shift does, and when the target stops (#809).
-                    _word("crew", ("moves", "stays"), "moves"),
-                    _number("stop_at_failed", required=False, minimum=1),
+                    _word("crew", ("moves", "stays"), "moves", since="21"),
+                    _number("stop_at_failed", required=False, minimum=1, since="21"),
                 ),
                 metrics=(),
                 description=(
@@ -653,7 +684,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 inputs=("in",),
                 outputs=(),
                 outputs_from=None,
-                settings=(_time("time_target", required=False, above_zero=True),),
+                settings=(_time("time_target", required=False, above_zero=True, since="23"),),
                 metrics_if=MappingProxyType({"time_target": "cycle_time.within_target"}),
                 metrics=("throughput", *_spread("cycle_time"), "count", "items"),
                 description=("Removes the item and records its statistics."),
@@ -691,7 +722,7 @@ SYSTEM_DYNAMICS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 settings=(
                     _expression("initial"),
                     # Without it, a fall below zero is a finding (#818).
-                    SettingSpec("can_be_negative", SettingKind.BOOLEAN, False, default=None),
+                    SettingSpec("can_be_negative", SettingKind.BOOLEAN, False, since="22"),
                 ),
                 metrics=_VALUE_METRICS,
                 description="A level, integrated from its flows; 'initial' is evaluated "

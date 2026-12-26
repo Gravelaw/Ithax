@@ -217,7 +217,8 @@ Format 0.15 adds a store's `review_period`, `order_up_to` and `multiples` (#355,
 Format 0.16 adds item attributes (#358, spec 2 "Attributes"): a source's `attributes`, whose names are identifiers (E111 otherwise), a branch's `attribute` and `matches`, and `priority_attribute` on a server and a queue; the words `attribute` (a `rule`) and `priority` (a `discipline`) need those settings, so a file of an older minor that uses one has E100 at its setting, or E122 when the setting is missing.
 A minor is a number: 0.10 is newer than 0.9.
 Format 0.8 adds component settings (spec 2 "Block reference"), the first a source's `arrival_rate` (#352); such a setting in a file of an older minor is E100 at the setting, with a hint to set `format_version` to the minor that added it or remove the setting.
-Each later M19 setting names its minor when it is added.
+A new setting, type or key takes the format's next minor when it is the first one since the last pre-release, and the current minor otherwise, so each pre-release has one number (#903).
+Files that a build between two pre-releases wrote keep loading: a minor's additions only grow.
 Format 0.10 adds a search's `objectives` ("Experiments"); a file of 0.0 to 0.9 with it is E100 at it, with a hint to set `format_version` to `"0.10"`.
 Format 0.9 adds `trade_off` ("Top-level keys"); a file of 0.0 to 0.8 with `trade_off` is E100 at it, with a hint to set `format_version` to `"0.9"`.
 Format 0.6 adds a search's `indifference_zone` ("Experiments"); the key in a file whose `format_version` is 0.0 to 0.5 is E100 at that key, with a hint to set `format_version` to `"0.6"` or remove it.

@@ -15,13 +15,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from versions import ABOVE_READER, READER_VERSIONS
 
 from ithax.model import migration as migration_module
+from ithax.model.catalogue import ALL_TYPES
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document, load_text
 from ithax.model.migration import (
     FORMAT_VERSION,
     MIGRATIONS,
+    PRE_RELEASES,
     MigrationRegistry,
     MigrationResult,
     can_open,
@@ -531,6 +534,7 @@ def test_module_lists_its_public_names() -> None:
     assert set(migration_module.__all__) == {
         "FORMAT_VERSION",
         "MIGRATIONS",
+        "PRE_RELEASES",
         "Migration",
         "MigrationRegistry",
         "MigrationResult",
@@ -549,21 +553,30 @@ OLDER_MINOR_FILES = sorted(
 )
 
 
-def test_the_reader_is_0_17_and_its_minor_changes_need_no_migration() -> None:
-    """Spec 1 "Versioning": a minor increase is additive, so format 0.2 (the indexed
-    optimization keys), 0.3 (rate units, #77), 0.4 (aliases and bounds per member, #258),
-    0.5 (nonlinear expressions, #348), 0.6 (a search's indifference zone, #108), 0.7
-    (solver settings, #347), 0.8 (arrival rates, #352), 0.9 (a trade-off, #349) and 0.10 (a
-    search's objectives, #350) register no migration. 0.11 (patience,
-    #353) likewise. 0.12 (assemble, #354) likewise. 0.13 (failure per unit,
-    # #357) likewise. 0.14 (speed, #356) likewise. 0.15 (a store's policy, #355)
-    likewise. 0.16 (item attributes, #358) likewise. 0.17 (the system_dynamics and agent
-    domains, #437) likewise. 0.18 (chain files, #443) likewise. 0.19 (a
-    learning rate, #781) likewise. 0.20 (absenteeism, #782) likewise. 0.21 (a failure's
-    crew and stop_at_failed, #809) likewise. 0.22 (a stock's can_be_negative, #818)
-    likewise. 0.23 (wait_target and time_target, #819) likewise."""
-    assert FORMAT_VERSION == "0.23"
+def test_no_minor_needs_a_migration() -> None:
+    """Spec 1 "Versioning": a minor increase is additive, so none registers a migration."""
+    assert FORMAT_VERSION.startswith("0.")
     assert MIGRATIONS.pairs() == ()
+
+
+#: The minor in use when the rule of one number for each pre-release began (#903).
+FIRST_SHARED = 23
+
+
+def test_a_pre_release_adds_at_most_one_minor() -> None:
+    """The first addition after a pre-release takes the next minor and later ones share it."""
+    released = [int(version.removeprefix("0.")) for version in PRE_RELEASES.values()]
+    assert released == sorted(released)
+    minor = int(FORMAT_VERSION.removeprefix("0."))
+    assert released[-1] <= minor <= max(released[-1] + 1, FIRST_SHARED)
+
+
+def test_a_setting_names_a_minor_the_reader_has() -> None:
+    reader = int(FORMAT_VERSION.removeprefix("0."))
+    since = {block.since for block in ALL_TYPES.values()}
+    since |= {spec.since for block in ALL_TYPES.values() for spec in block.settings}
+    minors = {int(minor) for minor in since if minor is not None}
+    assert minors and all(3 < minor <= reader for minor in minors)
 
 
 #: The benchmarks of the later minors: #781, #782, #809 and #819.
@@ -637,26 +650,8 @@ def test_a_minor_compares_as_a_number(version: Any, minor: str, below: bool) -> 
 
 
 @pytest.mark.parametrize(
-    ("version", "opens"),
-    [
-        ("0.9", True),
-        ("0.10", True),
-        ("0.11", True),
-        ("0.12", True),
-        ("0.13", True),
-        ("0.14", True),
-        ("0.15", True),
-        ("0.16", True),
-        ("0.17", True),
-        ("0.18", True),
-        ("0.19", True),
-        ("0.20", True),
-        ("0.21", True),
-        ("0.22", True),
-        ("0.23", True),
-        ("0.24", False),
-    ],
+    ("version", "opens"), [*((version, True) for version in READER_VERSIONS), (ABOVE_READER, False)]
 )
-def test_the_reader_opens_up_to_0_23_by_number(version: str, opens: bool) -> None:
+def test_the_reader_opens_up_to_its_own_minor_by_number(version: str, opens: bool) -> None:
     assert can_open(version) is opens
     assert (version_issue(version) is None) is opens
