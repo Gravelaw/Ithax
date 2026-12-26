@@ -226,6 +226,8 @@ class ModelStore:
         self.locks: LockTable[str] = LockTable(threading.RLock)
         #: The last model saved, until it is checked (``_keep``).
         self._kept: _Kept | None = None
+        #: The digest of each project's last saved model, which passed the schema pass (#590).
+        self._passed: dict[str, str] = {}
         #: What each used project's ``model.json`` last was (``_taken_in``).
         self._seen: dict[str, _Seen] = {}
 
@@ -524,6 +526,7 @@ class ModelStore:
                 f"The project folder '{folder}' cannot be written, so the model was not saved."
             ) from None
         self._seen[pid] = _Seen(revision, sha256(data), None)
+        self._passed[pid] = sha256(data)
         self.events.model_written(pid, revision, client)
         return revision
 
@@ -617,7 +620,9 @@ class ModelStore:
             self._check_revision(folder, record, base_revision)
             stored = self._stored(folder)
             current = stored.document
-            schema = schema_pass(current)
+            # Most edits follow a save of this service, whose model is known to pass (#590).
+            saved_here = self._passed.get(pid) == sha256(stored.data)
+            schema = [] if saved_here else schema_pass(current)
             if schema:
                 raise _folder_error(
                     f"The {MODEL_FILE} in '{folder}' does not pass the schema pass, so edits "

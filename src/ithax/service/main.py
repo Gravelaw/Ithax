@@ -258,7 +258,9 @@ def raise_again(signals: Sequence[int]) -> None:
 def bind_local() -> socket.socket:
     """A TCP socket bound to ``127.0.0.1`` on a port the operating system chose, already
     listening, so that connections made before serving starts wait in its backlog."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # Named as TCP, or asyncio leaves its connections to hold back an answer's body until the
+    # head is acknowledged, about 40 ms (``_set_nodelay``; #590).
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP)
     try:
         sock.bind((LOCAL_ADDRESS, 0))
         sock.listen(128)
