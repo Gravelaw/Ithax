@@ -414,6 +414,43 @@ def test_a_van_with_no_shift_leaves_in_time_for_the_first_appointment() -> None:
     assert solve(problem, patience=200).plan is not None
 
 
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"earliest": 60 * 86_400.0},
+        {"earliest": 0.0, "latest": 28_800.0},
+        {"earliest": 30 * 86_400.0, "max_time": 1e9},
+        {"earliest": 30 * 86_400.0, "latest": 1e10},
+    ],
+)
+@pytest.mark.parametrize("leg", [181.0, 601.0, 3600.0])
+def test_a_van_with_no_shift_is_in_time_whatever_the_others_shifts(
+    other: dict[str, float], leg: float
+) -> None:
+    ways, day = leg * (1 - np.eye(3)), 30 * 86_400.0
+    stops = tuple(
+        Stop(f"s{k}", earliest=day + 3600 * k, latest=day + 3600 * k, service=1000 / 3)
+        for k in (10, 11)
+    )
+    vans = (Vehicle("free", "d", "d", count=2), Vehicle("other", "d", "d", **other))  # type: ignore[arg-type]
+    problem = Problem((Depot("d"),), stops, vans, distances=ways, times=ways)
+    assert solve(problem, patience=200).plan is not None
+
+
+@pytest.mark.parametrize("limits", [{"max_time": 1e9}, {"latest": 1e10}])
+def test_a_large_number_for_no_limit_does_not_coarsen_the_clock(limits: dict[str, float]) -> None:
+    day = 30 * 86_400.0
+    stops = tuple(
+        Stop(f"s{k}", earliest=day + 1000 * k, latest=day + 1000 * k, service=100 / 3)
+        for k in range(8)
+    )
+    van = Vehicle("van", "d", "d", **limits)  # type: ignore[arg-type]
+    ways = 601.0 * (1 - np.eye(9))
+    problem = Problem((Depot("d"),), stops, (van,), distances=ways, times=ways)
+    assert whole(problem).clock < 1
+    assert solve(problem, patience=200).plan is not None
+
+
 def test_a_shift_too_short_to_count_from_its_start_stays_as_given() -> None:
     van = Vehicle("van", "d", "d", earliest=1e6, latest=1e6 + 1e-7)
     problem = Problem((Depot("d"),), (Stop("a", 1),), (van,), times=np.zeros((2, 2)))
@@ -429,8 +466,16 @@ def test_the_latest_start_there_is_can_be_the_first_moment() -> None:
 
 
 def test_a_load_alone_needs_no_second_search() -> None:
-    problem = small(capacity=1)
-    assert whole(problem).firm
+    assert whole(small(capacity=1)).firm
+
+
+def test_a_large_load_beside_a_shift_needs_no_second_search() -> None:
+    """A load of many units is counted by the unit, which makes the limits firm already."""
+    stops = tuple(Stop(f"s{k}", 6001 + k, x=1000 / 3 * k, service=60) for k in range(3))
+    van = Vehicle("van", "d", "d", count=2, capacity=10_001, latest=28_800, speed=7)
+    problem = Problem((Depot("d"),), stops, (van,))
+    once, again = whole(problem), whole(problem, firm=True)
+    assert once.firm and (once.penalty, once.vehicles) == (again.penalty, again.vehicles)
 
 
 @pytest.mark.parametrize("earliest", [0.0, 28_800.0])

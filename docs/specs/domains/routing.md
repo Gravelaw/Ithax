@@ -49,7 +49,7 @@ PyVRP takes whole numbers only.
 
 ## The search
 
-- PyVRP improves a plan step by step. It ends after 10,000 steps with no better plan, or after 30 seconds, whichever is first. A first search with no plan ends at half the time, and the second has the rest. The answer then says that time ended it.
+- PyVRP improves a plan step by step. It ends after 10,000 steps with no better plan, or after 30 seconds, whichever is first. A first search with no plan ends at half the time, and the second has the rest. When time ended the first search, the answer says that time ended it, unless it was cancelled.
 - The same seed gives the same plan when it ends by steps. It may not when it ends by time, and the answer says which it was.
 - A cancel is seen at the start and between two steps. At 1,000 stops the first step comes within about a second, and the others about 0.2 s apart at most.
 
@@ -78,7 +78,7 @@ A stop list and a distance table are read from CSV or Excel through the existing
 | `benchmarks/routing/x_n101_k25` | 100 stops, capacity | 27,591, the optimum CVRPLIB lists | 2% above, in 30 s |
 | `benchmarks/routing/rc208` | 100 stops, capacity and time windows | 776.1, the optimum CVRPLIB lists, distances cut off at one decimal | 3% above, in 30 s |
 
-Measured on 2026-12-26 with ten seeds each, four at once on 4 cores: X-n101-k25 0 to 0.74% above, in 5.0 to 11.5 s; RC208 0 to 1.88% above, in 5.6 to 7.6 s.
+Measured on 2026-12-26 with ten seeds each, four at once on 4 cores: X-n101-k25 0 to 0.74% above, in 5.0 to 11.6 s; RC208 0 to 1.88% above, in 5.4 to 7.7 s.
 
 ## Acceptance tests
 
