@@ -246,7 +246,7 @@ def test_the_workflow_runs_on_schedule_at_length_and_never_gates_a_pr() -> None:
 def test_the_parts_of_the_workflow_hold_every_property_test() -> None:
     """The step's own lines, run for each part (#891)."""
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "part: [0, 1, 2]" in text and "PART: ${{ matrix.part }}" in text
+    assert "part: [0, 1, 2, 3]" in text and "PART: ${{ matrix.part }}" in text
     lines = text.split("          mine=()\n", 1)[1].split("          timeout ", 1)[0]
     script = "mine=()\n" + lines + 'printf "%s\\n" "${mine[@]}"'
     parts = [
@@ -258,13 +258,14 @@ def test_the_parts_of_the_workflow_hold_every_property_test() -> None:
             text=True,
             check=True,
         ).stdout.split()
-        for part in ("0", "1", "2")
+        for part in ("0", "1", "2", "3")
     ]
     every = {
         f"tests/properties/{path.name}" for path in (ROOT / "tests/properties").rglob("test_*.py")
     }
     assert sum(map(len, parts)) == len(every)
     assert set().union(*parts) == every
+    assert parts[3] == ["tests/properties/test_calculators_never_raise.py"]
 
 
 def test_the_workflow_files_the_report_on_failure() -> None:
