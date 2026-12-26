@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { Experiment, Model } from "../api/types";
+import type { Experiment, Model, RunTarget } from "../api/types";
 import { quantity } from "../results/display";
 import { useSettings } from "../settings/SettingsContext";
 import {
@@ -62,10 +62,11 @@ export function useRunPace(
   model: Model,
   experiment: Experiment | undefined,
   last?: string | null,
+  chosen: RunTarget | null = null,
 ): Pace | null {
   const { length, warmup } = experiment === undefined ? NO_TIMING : timingOf(experiment);
   const experimentId = experiment?.id;
-  const target = targetOf(model);
+  const target = chosen ?? targetOf(model);
   const { domain } = model;
   const asked = JSON.stringify([projectId, experimentId, length, warmup, target, domain]);
   const [known, setKnown] = useState<{ asked: string; pace: Pace } | null>(null);
@@ -124,14 +125,17 @@ function estimateText(
 export function RunCount({
   client,
   projectId,
+  target,
   ...shown
 }: {
   client: ApiClient;
   projectId: string | null;
+  /** The target picked beside Run; `null` for the model's own. */
+  target: RunTarget | null;
   model: Model;
   experiment: Experiment;
 }) {
-  const pace = useRunPace(client, projectId, shown.model, shown.experiment);
+  const pace = useRunPace(client, projectId, shown.model, shown.experiment, undefined, target);
   return <RunCountText {...shown} pace={pace} />;
 }
 

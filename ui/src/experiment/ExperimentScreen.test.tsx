@@ -989,7 +989,10 @@ describe("the run count (issue 111)", () => {
       },
     });
     // The review's noted case: the host stored in Settings since the start is not used yet.
-    const settings = { ...SETTINGS, remote: { destination: "me@stored" } };
+    const settings = {
+      ...SETTINGS,
+      remote: { destination: "me@stored", python: "python3", folder: "ithax-runs" },
+    };
     const show = (remote_host: string) => {
       const { fake } = renderScreen(model, { settings });
       fake

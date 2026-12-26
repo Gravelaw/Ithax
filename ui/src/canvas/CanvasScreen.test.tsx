@@ -626,7 +626,7 @@ describe("the runs of a search and the pace (issue 636)", () => {
     const runs = within(await screen.findByRole("region", { name: "Runs" }));
     expect(await runs.findByText(/^Run once to see/)).toBeVisible();
     // Opening the Canvas reads the pace once.
-    expect(fake.requested("GET", "/v1/system")).toHaveLength(1);
+    expect(fake.requested("GET", "/v1/engines")).toHaveLength(1);
     // Of two runs at once, the one created first ends last, at a length the pace can be read from.
     const newest = aRun({ run_id: "newest", ended: "2026-11-08T10:15:03.000Z" });
     const done = aRun();
@@ -651,13 +651,13 @@ describe("the runs of a search and the pace (issue 636)", () => {
     expect(await runs.findByText(/at the pace of the last run\.$/)).toBeVisible();
 
     // Clearing a selection shows it at once and asks nothing.
-    const asked = fake.requested("GET", "/v1/system").length;
+    const asked = fake.requested("GET", "/v1/engines").length;
     fireEvent.click(node("till"));
     expect(screen.queryByRole("region", { name: "Runs" })).toBeNull();
     fireEvent.click(document.querySelector(".react-flow__pane") as HTMLElement);
     const again = within(screen.getByRole("region", { name: "Runs" }));
     expect(again.getByText(/at the pace of the last run\.$/)).toBeVisible();
-    expect(fake.requested("GET", "/v1/system")).toHaveLength(asked);
+    expect(fake.requested("GET", "/v1/engines")).toHaveLength(asked);
   });
 });
 

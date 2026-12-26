@@ -116,6 +116,16 @@ export interface ProjectEntry {
 }
 
 /**
+ * The body of `POST /v1/settings/remote/check`: why the host can run nothing, or its
+ * processors and which engines of this machine it lacks or has in another version.
+ */
+export interface RemoteCheck {
+  problem: string | null;
+  cores: number | null;
+  lacks: string[];
+}
+
+/**
  * The body of `GET /v1/system`.
  */
 export interface SystemInfo {
@@ -132,5 +142,6 @@ export interface Responses {
   "POST /v1/calculators/columns": FileColumns;
   "POST /v1/calculators/{kind}": Calculated;
   "GET /v1/projects": ProjectEntry[];
+  "POST /v1/settings/remote/check": RemoteCheck;
   "GET /v1/system": SystemInfo;
 }

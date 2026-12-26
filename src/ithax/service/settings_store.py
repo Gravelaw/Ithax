@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.model.issues import Issue, pointer
+from ithax.runs.remote import RemoteHost
 from ithax.service.errors import MALFORMED, malformed
 from ithax.service.finding_settings import (
     FINDING_THRESHOLDS,
@@ -57,7 +58,7 @@ from ithax.service.idle_settings import (
 )
 from ithax.service.pane_settings import PANES, merged_panes, pane_problems, panes_view
 from ithax.service.projects_store import write_json
-from ithax.service.remote_settings import REMOTE, remote_field_problems, remote_view
+from ithax.service.remote_settings import REMOTE, read_remote, remote_field_problems, remote_view
 from ithax.service.run_settings import MAX_CONCURRENT_RUNS, MAX_TIME_LIMIT_S, read_run_settings
 from ithax.strict_json import MAX_WHOLE, read_json, read_json_file, real_in, whole_in
 
@@ -320,6 +321,36 @@ def _preferences(stored: object) -> dict[str, object]:
     return preferences
 
 
+def _read_body(raw: bytes, check: Callable[[object], list[Issue]]) -> dict[str, Any]:
+    """The object of a request body that ``check`` finds no issue in; otherwise 400 with
+    E184."""
+    try:
+        body = read_json(raw)
+    except ValueError:
+        raise malformed(
+            [
+                _issue(
+                    "",
+                    "The request body is not JSON the service can store.",
+                    "Send one JSON object, without NaN or infinities, in UTF-8.",
+                )
+            ]
+        ) from None
+    issues = check(body)
+    if issues:
+        raise malformed(issues)
+    assert isinstance(body, dict)
+    return body
+
+
+def host_to_check(raw: bytes) -> RemoteHost:
+    """The host a ``POST /v1/settings/remote/check`` body names: ``remote`` as ``PUT`` takes
+    it, which need not be stored (#591)."""
+    host = read_remote(_read_body(raw, lambda body: _remote_issues(body, "")))
+    assert host is not None  # ``_remote_issues`` found nothing
+    return host
+
+
 class SettingsStore:
     """``settings.json`` in ``config_dir``, for a service on ``hardware``."""
 
@@ -353,22 +384,7 @@ class SettingsStore:
     def write(self, raw: bytes) -> dict[str, Any]:
         """Write the settings of a ``PUT /v1/settings`` body and return the new
         ``GET /v1/settings`` body; a body that cannot be written raises 400 with E184."""
-        try:
-            body = read_json(raw)
-        except ValueError:
-            raise malformed(
-                [
-                    _issue(
-                        "",
-                        "The request body is not JSON the service can store.",
-                        "Send one JSON object, without NaN or infinities, in UTF-8.",
-                    )
-                ]
-            ) from None
-        issues = check_settings(body)
-        if issues:
-            raise malformed(issues)
-        assert isinstance(body, dict)
+        body = _read_body(raw, check_settings)
         with self._lock:
             stored = _stored(self._path)
             if stored is None:

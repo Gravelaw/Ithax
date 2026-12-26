@@ -5,6 +5,7 @@
  * the save state, Undo, Redo, and the review of outside changes work as everywhere.
  */
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { ApiClient } from "../../api/client";
 import type { ComponentType, Model, Project } from "../../api/types";
 import type { Route } from "../../app/router";
 import { Pane } from "../../panes/Pane";
@@ -15,6 +16,7 @@ import { useModelKeys } from "../modelKeys";
 import { notationOf } from "../notations/registry";
 import { ProblemsList } from "../ProblemsList";
 import { MarkChip } from "../ReviewParts";
+import { RunTargetPicker, targetSent, useRunTarget } from "../RunTarget";
 import { type Change, changeKind } from "../review";
 import { type CanvasSession, marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun } from "../Toolbar";
@@ -35,6 +37,7 @@ const HEADING = "/meta";
 const HEADED = ["/meta/name", "/meta/description"];
 
 export function OutlineScreen({
+  client,
   project,
   toolbar,
   onGo,
@@ -43,6 +46,7 @@ export function OutlineScreen({
   session,
   types,
 }: {
+  client: ApiClient;
   project: Project;
   toolbar: HTMLElement | null;
   onGo: (route: Route) => void;
@@ -61,7 +65,8 @@ export function OutlineScreen({
   // A model without experiments of its own runs without one, as a chain does.
   const listed = notation.noExperiments === null ? experiments(model) : [];
   const shown = experimentShown(listed, experiment)?.id;
-  const run = useRun(session, project.id, shown ?? null, onGo);
+  const where = useRunTarget(client);
+  const run = useRun(session, project.id, shown ?? null, onGo, targetSent(where, model));
   const undo = useCallback(() => {
     if (session.canWrite()) void session.undo();
   }, [session]);
@@ -123,7 +128,10 @@ export function OutlineScreen({
       tools={({ state: now }) => (
         <>
           {notation.noExperiments === null ? (
-            <ExperimentPicker listed={listed} shown={shown} onChoose={setExperiment} />
+            <>
+              <ExperimentPicker listed={listed} shown={shown} onChoose={setExperiment} />
+              <RunTargetPicker choice={where} model={model} />
+            </>
           ) : null}
           <RunButton state={now} onRun={run} />
         </>

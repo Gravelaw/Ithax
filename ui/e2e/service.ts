@@ -16,9 +16,18 @@
  * The Python is `python()`'s of `src/test/python.ts`.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { python, REPOSITORY_ROOT } from "../src/test/python";
 
 export { python, REPOSITORY_ROOT };
@@ -79,7 +88,27 @@ async function startLogged(
   }
 }
 
-export async function startService(options: { requestLog?: boolean } = {}): Promise<Service> {
+/** A service whose settings hold `settings` when it starts, as a restart reads them; with
+ * `standInSsh`, its `ssh` is the stand-in of the remote target's tests
+ * (`tests/runs/fake_ssh.py`), which runs each command on this machine. */
+export interface ServiceOptions {
+  requestLog?: boolean;
+  settings?: Record<string, unknown>;
+  standInSsh?: boolean;
+}
+
+/** `PATH` with a folder first whose `ssh` is the stand-in. */
+function pathWithSsh(folder: string): string {
+  const bin = join(folder, "bin");
+  mkdirSync(bin);
+  const script = join(REPOSITORY_ROOT, "tests", "runs", "fake_ssh.py");
+  writeFileSync(join(bin, "ssh"), `#!/bin/sh\nexec "${python()}" "${script}" "$@"\n`, {
+    mode: 0o755,
+  });
+  return `${bin}${delimiter}${process.env.PATH ?? ""}`;
+}
+
+export async function startService(options: ServiceOptions = {}): Promise<Service> {
   const dist = join(UI, "dist");
   if (!existsSync(join(dist, "index.html"))) {
     throw new Error("ui/dist has no index.html: run `npm run build` before the end-to-end tests");
@@ -97,10 +126,16 @@ export async function startService(options: { requestLog?: boolean } = {}): Prom
     "--idle-minutes",
     "10",
   ];
+  if (options.settings !== undefined) {
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, "settings.json"), JSON.stringify(options.settings));
+  }
+  const env = options.standInSsh ? { ...process.env, PATH: pathWithSsh(folder) } : process.env;
   const requestLog = options.requestLog ? join(folder, "requests.jsonl") : undefined;
   if (requestLog) await startLogged(folder, configDir, args, requestLog);
   const printed = execFileSync(python(), ["-m", "ithax.launcher", ...args, "--print-url"], {
     encoding: "utf8",
+    env,
     timeout: 60_000,
   });
   const url = printed.trim().split("\n").pop() ?? "";

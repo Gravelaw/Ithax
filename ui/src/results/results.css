@@ -233,6 +233,13 @@
   width: 12rem;
 }
 
+/* The remote host's fields, buttons and answer (issue 591). */
+.remote-host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 /* A number, its unit and, for the idle timeout, "Never" (#87). */
 .unit-entry {
   display: flex;
