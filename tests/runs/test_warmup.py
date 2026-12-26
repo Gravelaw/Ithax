@@ -55,7 +55,7 @@ RISING = {
 
 
 def test_the_statistic_equals_a_hand_computation() -> None:
-    found = warmup_check(series(rows_of("default", "x.queue_length", RISING)), 0.0, ["default"])
+    found = warmup_check([series(rows_of("default", "x.queue_length", RISING))], 0.0, ["default"])
     assert len(found) == 1
     drift = found[0]
     # d_r: (4 + 5)/2 - (1 + 2)/2 = 3; (6 + 6)/2 - (2 + 2)/2 = 4; (5 + 4)/2 - (0 + 1)/2 = 4.
@@ -75,8 +75,8 @@ def test_the_statistic_equals_a_hand_computation() -> None:
 def test_only_samples_at_or_after_warmup_are_observed() -> None:
     # Samples at 0 to 6 s; warm-up 2 s leaves the five samples at 2 to 6 s.
     values = {rep: [99.0, 99.0, *samples] for rep, samples in RISING.items()}
-    found = warmup_check(series(rows_of("default", "x.wip", values)), 2.0, ["default"])
-    direct = warmup_check(series(rows_of("default", "x.wip", RISING)), 0.0, ["default"])
+    found = warmup_check([series(rows_of("default", "x.wip", values))], 2.0, ["default"])
+    direct = warmup_check([series(rows_of("default", "x.wip", RISING))], 0.0, ["default"])
     assert found[0].samples == 5
     assert (found[0].change, found[0].mean, found[0].half_width) == (
         direct[0].change,
@@ -87,13 +87,13 @@ def test_only_samples_at_or_after_warmup_are_observed() -> None:
 
 def test_samples_are_taken_in_time_order() -> None:
     rows = rows_of("default", "x.wip", RISING)
-    found = warmup_check(series(list(reversed(rows))), 0.0, ["default"])
-    assert found == warmup_check(series(rows), 0.0, ["default"])
+    found = warmup_check([series(list(reversed(rows)))], 0.0, ["default"])
+    assert found == warmup_check([series(rows)], 0.0, ["default"])
 
 
 def test_noise_within_the_half_width_has_not_changed() -> None:
     values = {0: [1.0, 3.0, 1.0, 3.0], 1: [3.0, 1.0, 3.0, 1.0], 2: [2.0, 2.0, 2.0, 2.0]}
-    drift = warmup_check(series(rows_of("default", "x.wip", values)), 0.0, ["default"])[0]
+    drift = warmup_check([series(rows_of("default", "x.wip", values))], 0.0, ["default"])[0]
     # d_r: 0, 0, 0 for J = 4 (halves [1, 3] and [1, 3] and so on): d-bar 0.
     assert drift.change == 0.0 and drift.half_width == 0.0
     assert not drift.changed
@@ -103,24 +103,24 @@ def test_a_change_below_five_percent_has_not_changed() -> None:
     # Every replication rises by 0.04 on a mean of about 1.02: no spread, so the half-width
     # is 0, but 0.04 is below 5% of the mean.
     values = {rep: [1.0, 1.0, 1.04, 1.04] for rep in range(3)}
-    drift = warmup_check(series(rows_of("default", "x.wip", values)), 0.0, ["default"])[0]
+    drift = warmup_check([series(rows_of("default", "x.wip", values))], 0.0, ["default"])[0]
     assert drift.half_width == 0.0
     assert drift.change == pytest.approx(0.04)
     assert not drift.changed
     values = {rep: [1.0, 1.0, 1.2, 1.2] for rep in range(3)}
-    assert warmup_check(series(rows_of("default", "x.wip", values)), 0.0, ["default"])[0].changed
+    assert warmup_check([series(rows_of("default", "x.wip", values))], 0.0, ["default"])[0].changed
 
 
 def test_a_constant_series_never_changes() -> None:
     values = {rep: [0.0] * 6 for rep in range(3)}
-    drift = warmup_check(series(rows_of("default", "x.wip", values)), 0.0, ["default"])[0]
+    drift = warmup_check([series(rows_of("default", "x.wip", values))], 0.0, ["default"])[0]
     assert (drift.change, drift.half_width, drift.mean, drift.changed) == (0.0, 0.0, 0.0, False)
 
 
 def test_a_zero_mean_is_not_reported_as_changed() -> None:
     """Spec 2 (AKS-102): the change as a percentage of a zero mean is undefined."""
     values = {rep: [-1.0, -1.0, 1.0, 1.0] for rep in range(3)}
-    drift = warmup_check(series(rows_of("default", "x.wip", values)), 0.0, ["default"])[0]
+    drift = warmup_check([series(rows_of("default", "x.wip", values))], 0.0, ["default"])[0]
     assert drift.mean == 0.0 and drift.change == 2.0 and drift.half_width == 0.0
     assert not drift.changed
     assert drift.percent is None
@@ -128,19 +128,32 @@ def test_a_zero_mean_is_not_reported_as_changed() -> None:
 
 def test_fewer_than_two_observed_samples_are_skipped() -> None:
     values = {rep: [1.0, 2.0, 3.0] for rep in range(3)}
-    assert warmup_check(series(rows_of("default", "x.wip", values)), 2.0, ["default"]) == []
-    assert warmup_check(series(rows_of("default", "x.wip", values)), 1.0, ["default"])[0].samples
+    assert warmup_check([series(rows_of("default", "x.wip", values))], 2.0, ["default"]) == []
+    assert warmup_check([series(rows_of("default", "x.wip", values))], 1.0, ["default"])[0].samples
 
 
 def test_one_replication_is_skipped() -> None:
     values = {0: [1.0, 2.0, 3.0, 4.0]}
-    assert warmup_check(series(rows_of("default", "x.wip", values)), 0.0, ["default"]) == []
+    assert warmup_check([series(rows_of("default", "x.wip", values))], 0.0, ["default"]) == []
 
 
 def test_unequal_sample_counts_are_refused() -> None:
     values = {0: [1.0, 2.0, 3.0, 4.0], 1: [1.0, 2.0, 3.0]}
     with pytest.raises(ValueError, match="same number of observed samples"):
-        warmup_check(series(rows_of("default", "x.wip", values)), 0.0, ["default"])
+        warmup_check([series(rows_of("default", "x.wip", values))], 0.0, ["default"])
+
+
+def test_a_table_in_parts_gives_what_the_whole_gives() -> None:
+    """#813: a part holds whole replications, so the check never holds more than one part."""
+    rows = [
+        row
+        for metric in ("x.queue_length", "x.utilization")
+        for row in rows_of("default", metric, RISING)
+    ]
+    parts = [series([row for row in rows if row[1] == rep]) for rep in RISING]
+    whole = warmup_check([series(rows)], 1.0, ["default"])
+    assert len(whole) == 2
+    assert warmup_check(parts, 1.0, ["default"]) == whole
 
 
 def test_drifts_follow_scenario_then_row_order() -> None:
@@ -150,7 +163,7 @@ def test_drifts_follow_scenario_then_row_order() -> None:
         *rows_of("a", "model.wip", RISING),
         *rows_of("ignored", "model.wip", RISING),
     ]
-    found = warmup_check(series(rows), 0.0, ["a", "b"])
+    found = warmup_check([series(rows)], 0.0, ["a", "b"])
     assert [(drift.scenario, drift.metric) for drift in found] == [
         ("a", "model.wip"),
         ("b", "y.utilization"),
@@ -249,7 +262,7 @@ def run_slow_fill(warmup: str, workdir: Path) -> list[Drift]:
     adapter.translate(model, "base", workdir)
     adapter.run(workdir, lambda progress: None, threading.Event(), 1)
     timeseries = adapter.collect(workdir).tables["timeseries"]
-    return warmup_check(timeseries, model.experiments[0].warmup.magnitude, ["default"])
+    return warmup_check([timeseries], model.experiments[0].warmup.magnitude, ["default"])
 
 
 def test_the_slow_fill_with_no_warmup_fires(tmp_path: Path) -> None:

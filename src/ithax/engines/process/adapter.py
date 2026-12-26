@@ -8,8 +8,9 @@ to equal, and SimPy's licence (MIT) and invocation (imported, ``in-process``; sp
 
 ``translate`` writes ``workdir/input.json`` (``ithax.engines.process.translate``); ``run``
 runs every scenario and replication from it (``ithax.engines.process.runner``) and writes
-``workdir/output/replications.parquet`` and ``workdir/output/timeseries.parquet`` once all
-have finished, nothing when cancelled; ``collect`` reads both tables into ``Results``.
+``workdir/output/replications.parquet`` and ``workdir/output/timeseries.parquet``, each
+replication as it finishes, in place once all have, nothing when cancelled; ``collect`` gives
+both tables, each read when it is asked for (``RunTables``).
 """
 
 from __future__ import annotations
@@ -20,8 +21,7 @@ from pathlib import Path
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.process.translate import read_input, write_input
-from ithax.engines.run_tables import read_run_table
-from ithax.files import remove
+from ithax.engines.run_tables import RunTables
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -74,27 +74,26 @@ class ProcessAdapter:
         cancel: CancelToken,
         workers: int,
     ) -> None:
-        """Runs every scenario and replication with up to ``workers`` processes, then
-        writes the ``replications`` and ``timeseries`` tables; writes nothing when
-        ``cancel`` is set."""
+        """Runs every scenario and replication with up to ``workers`` processes and writes
+        the ``replications`` and ``timeseries`` tables; leaves neither when ``cancel`` is
+        set."""
         # The engine is imported where it runs, not with the adapter at every service start (#658).
-        from ithax.engines.process import runner
+        from ithax.engines.process.runner import run_all
+        from ithax.engines.process.writer import RunWriter
 
         engine_input = read_input(workdir)
-        for output in (REPLICATIONS_FILE, TIMESERIES_FILE):
-            remove(workdir / output)
-        done = runner.run_all(workdir, engine_input, on_progress, cancel, workers)
-        if done is not None:
-            timeseries = runner.timeseries_table(engine_input, done)
-            runner.write_table(timeseries, workdir / TIMESERIES_FILE)
-            replications = runner.replications_table(engine_input, done)
-            runner.write_table(replications, workdir / REPLICATIONS_FILE)
+        replications, timeseries = workdir / REPLICATIONS_FILE, workdir / TIMESERIES_FILE
+        with RunWriter(engine_input, replications, timeseries) as writer:
+            if run_all(workdir, engine_input, writer.keep, on_progress, cancel, workers):
+                writer.finish()
 
     def collect(self, workdir: Path) -> Results:
         """The ``replications`` and ``timeseries`` tables ``run`` wrote;
         ``FileNotFoundError`` when ``run`` did not finish."""
-        from ithax.engines.process.runner import REPLICATIONS_SCHEMA, TIMESERIES_SCHEMA
+        from ithax.engines.process.writer import REPLICATIONS_SCHEMA, TIMESERIES_SCHEMA
 
-        replications = read_run_table(workdir / REPLICATIONS_FILE, REPLICATIONS_SCHEMA)
-        timeseries = read_run_table(workdir / TIMESERIES_FILE, TIMESERIES_SCHEMA)
-        return Results(tables={"replications": replications, "timeseries": timeseries}, warnings=[])
+        tables = RunTables(
+            replications=(workdir / REPLICATIONS_FILE, REPLICATIONS_SCHEMA),
+            timeseries=(workdir / TIMESERIES_FILE, TIMESERIES_SCHEMA),
+        )
+        return Results(tables=tables, warnings=[])

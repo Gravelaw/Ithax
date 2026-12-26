@@ -153,11 +153,12 @@ class Results:
     """What ``collect`` returns (spec 1 "Division of labour").
 
     ``tables`` are named as spec 1 "Run folder and results" names them (``replications``,
-    ``timeseries``); ``warnings`` are issue objects; ``solution`` is set by optimization
-    adapters only, in the ``summary.json`` layout of spec 2 "Optimization model layout".
+    ``timeseries``), in memory or read when asked for (``run_tables.RunTables``); ``warnings``
+    are issue objects; ``solution`` is set by optimization adapters only, in the
+    ``summary.json`` layout of spec 2 "Optimization model layout".
     """
 
-    tables: dict[str, Table]
+    tables: Mapping[str, Table]
     warnings: list[Issue]
     solution: dict[str, Any] | None = None
     #: How the engine integrated, for the label after the fidelity (spec 5 "The method in

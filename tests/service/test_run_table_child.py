@@ -19,7 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from ithax.engines import stepped
-from ithax.engines.process import runner
+from ithax.engines.process import writer
 from ithax.service import run_table, run_table_child
 from ithax.service.run_table import CANNOT_READ, NO_TABLE, UnreadableTable
 from ithax.service.run_table_child import table_text
@@ -62,7 +62,7 @@ def undecoded(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_layout_is_the_one_every_engine_writes() -> None:
-    for engine in (runner, stepped):
+    for engine in (writer, stepped):
         assert tuple(engine.REPLICATIONS_SCHEMA.names) == tuple(run_table.LAYOUT["replications"])
         assert tuple(engine.TIMESERIES_SCHEMA.names) == tuple(run_table.LAYOUT["timeseries"])
 
