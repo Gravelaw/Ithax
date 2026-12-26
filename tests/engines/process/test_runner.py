@@ -21,21 +21,17 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from conftest import ModelMaker, line
+from conftest import ModelMaker, line, outcomes, written
 
 from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import Progress, RunIssue
 from ithax.engines.process import runner
 from ithax.engines.process.runner import (
-    REPLICATIONS_SCHEMA,
     init_worker,
-    replications_table,
-    run_all,
     run_task,
-    timeseries_table,
-    write_table,
 )
 from ithax.engines.process.translate import read_input, write_input
+from ithax.engines.process.writer import REPLICATIONS_SCHEMA
 
 MESSAGE = re.compile(r"Scenario (\d+) of (\d+), replication (\d+) of (\d+)")
 
@@ -62,13 +58,14 @@ def two_scenarios(make_model: ModelMaker, workdir: Path, length: str = "2 h") ->
 
 def test_results_do_not_depend_on_workers(make_model: ModelMaker, tmp_path: Path) -> None:
     engine = two_scenarios(make_model, tmp_path)
-    serial = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
-    parallel = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 2)
+    serial = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+    parallel = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 2)
     assert serial is not None and parallel is not None
     assert serial == parallel
     assert sorted(serial) == [(s, r) for s in range(2) for r in range(3)]
-    assert replications_table(engine, serial).equals(replications_table(engine, parallel))
-    assert timeseries_table(engine, serial).equals(timeseries_table(engine, parallel))
+    one, two = written(tmp_path / "1", engine, serial), written(tmp_path / "2", engine, parallel)
+    for name in one:
+        assert one[name].equals(two[name])
 
 
 @pytest.mark.parametrize("workers", [1, 2])
@@ -77,7 +74,7 @@ def test_progress_counts_each_finished_replication(
 ) -> None:
     engine = two_scenarios(make_model, tmp_path, length="30 min")
     reports: list[Progress] = []
-    assert run_all(tmp_path, engine, reports.append, threading.Event(), workers) is not None
+    assert outcomes(tmp_path, engine, reports.append, threading.Event(), workers) is not None
     # 0 as the first replication starts (spec 1 "Engine contract"; #739).
     assert [report.fraction for report in reports] == [n / 6 for n in range(7)]
     assert reports.pop(0).message == "Scenario 1 of 2, replication 0 of 3"
@@ -100,19 +97,19 @@ def test_progress_counts_replications_finished_out_of_order(
     """#421: workers finish pairs out of order, so the last report of a scenario named the
     last pair to finish ("replication 98 of 100" at Done); it counts the finished ones."""
     engine = two_scenarios(make_model, tmp_path, length="30 min")
-    outcome = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+    outcome = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
     assert outcome is not None
 
     def backwards(
-        workdir: Path, tasks: Any, begin: Any, record: Any, cancel: Any, workers: int, done: Any
-    ) -> Any:
+        workdir: Path, tasks: Any, begin: Any, record: Any, cancel: Any, workers: int
+    ) -> bool:
         for task in reversed(tasks):
             record(task, outcome[task])
-        return done
+        return True
 
     monkeypatch.setattr(runner, "_run_in_workers", backwards)
     reports: list[Progress] = []
-    assert run_all(tmp_path, engine, reports.append, threading.Event(), 2) is not None
+    assert outcomes(tmp_path, engine, reports.append, threading.Event(), 2) is not None
     assert [report.message for report in reports] == [
         "Scenario 2 of 2, replication 1 of 3",
         "Scenario 2 of 2, replication 2 of 3",
@@ -131,7 +128,7 @@ def test_a_cancel_set_before_the_run_runs_nothing(
     cancel = threading.Event()
     cancel.set()
     reports: list[Progress] = []
-    assert run_all(tmp_path, engine, reports.append, cancel, workers) is None
+    assert outcomes(tmp_path, engine, reports.append, cancel, workers) is None
     assert reports == []
 
 
@@ -143,7 +140,7 @@ def test_a_pool_whose_thread_cannot_start_leaves_no_process(
     engine = two_scenarios(make_model, tmp_path)
     picked = fail_thread_start(monkeypatch, lambda thread: isinstance(thread, _ManagerThread))
     with pytest.raises(RuntimeError, match=NO_THREAD):
-        run_all(tmp_path, engine, lambda progress: None, threading.Event(), 2)
+        outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 2)
     assert len(picked) == 1
     assert multiprocessing.active_children() == []
 
@@ -159,7 +156,7 @@ def test_cancel_stops_a_long_run_quickly(make_model: ModelMaker, tmp_path: Path)
     started = time.monotonic()
     timer.start()
     try:
-        assert run_all(tmp_path, engine, lambda progress: None, cancel, 1) is None
+        assert outcomes(tmp_path, engine, lambda progress: None, cancel, 1) is None
     finally:
         timer.cancel()
     assert time.monotonic() - started < after + 1.0
@@ -206,7 +203,7 @@ def test_cancel_stops_running_workers_within_a_second(
             cancel.set()
 
     messages: list[str] = []
-    assert run_all(tmp_path, engine, on_progress, cancel, 3) is None
+    assert outcomes(tmp_path, engine, on_progress, cancel, 3) is None
     # Only "quick" pairs finished: the cancel came while both "long" pairs ran.
     assert messages and all(message.startswith("Scenario 2 of 2,") for message in messages)
     assert time.monotonic() - cancelled[0] < 1.0
@@ -238,7 +235,7 @@ def test_a_run_issue_in_one_worker_stops_the_others_quickly(
     write_input(model, "e", tmp_path)
     started = time.monotonic()
     with pytest.raises(RunIssue) as raised:
-        run_all(tmp_path, read_input(tmp_path), lambda progress: None, threading.Event(), 3)
+        outcomes(tmp_path, read_input(tmp_path), lambda progress: None, threading.Event(), 3)
     assert raised.value.issue.code == "E196"
     assert "scenario 'loop'" in raised.value.issue.message
     assert time.monotonic() - started < 30.0
@@ -252,17 +249,20 @@ def test_replications_are_numbered_from_the_first_replication(
     2 to 4, so each outcome is a plain run's for that number, and the table carries the
     numbers; progress still counts the run's own replications from 1."""
     engine = two_scenarios(make_model, tmp_path, length="30 min")
-    plain = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+    plain = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
     assert plain is not None
     shifted_input = copy.deepcopy(engine)
     shifted_input["experiment"]["first_replication"] = 2
     shifted_input["experiment"]["replications"] = 1
     reports: list[Progress] = []
-    shifted = run_all(tmp_path, shifted_input, reports.append, threading.Event(), workers)
+    shifted = outcomes(tmp_path, shifted_input, reports.append, threading.Event(), workers)
     assert shifted is not None
     assert sorted(shifted) == [(0, 2), (1, 2)]
     assert all(shifted[task] == plain[task] for task in shifted)
-    assert set(replications_table(shifted_input, shifted)["replication"].to_pylist()) == {2}
+    tables = written(tmp_path / "output", shifted_input, shifted)
+    for name in tables:
+        assert tables[name].num_rows > 0
+        assert set(tables[name]["replication"].to_pylist()) == {2}
     assert sorted(report.message for report in reports) == [
         "Scenario 1 of 2, replication 0 of 1",
         "Scenario 1 of 2, replication 1 of 1",
@@ -289,7 +289,7 @@ def test_the_wait_for_a_first_worker_ends_with_the_pool_or_a_cancel() -> None:
 def test_workers_below_one_are_refused(make_model: ModelMaker, tmp_path: Path) -> None:
     engine = two_scenarios(make_model, tmp_path)
     with pytest.raises(ValueError, match="workers 0"):
-        run_all(tmp_path, engine, lambda progress: None, threading.Event(), 0)
+        outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 0)
 
 
 def test_a_worker_reads_the_input_once_and_runs_pairs(
@@ -302,7 +302,7 @@ def test_a_worker_reads_the_input_once_and_runs_pairs(
     init_worker(str(tmp_path), stop, ready)
     try:
         assert ready.is_set()
-        serial = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+        serial = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
         assert serial is not None
         assert run_task(1, 2) == serial[(1, 2)]
         stop.set()
@@ -322,16 +322,15 @@ def test_the_table_has_the_spec_columns_in_scenario_and_replication_order(
     make_model: ModelMaker, tmp_path: Path
 ) -> None:
     engine = two_scenarios(make_model, tmp_path, length="30 min")
-    done = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+    done = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
     assert done is not None
     shuffled = dict(reversed(list(done.items())))
-    table = replications_table(engine, shuffled)
+    table = written(tmp_path / "output", engine, shuffled)["replications"]
     assert table.schema == REPLICATIONS_SCHEMA
     assert table.schema.names == ["scenario", "replication", "metric", "value", "unit"]
     assert table.num_rows == 6 * 13
     keys = list(zip(table["scenario"].to_pylist(), table["replication"].to_pylist(), strict=True))
     assert keys == sorted(keys, key=lambda key: (["one", "two"].index(key[0]), key[1]))
     assert keys[0] == ("one", 0) and keys[-1] == ("two", 2)
-    path = tmp_path / "output" / "replications.parquet"
-    write_table(table, path)
-    assert sorted(item.name for item in path.parent.iterdir()) == ["replications.parquet"]
+    names = sorted(item.name for item in (tmp_path / "output").iterdir())
+    assert names == ["replications.parquet", "timeseries.parquet"]

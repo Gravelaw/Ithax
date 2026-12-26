@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+
+import numpy as np
 
 from ithax.engines.adapter import Table
 from ithax.model.issues import Issue, pointer
@@ -68,56 +70,94 @@ class Drift:
         return math.floor(100 * abs(self.change) / abs(self.mean) + 0.5)
 
 
-def _drift(scenario: str, metric: str, series: Sequence[Sequence[float]]) -> Drift | None:
+@dataclass(frozen=True)
+class _Observed:
+    """One replication's observed samples of one metric: how many there are, the mean of all
+    and the second half's mean less the first's (0 for fewer than 2)."""
+
+    samples: int
+    mean: float
+    change: float
+
+
+def _observed(values: Sequence[float]) -> _Observed:
+    samples = len(values)
+    half = samples // 2
+    if half == 0:
+        return _Observed(samples, 0.0, 0.0)
+    change = statistics.fmean(values[samples - half :]) - statistics.fmean(values[:half])
+    return _Observed(samples, statistics.fmean(values), change)
+
+
+def _drift(scenario: str, metric: str, found: Sequence[_Observed]) -> Drift | None:
     """The check of one metric from each replication's observed samples, or ``None`` when
     it is not checked."""
-    samples = len(series[0])
-    if any(len(values) != samples for values in series):
+    samples = found[0].samples
+    if any(item.samples != samples for item in found):
         raise ValueError(
             f"{metric} in scenario {scenario}: replications do not have the same number of "
             "observed samples"
         )
-    n = len(series)
-    half = samples // 2
-    if half == 0 or n < 2:
+    n = len(found)
+    if samples < 2 or n < 2:
         return None
-    d = [
-        statistics.fmean(values[samples - half :]) - statistics.fmean(values[:half])
-        for values in series
-    ]
-    change = statistics.fmean(d)
-    mean = statistics.fmean(statistics.fmean(values) for values in series)
-    half_width = t_quantile(WARMUP_LEVEL, n) * statistics.stdev(d) / math.sqrt(n)
+    changes = [item.change for item in found]
+    change = statistics.fmean(changes)
+    mean = statistics.fmean(item.mean for item in found)
+    half_width = t_quantile(WARMUP_LEVEL, n) * statistics.stdev(changes) / math.sqrt(n)
     changed = mean != 0 and abs(change) > half_width and abs(change) > WARMUP_THRESHOLD * abs(mean)
     return Drift(scenario, metric, n, samples, change, half_width, mean, changed)
 
 
-def warmup_check(timeseries: Table, warmup: float, scenario_ids: Sequence[str]) -> list[Drift]:
+#: scenario -> metric -> replication -> its observed samples, in the order of the rows.
+_Found = dict[str, dict[str, dict[int, _Observed]]]
+
+
+def _read_part(part: Table, warmup: float, found: _Found) -> None:
+    """Adds the replications of ``part`` to ``found``."""
+    scenario, metric = (
+        part.column(name).combine_chunks().dictionary_encode() for name in ("scenario", "metric")
+    )
+    scenarios, metrics = scenario.dictionary.to_pylist(), metric.dictionary.to_pylist()
+    of_scenario, of_metric = scenario.indices.to_numpy(), metric.indices.to_numpy()
+    replication, times, values = (
+        part.column(name).to_numpy() for name in ("replication", "time_s", "value")
+    )
+    # Equal keys together, those in time order; each key's rows then lie between two marks.
+    order = np.lexsort((times, replication, of_metric, of_scenario))
+    keys = np.stack([of_scenario[order], of_metric[order], replication[order]])
+    marks = np.flatnonzero(np.any(keys[:, 1:] != keys[:, :-1], axis=0)) + 1
+    starts = [0, *marks.tolist()]
+    times, values = times[order], values[order]
+    for start, end in zip(starts, [*starts[1:], len(order)], strict=True):
+        first = start + int(np.searchsorted(times[start:end], warmup))
+        by_metric = found.setdefault(scenarios[keys[0, start]], {})
+        by_replication = by_metric.setdefault(metrics[keys[1, start]], {})
+        by_replication[int(keys[2, start])] = _observed(values[first:end].tolist())
+
+
+def warmup_check(
+    timeseries: Iterable[Table], warmup: float, scenario_ids: Sequence[str]
+) -> list[Drift]:
     """The check of every metric of ``timeseries`` that is checked, in ``scenario_ids``
-    order and then the table's row order. ``warmup`` is in seconds.
+    order and then the table's row order. ``warmup`` is in seconds. The table comes in parts,
+    each holding whole replications (``ithax.engines.run_tables.table_parts``), so that no
+    more than one of them is held (#813).
 
     Replications whose observed sample counts differ raise ``ValueError``: spec 1 has an
     adapter sample every replication at the same times.
     """
-    columns = [
-        timeseries.column(name).to_pylist()
-        for name in ("scenario", "replication", "metric", "time_s", "value")
-    ]
-    # scenario -> metric -> replication -> [(time, value)], in row order.
-    grouped: dict[str, dict[str, dict[int, list[tuple[float, float]]]]] = {}
-    for scenario, replication, metric, time, value in zip(*columns, strict=True):
-        # A metric is listed at its first row, observed or not.
-        observed = grouped.setdefault(scenario, {}).setdefault(metric, {})
-        samples = observed.setdefault(replication, [])
-        if time >= warmup:
-            samples.append((time, value))
+    found: _Found = {}
+    for part in timeseries:
+        if part.num_rows > 0:
+            _read_part(part, warmup, found)
     drifts: list[Drift] = []
     for scenario in scenario_ids:
-        for metric, reps in grouped.get(scenario, {}).items():
-            series = [[value for _, value in sorted(reps[rep])] for rep in sorted(reps)]
-            found = _drift(scenario, metric, series)
-            if found is not None:
-                drifts.append(found)
+        for metric, replications in found.get(scenario, {}).items():
+            checked = [replications[number] for number in sorted(replications)]
+            drift = _drift(scenario, metric, checked)
+            if drift is not None:
+                drifts.append(drift)
     return drifts
 
 

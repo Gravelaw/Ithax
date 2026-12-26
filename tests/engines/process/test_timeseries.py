@@ -14,11 +14,11 @@ from typing import Any
 
 import pyarrow as pa
 import pytest
-from conftest import ModelMaker, constant, line
+from conftest import ModelMaker, constant, line, outcomes, written
 
-from ithax.engines.process.replication import Outcome, TimeSeries, run_replication
-from ithax.engines.process.runner import TIMESERIES_SCHEMA, run_all, timeseries_table
+from ithax.engines.process.replication import SERIES_UNIT, Outcome, TimeSeries, run_replication
 from ithax.engines.process.translate import engine_input, read_input, write_input
+from ithax.engines.process.writer import TIMESERIES_SCHEMA
 
 
 def never() -> bool:
@@ -33,9 +33,10 @@ def outcome_of(engine: dict[str, Any], scenario: int = 0, replication: int = 0) 
 
 def series_of(outcome: Outcome) -> dict[str, list[tuple[float, float]]]:
     series: dict[str, list[tuple[float, float]]] = {}
-    for metric, time, value, unit in outcome.series:
-        assert unit == "1"
-        series.setdefault(metric, []).append((time, value))
+    found = outcome.series
+    assert SERIES_UNIT == "1"
+    for metric, values in zip(found.metrics, found.values.tolist(), strict=True):
+        series[metric] = list(zip(found.times_s.tolist(), values, strict=True))
     return series
 
 
@@ -147,10 +148,10 @@ def test_sampling_changes_no_other_result(make_model: ModelMaker, monkeypatch: A
     )
     engine = engine_input(model, "e")
     sampled = outcome_of(engine)
-    assert len(sampled.series) == 5 * 36_000
+    assert sampled.series.values.shape == (5, 36_000)
     monkeypatch.setattr(TimeSeries, "record", lambda self, time: None)
     unsampled = outcome_of(engine)
-    assert unsampled.series == []
+    assert unsampled.series.values.size == 0
     assert unsampled.rows == sampled.rows
     rows = dict((metric, value) for metric, value, _ in sampled.rows)
     assert rows["arrivals.discarded"] == 0.0
@@ -170,9 +171,9 @@ def test_the_table_has_the_spec_columns_in_order(make_model: ModelMaker, tmp_pat
     )
     write_input(model, "e", tmp_path)
     engine = read_input(tmp_path)
-    done = run_all(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+    done = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
     assert done is not None
-    table = timeseries_table(engine, dict(reversed(list(done.items()))))
+    table = written(tmp_path / "output", engine, dict(reversed(list(done.items()))))["timeseries"]
     assert table.schema == TIMESERIES_SCHEMA
     assert table.schema == pa.schema(
         [

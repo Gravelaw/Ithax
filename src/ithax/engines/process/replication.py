@@ -16,8 +16,7 @@ run whose items circle zero-time blocks stops as well. It returns ``None`` when
 ``should_stop`` says yes. Otherwise it returns
 an ``Outcome``: the rows of the ``replications`` table for this replication,
 ``(metric, value, unit)`` in component order, each type's metrics in spec 2 order, then
-``model.wip.mean``; and the rows of the ``timeseries`` table,
-``(metric, time_s, value, unit)``.
+``model.wip.mean``; and the samples of the ``timeseries`` table as arrays (``Samples``).
 
 Time series (spec 2 "Statistic definitions"): ``TimeSeries`` records each block's
 ``levels()`` and ``model.wip`` at k times ``record_interval`` for every k with that time
@@ -31,10 +30,13 @@ random number, so it cannot change any other result.
 from __future__ import annotations
 
 import math
+from array import array
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, NamedTuple, TypeAlias
 
+import numpy as np
 import simpy
 
 from ithax.engines.adapter import RunIssue
@@ -55,28 +57,50 @@ from ithax.model.streams import generator_for
 
 __all__ = [
     "ROUNDING",
+    "SERIES_UNIT",
     "STOP_CHECK_EVENTS",
     "UNITS",
     "Outcome",
     "Row",
-    "SeriesRow",
+    "Samples",
+    "Task",
     "TimeSeries",
     "build_blocks",
     "run_replication",
 ]
 
+#: One (scenario index, replication) pair.
+Task: TypeAlias = tuple[int, int]
+
 #: One row of the ``replications`` table without its scenario and replication.
 Row: TypeAlias = tuple[str, float, str]
 
-#: One row of the ``timeseries`` table without its scenario and replication.
-SeriesRow: TypeAlias = tuple[str, float, float, str]
+
+@dataclass(frozen=True, eq=False)
+class Samples:
+    """One replication's part of the ``timeseries`` table: the value of each of ``metrics``
+    (a row of ``values``) at each of ``times_s`` (its columns), in ``SERIES_UNIT``."""
+
+    metrics: tuple[str, ...]
+    times_s: np.ndarray
+    values: np.ndarray
+
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, Samples)
+            and self.metrics == other.metrics
+            and np.array_equal(self.times_s, other.times_s)
+            and np.array_equal(self.values, other.values)
+        )
+
+    __hash__ = None  # type: ignore[assignment]
 
 
 class Outcome(NamedTuple):
-    """What one replication gives: its ``replications`` and ``timeseries`` rows."""
+    """What one replication gives: its ``replications`` rows and ``timeseries`` samples."""
 
     rows: list[Row]
-    series: list[SeriesRow]
+    series: Samples
 
 
 #: How many steps (events run and samples taken) between two calls of ``should_stop``.
@@ -138,15 +162,17 @@ class TimeSeries:
         #: that no rounding error builds up); infinite when no sample is left. The first,
         #: at 0 s, is always taken.
         self.next_time = 0.0
-        # Samples by metric, in the order the metrics first appear.
-        self._samples: dict[str, list[tuple[float, float]]] = {}
+        # Every sample's time, and its values one sample after another; a block has the same
+        # ``levels()``, in the same order, at every one.
+        self._times = array("d")
+        self._values = array("d")
 
     def record(self, time: float) -> None:
         """Records every metric's value now, as the sample at ``time``."""
+        self._times.append(time)
         for block in self._blocks:
-            for measure, value in block.levels().items():
-                self._samples.setdefault(f"{block.id}.{measure}", []).append((time, value))
-        self._samples.setdefault("model.wip", []).append((time, self._context.wip.value))
+            self._values.extend(block.levels().values())
+        self._values.append(self._context.wip.value)
 
     def advance(self) -> None:
         """Records the next sample and moves on to the one after."""
@@ -155,13 +181,13 @@ class TimeSeries:
         following = self._count * self._interval
         self.next_time = following if following < self._last else math.inf
 
-    def rows(self) -> list[SeriesRow]:
-        """The rows, by metric, then time."""
-        return [
-            (metric, time, value, SERIES_UNIT)
-            for metric, samples in self._samples.items()
-            for time, value in samples
-        ]
+    def samples(self) -> Samples:
+        """The samples: the blocks' metrics in component order, then the model's work in
+        progress."""
+        names = [f"{block.id}.{measure}" for block in self._blocks for measure in block.levels()]
+        metrics = (*names, "model.wip")
+        values = np.array(self._values).reshape(len(self._times), len(metrics))
+        return Samples(metrics, np.array(self._times), values.T)
 
 
 def zero_time_issue(at: float, scenario: str, replication: int) -> Issue:
@@ -237,7 +263,7 @@ def run_replication(
         if stopped():
             return None
         series.advance()
-    return Outcome(_rows(engine_input["scenarios"][scenario], blocks, context), series.rows())
+    return Outcome(_rows(engine_input["scenarios"][scenario], blocks, context), series.samples())
 
 
 def _rows(scenario: Mapping[str, Any], blocks: Sequence[Block], context: Context) -> list[Row]:
