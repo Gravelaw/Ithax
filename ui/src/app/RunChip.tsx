@@ -41,18 +41,12 @@ export function chipOf(
   return { text: ended.state === "done" ? "Run done" : "Run failed", run: ended };
 }
 
-/** The runs whose end the screen at `route` shows: all where the runs are listed, on Results the
- * one its address names, or else the newest that is done. */
+/** The runs whose end the screen at `route` shows: all where the runs are listed, and on Results
+ * the one its address names. Without one, Results may show another run than the last to end. */
 function shownAt(route: Route, runs: readonly Run[]): string[] {
-  const over = runs.filter(isOver);
-  if (route.screen === "monitor") return over.map(({ run_id }) => run_id);
-  if (route.screen !== "results") return [];
-  const { runId } = route;
-  const shown =
-    runId === undefined
-      ? over.filter(({ state }) => state === "done").at(-1)
-      : over.find(({ run_id }) => run_id === runId);
-  return shown === undefined ? [] : [shown.run_id];
+  const isShown = ({ run_id }: Run) =>
+    route.screen === "monitor" || (route.screen === "results" && route.runId === run_id);
+  return runs.filter((run) => isOver(run) && isShown(run)).map(({ run_id }) => run_id);
 }
 
 /** The runs to tell the end of, once `going` go on: a new one ends the telling of those before. */
