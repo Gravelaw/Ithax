@@ -11,7 +11,7 @@ import math
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, cast
 
 import numpy
 import pyarrow as pa
@@ -20,9 +20,9 @@ import pytest
 
 from ithax.engines import stepped
 from ithax.engines.process import writer
-from ithax.service import run_table, run_table_child
-from ithax.service.run_table import CANNOT_READ, NO_TABLE, UnreadableTable
-from ithax.service.run_table_child import table_text
+from ithax.service import run_table, run_table_child, run_table_part
+from ithax.service.run_table import CANNOT_READ, NO_ROOM, NO_TABLE, WHOLE, UnreadableTable
+from ithax.service.run_table_child import _answer_csv, table_text
 
 NAME = "replications"
 
@@ -43,6 +43,12 @@ def written(folder: Path, table: pa.Table, **options: Any) -> Path:
     path = folder / "table.parquet"
     pq.write_table(table, path, **options)
     return path
+
+
+def limit(monkeypatch: pytest.MonkeyPatch, form: str, size: int) -> None:
+    """Sets the most bytes a table may hold for ``form``."""
+    name = "MAX_TABLE_BYTES" if form == "json" else "MAX_CSV_BYTES"
+    monkeypatch.setattr(run_table_child, name, size)
 
 
 def refusal(path: Path, name: str = NAME, form: str = "json") -> str:
@@ -93,7 +99,7 @@ def test_a_text_repeated_in_every_row_counts_once_a_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, character: str
 ) -> None:
     """A dictionary holds the text once, so the footer states a few kilobytes."""
-    monkeypatch.setattr(run_table_child, "MAX_TABLE_BYTES", 1_000_000)
+    limit(monkeypatch, form, 1_000_000)
     texts = pa.array([character * 1000] * 2000)
     path = written(tmp_path, replications(2000, metric=texts), compression="zstd")
     footer = pq.read_metadata(path).row_group(0)
@@ -106,7 +112,7 @@ def test_a_text_counts_as_it_is_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, character: str
 ) -> None:
     """A control character is six bytes of JSON, a quote two of CSV."""
-    monkeypatch.setattr(run_table_child, "MAX_TABLE_BYTES", 3_000_000)
+    limit(monkeypatch, form, 3_000_000)
     plain = written(tmp_path, replications(2000, metric=pa.array(["x" * 1000] * 2000)))
     assert table_text(plain, NAME, form)
     path = written(tmp_path, replications(2000, metric=pa.array([character * 1000] * 2000)))
@@ -131,6 +137,31 @@ def test_another_layout_is_refused_from_its_footer(
     tmp_path: Path, undecoded: None, table: pa.Table
 ) -> None:
     assert "layout" in refusal(written(tmp_path, table))
+
+
+def test_a_csv_has_any_number_of_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#606: it is written to a file a batch at a time; only its bytes are limited."""
+    monkeypatch.setattr(run_table_child, "MAX_TABLE_ROWS", 3)
+    path = written(tmp_path, replications(4))
+    assert len(table_text(path, NAME, "csv").splitlines()) == 5
+    monkeypatch.setattr(run_table_child, "MAX_CSV_BYTES", 50)
+    assert "uncompressed" in refusal(path, form="csv")
+
+
+def test_a_csv_the_disk_has_no_room_for_leaves_the_refusal_alone(tmp_path: Path) -> None:
+    class Full(io.FileIO):
+        """Takes 4,000 bytes, a part of each write."""
+
+        def write(self, data: Any) -> int:
+            room = 4000 - self.tell()
+            if room <= 0:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return super().write(bytes(data)[: min(room, 1500)])
+
+    path = written(tmp_path, replications(1000))
+    with Full(tmp_path / "answer", "w+") as sink:
+        _answer_csv(path, NAME, WHOLE, cast(BinaryIO, sink))
+    assert json.loads((tmp_path / "answer").read_bytes()) == {"refused": NO_ROOM}
 
 
 def test_a_file_that_is_not_parquet_cannot_be_read(tmp_path: Path) -> None:
@@ -205,7 +236,7 @@ def test_any_exception_pyarrow_raises_is_a_table_that_cannot_be_read(
 def test_rows_across_batches_and_row_groups_keep_their_values_and_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(run_table_child, "_BATCH_ROWS", 3)
+    monkeypatch.setattr(run_table_part, "BATCH_ROWS", 3)
     values = [0.1, math.nan, math.inf, None, 5e-324, 1e308, -0.0, 2.0]
     metrics = ["a", 'b",\n', None, "é日", "a", "", "\x01", "a"]
     table = replications(8, value=pa.array(values), metric=pa.array(metrics))

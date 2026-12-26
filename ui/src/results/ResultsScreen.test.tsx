@@ -25,6 +25,7 @@ import {
   SEARCH_FINDINGS,
   searchSummary,
 } from "../test/runs";
+import { linePoints } from "./OverTimeValues";
 import { planHeading } from "./Plan";
 import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
 import { NO_WARRANTY } from "./summary";
@@ -96,7 +97,12 @@ function service(summary = lineSummary(), findings = LINE_FINDINGS) {
     .answer(`GET /v1/runs/${RID}`, aRun())
     .answer(`GET /v1/runs/${RID}/summary`, { summary, findings, issues: [] })
     .answer(`GET /v1/runs/${RID}/tables/replications`, REPLICATIONS)
-    .answer(`GET /v1/runs/${RID}/tables/timeseries`, TIMESERIES);
+    .on(`GET /v1/runs/${RID}/tables/timeseries`, (_, url) => ({
+      status: 200,
+      body: TIMESERIES.filter(
+        (row) => row.metric === (url.searchParams.get("metric") ?? row.metric),
+      ),
+    }));
   return fake;
 }
 
@@ -157,7 +163,9 @@ describe("a run's results", () => {
       "data-series",
       "Busy share by component, with the likely range",
     );
-    expect(screen.getByRole("img", { name: /^Over time: weld: queue length/ })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("img", { name: /^Over time: weld: queue length/ }),
+    ).toBeInTheDocument();
     // Each value in display units, as the key numbers show it, not 17 digits and "s" (#96).
     const repeats = screen.getByRole("region", { name: "Every repeat run's values" });
     expect(repeats).toHaveTextContent("15.2 min");
@@ -615,6 +623,68 @@ describe("a run's results", () => {
     );
     expect(await screen.findByText("The run has no readable table 'timeseries'.")).toBeVisible();
     expect(screen.queryByRole("img", { name: /^Over time/ })).toBeNull();
+  });
+});
+
+describe("the values over time", () => {
+  const TABLE = `/v1/runs/${RID}/tables/timeseries`;
+
+  it("reads their names, then only the one that is shown, once", async () => {
+    const fake = service();
+    const { user } = show(fake);
+    await screen.findByRole("img", { name: /^Over time/ });
+    const asked = () => fake.requested("GET", TABLE).map((request) => request.search);
+    expect(asked()).toEqual([
+      "?format=json&points=1&replication=0",
+      "?format=json&metric=weld.queue_length&points=400",
+    ]);
+    const value = screen.getByRole("combobox", { name: "Value" });
+    await user.selectOptions(value, "weld.utilization");
+    await screen.findByRole("img", { name: /^Over time: .*busy|^Over time: .*utili/i });
+    await user.selectOptions(value, "weld.queue_length");
+    await screen.findByRole("img", { name: /^Over time: .*queue/i });
+    expect(asked().slice(2)).toEqual(["?format=json&metric=weld.utilization&points=400"]);
+  });
+
+  it("says that it reads, and shows the rest meanwhile", async () => {
+    const fake = service();
+    const release = fake.hold(`GET ${TABLE}`);
+    show(fake);
+    expect(await screen.findByText(/^Reading the values over time/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Repeat runs" })).toBeVisible();
+    release();
+    expect(await screen.findByRole("img", { name: /^Over time/ })).toBeVisible();
+  });
+
+  it("shows a refusal of one value, and lets another be chosen", async () => {
+    const fake = service();
+    fake.on(`GET ${TABLE}`, (_, url) =>
+      url.searchParams.get("metric") === "weld.queue_length"
+        ? { status: 404, body: { error: { code: "E185", message: "Too many." }, issues: [] } }
+        : { status: 200, body: TIMESERIES },
+    );
+    const { user } = show(fake);
+    expect(await screen.findByText("Too many.")).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Value" }), "weld.utilization");
+    expect(await screen.findByRole("img", { name: /^Over time/ })).toBeVisible();
+  });
+
+  it("says when not every recorded time is shown", async () => {
+    const fake = service().on(`GET ${TABLE}`, () => ({
+      status: 200,
+      body: Array.from({ length: 400 }, (_, at) => ({ ...TIMESERIES[0], time_s: at })),
+    }));
+    show(fake);
+    expect(await screen.findByText(/^The value at 400 of the recorded times/)).toBeVisible();
+  });
+
+  it("asks for fewer points of each of many repeat runs", () => {
+    const runs = (count: number) =>
+      Array.from({ length: count }, (_, replication) => ({ scenario: "a", replication }));
+    expect(linePoints(null)).toBe(400);
+    expect(linePoints(runs(30))).toBe(400);
+    expect(linePoints(runs(20_000))).toBe(50);
+    expect(linePoints(runs(600_000))).toBe(2);
   });
 });
 

@@ -3,40 +3,55 @@ rules", Outside files are decoded outside the service; spec 1 "Run folder and re
 
 ``read_run_table`` has the table read in a child process (``ithax.service.run_table_child``,
 through ``bounded_child.run_child``): a damaged file can make pyarrow abort the process that
-reads it, and one of a few kilobytes can decode to gigabytes. This module, which the service
+reads it, and one of a few kilobytes can decode to gigabytes. A table is asked for whole or in
+part (``Part``), so that a long run's can be read by pages and drawn thinned; ``write_run_csv``
+has the CSV written to a file, of any number of rows (#606). This module, which the service
 imports, holds the limits and the layout, and decodes nothing.
 """
 
 from __future__ import annotations
 
 import logging
+import tempfile
 from collections.abc import Mapping
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal, TypeAlias
+from typing import IO, Literal, TypeAlias
 
 from ithax.model.bounded_child import ChildFailed, ChildLimits, run_child
-from ithax.strict_json import is_whole, json_text, read_json
+from ithax.strict_json import json_text, read_json
 
 __all__ = [
     "BUSY",
     "LAYOUT",
+    "MAX_CSV_BYTES",
+    "MAX_POINTS",
     "MAX_TABLE_BYTES",
     "MAX_TABLE_ROWS",
     "MAX_TEXT_BYTES",
     "NOT_STARTED",
+    "NO_ROOM",
     "NO_TABLE",
     "TABLE_LIMITS",
+    "WHOLE",
     "CellKind",
+    "Part",
     "UnreadableTable",
     "read_run_table",
+    "write_run_csv",
 ]
 
 _log = logging.getLogger(__name__)
 
-#: The most rows a table may have, and the most bytes its columns may hold, uncompressed by
+#: The most rows answered as JSON, and the most bytes their columns may hold, uncompressed by
 #: the footer's count and again as they are decoded (spec 3 ``GET .../tables/{name}``).
 MAX_TABLE_ROWS = 2_000_000
 MAX_TABLE_BYTES = 256 * 2**20
+#: The most bytes the columns of a table written as CSV may hold: it goes to a file, not into
+#: memory, so its rows are not limited (#606).
+MAX_CSV_BYTES = 4 * 2**30
+#: The most rows of each series that ``Part.points`` may ask for.
+MAX_POINTS = 10_000
 #: The longest text a cell may hold, in UTF-8. A run writes scenario ids, metric names and units,
 #: far shorter; as Python text one long value takes several times its size (review of PR #664).
 MAX_TEXT_BYTES = 4096
@@ -79,6 +94,11 @@ NOT_STARTED = (
     "again; if that does not help, restart Ithax."
 )
 BUSY = "Ithax is still reading other files. Try again when they are done."
+NO_ROOM = (
+    "There is not enough room on the disk for the table's CSV file. Free some room and try again."
+)
+#: The longest first line of an answer: a refusal is one or two sentences.
+_HEAD_BYTES = 1 << 16
 #: A read that failed for a cause that is not known: a damaged file and too little memory can
 #: look the same, so it says both (reviews of PR #676).
 CANNOT_READ = (
@@ -87,20 +107,77 @@ CANNOT_READ = (
 )
 
 
+@dataclass(frozen=True)
+class Part:
+    """Which rows of a table are asked for, in the order the table has them: those of one
+    ``scenario``, ``replication`` or ``metric``; of these, at most ``points`` of each series,
+    evenly spread with its first and last (one point is the last); and of what is left, ``limit``
+    rows from ``offset`` on. ``None`` asks for no limit."""
+
+    scenario: str | None = None
+    replication: int | None = None
+    metric: str | None = None
+    points: int | None = None
+    offset: int = 0
+    limit: int | None = None
+
+
+#: The whole table.
+WHOLE = Part()
+
+
 class UnreadableTable(Exception):
     """A table that cannot be read or is over a limit; its text is for the user."""
 
 
-def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE_LIMITS) -> bytes:
-    """The table ``name`` in the Parquet file ``path`` as UTF-8 text, a JSON array for the
-    ``form`` ``json`` or ``csv`` (``run_table_child.table_text``), read in a child process
-    within ``limits``. ``UnreadableTable`` for anything else, any end of the child included;
-    only ``ChildrenEnded``, the service's own stop, is left to raise: it says nothing of the
-    table (#638)."""
-    # On standard input: a path is text the user supplies, never an argument (PR #676).
-    asked = json_text({"path": str(path), "name": name, "form": form}, ascii_only=True)
+def read_run_table(
+    path: Path, name: str, part: Part = WHOLE, limits: ChildLimits = TABLE_LIMITS
+) -> bytes:
+    """The ``part`` of the table ``name`` in the Parquet file ``path`` as a JSON array in UTF-8
+    (``run_table_child.table_text``), read in a child process within ``limits``.
+    ``UnreadableTable`` for anything else, any end of the child included; only
+    ``ChildrenEnded``, the service's own stop, is left to raise: it says nothing of the table
+    (#638)."""
+    line, _, text = _asked_of_child(path, name, "json", part, limits).partition(b"\n")
+    if _head(line).get("bytes") != len(text):
+        _log.warning("The table reader's answer is not as long as it says.")
+        raise UnreadableTable(CANNOT_READ)
+    return text
+
+
+def write_run_csv(
+    path: Path, name: str, part: Part = WHOLE, limits: ChildLimits = TABLE_LIMITS
+) -> IO[bytes]:
+    """The ``part`` of the table as CSV, in a temporary file positioned at its start, which the
+    caller closes: the child writes it a batch of rows at a time, so neither process holds it.
+    ``UnreadableTable`` and ``ChildrenEnded`` as ``read_run_table``."""
     try:
-        answer = run_child("ithax.service.run_table_child", [], asked.encode(), limits)
+        written = tempfile.TemporaryFile()
+    except OSError as failed:
+        raise UnreadableTable(NO_ROOM) from failed
+    try:
+        _asked_of_child(path, name, "csv", part, limits, written)
+        written.seek(0)
+        _head(written.readline(_HEAD_BYTES))
+    except BaseException:
+        written.close()
+        raise
+    return written
+
+
+def _asked_of_child(
+    path: Path,
+    name: str,
+    form: str,
+    part: Part,
+    limits: ChildLimits,
+    into: IO[bytes] | None = None,
+) -> bytes:
+    # On standard input: a path is text the user supplies, never an argument (PR #676).
+    asked = {"path": str(path), "name": name, "form": form, "part": asdict(part)}
+    data = json_text(asked, ascii_only=True).encode()
+    try:
+        return run_child("ithax.service.run_table_child", [], data, limits, into)
     except ChildFailed as failed:
         _log.info("The table reader gave no answer (%s): %s", failed.reason, failed.details)
         if failed.reason == "time":
@@ -109,15 +186,19 @@ def read_run_table(path: Path, name: str, form: str, limits: ChildLimits = TABLE
             ) from None
         known = {"start": NOT_STARTED, "busy": BUSY}
         raise UnreadableTable(known.get(failed.reason, CANNOT_READ)) from None
-    line, _, text = answer.partition(b"\n")
+
+
+def _head(line: bytes) -> dict[str, object]:
+    """The first line of the child's answer; ``UnreadableTable`` for a refusal, and for one that
+    is not the child's protocol."""
     try:
         head = read_json(line)
         assert isinstance(head, dict)
         refused = head.get("refused")
-        assert isinstance(refused, str) or (is_whole(head["bytes"]) and head["bytes"] == len(text))
-    except Exception:  # an answer that is not the child's protocol
+        assert isinstance(refused, str) or "bytes" in head or head["form"] == "csv"
+    except Exception:
         _log.warning("The table reader's answer could not be read.", exc_info=True)
         raise UnreadableTable(CANNOT_READ) from None
     if refused is not None:
-        raise UnreadableTable(refused)
-    return text
+        raise UnreadableTable(str(refused))
+    return head

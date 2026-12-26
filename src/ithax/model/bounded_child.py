@@ -21,7 +21,8 @@ answer, with every resource bounded in one place:
 - **on Windows** the child's own job object sets the same two limits, on the memory it commits and
   on its processor time (``ithax.windows``; #833);
 - **answer**: the parent reads at most ``answer_bytes`` of standard output and
-  ``error_bytes`` of standard error; more ends the child;
+  ``error_bytes`` of standard error; more ends the child. A long answer goes into a file of the
+  parent instead (``into``), and the child counts what it writes there;
 - **number**: at most ``allow_children``'s count run at once, whoever asks; the next reads
   wait in line, in order, for at most ``TURN_WAIT_S`` (#655;
   `docs/decisions/2026-12-23-decode-children-at-once.md`). Who runs a child holds its turn
@@ -341,10 +342,18 @@ def _let_go(child: subprocess.Popen[bytes]) -> None:
         _turn.notify_all()
 
 
-def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildLimits) -> bytes:
+def run_child(
+    module: str,
+    arguments: Sequence[str],
+    data: bytes,
+    limits: ChildLimits,
+    into: IO[bytes] | None = None,
+) -> bytes:
     """The answer of ``python -I -m module *arguments *limits`` given ``data`` on standard
     input, within ``limits``, once its turn comes; ``ChildFailed`` for anything else, and
-    ``ChildrenEnded`` when the service's stop ended the child or let none start."""
+    ``ChildrenEnded`` when the service's stop ended the child or let none start. With ``into``,
+    a file of the system's, the child's standard output is that file and the answer is empty
+    (#606)."""
     command = [sys.executable, "-I", "-m", module, *arguments, *limits.arguments()]
     try:
         with _turn:
@@ -352,7 +361,7 @@ def run_child(module: str, arguments: Sequence[str], data: bytes, limits: ChildL
             child = subprocess.Popen(
                 command,
                 stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
+                stdout=subprocess.PIPE if into is None else into,
                 stderr=subprocess.PIPE,
                 env={**os.environ, **CHILD_ENVIRONMENT},
                 start_new_session=True,
@@ -385,7 +394,8 @@ def _start_reader(thread: threading.Thread, child: subprocess.Popen[bytes]) -> N
 
 def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) -> bytes:
     """What ``child`` answers to ``data``; it has ended when this returns or raises."""
-    assert child.stdin and child.stdout and child.stderr
+    assert child.stdin and child.stderr
+    streams = [stream for stream in (child.stdin, child.stdout, child.stderr) if stream]
     answer, errors = bytearray(), bytearray()
     over = threading.Event()
 
@@ -396,12 +406,12 @@ def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) ->
     threads = [
         threading.Thread(target=_write, args=(child.stdin, data), daemon=True),
         threading.Thread(
-            target=_read, args=(child.stdout, limits.answer_bytes, answer, too_much), daemon=True
-        ),
-        threading.Thread(
             target=_read, args=(child.stderr, limits.error_bytes, errors, too_much), daemon=True
         ),
     ]
+    if child.stdout is not None:
+        reading = (child.stdout, limits.answer_bytes, answer, too_much)
+        threads.append(threading.Thread(target=_read, args=reading, daemon=True))
     started: list[threading.Thread] = []
     timed_out = False
     try:
@@ -416,7 +426,7 @@ def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) ->
     finally:
         for thread in started:
             thread.join(_DRAIN_S)
-        for stream in (child.stdin, child.stdout, child.stderr):
+        for stream in streams:
             with contextlib.suppress(OSError):
                 stream.close()
     details = bytes(errors[-2000:]).decode("utf-8", "replace")
