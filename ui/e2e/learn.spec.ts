@@ -78,6 +78,10 @@ logged(
     await expect(block(page, "arrivals")).toContainText("Step 1 of 4");
     await expect(page.getByRole("textbox", { name: "Id" })).toHaveValue("arrivals");
     await accessible(page);
+    // The whole model is in view beside the panel, so no step moves it.
+    const panel = await page.locator(".side-sheet").boundingBox();
+    const last = await block(page, "exit").boundingBox();
+    expect((last?.x ?? 0) + (last?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
     // The panel closes at the first press, and comes back with the lesson in it.
     await page.getByRole("button", { name: "Close the side panel" }).click();
     await expect(page.locator(".side-sheet")).toBeHidden();

@@ -117,18 +117,24 @@ export function useGlide() {
       await to(next);
     };
     /**
-     * A fit the canvas makes by itself: as far as it can be read, unless the whole was asked for
-     * last. It leaves no room for the side panel, which never zooms, but moves aside for it.
+     * The view of a fit the canvas makes by itself: as far as it can be read, unless the whole was
+     * asked for last. It is clear of the side panel where that takes no smaller zoom.
      */
+    const ownFit = (canvas: HTMLElement, list = 0): Viewport => {
+      const isWhole = fitted.current?.isWhole ?? false;
+      const room = roomOf(canvas, list);
+      const beside = fitView(blocks(), room, isWhole);
+      const under = fitView(blocks(), { ...room, right: 0 }, isWhole);
+      return beside.zoom < under.zoom ? under : beside;
+    };
+    /** Goes to that view, or to where it shows the item in hand. */
     const fitItself = async (
       canvas: HTMLElement | null,
       { list = 0, ms }: { list?: number; ms?: number | undefined } = {},
     ) => {
-      const drawn = blocks();
-      if (canvas === null || drawn.length === 0) return;
-      const isWhole = fitted.current?.isWhole ?? false;
-      const next = fitView(drawn, { ...roomOf(canvas, list), right: 0 }, isWhole);
-      fitted.current = { view: next, isWhole };
+      if (canvas === null || blocks().length === 0) return;
+      const next = ownFit(canvas, list);
+      fitted.current = { view: next, isWhole: fitted.current?.isWhole ?? false };
       await goBeside(canvas, next, ms);
     };
     /** Fits again as the last fit did, unless the user has moved the view since. */
@@ -215,10 +221,8 @@ export function useGlide() {
       find(canvas: HTMLElement | null, id: string) {
         const block = blocks().find((each) => each.id === id);
         if (canvas === null || block === undefined) return;
-        const room = roomOf(canvas);
-        const isWhole = fitted.current?.isWhole ?? false;
-        const next = fitView(blocks(), { ...room, right: 0 }, isWhole);
-        if (isFitted() && inClear(block, next, { ...room, right: 0 })) void fitItself(canvas);
+        const room = { ...roomOf(canvas), right: 0 };
+        if (isFitted() && inClear(block, ownFit(canvas), room)) void fitItself(canvas);
         else centre(canvas, id);
       },
       /** How many items are not wholly in the canvas. */

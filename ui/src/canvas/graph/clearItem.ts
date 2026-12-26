@@ -14,30 +14,45 @@ export type WhenUp = (act: () => void) => () => void;
  * is up, and in the frame after, when the item is let go.
  */
 export function useWhenUp(): WhenUp {
-  const isDown = useRef(false);
+  const down = useRef(new Set<number>());
   const waiting = useRef(new Set<() => void>());
   useEffect(() => {
-    const down = () => {
-      isDown.current = true;
-    };
-    const up = () => {
-      isDown.current = false;
+    const pointers = down.current;
+    const onDown = ({ pointerId }: PointerEvent) => pointers.add(pointerId);
+    const run = () => {
       const acts = [...waiting.current];
       requestAnimationFrame(() => {
+        // Another button may be down: what waits then waits for that one.
+        if (pointers.size > 0) return;
         for (const act of acts) if (waiting.current.delete(act)) act();
       });
     };
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
+    const onUp = ({ pointerId }: PointerEvent) => {
+      if (pointers.delete(pointerId)) run();
+    };
+    // A release may never come here: a menu of the system takes it, or another window.
+    const onMove = (event: PointerEvent) => {
+      if (event.buttons === 0) onUp(event);
+    };
+    const onBlur = () => {
+      pointers.clear();
+      run();
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("blur", onBlur);
     return () => {
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", up, true);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onUp, true);
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("blur", onBlur);
     };
   }, []);
   return useCallback((act) => {
-    if (isDown.current) waiting.current.add(act);
+    if (down.current.size > 0) waiting.current.add(act);
     else act();
     return () => {
       waiting.current.delete(act);
@@ -104,12 +119,12 @@ export function useClearItem({
       const items = ":is(.react-flow__node, .react-flow__edge):focus-visible";
       if (!(target instanceof Element) || !target.matches(items)) return;
       // After React Flow, which moves the view to an item outside it.
-      frame = requestAnimationFrame(() => glide.uncover(area));
+      frame = requestAnimationFrame(() => whenUp(() => glide.uncover(area)));
     };
     area.addEventListener("focusin", onFocus);
     return () => {
       area.removeEventListener("focusin", onFocus);
       cancelAnimationFrame(frame);
     };
-  }, [glide, canvas, isReady]);
+  }, [glide, canvas, isReady, whenUp]);
 }

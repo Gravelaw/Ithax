@@ -337,3 +337,24 @@ test("F6 goes on from the zoom controls as from the drawing", async ({ page, ser
   await page.keyboard.press("F6");
   await expect(page.locator(".problems")).toBeFocused();
 });
+
+test("a refit waits while a button is down, and for no release that never comes", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, { template: "warehouse_pick_pack" });
+  const view = () => page.locator(".react-flow__viewport").getAttribute("style");
+  const before = await view();
+  // A press whose release something outside the page takes, as a menu of the system does.
+  await page
+    .locator(".canvas-flow")
+    .dispatchEvent("pointerdown", { pointerId: 1, button: 2, buttons: 2, pointerType: "mouse" });
+  const size = page.locator(".canvas-flow");
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect.poll(async () => (await size.boundingBox())?.width ?? 0).toBeLessThan(900);
+  await settled(page);
+  expect(await view()).toBe(before);
+  // The next move of the pointer has no button down.
+  await page.mouse.move(400, 500);
+  await expect.poll(view).not.toBe(before);
+});

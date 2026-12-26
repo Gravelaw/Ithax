@@ -375,6 +375,7 @@ export function GraphCanvas({
     ran,
   ]);
 
+  const whenUp = useWhenUp();
   // A block just added or renamed takes the keyboard focus once it is drawn.
   // React Flow shows a node only once it is measured, so focusing is tried for a few frames.
   useEffect(() => {
@@ -394,7 +395,7 @@ export function GraphCanvas({
         // The blocks that made room may have left the view. In the same frame as that measuring,
         // after it: it must not read a view that glides. A view the user has chosen stays.
         requestAnimationFrame(() => {
-          void glide.fitAgain(area.current);
+          whenUp(() => void glide.fitAgain(area.current));
         });
       });
     };
@@ -405,7 +406,7 @@ export function GraphCanvas({
         ) ?? null;
       // One added outside the view is measured and then not mounted: the view goes to it.
       if (element === null && tries === 2) {
-        glide.find(area.current, id);
+        whenUp(() => glide.find(area.current, id));
       }
       element?.focus({ preventScroll: true });
       reached.settle();
@@ -415,7 +416,7 @@ export function GraphCanvas({
     };
     focus();
     return () => cancelAnimationFrame(frame);
-  }, [nodes, focusAfter, updateInternals, glide, reached]);
+  }, [nodes, focusAfter, updateInternals, glide, reached, whenUp]);
 
   // On opening, the view fits the whole model once its blocks are measured and it is checked. A
   // slow check is not waited for: the fit then leaves the room the problems list may take, and is
@@ -440,12 +441,16 @@ export function GraphCanvas({
   const fitted = opened && !guessed;
   useEffect(() => {
     if (!opened || !guessed || state.checking) return;
+    let callOff = () => {};
+    const again = () => void glide.fitAgain(area.current, 0).then(() => setGuessed(false));
     const frame = requestAnimationFrame(() => {
-      void glide.fitAgain(area.current, 0).then(() => setGuessed(false));
+      callOff = whenUp(again);
     });
-    return () => cancelAnimationFrame(frame);
-  }, [opened, guessed, state.checking, glide]);
-  const whenUp = useWhenUp();
+    return () => {
+      cancelAnimationFrame(frame);
+      callOff();
+    };
+  }, [opened, guessed, state.checking, glide, whenUp]);
   const notices = useRef<HTMLDivElement>(null);
   const palette = useRef<HTMLElement>(null);
   const low = useRef<HTMLDivElement>(null);

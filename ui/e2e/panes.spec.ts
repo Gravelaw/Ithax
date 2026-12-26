@@ -269,6 +269,8 @@ test("below 64 rem the panes have their smallest sizes, and the names close once
   expect((await stored(service)).palette).toEqual({ size: 20, ...NAMES });
   await page.setViewportSize({ width: 2100, height: 900 });
   await expect(filter).toBeVisible();
+  // Hidden there and narrow again, one press shows them.
+  await page.getByRole("button", { name: "Hide names" }).click();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Show names" }).click();
   await expect(filter).toBeVisible();

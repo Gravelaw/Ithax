@@ -147,6 +147,7 @@ export const Palette = forwardRef<HTMLElement, PaletteProps>(function Palette(
   const { settings } = useSettings();
   const narrow = useNarrow();
   const [isShut, setShut] = useState(false);
+  if (isShut && !narrow) setShut(false);
   const isShutNow = narrow && isShut;
   const isStrip = isShutNow || isCollapsed("palette", settings.panes?.palette ?? {});
   // Where the window is narrow the names cover much of the drawing: they close once a type is
