@@ -101,7 +101,7 @@ export interface Scenario {
 export type KeyNumber = [name: string, words: string, estimate: Estimate];
 
 /**
- * What Key numbers lists (#820): every metric but the shares of time, which have a table of
+ * What Key numbers lists (issue 820): every metric but the shares of time, which have a table of
  * their own. Where batches or assemblies finish, the count and the rate say that each is one,
  * and the items inside them have a row; elsewhere that row would only repeat the count.
  */
