@@ -5,20 +5,36 @@ The adapter runs each scenario again at half the step. ``moved`` compares the ke
 the two runs, ``step_issue`` is the W212 that gives both, and ``overshoot`` finds the mark a
 step too long leaves on values that grew: a stock that went past its balance and back, each
 time further.
+
+A pulse between two steps is seen by neither run, so nothing moves. ``unseen`` finds it in the
+expressions instead (#1024).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from fractions import Fraction
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
 
 from ithax.engines.stepped import TAIL, Recorder
+from ithax.model.exact import to_float
 from ithax.model.issues import Issue, pointer
-from ithax.model.sd_expressions import Binary, Expr, Name, Negate, Number, Param
+from ithax.model.sd_expressions import (
+    Binary,
+    Call,
+    Comparison,
+    Expr,
+    Name,
+    Negate,
+    Number,
+    Param,
+    Time,
+)
 from ithax.model.steps import shorter_step, step_share
 
 __all__ = [
@@ -32,6 +48,7 @@ __all__ = [
     "share_for",
     "step_issue",
     "terms",
+    "unseen",
 ]
 
 #: How far a key number may move when the step is halved, as a share of the largest size its
@@ -105,6 +122,113 @@ def _held(size: float) -> float:
     return min(size, 1e300)  # a finite number, which the run's input file can hold
 
 
+@dataclass(frozen=True)
+class _Edge:
+    """A time at which a comparison with ``time`` changes, and on which side of it the time
+    itself falls; ``only`` for ``==`` and ``!=``, which differ at that time alone."""
+
+    time: float
+    with_later: bool
+    only: bool = False
+
+
+def unseen(
+    expression: Expr, parameter: Callable[[str], float], half: Fraction, length: Fraction
+) -> tuple[float, float] | None:
+    """The first stretch of the run, from and to, between two times at which ``expression``
+    changes, that no step of length ``half`` falls in: neither run then computes the value it
+    has there. ``None`` when each stretch has one."""
+    edges = sorted(_edges(expression, parameter), key=lambda edge: edge.time)
+    inside = [edge for edge in edges if 0 <= edge.time <= length]
+    for edge in inside:
+        if edge.only and not _seen(edge.time, True, edge.time, True, half):
+            return edge.time, edge.time
+    for start, end in pairwise(inside):
+        if start.time < end.time and not _seen(
+            start.time, start.with_later, end.time, not end.with_later, half
+        ):
+            return start.time, end.time
+    return None
+
+
+def _seen(start: float, at_start: bool, end: float, at_end: bool, half: Fraction) -> bool:
+    """Whether a step of the grid falls between ``start`` and ``end``, each itself included or
+    not. A step's time is the exact one correctly rounded, as the run computes it."""
+    near = math.floor(Fraction(start) / half)
+    for step in range(near - 1, near + 3):
+        time = _nearest(step * half)
+        after = time >= start if at_start else time > start
+        if after:
+            return time <= end if at_end else time < end
+    return False
+
+
+def _nearest(time: Fraction) -> float:
+    return time.numerator / time.denominator
+
+
+def _edges(expression: Expr, parameter: Callable[[str], float]) -> list[_Edge]:
+    found: list[_Edge] = []
+    stack: list[Expr | Comparison] = [expression]
+    while stack:  # bound: each node is taken once
+        node = stack.pop()
+        if isinstance(node, Call):
+            stack += node.arguments
+        elif isinstance(node, Negate):
+            stack.append(node.operand)
+        elif isinstance(node, Binary):
+            stack += [node.left, node.right]
+        elif isinstance(node, Comparison):
+            stack += [node.left, node.right]
+            edge = _edge(node, parameter)
+            if edge is not None:
+                found.append(edge)
+    return found
+
+
+def _edge(node: Comparison, parameter: Callable[[str], float]) -> _Edge | None:
+    """When the comparison changes, if both its sides are straight lines in ``time``."""
+    left, right = _line(node.left, parameter), _line(node.right, parameter)
+    if left is None or right is None:
+        return None
+    slope, start = left[0] - right[0], right[1] - left[1]
+    if slope == 0:
+        return None
+    time = to_float(start / slope)
+    if time is None:
+        return None
+    if node.op in ("==", "!="):
+        return _Edge(time, with_later=True, only=True)
+    # At the time itself ``<=`` and ``>=`` hold; later, what holds follows the slope.
+    return _Edge(time, with_later=("=" in node.op) == ((node.op[0] == ">") == (slope > 0)))
+
+
+def _line(expression: Expr, parameter: Callable[[str], float]) -> tuple[Fraction, Fraction] | None:
+    """``expression`` as (slope, value at 0) in ``time``; ``None`` when it is no straight line
+    or names a component."""
+    if isinstance(expression, Time):
+        return Fraction(1), Fraction(0)
+    if isinstance(expression, Number | Param):
+        value = expression.value if isinstance(expression, Number) else parameter(expression.id)
+        return Fraction(0), Fraction(value)
+    if isinstance(expression, Negate):
+        line = _line(expression.operand, parameter)
+        return None if line is None else (-line[0], -line[1])
+    if not isinstance(expression, Binary):
+        return None
+    left, right = _line(expression.left, parameter), _line(expression.right, parameter)
+    if left is None or right is None:
+        return None
+    if expression.op in ("+", "-"):
+        sign = 1 if expression.op == "+" else -1
+        return left[0] + sign * right[0], left[1] + sign * right[1]
+    if expression.op == "*" and 0 in (left[0], right[0]):
+        return left[0] * right[1] + left[1] * right[0], left[1] * right[1]
+    if expression.op == "/" and right[0] == 0 and right[1] != 0:
+        return left[0] / right[1], left[1] / right[1]
+    return None
+
+
 def moved(
     scenario: str,
     measures: Sequence[str],
@@ -166,7 +290,8 @@ def in_steps(step: Fraction, unit: str, share: int) -> str:
 def step_issue(record: Mapping[str, Any], step: Fraction, unit: str, method: str) -> Issue | None:
     """W212 from what the run recorded (``as_record``); ``None`` when no number moved."""
     stopped, items = record["stopped"], [Moved(**item) for item in record["moved"]]
-    if not stopped and not items:
+    passed = record["unseen"]
+    if not stopped and not items and passed is None:
         return None
     parts = []
     if items:
@@ -178,6 +303,13 @@ def step_issue(record: Mapping[str, Any], step: Fraction, unit: str, method: str
         rest = record["count"] - len(items)
         more = f"; so do {rest:,} more" if rest > 0 else ""
         parts.append(f"halving the step moves key numbers by more than 1%: {shown}{more}")
+    if passed is not None:
+        start, end = passed["start"], passed["end"]
+        when = f"at {start:.6g}" if start == end else f"between {start:.6g} and {end:.6g}"
+        parts.append(
+            f"the expression of '{passed['component']}' has a value of its own {when} {unit} in "
+            f"scenario '{passed['scenario']}', and no step falls there, so it is left out"
+        )
     if stopped:
         parts.append(f"at half the step the run stops: {stopped}")
     return Issue(
@@ -200,10 +332,15 @@ def step_issue(record: Mapping[str, Any], step: Fraction, unit: str, method: str
 
 
 def as_record(
-    experiment: int, found: Sequence[Moved], stopped: str | None, growth: float | None
+    experiment: int,
+    found: Sequence[Moved],
+    stopped: str | None,
+    growth: float | None,
+    passed: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the run writes for ``step_issue``: the measures that moved furthest, how many
-    moved, why a half-step run stopped, and the share of the step to suggest."""
+    moved, why a half-step run stopped, the stretch no step saw (``unseen``) with the share of
+    the step that would see it, and the share of the step to suggest."""
     ordered = sorted(found, key=lambda item: -item.share)
     shown: dict[tuple[str, str], Moved] = {}  # each measure's furthest
     for item in ordered:
@@ -211,10 +348,13 @@ def as_record(
     # A half-step run that stopped where nothing had moved or swung gives no size to go by.
     known = bool(ordered) or growth is not None
     share = share_for(growth, ordered[0].share if ordered else 0.0) if known else None
+    if passed is not None:
+        share = max(share or 0, passed["share"])
     return {
         "experiment": experiment,
         "count": len(ordered),
         "moved": [asdict(item) for item in list(shown.values())[:_SHOWN]],
         "stopped": stopped,
+        "unseen": None if passed is None else dict(passed),
         "share": share,
     }

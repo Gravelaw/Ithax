@@ -561,6 +561,22 @@ def test_a_model_that_switches_in_time_does_not_warn(tmp_path: Path) -> None:
     assert warnings_of(document, tmp_path) == []
 
 
+def test_a_pulse_no_step_falls_in_warns(tmp_path: Path) -> None:
+    """#1024: a dose of 100 a second from 1.3 to 1.35 s is worth 5, and a run at 0.25 s has
+    none of it, nor has one at half of that."""
+    dose = "if_then_else(time < 1.3, 0, if_then_else(time < 1.35, $dose, 0))"
+    document = tank(dose, time_step="0.25 s")
+    document["parameters"] = {"dose": {"type": "number", "value": 100}}
+    [warning] = warnings_of(document, tmp_path)
+    assert (warning["code"], warning["path"]) == ("W212", "/experiments/0/time_step")
+    assert "'fill' has a value of its own between 1.3 and 1.35 s" in warning["message"]
+    assert "no step falls there" in warning["message"]
+    # The pulse is a fifth of the step, and ten steps are wanted in it.
+    assert "by 50, to 0.005 s" in warning["hint"]
+    document["experiments"][0]["time_step"] = "0.005 s"
+    assert warnings_of(document, tmp_path / "short") == []
+
+
 def test_a_difference_that_is_only_rounding_does_not_warn(tmp_path: Path) -> None:
     """A flow that balances to 0 is 1e-17 at one step and 0 at the other."""
     rate = "1000 * (0.1 + 0.2 - 0.3) + if_then_else(level > 1.05, 1e-16, 0)"
