@@ -61,9 +61,9 @@ TIMESERIES_FILE = Path("output") / "timeseries.parquet"
 #: What a process that runs replications imports before the first.
 WORKER_MODULES = ("ithax.engines.agent.wellmixed",)
 
-#: The most agents the processes of one run hold together, about 400 MB: a larger population runs
-#: its replications in fewer processes, as few as one, so that it needs no more memory than before
-#: they ran at the same time (review of #1038).
+#: The most agents the processes of one run hold together, about 300 MB beside the 150 MB each
+#: process takes: a larger population runs its replications in fewer processes, as few as one, as
+#: it did before they ran at the same time (review of #1038).
 MAX_AGENTS_AT_ONCE = 1_000_000
 
 
@@ -89,6 +89,13 @@ class MesaAdapter(KeepsWorkers):
     def validate(self, model: Model) -> list[Issue]:
         """Checks beyond the common ones (codes E300 to E399): none."""
         return []
+
+    def at_once(self, model: Model, workers: int) -> int:
+        """How many replications ``run`` runs at once (``FewerAtOnce``)."""
+        counts = [item.settings["count"] for item in model.components if item.type == "population"]
+        return _processes(
+            sum(int(count) for count in counts if isinstance(count, int | float)), workers
+        )
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes ``input.json`` for experiment ``experiment_id``."""
@@ -142,7 +149,8 @@ class MesaAdapter(KeepsWorkers):
         import_module(WORKER_MODULES[0])
         if cancel.is_set():
             return
-        at_once = _processes(engine_input, workers)
+        agents = sum(population["count"] for population in scenarios[0]["populations"])
+        at_once = _processes(agents, workers)
         if at_once == 1:
             begin()
             for task in tasks:
@@ -172,12 +180,8 @@ class MesaAdapter(KeepsWorkers):
         return Results(tables=tables, warnings=[], method=method)
 
 
-def _processes(engine_input: dict[str, Any], workers: int) -> int:
+def _processes(agents: int, workers: int) -> int:
     """How many of ``workers`` processes ``MAX_AGENTS_AT_ONCE`` leaves room for."""
-    agents = max(
-        sum(population["count"] for population in scenario["populations"])
-        for scenario in engine_input["scenarios"]
-    )
     return max(1, min(workers, MAX_AGENTS_AT_ONCE // max(1, agents)))
 
 

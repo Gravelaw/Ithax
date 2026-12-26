@@ -46,6 +46,7 @@ __all__ = [
     "CancelToken",
     "Capabilities",
     "EngineAdapter",
+    "FewerAtOnce",
     "Invocation",
     "ParallelMode",
     "Progress",
@@ -176,6 +177,15 @@ class KeepsFinished(Protocol):
 
     def collect_finished(self, workdir: Path) -> Results | None:
         """Those replications, in the tables of ``collect``; ``None`` when there is none."""
+        ...
+
+
+@runtime_checkable
+class FewerAtOnce(Protocol):
+    """What an adapter adds that may run fewer replications at once than its workers (#821)."""
+
+    def at_once(self, model: Model, workers: int) -> int:
+        """How many ``run`` runs at once in up to ``workers``, however few there are."""
         ...
 
 

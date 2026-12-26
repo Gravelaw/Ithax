@@ -538,9 +538,10 @@ def test_a_large_population_runs_in_fewer_processes(
         monkeypatch.setattr(mesa_adapter, "MAX_AGENTS_AT_ONCE", room)
         with pytest.raises(RuntimeError, match="no processes"):
             run(tmp_path / str(room), loaded(replications=4), workers=4)
-        assert held.pop() == processes
+        assert held.pop() == processes == MesaAdapter().at_once(loaded(), 4)
     monkeypatch.setattr(mesa_adapter, "MAX_AGENTS_AT_ONCE", agents - 1)
     assert run(tmp_path / "one", loaded(replications=4), workers=4)[-1].fraction == 1
+    assert MesaAdapter().at_once(loaded(), 4) == 1
 
 
 def test_several_workers_stop_on_a_cancel(tmp_path: Path) -> None:

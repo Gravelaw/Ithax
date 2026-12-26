@@ -656,7 +656,7 @@ An optimization adapter has no replications: it returns `Results.solution`, a di
 `tables` may leave each table in the file `run` wrote and read it when it is asked for (`RunTables`); the manager then copies the file into `tables/` and reads it a part at a time, so a table larger than the run's memory limit is never held whole (#813).
 The manager writes `tables/*.parquet`, `summary.json` (adding the fidelity label and warnings to `solution` for an optimization run) and `manifest.json`.
 `Capabilities.parallel_modes` is drawn from `replications`, `threads`, `processes`, `gpu`; an adapter listing `replications` runs them in parallel up to `workers`, with the same results for any number (the process and, since M21a, the agent adapter).
-The processes of an agent run hold at most a million agents together, about 400 MB, so a larger population runs in fewer of them (#821).
+The processes of an agent run hold at most a million agents together, about 300 MB beside the 150 MB each process takes, so a larger population runs in fewer of them (#821).
 
 The process adapter (AKS-98): `translate` writes `engine/input.json`, holding the experiment's `id`, `length`, `warmup`, `replications`, `seed` and `record_interval` (times as SI floats), the connections, and for each scenario every component's `id`, `type` and settings, with parameters resolved for that scenario, quantities as SI floats and the catalogue's defaults filled in.
 It leaves out `ui`, `label` and `meta`, so changing them leaves the file byte-equal.
@@ -767,7 +767,7 @@ How the `local` target runs a run (AKS-103, proposed default, owner to confirm):
   An optimization run has no experiment and draws no random numbers, so its `experiment_id` and `seed` are `null` and its `scenario_ids` is empty; it writes no tables, so its run folder has no `tables/` (AKS-108, owner to confirm).
   `fraction` is the run's progress from 0 to 1: 0 when queued, then each `Progress.fraction` the adapter reports, 1 at `done`; a cancelled or failed run keeps its last value.
   The progress `message` is not written to the manifest.
-  `replicating` is written for an experiment's run that is not a search, at the adapter's first report of 0: `started` is that time, `ended` the time of its first report of 1 after it (`null` until then), and `at_once` how many replications can run at once where the run goes, however few it has: the service's workers, or a remote host's cores; `null` for an engine whose `Capabilities.parallel_modes` does not name `replications`, which runs them one after another.
+  `replicating` is written for an experiment's run that is not a search, at the adapter's first report of 0: `started` is that time, `ended` the time of its first report of 1 after it (`null` until then), and `at_once` how many replications can run at once where the run goes, however few it has: the service's workers, or a remote host's cores, or the fewer an agent run of a large population uses; `null` for an engine whose `Capabilities.parallel_modes` does not name `replications`, which runs them one after another.
   A search has many candidate evaluations and an optimization has no replications, so neither has it (#739).
   `error` is present only on a failed run.
   The manifest is written through a temporary file in the run folder and `os.replace`.

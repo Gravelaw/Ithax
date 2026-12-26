@@ -70,7 +70,7 @@ from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from ithax.engines.adapter import EngineAdapter
+from ithax.engines.adapter import EngineAdapter, FewerAtOnce
 from ithax.engines.registry import installed_engines, select_adapter
 from ithax.files import remove, remove_tree
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
@@ -874,7 +874,7 @@ class LocalRun:
         """Records when a plain experiment's first replication started (the engine's report of
         0) and the last ended (1), so that an estimate made from this run scales its replications
         only and not its start and end (spec 1 "Manifest values"; #739). ``at_once`` is the
-        workers, however few the runs, so that it says how a larger count would run there too;
+        workers, or the fewer the engine uses, however few the runs, so that it says how a larger count would run there too;
         ``None`` for an engine that runs them one after another. A search has many
         candidates and an optimization has no replications, so neither has these times."""
         experiment = next((e for e in self._model.experiments if e.id == self._experiment_id), None)
@@ -884,6 +884,8 @@ class LocalRun:
         if fraction == 0 and found is None:
             parallel = "replications" in self._adapter.capabilities().parallel_modes
             at_once = self.run_workers() if parallel else None
+            if at_once is not None and isinstance(self._adapter, FewerAtOnce):
+                at_once = self._adapter.at_once(self._model, at_once)
             found = {"started": utc_text(now()), "ended": None, "at_once": at_once}
         elif fraction == 1 and found is not None and found["ended"] is None:
             found = {**found, "ended": utc_text(now())}
