@@ -265,6 +265,8 @@ class RemoteTarget:
 
     def look(self) -> HostAnswer:
         """What the host answers to ``check``, within ``CHECK_TIMEOUT_S``."""
+        if (ended := self.checks.reason()) is not None:
+            return HostAnswer(ended)
         command = self.ssh.command(self.host, ["check"])
         try:
             answer = _Output(io.BytesIO(), MAX_ANSWER_BYTES)

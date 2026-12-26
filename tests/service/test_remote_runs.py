@@ -200,6 +200,24 @@ def test_a_chain_member_s_host_check_holds_up_no_model_read(
         assert ended["error"]["path"] == "/models/0/model/run/target"
 
 
+def test_a_chain_stopped_during_its_host_check_is_interrupted(
+    config: ServiceConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Second review of #591: the stop ends the check, and the chain ends E191, not E172."""
+    chain = two_cafes()
+    chain["models"][0]["model"]["run"]["target"] = "remote"
+    with remote_client(config, monkeypatch, tmp_path / "host", "silent") as client:
+        rid = start(client, project(client, chain), {})
+        runs = client.app.state.service.runs  # type: ignore[attr-defined]
+        deadline = time.monotonic() + 10
+        while runs.host_checks.running == 0:  # bound: the 10 s deadline
+            assert time.monotonic() < deadline
+            time.sleep(0.02)  # sleep: polling for the hanging check, with a deadline
+        runs.stop()
+        ended = wait_state(client, rid, *FINAL)
+        assert (ended["state"], ended["error"]["code"]) == ("failed", "E191")
+
+
 def counting_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Each check of the host that reaches ``ssh``, by the adapter it was for."""
     made: list[str] = []

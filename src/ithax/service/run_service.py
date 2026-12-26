@@ -48,6 +48,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -370,16 +371,17 @@ class RunService:
 
     def stop(self, timeout_s: float = STOP_WAIT_S) -> None:
         """Starts no more runs, interrupts every unfinished run (E191), ends the checks of
-        remote hosts and waits up to ``timeout_s`` for the runs to end."""
+        remote hosts and waits up to ``timeout_s`` for all of them to end."""
+        ends = time.monotonic() + timeout_s
         self.queue.close()
         with self._lock:
             active = list(self._active.values())
         for item in active:
             item.run.interrupt()
         # After the interrupts, so that a chain whose check ends here is interrupted, not failed.
-        if not self.host_checks.end(KILL_WAIT_S):
+        if not self.host_checks.end(min(KILL_WAIT_S, timeout_s)):
             _log.warning("A check of the remote host was still ending when the service stopped.")
-        if not self.queue.join(timeout_s):
+        if not self.queue.join(max(ends - time.monotonic(), 0.0)):
             _log.warning("Runs were still ending when the service stopped.")
 
     # --- the run target's hooks ----------------------------------------------------------
