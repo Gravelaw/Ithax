@@ -40,3 +40,14 @@ Spec 7 lists more machine elements (bearings, springs, belts) and more rolling r
 ## Dependencies added
 
 None.
+
+### Added while building
+
+2026-12-26, #990:
+
+- **What decides a gear's strength is the stress that leaves room for the least load**, not the one with the least
+  factor of safety: contact stress grows with the root of the load.
+- **`gear_life` refuses teeth that cannot be**: a gear's tip that would reach below the pinion's base circle, and teeth
+  that come to a point. `gear_strength` does not, since its geometry factors may be those of corrected teeth, and says so.
+- **1.9 pairs in contact is Ithax's own limit, not the source's.** The law counts the stretch of the tooth that carries
+  the load alone, which shrinks to nothing at two pairs, so above 1.9 the answer says that the life is too long.
