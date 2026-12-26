@@ -43,6 +43,7 @@ __all__ = [
     "Moved",
     "as_record",
     "in_steps",
+    "instant",
     "moved",
     "overshoot",
     "share_for",
@@ -152,6 +153,13 @@ def unseen(
         ):
             return start.time, end.time
     return None
+
+
+def instant(expression: Expr, parameter: Callable[[str], float], length: Fraction) -> float | None:
+    """The first time in the run that ``expression`` compares with ``==`` or ``!=``. What it gives
+    there lasts one step, so its worth falls with the step, and none is short enough."""
+    times = [edge.time for edge in _edges(expression, parameter) if edge.only]
+    return min((time for time in times if 0 <= time <= length), default=None)
 
 
 def _seen(start: float, at_start: bool, end: float, at_end: bool, half: Fraction) -> bool:
@@ -356,17 +364,19 @@ def _when(start: float, end: float) -> str:
 
 
 def _hint(record: Mapping[str, Any], step: Fraction, unit: str) -> str:
-    passed, share = record["unseen"], record["share"]
+    passed, share, single = record["unseen"], record["share"], record["instant"]
+    if single is not None:
+        return (
+            f"The expression of '{single['component']}' gives a value at one time only, "
+            f"{single['time']:.6g} {unit}. That lasts one step, so its worth falls with the step. "
+            "Give it a start and an end, as in "
+            "'if_then_else(time < 1, 0, if_then_else(time < 2, 5, 0))', and run again."
+        )
     if share is not None:
         # A pulse that no step sees moves nothing when the step is halved, so that is no sign.
         sign = "halving the step no longer moves them" if passed is None else "this warning is gone"
         again = f"and run again; the numbers can be trusted once {sign}."
         return f"{in_steps(step, unit, share)}, {again}"
-    if passed is not None:
-        return (
-            "A value at a single time lasts one step, however short the step is. Give it a "
-            "start and an end, as in 'if_then_else(time < 1, 0, if_then_else(time < 2, 5, 0))'."
-        )
     return (
         "See whether the expression named has a value at every time; if it does, "
         "the step is too long."
@@ -379,10 +389,12 @@ def as_record(
     stopped: str | None,
     growth: float | None,
     passed: Mapping[str, Any] | None = None,
+    single: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the run writes for ``step_issue``: the measures that moved furthest, how many
     moved, why a half-step run stopped, the stretch no step saw (``unseen``) with the share of
-    the step that would see it (``None`` for a single time), and the share of the step to
+    the step that would see it (``None`` for a single time), the ``instant`` an
+    expression names, and the share of the step to
     suggest."""
     ordered = sorted(found, key=lambda item: -item.share)
     shown: dict[tuple[str, str], Moved] = {}  # each measure's furthest
@@ -399,5 +411,6 @@ def as_record(
         "moved": [asdict(item) for item in list(shown.values())[:_SHOWN]],
         "stopped": stopped,
         "unseen": None if passed is None else dict(passed),
+        "instant": None if single is None else dict(single),
         "share": share,
     }

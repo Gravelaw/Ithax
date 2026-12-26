@@ -591,11 +591,21 @@ def test_one_time_written_in_two_ways_is_no_pulse(rate: str, tmp_path: Path) -> 
     assert warnings_of(tank(rate, time_step="0.05 s", length="2 s"), tmp_path) == []
 
 
-def test_a_value_at_one_time_is_told_to_last(tmp_path: Path) -> None:
-    """No step mends it: the value lasts one step, so its worth falls with the step."""
-    document = tank("if_then_else(time == 1.3, 5, 0)", time_step="0.25 s")
-    [warning] = warnings_of(document, tmp_path)
-    assert "'fill' has a value of its own at 1.3 s" in warning["message"]
+@pytest.mark.parametrize(
+    ("rate", "time"),
+    [
+        ("if_then_else(time == 1.3, 5, 0)", "1.3"),
+        ("if_then_else(time == 1, 5, 0)", "1"),  # on a step, where halving halves its worth
+        ("if_then_else(time == 1.3, 5, 0) - 3 * level", "1.3"),
+    ],
+)
+def test_a_value_at_one_time_is_told_to_last(rate: str, time: str, tmp_path: Path) -> None:
+    """No step mends it: the value lasts one step, so its worth falls with the step, and a much
+    shorter one would divide the value away together with the warning."""
+    [warning] = warnings_of(tank(rate, time_step="0.25 s"), tmp_path)
+    if time == "1.3":
+        assert "'fill' has a value of its own at 1.3 s" in warning["message"]
+    assert f"'fill' gives a value at one time only, {time} s." in warning["hint"]
     assert "Give it a start and an end" in warning["hint"] and "Divide" not in warning["hint"]
 
 

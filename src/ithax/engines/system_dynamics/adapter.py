@@ -61,6 +61,7 @@ from ithax.engines.system_dynamics.step_check import (
     Terms,
     as_record,
     in_steps,
+    instant,
     moved,
     overshoot,
     share_for,
@@ -157,6 +158,7 @@ class PysdAdapter:
                     "half": names[1],
                     "terms": _added(model, value, _float(step)),
                     "unseen": _unseen(model, scenario.id, value, step, steps),
+                    "instant": _instant(model, value, step * steps),
                 }
             )
         engine_input = {
@@ -259,6 +261,19 @@ def _unseen(
                 "end": end,
                 "share": share,
             }
+    return None
+
+
+def _instant(
+    model: Model, value: Callable[[str], float], length: Fraction
+) -> dict[str, Any] | None:
+    """The first flow or auxiliary that gives a value at one time only, and that time."""
+    trees = expressions_of(model)
+    for item in model.components:
+        if item.type != "stock" and item.id in trees:
+            time = instant(trees[item.id], value, length)
+            if time is not None:
+                return {"component": item.id, "time": time}
     return None
 
 
@@ -375,6 +390,7 @@ def _step_record(engine_input: Mapping[str, Any], checks: list[_Check]) -> dict[
         next((check.stopped for check in checks if check.stopped is not None), None),
         max(grew, default=None),
         next((item["unseen"] for item in engine_input["scenarios"] if item["unseen"]), None),
+        next((item["instant"] for item in engine_input["scenarios"] if item["instant"]), None),
     )
 
 
