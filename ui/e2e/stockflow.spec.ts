@@ -175,8 +175,13 @@ test("a model without places is drawn once, the same each time, and opening writ
   );
   expect(sir.components.some(({ ui }) => ui !== undefined)).toBe(false);
   const id = await open(page, service, sir);
-  const stored = async () => (await service.api("GET", `/v1/projects/${id}/model`)).body;
-  const before = await stored();
+  // Its first write is the test's own: a new project is revision 0.
+  const unwritten = async () => {
+    const { body } = await service.api("GET", `/v1/projects/${id}/model`);
+    const { model, revision } = body as { model: Written; revision: number };
+    expect(revision).toBe(1);
+    expect(model.components).toEqual(sir.components);
+  };
   const places = async () => {
     await expect(node(page, sir.components[0]?.id ?? "")).toBeVisible();
     await settled(page);
@@ -191,13 +196,14 @@ test("a model without places is drawn once, the same each time, and opening writ
       );
   };
   const first = await places();
+  await unwritten();
   const ids = first.map(([one]) => one);
   for (const part of sir.components) expect(ids.filter((one) => one === part.id)).toHaveLength(1);
   expect(new Set(first.map(([, place]) => place)).size).toBe(first.length);
   await page.reload();
   await expect(page.locator("[data-fitted=true]")).toBeVisible();
   expect(await places()).toEqual(first);
-  expect(await stored()).toEqual(before);
+  await unwritten();
 });
 
 test("a flow's ends are moved, turned round and undone", async ({ page, service }) => {

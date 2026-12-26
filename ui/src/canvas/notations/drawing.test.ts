@@ -12,6 +12,7 @@ import type { Component, ComponentType, Model } from "../../api/types";
 import componentTypes from "../../test/component-types.json";
 import { GRAPHS } from "../CanvasScreen";
 import type { GraphNotation } from "../graph/types";
+import { diagramLayout } from "./plan/plan";
 import { NOTATIONS, notationOf } from "./registry";
 
 const ROOT = join(__dirname, "../../../..");
@@ -100,5 +101,25 @@ describe.each(
     expect(components.flatMap((component) => lost(component, all))).toEqual([]);
     expect(all.nodes.filter(({ ariaLabel }) => (ariaLabel ?? "") === "")).toEqual([]);
     expect(nameless(all)).toEqual([]);
+  });
+});
+
+describe("the Diagram of every plan", () => {
+  const plans = MODELS.filter(([, model]) => notationOf(model.domain).canvas === "plan");
+
+  const entries = (value: unknown) => (value ?? []) as { id: string }[];
+
+  it("has models", () => expect(plans.length).toBeGreaterThan(1));
+
+  it.each(plans)("%s", (_path, model) => {
+    const { decisions, targets, lines } = diagramLayout(model);
+    expect(decisions.map(({ id }) => id)).toEqual(entries(model.variables).map(({ id }) => id));
+    const cards = targets.map(({ key }) => key);
+    expect(new Set(cards).size).toBe(cards.length);
+    expect(cards).toHaveLength(entries(model.constraints).length + 1);
+    // A goal and limits written as expressions alone are read as text, not drawn as lines.
+    const isDrawnAsLines = /"(linear|terms)"/.test(JSON.stringify(model));
+    expect(lines.length > 0).toBe(isDrawnAsLines);
+    expect(lines.filter(({ label }) => label === "")).toEqual([]);
   });
 });

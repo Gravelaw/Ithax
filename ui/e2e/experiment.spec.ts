@@ -261,6 +261,26 @@ async function openTemplate(page: Page, service: Service, template: string): Pro
   return id;
 }
 
+for (const domain of ["system_dynamics", "agent"]) {
+  test(`a new experiment in a new project has no error (${domain})`, async ({ page, service }) => {
+    await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+    const made = await service.api("POST", "/v1/projects", { name: "New", domain });
+    const { id } = made.body as { id: string };
+    await page.goto(service.url);
+    await page.getByRole("heading", { name: "Projects" }).waitFor();
+    await page.evaluate((pid) => {
+      window.location.hash = `#/experiment/${pid}`;
+    }, id);
+    await page.getByRole("textbox", { name: "New experiment id" }).fill("short");
+    await page.getByRole("button", { name: "Add experiment" }).click();
+    await expect(page.getByRole("heading", { name: "short", exact: true })).toBeVisible();
+    await settled(page);
+    const checked = await service.api("POST", `/v1/projects/${id}/validate`);
+    const { issues } = checked.body as { issues: { code: string }[] };
+    expect(issues.filter(({ code }) => code.startsWith("E"))).toEqual([]);
+  });
+}
+
 for (const [template, domain, repeats, step] of [
   ["drug_infusion", "system_dynamics", 0, "0.5"],
   ["epidemic_agents", "agent", 1, "0.05"],
