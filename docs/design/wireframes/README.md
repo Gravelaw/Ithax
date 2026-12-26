@@ -26,11 +26,14 @@ The approved look itself (block shapes per category, after-run overlay, results 
 | Plain words ("repeat runs", "likely range") | `../design-system.md` "Type" | all screens; `02-home.svg`, `02c-new-project.svg` and `08-first-start-notice.svg` checked at M9 (AKS-119): they use no technical term; `05-run-monitor.svg`, `06-results.svg` ("likely range of the average", "repeat runs") and `07-settings.svg` (each unit in words) drawn at M9 (AKS-138); **drawn at M9 (AKS-120):** `04-experiment.svg` ("Settling-in time", "Repeat runs", "Sure of the likely range", "Repeat runs each", each with its technical term under it) and `03-data.svg` ("How well it fits") |
 | "New empty project" asks Process or Plan; Home before the templates (empty gallery, Build unavailable with its reason) | `../../DECISIONS.md` "Owner design review", "API additions and the open gap"; spec 3 `POST /v1/projects` | **drawn at M9 (AKS-119):** `02c-new-project.svg` |
 
+`01-canvas.svg` and `01d-canvas-selected.svg` were redrawn on 2026-12-26 for the larger drawing (#1064); the states that the table above says were drawn in the earlier `01-canvas.svg` stay in `01c-canvas-states.svg` and in the text files. `01b` and `01c` show the panes in their earlier places.
+
 Values in the drawings are examples. Numbers taken from the specs are marked as such in the drawing; `{braced}` text is a placeholder for a value that does not exist yet (template minutes, engine versions, fit scores).
 
 | File | Screen (spec 3) | Shows | Behaviour described in |
 | --- | --- | --- | --- |
-| [`01-canvas.svg`](01-canvas.svg) | 2 Canvas | The coffee shop model with a newly added `server_2` in error; palette, side panel with the selected block's settings and "Try a change", problems list, Run disabled with its reason, zoom controls and minimap; an inset of the delete confirmation dialog; after an outside change, the top bar's "2 changes to review", the notice naming the client, a Changed block and a Removed ghost | `../canvas-interactions.md` |
+| [`01-canvas.svg`](01-canvas.svg) | 2 Canvas (redrawn for M21c, #1064, not built) | The coffee shop after a run with nothing selected: the drawing over the whole screen, the strip of block types, the zoom controls, blocks with their own results, and the answer card | `../canvas-interactions.md` "Panes over the drawing" |
+| [`01d-canvas-selected.svg`](01d-canvas-selected.svg) | 2 Canvas (M21c, #1064, not built) | The same screen at work: block types opened to names, a selected `server_2` in error with its settings over the drawing, "1 outside the view", the Run options, the problems list, and an inset of the delete confirmation dialog | `../canvas-interactions.md` "Panes over the drawing" |
 | [`01b-canvas-learn.svg`](01b-canvas-learn.svg) | 2 Canvas, Learn mode | The exercise step card with its prediction step, the highlighted block and the ringed field to change | `../canvas-interactions.md` "Learn mode on the canvas", `../flows.md` "Learn mode" |
 | [`01c-canvas-states.svg`](01c-canvas-states.svg) | 2 Canvas | Block and port states: the three block shapes, default, selected, focus, error, warning, Learn highlight, branch routes, the three port-less resource blocks with their reference lines, connecting; the review marks (Added, Changed, Removed) and the "Changes to review" list | `../design-system.md` "Block styles" |
 | [`02-home.svg`](02-home.svg) | 1 Home | Learn and Build entries, template gallery, recent projects | `../flows.md` "Shared start" |
@@ -52,7 +55,7 @@ Values in the drawings are examples. Numbers taken from the specs are marked as 
 | Spec 3 screen requirement | Wireframe |
 | --- | --- |
 | Home: recent projects, template gallery, Learn or Build entry (Build mode form as in spec 4) | `02-home.svg`, `02b-build-form.svg`, `02c-new-project.svg` |
-| Canvas: drag blocks from a palette, connect them, edit properties in a side panel; validation errors appear on the offending block; for an `optimization` model, a table view and a diagram view | `01-canvas.svg`, `01c-canvas-states.svg`, `09-optimization.svg` |
+| Canvas: drag blocks from a palette, connect them, edit properties in a side panel; validation errors appear on the offending block; for an `optimization` model, a table view and a diagram view | `01-canvas.svg`, `01c-canvas-states.svg`, `01d-canvas-selected.svg`, `09-optimization.svg` |
 | Data: import CSV, Excel or Parquet, map columns, fit a distribution to a column | `03-data.svg` ("map columns" is the column picker plus "Use for", which maps a column to a block setting) |
 | Experiment: run length, replications, scenarios, optimization setup | `04-experiment.svg` |
 | Run monitor: progress, live key numbers, cancel | `05-run-monitor.svg` |

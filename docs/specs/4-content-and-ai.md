@@ -261,7 +261,7 @@ How the form works (AKS-124, owner to confirm):
   Nothing is preselected.
   Continue is available once every question shown is answered and the name is not empty, and says what is missing otherwise; Back returns to Home.
   No other answer is offered: the seventh, "compare options", waits for this spec (`docs/design/flows.md` "Build mode").
-- **Continue** creates the project with `POST /v1/projects` `{name, template}`, nothing else, and opens it: "Yes, import a file" on the Data screen; "No, I will estimate" on the Canvas with nothing selected, so the side panel shows the model's parameters (a `process` model) or the Table view shows the plan's decisions, goal and limits (an `optimization` model).
+- **Continue** creates the project with `POST /v1/projects` `{name, template}`, nothing else, and opens it: "Yes, import a file" on the Data screen; "No, I will estimate" on the Canvas with the model shown in the side panel, its parameters among it (a `process` model; spec 3 "Canvas behaviour", Views) or the Table view shows the plan's decisions, goal and limits (an `optimization` model).
   A refusal is shown on the form as the service's issues, and the form keeps its answers.
   An answer that arrives after the form was left opens nothing (review of PR #55).
 - **Your numbers** (planned for M21c; `docs/decisions/2026-12-17-ux-redesigns.md`; spec 3 "Screens", Your numbers).
@@ -562,6 +562,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, the larger drawing (#1064, M21c; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`, a reading): "Build mode", Continue, names the side panel's model view, since the panel is closed with nothing selected.
 - 2026-12-26, a plan's goal and a rate's unit (#593, M21a; `docs/decisions/2026-12-26-one-table-for-the-options.md`): "Finding rules" gives `optimization_result` its `goal`, and "Display units" shows rates per day in a run longer than one.
 - 2026-12-26, the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): "Finding rules" adds `unfinished`, with its place in the order.
 - 2026-12-26, the bottleneck of a blocked line (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Finding rules" takes the time that a server is blocked from its busy time, and the evidence then holds its shares of time.
