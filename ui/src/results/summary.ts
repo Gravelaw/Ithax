@@ -135,6 +135,30 @@ export function scenariosOf(summary: Summary): Scenario[] {
   }));
 }
 
+/** The largest average, by size, that each measure reaches in any option or in any setting that a
+ * search tried: it picks the measure's one unit (issue 593). */
+export function reachesOf(summary: Summary): Map<string, number> {
+  const { search, searches } = summary;
+  const all = [search, ...(isRecord(searches) ? Object.values(searches) : [])].filter(isRecord);
+  const tried = all.flatMap((each) => {
+    const goals = [each.objective, ...(Array.isArray(each.objectives) ? each.objectives : [])];
+    const names = goals.flatMap((goal) => (isRecord(goal) ? [goal.metric] : []));
+    return (Array.isArray(each.candidates) ? each.candidates : []).flatMap((item) =>
+      metricsOf(isRecord(item) ? item.metrics : {}).filter(([name]) => names.includes(name)),
+    );
+  });
+  return largestOf([...scenariosOf(summary).flatMap(({ metrics }) => metrics), ...tried]);
+}
+
+/** The largest average, by size, of each measure. */
+export function largestOf(metrics: readonly [string, Estimate][]): Map<string, number> {
+  const reached = new Map<string, number>();
+  for (const [metric, { mean }] of metrics) {
+    if (mean !== null) reached.set(metric, Math.max(reached.get(metric) ?? 0, Math.abs(mean)));
+  }
+  return reached;
+}
+
 /** How many repeat runs of each option had finished when the run was stopped, and how many each
  * was to have (issue 813); `null` for a run that was not stopped. */
 export interface Partial {
@@ -223,6 +247,8 @@ export interface Search {
   trials: Trial[];
   /** The unit of its rates. */
   rate: RateUnit;
+  /** The largest that its metric reaches in the run, which picks its unit. */
+  reach: number | undefined;
   /** A search with several objectives: its front (issue 350), or `null`. */
   front: TradeOff | null;
 }
@@ -244,7 +270,7 @@ export function sameSet(first: Record<string, number>, second: Record<string, nu
 
 /** A search run's `search` object, with every trial in the order evaluated. */
 export function searchOf(summary: Summary): Search | null {
-  return searchFrom(summary.search, rateUnitOf(summary));
+  return searchFrom(summary.search, summary);
 }
 
 /** Each search of a run: the one search, or one per scenario (issue 254), named by scenario. */
@@ -254,15 +280,16 @@ export function searchesOf(summary: Summary): { scenario: string | null; search:
   const searches = summary.searches;
   if (!isRecord(searches)) return [];
   return Object.entries(searches).flatMap(([scenario, raw]) => {
-    const search = searchFrom(raw, rateUnitOf(summary));
+    const search = searchFrom(raw, summary);
     return search === null ? [] : [{ scenario, search }];
   });
 }
 
-function searchFrom(search: unknown, rate: RateUnit): Search | null {
+function searchFrom(search: unknown, summary: Summary): Search | null {
   if (!isRecord(search) || !isRecord(search.objective)) return null;
   const metric = search.objective.metric;
   if (typeof metric !== "string") return null;
+  const [rate, reaches] = [rateUnitOf(summary), reachesOf(summary)];
   const best = numbersOf(isRecord(search.best) ? search.best.set : undefined);
   const candidates = Array.isArray(search.candidates) ? search.candidates : [];
   const trials = candidates.flatMap((item, index): Trial[] => {
@@ -296,7 +323,8 @@ function searchFrom(search: unknown, rate: RateUnit): Search | null {
     variables,
     trials,
     rate,
-    front: searchFrontOf(search, rate),
+    reach: reaches.get(metric),
+    front: searchFrontOf(search, rate, reaches),
   };
 }
 
@@ -306,7 +334,11 @@ function searchFrom(search: unknown, rate: RateUnit): Search | null {
  * worst first objective to the best, with `front_basis` and `front_truncated`. `null` for a
  * search with one objective; a point missing a mean is left out.
  */
-function searchFrontOf(search: Record<string, unknown>, rate: RateUnit): TradeOff | null {
+function searchFrontOf(
+  search: Record<string, unknown>,
+  rate: RateUnit,
+  reaches: ReadonlyMap<string, number>,
+): TradeOff | null {
   if (!Array.isArray(search.objectives) || !Array.isArray(search.front)) return null;
   const objectives = search.objectives.flatMap((item): string[] =>
     isRecord(item) && typeof item.metric === "string" ? [item.metric] : [],
@@ -338,6 +370,7 @@ function searchFrontOf(search: Record<string, unknown>, rate: RateUnit): TradeOf
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
     rate,
+    reaches: objectives.map((metric) => reaches.get(metric) ?? 0),
     stopped: 0,
   };
 }
@@ -412,6 +445,8 @@ export interface TradeOff {
   truncated: boolean;
   /** The unit of its rates. */
   rate: RateUnit;
+  /** The largest that each of a search's objectives reaches in the run; empty for a plan. */
+  reaches: number[];
   /** How many of a plan's solves reached a limit before they found any plan (issue 814). */
   stopped: number;
 }
@@ -445,6 +480,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
     basis: null,
     truncated: false,
     rate: rateUnitOf(summary),
+    reaches: [],
     stopped: numberOrNull(raw.stopped) ?? 0,
   };
 }

@@ -13,7 +13,7 @@ import { useRowLight } from "../charts/RowLight";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
 import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
 import { type PagedColumn, PagedTable } from "./PagedTable";
-import { noiseOf, type Solution, solutionOf } from "./summary";
+import { noiseOf, type Solution, solutionOf, tradeOffOf } from "./summary";
 
 interface Decision {
   name: string;
@@ -92,6 +92,7 @@ export function Plan({
   const drawn = useMemo(() => drawnDecisions(solution), [solution]);
   const draw = useMemo(() => decisionsOption(solution, drawn), [solution, drawn]);
   const leftOut = leftOutText(drawn);
+  const hasOthers = tradeOffOf(summary) !== null;
   const why = own<string>(NO_PLAN, solution.status);
   return (
     <>
@@ -107,7 +108,9 @@ export function Plan({
       <p>
         {why === undefined ? (
           <>
-            {goal === null ? "Goal:" : `The goal is ${goal}. This plan reaches`}{" "}
+            {goal === null
+              ? "Goal:"
+              : `The ${hasOthers ? "main goal" : "goal"} is ${goal}. This plan reaches`}{" "}
             {solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}.{" "}
           </>
         ) : null}

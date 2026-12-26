@@ -71,10 +71,66 @@ describe("the comparison of a run's options", () => {
     };
     const trivial = (...scenarios: Scenario[]) =>
       compared(scenarios).flatMap(({ metric, isTrivial }) => (isTrivial ? [metric] : []));
-    // A station that nothing reached and a sink that nothing left by are news.
+    // A station that nothing reached and a sink that nothing left by are news, and so is any
+    // other 0: no wait within its target, nobody infected at the end, no stockouts (review).
+    const news = {
+      "till.wait.within_target": estimate(0, 0),
+      "people.infected.final": estimate(0, 0),
+      "store.stockouts": estimate(0, 0),
+      "door.created": estimate(0, 0),
+    };
+    expect(trivial(option("a", news))).toEqual([]);
     expect(trivial(option("a", none))).toEqual(["till.reneged", "till.availability"]);
     const some = { ...none, "till.reneged": estimate(2, 0) };
     expect(trivial(option("a", none), option("b", some))).toEqual(["till.availability"]);
+  });
+
+  it("leaves out the range that one repeat run has not, and says of equal options so", () => {
+    const one = (id: string, high: number) =>
+      option(id, {
+        "bag.value.max": estimate(high, null, "1", 1),
+        "till.reneged": estimate(0, null, "1", 1),
+      });
+    const [bag, left] = compared(
+      [one("slow", 1000), one("fast", 520)],
+      [
+        {
+          scenario: "fast",
+          against: "slow",
+          metrics: [
+            { name: "bag.value.max", estimate: estimate(-480, null, "1", 1), separated: false },
+            { name: "till.reneged", estimate: estimate(0, null, "1", 1), separated: false },
+          ],
+        },
+      ],
+    );
+    expect(bag?.cells).toEqual([
+      { mean: "1,000", range: "", note: null },
+      { mean: "520", range: "", note: null },
+    ]);
+    expect(bag?.differences).toEqual([{ mean: "-480", range: "", note: "not told apart yet" }]);
+    expect(left).toMatchObject({ isTrivial: true, differences: [{ mean: "the same" }] });
+  });
+
+  it("says one repeat run, and gives a share's difference in points", () => {
+    const today = option("today", { "till.utilization": estimate(0.5, 0.01) });
+    today.metrics.push(["till.wait.mean", estimate(60, null, "s", 1)]);
+    const difference = (mean: number, half: number) =>
+      compared(
+        [today],
+        [
+          {
+            scenario: "faster",
+            against: "today",
+            metrics: [
+              { name: "till.utilization", estimate: estimate(mean, half), separated: true },
+            ],
+          },
+        ],
+      )[0]?.differences[0];
+    expect(compared([today])[1]?.cells[0]?.note).toBe("from 1 repeat run");
+    expect(difference(0.05, 0.01)).toMatchObject({ mean: "+5 points", range: "± 1 point" });
+    expect(difference(-0.01, 0.11)).toMatchObject({ mean: "-1 point", range: "± 11 points" });
   });
 
   it("turns a pair round to compare with any option", () => {

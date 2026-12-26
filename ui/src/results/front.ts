@@ -17,9 +17,11 @@ import {
 } from "./display";
 import type { FrontPoint, TradeOff } from "./summary";
 
-/** The largest absolute value in a column, which picks the column's time unit. */
+/** The largest absolute value in a column, or of its measure in the run, which picks the column's
+ * time unit. */
 function reach(tradeOff: TradeOff, column: number): number {
-  return Math.max(0, ...tradeOff.points.map((point) => Math.abs(point.values[column] ?? 0)));
+  const values = tradeOff.points.map((point) => Math.abs(point.values[column] ?? 0));
+  return Math.max(tradeOff.reaches[column] ?? 0, ...values);
 }
 
 /** An objective's name: a metric in words, `main goal` for a plan's objective. */

@@ -903,8 +903,8 @@ def test_optimization_result_of_a_search() -> None:
         "severity": "info",
         "component": None,
         "scenario": "default",
-        "text": "Best found: tills = 2. The average wait at till improved from 4.36 min to 14.6 s. "
-        "It is clearly better than the next best setting tried.",
+        "text": "Best found: tills = 2. The average wait at till improved from 4.36 min to "
+        "0.244 min. It is clearly better than the next best setting tried.",
         "evidence": {
             "status": "feasible",
             "best": {"tills": 2},
@@ -930,7 +930,7 @@ def test_a_search_with_no_runner_up_says_nothing_of_one() -> None:
     run[0]["search"]["separated"] = False
     assert search_finding(run[0], run).text == (
         "Best found: tills = 2. The starting values break a constraint; the average wait at till "
-        "went from 4.36 min to 14.6 s."
+        "went from 4.36 min to 0.244 min."
     )
 
 
@@ -965,11 +965,14 @@ def test_a_search_whose_mean_is_undefined_or_worse() -> None:
     search = run[0]["search"]
     search["objective"]["before"] = None
     assert (
-        "The average wait at till went from not defined to 14.6 s."
+        "The average wait at till went from not defined to 0.244 min."
         in search_finding(run[0], run).text
     )
     search["objective"]["before"] = 10.0
-    assert "The average wait at till went from 10 s to 14.6 s." in search_finding(run[0], run).text
+    assert (
+        "The average wait at till went from 0.167 min to 0.244 min."
+        in search_finding(run[0], run).text
+    )
 
 
 def test_a_maximizing_search_improves_upward() -> None:
@@ -993,7 +996,7 @@ def test_the_sense_is_the_searched_objectives_not_another_on_the_same_metric() -
 
     run = read_run("optimization_result_fires", rival)
     assert (
-        "The average wait at till improved from 4.36 min to 14.6 s."
+        "The average wait at till improved from 4.36 min to 0.244 min."
         in search_finding(run[0], run).text
     )
 
@@ -1023,9 +1026,9 @@ def test_a_sampled_search_says_its_best_is_of_the_settings_tried_not_proven(meth
     run = read_run("optimization_result_fires")
     run[0]["search"].update({"method": method, "tried": 12})
     assert search_finding(run[0], run).text == (
-        "Best found: tills = 2. The average wait at till improved from 4.36 min to 14.6 s. It is "
-        "clearly better than the next best setting tried. It is the best of 12 settings "
-        "tried, not a proven optimum."
+        "Best found: tills = 2. The average wait at till improved from 4.36 min to "
+        "0.244 min. It is clearly better than the next best setting tried. It is the best of 12 "
+        "settings tried, not a proven optimum."
     )
 
 

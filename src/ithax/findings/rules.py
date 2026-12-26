@@ -62,7 +62,7 @@ The readings of spec 4 these rules make are proposed defaults, owner to confirm
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
@@ -839,6 +839,26 @@ def _search_results(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     ]
 
 
+def _shown(summary: Mapping[str, Any], metric: str, unit: str) -> Callable[[float | None], str]:
+    """How a run's averages of ``metric`` are written: all in one unit, the one that the largest
+    of any scenario or any setting a search tried reaches (``reachesOf`` of the interface; #593)."""
+    searches = [summary.get("search"), *summary.get("searches", {}).values()]
+    held = [
+        *summary.get("scenarios", {}).values(),
+        *(candidate for search in searches if search for candidate in search["candidates"]),
+    ]
+    means = (item.get("metrics", {}).get(metric, {}).get("mean") for item in held)
+    reach = max((abs(mean) for mean in means if mean is not None), default=0.0)
+    rate = rate_unit(summary.get("length"))
+
+    def shown(value: float | None) -> str:
+        if value is None:
+            return "not defined"
+        return value_text(metric, value, unit, like=reach, rate=rate)
+
+    return shown
+
+
 def _search_result(
     search: Mapping[str, Any], scenario: str | None, summary: Mapping[str, Any], model: Model
 ) -> list[Finding]:
@@ -846,14 +866,9 @@ def _search_result(
     phrase = metric_phrase(metric)  # as Results names it (#419)
     before, after = search["objective"]["before"], search["objective"]["after"]
     candidates = search["candidates"]
-    unit = candidates[0]["metrics"][metric]["unit"]
+    shown = _shown(summary, metric, candidates[0]["metrics"][metric]["unit"])
     best = search["best"]["set"]
     settings = _settings_text(best, model)
-    rate = rate_unit(summary.get("length"))
-
-    def shown(value: float | None) -> str:
-        return "not defined" if value is None else value_text(metric, value, unit, rate=rate)
-
     evidence: dict[str, JsonValue] = {
         "status": search["status"],
         "best": dict(best),

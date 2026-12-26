@@ -423,6 +423,34 @@ test("two options share one table, below the chart, and the document stays put (
   expect(extra).toBe(0);
 });
 
+test("the arrow keys scroll a table of many options, its measures staying in sight (issue 593)", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const model = example("examples", "coffee_shop.json") as {
+    experiments: Record<string, unknown>[];
+  };
+  const [experiment] = model.experiments;
+  if (experiment === undefined) throw new Error("The coffee shop has no experiment.");
+  delete experiment.search;
+  experiment.scenarios = [1, 2, 3, 4, 5].map((tills) => ({
+    id: `a_long_option_name_${tills}`,
+    set: { tills },
+  }));
+  await openProject(page, service, "Five options", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const box = page.getByRole("region", { name: "Key numbers of each option" });
+  await box.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => box.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  const measure = box.getByRole("rowheader", { name: "till: average wait" });
+  const [inBox, inRow] = [await box.boundingBox(), await measure.boundingBox()];
+  expect(inRow?.x).toBeCloseTo(inBox?.x ?? -1, 0);
+});
+
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
   await openProject(
     page,

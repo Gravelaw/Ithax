@@ -108,7 +108,7 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
               found.mean,
               found.unit,
               found.half_width,
-              undefined,
+              search.reach,
               search.rate,
             );
       },
@@ -121,7 +121,13 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
         const found = objective(trial);
         return found === null
           ? UNDEFINED
-          : rangeText(search.metric, found.half_width, found.unit, found.mean, search.rate);
+          : rangeText(
+              search.metric,
+              found.half_width,
+              found.unit,
+              search.reach ?? found.mean,
+              search.rate,
+            );
       },
     },
     {

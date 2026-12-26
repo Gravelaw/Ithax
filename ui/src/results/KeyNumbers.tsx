@@ -37,7 +37,12 @@ export function KeyNumbers({
           </select>
         </label>
       ) : null}
-      <div className="table-wrap">
+      <section
+        className="table-wrap"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
+        tabIndex={0}
+        aria-label="Key numbers of each option"
+      >
         <table className="data-table key-numbers">
           <caption className="visually-hidden">
             The average of each measure, with its likely range
@@ -75,7 +80,7 @@ export function KeyNumbers({
             ))}
           </tbody>
         </table>
-      </div>
+      </section>
       {hidden > 0 ? (
         <button
           type="button"
@@ -89,8 +94,9 @@ export function KeyNumbers({
         </button>
       ) : null}
       <p className="chart-caption">
-        ±: the likely range, where the true average probably lies (the confidence interval, as a
-        half-width).
+        {scenarios.every((scenario) => repeatsOf(scenario) <= 1)
+          ? "One repeat run gives no likely range."
+          : "±: the likely range, where the true average probably lies (the confidence interval, as a half-width)."}
         {compared.length > 0
           ? " A difference is told apart when chance alone would hardly give it."
           : ""}{" "}

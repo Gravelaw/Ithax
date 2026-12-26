@@ -77,7 +77,7 @@ describe("the report", () => {
     expect(lines).toContain("None.");
     expect(lines).toContain("faster against default");
     expect(lines).toContain("weld: average wait: -5 min ± 0.833 min, told apart");
-    expect(lines).toContain("weld: busy share: 0% ± 1%, not told apart yet");
+    expect(lines).toContain("weld: busy share: 0 points ± 1 point, not told apart yet");
   });
 
   it("lists every trial of a search", () => {
@@ -87,10 +87,10 @@ describe("the report", () => {
       "Selection: No correct-selection guarantee: the search gives no indifference zone.",
     );
     expect(lines).toContain(
-      "1 (best): tills 2; till: average wait 14.7 s ± 1.47 s; meets every limit; checked with all repeat runs",
+      "1 (best): tills 2; till: average wait 0.245 min ± 0.0245 min; meets every limit; checked with all repeat runs",
     );
     expect(lines).toContain(
-      "2: tills 3; till: average wait 1.5 s ± 0.15 s; breaks a limit; not checked",
+      "2: tills 3; till: average wait 0.025 min ± 0.0025 min; breaks a limit; not checked",
     );
     const odd = searchSummary();
     const search = odd.search as { candidates: Record<string, unknown>[] };

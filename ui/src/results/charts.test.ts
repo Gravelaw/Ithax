@@ -316,7 +316,7 @@ describe("a search's trials", () => {
     expect(option.yAxis.name).toBe("till: average wait");
     expect(tip(trialsOption(search, points), 1)).toEqual([
       "Trial 1 (best)",
-      "till: average wait 14.7 s",
+      "till: average wait 0.245 min",
       "meets every limit",
     ]);
     const none = drawn(trialsOption(search, { ...points, best: null, infeasible: [] }));

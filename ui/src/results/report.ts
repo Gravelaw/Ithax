@@ -217,7 +217,7 @@ export function reportBlocks(
       const average =
         objective === null
           ? UNDEFINED
-          : `${meanText(search.metric, objective.mean, objective.unit, objective.half_width, undefined, search.rate)} ${rangeText(search.metric, objective.half_width, objective.unit, objective.mean, search.rate)}`;
+          : `${meanText(search.metric, objective.mean, objective.unit, objective.half_width, search.reach, search.rate)} ${rangeText(search.metric, objective.half_width, objective.unit, search.reach ?? objective.mean, search.rate)}`;
       line(
         `${trial.index}${trial.best ? " (best)" : ""}: ${values}; ${metricWords(search.metric)} ${average}; ` +
           `${trial.feasible ? "meets every limit" : "breaks a limit"}; ` +
@@ -257,7 +257,7 @@ export function reportBlocks(
     for (const { name, estimate, separated } of difference.metrics) {
       if (isDetail(name)) continue;
       line(
-        `${metricWords(name)}: ${units.mean(name, estimate)} ${units.range(name, estimate)}, ` +
+        `${metricWords(name)}: ${units.difference(name, estimate)} ${units.differenceRange(name, estimate)}, ` +
           verdict(estimate, separated),
       );
     }

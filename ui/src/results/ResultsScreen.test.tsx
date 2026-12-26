@@ -2,7 +2,7 @@
  * The Results screen (spec 3 "Screens" 6 and "Run monitor, Results and Settings"; spec 4
  * "Findings in plain language") against a fake service.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Finding, Project } from "../api/types";
@@ -159,7 +159,7 @@ describe("a run's results", () => {
       screen
         .getByRole("rowheader", { name: "whole model: average items in the system" })
         .closest("tr"),
-    ).toHaveTextContent("12.4 not defined");
+    ).toHaveTextContent(/12.4$/);
     expect(screen.getByRole("img", { name: /^Busy share by component/ })).toHaveAttribute(
       "data-series",
       "Busy share by component, with the likely range",
@@ -326,6 +326,10 @@ describe("a run's results", () => {
     expect(await screen.findByText(/^The goal is/)).toHaveTextContent(
       "The goal is the most 45 chairs + 80 tables. This plan reaches 2,200. Status: optimal.",
     );
+    cleanup();
+    // With a trade-off it is one goal of several.
+    show(service(frontSummary(), [{ ...finding, evidence: { goal } } as Finding]));
+    expect(await screen.findByText(/^The main goal is the most 45 chairs/)).toBeVisible();
   });
 
   it("shows a search's trials, the best marked, before the key numbers", async () => {
@@ -334,8 +338,8 @@ describe("a run's results", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
       "0 (starting values)14.5 min± 0.45 minYesYesUse trial 0",
-      "1 (best)214.7 s± 1.47 sYesYesUse trial 1",
-      "231.5 s± 0.15 sNoNoUse trial 2",
+      "1 (best)20.245 min± 0.0245 minYesYesUse trial 1",
+      "230.025 min± 0.0025 minNoNoUse trial 2",
     ]);
     expect(rows[1]).toHaveAttribute("data-selected", "true");
     expect(screen.getByRole("img", { name: /^Every trial's till: average wait/ })).toHaveAttribute(
