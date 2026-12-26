@@ -404,12 +404,14 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "ended",
             "replicating",
             "partial",
+            "size",
             "error",
             "chain",
             "time_limit_s",
         }
         assert run["project_id"] == pid and run["chain"] is None
         assert run["engine"] == {"name": "gated", "version": "1.0.0"}
+        assert run["size"] == {"scenarios": 1, "replications": 2, "search": False}
     assert runs[1]["state"] == "queued"
     assert runs[1]["fraction"] == 0
     assert runs[1]["message"] == ""
@@ -611,11 +613,26 @@ def test_the_summary_is_summary_json_with_its_findings_and_issues(
     response = client.get(f"/v1/runs/{done_run}/summary")
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"summary", "findings", "issues"}
+    assert set(body) == {"summary", "findings", "issues", "model_changed"}
     assert body["findings"] == []
     assert body["issues"] == []
     assert body["summary"]["experiment"] == "base"
     assert body["summary"]["scenarios"]["default"]["metrics"]["till.wait.mean"]["n"] == 1
+
+
+def test_the_summary_says_when_the_model_has_changed_since(client: TestClient) -> None:
+    pid = project(client, search_model())
+    rid = start(client, pid)
+    assert wait_state(client, rid, *FINAL)["size"] == {
+        "scenarios": 1,
+        "replications": 2,
+        "search": True,
+    }
+    assert client.get(f"/v1/runs/{rid}/summary").json()["model_changed"] is False
+    model = search_model()
+    model["parameters"]["tills"]["max"] = 3
+    assert client.put(f"/v1/projects/{pid}/model", json=model).status_code == 200
+    assert client.get(f"/v1/runs/{rid}/summary").json()["model_changed"] is True
 
 
 def test_a_table_as_json_is_one_object_per_row_with_nan_as_null(

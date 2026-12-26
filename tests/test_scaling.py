@@ -431,6 +431,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
     },
     "indexed model": {"a set's members": (_members, 60)},
     "stored model": {"servers in a line": (_servers, 40)},
+    "model beside a run's": {"servers in a line": (_servers, 40)},
     "model asked about": {"servers in a line": (_servers, 40)},
     "model that ran": {"servers in a line": (_servers, 40)},
     "template's model.json": {"servers in a line": (_servers, 40)},

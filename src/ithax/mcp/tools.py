@@ -875,7 +875,7 @@ GET_RUN_STATUS = ToolSpec(
     summary=(
         "Read a run's state and progress (GET /v1/runs/{run_id}). Returns {run_id, "
         "project_id, experiment_id, engine, target, state, fraction, message, created, "
-        "started, ended, replicating, partial, error, chain, time_limit_s}: engine is "
+        "started, ended, replicating, partial, size, error, chain, time_limit_s}: engine is "
         "{name, version} of the engine that ran ('chain' for a chain run, whose chain lists its "
         "members in order, each {id, experiment_id, run_id, reused}, each member an ordinary run; "
         "chain is null for any other run); target is local (this machine) or remote; "
@@ -884,6 +884,8 @@ GET_RUN_STATUS = ToolSpec(
         "(null: no limit), or null; "
         "partial is {finished, planned}, the replications a run that was stopped had finished "
         "and kept the results of, or null; "
+        "size is {scenarios, replications, search}, the replications each scenario is to have and "
+        "whether it is a search, or null for a run with no experiment; "
         "time_limit_s is the seconds after which a queued or running run is stopped, or null "
         "(an ended run, or a chain, whose members each have it); state is "
         "queued, running, done, failed or cancelled; fraction goes from 0 to 1; error is "
@@ -903,7 +905,8 @@ GET_RUN_STATUS = ToolSpec(
         '"2026-11-08T09:30:12.418Z", "started": "2026-11-08T09:30:12.420Z", "ended": null, '
         '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4, '
         '"at_most": null}, '
-        '"partial": null, "error": null, "chain": null, "time_limit_s": 600.0}'
+        '"partial": null, "size": {"scenarios": 1, "replications": 30, "search": false}, '
+        '"error": null, "chain": null, "time_limit_s": 600.0}'
     ),
     calls=_get_run_status,
 )

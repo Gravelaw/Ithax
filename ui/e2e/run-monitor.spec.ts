@@ -84,3 +84,60 @@ test("a search lists its trials as they finish", async ({ page, service }) => {
   await page.getByRole("button", { name: "Cancel run" }).click();
   await expect(page.locator(".state-badge")).toHaveText("Cancelled", { timeout: 60_000 });
 });
+
+/** Whether the run of `rid` is over. */
+async function over(service: Service, rid: string): Promise<boolean> {
+  const { state } = (await service.api("GET", `/v1/runs/${rid}`)).body as { state: string };
+  return !["queued", "running"].includes(state);
+}
+
+test("a run tells the time taken and left, and the list is newest first (issue 592)", async ({
+  page,
+  service,
+}) => {
+  const model = example("examples", "coffee_shop.json");
+  const [experiment] = model.experiments as Record<string, unknown>[];
+  Object.assign(experiment ?? {}, { length: "1500 h", replications: 120 });
+  const { rid } = await running(page, service, model);
+  const left = page.getByText(/^Running for .*\. About .* left\./);
+  await expect(left).toBeVisible({ timeout: 60_000 });
+  // What it told, against what it then took.
+  const told = await left.textContent();
+  const at = Date.now();
+  const [, count, unit] = /About (\d+) (s|min)(?: \d+ s)? left/.exec(told ?? "") ?? [];
+  const seconds = Number(count) * (unit === "min" ? 60 : 1);
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
+  const took = (Date.now() - at) / 1000;
+  expect(seconds).toBeLessThan(took * 2 + 5);
+  expect(seconds).toBeGreaterThan(took / 2 - 5);
+  await expect(page.getByText(/^Took \d+/)).toBeVisible();
+  expect(await over(service, rid)).toBe(true);
+  const row = page.getByRole("table").last().getByRole("row").nth(1);
+  await expect(row).toContainText("120 repeat runs");
+});
+
+test("Results says when the model has changed and when a newer run goes on (issue 592)", async ({
+  page,
+  service,
+}) => {
+  const model = example("examples", "coffee_shop.json");
+  const [experiment] = model.experiments as Record<string, unknown>[];
+  Object.assign(experiment ?? {}, { length: "20 h", warmup: "0 s", replications: 3 });
+  const { pid, rid } = await running(page, service, model);
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.getByRole("heading", { name: "Key numbers" })).toBeVisible();
+  await expect(page.getByText(/The model has changed since this run/)).toHaveCount(0);
+
+  Object.assign(experiment ?? {}, { length: "1500 h", replications: 500 });
+  await service.api("PUT", `/v1/projects/${pid}/model`, model);
+  const next = await service.api("POST", `/v1/projects/${pid}/runs`, { experiment_id: "base" });
+  await expect(page.getByText(/A newer run is in progress\./)).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  await expect(page.getByText(/The model has changed since this run/)).toBeVisible();
+  expect(page.url()).toContain(rid);
+  await page.getByRole("button", { name: "See the run", exact: true }).click();
+  expect(page.url()).toContain((next.body as { run_id: string }).run_id);
+  await page.getByRole("button", { name: "Cancel run" }).click();
+  await expect(page.locator(".state-badge")).toHaveText("Cancelled", { timeout: 60_000 });
+});

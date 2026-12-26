@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A run says about how long it takes yet and how long it took, runs are listed newest first by
+  their time, experiment and size, and Results says when the model has changed since the run or
+  a newer run goes on (#592).
 - A scenario or a search that changes a parameter no block uses gives a warning, and a ticked "Use
   parameter" says when no parameter is chosen yet (#887).
 - An agent model whose step is too long is told so after a run, with a step that is short enough;

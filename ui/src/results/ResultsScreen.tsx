@@ -52,6 +52,7 @@ import { frontCell, frontName, pointName, unprovenText } from "./front";
 import { OverTimeValues } from "./OverTimeValues";
 import { Plan } from "./Plan";
 import { makePdf } from "./pdf";
+import { RunNews } from "./RunNews";
 import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
 import { ShowAsTable } from "./ShowAsTable";
 import { saveFile } from "./save";
@@ -368,6 +369,13 @@ function Shown({
       {learning !== null && learning.runId === rid ? (
         <LessonResult learning={learning} onGo={onGo} onExit={exit} />
       ) : null}
+      <RunNews
+        client={client}
+        pid={project.id}
+        rid={rid}
+        isModelChanged={body.model_changed === true}
+        onGo={onGo}
+      />
       {stopped !== null ? <p className="notice">{stopped}</p> : null}
       {warnings.length > 0 ? (
         <section className="problem caution" aria-label="Warnings of this run">

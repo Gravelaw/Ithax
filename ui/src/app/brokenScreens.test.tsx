@@ -14,6 +14,7 @@ import type { DataFile, FitBody, Model, Project } from "../api/types";
 import { DataScreen } from "../data/DataScreen";
 import { ExperimentScreen } from "../experiment/ExperimentScreen";
 import { RunMonitor } from "../monitor/RunMonitor";
+import { whenText } from "../results/display";
 import { ResultsScreen } from "../results/ResultsScreen";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { ALL, broken, cases, DRAWN, E100, MODELS, plant } from "../test/brokenModels";
@@ -216,7 +217,7 @@ describe("a model file broken by hand", () => {
       plant(),
     );
     await screen.findByText(`Run ${RID}`);
-    await screen.findByRole("rowheader", { name: RID });
+    await screen.findByRole("rowheader", { name: whenText(aRun().created) });
     expect(fake.requested("GET", `/v1/projects/${PID}/model`)).toEqual([]);
   });
 });

@@ -607,6 +607,7 @@ class LocalRun:
                 target=self.manifest_target(),
                 seed=None if experiment is None else experiment.seed,
                 chain_inputs=chain_inputs,
+                replications=None if ran is None else ran.replications,
                 **_result_fields(model, experiment_id, adapter, columns),
             ),
         )

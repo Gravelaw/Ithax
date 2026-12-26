@@ -8,6 +8,7 @@ digest of Ithax's own code, #1019), ``format_version``,
 ``seed``, ``fraction``, ``data_files``, then ``optimizer`` ``{name, version}`` on a search
 run only (the search method and the Optuna version; AKS-109), ``replicating``
 ``{started, ended, at_once, at_most}`` once a plain experiment's first replication starts (#739),
+``replications``, those each scenario of a run with an experiment is to have (#592),
 ``partial`` ``{finished, planned}`` on a stopped run that kept its finished replications
 (#813) and ``error`` on a failed run only.
 
@@ -95,6 +96,7 @@ _OPTIONAL_KEYS = (
     "chain",
     "chain_inputs",
     "partial",
+    "replications",
 )
 
 #: The shortest time between two progress writes (spec 1: at most once a second).
@@ -124,13 +126,15 @@ def new_manifest(
     data_files: Sequence[dict[str, str | None]] = (),
     fidelity: str = "standard",
     chain_inputs: Sequence[Mapping[str, Any]] | None = None,
+    replications: int | None = None,
 ) -> dict[str, Any]:
     """The manifest of a run just created: ``queued``, on the ``local`` target, with no
     progress; ``data_files`` lists its ``data`` references (AKS-113). An optimization
     run has no experiment and draws nothing, so its ``experiment_id`` and ``seed`` are
     ``None`` and its ``scenario_ids`` empty (AKS-108). A search run adds ``optimizer``
     (AKS-109). ``target`` is the run target the run was started on (AKS-112: the
-    request's, when it gave one). ``fidelity`` is the run's ``run.fidelity`` (#253)."""
+    request's, when it gave one). ``fidelity`` is the run's ``run.fidelity`` (#253),
+    ``replications`` those each scenario is to have (#592)."""
     info = generator_info()
     manifest: dict[str, Any] = {
         "run_id": run_id,
@@ -154,6 +158,8 @@ def new_manifest(
         "data_files": [dict(entry) for entry in data_files],
         "fidelity": fidelity,
     }
+    if replications is not None:
+        manifest["replications"] = replications
     if optimizer is not None:
         manifest["optimizer"] = dict(optimizer)
     if chain_inputs is not None:
