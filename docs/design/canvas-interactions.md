@@ -123,6 +123,8 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 - **Range:** 20% to 200% (at larger text the least zoom is 20% divided by the text size, since the drawing grows with it) **(design choice; React Flow's default is 50% to 200%, too narrow to fit 200 blocks on one screen; `spec-3-node-editor-patterns.md`)**.
 - **One fit** (#753): the opening view, "Fit" and Ctrl+0 give the same view: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap. A canvas lower than 20 rem has no minimap (`docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
 - **On opening** a project the view fits the whole model. Zoom and pan are not saved in the model and are not undoable.
+- **A readable opening view** (#1030, M21c). The opening view, and every fit the canvas makes by itself, stops at the zoom where the smallest text of the drawing is 11 px. A larger model then opens on the start of its flow: its left edge, and its top edge or its middle where the height fits. "N outside the view" beside the zoom controls counts the items not wholly in view and, when chosen, does what "Fit" and Ctrl+0 do: the whole model, however small.
+- **Fitted again** (#1030, M21c). While the view is the one a fit gave, a change of the window's or the canvas's size, or something new over the drawing that would cover a block, fits it again by the same rule. A view the user moved, by any pointer or key, stays until the next fit they ask for.
 - **Below 50%** blocks show only their stripe, icon and badges (`design-system.md`), so markers stay visible.
 
 ## Saving
@@ -136,7 +138,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 - **When.** 500 ms after the last edit (spec 3), the canvas calls `POST /v1/projects/{pid}/validate`. Each new edit restarts the 500 ms timer. A validation that was sent before a later edit is ignored when it returns; the later one replaces it. Validation also runs on opening the project.
 - **Markers on blocks.** An issue whose `component` names a block puts a badge on that block: a round "!" badge in `error` for errors, a triangular "!" badge in `warning` for warnings, each with a count (`design-system.md`). Errors also outline the block in `error`. Shapes differ as well as colours (WCAG 2.2 success criterion 1.4.1).
-- **The problems list** sits under the canvas: one row per issue, errors first, then warnings, each in model order. A row shows the severity icon and word, the component id, the `message`, the `hint`, and last and small the code ("Code E122"; spec 1 issue object; #91). The header shows the counts: "2 errors, 1 warning"; when the last issue counts others that are not listed (spec 1 "Validation", #702), "At least 2 errors, 1 warning". More than 25 issues are read a page at a time (#752).
+- **The problems list** sits under the canvas (from M21c over the bottom of the drawing, and only while there are problems; the counts are still announced when there are none, #1064): one row per issue, errors first, then warnings, each in model order. A row shows the severity icon and word, the component id, the `message`, the `hint`, and last and small the code ("Code E122"; spec 1 issue object; #91). The header shows the counts: "2 errors, 1 warning"; when the last issue counts others that are not listed (spec 1 "Validation", #702), "At least 2 errors, 1 warning". More than 25 issues are read a page at a time (#752).
 - **Selecting a list entry selects the block** (spec 3) and centres the view on it, and the side panel opens with the field named by the issue's `path` focused when the path points inside `params`. Entries without a component (for example E170 on an experiment, or E150 on a parameter) open the screen that edits that part: the Experiment screen for `/experiments/...`, the side panel's parameter list for `/parameters/...`, turned to the parameter, with the focus on the field the issue names (#752).
 - **From a block to its issues.** The selected block's issues are also listed at the top of its side panel, so they can be read without the list. Hovering a badge shows the messages as a tooltip, which also appears on keyboard focus (success criterion 1.4.13).
 - **Field errors.** When an issue's `path` points at a setting, that field in the side panel shows the message under it in `error`, with an icon (success criterion 3.3.1), and the hint as the suggestion (success criterion 3.3.3).
@@ -152,6 +154,23 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 - **Changes to review do not disable Run.** When an outside change is still unreviewed, the top bar shows "N changes to review" beside Run (see "External edits").
 - **Warnings do not disable Run** (spec 1: "Errors block a run. Warnings do not").
 - **If the service refuses the run** with 422 (errors appeared since the last validation) or E172 (target unavailable), the issues go into the problems list and a one-line notice says the run did not start.
+
+- **Run options** (#1064, M21c). A button beside Run, "Run options", opens the experiment, the fidelity and "Run on"; it closes with Escape, with a press outside it, or by its button, and gives the focus back. Its name says the experiment chosen when it is not the first.
+
+## Panes over the drawing
+
+From M21c (#1064) the drawing has the whole screen and the panes lie over it. No pane that opens, closes or is resized changes the drawing's size.
+
+| Pane | Shown | Pointer | Keyboard |
+| --- | --- | --- | --- |
+| Block types | Always, as a strip of icons; the outline and the plan have none | "Show names" opens it to the filter, Kind, Order and names; the choice is remembered | F6 to it, arrows through the types, Enter adds; Tab to "Show names" |
+| Side panel, the selection | While something is selected, in a lesson and in a review | Select an item; Close, or a click on the empty canvas, clears the selection | Enter on an item; F6 to the panel; Escape clears the selection |
+| Side panel, the model | On demand | The project's name in the top bar, again to close | Tab to the name, Enter; Escape closes it and gives the focus back |
+| Problems list | While there are problems | As before | F6 to it, or "N errors" beside Run |
+| Minimap | While part of the drawing is outside a view the user did not fit whole | Click or drag | Not needed: the arrow keys pan |
+
+- **A selected item is never left under the panel.** When the panel opens over the item, the view moves sideways by just enough, at the same zoom, once the pointer is up; when the panel closes and the user has not moved the view since, it moves back.
+- **The panes keep clear of each other.** The notices, the zoom controls, the answer card and the problems list lie between the strip and the side panel, and narrow with them.
 
 ## Renaming
 

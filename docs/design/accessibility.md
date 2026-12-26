@@ -68,6 +68,9 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Zoom in, out, fit, 100% | Ctrl+=, Ctrl+−, Ctrl+0, Ctrl+1 | |
 | Pan (nothing selected, and no item reached with Tab) | Arrow keys | |
 | Open the context menu | Shift+F10 or the Menu key | |
+| Show the model's facts and parameters (M21c, #1064) | Tab to the project's name in the top bar, Enter; Escape closes them | |
+| Choose the experiment, the fidelity or where to run (M21c, #1064) | Tab to "Run options" beside Run, Enter; Escape closes it | Run |
+| Show the names of the block types (M21c, #1064) | F6 to the strip, Tab to "Show names", Enter | Add |
 | Resize a pane | Tab to its divider, then an arrow key (Shift with it for a larger step), Home or End; Enter collapses and restores | |
 | Go to the problems list | F6 to it, or activate the "N errors" link that starts the top bar | Validate, Run |
 | Select a block from the problems list | Arrow to the entry, Enter | Validate |
@@ -104,10 +107,10 @@ Within the window, F6 and Shift+F6 cycle through the regions; Tab moves within a
 
 1. Navigation rail (arrow keys between screens; Enter opens one)
 2. Top bar: project name, the reason Run waits (a link to the errors), save state, Undo, Redo, experiment picker, Run. The reason is drawn and visited first, so that what follows it keeps its place as it comes and goes; Run names it as its description (#799)
-3. Palette (Canvas screen): filter box, the Kind picker, the Order picker, then block types by group (or in one list, in the A to Z and most-used orders)
+3. Palette (Canvas screen; from M21c a strip: "Show names", then one button a block type, each with the type's name; opened to names it is as follows, #1064): filter box, the Kind picker, the Order picker, then block types by group (or in one list, in the A to Z and most-used orders)
 4. Canvas: blocks in model order (the order of `components`), then connections in model order. Model order, not position, so the order is stable while blocks move
-5. Side panel: the selection's issues, then its fields from top to bottom
-6. Problems list
+5. Side panel, when shown (from M21c only for a selection, a lesson, a review or the model, #1064): the selection's issues, then its fields from top to bottom
+6. Problems list, while there are problems
 7. Notices, when present (also announced, so the user need not go there)
 
 Rules:
@@ -142,7 +145,7 @@ Contrast while dimmed: no block or text is ever dimmed by opacity. Learn mode hi
 - **Blocks** are focusable elements with role `group` and a name built from the model: "till, server, capacity 1, 1 error". Their ports are buttons inside: "Output port out of till, connected to exit.in".
 - **Connections** are focusable: "Connection from arrivals.out to till.in".
 - **React Flow's accessibility layer** is kept on (`nodesFocusable`, `edgesFocusable`) and its messages are worded through `ariaLabelConfig` (`docs/research/spec-3-node-editor-patterns.md`).
-- **A text alternative to the whole canvas** is the side panel with nothing selected, which lists every block with its connections as a table; each row's "Select" button selects the block. A screen-reader user can build and check a model from the palette, the Connect dialog, the side panel and this table without seeing the drawing.
+- **A text alternative to the whole canvas** is the side panel with nothing selected (from M21c the panel that the project's name opens, #1064), which lists every block with its connections as a table; each row's "Select" button selects the block. A screen-reader user can build and check a model from the palette, the Connect dialog, the side panel and this table without seeing the drawing.
 - **Charts** on every screen each have a data table beside them with the same numbers.
 - **Review marks** are announced: "Till, server, changed by an assistant: capacity 1 to 2. Accept or reject."
 

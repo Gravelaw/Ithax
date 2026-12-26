@@ -1,0 +1,46 @@
+# Panes lie over the drawing, and the opening view stays readable
+
+## Status
+
+Reading (reversible), 2026-12-26, M21c, #1064 and #1030. The owner decided the same day that the drawing takes nearly the
+whole Model screen, before the beta (#1064); this record holds how.
+
+## Context
+
+At 1,280 × 800 the drawing has 46% of the window, because the palette, the side panel and the problems list are docked
+round it (`docs/research/council-2026-12-26/ux.md`, AUX-1). The opening view fits the whole model however small its text
+becomes, 5 to 8 px on several templates, and does not fit again when the window changes size (#1030).
+
+## Decision
+
+- **Nothing docks on the Model screen.** The drawing fills all but the rail and the top bar, and the strip, the side
+  panel, the problems list and the answer card lie over it. So a pane that opens or is resized never resizes the
+  drawing, and the view does not jump when a block is selected.
+- **The strip is the default,** and a user who opens it to names has the names from then on (`panes.palette.collapsed`
+  is `false`).
+- **The side panel closes with the selection.** The model's facts, parameters and blocks table open from the project's
+  name in the top bar.
+- **The opening view stops at 11 px of text** and then shows the start of the flow, with a button that counts what
+  lies outside. "Fit" and Ctrl+0 still show the whole model.
+- **A view the user has not moved is fitted again** when the canvas changes size or something new covers a block.
+- **Blocks grow to 212 × 96 px** without a change of any model file: the drawing spreads the stored places by 1.2 across
+  and 1.5 down, as it already spreads them with the text size.
+- **The answer card says only what a finding or the key measure says.** It has a next step only where a finding names
+  the setting to change.
+
+## Consequences
+
+It amends, for the Model screen only:
+
+- `2026-12-25-one-fit-for-the-canvas.md`: "Fit" and Ctrl+0 keep the one fit; the opening view and the fits the canvas
+  makes by itself are the same fit with the floor of 11 px.
+- `2026-12-24-panes-as-built.md` and point 3 of `2026-12-23-interface-feel.md`: the panes keep their sizes, menus and
+  dividers, and lie over the drawing in place of beside it.
+- `2026-12-25-the-drawing-grows-with-the-text.md`: the scale of the drawing has one factor across and one down.
+
+A side panel can cover blocks at the right of a full drawing while it is open; the selected item is always moved clear of
+it. `ui/e2e/model-screen.spec.ts` and `ui/e2e/canvas-fit.spec.ts` hold the rules.
+
+## Dependencies added
+
+None.
