@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" role="img" aria-labelledby="title desc">
   <title id="title">Wireframe 01d: Model screen, a block selected</title>
-  <desc id="desc">The Model screen at work. The strip of block types is opened to names, 208 pixels wide, with its filter box. A new server is selected: the side panel lies over the right of the drawing with the settings of the block, Try a change beside a setting, and a Close button. The problems list lies over the bottom of the drawing, since there is one error. The Run options are open: Experiment, Fidelity and Run on. A button beside the zoom controls says that one block lies outside the view. An inset shows the delete confirmation dialog: Delete 1 block?, what it removes, a Do not ask me again tick box, Cancel, which has the focus, and Delete.</desc>
+  <desc id="desc">The Model screen at work. The strip of block types is opened to names, 208 pixels wide, with its filter box. A new server is selected: the side panel lies over the right of the drawing with the settings of the block, Try a change beside a setting, and a Close button. The problems list lies over the bottom of the drawing, since there are two errors and a warning. The Run options are open: Experiment, Fidelity and Run on. A button beside the zoom controls says that one block lies outside the view. An inset shows the delete confirmation dialog: Delete 1 block?, what it removes, a Do not ask me again tick box, Cancel, which has the focus, and Delete.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#547076"/></marker>
     <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#BBB49D"/></pattern>
@@ -31,7 +31,7 @@
   <rect x="76" y="0" width="1204" height="52" rx="0" fill="#FDFAF4" stroke="none" stroke-width="1"/>
   <text x="100" y="32" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">Coffee shop</text>
   <text x="200" y="31" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">▾</text>
-  <text x="1000" y="31" font-family="sans-serif" font-size="13" font-weight="400" fill="#82241F" text-anchor="end">1 error. Fix it to run.</text>
+  <text x="1000" y="31" font-family="sans-serif" font-size="13" font-weight="400" fill="#82241F" text-anchor="end">2 errors. Fix them to run.</text>
   <circle cx="1022" cy="26" r="5" fill="#1A7444"/>
   <text x="1032" y="31" font-family="sans-serif" font-size="13" font-weight="400" fill="#1A7444" text-anchor="start">Saved</text>
   <svg x="1084" y="17" width="18" height="18" viewBox="0 0 256 256" aria-hidden="true"><g fill="#34454C"><path d="M232,144a64.07,64.07,0,0,1-64,64H80a8,8,0,0,1,0-16h88a48,48,0,0,0,0-96H51.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48A8,8,0,0,1,85.66,45.66L51.31,80H168A64.07,64.07,0,0,1,232,144Z"/></g></svg>
@@ -92,7 +92,7 @@
   <text x="666" y="395" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">server_2</text>
   <text x="666" y="414" font-family="sans-serif" font-size="13" font-weight="400" fill="#547076" text-anchor="start">capacity 0</text>
   <circle cx="810" cy="364" r="10" fill="#82241F"/>
-  <text x="810" y="369" font-family="sans-serif" font-size="14" font-weight="700" fill="#FDFAF4" text-anchor="middle">!</text>
+  <text x="810" y="369" font-family="sans-serif" font-size="12" font-weight="700" fill="#FDFAF4" text-anchor="middle">2</text>
   <!-- Side panel, over the drawing while something is selected -->
   <rect x="944" y="216" width="320" height="568" rx="14" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
   <text x="960" y="246" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">server_2</text>
@@ -135,10 +135,13 @@
   <text x="926" y="92" font-family="sans-serif" font-size="12" font-weight="400" fill="#34454C" text-anchor="end">85%</text>
   <!-- Problems list, only while there are any -->
   <rect x="316" y="684" width="616" height="100" rx="14" fill="#FDFAF4" stroke="#CABD9E" stroke-width="1"/>
-  <text x="332" y="710" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="start">Problems: 1 error</text>
+  <text x="332" y="710" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="start">Problems: 2 errors, 1 warning</text>
   <text x="332" y="738" font-family="sans-serif" font-size="13" font-weight="600" fill="#82241F" text-anchor="start">! Error</text>
   <text x="390" y="738" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="start">server_2</text>
-  <text x="456" y="738" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">has a capacity of 0; it must be 1 or more</text>
+  <text x="456" y="738" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">its capacity is 0; it must be at least 1</text>
+  <text x="332" y="762" font-family="sans-serif" font-size="13" font-weight="600" fill="#82241F" text-anchor="start">! Error</text>
+  <text x="390" y="762" font-family="sans-serif" font-size="13" font-weight="600" fill="#34454C" text-anchor="start">server_2</text>
+  <text x="456" y="762" font-family="sans-serif" font-size="13" font-weight="400" fill="#34454C" text-anchor="start">its output is not connected to anything</text>
   <!-- Inset: the delete confirmation dialog -->
   <rect x="316" y="490" width="384" height="168" rx="14" fill="#FDFAF4" stroke="#6D7E77" stroke-width="1"/>
   <text x="332" y="518" font-family="sans-serif" font-size="16" font-weight="600" fill="#34454C" text-anchor="start">Delete 1 block?</text>
