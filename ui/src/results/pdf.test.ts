@@ -136,6 +136,41 @@ describe("the PDF writer", () => {
     }
   });
 
+  it.each([true, false])(
+    "tells each word of tall rows once, boxed or not: %s (review)",
+    async (boxed) => {
+      const told = (name: string, count: number) =>
+        Array.from({ length: count }, (_, at) => `${name}${at}`).join(" ");
+      const rows = [
+        ["one", told("a", 900)],
+        ["two", told("b", 1300)],
+        ["three", "short"],
+      ];
+      const head = boxed ? undefined : ["Name", "Text"];
+      const heading: Block = { text: "Under this", size: 12, keep: true };
+      const table = { rows, boxed, ...(head && { head }) };
+      const pages = await pdf([{ text: "Up to here\n".repeat(38), size: 11 }, heading, table]);
+      const words = pages.flatMap(({ text }) => text.split(" "));
+      const seen = words.filter((word) => /^[ab]\d+$/.test(word));
+      expect(seen).toEqual(`${told("a", 900)} ${told("b", 1300)}`.split(" "));
+      // The heading is on the page where its table begins.
+      expect(pages.find(({ text }) => text.includes("Under this"))?.text).toContain(" a0 ");
+    },
+  );
+
+  it("ends with a model name longer than a page, which the footer cuts (review)", async () => {
+    const pages = await pdf(
+      [{ text: "Body", size: 11 }],
+      [`Model: ${"name ".repeat(2000)}`, "Run: r1"],
+    );
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.text).toContain("…");
+    expect(pages[0]?.text).toContain("Run: r1");
+    const under = await pdf([{ head: ["head ".repeat(2000)], rows: [["row"], ["last"]] }]);
+    expect(under).toHaveLength(1);
+    expect(under[0]?.text).toContain("last");
+  });
+
   it("wraps a long text without spaces at once (review)", () => {
     const long = "漢".repeat(20_000);
     const start = performance.now();

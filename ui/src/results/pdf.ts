@@ -153,6 +153,12 @@ export function wrap(
   return lines;
 }
 
+/** `lines` cut to `most`, the last then ending in "…". */
+function atMost(lines: string[], most: number): string[] {
+  if (lines.length <= most) return lines;
+  return [...lines.slice(0, most - 1), `${(lines[most - 1] ?? "").slice(0, -2)}…`];
+}
+
 /** How wide each column is: as wide as its text when all fit, else a share of what is left over
  * once each has its longest word. */
 export function columnWidths(
@@ -167,7 +173,8 @@ export function columnWidths(
   const whole = places.map((at) => widest(at, measure) + GUTTER);
   const spare = width - whole.reduce((sum, each) => sum + each, 0);
   if (spare >= 0) return whole;
-  const word = (text: string) => Math.max(...text.split(/\s/).map(measure));
+  const word = (text: string) =>
+    text.split(/\s/).reduce((most, each) => Math.max(most, measure(each)), 0);
   const least = places.map((at) => Math.min(widest(at, word) + GUTTER, width / columns));
   const left = width - least.reduce((sum, each) => sum + each, 0);
   const wants = places.map((at) => (whole[at] ?? 0) - (least[at] ?? 0));
@@ -211,7 +218,7 @@ class Layout {
     if (block === undefined) return 0;
     const before = block.before ?? 0;
     if ("pixels" in block) return before + this.sized(block).height * (block.canShrink ? 0.5 : 1);
-    if ("rows" in block) return before + 3 * TABLE_SIZE * LINE + 6 * CELL;
+    if ("rows" in block) return before + this.shaped(block).start;
     return before + block.size * LINE;
   }
 
@@ -262,13 +269,13 @@ class Layout {
     this.page.push({ kind: "picture", picture, y: this.y, width, height });
   }
 
-  private table({ rows, head, boxed = false, before = 0 }: Table): void {
+  /** The cells of a table in lines, and how much of it is not to be parted. */
+  private shaped({ rows, head, boxed = false }: Table) {
     const inset = boxed ? GUTTER : 0;
     const width = TEXT_WIDTH - inset;
     // Measured in bold, the wider, so that the head and the names of a box fit too.
     const measure = (text: string) => textWidth(text, TABLE_SIZE, this.faces.bold);
     const widths = columnWidths(head === undefined ? rows : [head, ...rows], width, measure);
-    this.y -= before;
     const isBold = (part: "head" | "row", column: number) =>
       part === "head" || (boxed && column === 0);
     const cells = (part: "head" | "row", row: readonly string[]) =>
@@ -282,6 +289,20 @@ class Layout {
       );
     const heightOf = (lines: readonly string[][]) =>
       Math.max(1, ...lines.map(({ length }) => length)) * TABLE_SIZE * LINE + 2 * CELL;
+    // A head always leaves most of the page to its rows.
+    const top = head === undefined ? null : cells("head", head).map((lines) => atMost(lines, 6));
+    const header = top === null ? 0 : heightOf(top);
+    /** The tallest row that a page holds under the head. */
+    const most = PAGE_HEIGHT - MARGIN - this.bottom - header;
+    const first = rows[0] === undefined ? 0 : heightOf(cells("row", rows[0]));
+    const start = header + (first > most ? LEAST_PART : first);
+    return { inset, widths, isBold, cells, heightOf, top, most, start };
+  }
+
+  private table(block: Table): void {
+    const { rows, boxed = false, before = 0 } = block;
+    const { inset, widths, isBold, cells, heightOf, top, most, start } = this.shaped(block);
+    this.y -= before;
     const draw = (part: "head" | "row", lines: readonly string[][]) => {
       const height = heightOf(lines);
       this.y -= height;
@@ -297,12 +318,8 @@ class Layout {
         x += widths[at] ?? 0;
       });
     };
-    const top = head === undefined ? null : cells("head", head);
-    const header = top === null ? 0 : heightOf(top);
-    const most = PAGE_HEIGHT - MARGIN - this.bottom - header;
-    const first = rows[0] === undefined ? 0 : heightOf(cells("row", rows[0]));
     if (top !== null) {
-      if (!this.has(header + (first > most ? LEAST_PART : first))) this.turn();
+      if (!this.has(start)) this.turn();
       draw("head", top);
     }
     const next = () => {
@@ -496,7 +513,10 @@ export async function makePdf(
   title: string,
   faces: Faces,
 ): Promise<Uint8Array> {
-  const footerLines = footer.flatMap((item) => wrap(item, FOOTER_SIZE, TEXT_WIDTH, faces.regular));
+  const footerLines = footer.flatMap((item) => {
+    // A model's name may be of any length, and the page is for the report.
+    return atMost(wrap(item, FOOTER_SIZE, TEXT_WIDTH, faces.regular), 2);
+  });
   const footerHeight = footerLines.length * FOOTER_SIZE * LINE;
   const layout = new Layout(faces, MARGIN + footerHeight + 12);
   layout.place(blocks);

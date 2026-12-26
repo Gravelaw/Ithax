@@ -1125,7 +1125,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   Its first page has the headline, the findings, a table of the options by up to three measures (the longest wait of any option, the longest time in the system, the largest throughput; for a plan its goal, what it reaches and its status), a box "What was modelled" (run length, settling-in time, repeat runs, how many blocks, and what each option changes) and one chart; findings too many for a page push the rest on to the next.
   With W212 the first page has neither numbers nor a chart; they come after it.
   Then come the other charts, the key numbers and the run kind's tables, and the inputs as the run read them (`GET /v1/runs/{rid}/model`): the model's description, each named input with its value, bounds and `description`, or "not given", each block's settings, how the blocks are joined, what the experiment asked, and the rest of the model by part (but not `run` and `ui`), 300 rows of each at the most.
-  The report waits until the repeat runs are read, and says so where they cannot be; a table's row that is taller than a page goes on over the next.
+  The report waits until the repeat runs are read, and says so where they cannot be; a table's row that is taller than a page goes on over the next, and an item of the footer has two lines at the most.
   A chart that would be taller than a page draws its largest components and says how many it leaves out; a run with no chart of its own has its first value over time.
   A character that the font lacks is written with plain ones (`->`), else as "?".
   "Tell us what you built" is a link to the project's issue page that opens the browser and fetches nothing (spec 0 "Success measures").
