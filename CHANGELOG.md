@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- Any plan of a trade-off is shown with its decisions and limits, chosen by its row or its point
+  (#1026), and Results shows the headline and key numbers without waiting for the tables (#679).
 - Results shows a run's options side by side in one table, with their differences, below the charts;
   a measure keeps one unit, what did not happen is folded away, and a plan says what its goal is.
   Rates are per day in a run longer than one (#593).

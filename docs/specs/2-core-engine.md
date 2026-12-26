@@ -815,7 +815,8 @@ Each objective is made a minimization by its sign.
   A solve stopped at a gap or a time limit gives its best plan as a point, marked as not proven (#814); a solve that finds no plan gives no point.
   No solve starts once the run's time for solves has passed ("Time").
   The points kept are those no other point dominates, without repeats, ordered by `objective` from its worst value to its best.
-- **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …], "proven": [true, …], "stopped": 0}`.
+- **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …], "proven": [true, …], "constraints": [{"<constraint id>": {"tight", "slack"}, …}, …], "stopped": 0}`.
+  `constraints` gives, for each point of `front` in its order, the room each of the model's limits has left at its plan ("Slack and tight"; #1026), without a `dual`, since the solve held the other goals too; a summary from before it has none.
   `proven` says for each point of `front`, in its order, whether each solve that gave it was `optimal`, and `stopped` how many solves the front is short of: those that reached a limit with no plan, those not started for lack of time, and those that did not prove an objective's best value, before which the front may then end; a summary from before #814 has neither, and all its points are proven.
   Each point's objectives are cleaned beside their own terms, as `objective` is ("Values").
   No point is probed for other plans.
@@ -992,6 +993,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, the limits of each plan of a trade-off (#1026, M21a; `docs/decisions/2026-12-26-a-plan-of-the-trade-off.md`): "Several objectives" adds `constraints` to `trade_off`.
 - 2026-12-26, percentiles and the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): the new section "Percentiles" defines `.p50`, `.p90`, `.p95` and `.max` for waits and times in the system; "Block reference" gives `server` and `queue` a `wait_target` and `sink` a `time_target` (format 0.23), whose shares are `.within_target`; "Statistic definitions" adds them, `model.wip.start` and `model.wip.end`; "Benchmark definitions" adds the overloaded day and the M/M/1 percentiles.
 - 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them, `<server>.utilization.working` and `<sink>.items`; "Benchmark definitions" adds the blocked line.
 - 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.

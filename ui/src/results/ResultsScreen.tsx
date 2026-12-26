@@ -29,30 +29,19 @@ import { undoSteps, useRunFeed, useSession } from "../canvas/useSession";
 import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
-import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
-import { TableBox } from "../components/TableBox";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { Waiting } from "../components/Waiting";
 import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
 import { hasResults } from "../monitor/RunMonitor";
 import { useSettings } from "../settings/SettingsContext";
-import {
-  type BarGroup,
-  barGroups,
-  barRows,
-  barsOption,
-  frontOption,
-  trialPoints,
-  trialsOption,
-} from "./charts";
+import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOption } from "./charts";
 import { metricWords, UNDEFINED } from "./display";
-import { frontCell, frontName, pointName, unprovenText } from "./front";
 import { KeyNumbers } from "./KeyNumbers";
 import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
-import { goalOf, Plan } from "./Plan";
+import { goalOf, Plans } from "./Plan";
 import { makePdf } from "./pdf";
 import { Repeats } from "./Repeats";
 import { RunNews } from "./RunNews";
@@ -71,11 +60,10 @@ import {
   type Search,
   scenariosOf,
   searchesOf,
-  type TradeOff,
   type Trial,
-  tradeOffOf,
   warningsOf,
 } from "./summary";
+import { Front } from "./TradeOffFront";
 import { TrialsTable, trialEdits, trialSettingsText } from "./TrialsTable";
 import "./results.css";
 
@@ -162,7 +150,6 @@ function LatestDone({
 interface Loaded {
   run: Run;
   body: SummaryBody;
-  replications: ApiResult<TableRow[]> | null;
   /** The model's revision when the summary was asked for, `null` if it was not known. */
   readAt: number | null;
 }
@@ -206,9 +193,7 @@ function RunResults({
         setProblem(summary);
         return;
       }
-      const simulated = kindOf(summary.data.summary) !== "optimization";
-      const replications = simulated ? await client.getTable(rid, "replications") : null;
-      if (open) setLoaded({ run: run.data, body: summary.data, replications, readAt });
+      setLoaded({ run: run.data, body: summary.data, readAt });
     })();
     return () => {
       open = false;
@@ -285,12 +270,24 @@ function Shown({
   const differences = useMemo(() => differencesOf(summary), [summary]);
   const units = useMemo(() => unitsOf(summary), [summary]);
   const searches = searchesOf(summary);
-  const tradeOff = tradeOffOf(summary);
   const footer = footerOf(summary, run);
   const exports = usePendingRequest();
   const [exportProblem, setExportProblem] = useState<ApiResult<unknown> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const replications = loaded.replications?.kind === "ok" ? loaded.replications.data : null;
+  // Read after the rest is shown: the answer does not wait for a long table (issue 679).
+  const [repeats, setRepeats] = useState<ApiResult<TableRow[]> | null>(null);
+  const isSimulated = kind !== "optimization";
+  useEffect(() => {
+    if (!isSimulated) return;
+    let open = true;
+    void client.getTable(rid, "replications").then((result) => {
+      if (open) setRepeats(result);
+    });
+    return () => {
+      open = false;
+    };
+  }, [client, rid, isSimulated]);
+  const replications = repeats?.kind === "ok" ? repeats.data : null;
 
   /** One export at a time; a press meanwhile is not taken, and says so. */
   const exportWith = (make: () => Promise<ApiResult<unknown> | null>) => {
@@ -336,7 +333,7 @@ function Shown({
           >
             See the runs
           </button>
-          {kind !== "optimization" ? (
+          {isSimulated ? (
             <>
               <button
                 type="button"
@@ -430,13 +427,12 @@ function Shown({
       ) : null}
 
       {kind === "optimization" ? (
-        <Plan
+        <Plans
           summary={summary}
           goal={goalOf(findings)}
           onModel={() => onGo({ screen: "canvas", projectId: project.id })}
         />
       ) : null}
-      {tradeOff !== null ? <Front tradeOff={tradeOff} /> : null}
       {searches.length > 0 ? (
         <Searches client={client} project={project} searches={searches} />
       ) : null}
@@ -446,14 +442,22 @@ function Shown({
       ) : null}
       <SpreadTable scenarios={scenarios} units={units} />
       <StationTime scenarios={scenarios} />
-      {kind !== "optimization" ? (
-        <OverTimeValues client={client} rid={rid} replications={replications} />
-      ) : null}
-
-      {kind !== "optimization" ? (
+      {isSimulated ? (
         <>
+          <OverTimeValues
+            client={client}
+            rid={rid}
+            replications={replications}
+            isReady={repeats !== null}
+          />
           <h2 className="heading">Repeat runs</h2>
-          <ServiceProblem result={loaded.replications} />
+          {repeats === null ? (
+            <Waiting why="A run with many repeats takes a few seconds.">
+              Reading the repeat runs…
+            </Waiting>
+          ) : (
+            <ServiceProblem result={repeats} />
+          )}
           {replications !== null ? <Repeats rows={replications} units={units} /> : null}
         </>
       ) : null}
@@ -661,83 +665,6 @@ function Trials({
           be untried.
         </p>
       ) : null}
-    </>
-  );
-}
-
-/** How a front was found: an optimization's method (issue 351), or a search's (issue 400). */
-const FRONT_METHODS: Record<string, string> = {
-  weighted_sum: "weighted sums",
-  epsilon_constraint: "the ε-constraint method",
-  exhaustive: "trying every setting",
-};
-
-/**
- * A trade-off front: an optimization's plans (issue 351), or a search's settings with their
- * confirmed means, half-widths and how the front was decided (issue 400).
- */
-function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: string | null }) {
-  const light = useRowLight();
-  const draw = useMemo(() => frontOption(tradeOff), [tradeOff]);
-  const search = tradeOff.basis !== null;
-  const method = FRONT_METHODS[tradeOff.method] ?? (search ? "NSGA-II" : "the ε-constraint method");
-  const noun = search ? "settings" : "plans";
-  const unproven = unprovenText(tradeOff);
-  const marked = tradeOff.points.some((point) => !point.proven);
-  const sentence = search
-    ? `${counted(tradeOff.points.length)} settings that no other setting tried beats in every goal, found by ${method}.`
-    : `${counted(tradeOff.points.length)} plans that no other plan beats in every goal, found by ${method}.`;
-  return (
-    <>
-      <h2 className="heading">
-        {scenario === null ? "The trade-off" : `The trade-off in option ${scenario}`}
-      </h2>
-      <p>{sentence}</p>
-      {unproven !== null ? <p className="chart-caption">{unproven}</p> : null}
-      {tradeOff.basis !== null ? <p className="chart-caption">{tradeOff.basis}</p> : null}
-      {tradeOff.truncated ? (
-        <p className="chart-caption">
-          More settings were on the search's front than were confirmed; those most spread out along
-          it were kept, and the others were not confirmed.
-        </p>
-      ) : null}
-      {tradeOff.objectives.length >= 2 && tradeOff.points.length > 0 ? (
-        <figure className="result-chart">
-          <figcaption className="subheading">The trade-off front</figcaption>
-          <Chart
-            draw={draw}
-            label={`The ${noun} of the front by ${frontName(tradeOff, 0)} and ${frontName(tradeOff, 1)}. The table below gives every goal's value.`}
-            light={light}
-          />
-        </figure>
-      ) : null}
-      <TableBox label="The trade-off">
-        <table className="data-table">
-          <caption>The {noun} of the front, from the worst first goal to the best</caption>
-          <thead>
-            <tr>
-              <th scope="col">{search ? "Setting" : "Plan"}</th>
-              {tradeOff.objectives.map((name, column) => (
-                <th scope="col" key={name} title={name}>
-                  {frontName(tradeOff, column)}
-                </th>
-              ))}
-              {marked ? <th scope="col">Proven the best?</th> : null}
-            </tr>
-          </thead>
-          <tbody {...light.body}>
-            {tradeOff.points.map((point, index) => (
-              <tr key={point.values.join(",")} data-row={index}>
-                <th scope="row">{search ? pointName(tradeOff, index) : index + 1}</th>
-                {tradeOff.objectives.map((name, column) => (
-                  <td key={name}>{frontCell(tradeOff, point, column)}</td>
-                ))}
-                {marked ? <td>{point.proven ? "Yes" : "No"}</td> : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableBox>
     </>
   );
 }

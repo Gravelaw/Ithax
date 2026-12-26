@@ -21,6 +21,7 @@ vi.mock("./draw", async () => {
     setOption: (option: (typeof options)[0]) => options.push(option),
     dispatchAction: (action: (typeof actions)[0]) => actions.push(action),
     on: (name: string, listener: (event: unknown) => void) => events.set(name, listener),
+    getZr: () => ({ on: () => undefined }),
     getWidth: () => 0,
     getHeight: () => 0,
     resize,

@@ -223,6 +223,10 @@ describe("tradeOffOf", () => {
           values: [3, 0],
           halfWidths: [null, null],
           proven: true,
+          limits: [
+            { name: "reach", tight: true, slack: 0, dual: null },
+            { name: "room", tight: false, slack: 4, dual: null },
+          ],
           variables: [
             ["x", 3],
             ["y", 0],
@@ -232,6 +236,10 @@ describe("tradeOffOf", () => {
           values: [1.5, 0.5],
           halfWidths: [null, null],
           proven: true,
+          limits: [
+            { name: "reach", tight: true, slack: 0, dual: null },
+            { name: "room", tight: false, slack: 2.5, dual: null },
+          ],
           variables: [
             ["x", 1.5],
             ["y", 0.5],
@@ -241,6 +249,10 @@ describe("tradeOffOf", () => {
           values: [0, 2],
           halfWidths: [null, null],
           proven: true,
+          limits: [
+            { name: "reach", tight: false, slack: 2, dual: null },
+            { name: "room", tight: true, slack: 0, dual: null },
+          ],
           variables: [
             ["x", 0],
             ["y", 2],

@@ -33,6 +33,11 @@ export class RowLight {
     this.show(row ?? this.focused());
   };
 
+  /** The row that the pointer is at in the chart, if any. */
+  atChart(): number | null {
+    return this.side === "chart" ? this.pointed : null;
+  }
+
   private show(row: number | null): void {
     if (row === this.row) return;
     this.row = row;

@@ -160,6 +160,22 @@ def test_no_plan_beats_a_point_over_whole_numbers(method: str, tmp_path: Path) -
             )
 
 
+def test_each_point_has_the_room_its_plan_leaves_in_every_limit(tmp_path: Path) -> None:
+    """#1026: the model's own limits, and none of those that the front's solves add."""
+    found = front(two_goals(), tmp_path)
+    names = [item["id"] for item in two_goals()["constraints"]]
+    assert len(found["constraints"]) == len(found["front"])
+    for point, limits in zip(found["front"], found["constraints"], strict=True):
+        x, y = point["variables"]["x"], point["variables"]["y"]
+        rooms = dict(zip(names, (x + y - 2, x + 3 * y - 3), strict=True))
+        assert {name: limit["slack"] for name, limit in limits.items()} == pytest.approx(
+            rooms, abs=1e-6
+        )
+        assert [limit["tight"] for limit in limits.values()] == [
+            abs(room) <= 1e-6 for room in rooms.values()
+        ]
+
+
 # --- loading ---------------------------------------------------------------------------------
 
 

@@ -86,6 +86,7 @@ class Drawing {
     private readonly theme: typeof chartTheme,
     element: HTMLElement,
     light: RowLight,
+    onPick: (row: number) => void,
   ) {
     // The first call comes with nothing resized: a resize would end the first draw's motion.
     this.observer = new ResizeObserver(() => {
@@ -102,6 +103,10 @@ class Drawing {
       light.set((item as { row?: number } | undefined)?.row ?? null, "chart");
     });
     chart.on("globalout", () => light.set(null, "chart"));
+    chart.getZr().on("click", () => {
+      const row = light.atChart();
+      if (row !== null) onPick(row);
+    });
   }
 
   draw(draw: Draw, look: StillLook): void {
@@ -144,6 +149,7 @@ export function Chart({
   label,
   light,
   height,
+  onPick,
 }: {
   /** The chart's option by the theme; the same function while its data are the same. */
   draw: Draw;
@@ -152,13 +158,15 @@ export function Chart({
   light: RowLight;
   /** For a chart of rows (`rowsHeight`); else the screen's. */
   height?: string;
+  /** A press on the chart, with the row that it points at; the table offers the same by keyboard. */
+  onPick?: (row: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const drawing = useRef<Drawing | null>(null);
   const look = useChartLook();
   // The option to draw once ECharts has loaded: the latest one given.
-  const latest = useRef({ draw, look });
-  latest.current = { draw, look };
+  const latest = useRef({ draw, look, onPick });
+  latest.current = { draw, look, onPick };
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   if (failure !== null) throw failure.error;
 
@@ -171,7 +179,9 @@ export function Chart({
     const loaded = ({ drawIn, chartTheme }: typeof import("./draw")) => {
       if (gone) return;
       try {
-        made = new Drawing(drawIn(element), chartTheme, element, light);
+        made = new Drawing(drawIn(element), chartTheme, element, light, (row) =>
+          latest.current.onPick?.(row),
+        );
         drawing.current = made;
         made.draw(latest.current.draw, latest.current.look);
       } catch (error) {

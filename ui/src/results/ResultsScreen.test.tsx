@@ -611,12 +611,58 @@ describe("a run's results", () => {
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
     ).toEqual(["Plan", "main goal", "y_goal"]);
-    expect(within(table).getByRole("rowheader", { name: "2" }).closest("tr")).toHaveTextContent(
-      "21.50.5",
-    );
+    expect(
+      within(table).getByRole("rowheader", { name: "Plan 2" }).closest("tr"),
+    ).toHaveTextContent("Plan 21.50.5");
     expect(
       screen.getByRole("img", { name: /The plans of the front by main goal and y_goal/ }),
     ).toBeVisible();
+  });
+
+  it("shows the decisions and limits of the plan that is chosen (issue 1026)", async () => {
+    const { user } = show(service(frontSummary(), []));
+    const best = "The best plan for the main goal";
+    expect(await screen.findByRole("heading", { name: best })).toBeVisible();
+    const decisions = () => screen.getByRole("table", { name: "The value of each decision" });
+    expect(within(decisions()).getByRole("row", { name: "y 2" })).toBeVisible();
+    const second = screen.getByRole("button", { name: "Plan 2" });
+    await user.click(second);
+    expect(screen.getByRole("heading", { name: "Plan 2 of the trade-off" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: best })).toBeNull();
+    expect(second).toHaveAttribute("aria-pressed", "true");
+    expect(second.closest("tr")).toHaveAttribute("data-selected", "true");
+    expect(screen.getByText("It reaches main goal 1.5, y_goal 0.5.")).toBeVisible();
+    expect(within(decisions()).getByRole("row", { name: "x 1.5" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "reach Yes 0" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "room No 2.5" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show the best plan for the main goal" }));
+    // The button is gone, and the keyboard is at the plan it led to (review).
+    expect(screen.getByRole("heading", { name: best })).toHaveFocus();
+    expect(second).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("says that an older run did not keep a chosen plan's limits (issue 1026)", async () => {
+    const summary = frontSummary();
+    delete (summary.trade_off as { constraints?: unknown }).constraints;
+    const { user } = show(service(summary, []));
+    await user.click(await screen.findByRole("button", { name: "Plan 1" }));
+    expect(screen.getByText(/did not keep the limits of each plan\.$/)).toBeVisible();
+    expect(screen.queryByRole("table", { name: /^Limits/ })).toBeNull();
+  });
+
+  it("shows the headline and the numbers before its tables have come (issue 679)", async () => {
+    const fake = service();
+    const letGo = fake.hold(`GET /v1/runs/${RID}/tables/replications`);
+    show(fake);
+    expect(await screen.findByRole("table", { name: /^The average of each/ })).toBeVisible();
+    expect(document.querySelector(".headline-card")).toBeVisible();
+    expect(screen.getByText("Reading the repeat runs…")).toBeVisible();
+    // What the values over time are read by comes with the repeat runs.
+    expect(fake.requested("GET", `/v1/runs/${RID}/tables/timeseries`)).toHaveLength(0);
+    letGo();
+    expect(await screen.findByRole("button", { name: "Show all 2 values" })).toBeVisible();
+    expect(await screen.findByRole("img", { name: /^Over time/ })).toBeVisible();
+    expect(screen.queryByText("Reading the repeat runs…")).toBeNull();
   });
 
   it("shows a search's front with its settings, half-widths and basis (issue 400)", async () => {
@@ -662,6 +708,24 @@ describe("a run's results", () => {
     expect(screen.getByRole("heading", { name: "The trade-off in option three" })).toBeVisible();
     expect(screen.getAllByText(/found by NSGA-II\.$/)).toHaveLength(2);
     expect(screen.getAllByText(/were not confirmed/)).toHaveLength(1);
+  });
+
+  it("says when every solve of a trade-off ended early (issue 814)", async () => {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { front: [], proven: [], stopped: 9 });
+    show(service(summary, []));
+    expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();
+    expect(screen.getByText(/^No plan of the trade-off was found/)).toBeVisible();
+    expect(screen.getByText(/9 solves ended early, so the trade-off may miss plans/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The best plan for the main goal" })).toBeVisible();
+  });
+
+  it("says why a trade-off is empty though no solve ended early (review)", async () => {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { front: [], proven: [], stopped: 0 });
+    show(service(summary, []));
+    expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();
+    expect(screen.getByText(/^No plan of the trade-off was found\. A goal that/)).toBeVisible();
   });
 
   it("shows no trade-off for a plan without one", async () => {
@@ -780,6 +844,25 @@ describe("the values over time", () => {
     await user.click(screen.getByRole("button", { name: "Read the values again" }));
     expect(await queue()).toBeVisible();
     expect(value).toHaveFocus();
+  });
+
+  it("keeps the focus when the values' names are refused twice (review of PR 1041)", async () => {
+    let refusals = 2;
+    const fake = service().on(`GET ${TABLE}`, (_, url) => {
+      if (url.searchParams.get("metric") === null && refusals > 0) {
+        refusals -= 1;
+        return { status: 404, body: { error: { code: "E185", message: "Busy." }, issues: [] } };
+      }
+      return { status: 200, body: TIMESERIES };
+    });
+    const { user } = show(fake);
+    const button = () => screen.findByRole("button", { name: "Read the values again" });
+    await user.click(await button());
+    await waitFor(() => expect(refusals).toBe(0));
+    expect(await button()).toHaveFocus();
+    await user.click(await button());
+    expect(await screen.findByRole("img", { name: /^Over time/ })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Value" })).toHaveFocus();
   });
 
   it("keeps the table open when a value not yet read is picked", async () => {
@@ -915,8 +998,9 @@ describe("exports", () => {
     await waitFor(() =>
       expect(saved.map((file) => file.name)).toEqual([`${RID}-replications.csv`]),
     );
-    // The chart over time may read its values after it.
-    expect(fake.requests.map(({ search }) => search)).toContain("?format=csv");
+    expect(
+      fake.requested("GET", `/v1/runs/${RID}/tables/replications`).map(({ search }) => search),
+    ).toContain("?format=csv");
     await user.click(screen.getByRole("button", { name: "Export PDF" }));
     await waitFor(() => expect(saved).toHaveLength(2));
     expect(saved[1]?.name).toBe(`${RID}.pdf`);
