@@ -18,6 +18,7 @@ from ithax.runs.statistics import (
     ScenarioDifference,
     across_replications,
     estimate,
+    paired,
     paired_differences,
     t_quantile,
 )
@@ -180,6 +181,40 @@ def test_paired_differences_take_every_pair_in_scenario_order() -> None:
     # c - a: 1, 0; c - b: -1, -3.
     assert found[1].metrics["x.count"].estimate == estimate([1.0, 0.0], 0.95)
     assert found[2].metrics["x.count"].estimate == estimate([-1.0, -3.0], 0.95)
+
+
+def test_a_rounding_is_no_spread_and_no_difference() -> None:
+    # The same share, summed in another order in one replication (#1056).
+    share = 5 / 7
+    found = estimate([share, share, math.nextafter(share, 1.0)], 0.95)
+    assert found.half_width == 0.0
+    assert estimate([share, share, share + 1e-9], 0.95).half_width != 0.0
+    assert estimate([-share, -share, -math.nextafter(share, 1.0)], 0.95).half_width == 0.0
+    assert estimate([-1e-20, 1e-20], 0.95).half_width != 0.0  # small, and of its own size
+    rows = [
+        (scenario, rep, "press.state.idle", value, "1")
+        for scenario, value in (("a", 0.1 + 0.2), ("b", 0.3))
+        for rep in range(3)
+    ]
+    [pair] = paired_differences(replications(rows), ["a", "b"], 0.95)
+    assert pair.metrics["press.state.idle"].estimate == Estimate(0.0, 0.0, 3)
+    assert not pair.metrics["press.state.idle"].estimate.separated
+
+
+def test_only_a_rounding_is_no_difference() -> None:
+    before = {rep: 100.0 * (rep + 1) for rep in range(30)}
+    small = paired({rep: value + 0.001 for rep, value in before.items()}, before, 0.95)
+    assert small.mean == pytest.approx(0.001, rel=1e-6)
+    assert small.separated
+    # On either side of the limit, 1e-12 of the larger value.
+    for share, is_equal in ((0.9e-12, True), (1.1e-12, False)):
+        after = {rep: value * (1 + share) for rep, value in before.items()}
+        assert (paired(after, before, 0.95) == Estimate(0.0, 0.0, 30)) is is_equal
+    # One replication of 30 that differs by little more than that separates nothing (review).
+    one = paired({**before, 0: 100.0 * (1 + 2e-12)}, before, 0.95)
+    assert one.half_width != 0.0
+    assert not one.separated
+    assert paired({0: math.inf}, {0: 5.0, 1: 3.0}, 0.95).mean == math.inf
 
 
 def test_one_scenario_has_no_differences() -> None:

@@ -13,6 +13,7 @@ import math
 import threading
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -388,6 +389,18 @@ def test_no_confirmed_feasible_candidate_is_infeasible_with_the_baseline(
     assert found["objective"]["after"] == found["objective"]["before"]
     assert found["candidates"][0]["metrics"]["till.wait.mean"]["n"] == 30
     assert found["separated"] is False
+
+
+def test_settings_that_differ_by_a_rounding_are_not_separated() -> None:
+    def confirmed(values: dict[int, float]) -> Any:
+        return SimpleNamespace(confirmation=SimpleNamespace(objective_values=values))
+
+    slow = {rep: 100.0 + rep for rep in range(30)}
+    close = {rep: math.nextafter(value, 0.0) for rep, value in slow.items()}
+    faster = {rep: value - 1.0 for rep, value in slow.items()}
+    separated = search_module._separated
+    assert separated(confirmed(close), confirmed(slow), 0.95, "minimize") is False
+    assert separated(confirmed(faster), confirmed(slow), 0.95, "minimize") is True
 
 
 def test_equal_means_are_not_separated_and_the_earlier_candidate_wins(tmp_path: Path) -> None:

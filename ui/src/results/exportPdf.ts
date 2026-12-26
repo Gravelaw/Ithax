@@ -10,7 +10,7 @@ import { timeseriesMetrics } from "./charts";
 import { metricWords, planNumber, UNDEFINED } from "./display";
 import { unitsOf } from "./measureUnits";
 import { goalOf } from "./Plan";
-import { type Block, makePdf, TEXT_WIDTH } from "./pdf";
+import { type Block, makePdf, type Picture, TEXT_WIDTH } from "./pdf";
 import { reportBlocks } from "./report";
 import { mainMeasures, type ReportChart, reportCharts, timeChart } from "./reportCharts";
 import { reportFaces } from "./reportFonts";
@@ -41,15 +41,8 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
     model: answer.kind === "ok" ? answer.data.model : null,
     experiment: run.experiment_id,
   };
-  const drawn = async (chart: ReportChart, isFirst = false): Promise<Block[]> => {
-    const picture = await pictureOf(chart.draw, chart.rem, isColourBlindSafe);
-    const note = chart.note === null ? [] : [{ text: chart.note, size: 10, before: 2 }];
-    return [
-      { text: chart.title, size: 12, bold: true, before: 12, keep: true },
-      { ...picture, width: TEXT_WIDTH, before: 4, canShrink: isFirst, keep: chart.note !== null },
-      ...note,
-    ];
-  };
+  const drawn = async (chart: ReportChart, isFirst = false): Promise<Block[]> =>
+    chartBlocks(chart, await pictureOf(chart.draw, chart.rem, isColourBlindSafe), isFirst);
   const charts = reportCharts(summary, read?.kind === "ok" ? read.data : null);
   if (charts.length === 0 && !isPlan(summary)) charts.push(...(await overTime(client, run.run_id)));
   // Where the numbers hang on the simulation step the first page gives none (W212).
@@ -76,6 +69,20 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
     faces,
   );
   return { kind: "ok", status: 200, data: bytes };
+}
+
+/** A chart under its title, with its note, if it has one, on the same page. */
+export function chartBlocks(
+  { title, note }: ReportChart,
+  picture: Pick<Picture, "pixels" | "columns" | "lines">,
+  isFirst: boolean,
+): Block[] {
+  const notes = note === null ? [] : [{ text: note, size: 10, before: 2 }];
+  return [
+    { text: title, size: 12, bold: true, before: 12, keep: true },
+    { ...picture, width: TEXT_WIDTH, before: 4, canShrink: isFirst, keep: note !== null },
+    ...notes,
+  ];
 }
 
 /** The run's first value over time, as Results shows it first; none where it has no such table. */
