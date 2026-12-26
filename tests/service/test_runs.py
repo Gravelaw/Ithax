@@ -1856,3 +1856,16 @@ def test_a_member_the_service_cannot_record_is_cancelled_and_forgotten(
     assert manifest["state"] == "cancelled"
     assert not (run_folder(client, pid, member) / LOCK_FILE).exists()
     assert state_of(client).runs._members == {}
+
+
+def test_a_run_gives_the_model_it_read(client: TestClient) -> None:
+    pid = project(client, model := shop("simpy"))
+    rid = start(client, pid, {"experiment_id": "base"})
+    changed = {**model, "meta": {"name": "Changed since"}}
+    assert client.put(f"/v1/projects/{pid}/model", json=changed).status_code == 200
+    assert client.get(f"/v1/runs/{rid}/model").json() == {"model": model}
+    wait_state(client, rid, *FINAL)
+    (run_folder(client, pid, rid) / "model.json").write_text("{", encoding="utf-8")
+    refused = client.get(f"/v1/runs/{rid}/model")
+    assert refused.status_code == 404
+    assert_error(refused.json(), "E185")

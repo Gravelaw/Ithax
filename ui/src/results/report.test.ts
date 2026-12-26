@@ -15,6 +15,7 @@ import {
   searchSummary,
 } from "../test/runs";
 import { metricPhrase } from "./display";
+import type { Block } from "./pdf";
 import {
   findingText,
   headline,
@@ -26,7 +27,8 @@ import {
   STEP_TOO_LONG,
 } from "./report";
 
-const texts = (blocks: { text: string }[]) => blocks.map((block) => block.text);
+const texts = (blocks: readonly Block[]) =>
+  blocks.flatMap((block) => ("text" in block ? [block.text] : []));
 
 describe("the report", () => {
   it("leads with the headline and the findings, then the key numbers", () => {

@@ -9,7 +9,7 @@ import { BarChart, CustomChart, LineChart, ScatterChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
 import { type EChartsType, init, use } from "echarts/core";
 import { LabelLayout } from "echarts/features";
-import { SVGRenderer } from "echarts/renderers";
+import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
 
 export { chartTheme } from "./theme";
 
@@ -23,9 +23,19 @@ use([
   TooltipComponent,
   LabelLayout,
   SVGRenderer,
+  // For the PDF's pictures alone (`picture.ts`).
+  CanvasRenderer,
 ]);
 
 /** A chart drawn as SVG in `element`. */
 export function drawIn(element: HTMLElement): EChartsType {
   return init(element, null, { renderer: "svg" });
+}
+
+/** A chart drawn on a canvas, of a size of its own, in an `element` that is on no page. */
+export function startIn(
+  element: HTMLElement,
+  { width, height, density }: { width: number; height: number; density: number },
+): EChartsType {
+  return init(element, null, { renderer: "canvas", width, height, devicePixelRatio: density });
 }

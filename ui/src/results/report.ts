@@ -1,8 +1,8 @@
 /**
  * The Results screen's content as the PDF export holds it (spec 3 "Run monitor, Results
  * and Settings": the headline, the findings, the key numbers and the run kind's tables,
- * with the footer on every page). Charts are left out: the PDF is text, and each chart's
- * numbers are in a table here or on the screen.
+ * with the footer on every page). `exportPdf.ts` puts the first page's tables and the charts
+ * between them, and the inputs after.
  */
 
 import type { Finding, Issue, Summary } from "../api/types";
@@ -127,12 +127,20 @@ export function reportBlocks(
   summary: Summary,
   findings: readonly Finding[],
   issues: readonly Issue[],
+  /** What follows the findings, before the numbers. */
+  between: readonly Block[] = [],
 ): Block[] {
   const blocks: Block[] = [];
-  const heading = (text: string) => blocks.push({ text, size: H2, bold: true, before: 12 });
+  const heading = (text: string) =>
+    blocks.push({ text, size: H2, bold: true, before: 12, keep: true });
   const line = (text: string, before = 2) => blocks.push({ text, size: BODY, before });
   const model = typeof summary.model === "string" ? summary.model : "";
-  blocks.push({ text: `Results${model === "" ? "" : `: ${model}`}`, size: H1, bold: true });
+  blocks.push({
+    text: `Results${model === "" ? "" : `: ${model}`}`,
+    size: H1,
+    bold: true,
+    most: 3,
+  });
   for (const { code, message, hint } of warningsOf(summary)) {
     line(`Warning ${code}: ${message}${hint === null ? "" : ` ${hint}`}`, 6);
   }
@@ -150,6 +158,7 @@ export function reportBlocks(
     line(`${ruleName(finding.rule)}${option}: ${findingText(finding)}`, 4);
   }
   for (const issue of issues) line(`${issue.code} ${issue.message}`, 4);
+  blocks.push(...between);
 
   const kind = kindOf(summary);
   if (kind === "optimization") {

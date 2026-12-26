@@ -139,7 +139,7 @@ const WORDS_TAKES = new Set([
   "edit.edit", // an edit's kind
   "setting.name", // a setting's name from its component type
   "field.name", // a distribution's field: mean, min, max
-  "formatKey", // the outline: a top-level part of the model format, or a field of its entries
+  "formatKey", // the outline and the report: a top-level part of the model format, or a field of its entries
   "noun", // the outline: the registry's word for an entry
   'setting.keyed_by ?? ""', // the setting a keyed one follows
 ]);
@@ -237,6 +237,7 @@ describe("words() takes no key a user named", () => {
       "canvas/model.ts",
       "canvas/outline/outline.ts",
       "learn/lesson.ts",
+      "results/reportInputs.ts",
     ]);
   });
 

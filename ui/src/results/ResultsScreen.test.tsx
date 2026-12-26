@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Finding, Project, Summary } from "../api/types";
 import type { Draw } from "../charts/theme";
 import { SettingsProvider } from "../settings/SettingsContext";
+import { fetchFont } from "../test/faces";
 import { coffeeShop, ModelService } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { readPdf } from "../test/readPdf";
@@ -43,6 +44,11 @@ vi.mock("../charts/Chart", async () => {
     },
   };
 });
+
+// jsdom draws on no canvas; `e2e/results.spec.ts` holds the charts to their pictures.
+vi.mock("../charts/picture", () => ({
+  pictureOf: () => ({ pixels: new Uint8Array(6), columns: 2, lines: 1 }),
+}));
 
 const saved: { blob: Blob; name: string }[] = [];
 vi.mock("./save", () => ({
@@ -1113,7 +1119,10 @@ describe("exports", () => {
   });
 
   it("saves each table as CSV, the PDF with its footer and the project zip", async () => {
-    const fake = service();
+    vi.stubGlobal("fetch", fetchFont);
+    const fake = service().answer(`GET /v1/runs/${RID}/model`, {
+      model: { components: [{ id: "weld", type: "server", params: { capacity: 1 } }] },
+    });
     fake.on(`GET /v1/runs/${RID}/tables/replications`, (_, url) =>
       url.search === "?format=csv"
         ? { status: 200, body: "scenario,replication\r\n" }
@@ -1130,7 +1139,7 @@ describe("exports", () => {
     ).toContain("?format=csv");
     await user.click(screen.getByRole("button", { name: "Export PDF" }));
     await waitFor(() => expect(saved).toHaveLength(2));
-    expect(saved[1]?.name).toBe(`${RID}.pdf`);
+    expect(saved[1]?.name).toBe(`Line _ 2 ${RID}.pdf`);
     const pdfBlob = saved[1]?.blob;
     if (pdfBlob === undefined) throw new Error("no PDF");
     const pages = await readPdf(new Uint8Array(await pdfBlob.arrayBuffer()));
@@ -1145,10 +1154,49 @@ describe("exports", () => {
       }
     }
     expect(pages[0]?.text).toContain(LINE_FINDINGS[0]?.text);
+    expect(pages[0]?.text).toContain("What was modelled");
+    expect(pages[0]?.pictures).toHaveLength(1);
+    expect(pages.at(-1)?.text).toContain("weld Server Capacity 1");
+    expect(pages.flatMap(({ fonts }) => fonts).every(({ isEmbedded }) => isEmbedded)).toBe(true);
+    vi.unstubAllGlobals();
     await user.click(screen.getByRole("button", { name: "Export project (zip)" }));
     await waitFor(() => expect(saved).toHaveLength(3));
     expect(saved[2]?.name).toBe("Line _ 2.zip");
     expect(fake.requested("GET", "/v1/projects/p1/export")).toHaveLength(1);
+  });
+
+  it("waits for the repeat runs, and gives no main numbers that hang on the step (review)", async () => {
+    vi.stubGlobal("fetch", fetchFont);
+    const warned = {
+      code: "W212",
+      severity: "warning",
+      message: "The step is too long.",
+      path: "",
+    };
+    const summary = { ...lineSummary(), warnings: [warned] };
+    const table = `GET /v1/runs/${RID}/tables/replications`;
+    const fake = service(summary, []).answer(table, REPLICATIONS);
+    const release = fake.hold(table);
+    const { user } = show(fake);
+    await user.click(await screen.findByRole("button", { name: "Export PDF" }));
+    act(release);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const file = saved[0]?.blob;
+    if (file === undefined) throw new Error("no PDF");
+    const pages = await readPdf(new Uint8Array(await file.arrayBuffer()));
+    expect(pages[0]?.text).not.toContain("The main numbers");
+    expect(pages[0]?.pictures).toHaveLength(0);
+    expect(pages.map(({ text }) => text).join(" ")).toContain("Each repeat run: ");
+    vi.unstubAllGlobals();
+  });
+
+  it("says that the service cannot be reached when the report's fonts are not read", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("no answer")));
+    const { user } = show(service());
+    await user.click(await screen.findByRole("button", { name: "Export PDF" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(saved).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 
   it("makes one export at a time and says so; shows a refused one", async () => {

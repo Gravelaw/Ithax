@@ -529,6 +529,11 @@ export class ApiClient {
     return this.request("GET", `/v1/runs/${encodeURIComponent(rid)}/summary`);
   }
 
+  /** The model as the run read it (issue 270). */
+  getRunModel(rid: string): Promise<ApiResult<{ model: Model }>> {
+    return this.request("GET", `/v1/runs/${encodeURIComponent(rid)}/model`);
+  }
+
   /** `GET .../tables/{name}?format=json`: one object per row; with `part`, only its rows. */
   getTable(rid: string, name: string, part: TablePart = {}): Promise<ApiResult<TableRow[]>> {
     const query = new URLSearchParams({ format: "json" });
