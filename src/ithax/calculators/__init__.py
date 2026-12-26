@@ -20,6 +20,7 @@ from ithax.calculators.money import INVESTMENT, LOAN
 from ithax.calculators.quality import DEFECTIVES_CHART, DEFECTS_CHART, INDIVIDUALS_CHART
 from ithax.calculators.regression import LINEAR_REGRESSION
 from ithax.calculators.reliability import BLOCK_DIAGRAM, REDUNDANT_MTTF
+from ithax.calculators.rolling import COLD_ROLLING
 from ithax.calculators.shafts import SHAFT_FATIGUE
 from ithax.calculators.supply import LOT_SIZING, REORDER_POINT, SERVICE_TIMES
 
@@ -59,5 +60,6 @@ _LISTED = (
     BOLTED_JOINT,
     GEAR_STRENGTH,
     GEAR_LIFE,
+    COLD_ROLLING,
 )
 CALCULATORS: dict[str, Calculator] = {item.kind: item for item in _LISTED}

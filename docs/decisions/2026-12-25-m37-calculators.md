@@ -51,3 +51,14 @@ None.
   that come to a point. `gear_strength` does not, since its geometry factors may be those of corrected teeth, and says so.
 - **1.9 pairs in contact is Ithax's own limit, not the source's.** The law counts the stretch of the tooth that carries
   the load alone, which shrinks to nothing at two pairs, so above 1.9 the answer says that the life is too long.
+
+2026-12-26, #991:
+
+- **Friction decides a cold pass too.** A pass whose reduction friction does not draw in, or that has no neutral
+  point, cannot be made whatever the mill's force and power, so the verdict is *no* and names friction. Without a
+  force or a power of the mill there is no *yes*.
+- **Two limits on the flattened roll are Ithax's own, not a source's.** Hitchcock's formula takes the contact as a short
+  arc of a round roll. A contact longer than half the roll's radius is refused, and beyond twice the roll's own
+  radius the answer says that force and power are rough.
+- **The forward slip is worked out from the volume that passes**, not from the usual short form, radius times angle squared
+  over thickness: that form leaves out the cosine of the neutral angle, which counts for strip thick beside the roll.
