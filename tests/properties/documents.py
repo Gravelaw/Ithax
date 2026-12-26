@@ -1065,6 +1065,7 @@ EXEMPT: dict[str, str] = {
             "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
             "ithax.engines.optimize.adapter:HighsAdapter.collect",
             "ithax.engines.run_tables:read_run_table",
+            "ithax.engines.run_tables:RunTables.parts",
             "ithax.engines.system_dynamics.adapter:PysdAdapter.collect",
         ),
         _COLLECT,

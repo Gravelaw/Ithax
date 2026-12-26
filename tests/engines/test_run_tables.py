@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from ithax.engines.run_tables import read_run_table
+from ithax.engines.run_tables import RunTables, read_run_table, table_parts
 
 TABLE = pa.table({"replication": [0, 1], "value": [1.5, 2.5]})
 
@@ -81,3 +81,22 @@ def test_the_columns_are_those_of_the_schema(tmp_path: Path) -> None:
 def test_a_table_that_was_not_written_is_not_found(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         read_run_table(tmp_path / "replications.parquet", TABLE.schema)
+
+
+def test_tables_in_files_are_read_when_asked_for_and_in_parts(tmp_path: Path) -> None:
+    """#813: a large table is never held whole; a part is a row group of its file."""
+    path = tmp_path / "timeseries.parquet"
+    pq.write_table(TABLE, path, row_group_size=1)
+    tables = RunTables(timeseries=(path, TABLE.schema))
+    assert list(tables) == ["timeseries"] and len(tables) == 1
+    assert tables["timeseries"].equals(TABLE)
+    assert [part.to_pylist() for part in table_parts(tables, "timeseries")] == [
+        [{"replication": 0, "value": 1.5}],
+        [{"replication": 1, "value": 2.5}],
+    ]
+    assert list(table_parts({"timeseries": TABLE}, "timeseries")) == [TABLE]
+    path.unlink()  # refused on Windows while anything has it open
+    assert "timeseries" in tables  # said without reading it
+    assert "replications" not in tables
+    with pytest.raises(FileNotFoundError):
+        RunTables(timeseries=(path, TABLE.schema))

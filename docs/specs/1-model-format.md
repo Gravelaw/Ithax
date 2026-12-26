@@ -652,14 +652,15 @@ The adapter runs every scenario and replication inside `run`, using at most `wor
 `Table` is a pyarrow Arrow table (pyarrow, Apache-2.0, confirmed from the wheel's `LICENSE.txt` by the M2 research note `docs/research/spec-1-plugin-mechanisms.md`).
 A process adapter reports per-replication values and sampled time series only, in the `replications` and `timeseries` table layouts of "Run folder and results"; the manager computes means, half-widths and paired scenario differences.
 An optimization adapter has no replications: it returns `Results.solution`, a dict in the `summary.json` layout of spec 2 "Optimization model layout" (`status`, `objective`, `variables`, `constraints`), and the manager computes no statistics for it.
-`Results(tables: dict[str, Table], warnings: list[Issue], solution: dict | None = None)`; `solution` is set by optimization adapters only.
+`Results(tables: Mapping[str, Table], warnings: list[Issue], solution: dict | None = None)`; `solution` is set by optimization adapters only.
+`tables` may leave each table in the file `run` wrote and read it when it is asked for (`RunTables`); the manager then copies the file into `tables/` and reads it a part at a time, so a table larger than the run's memory limit is never held whole (#813).
 The manager writes `tables/*.parquet`, `summary.json` (adding the fidelity label and warnings to `solution` for an optimization run) and `manifest.json`.
 `Capabilities.parallel_modes` is drawn from `replications`, `threads`, `processes`, `gpu`; an adapter listing `replications` runs them in parallel up to `workers`.
 
 The process adapter (AKS-98): `translate` writes `engine/input.json`, holding the experiment's `id`, `length`, `warmup`, `replications`, `seed` and `record_interval` (times as SI floats), the connections, and for each scenario every component's `id`, `type` and settings, with parameters resolved for that scenario, quantities as SI floats and the catalogue's defaults filled in.
 It leaves out `ui`, `label` and `meta`, so changing them leaves the file byte-equal.
 `run` runs each scenario and replication from its own streams, in the calling process (the run target's worker process) when `workers` is 1 and otherwise in up to `workers` separately started (spawned) processes; the results do not depend on `workers`.
-It writes `engine/output/replications.parquet` and `engine/output/timeseries.parquet` once every replication has finished, and nothing when it is cancelled; `collect` returns both tables.
+It writes `engine/output/replications.parquet` and `engine/output/timeseries.parquet` as the replications finish, in scenario and replication order, each part of a file holding whole replications; both are put in place once every replication has finished, and neither when it is cancelled (#813); `collect` returns both tables.
 Proposed default, owner to confirm.
 
 The optimization adapter (AKS-108): `translate` writes `engine/input.json`, the model's `variables`, `objective` and `constraints` in the model file's layout with every number as a float (no `meta` or `run`, so changing them leaves the file byte-equal; a whole number too large for a float fails the run with E190).
@@ -885,6 +886,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, a large process run (#813, M21a; `docs/decisions/2026-12-26-tables-written-as-replications-finish.md`): "Division of labour" says that `Results.tables` may stay in files, and that the process adapter writes each replication as it finishes.
 - 2026-12-26, a plan that runs out of time (#814, M21a): "Validation issues", E192 also names a solver's time limit reached with no plan.
 - 2026-12-26, a derived table (#548, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes yet): "Tables for the `process` domain" names `convergence`.
 - 2026-12-25, a failure's crew and stop (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): format 0.21; "Versioning" names `crew` and `stop_at_failed`; "Validation issues" adds W208; W201 counts the crew and judges `per_unit` under a schedule, and W206 is silent for spare units a crew moves to.

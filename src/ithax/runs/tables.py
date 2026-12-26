@@ -15,12 +15,14 @@ sees half a file.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import shutil
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import Table
+from ithax.engines.run_tables import RunTables
 from ithax.files import atomic_write, atomic_write_with
 from ithax.strict_json import encode_json
 
@@ -37,22 +39,31 @@ SUMMARY_FILE = "summary.json"
 def write_tables(tables: Mapping[str, Table], folder: Path) -> list[Path]:
     """Writes each table to ``folder/tables/<name>.parquet`` and returns the paths, in the
     order of ``tables``. A name spec 1 does not list, or a table with no ``unit`` column,
-    raises ``ValueError`` before anything is written."""
+    raises ``ValueError`` before anything is written. One that is in a file already
+    (``RunTables``) is copied, not read (#813)."""
     import pyarrow.parquet as pq
 
-    for name, table in tables.items():
+    for name in tables:
         if name not in TABLE_NAMES:
             raise ValueError(f"{name!r} is not a table spec 1 names ({', '.join(TABLE_NAMES)})")
+    if isinstance(tables, RunTables):
+        return [
+            _written(folder, name, partial(shutil.copyfile, tables.path(name))) for name in tables
+        ]
+    for name, table in tables.items():
         if "unit" not in table.column_names:
             raise ValueError(f"table {name!r} has no 'unit' column")
-    paths: list[Path] = []
-    for name, table in tables.items():
-        path = folder / TABLES_FOLDER / f"{name}.parquet"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        plain = table.replace_schema_metadata(None)
-        atomic_write_with(path, partial(pq.write_table, plain))
-        paths.append(path)
-    return paths
+    return [
+        _written(folder, name, partial(pq.write_table, table.replace_schema_metadata(None)))
+        for name, table in tables.items()
+    ]
+
+
+def _written(folder: Path, name: str, writer: Callable[[Path], object]) -> Path:
+    path = folder / TABLES_FOLDER / f"{name}.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_with(path, writer)
+    return path
 
 
 def write_summary(summary: Mapping[str, Any], folder: Path) -> Path:

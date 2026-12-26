@@ -132,7 +132,7 @@ def short_run(tmp_path: Path) -> tuple[ProcessAdapter, Path]:
 def test_a_repeat_run_gives_an_equal_table(tmp_path: Path) -> None:
     adapter, workdir = short_run(tmp_path)
     adapter.run(workdir, lambda progress: None, threading.Event(), 1)
-    first = adapter.collect(workdir).tables
+    first = dict(adapter.collect(workdir).tables)  # read before the files are replaced
     adapter.run(workdir, lambda progress: None, threading.Event(), 1)
     second = adapter.collect(workdir).tables
     assert second["replications"].equals(first["replications"])
