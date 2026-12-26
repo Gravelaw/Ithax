@@ -3,29 +3,80 @@ import { describe, expect, it } from "vitest";
 import { whenText } from "../results/display";
 import { aRun, RID } from "../test/runs";
 import { runNames, sizeText } from "./runNames";
-import { isEven, leftText, secondsLeft, tookSeconds } from "./timeLeft";
+import { isEven, leftText, repeatsOf, secondsLeft, tookSeconds } from "./timeLeft";
+
+const ONE = { count: 100, atOnce: 1 };
+
+/** When each of `durations` ends, `atOnce` going on together. */
+function ends(durations: readonly number[], atOnce: number): number[] {
+  const free = Array.from({ length: atOnce }, () => 0);
+  const ended = durations.map((duration) => {
+    const first = free.indexOf(Math.min(...free));
+    const end = (free[first] ?? 0) + duration;
+    free[first] = end;
+    return end;
+  });
+  return ended.sort((a, b) => a - b);
+}
 
 const size = { scenarios: 1, replications: 30, search: false };
 
 describe("the time left", () => {
   it("is what the rest takes at the pace so far, once there is a pace", () => {
-    expect(secondsLeft(30, 0.5)).toBe(30);
-    expect(secondsLeft(100, 0.05)).toBeCloseTo(1900);
-    expect(secondsLeft(100, 0.04)).toBeNull();
-    expect(secondsLeft(4.9, 0.5)).toBeNull();
-    expect(secondsLeft(30, 1)).toBeNull();
-    expect(secondsLeft(30, Number.NaN)).toBeNull();
+    expect(secondsLeft(30, 0.5, 0, ONE)).toBe(30);
+    expect(secondsLeft(100, 0.05, 0, ONE)).toBeCloseTo(1900);
+    expect(secondsLeft(100, 0.04, 0, ONE)).toBeNull();
+    expect(secondsLeft(4.9, 0.5, 0, ONE)).toBeNull();
+    expect(secondsLeft(30, 1, 0, ONE)).toBeNull();
+    expect(secondsLeft(30, Number.NaN, 0, ONE)).toBeNull();
   });
 
   it("counts down between two reports, and never says less than nothing", () => {
-    expect(secondsLeft(40, 0.5, 10)).toBe(20);
-    expect(secondsLeft(70, 0.5, 40)).toBe(70);
+    expect(secondsLeft(40, 0.5, 10, ONE)).toBe(20);
+    expect(secondsLeft(70, 0.5, 40, ONE)).toBe(70);
+  });
+
+  it("counts the rounds of repeat runs that go on at once", () => {
+    const ten = { count: 10, atOnce: 8 };
+    // The first of a round of eight says that all are nearly done, and that one more round comes.
+    expect(secondsLeft(100, 0.1, 0, ten)).toBe(100);
+    expect(secondsLeft(110, 0.8, 0, ten)).toBe(110);
+    expect(secondsLeft(200, 0.9, 0, ten)).toBeCloseTo(6.25);
+    // All go on at once: the first to end says only that the end is near.
+    expect(secondsLeft(100, 0.25, 0, { count: 4, atOnce: 8 })).toBeNull();
+  });
+
+  it.each([
+    [10, 8],
+    [16, 8],
+    [30, 8],
+    [60, 4],
+    [7, 1],
+  ])("is near the truth when half of %i repeat runs are done, %i at once", (count, atOnce) => {
+    const durations = Array.from({ length: count }, (_, at) => 90 + ((at * 7) % 21));
+    const times = ends(durations, atOnce);
+    const half = Math.ceil(count / 2);
+    const now = times[half - 1] ?? 0;
+    const truth = (times.at(-1) ?? 0) - now;
+    const left = secondsLeft(now, half / count, 0, { count, atOnce }) ?? 0;
+    expect(left / truth).toBeGreaterThan(0.5);
+    expect(left / truth).toBeLessThan(2);
+  });
+
+  it("needs to know how many repeat runs go on at once", () => {
+    const replicating = { started: "", ended: null, at_once: 4 };
+    expect(repeatsOf(aRun({ size, replicating }))).toEqual({ count: 30, atOnce: 4 });
+    expect(repeatsOf(aRun({ size, replicating: { ...replicating, at_once: null } }))?.atOnce).toBe(
+      1,
+    );
+    expect(repeatsOf(aRun({ size, replicating: null }))).toBeNull();
+    expect(repeatsOf(aRun({ size: null, replicating }))).toBeNull();
   });
 
   it("is within a factor of two half way through a minute whose pace is uneven", () => {
     // Half of the repeat runs in 22 s to 38 s of a run of 60 s.
     for (const seconds of [22, 30, 38]) {
-      const left = secondsLeft(seconds, 0.5) ?? 0;
+      const left = secondsLeft(seconds, 0.5, 0, ONE) ?? 0;
       expect(left / (60 - seconds)).toBeGreaterThan(0.5);
       expect(left / (60 - seconds)).toBeLessThan(2);
     }
@@ -68,6 +119,15 @@ describe("what a run is called", () => {
     expect(names.get(RID)).toBe(`${minute}:02`);
     expect(names.get("early")).toBe(`${minute}:31`);
     expect(names.get("late")).toBe(whenText(late));
+  });
+
+  it("is numbered where two were accepted in the same second, as a chain and its model", () => {
+    const member = aRun({ run_id: "member", created: "2026-11-08T10:15:31.046Z" });
+    const names = runNames([
+      aRun({ run_id: "chain", created: "2026-11-08T10:15:31.000Z" }),
+      member,
+    ]);
+    expect(names.get("member")).toBe(`${names.get("chain")} (2)`);
   });
 
   it("says how much it is", () => {

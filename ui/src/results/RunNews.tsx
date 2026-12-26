@@ -2,7 +2,7 @@
  * What happened since the run shown (spec 3 "Results", "The run shown"; issue 592): the model
  * changed, or a newer run goes on or is done, each with a way to it.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { FINAL_STATES, type Run } from "../api/types";
 import { startedRuns } from "../app/RunChip";
@@ -19,6 +19,37 @@ export function newerRun(runs: readonly Run[], rid: string): Run | null {
   return going ?? later.filter(({ state }) => state === "done").at(-1) ?? null;
 }
 
+/** How long the model rests before it is asked whether it is still the one that ran. */
+export const RESTS_MS = 1000;
+
+/** Whether the model has changed since the run, asked again after each change of it while Results
+ * is open: an undo can bring back the model that ran. */
+function useModelChanged(
+  client: ApiClient,
+  rid: string,
+  revision: number | null,
+  isChanged: boolean,
+): boolean {
+  const [changed, setChanged] = useState(isChanged);
+  const asked = useRef<number | null>(null);
+  useEffect(() => {
+    if (revision === null || revision === asked.current) return;
+    const isFirst = asked.current === null;
+    asked.current = revision;
+    if (isFirst) return;
+    let open = true;
+    const timer = window.setTimeout(async () => {
+      const summary = await client.getSummary(rid);
+      if (open && summary.kind === "ok") setChanged(summary.data.model_changed === true);
+    }, RESTS_MS);
+    return () => {
+      open = false;
+      window.clearTimeout(timer);
+    };
+  }, [client, rid, revision]);
+  return changed;
+}
+
 export function RunNews({
   client,
   pid,
@@ -32,7 +63,8 @@ export function RunNews({
   isModelChanged: boolean;
   onGo: (route: Route) => void;
 }) {
-  const { changes } = useRunFeed(client, pid);
+  const { changes, revision } = useRunFeed(client, pid);
+  const hasChanged = useModelChanged(client, rid, revision, isModelChanged);
   const [newer, setNewer] = useState<Run | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run event asks for the runs again
   useEffect(() => {
@@ -48,7 +80,7 @@ export function RunNews({
   const isDone = newer?.state === "done" && !newer.chain;
   return (
     <div role="status">
-      {isModelChanged ? (
+      {hasChanged ? (
         <p className="notice">
           The model has changed since this run, so these are not its numbers now.{" "}
           <button

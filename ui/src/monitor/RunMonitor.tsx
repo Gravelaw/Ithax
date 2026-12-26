@@ -24,7 +24,15 @@ import { clockText, quantity, whenText } from "../results/display";
 import "../results/results.css";
 import { type Live, LiveNumbers, NOTHING_YET, withEvent } from "./LiveNumbers";
 import { runNames, sizeText } from "./runNames";
-import { isEven, leftText, secondsLeft, tookSeconds } from "./timeLeft";
+import {
+  isEven,
+  LEAST_SHARE,
+  leftText,
+  type Repeats,
+  repeatsOf,
+  secondsLeft,
+  tookSeconds,
+} from "./timeLeft";
 
 /** What is said of a run's key numbers, which only a run that is done has: averages with their
  * likely ranges, or a plan's or a deterministic run's own, so it names neither (issue 754). */
@@ -178,7 +186,7 @@ function Monitor({
               <caption className="visually-hidden">Runs of this project, newest first</caption>
               <thead>
                 <tr>
-                  <th scope="col">Started</th>
+                  <th scope="col">Accepted</th>
                   <th scope="col">State</th>
                   <th scope="col">Experiment</th>
                   <th scope="col">Size</th>
@@ -265,10 +273,18 @@ function tookText(run: Run): string {
   return took < 1 ? "under 1 s" : clockText(took);
 }
 
-/** The time since `since`, a time the service gave, told second by second, and the time left of a
- * run by its `progress`, `null` for one whose share done does not say. A screen reader reads
+/** The time since `since`, a time the service gave, told second by second, and the time left by
+ * its `progress` where its `repeats` are known. A screen reader reads
  * them when it comes to them, and is not told each second. */
-function Elapsed({ since, progress }: { since: string; progress: Progress | null }) {
+function Elapsed({
+  since,
+  progress,
+  repeats,
+}: {
+  since: string;
+  progress: Progress;
+  repeats: Repeats | null;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TOLD_MS);
@@ -276,9 +292,9 @@ function Elapsed({ since, progress }: { since: string; progress: Progress | null
   }, []);
   const seconds = (now - Date.parse(since)) / 1000;
   const left =
-    progress === null
+    repeats === null
       ? null
-      : secondsLeft(seconds, progress.fraction, Math.max(0, now - progress.at) / 1000);
+      : secondsLeft(seconds, progress.fraction, Math.max(0, now - progress.at) / 1000, repeats);
   return (
     <>
       <span role="timer" className="elapsed">
@@ -332,7 +348,10 @@ function RunView({
             ...before,
             fraction: event.fraction,
             message: event.message,
-            at: Date.now(),
+            at:
+              event.fraction === before.fraction && event.age_s === undefined
+                ? before.at
+                : Date.now() - (event.age_s ?? 0) * 1000,
           }));
         } else {
           setLive((before) => withEvent(before, event));
@@ -355,6 +374,28 @@ function RunView({
       socket.close();
     };
   }, [client, rid, attempt]);
+
+  // The list was read when the run started, before its first repeat run did, so how many go on at
+  // once is read once there is a share done to tell the time left from.
+  const [read, setRead] = useState<Run | null>(null);
+  const isAsking =
+    progress.state === "running" &&
+    progress.fraction >= LEAST_SHARE &&
+    run !== null &&
+    isEven(run) &&
+    !run.replicating;
+  useEffect(() => {
+    if (!isAsking) return;
+    let open = true;
+    void client.getRun(rid).then((result) => {
+      if (open && result.kind === "ok") setRead(result.data);
+    });
+    return () => {
+      open = false;
+    };
+  }, [client, rid, isAsking]);
+  const repeats =
+    run !== null && isEven(run) ? (repeatsOf(run) ?? (read && repeatsOf(read))) : null;
 
   const limit = run?.time_limit_s ?? null;
   const percent = Math.round(progress.fraction * 100);
@@ -406,7 +447,7 @@ function RunView({
       </p>
       {progress.state === "running" && run?.started ? (
         <p className="muted">
-          Running for <Elapsed since={run.started} progress={isEven(run) ? progress : null} />
+          Running for <Elapsed since={run.started} progress={progress} repeats={repeats} />
           {limit === null ? "" : ` It is stopped after ${quantity(limit, "s")}.`}
         </p>
       ) : null}

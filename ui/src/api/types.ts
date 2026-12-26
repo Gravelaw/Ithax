@@ -455,7 +455,13 @@ export interface StartedRun {
 /** An event of `GET /v1/runs/{rid}/events` (spec 3 "Progress events"). */
 export type RunEvent =
   | { type: "state"; state: RunState }
-  | { type: "progress"; fraction: number; message: string }
+  | {
+      type: "progress";
+      fraction: number;
+      message: string;
+      /** In the first of a stream opened during a run, how long ago the fraction came. */
+      age_s?: number;
+    }
   | {
       /** An option's key numbers so far, from its `finished` repeat runs (issue 116). */
       type: "metrics";

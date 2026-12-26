@@ -4,16 +4,21 @@ import type { Run } from "../api/types";
 import { counted, plural } from "../components/counts";
 import { whenText } from "../results/display";
 
-/** Each run's time of starting to the minute, with the seconds where two share a minute. */
+/** Each run's time to the minute, with the seconds where two share a minute, and a number where
+ * two share a second, as a chain and its first model do. */
 export function runNames(runs: readonly Run[]): ReadonlyMap<string, string> {
   const times = new Map<string, number>();
   for (const { created } of runs) {
     times.set(whenText(created), (times.get(whenText(created)) ?? 0) + 1);
   }
+  const given = new Map<string, number>();
   return new Map(
     runs.map(({ run_id, created }) => {
       const time = whenText(created);
-      return [run_id, (times.get(time) ?? 0) > 1 ? `${time}:${secondsOf(created)}` : time];
+      const name = (times.get(time) ?? 0) > 1 ? `${time}:${secondsOf(created)}` : time;
+      const same = (given.get(name) ?? 0) + 1;
+      given.set(name, same);
+      return [run_id, same > 1 ? `${name} (${counted(same)})` : name];
     }),
   );
 }

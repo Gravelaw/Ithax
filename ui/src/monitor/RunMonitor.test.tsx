@@ -109,7 +109,13 @@ describe("the time a run takes and the list of runs (issue 592)", () => {
     const started = new Date(Date.now() - 30_000).toISOString();
     const ended = new Date(Date.now()).toISOString();
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
-      aRun({ state: "running", started, ended: null, size }),
+      aRun({
+        state: "running",
+        started,
+        ended: null,
+        size,
+        replicating: { started, ended: null, at_once: null },
+      }),
     ]);
     monitor(fake);
     const socket = await runSocket(fake);
@@ -125,6 +131,30 @@ describe("the time a run takes and the list of runs (issue 592)", () => {
     });
     expect(await screen.findByText("Took 30 s.")).toBeVisible();
     expect(screen.queryByText(/left\./)).toBeNull();
+  });
+
+  it("tells the time left from when the share came, on a page opened later", async () => {
+    const started = new Date(Date.now() - 1140_000).toISOString();
+    const four = { scenarios: 1, replications: 4, search: false };
+    const run = aRun({ state: "running", started, ended: null, size: four });
+    // The list was read before the first repeat run started; the run is asked for it.
+    const fake = new FakeService()
+      .answer("GET /v1/projects/p1/runs", [run])
+      .answer(`GET /v1/runs/${RID}`, {
+        ...run,
+        replicating: { started, ended: null, at_once: 1, at_most: null },
+      });
+    monitor(fake);
+    const socket = await runSocket(fake);
+    act(() => {
+      socket.emit({ type: "state", state: "running" });
+      socket.emit({ type: "progress", fraction: 0.25, message: "", age_s: 540 });
+    });
+    expect(await screen.findByText(/About 21 min left\./)).toBeVisible();
+    // The same share told again, with another message, came no later.
+    act(() => socket.emit({ type: "progress", fraction: 0.25, message: "Going on" }));
+    expect(screen.getByText(/About 21 min left\./)).toBeVisible();
+    expect(fake.requested("GET", `/v1/runs/${RID}`)).toHaveLength(1);
   });
 
   it("lists the newest first, by when it started, its experiment and how much it is", async () => {

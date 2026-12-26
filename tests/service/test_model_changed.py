@@ -32,6 +32,8 @@ def test_a_model_written_another_way_is_the_same(tmp_path: Path) -> None:
     now["meta"] = {"name": "Another name"}
     now["components"] = copy.deepcopy(document["components"])
     now["components"][1].update(ui={"x": 3, "y": 4}, label="The till")
+    now["parameters"] = copy.deepcopy(document["parameters"])
+    now["parameters"]["tills"]["description"] = "How many tills are open"
     now["experiments"] = [
         document["experiments"][0],
         {**document["experiments"][1], "replications": 7},

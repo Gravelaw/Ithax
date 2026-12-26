@@ -89,11 +89,15 @@ export function ProjectSession({
 }
 
 /**
- * What the project's events say of its runs: a number that grows at each `run` event, and whether
- * the events were lost, after which nothing more is heard of a run. From the shell's session where it holds
- * one for `pid`, else from a socket of its own (Home, Settings), so a project has one socket.
+ * What the project's events say of its runs and its model: a number that grows at each `run`
+ * event; whether the events were lost, after which nothing more is heard of a run; and the
+ * model's revision, `null` until it is known. From the shell's session where it holds one for
+ * `pid`, else from a socket of its own (Home, Settings), so a project has one socket.
  */
-export function useRunFeed(client: ApiClient, pid: string): { changes: number; isLost: boolean } {
+export function useRunFeed(
+  client: ApiClient,
+  pid: string,
+): { changes: number; isLost: boolean; revision: number | null } {
   const shared = useContext(SharedSession);
   const held = shared?.client === client && shared.pid === pid;
   const session = held ? shared.session : null;
@@ -101,18 +105,25 @@ export function useRunFeed(client: ApiClient, pid: string): { changes: number; i
     session?.subscribe ?? nothing,
     () => session?.getState().runChanges ?? 0,
   );
+  // A session holds 0 until it has read the model.
+  const heldRevision = useSyncExternalStore(
+    session?.subscribe ?? nothing,
+    () => session?.getState().revision || null,
+  );
   const isClosed = useSyncExternalStore(
     session?.subscribe ?? nothing,
     () => (session?.getState().eventsClosed ?? null) !== null,
   );
   const [own, setOwn] = useState(0);
   const [isOwnClosed, setIsOwnClosed] = useState(false);
+  const [ownRevision, setOwnRevision] = useState<number | null>(null);
   useEffect(() => {
     setIsOwnClosed(false);
     if (held) return;
     const socket = client.projectEvents(pid, {
       onEvent: (event) => {
         if (event.type === "run") setOwn((count) => count + 1);
+        else if (event.type === "model") setOwnRevision(event.revision);
       },
       onClose: (code) => {
         if (code !== 1000) setIsOwnClosed(true);
@@ -120,7 +131,11 @@ export function useRunFeed(client: ApiClient, pid: string): { changes: number; i
     });
     return () => socket.close();
   }, [held, client, pid]);
-  return { changes: seen + own, isLost: isClosed || isOwnClosed };
+  return {
+    changes: seen + own,
+    isLost: isClosed || isOwnClosed,
+    revision: held ? heldRevision : ownRevision,
+  };
 }
 
 export function useSession(

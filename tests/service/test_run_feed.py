@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from ithax.service import run_feed
 from ithax.service.run_feed import MAX_CANDIDATES, MAX_SCENARIOS, RunFeed, Snapshot
 
 
@@ -47,6 +48,21 @@ def test_a_listener_gets_the_snapshot_then_every_later_change() -> None:
         {"type": "state", "state": "done"},
     ]
     assert listened(feed, "r") is None  # a final run is no longer live
+
+
+def test_a_stream_opened_later_is_told_how_old_the_share_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [100.0]
+    monkeypatch.setattr("ithax.service.run_feed.time.monotonic", lambda: now[0])
+    feed = RunFeed()
+    feed.begin("r")
+    feed.progress("r", 0.25, "One of four")
+    now[0] = 640.0
+    feed.progress("r", 0.25, "Going on")  # the share is as old as before
+    snapshot = feed.snapshot("r")
+    assert snapshot is not None and snapshot.age_s == 540.0
+    assert run_feed.progress_event(0.25, "", snapshot.age_s)["age_s"] == 540.0
 
 
 def test_a_stream_opened_later_gets_the_latest_numbers_and_the_last_candidates() -> None:

@@ -14,13 +14,44 @@ export function isEven(run: Run): boolean {
   return run.experiment_id !== null && !run.chain && run.size?.search === false;
 }
 
-/** The seconds left of a run that has run for `seconds` and had done `share` when it last said so,
- * `ago` seconds before: it counts down between two reports. `null` while it is too early. */
-export function secondsLeft(seconds: number, share: number, ago = 0): number | null {
+/** A run's repeat runs: how many it has over all its options, and how many go on at once. */
+export interface Repeats {
+  count: number;
+  atOnce: number;
+}
+
+/** The repeat runs of `run`, or `null` while it is not known how many go on at once. */
+export function repeatsOf({ size, replicating }: Run): Repeats | null {
+  if (!size || !replicating) return null;
+  const { scenarios, replications } = size;
+  return { count: scenarios * replications, atOnce: replicating.at_once ?? 1 };
+}
+
+/** What is left after `seconds` by the pace of the repeat runs finished at `at`. They go in rounds
+ * of `atOnce`, which begin together and drift apart, so the last round ends over a while. */
+function leftAt(seconds: number, at: number, finished: number, { count, atOnce }: Repeats): number {
+  const rounds = Math.ceil(finished / atOnce);
+  const each = at / rounds;
+  const drifting = ((count - finished) / atOnce) * each * (1 - 1 / rounds);
+  return Math.max(Math.ceil(count / atOnce) * each, at + drifting) - seconds;
+}
+
+/** The seconds left of a run that has run for `seconds` and had done `share` of its repeat runs
+ * when it last said so, `ago` seconds before: it counts down between two reports. `null` while it
+ * is too early, and when nothing is known of the end but that it is near. */
+export function secondsLeft(
+  seconds: number,
+  share: number,
+  ago: number,
+  repeats: Repeats,
+): number | null {
   if (!(share >= LEAST_SHARE && share < 1 && seconds >= LEAST_SECONDS)) return null;
-  const left = (seconds - ago) / share - seconds;
+  const finished = Math.max(1, Math.round(share * repeats.count));
+  const left = leftAt(seconds, Math.max(0, seconds - ago), finished, repeats);
+  if (left > 0) return left;
   // Past the end it was to have, all that is known is that it was slower than its share said.
-  return left > 0 ? left : seconds / share - seconds;
+  const slower = leftAt(seconds, seconds, finished, repeats);
+  return slower > 0 ? slower : null;
 }
 
 /** "About 35 s left": to 5 s below a minute, and to the minute above. */

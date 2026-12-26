@@ -73,6 +73,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from ithax.engines.adapter import EngineAdapter, FewerAtOnce
 from ithax.engines.registry import installed_engines, select_adapter
 from ithax.files import remove, remove_tree
+from ithax.model.catalogue import DETERMINISTIC_DOMAINS
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import SeedSource, load_text
@@ -607,7 +608,9 @@ class LocalRun:
                 target=self.manifest_target(),
                 seed=None if experiment is None else experiment.seed,
                 chain_inputs=chain_inputs,
-                replications=None if ran is None else ran.replications,
+                replications=None
+                if ran is None or model.domain in DETERMINISTIC_DOMAINS
+                else ran.replications,
                 **_result_fields(model, experiment_id, adapter, columns),
             ),
         )

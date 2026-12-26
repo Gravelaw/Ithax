@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Run } from "../api/types";
 import { FakeService } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
-import { newerRun, RunNews } from "./RunNews";
+import { newerRun, RESTS_MS, RunNews } from "./RunNews";
 
 const going = aRun({ run_id: "going", state: "running" });
 const done = aRun({ run_id: "done" });
@@ -55,4 +55,26 @@ it("says that the model has changed since the run", async () => {
   expect(screen.getByText(/The model has changed since this run/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "See the model" }));
   expect(go).toHaveBeenLastCalledWith({ screen: "canvas", projectId: "p1" });
+});
+
+it("says so as the model changes, and no longer once an undo brings back the one that ran", async () => {
+  const { fake } = news([aRun()]);
+  const change = (revision: number, model_changed: boolean) => {
+    fake.answer(`GET /v1/runs/${RID}/summary`, {
+      summary: {},
+      findings: [],
+      issues: [],
+      model_changed,
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision, client: null }));
+  };
+  await vi.waitFor(() => expect(fake.sockets).toHaveLength(1));
+  // The first tells only which revision there is.
+  change(4, false);
+  change(5, true);
+  const told = /The model has changed since this run/;
+  expect(await screen.findByText(told, undefined, { timeout: 3 * RESTS_MS })).toBeVisible();
+  expect(fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(1);
+  change(6, false);
+  await vi.waitFor(() => expect(screen.queryByText(told)).toBeNull(), { timeout: 3 * RESTS_MS });
 });
