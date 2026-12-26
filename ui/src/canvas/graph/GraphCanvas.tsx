@@ -1274,6 +1274,8 @@ export function GraphCanvas({
               // A selected line stays under the blocks it passes, as every line does.
               elevateEdgesOnSelect={false}
               connectOnClick
+              // Away from the buttons that come at the bottom right.
+              attributionPosition="bottom-left"
             >
               <Background variant={BackgroundVariant.Dots} gap={16 * scale} />
               {carried !== null ? (
