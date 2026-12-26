@@ -16,6 +16,10 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A scenario or a search that changes a parameter no block uses gives a warning, and a ticked "Use
+  parameter" says when no parameter is chosen yet (#887).
+- An agent model whose step is too long is told so after a run, with a step that is short enough;
+  before, only a guess was made from its rates (#1033).
 - While a run goes on, its screen shows each option's key numbers so far, from the repeat runs
   that finished, and a search's trials as they finish; "Pause updates" holds them still (#116).
 - A long run shows its values over time and exports them as CSV, however many rows its table has:
@@ -59,6 +63,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Changed
 
+- Agent models of 1,000 agents and more run many times faster, a run of 10,000 agents about 30
+  times, with the same results for a seed (#1033).
 - A search starts its worker processes once instead of once for every setting, so a short one takes
   about a third of the time, with the same answer; the repeat runs of a population model now use
   every core allowed (#821).

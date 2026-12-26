@@ -40,6 +40,10 @@ FIXTURES = Path(__file__).resolve().parents[1] / "model" / "fixtures" / "edits"
 Json = dict[str, Any]
 
 
+#: What the shop loads with, as in ``tests/model/test_edits.py`` (#887).
+SHOP_CODES = ["W209"]
+
+
 def shop() -> Json:
     loaded: Json = json.loads((FIXTURES / "shop.json").read_text(encoding="utf-8"))
     return loaded
@@ -274,7 +278,8 @@ def test_put_saves_a_model_that_passes_and_increments_the_revision(client: TestC
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"model", "revision", "issues"}
-    assert body == {"model": shop(), "revision": 1, "issues": []}
+    assert [issue["code"] for issue in body.pop("issues")] == SHOP_CODES
+    assert body == {"model": shop(), "revision": 1}
     assert on_disk(client, pid) == (shop(), 1)
     assert client.get(f"/v1/projects/{pid}/model").json() == {"model": shop(), "revision": 1}
     assert [item["model_revision"] for item in client.get("/v1/projects").json()] == [1]
@@ -1005,11 +1010,12 @@ def test_validate_runs_the_schema_and_meaning_passes_then_the_adapter(
         # The meaning pass's warnings, then the adapter's issue. Arrivals about every
         # 1.08 min (the clipped normal) need 1.38 tills of the one there is, under its
         # failure, and of the pool under its rota: W201 at both since #73.
-        assert [issue["code"] for issue in body["issues"]] == ["W201", "W201", "W202", "E300"]
+        warnings = ["W201", "W201", "W202", *SHOP_CODES]
+        assert [issue["code"] for issue in body["issues"]] == [*warnings, "E300"]
         assert adapter.calls == ["Shop"]
         # A write's response carries loading's issues only, not the adapter's.
         response = edit(client, pid, {"edit": "set_label", "id": "till", "label": "X"})
-        assert [issue["code"] for issue in response.json()["issues"]] == ["W201", "W201", "W202"]
+        assert [issue["code"] for issue in response.json()["issues"]] == warnings
         assert adapter.calls == ["Shop"]
 
 
@@ -1054,7 +1060,7 @@ def test_validate_checks_data_references_against_the_project(client: TestClient)
     }
     pid = seeded(client, model)
     body = client.post(f"/v1/projects/{pid}/validate").json()
-    assert [issue["code"] for issue in body["issues"]] == ["E162"]
+    assert [issue["code"] for issue in body["issues"]] == ["E162", *SHOP_CODES]
 
 
 # --- a saved model is loaded once for its check (#696) ---------------------------------

@@ -28,6 +28,7 @@ from ithax.model.model import (
     Scalar,
     SettingValue,
 )
+from ithax.model.references import model_references
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation._common import (
     Expects,
@@ -1234,6 +1235,37 @@ def stop_issues(model: Model) -> list[Issue]:
             issues.append(_stop_issue(index, component, server, (stop, capacity), case))
             break
     return issues
+
+
+def unused_parameter_issues(model: Model) -> list[Issue]:
+    """W209 (#887) for each parameter that a scenario or a search changes and no component uses:
+    every option is then the same model."""
+    if model.domain not in _READS_PARAMETERS:
+        return []
+    used = {item.target for item in model_references(model) if item.kind == "parameter"}
+    changed: dict[str, str] = {}
+    for experiment in model.experiments:
+        of = f"of experiment {_quote(experiment.id)}"
+        for scenario in experiment.scenarios:
+            for name in scenario.set:
+                changed.setdefault(name, f"Scenario {_quote(scenario.id)} {of}")
+        for name in experiment.search.variables if experiment.search else ():
+            changed.setdefault(name, f"The search {of}")
+    return [
+        _issue(
+            "W209",
+            ("parameters", name),
+            f"{changed[name]} changes {_quote(name)}, which no block uses, so it makes no "
+            "difference to the results.",
+            f"Use {_quote(name)} in the setting it stands for, or take it out of the experiment.",
+        )
+        for name in model.parameters
+        if name in changed and name not in used
+    ]
+
+
+#: The domains whose parameters are used by components alone.
+_READS_PARAMETERS = ("process", "system_dynamics", "agent")
 
 
 def _stop_issue(

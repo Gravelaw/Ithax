@@ -1,8 +1,7 @@
 """The canary for Mesa, held below 4 (#572; ``docs/decisions/2026-12-06-mesa-dependency.md``).
 
 It calls Mesa alone, for what the agent engine's draw order relies on (spec 5 "Agent-based
-models"): a failure here after an upgrade means every seeded agent result has moved, or that
-``ithax.engines.agent.wellmixed`` frees its agents wrongly.
+models"): a failure here after an upgrade means every seeded agent result has moved.
 """
 
 from canaries.fresh import run_fresh
@@ -20,7 +19,7 @@ def test_mesa_imports_and_takes_a_numpy_generator() -> None:
     assert done.stdout.strip().startswith("3.")
 
 
-def test_a_model_takes_one_draw_and_its_agents_none() -> None:
+def test_a_model_takes_one_draw() -> None:
     """``mesa.Model`` draws the seed of its ``random`` from the generator, once; the first
     agent's first draw is the next number."""
     code = (
