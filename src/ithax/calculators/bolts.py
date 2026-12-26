@@ -100,11 +100,14 @@ class _Joint:
     def opens_at(self) -> float:
         return self.preload / self.rest
 
+    def opens(self, load: float) -> bool:
+        return load >= self.opens_at
+
     def bolt_load(self, load: float) -> float:
-        return self.preload + self.share * load if load < self.opens_at else load
+        return load if self.opens(load) else self.preload + self.share * load
 
     def left(self, load: float) -> float:
-        return max(self.preload - self.rest * load, 0.0)
+        return 0.0 if self.opens(load) else max(self.preload - self.rest * load, 0.0)
 
 
 def _preload(values: Mapping[str, Any], problems: Problems) -> float | None:
@@ -151,7 +154,9 @@ def _joint(values: Mapping[str, Any], parts: _Parts, preload: float) -> _Joint:
     stiffness = bolt["stiffness"]
     if stiffness is None:
         stiffness = math.pi / 4 * bolt["diameter"] ** 2 * bolt["modulus"] / parts.length
-    first, last = values["load_from"], min(values["load_to"], parts.length)
+    first, last = values["load_from"], values["load_to"]
+    if last >= parts.length * (1 - _ROUNDING):  # the whole thickness, however it was summed
+        last = parts.length
     between = parts.give(first, last)
     outside = parts.give(0, first) + parts.give(last, parts.length)
     whole = between + outside
@@ -166,6 +171,8 @@ def _not_shown(values: Mapping[str, Any], opens: bool) -> tuple[str, ...]:
         "that a design standard is met.",
         "The parts are taken to be wider than the cones of 30 degrees that the bolt squeezes, and "
         "the preload not to fall as the joint settles.",
+        "The two depths at which the load enters decide much, and are the ones given: farther "
+        "apart the bolt feels more of the load, closer together the joint opens sooner.",
     ]
     if values["bolt"]["stiffness"] is None:
         told.append(
@@ -198,7 +205,7 @@ def _bolted_joint(values: Mapping[str, Any], problems: Problems) -> Answer | Non
     bolt_safety = _over(values["bolt"]["proof"], stress)
     opening = _over(joint.opens_at, load)
     least = safety * (1 - _ROUNDING)
-    closed = left > 0 and (opening is None or opening >= least)
+    closed = not joint.opens(load) and (opening is None or opening >= least)
     holds = closed and (bolt_safety is None or bolt_safety >= least)
     return Answer(
         values=(
@@ -215,7 +222,7 @@ def _bolted_joint(values: Mapping[str, Any], problems: Problems) -> Answer | Non
             Value("bolt_stiffness", "Stiffness of the bolt", joint.bolt, "kN/mm"),
             Value("clamped_stiffness", "Stiffness of the parts", joint.clamped, "kN/mm"),
         ),
-        not_shown=_not_shown(values, left == 0 < load),
+        not_shown=_not_shown(values, joint.opens(load) and load > 0),
     )
 
 
@@ -259,8 +266,8 @@ BOLTED_JOINT = Calculator(
             "load_from",
             "First depth of the load in mm",
             Number(0, 1e6),
-            "Below the head, where the load enters the upper parts. 0 and the whole thickness are "
-            "the hardest on the bolt.",
+            "Below the head, where the load enters the upper parts. Farther from the second "
+            "depth is harder on the bolt, closer opens the joint sooner.",
         ),
         Field("load_to", "Second depth of the load in mm", Number(0, 1e6), "For the lower parts."),
         Field("preload", "Preload in N", _FORCE, "Or give the torque.", required=False),

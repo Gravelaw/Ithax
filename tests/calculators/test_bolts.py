@@ -144,6 +144,33 @@ def test_a_joint_that_opens_is_never_safe() -> None:
     assert value(joint(load=opens_at * 0.99, safety=1, bolt={"proof": 1e5}), "holds") == "yes"
 
 
+@settings(max_examples=examples(200))
+@given(preload=st.floats(1, 1e6))
+def test_a_joint_loaded_to_just_its_opening_load_is_open(preload: float) -> None:
+    strong: dict[str, object] = {"proof": 1e5}
+    opens_at = value(joint(preload=preload, load=0), "opens_at")
+    answer = joint(preload=preload, load=opens_at, safety=1, bolt=strong)
+    assert value(answer, "holds") == "no" and value(answer, "clamp_load") == 0
+    assert "The joint opens, so the bolt carries the whole load." in answer.not_shown
+
+
+def test_the_depths_of_the_load_cut_both_ways() -> None:
+    """Farther apart the bolt carries more; closer together the joint opens sooner."""
+    near, far = joint(), joint(load_from=0, load_to=52.0192)
+    assert value(far, "bolt_load") > value(near, "bolt_load")
+    assert value(far, "opens_at") > value(near, "opens_at")
+    assert any("closer together the joint opens sooner" in one for one in near.not_shown)
+
+
+def test_the_whole_thickness_is_told_however_it_is_summed() -> None:
+    """These four add up to a little more than 140.2 in floating point."""
+    parts = [{"thickness": thick, "modulus": 0.001} for thick in (32.6, 58.2, 13.8, 35.6)]
+    answer = joint(bolt={"stiffness": 1e12}, parts=parts, load_from=0, load_to=140.2)
+    assert value(answer, "introduction") == 1
+    expected = 13344.67 * (1 + 1e12 / value(answer, "clamped_stiffness"))
+    assert value(answer, "opens_at") == pytest.approx(expected, rel=1e-12)
+
+
 def test_a_bolt_past_its_proof_strength_does_not_hold() -> None:
     answer = joint(load=0, bolt={"proof": 200})
     assert value(answer, "opening_safety") is None
