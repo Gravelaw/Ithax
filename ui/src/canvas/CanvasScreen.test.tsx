@@ -97,6 +97,9 @@ describe("the Canvas draws the model and nothing else", () => {
     await waitFor(() => expect(screen.getByText("staffs")).toBeInTheDocument());
     expect(screen.getByText("sets hours")).toBeInTheDocument();
     expect(screen.getByText("breaks down")).toBeInTheDocument();
+    for (const name of ["staff staffs pick", "shifts sets hours pick", "breaks breaks down till"]) {
+      expect(screen.getByRole("img", { name })).toBeInTheDocument();
+    }
     expect(screen.getByRole("img", { name: "Overview of the model" })).toBeInTheDocument();
   });
 });

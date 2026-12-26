@@ -672,6 +672,15 @@ def test_a_new_stepped_experiment_takes_the_length_and_step_of_the_first(
 
 
 @pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
+def test_a_new_stepped_experiment_holds_the_length_and_step_it_is_given(domain: str) -> None:
+    times = {"length": "9 d", "time_step": "0.03 d"}
+    model = applied(stepped(domain), {"edit": "set_experiment", "id": "second", **times})
+    rest = {"replications": 30} if domain == "agent" else {}
+    assert model["experiments"][1] == {"id": "second", **times, **rest}
+    assert load_document(model).issues == load_document(stepped(domain)).issues
+
+
+@pytest.mark.parametrize("domain", ["system_dynamics", "agent"])
 @pytest.mark.parametrize("kept", [True, False])
 def test_a_new_stepped_experiment_never_copies_one_the_batch_removed(
     domain: str, kept: bool

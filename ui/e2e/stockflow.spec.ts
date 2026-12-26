@@ -7,6 +7,8 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test as base, expect } from "./fixtures";
+import { addParameter, isTemplate, openEmpty, setExperiment } from "./from-empty";
+import { settled } from "./palette";
 import { REPOSITORY_ROOT, type Service, startService } from "./service";
 
 const test = base.extend<{ service: Service }>({
@@ -97,8 +99,9 @@ test("the drug infusion template is drawn as it is written", async ({ page, serv
 });
 
 test("the template is built by pointer, and runs", async ({ page, service }) => {
-  const { components, ...rest } = infusion();
-  const id = await open(page, service, { ...rest, components: [] });
+  const id = await openEmpty(page, service, infusion());
+  await addParameter(page, { Id: "infusion_rate", Type: "number", Value: "10" });
+  await addParameter(page, { Id: "elimination", Type: "number", Value: "0.2" });
   const area = await page.locator(".canvas-flow").boundingBox();
   if (area === null) throw new Error("no canvas");
   const at = (x: number, y: number): [number, number] => [area.x + x, area.y + y];
@@ -147,11 +150,60 @@ test("the template is built by pointer, and runs", async ({ page, service }) => 
   await rate.press("Enter");
   await saved(page);
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
-  const model = await held(service, id);
-  const plain = (parts: Part[]) => parts.map(({ ui: _, ...part }) => part);
-  expect(plain(model.components)).toEqual(components);
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(page).toHaveURL(/#\/(run|monitor|results)/);
+  await setExperiment(page, [
+    ["Time unit of the model", "h"],
+    ["Unit of Run length", "h"],
+    ["Run length", "48"],
+    ["Unit of Time step", "h"],
+    ["Time step", "0.015625"],
+    ["Unit of Record interval", "h"],
+    ["Record interval", "0.25"],
+    ["Seed", "1"],
+  ]);
+  await isTemplate(page, service, id, infusion());
+});
+
+test("a model without places is drawn once, the same each time, and opening writes nothing", async ({
+  page,
+  service,
+}) => {
+  const sir: Written = JSON.parse(
+    readFileSync(
+      join(REPOSITORY_ROOT, "benchmarks", "spec_5", "sir_system_dynamics", "model.json"),
+      "utf8",
+    ),
+  );
+  expect(sir.components.some(({ ui }) => ui !== undefined)).toBe(false);
+  const id = await open(page, service, sir);
+  // Its first write is the test's own: a new project is revision 0.
+  const unwritten = async () => {
+    const { body } = await service.api("GET", `/v1/projects/${id}/model`);
+    const { model, revision } = body as { model: Written; revision: number };
+    expect(revision).toBe(1);
+    expect(model.components).toEqual(sir.components);
+  };
+  const places = async () => {
+    await expect(node(page, sir.components[0]?.id ?? "")).toBeVisible();
+    await settled(page);
+    return page
+      .locator(".react-flow__node")
+      .evaluateAll((all) =>
+        all.map((one) => [
+          one.getAttribute("data-id"),
+          (one as HTMLElement).style.transform,
+          one.innerHTML.length > 0,
+        ]),
+      );
+  };
+  const first = await places();
+  await unwritten();
+  const ids = first.map(([one]) => one);
+  for (const part of sir.components) expect(ids.filter((one) => one === part.id)).toHaveLength(1);
+  expect(new Set(first.map(([, place]) => place)).size).toBe(first.length);
+  await page.reload();
+  await expect(page.locator("[data-fitted=true]")).toBeVisible();
+  expect(await places()).toEqual(first);
+  await unwritten();
 });
 
 test("a flow's ends are moved, turned round and undone", async ({ page, service }) => {
