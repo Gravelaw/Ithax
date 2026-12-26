@@ -16,6 +16,8 @@ import { ShowAsTable } from "./ShowAsTable";
 /** The most points of a line, and the most rows asked for at once. */
 const LINE_POINTS = 400;
 const LINE_ROWS = 1_000_000;
+/** How long a choice rests before its values are read, as the arrow keys pass many. */
+const SETTLED_MS = 200;
 
 /** The part of `timeseries` that has every metric's name: a row of each in one repeat run. */
 function namesPart(replications: readonly TableRow[] | null): TablePart {
@@ -44,13 +46,15 @@ export function OverTimeValues({
 }) {
   const [names, setNames] = useState<ApiResult<TableRow[]> | null>(null);
   const [picked, setPicked] = useState("");
-  const [read, setRead] = useState<Record<string, ApiResult<TableRow[]>>>({});
+  const [read, setRead] = useState<Record<string, TableRow[]>>({});
+  const [refused, setRefused] = useState<ApiResult<TableRow[]> | null>(null);
   const metrics = useMemo(() => timeseriesMetrics(dataOf(names) ?? []), [names]);
   const metric = metrics.includes(picked) ? picked : (metrics[0] ?? "");
   const points = useMemo(() => linePoints(replications), [replications]);
-  const missing = metric !== "" && read[metric] === undefined;
+  const missing = metric !== "" && read[metric] === undefined && refused === null;
 
   useEffect(() => {
+    if (names !== null) return;
     let open = true;
     void client.getTable(rid, "timeseries", namesPart(replications)).then((result) => {
       if (open) setNames(result);
@@ -58,26 +62,40 @@ export function OverTimeValues({
     return () => {
       open = false;
     };
-  }, [client, rid, replications]);
+  }, [client, rid, replications, names]);
   useEffect(() => {
     if (!missing) return;
     let open = true;
-    void client.getTable(rid, "timeseries", { metric, points }).then((result) => {
-      if (open) setRead((before) => ({ ...before, [metric]: result }));
-    });
+    const ask = async () => {
+      // One more than is shown tells a run of just that many times from a longer one.
+      const result = await client.getTable(rid, "timeseries", { metric, points: points + 1 });
+      if (!open) return;
+      if (result.kind === "ok") setRead((before) => ({ ...before, [metric]: result.data }));
+      else setRefused(result);
+    };
+    const timer = picked === "" ? undefined : window.setTimeout(ask, SETTLED_MS);
+    if (picked === "") void ask();
     return () => {
       open = false;
+      window.clearTimeout(timer);
     };
-  }, [client, rid, metric, points, missing]);
+  }, [client, rid, metric, points, missing, picked]);
 
-  if (names !== null && names.kind !== "ok") return <ServiceProblem result={names} />;
+  if (names !== null && names.kind !== "ok") {
+    return <Refused result={names} onAgain={() => setNames(null)} />;
+  }
   if (names !== null && metrics.length === 0) return null;
   return (
     <OverTimeChart
       metrics={metrics}
       metric={metric}
-      onPick={setPicked}
-      result={read[metric] ?? null}
+      onPick={(name) => {
+        setPicked(name);
+        setRefused(null);
+      }}
+      rows={read[metric] ?? null}
+      refused={refused}
+      onAgain={() => setRefused(null)}
       points={points}
     />
   );
@@ -87,21 +105,36 @@ function dataOf(result: ApiResult<TableRow[]> | null): TableRow[] | null {
   return result?.kind === "ok" ? result.data : null;
 }
 
+/** Why nothing was read, which may pass, as when other files are being read. */
+function Refused({ result, onAgain }: { result: ApiResult<TableRow[]>; onAgain: () => void }) {
+  return (
+    <>
+      <ServiceProblem result={result} />
+      <button type="button" className="secondary" onClick={onAgain}>
+        Read the values again
+      </button>
+    </>
+  );
+}
+
 function OverTimeChart({
   metrics,
   metric,
   onPick,
-  result,
+  rows,
+  refused,
+  onAgain,
   points,
 }: {
   metrics: readonly string[];
   metric: string;
   onPick: (metric: string) => void;
-  result: ApiResult<TableRow[]> | null;
+  rows: TableRow[] | null;
+  refused: ApiResult<TableRow[]> | null;
+  onAgain: () => void;
   points: number;
 }) {
   const light = useRowLight();
-  const rows = dataOf(result);
   const data = useMemo(() => overTime(rows ?? [], metric), [rows, metric]);
   const draw = useMemo(() => overTimeOption(data), [data]);
   const title = `Over time: ${metricWords(metric)}, average of the repeat runs`;
@@ -118,51 +151,47 @@ function OverTimeChart({
           ))}
         </select>
       </label>
-      {rows === null ? (
-        result === null ? (
-          <Waiting why="A long run records many values.">Reading the values over time…</Waiting>
-        ) : (
-          <ServiceProblem result={result} />
-        )
-      ) : (
+      {rows !== null ? (
         <>
           <Chart draw={draw} label={`${title}. Show as table gives the numbers.`} light={light} />
           <p className="chart-caption">
-            {data.times.length < points
+            {data.times.length <= points
               ? "The value at each recorded time"
               : `The value at ${counted(data.times.length)} of the recorded times, evenly spread`}
             , averaged over the repeat runs; the settling-in time is included.
           </p>
-          <ShowAsTable label={title}>
-            <table className="data-table">
-              <caption className="visually-hidden">{title}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Time ({data.timeSymbol})</th>
-                  {data.lines.map((line) => (
-                    <th key={line.scenario} scope="col" className="mono">
-                      {line.scenario}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody {...light.body}>
-                {data.times.map((time, index) => (
-                  <tr key={time} data-row={index}>
-                    <th scope="row">{figures(time, 4)}</th>
-                    {data.lines.map((line) => {
-                      const value = line.values[index] ?? null;
-                      return (
-                        <td key={line.scenario}>{value === null ? "—" : figures(value, 4)}</td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ShowAsTable>
         </>
+      ) : refused !== null ? (
+        <Refused result={refused} onAgain={onAgain} />
+      ) : (
+        <Waiting why="A long run records many values.">Reading the values over time…</Waiting>
       )}
+      <ShowAsTable label={title} isReady={rows !== null}>
+        <table className="data-table">
+          <caption className="visually-hidden">{title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Time ({data.timeSymbol})</th>
+              {data.lines.map((line) => (
+                <th key={line.scenario} scope="col" className="mono">
+                  {line.scenario}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody {...light.body}>
+            {data.times.map((time, index) => (
+              <tr key={time} data-row={index}>
+                <th scope="row">{figures(time, 4)}</th>
+                {data.lines.map((line) => {
+                  const value = line.values[index] ?? null;
+                  return <td key={line.scenario}>{value === null ? "—" : figures(value, 4)}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ShowAsTable>
     </figure>
   );
 }

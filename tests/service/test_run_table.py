@@ -19,11 +19,12 @@ import pyarrow.parquet as pq
 import pytest
 
 from ithax.model import bounded_child
-from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
+from ithax.model.bounded_child import ChildFailed, ChildrenEnded, allow_children, end_children
 from ithax.model.data_files import READER_SECONDS
 from ithax.service import run_table
 from ithax.service.run_table import (
     NO_ROOM,
+    NO_ROOM_STATUS,
     NO_TABLE,
     NOT_STARTED,
     TABLE_LIMITS,
@@ -89,13 +90,31 @@ def test_a_csv_that_is_refused_leaves_no_file(
     assert [left.name for left in tmp_path.iterdir()] == ["table.parquet"]
 
 
-def test_a_disk_with_no_room_for_the_csv_is_said(
+@pytest.mark.parametrize(
+    ("number", "words"),
+    [(errno.ENOSPC, NO_ROOM), (errno.EMFILE, "temporary file for the table's CSV: Why.")],
+)
+def test_no_file_for_the_csv_is_said_with_its_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int, words: str
+) -> None:
+    def fails() -> None:
+        raise OSError(number, "Why")
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", fails)
+    with pytest.raises(UnreadableTable) as caught:
+        write_run_csv(written(tmp_path, replications(1)), NAME)
+    assert words in str(caught.value)
+
+
+def test_a_child_that_could_not_write_a_word_says_the_disk_is_full(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def full() -> None:
-        raise OSError(errno.ENOSPC, "No space left on device")
+    """Review of PR #1041: the table is not called damaged."""
 
-    monkeypatch.setattr(tempfile, "TemporaryFile", full)
+    def child(*_: Any) -> bytes:
+        raise ChildFailed("exit", "status 3", NO_ROOM_STATUS)
+
+    monkeypatch.setattr(run_table, "run_child", child)
     with pytest.raises(UnreadableTable) as caught:
         write_run_csv(written(tmp_path, replications(1)), NAME)
     assert str(caught.value) == NO_ROOM

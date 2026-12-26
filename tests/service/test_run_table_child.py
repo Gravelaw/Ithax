@@ -10,6 +10,7 @@ import json
 import math
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
@@ -21,7 +22,14 @@ import pytest
 from ithax.engines import stepped
 from ithax.engines.process import writer
 from ithax.service import run_table, run_table_child, run_table_part
-from ithax.service.run_table import CANNOT_READ, NO_ROOM, NO_TABLE, WHOLE, UnreadableTable
+from ithax.service.run_table import (
+    CANNOT_READ,
+    NO_ROOM,
+    NO_ROOM_STATUS,
+    NO_TABLE,
+    WHOLE,
+    UnreadableTable,
+)
 from ithax.service.run_table_child import _answer_csv, table_text
 
 NAME = "replications"
@@ -162,6 +170,21 @@ def test_a_csv_the_disk_has_no_room_for_leaves_the_refusal_alone(tmp_path: Path)
     with Full(tmp_path / "answer", "w+") as sink:
         _answer_csv(path, NAME, WHOLE, cast(BinaryIO, sink))
     assert json.loads((tmp_path / "answer").read_bytes()) == {"refused": NO_ROOM}
+
+
+def test_a_csv_the_disk_has_no_room_for_at_all_says_so_by_the_exit_status(tmp_path: Path) -> None:
+    """Review of PR #1041: neither the head nor a refusal can then be written."""
+
+    class Full(io.FileIO):
+        def write(self, data: Any) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    asked = {"path": str(written(tmp_path, replications(1))), "name": NAME, "form": "csv"}
+    source = io.BytesIO(json.dumps({**asked, "part": asdict(WHOLE)}).encode())
+    argv = ["--memory", "1", "--cpu", "1"]
+    with Full(tmp_path / "answer", "w+") as sink:
+        status = run_table_child.main(argv, source, cast(BinaryIO, sink), lambda *_: None)
+    assert status == NO_ROOM_STATUS
 
 
 def test_a_file_that_is_not_parquet_cannot_be_read(tmp_path: Path) -> None:

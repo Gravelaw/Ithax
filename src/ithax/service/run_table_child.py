@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import errno
 import io
 import math
 import sys
@@ -46,11 +45,13 @@ from ithax.service.run_table import (
     MAX_TABLE_ROWS,
     MAX_TEXT_BYTES,
     NO_ROOM,
+    NO_ROOM_STATUS,
     NO_TABLE,
     WHOLE,
     CellKind,
     Part,
     UnreadableTable,
+    is_full,
 )
 from ithax.service.run_table_part import chosen
 from ithax.strict_json import json_text, read_json
@@ -100,8 +101,7 @@ def write_table(
     except (MemoryError, pa.ArrowMemoryError):
         raise UnreadableTable("The table needs more memory to read than is allowed.") from None
     except Exception as failed:  # pyarrow raises many kinds on untrusted bytes
-        full = isinstance(failed, OSError) and failed.errno in (errno.ENOSPC, errno.EDQUOT)
-        raise UnreadableTable(NO_ROOM if full else CANNOT_READ) from None
+        raise UnreadableTable(NO_ROOM if is_full(failed) else CANNOT_READ) from None
 
 
 @dataclass
@@ -312,7 +312,12 @@ def main(
     assert isinstance(asked, dict)
     path, name, part = Path(asked["path"]), asked["name"], Part(**asked["part"])
     if asked["form"] == "csv":
-        _answer_csv(path, name, part, sink)
+        try:
+            _answer_csv(path, name, part, sink)
+        except OSError as failed:
+            if is_full(failed):  # not even for the head, or for a refusal
+                return NO_ROOM_STATUS
+            raise
         return 0
     try:
         text = table_text(path, name, "json", part)

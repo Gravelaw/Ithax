@@ -18,8 +18,8 @@ replications already pass that, so a finished run showed no chart over time and 
   of them can be missed; Results says when not every recorded time is shown. A chart that keeps
   the extremes (largest triangle, or a band) was not chosen: it keeps other times for each
   replication.
-- **Results asks for one value at a time**, at most 400 points of each repeat run, and fewer when
-  there are more than 2,500. It learns the names from one replication's last rows.
+- **Results asks for one value at a time**, at most 401 points of each repeat run, and fewer when
+  there are more than 2,500 (the one beyond 400 tells whether there are more times). It learns the names from one replication's last rows.
 - **CSV goes to a file.** The child writes a batch at a time into a temporary file of the service's,
   sent once it is whole. Passing the rows on as they are written was not chosen: a fault half way
   would be a cut file with status 200, and a slow reader would hold a decode worker's turn.

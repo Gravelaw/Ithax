@@ -11,6 +11,7 @@ imports, holds the limits and the layout, and decodes nothing.
 
 from __future__ import annotations
 
+import errno
 import logging
 import tempfile
 from collections.abc import Mapping
@@ -97,6 +98,8 @@ BUSY = "Ithax is still reading other files. Try again when they are done."
 NO_ROOM = (
     "There is not enough room on the disk for the table's CSV file. Free some room and try again."
 )
+#: What the child ends with when the disk has no room even to say so.
+NO_ROOM_STATUS = 3
 #: The longest first line of an answer: a refusal is one or two sentences.
 _HEAD_BYTES = 1 << 16
 #: A read that failed for a cause that is not known: a damaged file and too little memory can
@@ -124,6 +127,11 @@ class Part:
 
 #: The whole table.
 WHOLE = Part()
+
+
+def is_full(failed: BaseException) -> bool:
+    """Whether ``failed`` says that the disk, or the user's part of it, is full."""
+    return isinstance(failed, OSError) and failed.errno in (errno.ENOSPC, errno.EDQUOT)
 
 
 class UnreadableTable(Exception):
@@ -154,7 +162,8 @@ def write_run_csv(
     try:
         written = tempfile.TemporaryFile()
     except OSError as failed:
-        raise UnreadableTable(NO_ROOM) from failed
+        why = f"Ithax could not make a temporary file for the table's CSV: {failed.strerror}."
+        raise UnreadableTable(NO_ROOM if is_full(failed) else why) from failed
     try:
         _asked_of_child(path, name, "csv", part, limits, written)
         written.seek(0)
@@ -184,6 +193,8 @@ def _asked_of_child(
             raise UnreadableTable(
                 f"The table took more than {limits.wall_seconds:g} s to read."
             ) from None
+        if failed.status == NO_ROOM_STATUS:
+            raise UnreadableTable(NO_ROOM) from None
         known = {"start": NOT_STARTED, "busy": BUSY}
         raise UnreadableTable(known.get(failed.reason, CANNOT_READ)) from None
 

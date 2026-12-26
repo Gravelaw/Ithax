@@ -255,7 +255,9 @@ describe("a run's results", () => {
     );
     expect(screen.queryByRole("table", { name: /^Average wait by component/ })).toBeNull();
     await user.selectOptions(screen.getByRole("combobox", { name: "Value" }), "weld.utilization");
-    expect(screen.getByRole("img", { name: /^Over time: weld: busy share/ })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("img", { name: /^Over time: weld: busy share/ }),
+    ).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: /^Show as table: Over time: weld: busy share/ }),
     );
@@ -636,14 +638,14 @@ describe("the values over time", () => {
     const asked = () => fake.requested("GET", TABLE).map((request) => request.search);
     expect(asked()).toEqual([
       "?format=json&points=1&replication=0",
-      "?format=json&metric=weld.queue_length&points=400",
+      "?format=json&metric=weld.queue_length&points=401",
     ]);
     const value = screen.getByRole("combobox", { name: "Value" });
     await user.selectOptions(value, "weld.utilization");
     await screen.findByRole("img", { name: /^Over time: .*busy|^Over time: .*utili/i });
     await user.selectOptions(value, "weld.queue_length");
     await screen.findByRole("img", { name: /^Over time: .*queue/i });
-    expect(asked().slice(2)).toEqual(["?format=json&metric=weld.utilization&points=400"]);
+    expect(asked().slice(2)).toEqual(["?format=json&metric=weld.utilization&points=401"]);
   });
 
   it("says that it reads, and shows the rest meanwhile", async () => {
@@ -669,13 +671,47 @@ describe("the values over time", () => {
     expect(await screen.findByRole("img", { name: /^Over time/ })).toBeVisible();
   });
 
-  it("says when not every recorded time is shown", async () => {
+  it.each([
+    [400, /^The value at each recorded time/],
+    [401, /^The value at 401 of the recorded times/],
+  ])("says of %d times whether all are shown", async (recorded, words) => {
     const fake = service().on(`GET ${TABLE}`, () => ({
       status: 200,
-      body: Array.from({ length: 400 }, (_, at) => ({ ...TIMESERIES[0], time_s: at })),
+      body: Array.from({ length: recorded }, (_, at) => ({ ...TIMESERIES[0], time_s: at })),
     }));
     show(fake);
-    expect(await screen.findByText(/^The value at 400 of the recorded times/)).toBeVisible();
+    expect(await screen.findByText(words)).toBeVisible();
+  });
+
+  it("reads a refused value again, asked to or when it is picked again", async () => {
+    const fake = service();
+    let isBusy = true;
+    fake.on(`GET ${TABLE}`, (_, url) =>
+      isBusy && url.searchParams.get("metric") === "weld.queue_length"
+        ? { status: 404, body: { error: { code: "E185", message: "Busy." }, issues: [] } }
+        : { status: 200, body: TIMESERIES },
+    );
+    const { user } = show(fake);
+    const value = await screen.findByRole("combobox", { name: "Value" });
+    const queue = () => screen.findByRole("img", { name: /^Over time: .*queue/i });
+    await user.click(await screen.findByRole("button", { name: "Read the values again" }));
+    expect(await screen.findByText("Busy.")).toBeVisible();
+    await user.selectOptions(value, "weld.utilization");
+    await screen.findByRole("img", { name: /^Over time/ });
+    await user.selectOptions(value, "weld.queue_length");
+    expect(await screen.findByText("Busy.")).toBeVisible();
+    isBusy = false;
+    await user.click(screen.getByRole("button", { name: "Read the values again" }));
+    expect(await queue()).toBeVisible();
+  });
+
+  it("keeps the table open when a value not yet read is picked", async () => {
+    const { user } = show(service());
+    await user.click(await screen.findByRole("button", { name: /^Show as table: Over time/ }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Value" }), "weld.utilization");
+    expect(
+      await screen.findByRole("button", { name: /^Hide the table: Over time: weld: busy/ }),
+    ).toBeVisible();
   });
 
   it("asks for fewer points of each of many repeat runs", () => {

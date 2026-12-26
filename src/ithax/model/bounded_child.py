@@ -124,15 +124,19 @@ class ChildLimits:
 class ChildFailed(Exception):
     """The child gave no answer: its turn did not come (``busy``) or it could not start, and
     nothing was read; it ran out of time, answered more than allowed, or ended with another
-    status (an abort, a signal, a limit). ``details`` holds the end of its standard error, for
-    the log only."""
+    status (an abort, a signal, a limit), which ``status`` holds. ``details`` holds the end of
+    its standard error, for the log only."""
 
     def __init__(
-        self, reason: Literal["busy", "start", "time", "answer", "exit"], details: str = ""
+        self,
+        reason: Literal["busy", "start", "time", "answer", "exit"],
+        details: str = "",
+        status: int | None = None,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.details = details
+        self.status = status
 
 
 class ChildrenEnded(Exception):
@@ -435,5 +439,5 @@ def _answer(child: subprocess.Popen[bytes], data: bytes, limits: ChildLimits) ->
     if over.is_set():
         raise ChildFailed("answer", details)
     if child.returncode != 0:
-        raise ChildFailed("exit", f"status {child.returncode}: {details}")
+        raise ChildFailed("exit", f"status {child.returncode}: {details}", child.returncode)
     return bytes(answer)
