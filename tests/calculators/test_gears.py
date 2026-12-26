@@ -133,12 +133,21 @@ def test_unequal_gears_each_wear_their_own_flank(
     pinion: int, gear: int, module: float, angle: float
 ) -> None:
     size = {"pinion": pinion, "gear": gear, "module": module, "angle": angle}
-    answer = life(**size, width=20, power=40, speed=1500, material=3)
+    answer = life(**size, width=20, power=40, speed=1500, material=3, reliability=95)
     expected = [3 * one for one in by_hand(pinion, gear, module, angle)]
     assert column(answer, "tooth_cycles") == pytest.approx(expected, rel=1e-9)
     turns = [1500 * 60, 1500 * 60 * pinion / gear]  # in an hour
     hours = [1e6 * one / speed for one, speed in zip(expected, turns, strict=True)]
     assert column(answer, "tooth_life") == pytest.approx(hours, rel=1e-9)
+    # Survivals multiply: over a gear's teeth, then over the two gears.
+    gears = [one / teeth**0.4 for one, teeth in zip(hours, (pinion, gear), strict=True)]
+    pair = math.fsum(one**-2.5 for one in gears) ** -0.4
+    at_95 = (math.log(0.95) / math.log(0.9)) ** 0.4
+    assert column(answer, "gear_life") == pytest.approx(gears, rel=1e-9)
+    assert value(answer, "pair_life") == pytest.approx(pair, rel=1e-9)
+    assert column(answer, "tooth_life_at") == pytest.approx([at_95 * one for one in hours])
+    assert column(answer, "gear_life_at") == pytest.approx([at_95 * one for one in gears])
+    assert value(answer, "pair_life_at") == pytest.approx(at_95 * pair, rel=1e-9)
 
 
 def test_contact_stress_at_another_ratio() -> None:
