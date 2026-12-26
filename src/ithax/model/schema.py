@@ -38,6 +38,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from ithax.model.catalogue import COMPONENT_TYPES
 from ithax.model.issues import Issue, issue_limit, pointer, quoted
 from ithax.model.migration import FORMAT_VERSION, minor_below, version_issue
 from ithax.model.units import Dimension, QuantityError, parse_quantity, quantity_dimension
@@ -349,40 +350,6 @@ def _older_than(document: Mapping[str, Any], minor: str) -> bool:
     return minor_below(document.get("format_version"), "0", minor)
 
 
-#: Component settings added after format 0.3, with the minor that added each (spec 1
-#: "Versioning"; M19). Each M19 addition adds its row here.
-NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
-    {
-        ("source", "arrival_rate"): "8",
-        ("server", "patience"): "11",
-        ("queue", "patience"): "11",
-        ("failure", "per_unit"): "13",
-        ("failure", "preventive"): "13",
-        ("failure", "speed"): "14",
-        ("store", "review_period"): "15",
-        ("store", "order_up_to"): "15",
-        ("store", "multiples"): "15",
-        ("source", "attributes"): "16",
-        ("server", "priority_attribute"): "16",
-        ("queue", "priority_attribute"): "16",
-        ("branch", "attribute"): "16",
-        ("branch", "matches"): "16",
-        ("server", "learning_rate"): "19",
-        ("resource_pool", "absenteeism"): "20",
-        ("failure", "crew"): "21",
-        ("failure", "stop_at_failed"): "21",
-        ("stock", "can_be_negative"): "22",
-        ("server", "wait_target"): "23",
-        ("queue", "wait_target"): "23",
-        ("sink", "time_target"): "23",
-    }
-)
-#: The domains whose components have rows here and in ``NEWER_TYPES``.
-_NEWER_IN = ("process", "system_dynamics")
-#: Component types added after format 0.3, with the minor that added each (#354).
-NEWER_TYPES: Mapping[str, str] = MappingProxyType({"assemble": "12"})
-
-
 def _version_gates(document: Mapping[str, Any]) -> list[_Problem]:
     """Every E100 for something a later minor added that the file's minor does not have:
     the one list of what each minor added (spec 1 "Versioning")."""
@@ -415,19 +382,22 @@ def newer_minor(document: Mapping[str, Any]) -> str | None:
 
 
 def _newer_settings(document: Mapping[str, Any]) -> list[_Problem]:
-    """E100 for each component type of ``NEWER_TYPES`` and each component setting of
-    ``NEWER_SETTINGS`` in a file whose minor is older than the one that added it: a reader
-    of that minor would not know it."""
-    components = document.get("components")
-    if document.get("domain") not in _NEWER_IN or not isinstance(components, list):
+    """E100 for each component type and each component setting in a file whose minor is
+    older than its ``since`` in the catalogue: a reader of that minor would not know it."""
+    components, domain = document.get("components"), document.get("domain")
+    if not isinstance(domain, str) or not isinstance(components, list):
         return []
+    types = COMPONENT_TYPES.get(domain, {})
     issues: list[_Problem] = []
     for index, component in enumerate(components):
         given = component.get("params") if isinstance(component, dict) else None
         kind = component.get("type") if isinstance(component, dict) else None
         if not isinstance(given, dict) or not isinstance(kind, str):
             continue
-        added = NEWER_TYPES.get(kind)
+        block = types.get(kind)
+        if block is None:
+            continue
+        added = block.since
         if added is not None and _older_than(document, added):
             issues.append(
                 _issue(
@@ -441,7 +411,8 @@ def _newer_settings(document: Mapping[str, Any]) -> list[_Problem]:
             )
             continue
         for key in given:
-            minor = NEWER_SETTINGS.get((kind, key))
+            setting = block.setting(key)
+            minor = None if setting is None else setting.since
             if minor is None or not _older_than(document, minor):
                 continue
             issues.append(

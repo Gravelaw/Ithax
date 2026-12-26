@@ -28,6 +28,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from ithax.model.issues import Issue
@@ -35,6 +36,7 @@ from ithax.model.issues import Issue
 __all__ = [
     "FORMAT_VERSION",
     "MIGRATIONS",
+    "PRE_RELEASES",
     "Migration",
     "MigrationRegistry",
     "MigrationResult",
@@ -45,22 +47,16 @@ __all__ = [
     "version_issue",
 ]
 
-# The format version this reader writes and reads (spec 1 "Versioning"; 0.2 since AKS-123,
-# which added the indexed optimization keys, and 0.3 since #77, which added rate units in
-# a constraint's value, 0.4 since #258, which added set aliases, a term's index and bounds
-# per member, 0.5 since #348, which added nonlinear expressions, 0.6 since #108, which
-# added a search's indifference_zone, 0.7 since #347, which added the solver settings,
-# 0.8 since #352, which added a source's ``arrival_rate``, 0.9 since #349, which added
-# trade_off, 0.10 since #350, which added a search's objectives, and 0.11 since #353,
-# which added ``patience``, 0.15 since #355, which added a store's policy,
-# 0.16 since #358, which added item attributes, and 0.17 since #437, which added the
-# system_dynamics and agent domains (spec 5), and 0.18 since #443, which added chain files
-# (spec 5 "Combining engines"), 0.19 since #781, which added a server's
-# ``learning_rate``, 0.20 since #782, which added a pool's ``absenteeism``, 0.21 since #809,
-# which added a failure's ``crew`` and ``stop_at_failed``, 0.22 since #818, which added a
-# stock's ``can_be_negative``, and 0.23 since #819, which added ``wait_target`` and
-# ``time_target``): it opens any file with the same major version and a minor
-# version no higher than this one.
+#: The format version each pre-release reads (spec 1 "Versioning"; #903). The closing PR that
+#: a pre-release is made from adds its row.
+PRE_RELEASES: Mapping[str, str] = MappingProxyType(
+    {"v0.2.0-alpha.1": "0.18", "v0.2.0-alpha.2": "0.18"}
+)
+# The format version this reader writes and reads: it opens any file with the same major
+# version and a minor version no higher than this one. The first addition to the format after
+# a pre-release takes the next minor, and every later one shares it until the next
+# pre-release; spec 1 "Versioning" lists what each minor added. (0.19 to 0.23 came one for
+# each addition, before that rule.)
 FORMAT_VERSION = "0.23"
 
 # A migration takes a parsed model file of its "from" major (a dict it may change) and

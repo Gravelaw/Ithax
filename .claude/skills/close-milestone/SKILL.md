@@ -27,7 +27,7 @@ These steps come from the build guide's rules 8 to 10 and its "Session procedure
    - Awaiting owner: only blocking questions and owner checks, at most ten, each with its recommended default and the date it applies.
    - Readings: the reversible readings, one line each.
    - Left.
-5. **Spec versions.** Run `python scripts/spec_changes.py "M<n> closed (#<issue>)"`: it raises the version of each spec with change notes once and folds the notes in (rule 6).
+5. **Spec versions.** Run `python scripts/spec_changes.py "M<n> closed (#<issue>)"`: it raises the version of each spec with change notes once and folds the notes in (rule 6). If the close becomes a pre-release, add its row to `PRE_RELEASES` in `src/ithax/model/migration.py` (spec 1 "Versioning").
 6. **Status and tree.** Update the milestone's row in `docs/STATUS.md` in one line: the date, what passes (with counts), the spec versions, and the closing PR. Move the next milestone to "In progress". Run `python scripts/knowledge_tree.py` and commit `docs/TREE.md`.
 7. **Digest.** Send the orchestrating session (or the owner) the digest:
    - the open blocking questions, at most ten, each with a one-line recommendation and its default date;
