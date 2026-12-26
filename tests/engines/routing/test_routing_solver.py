@@ -437,12 +437,15 @@ def test_a_van_with_no_shift_is_in_time_whatever_the_others_shifts(
     assert solve(problem, patience=200).plan is not None
 
 
-@pytest.mark.parametrize("limits", [{"max_time": 1e9}, {"latest": 1e10}])
-def test_a_large_number_for_no_limit_does_not_coarsen_the_clock(limits: dict[str, float]) -> None:
-    day = 30 * 86_400.0
+@pytest.mark.parametrize("day", [0.0, 30 * 86_400.0, 20_813 * 86_400.0])
+@pytest.mark.parametrize("limits", [{"max_time": 3e6}, {"max_time": 1e9}, {"latest": 1e10}])
+def test_a_large_number_for_no_limit_does_not_coarsen_the_clock(
+    limits: dict[str, float], day: float
+) -> None:
+    """Also with a date in seconds since 1970, which is larger than most of them."""
     stops = tuple(
         Stop(f"s{k}", earliest=day + 1000 * k, latest=day + 1000 * k, service=100 / 3)
-        for k in range(8)
+        for k in range(1, 9)
     )
     van = Vehicle("van", "d", "d", **limits)  # type: ignore[arg-type]
     ways = 601.0 * (1 - np.eye(9))

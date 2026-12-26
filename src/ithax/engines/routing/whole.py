@@ -322,13 +322,16 @@ def _units(problem: Problem, ways: Table, travel: Sequence[Table]) -> tuple[_Uni
     )
 
 
-def _timed(problem: Problem, travel: Sequence[Table]) -> tuple[Problem, float]:
-    """``problem`` from the start of its clock, and that moment. A vehicle that may leave at any
-    time has more to spare than a start, a leg and a window are rounded by: some units, each at
-    most twice this part of the largest time there is, which the spare time hardly changes."""
+def _timed(problem: Problem, ways: Table, travel: Sequence[Table]) -> tuple[Problem, float]:
+    """``problem`` from the start of its clock, and that moment, without the limits that no route
+    comes to: a longest time out is only seen as one once the date is gone. A start, a leg and a
+    window lose less than 3 units to rounding, and a unit is at most 2 of ``ROUNDED_STEPS`` parts
+    of the largest time there is, so a vehicle that may leave at any time has 8 to spare."""
     longest = max(float(table.max()) for table in travel)
-    moved, _ = _from_the_start(problem, longest, 0.0)
-    return _from_the_start(problem, longest, 8 * max(longest, *_clock(moved)) / ROUNDED_STEPS)
+    moved = _within(_from_the_start(problem, longest, 0.0)[0], ways, travel)
+    spare = 8 * max(longest, *_clock(moved)) / ROUNDED_STEPS
+    timed, begins = _from_the_start(problem, longest, spare)
+    return _within(timed, ways, travel), begins
 
 
 def _room(problem: Problem, load: tuple[int, int], far: int, long: int) -> _Room:
@@ -369,7 +372,7 @@ def whole(problem: Problem, *, firm: bool = False) -> Whole:
     tables = {speed: problem.travel(v) for speed, v in zip(speeds, problem.vehicles, strict=True)}
     ways, travel = _drivable(problem, list(tables.values()))
     problem = _within(problem, ways, travel)
-    problem, begins = _timed(problem, travel)
+    problem, begins = _timed(problem, ways, travel)
     way, time = _units(problem, ways, travel)
     loads = [
         *(stop.demand for stop in problem.stops),
