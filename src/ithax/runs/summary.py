@@ -76,12 +76,12 @@ def fidelity_label(
     if deterministic:
         return f"{lead}{format_length(length)}"
     percent = f"{confidence * 100:g}"
-    count = f"{replications:,}"
+    count = f"{replications:,} replications"
     if finished is not None:
         fewest, most = min(finished), max(finished)
         some = f"{most:,}" if fewest == most else f"{fewest:,} to {most:,}"
         count = f"{some} of {count}"
-    return f"{lead}{count} replications of {format_length(length)}, {percent}% confidence"
+    return f"{lead}{count} of {format_length(length)}, {percent}% confidence"
 
 
 def _fidelity(model: Model) -> str:

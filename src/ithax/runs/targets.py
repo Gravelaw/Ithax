@@ -809,7 +809,7 @@ class LocalRun:
             self.log("keeping the finished replications raised:\n" + traceback.format_exc())
             remove_tree(self.folder / TABLES_FOLDER)
             return {}
-        self.log(f"kept {partial['finished']} of {partial['planned']} replications")
+        self.log(f"kept {partial['finished']:,} of {partial['planned']:,} replications")
         return {"partial": partial}
 
     def _report_progress(self, fraction: float, message: str) -> None:
