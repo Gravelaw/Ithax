@@ -172,10 +172,7 @@ def _in_pool(
                     _stop_all(stop, pending)
                     return False  # leaving the block waits for the running pairs to stop
                 finished, pending = wait(pending, timeout=POLL_SECONDS, return_when=FIRST_COMPLETED)
-                for future in sorted(finished, key=futures.__getitem__):
-                    outcome = future.result()  # ends at once: wait() returned it done
-                    assert outcome is not None  # only a set stop event gives None
-                    record(futures[future], outcome)
+                _record_ended(finished, futures, record)
         except BaseException:
             # A pair raised (a RunIssue such as E196, or a fault): the other workers stop
             # and the pairs not started are cancelled, so leaving the block does not wait
@@ -183,6 +180,22 @@ def _in_pool(
             _stop_all(stop, pending)
             raise
     return True
+
+
+def _record_ended(
+    ended: set[Future[Outcome | None]],
+    futures: dict[Future[Outcome | None], Task],
+    record: Callable[[Task, Outcome], None],
+) -> None:
+    """Records each ended pair, in order, and lets go of its outcome, which its future holds: a
+    long run's would otherwise stay in memory after they are written (review of PR #1016)."""
+    left = sorted(ended, key=futures.__getitem__, reverse=True)
+    ended.clear()
+    while left:
+        future = left.pop()
+        outcome = future.result()  # ends at once: wait() returned it done
+        assert outcome is not None  # only a set stop event gives None
+        record(futures.pop(future), outcome)
 
 
 def _first_ready(

@@ -11,6 +11,7 @@ so a reader may take the table a part at a time (``ithax.engines.run_tables.tabl
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import TracebackType
@@ -77,21 +78,26 @@ class _File:
             self._writer.write_table(pa.concat_tables(self._parts), row_group_size=self._rows)
         self._parts, self._rows = [], 0
 
-    def finish(self) -> None:
-        """Writes what waits and puts the file in place."""
+    def close(self) -> None:
+        """Writes what waits and the file's end."""
         self._write()
         self._writer.close()
         self._file.close()
+
+    def place(self) -> None:
+        """Puts the closed file in place."""
         move(self._temporary, self._path)
 
     def discard(self) -> None:
-        """Lets go of a file that was not finished, and removes it."""
-        try:
-            if not self._file.closed:
-                self._writer.close()  # it writes its end, for which the disk may have no room
-        finally:
-            self._file.close()
-            remove(self._temporary)
+        """Lets go of a file that was not put in place, and removes it. Closing it writes its end
+        and what is still buffered, for which the disk may have no room: that says nothing about
+        a file to be removed, and would hide why the run stopped (review of PR #1016)."""
+        if not self._file.closed:
+            with contextlib.suppress(OSError):
+                self._writer.close()
+            with contextlib.suppress(OSError):
+                self._file.close()
+        remove(self._temporary)
 
 
 def _repeated(text: str, count: int) -> pa.Array:
@@ -141,8 +147,11 @@ class RunWriter:
         """Puts both files in place, the replications kept so far in them."""
         for task in sorted(self._waiting):
             self._add(task, self._waiting.pop(task))
-        self._replications.finish()
-        self._timeseries.finish()
+        files = self._replications, self._timeseries
+        for file in files:
+            file.close()
+        for file in files:  # once both are whole: a full disk leaves neither
+            file.place()
 
     def _add(self, task: Task, outcome: Outcome) -> None:
         scenario = self._scenarios[task[0]]

@@ -12,6 +12,7 @@ import multiprocessing
 import re
 import threading
 import time
+import weakref
 from concurrent.futures import Future
 from concurrent.futures.process import (
     _ExecutorManagerThread as _ManagerThread,
@@ -26,8 +27,10 @@ from conftest import ModelMaker, line, outcomes, written
 from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import Progress, RunIssue
 from ithax.engines.process import runner
+from ithax.engines.process.replication import Outcome, Task
 from ithax.engines.process.runner import (
     init_worker,
+    run_all,
     run_task,
 )
 from ithax.engines.process.translate import read_input, write_input
@@ -118,6 +121,24 @@ def test_progress_counts_replications_finished_out_of_order(
         "Scenario 1 of 2, replication 2 of 3",
         "Scenario 1 of 2, replication 3 of 3",
     ]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_recorded_outcome_is_let_go_of(
+    make_model: ModelMaker, tmp_path: Path, workers: int
+) -> None:
+    """Review of PR #1016: the samples of a long run stayed in memory after they were written."""
+    engine = two_scenarios(make_model, tmp_path, length="30 min")
+    engine["experiment"]["replications"] = 10
+    given: list[weakref.ref[Any]] = []
+    alive: list[int] = []
+
+    def keep(task: Task, outcome: Outcome) -> None:
+        given.append(weakref.ref(outcome.series))
+        alive.append(sum(series() is not None for series in given))
+
+    run_all(tmp_path, engine, keep, lambda progress: None, threading.Event(), workers)
+    assert len(alive) == 20 and max(alive) <= 2  # this one, and the one recorded before it
 
 
 @pytest.mark.parametrize("workers", [1, 2])

@@ -1,5 +1,7 @@
 """A run's tables written as its replications finish (#813): ``ithax.engines.process.writer``."""
 
+import errno
+import io
 from pathlib import Path
 from typing import Any
 
@@ -94,3 +96,34 @@ def test_samples_are_equal_by_value() -> None:
     assert first == second
     assert first != outcome((0, 6)).series
     assert first != "samples"
+
+
+class FullDisk(io.FileIO):
+    """A file whose disk has no room for more than its first bytes."""
+
+    def write(self, data: Any) -> int:
+        if self.tell() + len(data) > 600:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return super().write(data)
+
+
+@pytest.mark.parametrize("finishes", [False, True])
+def test_a_full_disk_leaves_no_file_and_does_not_hide_why_the_run_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finishes: bool
+) -> None:
+    """Review of PR #1016: neither table, nor a temporary file, is left."""
+    monkeypatch.setattr(
+        Path, "open", lambda path, mode: io.BufferedWriter(FullDisk(path, mode), 100_000)
+    )
+    expected = "No space left" if finishes else "the model stopped"
+    with (
+        pytest.raises((OSError, RuntimeError), match=expected),
+        RunWriter(
+            ENGINE, tmp_path / "replications.parquet", tmp_path / "timeseries.parquet"
+        ) as run,
+    ):
+        run.keep((0, 5), outcome((0, 5)))
+        if finishes:
+            run.finish()
+        raise RuntimeError("the model stopped")
+    assert list(tmp_path.iterdir()) == []
