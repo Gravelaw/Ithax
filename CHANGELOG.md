@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A scenario or a search that changes a parameter no block uses gives a warning, and a ticked "Use
+  parameter" says when no parameter is chosen yet (#887).
 - An agent model whose step is too long is told so after a run, with a step that is short enough;
   before, only a guess was made from its rates (#1033).
 - A stocks-and-flows run warns when a short pulse falls between two steps and is left out (#1024).

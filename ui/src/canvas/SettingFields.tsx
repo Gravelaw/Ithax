@@ -440,6 +440,9 @@ function ParameterLink({
           ))}
         </select>
       ) : null}
+      {on && chosen === null ? (
+        <p className="hint">Not in use yet: choose one, or the number stays.</p>
+      ) : null}
     </div>
   );
 }

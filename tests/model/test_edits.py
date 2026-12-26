@@ -24,8 +24,13 @@ from ithax.service.projects_store import default_model
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "edits"
 
 
+#: What the shop loads with: its scenario changes ``spare``, which no block uses, so that the
+#: edits have a parameter they may remove (#887).
+SHOP_CODES = ["W209"]
+
+
 def shop() -> dict[str, Any]:
-    """A process model that loads with no issues and uses every kind of reference: a
+    """A process model that loads with no issue but ``SHOP_CODES`` and uses every kind of reference: a
     ``$param``, a pool, a schedule and a failure target, a scenario, an objective and a
     constraint (shared with ``tests/service/test_models.py``)."""
     loaded: dict[str, Any] = json.loads((FIXTURES / "shop.json").read_text(encoding="utf-8"))
@@ -66,10 +71,13 @@ def component(model: dict[str, Any], cid: str) -> dict[str, Any]:
     return found
 
 
-def test_the_fixtures_load_with_no_issues() -> None:
-    for model in (shop(), plan()):
-        result = load_document(model)
-        assert result.issues == ()
+def codes(model: dict[str, Any]) -> list[str]:
+    return [issue.code for issue in load_document(model).issues]
+
+
+def test_the_fixtures_load_with_no_other_issues() -> None:
+    assert codes(shop()) == SHOP_CODES
+    assert codes(plan()) == []
 
 
 def test_there_are_nineteen_edit_kinds_in_spec_order() -> None:
@@ -313,14 +321,14 @@ def test_rename_component_rewrites_every_reference() -> None:
     assert component(model, "breakdown")["params"]["target"] == "counter"
     assert model["objectives"][0]["metric"] == "counter.wait.mean"
     assert model["constraints"][0]["metric"] == "counter.utilization"
-    assert load_document(model).issues == ()
+    assert codes(model) == SHOP_CODES
 
 
 def test_rename_component_rewrites_pool_and_schedule_targets() -> None:
     model = applied(shop(), {"edit": "rename_component", "id": "staff", "new_id": "crew"})
     assert component(model, "till")["params"]["pool"] == "crew"
     assert component(model, "shifts")["params"]["target"] == "crew"
-    assert load_document(model).issues == ()
+    assert codes(model) == SHOP_CODES
 
 
 def test_rename_component_leaves_other_names_alone() -> None:
@@ -1384,7 +1392,7 @@ def test_each_later_minor_raises_an_edited_file_to_at_least_its_minor(minor: str
 def test_remove_setting_removes_a_setting_of_params() -> None:
     model = applied(shop(), {"edit": "remove_setting", "id": "till", "path": "/pool"})
     assert "pool" not in component(model, "till")["params"]
-    assert load_document(model).issues == ()
+    assert codes(model) == SHOP_CODES
 
 
 def test_remove_setting_removes_a_nested_value_and_an_array_item() -> None:
@@ -1460,7 +1468,7 @@ def test_removing_a_required_experiment_field_fails_the_schema() -> None:
 def test_remove_parameter_field_removes_a_bound() -> None:
     model = applied(shop(), {"edit": "remove_parameter_field", "id": "tills", "field": "max"})
     assert model["parameters"]["tills"] == {"value": 1, "type": "integer", "min": 1}
-    assert load_document(model).issues == ()
+    assert codes(model) == SHOP_CODES
 
 
 # --- a parameter's unit (#530; spec 5 "Parameters") -------------------------------------

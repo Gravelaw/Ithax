@@ -1026,11 +1026,14 @@ describe("the properties panel", () => {
       [{ edit: "set_setting", id: "server_1", path: "/capacity", value: "two" }],
     ]);
     await user.click(screen.getByRole("checkbox", { name: "Use parameter for Capacity" }));
+    const unused = "Not in use yet: choose one, or the number stays.";
+    expect(screen.getByText(unused)).toBeVisible();
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Parameter for Capacity" }),
       "tills",
     );
     await settled(toolbar);
+    expect(screen.queryByText(unused)).toBeNull();
     expect(service.component("server_1")?.params.capacity).toEqual({ $param: "tills" });
     expect(screen.getByText("= tills")).toBeVisible();
     // Unticking writes the parameter's value in its place.
