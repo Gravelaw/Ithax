@@ -463,7 +463,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (27 open issues with no milestone)
+  - **Backlog** (29 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -487,12 +487,14 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (5 open, 0 closed)
+    - Other (7 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
       - [ ] #982 More statistics calculators: X̄ and s charts, paired measurements, logistic regression
       - [ ] #983 Life data from one column of times and one that says failed or running
       - [ ] #984 Control chart drawing: test the shape of the mark, and a limit at a single point
       - [ ] #1008 More machine calculators: strip tension, roll-bite film, bearings, springs, belts, US units
+      - [ ] #1010 Fuzz: a property test failed
+      - [ ] #1011 Nightly: a performance, package or benchmark run failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
