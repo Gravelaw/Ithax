@@ -2,11 +2,20 @@
  * What every notation of the registry keeps (spec 3 "Canvas behaviour", Notations; issue 580).
  * A notation added to the registry is checked here without a change to this file.
  */
-import { describe, expect, it } from "vitest";
-import type { ComponentType } from "../../api/types";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ComponentType, DomainDescription } from "../../api/types";
 import componentTypes from "../../test/component-types.json";
+import domainsFixture from "../../test/domains.json";
 import { paletteGroups } from "../Palette";
-import { isDeterministic, isDrawn, NOTATIONS, notationOf, nounOf } from "./registry";
+import {
+  isDeterministic,
+  isDrawn,
+  learnDomains,
+  NOTATIONS,
+  notationOf,
+  nounOf,
+  offeredDomains,
+} from "./registry";
 
 const TYPES = componentTypes as unknown as Record<string, ComponentType>;
 const DOMAINS = [...new Set(Object.values(TYPES).map((type) => type.domain))];
@@ -74,5 +83,51 @@ describe("a domain and its notation", () => {
     expect(nounOf("optimization", "objective")).toBe("the goal");
     expect(nounOf("process", "meta")).toBe("meta");
     expect(nounOf("process", "constructor")).toBe("constructor");
+  });
+});
+
+describe("what the service says of a domain", () => {
+  const served = domainsFixture as unknown as Record<string, DomainDescription>;
+  const tides: DomainDescription = {
+    name: "tides",
+    words: "tide table",
+    engine: "moon",
+    component_types: ["harbour"],
+    experiment_kind: { new: {}, stepped: true, deterministic: true, search: false },
+    time_unit: true,
+    model_measures: [],
+  };
+  afterEach(() => learnDomains(undefined));
+
+  it.each(Object.values(served))("agrees with the notation of $name", (domain) => {
+    expect(notationOf(domain.name)).toMatchObject({
+      words: domain.words,
+      stepped: domain.experiment_kind?.stepped ?? false,
+      hasTimeUnit: domain.time_unit,
+      wholeModelMeasures: domain.model_measures.length > 0,
+    });
+    expect(notationOf(domain.name).noExperiments === null).toBe(domain.experiment_kind !== null);
+    expect(isDeterministic(domain.name)).toBe(domain.experiment_kind?.deterministic ?? false);
+  });
+
+  it("is how a domain of an extension is shown", () => {
+    learnDomains({ ...served, tides });
+    expect(notationOf("tides")).toMatchObject({
+      words: "tide table",
+      canvas: "outline",
+      stepped: true,
+      hasTimeUnit: true,
+      noExperiments: null,
+    });
+    expect(isDeterministic("tides")).toBe(true);
+    expect(offeredDomains().map(({ domain }) => domain)).toEqual([
+      ...["process", "optimization", "system_dynamics", "agent"],
+      "tides",
+    ]);
+    expect(offeredDomains().at(-1)?.label).toBe("Tide table");
+    learnDomains({ tides: { ...tides, experiment_kind: null } });
+    expect(notationOf("tides").noExperiments).toContain("no experiments");
+    learnDomains(served);
+    expect(notationOf("tides")).toMatchObject({ words: "tides", stepped: false });
   });
 });

@@ -28,6 +28,7 @@ import { BusyContext, RevisionContext } from "./busy";
 export { useDraft } from "./busy";
 
 import { ModelNotices, ModelTools, useFrame } from "./frame";
+import { learnDomains } from "./notations/registry";
 import { type EditPlan, editsWrite } from "./plans";
 import { ReviewContext, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
@@ -48,12 +49,13 @@ export interface ModelWrites {
   say(text: string): void;
 }
 
-/** `GET /v1/schema`, once per screen. */
+/** `GET /v1/schema`, once per screen, and what it says of the domains without a notation. */
 export function useSchema(client: ApiClient): ApiResult<SchemaBody> | null {
   const [schema, setSchema] = useState<ApiResult<SchemaBody> | null>(null);
   useEffect(() => {
     let live = true;
     void client.getSchema().then((result) => {
+      if (result.kind === "ok") learnDomains(result.data["x-domains"]);
       if (live) setSchema(result);
     });
     return () => {

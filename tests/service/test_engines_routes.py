@@ -19,10 +19,12 @@ from ithax.model.catalogue import (
     SettingKind,
     SettingSpec,
 )
+from ithax.model.domain import PRODUCT_DOMAINS
 from ithax.model.schema import model_schema, published_schema
 from ithax.model.units import Dimension, Quantity
 from ithax.service.engines import (
     COMPONENT_TYPES_KEY,
+    DOMAINS_KEY,
     composed_schema,
     describe_component,
     describe_engine,
@@ -68,7 +70,10 @@ def test_the_schema_is_spec_1s_with_the_component_types(client: TestClient) -> N
     schema = client.get("/v1/schema").json()
     static = published_schema()
     types = schema.pop(COMPONENT_TYPES_KEY)
+    described = schema.pop(DOMAINS_KEY)
     assert schema == static
+    assert [name for name in described] == list(PRODUCT_DOMAINS)
+    assert described["agent"]["component_types"] == list(AGENT_TYPES)
     # Each adapter's types, adapters by name: mesa's, pysd's, then simpy's (#440, #441).
     assert list(types) == [*AGENT_TYPES, *SYSTEM_DYNAMICS_TYPES, *PROCESS_TYPES]
     assert types["server"] == client.get("/v1/schema/components/server").json()

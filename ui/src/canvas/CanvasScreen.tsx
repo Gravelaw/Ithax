@@ -1,12 +1,13 @@
 import { ReactFlowProvider } from "@xyflow/react";
-import { useEffect, useState } from "react";
-import type { ApiClient, ApiResult } from "../api/client";
-import type { Project, SchemaBody } from "../api/types";
+import { useEffect } from "react";
+import type { ApiClient } from "../api/client";
+import type { Project } from "../api/types";
 import type { Route } from "../app/router";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
 import { useSettings } from "../settings/SettingsContext";
 import { GraphCanvas } from "./graph/GraphCanvas";
+import { useSchema } from "./ModelFrame";
 import { agentsGraph } from "./notations/agents/graph";
 import { PlanScreen } from "./notations/plan/PlanScreen";
 import { processGraph } from "./notations/process/graph";
@@ -41,20 +42,6 @@ export function CanvasScreen(props: CanvasProps) {
       <ProjectCanvas {...props} project={props.project} />
     </ReactFlowProvider>
   );
-}
-
-function useSchema(client: ApiClient): ApiResult<SchemaBody> | null {
-  const [schema, setSchema] = useState<ApiResult<SchemaBody> | null>(null);
-  useEffect(() => {
-    let live = true;
-    void client.getSchema().then((result) => {
-      if (live) setSchema(result);
-    });
-    return () => {
-      live = false;
-    };
-  }, [client]);
-  return schema;
 }
 
 function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { project: Project }) {

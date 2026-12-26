@@ -5,23 +5,23 @@
  * more and cannot be dismissed, and once it is gone it reports nothing (review of PR #44).
  */
 import { type FormEvent, useState } from "react";
-import type { ApiResult } from "../api/client";
+import type { ApiClient, ApiResult } from "../api/client";
 import type { Project } from "../api/types";
 import type { ProjectApi, RunProjects } from "../app/projectActions";
-import { NOTATIONS } from "../canvas/notations/registry";
+import { useSchema } from "../canvas/ModelFrame";
+import { offeredDomains } from "../canvas/notations/registry";
 import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
 import { usePendingRequest } from "../components/usePendingRequest";
 
-/** The domains offered, the first chosen at the start. */
-const OFFERED = NOTATIONS.flatMap(({ domain, offer }) => (offer ? [{ domain, ...offer }] : []));
-
 export function NewProjectDialog({
+  client,
   projects,
   onCreated,
   onCancel,
 }: {
+  client: ApiClient;
   /** App's queue of project actions (review of pull request 201). */
   projects: RunProjects;
   /** Opens the project, inside the same action. */
@@ -29,7 +29,10 @@ export function NewProjectDialog({
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const [domain, setDomain] = useState(OFFERED[0]?.domain);
+  // The domains of installed extensions come with the schema; the others are there at once.
+  useSchema(client);
+  const offered = offeredDomains();
+  const [domain, setDomain] = useState(offered[0]?.domain);
   const { busy, run } = usePendingRequest();
   const mounted = useMounted();
   const [refused, setRefused] = useState<ApiResult<Project> | null>(null);
@@ -62,7 +65,7 @@ export function NewProjectDialog({
         </label>
         <fieldset className="choices">
           <legend>What will you model?</legend>
-          {OFFERED.map((choice) => (
+          {offered.map((choice) => (
             <label key={choice.domain} className="choice">
               <input
                 type="radio"
