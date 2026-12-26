@@ -441,7 +441,11 @@ function ParameterLink({
         </select>
       ) : null}
       {on && chosen === null ? (
-        <p className="hint">Not in use yet: choose one, or the number stays.</p>
+        <p className="hint">
+          {ids.length === 0
+            ? "The model has no parameters yet."
+            : `Not in use yet: choose one${value === undefined ? "." : ", or the number stays."}`}
+        </p>
       ) : null}
     </div>
   );
