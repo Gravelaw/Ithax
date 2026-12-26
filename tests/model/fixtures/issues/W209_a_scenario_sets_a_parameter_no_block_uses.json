@@ -1,0 +1,71 @@
+{
+  "format_version": "0.21",
+  "meta": {
+    "name": "Coffee shop"
+  },
+  "domain": "process",
+  "parameters": {
+    "tills": {
+      "value": 1,
+      "type": "integer",
+      "min": 1,
+      "max": 5
+    }
+  },
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "2 min"
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 2,
+        "service": {
+          "dist": "exponential",
+          "mean": "1.5 min"
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "8 h",
+      "scenarios": [
+        {
+          "id": "three",
+          "set": {
+            "tills": 3
+          }
+        }
+      ]
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

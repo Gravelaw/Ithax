@@ -162,6 +162,11 @@ def _agents(document: dict[str, Any], **transition: Any) -> None:
     ]
 
 
+def _scenario_of_an_unused_parameter(document: dict[str, Any]) -> None:
+    document["parameters"] = {"spare": {"value": 1, "type": "integer"}}
+    document["experiments"][0]["scenarios"] = [{"id": "three", "set": {"spare": 3}}]
+
+
 Change = Callable[[dict[str, Any]], None]
 #: Rows every stepped domain reaches with the same change.
 EVERY_DOMAIN: dict[str, tuple[str, Change]] = {
@@ -169,6 +174,7 @@ EVERY_DOMAIN: dict[str, tuple[str, Change]] = {
     "parameter_issues": ("E151", _value_above_max),
     "experiment_issues": ("E170", _confidence_out_of_range),
     "metric_issues": ("E174", _unknown_metric),
+    "unused_parameter_issues": ("W209", _scenario_of_an_unused_parameter),
 }
 FIXTURES: dict[tuple[str, str], tuple[str, Change]] = {
     **{

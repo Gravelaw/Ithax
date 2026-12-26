@@ -314,17 +314,13 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 6 open, 14 closed issues)
+    - **M23f Answers you can trust** (open; 2 open, 18 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #846 Check each engine's answer against its own model, and each pair of features that share capacity
       - Features (1 open, 0 closed)
         - [ ] #1033 Agent models as NumPy arrays: about 80 times faster with the same counts
-      - Fixes and bugs (5 open, 12 closed)
+      - Fixes and bugs (1 open, 16 closed)
         - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
-        - [ ] #1017 Results shows no warning that a run recorded, so a known wrong answer looks right
-        - [ ] #1019 After an update, a chain reuses a part that the older build computed, and a remote host with an older build is accepted
-        - [ ] #1022 Findings: "cannot keep up" after all work was done, and no word when half the customers are lost
-        - [ ] #1023 The comparison headline praises a change that gains nothing or loses customers
         - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
         - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
         - [x] #805 System dynamics answers can be wrong by a factor of 100 at the default step, with no warning
@@ -332,9 +328,13 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [x] #808 Peaks and averages of a stepped model use only the recorded samples
         - [x] #811 Undo can silently erase a change made to model.json outside the app
+        - [x] #1017 Results shows no warning that a run recorded, so a known wrong answer looks right
         - [x] #1018 "Goal change per unit more" is wrong when several limits meet at the best plan
+        - [x] #1019 After an update, a chain reuses a part that the older build computed, and a remote host with an older build is accepted
         - [x] #1020 A plan with blank lower bounds makes a negative amount and is called optimal
         - [x] #1021 A trade-off over whole numbers can list a plan that another plan beats at the same cost
+        - [x] #1022 Findings: "cannot keep up" after all work was done, and no word when half the customers are lost
+        - [x] #1023 The comparison headline praises a change that gains nothing or loses customers
         - [x] #1024 Stock and flow: a dose shorter than the step vanishes without a warning
         - [x] #1025 Stock and flow: clicking the next stock writes its name into the setting just finished
       - Other (0 open, 1 closed)

@@ -49,6 +49,7 @@ from ithax.model.validation.warnings import (
     stop_issues,
     unknown_attribute_issues,
     unreachable_issues,
+    unused_parameter_issues,
 )
 
 __all__ = ["APPLIED", "PASSES", "Pass"]
@@ -116,6 +117,7 @@ PASSES: tuple[Pass, ...] = (
         "#188, option A)",
     ),
     _row(agent_step_issues, APPLIED),
+    _row(unused_parameter_issues, APPLIED),
     _row(silent_source_issues, _NO_BLOCKS + "; W500 reads sources"),
     _row(unknown_attribute_issues, _NO_BLOCKS + "; W501 reads item attributes"),
 )

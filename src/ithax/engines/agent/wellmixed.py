@@ -1,43 +1,33 @@
-"""A well-mixed population model on Mesa (spec 5 "Agent-based models"; #441).
+"""A well-mixed population model on Mesa (spec 5 "Agent-based models"; #441, #1033).
 
-Every agent is a ``mesa.Agent`` of one population, in one of its states. The model is a
-``mesa.Model`` given the replication's generator (``<seed>:<replication>:@agents``), which
-Mesa keeps as ``model.rng``. One ``step`` is spec 5's:
+The model is a ``mesa.Model`` given the replication's generator (``<seed>:<replication>:@agents``),
+which Mesa keeps as ``model.rng``. The agents are one NumPy array that holds the state each is
+in, in creation order, and a step works on whole parts of it at once (owner decision,
+``docs/decisions/2026-12-26-whole-array-steps-in-numpy.md``). One ``step`` is spec 5's:
 
 - the hazards are computed from the counts at the start of the step: a transition's rate
   r, or r * (agents in ``contact``) / ``count``;
 - each agent in a state with transitions leaves it with probability 1 - exp(-H dt), H the
   sum of the hazards out of its state (competing risks), and if it leaves takes
-  transition i with probability rᵢ / H;
+  transition i with probability r_i / H;
 - two draws per agent that can move, one for whether it leaves and one for which
   transition, taken in component order of the populations, then in agent creation order;
 - all moves apply together at the end of the step.
 
-The draws come from ``model.rng`` in one call per step, which numpy gives in the same order
-as one draw at a time. Before the first step, ``mesa.Model`` itself takes one draw from the
-generator, ``integers(int32 max)``, the seed of its ``random``; the first agent's first draw
-is the one after it (``test_one_step_follows_spec_5_draw_by_draw`` works a step by hand).
+NumPy gives the draws of one call in the same order as one draw at a time, so a seed gives the
+counts it gave when each agent was an object of its own. Before the first step, ``mesa.Model``
+itself takes one draw from the generator, ``integers(int32 max)``, the seed of its ``random``;
+the first agent's first draw is the one after it
+(``test_one_step_follows_spec_5_draw_by_draw`` works a step by hand).
 
 ``cancelled`` is asked before the agents are created, before each step and before a step's
-moves are applied, and by the clock within every walk over the agents (``Gate``: whenever
-``CHECK_INTERVAL_S`` has passed, the clock read every ``CLOCK_AGENTS`` agents): creating
-them, counting them, drawing their moves and freeing them (``release``). At each clock
-reading the gate moves what is alive out of the cyclic collector's reach (``gc.freeze``), so
-no collection inside a walk scans the agents, and ``release`` frees them a chunk at a time
-rather than by one long collection (review of PR #509). Three passes are not checked:
-drawing a step's random numbers (one numpy call); applying its moves, kept whole so a
-cancel never leaves a step half applied; and Mesa resizing its agent dict while the agents
-are created (a gap of about 1.1 s was seen in a build of 20,000,000 agents). Measured on
-this code without coverage, the largest gap between two asks was 0.20 s at 1,000,000
-agents and 0.81 s at 10,000,000; releasing took 1.3 s per million agents, asked by the
-clock throughout.
+moves are applied, and within a step after each ``CHUNK`` of agents. The moves are applied
+whole, so a cancel never leaves a step half applied.
 """
 
 from __future__ import annotations
 
-import gc
 import math
-import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -48,59 +38,20 @@ import numpy as np
 
 from ithax.engines.stepped import Recorder
 
-__all__ = [
-    "CHECK_INTERVAL_S",
-    "CLOCK_AGENTS",
-    "Cancelled",
-    "Gate",
-    "Population",
-    "Transition",
-    "WellMixed",
-    "discard",
-    "recorded",
-]
+__all__ = ["CHUNK", "Cancelled", "Crowd", "Population", "Transition", "WellMixed", "recorded"]
 
-#: How often ``cancelled()`` is asked while a model is built or stepped: spec 1 asks for a
-#: check at least once a second. A fixed number of agents is not a fixed time (review of PR
-#: #509: 100,000 agents took over a second on a CI runner under coverage), so the check is
-#: by the clock.
-CHECK_INTERVAL_S = 0.2
-#: The agents handled between two readings of the clock: a few milliseconds of work at most.
-CLOCK_AGENTS = 1_000
+#: The agents worked on at once: their draws take 16 MB, and about 0.1 s at most passed
+#: between two questions whether to stop, at 10,000,000 agents, where spec 1 asks for one a second.
+CHUNK = 1_000_000
+#: The size each population of a ``Crowd`` has at least about: the chance left in a count is about
+#: a millionth of the population.
+CROWD = 10**12
 #: The steps whose counts are held before a ``Recorder`` takes them.
 ROWS = 1_000
 
 
 class Cancelled(Exception):
     """``cancelled()`` was true while the model was built or stepped."""
-
-
-class Gate:
-    """Asks ``cancelled()`` once ``CHECK_INTERVAL_S`` has passed on ``clock`` since it last
-    did, reading the clock every ``CLOCK_AGENTS`` calls of ``tick``; ``ask`` asks at once.
-    Either raises ``Cancelled`` when the answer is yes."""
-
-    def __init__(self, cancelled: Callable[[], bool], clock: Callable[[], float]) -> None:
-        self.cancelled = cancelled
-        self.clock = clock
-        self.calls = 0
-        self.asked_at = clock()
-
-    def ask(self, now: float | None = None) -> None:
-        self.asked_at = self.clock() if now is None else now
-        if self.cancelled():
-            raise Cancelled
-
-    def tick(self) -> None:
-        self.calls += 1
-        if self.calls % CLOCK_AGENTS == 0:
-            # Whatever is alive now is moved out of the collector's reach, so no collection
-            # inside a walk scans millions of agents, which no check can interrupt (review
-            # of PR #509: collections made gaps of 3.3 s at 1e7 agents). ``release`` ends it.
-            gc.freeze()
-            now = self.clock()
-            if now - self.asked_at >= CHECK_INTERVAL_S:
-                self.ask(now)
 
 
 def _never() -> bool:
@@ -124,15 +75,6 @@ class Transition:
     contact: str | None
 
 
-class Person(mesa.Agent):  # type: ignore[misc]  # Mesa ships no type information
-    """One agent: its population and its state."""
-
-    def __init__(self, model: WellMixed, population: str, state: str) -> None:
-        super().__init__(model)
-        self.population = population
-        self.state = state
-
-
 class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type information
     """The populations and transitions of one scenario, in one replication."""
 
@@ -143,90 +85,85 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         step_s: float,
         rng: np.random.Generator,
         cancelled: Callable[[], bool] = _never,
-        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(rng=rng)
-        self.gate = Gate(cancelled, clock)
-        self.populations = tuple(populations)
+        self.cancelled = cancelled
         self.step_s = step_s
-        #: The counts at the start of the next step, when they are already known.
-        self.counted: Counter[tuple[str, str]] | None = None
         self.sizes = {population.id: population.count for population in populations}
-        self.leaving: dict[tuple[str, str], list[Transition]] = {}
+        #: Each (population, state); an agent holds its number in this list.
+        self.keys = [
+            (population.id, state) for population in populations for state in population.states
+        ]
+        numbers = {key: number for number, key in enumerate(self.keys)}
+        self.leaving: dict[int, list[tuple[Transition, int]]] = {}
         for transition in transitions:
-            key = (transition.population, transition.origin)
-            self.leaving.setdefault(key, []).append(transition)
-        # Agent creation order: populations in component order, each in the order of its
-        # states, the counts of ``initial``; the gate is asked first and ticked per agent.
-        self.gate.ask()
-        self.people: list[Person] = []
-        try:
-            for population in populations:
-                for state in population.states:
-                    for _ in range(population.initial.get(state, 0)):
-                        self.gate.tick()
-                        self.people.append(Person(self, population.id, state))
-        except BaseException:  # a cancel or any error: never leave the collector frozen
-            self.release()
-            raise
+            origin = numbers[transition.population, transition.origin]
+            destination = numbers[transition.population, transition.destination]
+            self.leaving.setdefault(origin, []).append((transition, destination))
+        #: How many agents are in each of ``keys``, and how many of them stand for one.
+        self.totals = np.array(
+            [item.initial.get(state, 0) for item in populations for state in item.states],
+            dtype=np.int64,
+        )
+        self.scales = np.ones(len(self.keys), dtype=np.int64)
+        self._ask()
+        self._create()
 
-    def release(self) -> bool:
-        """Free the agents a chunk at a time, each removed from the model so it is freed
-        at once, not by one long collection (review of PR #509: freeing a model of 1e7
-        agents took 4.5 s), then let the collector see objects again (``gc.unfreeze``).
-        False when ``cancelled()`` stopped it part-way; what is left is then freed by the
-        collector, as the run is stopping. The emptied model itself is in a reference
-        cycle with Mesa's agent dict; its owner drops it and collects (``discard``)."""
-        try:
-            while self.people:  # bound: each pass removes up to CLOCK_AGENTS agents
-                chunk = self.people[-CLOCK_AGENTS:]
-                del self.people[-CLOCK_AGENTS:]
-                for person in chunk:
-                    self.gate.tick()
-                    person.remove()
-        except Cancelled:
-            return False
-        finally:
-            gc.unfreeze()
-        return True
+    def _create(self) -> None:
+        """Agent creation order: populations in component order, each in that of its states."""
+        numbers = np.arange(len(self.keys), dtype=np.min_scalar_type(len(self.keys)))
+        self.people = np.repeat(numbers, self.totals)
+
+    def _ask(self) -> None:
+        if self.cancelled():
+            raise Cancelled
 
     def counts(self) -> Counter[tuple[str, str]]:
-        """How many agents are in each (population, state); a walk over every agent, so it
-        ticks the gate."""
-        counts: Counter[tuple[str, str]] = Counter()
-        for person in self.people:
-            self.gate.tick()
-            counts[(person.population, person.state)] += 1
-        return counts
+        """How many agents are in each (population, state)."""
+        return Counter(dict(zip(self.keys, self.totals.tolist(), strict=True)))
 
     def step(self) -> None:
-        """One step, from ``counted`` when the caller has just taken the counts, so that they
-        are not walked twice (Mesa's own ``step`` takes no argument); ``Cancelled`` (with no
-        move applied) when ``cancelled()`` is true before it or at a check by the clock within
-        it (``Gate``)."""
-        self.gate.ask()
-        counts = self.counts() if self.counted is None else self.counted
-        self.counted = None
-        choices = {key: self._choice(key, counts) for key in self.leaving}
-        draws = self.rng.random(2 * sum(counts[key] for key in choices))
-        moves: list[tuple[Person, str]] = []
-        index = 0  # the agents that can move, in creation order, take two draws each
-        for person in self.people:
-            self.gate.tick()
-            choice = choices.get((person.population, person.state))
-            if choice is None:
-                continue
-            leave, which = choice
-            if draws[2 * index] < leave:
-                moves.append((person, _pick(which, draws[2 * index + 1])))
-            index += 1
-        self.gate.ask()  # last chance to stop with no move applied
-        for person, state in moves:
-            person.state = state
+        """One step; ``Cancelled``, with no move applied, when ``cancelled()`` is true before it
+        or at a question within it."""
+        self._ask()
+        counts = self.counts()
+        choices = {number: self._choice(number, counts) for number in self.leaving}
+        chances = np.full(len(self.keys), np.nan)  # NaN: no transition out, and no draw
+        for number, (leave, _) in choices.items():
+            chances[number] = leave
+        moves: list[tuple[np.ndarray, np.ndarray]] = []
+        for start in range(0, len(self.people), CHUNK):
+            moves.append(self._moves(start, chances, choices))
+            self._ask()
+        for agents, states in moves:
+            self.totals -= np.bincount(self.people[agents], minlength=len(self.keys))
+            self.totals += np.bincount(states, minlength=len(self.keys))
+            self.people[agents] = states
+
+    def _moves(
+        self,
+        start: int,
+        chances: np.ndarray,
+        choices: Mapping[int, tuple[float, list[tuple[float, int]]]],
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The agents among the ``CHUNK`` from ``start`` that leave their state, and the state
+        each goes to. The agents that can move take two draws each, in creation order."""
+        people = self.people[start : start + CHUNK]
+        chance = chances[people]
+        able = np.flatnonzero(~np.isnan(chance))
+        draws = self.rng.random((len(able), 2))
+        gone = draws[:, 0] < chance[able]
+        agents, which = able[gone], draws[gone, 1]
+        origins = people[agents]
+        states = np.empty_like(origins)
+        for number, (_, shares) in choices.items():
+            here = origins == number
+            states[here] = _pick(shares, which[here])
+        return agents + start, states
 
     def _choice(
-        self, key: tuple[str, str], counts: Mapping[tuple[str, str], int]
-    ) -> tuple[float, list[tuple[float, str]]]:
+        self, number: int, counts: Mapping[tuple[str, str], int]
+    ) -> tuple[float, list[tuple[float, int]]]:
         """The probability of leaving the state in one step, and each destination's share
         of the hazard (the competing risks out of the state), from the counts at its start.
 
@@ -235,8 +172,8 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         is certain, as 1 - exp(-inf) is, and the shares are taken from the hazards scaled
         by the largest, whose sum is finite."""
         hazards = [
-            (self._hazard(transition, counts), transition.destination)
-            for transition in self.leaving[key]
+            (self._hazard(transition, counts), destination)
+            for transition, destination in self.leaving[number]
         ]
         total = sum(hazard for hazard, _ in hazards)
         if math.isinf(total):
@@ -259,24 +196,38 @@ class WellMixed(mesa.Model):  # type: ignore[misc]  # Mesa ships no type informa
         return hazard if math.isfinite(hazard) else transition.rate_per_s * (share / size)
 
 
-def _pick(shares: Sequence[tuple[float, str]], draw: float) -> str:
-    """The destination whose cumulative share first exceeds ``draw``."""
-    reached = 0.0
-    for share, destination in shares:
-        reached += share
-        if draw < reached:
-            return destination
-    return shares[-1][1]  # rounding left the last share a hair short of 1
+class Crowd(WellMixed):
+    """The same model with populations so large (``CROWD``) that chance leaves no mark, for the
+    check at half the step (``step_check``). Nobody is held one by one: how many of a state's
+    agents leave it for each other state is one draw, which has the distribution that two draws
+    for each of them have together."""
+
+    def _create(self) -> None:
+        factors = {name: max(1, CROWD // size) for name, size in self.sizes.items()}
+        self.sizes = {name: size * factors[name] for name, size in self.sizes.items()}
+        self.scales = np.array([factors[name] for name, _ in self.keys], dtype=np.int64)
+        self.totals = self.totals * self.scales
+
+    def step(self) -> None:
+        self._ask()
+        counts = self.counts()
+        change = np.zeros_like(self.totals)
+        for number in self.leaving:
+            leave, shares = self._choice(number, counts)
+            chances = [leave * share for share, _ in shares]
+            drawn = self.rng.multinomial(self.totals[number], [*chances, 1 - leave])[:-1]
+            change[number] -= drawn.sum()
+            for (_, destination), moved in zip(shares, drawn, strict=True):
+                change[destination] += moved
+        self.totals = self.totals + change
 
 
-def discard() -> None:
-    """Free released models: Mesa keeps each in a reference cycle with its agent dict,
-    and freezing had stopped every full collection, so each replication's model was kept
-    (third review of PR #509: 171 MB a replication at 2,000,000 agents). Called once the
-    model is dropped and before the next is built, whose first clock reading would freeze
-    the dead model for good. Not under the gate, and bounded: with the agents released,
-    only what is still alive is scanned, about 90,000 objects, 0.07 to 0.13 s."""
-    gc.collect()
+def _pick(shares: Sequence[tuple[float, int]], draws: np.ndarray) -> np.ndarray:
+    """For each draw, the destination whose cumulative share first exceeds it; the last one
+    when rounding left the shares a hair short of 1."""
+    reached = np.cumsum([share for share, _ in shares])
+    places = np.searchsorted(reached, draws, side="right")
+    return np.array([state for _, state in shares])[np.minimum(places, len(shares) - 1)]
 
 
 def recorded(
@@ -286,20 +237,15 @@ def recorded(
     population state's count at time 0 and after every step; its statistics start at step
     ``first``. ``None`` once the model's ``cancelled()`` is true, which each step asks
     (``WellMixed.step``)."""
-    keys = [
-        (population.id, state) for population in model.populations for state in population.states
-    ]
-    found = Recorder(len(keys), step_s, record_every, first)
-    rows: list[list[float]] = []
+    found = Recorder(len(model.keys), step_s, record_every, first)
+    rows: list[np.ndarray] = []
     try:
         for step in range(steps + 1):
-            counts = model.counts()
-            rows.append([float(counts.get(key, 0)) for key in keys])
+            rows.append(model.totals / model.scales)
             if len(rows) == ROWS or step == steps:
                 found.add(np.array(rows))
                 rows = []
             if step < steps:
-                model.counted = counts
                 model.step()
     except Cancelled:
         return None
