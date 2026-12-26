@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- Results sets another run beside the one shown: two plans by their goal and the decisions that
+  differ, two simulations on the measures you choose, of one project or two (#800). A finished
+  chain opens the results of its last model (#1027).
 - The Canvas shows the last run on its blocks: how busy each is, the average wait and the
   bottleneck, and says when the model has changed since. Results draws each repeat run as a dot,
   and how the likely range of an average narrows as repeat runs are added (#269).

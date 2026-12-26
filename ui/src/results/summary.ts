@@ -92,6 +92,8 @@ export function kindOf(summary: Summary): RunKind {
   return "optimization";
 }
 
+export const isPlan = (summary: Summary): boolean => kindOf(summary) === "optimization";
+
 export interface Scenario {
   id: string;
   metrics: [string, Estimate][];

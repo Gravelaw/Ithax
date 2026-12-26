@@ -5,7 +5,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Finding, Project } from "../api/types";
+import type { Finding, Project, Summary } from "../api/types";
 import type { Draw } from "../charts/theme";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService } from "../test/fakeModel";
@@ -1168,5 +1168,130 @@ describe("exports", () => {
   it("names the zip after the project, or 'project'", () => {
     expect(fileName({ ...PROJECT, name: "Café: line" })).toBe("Caf__ line");
     expect(fileName({ ...PROJECT, name: null })).toBe("project");
+  });
+});
+
+describe("a chain's results (issue 1027)", () => {
+  const members = [
+    { id: "arrivals", experiment_id: "base", run_id: "first", reused: false },
+    { id: "shop", experiment_id: "base", run_id: RID, reused: false },
+  ];
+  const chain = aRun({ run_id: "chain", experiment_id: null, chain: { members } });
+
+  it("are its last model's, named with the chain", async () => {
+    const fake = service().answer("GET /v1/runs/chain", chain);
+    const { go, user } = show(fake, "chain");
+    const note = await screen.findByText(/^These are the results of Three-machine line/);
+    expect(note).toHaveTextContent("(shop), the last model of the chain arrivals → shop.");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent(`Run: ${RID}`);
+    expect(fake.requested("GET", "/v1/runs/chain/summary")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "See the runs" }));
+    expect(go).toHaveBeenLastCalledWith({
+      screen: "monitor",
+      projectId: "p1",
+      runId: "chain",
+    });
+  });
+
+  it("are shown for the project when the newest finished run is its last model's", async () => {
+    const fake = service()
+      .answer("GET /v1/projects/p1/runs", [chain, aRun({ run_id: "first" }), aRun()])
+      .answer("GET /v1/runs/chain", chain);
+    show(fake, null);
+    expect(await screen.findByText(/^These are the results of/)).toBeVisible();
+  });
+});
+
+describe("another run beside the one shown (issue 800)", () => {
+  const RUNS = "GET /v1/projects/p1/runs";
+  const other = (summary: Summary, findings: Finding[], change = {}) =>
+    service(summary, findings)
+      .answer(RUNS, [
+        aRun({ run_id: "before", created: "2026-11-07T09:00:00Z", ...change }),
+        aRun({ run_id: "stopped", state: "failed" }),
+        aRun(change),
+      ])
+      .answer("GET /v1/projects", [PROJECT, { ...PROJECT, id: "p2", name: "Bakery" }]);
+  const pick = async (fake: FakeService) => {
+    const { user } = show(fake);
+    await user.click(await screen.findByRole("button", { name: "Compare with another run" }));
+    const picker = screen.getByRole("combobox", { name: "Other run" });
+    await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(2));
+    await user.selectOptions(picker, "before");
+    return user;
+  };
+
+  it("sets the goals of two plans and the decisions that differ side by side", async () => {
+    const fake = other(planSummary(), PLAN_FINDINGS, { experiment_id: null }).answer(
+      "GET /v1/runs/before/summary",
+      {
+        summary: { ...planSummary(), objective: 2025, variables: { chairs: 24, tables: 9 } },
+        findings: PLAN_FINDINGS,
+        issues: [],
+      },
+    );
+    await pick(fake);
+    expect(await screen.findByText("1 decision differs, and 1 is the same.")).toBeVisible();
+    const table = screen.getByRole("table", { name: /^The decisions that differ/ });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getByRole("row", { name: /^tables/ })).toHaveTextContent("tables149-5");
+    const goals = screen.getByRole("table", { name: "The goal of the two plans" });
+    expect(within(goals).getAllByRole("row")[1]).toHaveTextContent("2,2002,025-175");
+  });
+
+  it("says what the other run was warned of", async () => {
+    const warning = {
+      code: "W212",
+      severity: "warning",
+      message: "The step is too long.",
+      path: "",
+    };
+    const fake = other(lineSummary(), LINE_FINDINGS).answer("GET /v1/runs/before/summary", {
+      summary: { ...lineSummary(), warnings: [warning] },
+      findings: [],
+      issues: [],
+    });
+    await pick(fake);
+    const warnings = await screen.findByRole("region", { name: "Warnings of the other run" });
+    expect(warnings).toHaveTextContent("The step is too long.");
+  });
+
+  it("sets two simulations side by side on the measures chosen", async () => {
+    const before = lineSummary();
+    const fake = other(lineSummary(), LINE_FINDINGS).answer("GET /v1/runs/before/summary", {
+      summary: {
+        ...before,
+        scenarios: {
+          default: {
+            set: {},
+            metrics: {
+              "weld.wait.mean": { mean: 300, half_width: 30, unit: "s", n: 30 },
+            },
+          },
+        },
+      },
+      findings: [],
+      issues: [],
+    });
+    const user = await pick(fake);
+    await screen.findByRole("table", { name: "The chosen measures of the two runs" });
+    const table = screen.getByRole("table", { name: "The chosen measures of the two runs" });
+    const row = within(table).getByRole("row", { name: /^weld: average wait/ });
+    expect(row).toHaveTextContent("15.7 min ± 2.09 min5 min ± 0.5 min");
+    expect(row).toHaveTextContent("-10.7 min the likely ranges are apart");
+    await user.click(screen.getByText(/^Choose the measures/));
+    await user.click(screen.getByRole("checkbox", { name: "weld: average wait" }));
+    expect(within(table).queryByRole("row", { name: /^weld: average wait/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close the comparison" }));
+    expect(screen.queryByRole("table", { name: /^The chosen measures/ })).toBeNull();
+  });
+
+  it("says when another project has no run to compare with", async () => {
+    const fake = other(lineSummary(), LINE_FINDINGS).answer("GET /v1/projects/p2/runs", []);
+    const { user } = show(fake);
+    await user.click(await screen.findByRole("button", { name: "Compare with another run" }));
+    await screen.findByRole("option", { name: "Bakery" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), "p2");
+    expect(await screen.findByText(/has no other finished run of a simulation/)).toBeVisible();
   });
 });

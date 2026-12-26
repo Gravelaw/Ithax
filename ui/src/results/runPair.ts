@@ -1,0 +1,152 @@
+/**
+ * Two runs beside each other (spec 3 "Results", Compare with another run; issue 800): two plans by
+ * their goal and the decisions that differ, two simulations by chosen measures. They are two runs,
+ * not the options of one, so a difference has no likely range of its own.
+ */
+import type { Estimate, Finding, Summary } from "../api/types";
+import { UNDEFINED } from "./display";
+import { type Units, unitsIn } from "./measureUnits";
+import { goalOf } from "./Plan";
+import type { Cell } from "./sideBySide";
+import {
+  keyNumbersOf,
+  noiseOf,
+  rateUnitOf,
+  type Scenario,
+  type Solution,
+  solutionOf,
+} from "./summary";
+
+export interface Results {
+  summary: Summary;
+  findings: readonly Finding[];
+}
+
+export interface ChangedDecision {
+  name: string;
+  /** `null` where the plan does not have the decision. */
+  before: number | null;
+  after: number | null;
+}
+
+export interface PlanPair {
+  first: Solution;
+  second: Solution;
+  /** What each plan is the best at, where its run told it. */
+  goals: [string | null, string | null];
+  /** Whether the two goals are the same words, so that their values can be set against each other;
+   * `null` where a run did not tell its goal. */
+  sameGoal: boolean | null;
+  /** The largest change first. */
+  changed: ChangedDecision[];
+  /** How many decisions the two plans have alike. */
+  same: number;
+  /** The size up to which a decision, or a change of one, reads as 0. */
+  noise: number;
+}
+
+/** The plans of two runs, each its best for the main goal. */
+export function planPair(one: Results, two: Results): PlanPair {
+  const [first, second] = [solutionOf(one.summary), solutionOf(two.summary)];
+  const goals: PlanPair["goals"] = [goalOf(one.findings), goalOf(two.findings)];
+  const noise = Math.max(noiseOf(first).decisions, noiseOf(second).decisions);
+  const [before, after] = [new Map(first.variables), new Map(second.variables)];
+  const names = [...new Set([...before.keys(), ...after.keys()])];
+  const all = names.map(
+    (name): ChangedDecision => ({
+      name,
+      before: before.get(name) ?? null,
+      after: after.get(name) ?? null,
+    }),
+  );
+  const changed = all.filter(
+    ({ before, after }) => before === null || after === null || Math.abs(after - before) > noise,
+  );
+  const size = (row: ChangedDecision) => Math.abs(changeOf(row) ?? row.after ?? row.before ?? 0);
+  return {
+    first,
+    second,
+    goals,
+    sameGoal: goals.includes(null) ? null : goals[0] === goals[1],
+    changed: changed.sort((a, b) => size(b) - size(a)),
+    same: all.length - changed.length,
+    noise,
+  };
+}
+
+/** What a decision changed by; `null` where one of the plans does not have it. */
+export function changeOf({ before, after }: ChangedDecision): number | null {
+  return before === null || after === null ? null : after - before;
+}
+
+export interface MeasurePair {
+  metric: string;
+  words: string;
+  first: Cell;
+  second: Cell;
+  difference: Cell;
+}
+
+const NONE: Cell = { mean: UNDEFINED, range: "", note: null };
+
+/** Whether two likely ranges share a value; `null` where one of them is not known. */
+export function rangesMeet(one: Estimate, two: Estimate): boolean | null {
+  if (one.mean === null || two.mean === null) return null;
+  if (one.half_width === null || two.half_width === null) return null;
+  return Math.abs(one.mean - two.mean) <= one.half_width + two.half_width;
+}
+
+/** The measures of an option of each of two runs, in the first's order; one that only the second
+ * has comes last. */
+export function measurePairs(
+  [one, first]: [Summary, Scenario],
+  [two, second]: [Summary, Scenario],
+): MeasurePair[] {
+  const isLong = [one, two].some((summary) => rateUnitOf(summary) === "1/d");
+  const units = unitsIn([first, second], isLong ? "1/d" : "1/h");
+  const sides = [first, second].map(
+    (option) =>
+      new Map(keyNumbersOf(option).map(([name, words, found]) => [name, { words, found }])),
+  );
+  const names = new Set(sides.flatMap((side) => [...side.keys()]));
+  return [...names].map((metric) => {
+    const [before, after] = sides.map((side) => side.get(metric));
+    return {
+      metric,
+      words: before?.words ?? after?.words ?? metric,
+      first: cellOf(metric, before?.found, units),
+      second: cellOf(metric, after?.found, units),
+      difference: differenceOf(metric, before?.found, after?.found, units),
+    };
+  });
+}
+
+function cellOf(metric: string, estimate: Estimate | undefined, units: Units): Cell {
+  if (estimate === undefined) return { ...NONE, mean: "not in this run" };
+  return {
+    mean: units.mean(metric, estimate),
+    range: estimate.half_width === null ? "" : units.range(metric, estimate),
+    note: null,
+  };
+}
+
+function differenceOf(
+  metric: string,
+  one: Estimate | undefined,
+  two: Estimate | undefined,
+  units: Units,
+): Cell {
+  if (one === undefined || two === undefined) return NONE;
+  if (one.mean === null || two.mean === null || one.unit !== two.unit) return NONE;
+  const mean = two.mean - one.mean;
+  const meet = rangesMeet(one, two);
+  if (mean === 0 && one.half_width === two.half_width) return { ...NONE, mean: "the same" };
+  const note =
+    meet === null
+      ? "no likely range to judge it by"
+      : meet
+        ? "the likely ranges overlap"
+        : "the likely ranges are apart";
+  const text = units.mean(metric, { mean, half_width: null, unit: one.unit });
+  return { mean: `${mean > 0 ? "+" : ""}${text}`, range: "", note };
+}

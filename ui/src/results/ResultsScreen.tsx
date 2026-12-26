@@ -17,9 +17,11 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import {
+  type ChainMember,
   FINAL_STATES,
   type Project,
   type Run,
+  type Summary,
   type SummaryBody,
   type TableRow,
 } from "../api/types";
@@ -36,6 +38,7 @@ import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
 import { hasResults } from "../monitor/RunMonitor";
 import { useSettings } from "../settings/SettingsContext";
+import { CompareRuns } from "./CompareRuns";
 import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOption } from "./charts";
 import { metricWords, UNDEFINED } from "./display";
 import { KeyNumbers } from "./KeyNumbers";
@@ -124,7 +127,13 @@ function LatestDone({
     );
   }
   if (listed.kind !== "ok") return <ServiceProblem result={listed} />;
-  const done = listed.data.filter((run) => run.state === "done").at(-1);
+  const last = listed.data.filter((run) => run.state === "done").at(-1);
+  // A model that ran in a chain is shown as the chain's, which is what the user started.
+  const chain = listed.data.find(
+    ({ state, chain }) =>
+      state === "done" && chain?.members.some(({ run_id }) => run_id === last?.run_id),
+  );
+  const done = chain ?? last;
   if (done === undefined) {
     return (
       <section className="results-screen" aria-labelledby="results-heading">
@@ -152,6 +161,14 @@ interface Loaded {
   body: SummaryBody;
   /** The model's revision when the summary was asked for, `null` if it was not known. */
   readAt: number | null;
+  /** The chain whose last model's results these are, when a chain was opened (issue 1027). */
+  models: ChainMember[] | null;
+}
+
+/** The run whose results are shown for `run`: itself, or the last model of a chain. */
+async function shownRun(client: ApiClient, run: Run): Promise<ApiResult<Run>> {
+  const last = run.chain?.members.at(-1)?.run_id;
+  return last ? client.getRun(last) : { kind: "ok", status: 200, data: run };
 }
 
 /** One run's results; `key` it by the run id. */
@@ -186,14 +203,25 @@ function RunResults({
         setNotDone(run.data);
         return;
       }
+      const shown = await shownRun(client, run.data);
+      if (!open) return;
+      if (shown.kind !== "ok") {
+        setProblem(shown);
+        return;
+      }
       const readAt = revision.current;
-      const summary = await client.getSummary(rid);
+      const summary = await client.getSummary(shown.data.run_id);
       if (!open) return;
       if (summary.kind !== "ok") {
         setProblem(summary);
         return;
       }
-      setLoaded({ run: run.data, body: summary.data, readAt });
+      setLoaded({
+        run: shown.data,
+        body: summary.data,
+        models: run.data.chain?.members ?? null,
+        readAt,
+      });
     })();
     return () => {
       open = false;
@@ -240,28 +268,31 @@ function RunResults({
     );
   }
   return (
-    <Shown client={client} project={project} rid={rid} loaded={loaded} feed={feed} onGo={onGo} />
+    <Shown client={client} project={project} opened={rid} loaded={loaded} feed={feed} onGo={onGo} />
   );
 }
 
 function Shown({
   client,
   project,
-  rid,
+  opened,
   loaded,
   feed,
   onGo,
 }: {
   client: ApiClient;
   project: Project;
-  rid: string;
+  /** The run the address names: the one shown, or the chain it is the last model of. */
+  opened: string;
   loaded: Loaded;
   feed: ReturnType<typeof useRunFeed>;
   onGo: (route: Route) => void;
 }) {
   // The run of a lesson's exercise shows the prediction and the explanation first (AKS-124).
   const { learning, exit } = useLessonFor(project.id);
-  const { run, body } = loaded;
+  const { run, body, models } = loaded;
+  const rid = run.run_id;
+  const [isComparing, setIsComparing] = useState(false);
   const { summary, findings, issues } = body;
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
@@ -329,10 +360,15 @@ function Shown({
           <button
             type="button"
             className="link"
-            onClick={() => onGo({ screen: "monitor", projectId: project.id, runId: rid })}
+            onClick={() => onGo({ screen: "monitor", projectId: project.id, runId: opened })}
           >
             See the runs
           </button>
+          {isComparing ? null : (
+            <button type="button" className="secondary" onClick={() => setIsComparing(true)}>
+              Compare with another run
+            </button>
+          )}
           {isSimulated ? (
             <>
               <button
@@ -385,12 +421,13 @@ function Shown({
       <RunNews
         client={client}
         pid={project.id}
-        rid={rid}
+        rid={opened}
         feed={feed}
         readAt={loaded.readAt}
         isModelChanged={body.model_changed === true}
         onGo={onGo}
       />
+      {models !== null ? <ChainNote models={models} summary={summary} /> : null}
       {stopped !== null ? <p className="notice">{stopped}</p> : null}
       {warnings.length > 0 ? (
         <section className="problem caution" aria-label="Warnings of this run">
@@ -398,6 +435,16 @@ function Shown({
         </section>
       ) : null}
       <p className="headline-card">{headline(findings, summary)}</p>
+
+      {isComparing ? (
+        <CompareRuns
+          client={client}
+          project={project}
+          run={run}
+          body={body}
+          onClose={() => setIsComparing(false)}
+        />
+      ) : null}
 
       <h2 className="heading" id="findings-heading">
         Findings
@@ -481,6 +528,19 @@ function Shown({
         ))}
       </footer>
     </section>
+  );
+}
+
+/** Which model of a chain the results are of, and where the others' are (issue 1027). */
+function ChainNote({ models, summary }: { models: ChainMember[]; summary: Summary }) {
+  const last = models.at(-1);
+  const name = typeof summary.model === "string" ? summary.model : last?.id;
+  return (
+    <p className="notice">
+      These are the results of {name} (<span className="mono">{last?.id}</span>), the last model of
+      the chain <span className="mono">{models.map(({ id }) => id).join(" → ")}</span>. "See the
+      runs" lists the run of each of its models, with its own results.
+    </p>
   );
 }
 

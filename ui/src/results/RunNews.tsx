@@ -91,8 +91,7 @@ export function RunNews({
       latest = false;
     };
   }, [client, pid, rid, changes]);
-  // A finished chain has no results of its own yet, so it is opened where its models are listed.
-  const isDone = newer?.state === "done" && !newer.chain;
+  const isDone = newer?.state === "done";
   return (
     <div role="status">
       {hasChanged ? (
@@ -109,7 +108,7 @@ export function RunNews({
       ) : null}
       {newer !== null ? (
         <p className="notice">
-          {newer.state === "done" ? "A newer run is done." : "A newer run is in progress."}{" "}
+          {isDone ? "A newer run is done." : "A newer run is in progress."}{" "}
           <button
             type="button"
             className="link"
