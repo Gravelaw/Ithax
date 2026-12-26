@@ -96,6 +96,9 @@ test("Home creates Process and Plan projects and lists them", async ({
       "GET /v1/projects/{pid}/model",
       // Whether a run goes on, for the top bar, and the last answer (issue 845).
       "GET /v1/projects/{pid}/runs",
+      // How many runs go at a time, for the run count on the Canvas (issue 636).
+      "GET /v1/system",
+      "GET /v1/engines",
       "POST /v1/projects/{pid}/validate",
     ]),
   );

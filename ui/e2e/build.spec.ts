@@ -120,7 +120,7 @@ logged(
     const run = page.getByRole("banner").getByRole("button", { name: "Run" });
     await expect(run).not.toHaveAttribute("aria-disabled", "true");
     await run.click();
-    await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
     await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
     await page.getByRole("button", { name: "See the results" }).click();
     await expect(page.locator(".headline-card")).toBeVisible();
