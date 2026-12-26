@@ -118,11 +118,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 15 open, 4 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 13 open, 6 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (12 open, 0 closed)
+      - Features (10 open, 2 closed)
         - [ ] #116 Live key numbers on the Run monitor
         - [ ] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
         - [ ] #270 M21: Embedded fonts and charts in the PDF report
@@ -130,11 +130,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #591 The remote target cannot be set or chosen in the app
         - [ ] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
         - [ ] #593 Results page: one comparison table, quiet trivial numbers, consistent units
-        - [ ] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
         - [ ] #679 Results show the key numbers before the tables have loaded
         - [ ] #819 Percentiles, service levels and what is left unfinished, beside every mean
         - [ ] #820 Show how a station spends its time: working, blocked, starved, down or off shift
-        - [ ] #821 A search keeps its workers: about four times faster with the same result
+        - [x] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
+        - [x] #821 A search keeps its workers: about four times faster with the same result
       - Fixes and bugs (2 open, 2 closed)
         - [ ] #1026 A trade-off never shows the decisions behind its plans
         - [ ] #1027 A finished chain opens an error page instead of results
@@ -220,7 +220,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #783 Calculator screen: a form for each calculator, with the answer and its citation
       - Research (0 open, 1 closed)
         - [x] #778 M24 research note: a formula and a published worked example for each calculator
-    - **M26 Spec 5: design studies and surrogates** (open; 11 open, 0 closed issues)
+    - **M26 Spec 5: design studies and surrogates** (open; 13 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
       - Features (10 open, 0 closed)
@@ -234,6 +234,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #859 Plan the next trials
         - [ ] #926 Add runs to a finished run until the range is narrow enough
         - [ ] #927 Search settings: step, starting guesses and a time limit
+      - Other (2 open, 0 closed)
+        - [ ] #1042 Agents: a population of 10^13 ends a run with a memory error instead of a message
+        - [ ] #1044 Agents: the step check runs before the replications on one core, without a word
     - **M25 Spec 5: physical models** (open; 5 open, 0 closed issues)
       - Features (5 open, 0 closed)
         - [ ] #287 M25: Spec 5 physical and multibody models
@@ -311,22 +314,17 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 11 open, 9 closed issues)
+    - **M23f Answers you can trust** (open; 6 open, 14 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #846 Check each engine's answer against its own model, and each pair of features that share capacity
       - Features (1 open, 0 closed)
         - [ ] #1033 Agent models as NumPy arrays: about 80 times faster with the same counts
-      - Fixes and bugs (10 open, 7 closed)
+      - Fixes and bugs (5 open, 12 closed)
         - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
         - [ ] #1017 Results shows no warning that a run recorded, so a known wrong answer looks right
-        - [ ] #1018 "Goal change per unit more" is wrong when several limits meet at the best plan
         - [ ] #1019 After an update, a chain reuses a part that the older build computed, and a remote host with an older build is accepted
-        - [ ] #1020 A plan with blank lower bounds makes a negative amount and is called optimal
-        - [ ] #1021 A trade-off over whole numbers can list a plan that another plan beats at the same cost
         - [ ] #1022 Findings: "cannot keep up" after all work was done, and no word when half the customers are lost
         - [ ] #1023 The comparison headline praises a change that gains nothing or loses customers
-        - [ ] #1024 Stock and flow: a dose shorter than the step vanishes without a warning
-        - [ ] #1025 Stock and flow: clicking the next stock writes its name into the setting just finished
         - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
         - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
         - [x] #805 System dynamics answers can be wrong by a factor of 100 at the default step, with no warning
@@ -334,6 +332,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [x] #808 Peaks and averages of a stepped model use only the recorded samples
         - [x] #811 Undo can silently erase a change made to model.json outside the app
+        - [x] #1018 "Goal change per unit more" is wrong when several limits meet at the best plan
+        - [x] #1020 A plan with blank lower bounds makes a negative amount and is called optimal
+        - [x] #1021 A trade-off over whole numbers can list a plan that another plan beats at the same cost
+        - [x] #1024 Stock and flow: a dose shorter than the step vanishes without a warning
+        - [x] #1025 Stock and flow: clicking the next stock writes its name into the setting just finished
       - Other (0 open, 1 closed)
         - [x] #971 A finished run sometimes hangs until its time limit
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 4 open, 0 closed issues)

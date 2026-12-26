@@ -402,6 +402,16 @@ button {
   color: var(--color-error);
 }
 
+.problem.caution {
+  border-left-color: var(--color-warning);
+  background: var(--color-warning-bg);
+  color: var(--color-text);
+}
+
+.problem.caution :is(svg, .hint) {
+  color: var(--color-warning);
+}
+
 .issues {
   list-style: none;
   margin: 0;

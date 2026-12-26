@@ -61,7 +61,7 @@ from ithax.runs import remote_host
 from ithax.runs.chain import ChainRun
 from ithax.runs.host_folders import recorded_folder
 from ithax.runs.manager import run_experiment
-from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest
+from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest, result_record
 from ithax.runs.remote import RemoteHost, RemoteRun, _compare
 from ithax.runs.reports import Report, UnreadableReport, decode, encode
 from ithax.runs.tables import SUMMARY_FILE
@@ -530,6 +530,21 @@ def _members_results(folder: Path, raw: bytes) -> bool:
     return failed is None
 
 
+def _reused_results(folder: Path, raw: bytes) -> bool:
+    """A finished run's ``summary.json``, read before a chain takes the run as a member's."""
+    run = folder / "r-1"
+    run.mkdir()
+    (run / MANIFEST_FILE).write_bytes(as_json(MANIFEST))
+    (run / MODEL_FILE).write_bytes(b"{}")
+    (run / SUMMARY_FILE).write_bytes(raw)
+    manifest = read_run_manifest(run)
+    assert manifest is not None and manifest["state"] == "done"
+    record = result_record(manifest)
+    target = SimpleNamespace(result_record=lambda model_file, experiment: record)
+    chain = SimpleNamespace(_target=target, runs_root=folder)
+    return ChainRun._finished(cast(Any, chain), b"{}", "first") is not None
+
+
 def run_table_refusal(folder: Path, raw: bytes) -> str | None:
     """Why ``raw`` is refused as a run's ``replications`` table; ``None`` for one that is read,
     as rows of spec 1's layout."""
@@ -723,10 +738,12 @@ def _hosts_check(raw: bytes) -> bool:
 
 def _hosts_checks() -> tuple[bytes, ...]:
     import ithax
+    from ithax.code_digest import code_sha256
 
     adapter = installed_adapters()["simpy"]
     answer = {
         "product_version": ithax.__version__,
+        "code_sha256": code_sha256(),
         "engines": {adapter.name: adapter.version},
         "cores": HOST_CORES,
     }
@@ -934,6 +951,9 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "member's summary.json": DocumentKind(
         _in_folder(_members_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._keep",)
+    ),
+    "earlier run's summary.json": DocumentKind(
+        _in_folder(_reused_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._finished",)
     ),
     # Each read starts the bounded child process, as the data files' do.
     "run table": DocumentKind(

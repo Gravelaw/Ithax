@@ -41,7 +41,10 @@ _ITEM = (
     "{metric} in scenario {scenario} changed by {percent}% of its mean between the first and "
     "second halves of the observed period"
 )
-_HINT = "Lengthen 'warmup' and run again."
+_HINT = (
+    "If work starts out empty and settles, lengthen 'warmup' and run again. If a queue keeps "
+    "growing, a longer warm-up does not help: add capacity or reduce the arrivals."
+)
 
 
 @dataclass(frozen=True)

@@ -6,9 +6,10 @@ The service reaches a host with the system's ``ssh`` and runs this module there,
 host; ``~`` is the remote user's home, and a relative path is taken from the folder ``ssh``
 starts in (the home folder).
 
-- ``check``: prints ``{"product_version", "engines", "cores"}`` as one JSON line: this
-  host's Ithax version, its installed engine adapters with their versions, and its
-  processor count. The service compares the versions with its own before it creates a run.
+- ``check``: prints ``{"product_version", "code_sha256", "engines", "cores"}`` as one JSON line:
+  this host's Ithax version and the digest of its code, its installed
+  engine adapters with their versions, and its processor count. The service compares the
+  versions and the digest with its own before it creates a run.
 - ``run <folder> [--workers N] [--grace S] [--lease L] [--deadline D]``: reads one archive
   from standard input, the length in bytes as decimal digits and a newline, then a tar
   archive of that length holding ``manifest.json`` and ``engine/``, and extracts it into
@@ -57,6 +58,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 
 import ithax
+from ithax.code_digest import code_sha256
 from ithax.files import remove_tree
 from ithax.runs.exit_codes import CANCEL_FILE, EXIT_DONE, EXIT_ERROR, EXIT_USAGE
 from ithax.runs.groups import end_group
@@ -168,7 +170,8 @@ _LENGTH_DIGITS = 12
 
 
 def check_line(adapters: Mapping[str, EngineAdapter] | None = None) -> str:
-    """The ``check`` command's line: this host's Ithax version, engines and cores."""
+    """The ``check`` command's line: this host's Ithax version and code, engines and
+    cores."""
     # Only here: run, send and remove need no engine, and loading the model layer was most of
     # their start, against a removal's 5 s (#574).
     from ithax.engines.registry import installed_adapters
@@ -176,6 +179,7 @@ def check_line(adapters: Mapping[str, EngineAdapter] | None = None) -> str:
     found = installed_adapters() if adapters is None else adapters
     report = {
         "product_version": ithax.__version__,
+        "code_sha256": code_sha256(),
         "engines": {name: adapter.version for name, adapter in sorted(found.items())},
         "cores": os.cpu_count() or 1,
     }

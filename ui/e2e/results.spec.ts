@@ -546,3 +546,65 @@ test("Use writes a quantity variable as a time, and the model stays valid (revie
   };
   expect(checked.issues.map((issue) => issue.code)).not.toContain("E123");
 });
+
+/** A dose between two steps of 1/4 d (W212), and one more unit of a station than its shift has
+ * (W206): each run ends with a warning in its summary. */
+function warned(): [string, Record<string, unknown>][] {
+  const dose = "if_then_else(time < 1.3, 0, if_then_else(time < 1.35, 100, 0))";
+  const pulse = {
+    format_version: "0.17",
+    meta: { name: "Dose" },
+    domain: "system_dynamics",
+    time_unit: "d",
+    components: [
+      { id: "level", type: "stock", params: { initial: "1" } },
+      { id: "fill", type: "flow", params: { from: null, to: "level", rate: dose } },
+    ],
+    experiments: [{ id: "base", length: "3 d", time_step: "0.25 d" }],
+  };
+  const spare = example("examples", "coffee_shop.json") as {
+    components: { id: string; type: string; params: Record<string, unknown> }[];
+    experiments: Record<string, unknown>[];
+  };
+  const till = spare.components.find(({ type }) => type === "server");
+  if (till === undefined) throw new Error("the coffee shop has no server");
+  till.params.capacity = 2;
+  spare.components.push({
+    id: "shifts",
+    type: "schedule",
+    params: { target: till.id, period: "8 h", shifts: [{ start: "0 h", end: "8 h", capacity: 1 }] },
+  });
+  spare.experiments = [{ id: "base", length: "8 h", warmup: "0 s", replications: 2 }];
+  return [
+    ["W212", pulse],
+    ["W206", spare],
+  ];
+}
+
+for (const [code, model] of warned()) {
+  test(`every warning of a run is on Results and in the side panel: ${code}`, async ({
+    page,
+    service,
+  }) => {
+    const pid = await openProject(page, service, code, model);
+    const rid = await run(page);
+    await done(page);
+    const { summary } = (await service.api("GET", `/v1/runs/${rid}/summary`)).body as {
+      summary: { warnings: { code: string; message: string }[] };
+    };
+    expect(summary.warnings.map((warning) => warning.code)).toContain(code);
+    await page.getByRole("button", { name: "See the results" }).click();
+    const warnings = page.getByRole("region", { name: "Warnings of this run" });
+    for (const { message } of summary.warnings) await expect(warnings).toContainText(message);
+    await expect(page.locator(".headline-card")).toContainText(
+      code === "W212" ? "this run gives no answer yet" : /./,
+    );
+    const scan = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+    expect(scan.violations).toEqual([]);
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, `#/canvas/${pid}`);
+    const about = page.locator(".model-about");
+    for (const { message } of summary.warnings) await expect(about).toContainText(message);
+  });
+}

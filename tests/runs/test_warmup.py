@@ -203,7 +203,10 @@ def test_one_w210_lists_every_changed_metric() -> None:
             "period; model.wip in scenario two changed by 23% of its mean between the first "
             "and second halves of the observed period."
         ),
-        "hint": "Lengthen 'warmup' and run again.",
+        "hint": (
+            "If work starts out empty and settles, lengthen 'warmup' and run again. If a queue "
+            "keeps growing, a longer warm-up does not help: add capacity or reduce the arrivals."
+        ),
     }
 
 

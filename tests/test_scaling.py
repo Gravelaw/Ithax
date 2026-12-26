@@ -440,6 +440,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
     "data index": {"files": (_data_files, 100), "columns": (_data_columns, 100)},
     "summary.json": {"scenarios": (_summary, 20)},
     "member's summary.json": {"scenarios": (_summary, 20)},
+    "earlier run's summary.json": {"scenarios": (_summary, 20)},
     "csv file": {"rows": (_csv_rows, 300), "columns": (_csv_columns, 200)},
     "units part": {"columns": (_units, 100)},
     "table reader's answer": {"unknown keys": (_tables_answer, 100)},

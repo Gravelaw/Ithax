@@ -7,12 +7,14 @@
  * asking. The key measure is the one a comparison's headline names first, until a template names
  * its own (`key_measure`, spec 4).
  */
+import { WarningIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, Run, SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
 import { metricWords, whenText } from "../results/display";
 import { headline, keyMeasure, NO_FINDING } from "../results/report";
+import { warningsOf } from "../results/summary";
 import { shown } from "./model";
 import { own } from "./own";
 import { useRunFeed } from "./useSession";
@@ -109,6 +111,7 @@ export function ModelAbout({
   const [question, rest] = firstSentence(textOf(own(meta, "description")));
   const length = own(experiment, "length");
   const last = answer === "none" ? null : answer;
+  const warnings = last === null ? [] : warningsOf(last.body.summary);
   const measure = last === null ? null : keyMeasure(last.body.summary);
   return (
     <section className="panel-section model-about" aria-labelledby="model-heading">
@@ -141,6 +144,15 @@ export function ModelAbout({
         {answer === "none" ? <dd>None yet. Press Run to get one.</dd> : null}
         {last === null ? null : (
           <dd>
+            {warnings.map(({ code, path, message, hint }) => (
+              <p key={`${code} ${path} ${message}`} className="model-warning">
+                <WarningIcon aria-hidden="true" size={16} weight="fill" />
+                <span>
+                  <span className="mono">{code}</span> {message}
+                  {hint === null ? null : ` ${hint}`}
+                </span>
+              </p>
+            ))}
             {answerText(last)}{" "}
             <span className="muted">From the run of {whenText(last.run.created)}.</span>{" "}
             <button

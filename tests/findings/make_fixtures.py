@@ -58,6 +58,17 @@ def _overloaded(document: Document) -> Document:
     return changed
 
 
+def _places(places: int) -> Callable[[Document], Document]:
+    """The coffee shop whose till has ``places`` waiting places (M/M/1/K, K one more)."""
+
+    def change(document: Document) -> Document:
+        changed = copy.deepcopy(document)
+        changed["components"][1]["params"]["queue_capacity"] = places
+        return changed
+
+    return change
+
+
 def _three_tills(document: Document) -> Document:
     """The coffee shop with ``tills`` 3: utilization 0.75 / 3 = 0.25."""
     changed = copy.deepcopy(document)
@@ -164,6 +175,20 @@ CASES = (
         "so the till's load is 1.5 / 1.4 = 1.07 of its capacity and loading raises W201; "
         "otherwise unchanged (seed 12345).",
         ("unstable_fires",),
+    ),
+    Case(
+        COFFEE,
+        _places(2),
+        "examples/coffee_shop.json with 2 waiting places at the till, so 15.4% of the customers "
+        "are turned away in theory (M/M/1/3 at 0.75); otherwise unchanged (seed 12345).",
+        ("lost_items_fires",),
+    ),
+    Case(
+        COFFEE,
+        _places(8),
+        "examples/coffee_shop.json with 8 waiting places at the till, so 2.0% of the customers "
+        "are turned away in theory (M/M/1/9 at 0.75); otherwise unchanged (seed 12345).",
+        ("lost_items_silent",),
     ),
     Case(
         COFFEE,

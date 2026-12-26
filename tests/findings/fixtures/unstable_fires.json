@@ -170,7 +170,7 @@
     "component": null,
     "path": "/experiments/0/warmup",
     "message": "Results were still changing after warm-up: till.queue_length in scenario default changed by 86% of its mean between the first and second halves of the observed period; model.wip in scenario default changed by 86% of its mean between the first and second halves of the observed period.",
-    "hint": "Lengthen 'warmup' and run again."
+    "hint": "If work starts out empty and settles, lengthen 'warmup' and run again. If a queue keeps growing, a longer warm-up does not help: add capacity or reduce the arrivals."
    }
   ]
  }
