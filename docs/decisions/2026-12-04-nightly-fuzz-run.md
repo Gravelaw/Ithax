@@ -65,3 +65,11 @@ test is the cause. The suite has outgrown one job.
   moment could open it twice. A file stays in its part when others come and go, so a failing
   example is still tried first the next night.
 - When a part nears its limit, the matrix takes a fourth.
+
+**Added 2026-12-26: the calculators have a fourth job (#1010, M37's stabilisation)**
+
+Run 51885404532 on c5d45ca was stopped at its 20 minutes with 110 of the 111 tests of its third job done, and none had
+failed: M37's calculators had added 23 tests to it. The matrix takes the fourth part foreseen above, and the calculators'
+test file has it to itself, by name, since each new calculator adds to it. The other files stay in their parts, and nothing
+is tried less often. Run 51888083984 on 2bbf175
+passed in 389.70, 366.31, 516.51 and 560.42 s.

@@ -92,15 +92,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 3 open, 16 closed issues)
+    - **M23a Canvas for every model domain** (closed; 1 open, 18 closed issues)
       - Chores (0 open, 3 closed)
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
         - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
         - [x] #589 One request-ordering primitive for the interface's screens
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (1 open, 10 closed)
-        - [ ] #538 The interface cannot draw system dynamics or agent models
+      - Features (0 open, 11 closed)
+        - [x] #538 The interface cannot draw system dynamics or agent models
         - [x] #580 Canvas step 1: the notation registry and its contract test
         - [x] #581 Canvas step 2: the read-only Outline for a domain with no notation
         - [x] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
@@ -113,8 +113,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
       - Fixes and bugs (0 open, 1 closed)
         - [x] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
-      - Other (1 open, 0 closed)
-        - [ ] #1004 M23a: Stabilisation (fix-only)
+      - Other (0 open, 1 closed)
+        - [x] #1004 M23a: Stabilisation (fix-only)
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
@@ -463,7 +463,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (29 open issues with no milestone)
+  - **Backlog** (28 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -487,13 +487,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (7 open, 0 closed)
+    - Other (6 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
       - [ ] #982 More statistics calculators: X̄ and s charts, paired measurements, logistic regression
       - [ ] #983 Life data from one column of times and one that says failed or running
       - [ ] #984 Control chart drawing: test the shape of the mark, and a limit at a single point
       - [ ] #1008 More machine calculators: strip tension, roll-bite film, bearings, springs, belts, US units
-      - [ ] #1010 Fuzz: a property test failed
       - [ ] #1011 Nightly: a performance, package or benchmark run failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
