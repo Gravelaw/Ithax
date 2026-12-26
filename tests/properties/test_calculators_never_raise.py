@@ -18,6 +18,8 @@ from ithax.calculators import CALCULATORS, Calculator
 from properties.profiles import examples
 
 EACH = pytest.mark.parametrize("calculator", CALCULATORS.values(), ids=list(CALCULATORS))
+#: Those worked out by a formula here: an engine's own process holds what it raises (E413).
+FORMULAS = [one for one in CALCULATORS.values() if one.limits is None]
 
 
 def places(value: Any, at: tuple[str | int, ...] = ()) -> Iterator[tuple[str | int, ...]]:
@@ -51,13 +53,45 @@ ANY = st.recursive(
 )
 
 
+def ends(schema: dict[str, Any], value: Any, at: tuple[str | int, ...] = ()) -> Iterator[Any]:
+    """Each number of ``value`` as its place and an end of its range, or a number next to 0."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            yield from ends(schema["properties"][name], item, (*at, name))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from ends(schema["items"], item, (*at, index))
+    else:
+        known = {schema[end] for end in ("minimum", "exclusiveMinimum", "maximum") if end in schema}
+        yield from ((at, end) for end in sorted(known | ({5e-324} if 0 in known else set())))
+
+
 @EACH
 @settings(max_examples=examples(150))
 @given(data=st.data())
 def test_no_input_makes_a_calculator_raise(calculator: Calculator, data: st.DataObject) -> None:
     example = dict(calculator.example)
     at = data.draw(st.sampled_from(sorted(places(example), key=str)))
-    done = calculator.calculate_here(replaced(example, at, data.draw(ANY)))
+    answers_or_says_why(calculator, replaced(example, at, data.draw(ANY)))
+
+
+@pytest.mark.parametrize("calculator", FORMULAS, ids=[one.kind for one in FORMULAS])
+@settings(max_examples=examples(300))
+@given(data=st.data())
+def test_no_numbers_at_the_ends_of_their_ranges_do(
+    calculator: Calculator, data: st.DataObject
+) -> None:
+    """Several at once: a product of two that are each in range may be too small or too large."""
+    inputs = dict(calculator.example)
+    found = list(ends(calculator.entry()["inputs"], inputs))
+    some = st.lists(st.sampled_from(found), max_size=4) if found else st.just([])
+    for at, end in data.draw(some):
+        inputs = replaced(inputs, at, end)
+    answers_or_says_why(calculator, inputs)
+
+
+def answers_or_says_why(calculator: Calculator, inputs: object) -> None:
+    done = calculator.calculate_here(inputs)
     assert (done.answer is None) == any(issue.severity == "error" for issue in done.issues)
     for issue in done.issues:
         assert issue.path.startswith("/inputs") and issue.message and issue.hint
