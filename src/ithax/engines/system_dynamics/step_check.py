@@ -366,11 +366,18 @@ def _when(start: float, end: float) -> str:
 def _hint(record: Mapping[str, Any], step: Fraction, unit: str) -> str:
     passed, share, single = record["unseen"], record["share"], record["instant"]
     if single is not None:
+        # Whether it is a pulse or a guard, as against dividing by zero, the numbers do not say.
+        guard = (
+            ""
+            if share is None or (passed is not None and passed["start"] == passed["end"])
+            else f" If it only guards that time, as against dividing by zero, "
+            f"{in_steps(step, unit, share).replace('Divide', 'divide', 1)} instead."
+        )
         return (
             f"The expression of '{single['component']}' gives a value at one time only, "
             f"{single['time']:.6g} {unit}. That lasts one step, so its worth falls with the step. "
-            "Give it a start and an end, as in "
-            "'if_then_else(time < 1, 0, if_then_else(time < 2, 5, 0))', and run again."
+            "If that is a pulse, give it a start and an end, as in "
+            f"'if_then_else(time < 1, 0, if_then_else(time < 2, 5, 0))', and run again.{guard}"
         )
     if share is not None:
         # A pulse that no step sees moves nothing when the step is halved, so that is no sign.
