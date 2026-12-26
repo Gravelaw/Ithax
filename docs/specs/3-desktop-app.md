@@ -1041,6 +1041,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   From M21a it shows the time a run has taken in every state, and the time left: the time taken divided by the progress fraction, less the time taken, shown once the fraction is at least 0.05 and 5 s have passed, rounded to 5 s below a minute and to the minute above, with "about"; a search or a chain, whose fraction does not move evenly, shows the time taken only.
   While a run of the open project is `queued` or `running`, a chip in the top bar says so on every other screen ("Run waiting to start", "Running", "2 runs going on") and opens the newest of them (#845).
   One that ends while it is told is told on ("Run done", which opens its results, or "Run failed", which opens the run) until it was opened or another starts; one cancelled is not.
+  A chain is one run there, whatever its members, and the chip goes when the project's events are lost, since nothing tells of the end then.
   When the run shown ends `done` while the screen is open, "See the results" takes the focus; nothing opens by itself.
   Cancel sends `POST /v1/runs/{rid}/cancel` for the run shown (a 409 with E188 is shown as the service's issue); what the run does next is read from its events.
   The project's runs are listed from `GET .../runs`, read when the screen opens and again at each `run` event of `GET /v1/projects/{pid}/events`, each with Watch, Cancel while it is `queued` or `running`, and Results once it is `done`.

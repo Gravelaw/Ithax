@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Run } from "../api/types";
 import { FakeService } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
-import { chipOf, RunChip } from "./RunChip";
+import { chipOf, RunChip, startedRuns } from "./RunChip";
 import { HOME, type Route } from "./router";
 
 const NEXT = "20261108T110000-BBBBBB";
@@ -29,6 +29,21 @@ describe("what the chip says", () => {
     const chip = chipOf(runs, SEEN);
     expect(chip?.text).toBe(text);
     expect(chip?.run.run_id).toBe(rid);
+  });
+
+  it("tells the newest that was watched, not one cancelled or never watched", () => {
+    const runs = [aRun({ state: "failed" }), aRun({ run_id: NEXT, state: "cancelled" })];
+    expect(chipOf(runs, SEEN)).toMatchObject({ text: "Run failed", run: { run_id: RID } });
+    const both = [aRun({ state: "failed" }), aRun({ run_id: NEXT })];
+    expect(chipOf(both, new Set([RID]))?.text).toBe("Run failed");
+  });
+
+  it("takes a chain as one run", () => {
+    const chain = { members: [{ id: "one", run_id: NEXT }] } as unknown as NonNullable<
+      Run["chain"]
+    >;
+    const runs = [aRun({ chain, state: "running" }), aRun({ run_id: NEXT, state: "running" })];
+    expect(startedRuns(runs).map(({ run_id }) => run_id)).toEqual([RID]);
   });
 
   it("says nothing of a run that had ended before it was watched", () => {
@@ -75,6 +90,29 @@ describe("the chip", () => {
     await told(fake, "failed");
     await userEvent.click(await screen.findByRole("button", { name: "Run failed" }));
     expect(go).toHaveBeenLastCalledWith({ screen: "monitor", projectId: "p1", runId: RID });
+  });
+
+  it("still tells a failed run on Results, which shows the newest one that is done", async () => {
+    const older = aRun();
+    const fake = new FakeService().answer(PATH, [older, aRun({ run_id: NEXT, state: "running" })]);
+    const { show } = chip(fake);
+    await screen.findByRole("button", { name: "Running" });
+    fake.answer(PATH, [older, aRun({ run_id: NEXT, state: "failed" })]);
+    show({ screen: "results", projectId: "p1" });
+    expect(await screen.findByRole("button", { name: "Run failed" })).toBeVisible();
+    show({ screen: "results", projectId: "p1", runId: NEXT });
+    await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+    show(HOME);
+    await waitFor(() => expect(fake.requested("GET", "/v1/projects/p1/runs")).toHaveLength(3));
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("is gone once the events are lost, since nothing tells of the run's end", async () => {
+    const fake = new FakeService().answer(PATH, [aRun({ state: "running" })]);
+    chip(fake);
+    await screen.findByRole("button", { name: "Running" });
+    await act(async () => fake.sockets[0]?.serverClose(1006, "gone"));
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("is not on the screen of the runs, which says it itself", async () => {

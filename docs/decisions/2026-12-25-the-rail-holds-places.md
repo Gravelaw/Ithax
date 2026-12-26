@@ -26,7 +26,7 @@ and what "a wide window" is.
 - **The question** is the first sentence of the model's description. No new key is added.
 - **The key measure** is the one a comparison's headline names first, until templates name their
   own (`key_measure`, M21c). With no finding the last answer is "Nothing stands out."
-- **A plan** has no side panel, so nothing changes there; its table says all of it.
+- **A plan and a chain** have no such panel, so nothing changes there; their screens say it.
 - **A wide window** is 768 px or more, counted in px and not in the text's size: larger text
   narrows the layout too, but a wider window is no answer to give someone who needs that text.
   Editing is never refused (WCAG 1.4.4, 1.4.10).

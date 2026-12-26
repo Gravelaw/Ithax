@@ -9,25 +9,56 @@ import { CheckCircleIcon, PulseIcon, WarningCircleIcon } from "@phosphor-icons/r
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { FINAL_STATES, type Run } from "../api/types";
-import { useRunChanges } from "../canvas/useSession";
+import { useRunFeed } from "../canvas/useSession";
 import { plural } from "../components/counts";
 import type { Route } from "./router";
 
-/** What the chip says of the runs, and the run it opens; `watched` are those seen going on. */
+const isOver = (run: Run) => FINAL_STATES.includes(run.state);
+
+/** The runs a user started: a chain is one, whatever runs its members are. */
+export function startedRuns(runs: readonly Run[]): Run[] {
+  const members = new Set(
+    runs.flatMap(({ chain }) => chain?.members.map(({ run_id }) => run_id) ?? []),
+  );
+  return runs.filter(({ run_id }) => !members.has(run_id));
+}
+
+/** What the chip says of the runs, and the run it opens; `watched` are those seen going on whose
+ * end was not looked at yet. */
 export function chipOf(
   runs: readonly Run[],
   watched: ReadonlySet<string>,
 ): { text: string; run: Run } | null {
-  const going = runs.filter((run) => !FINAL_STATES.includes(run.state));
+  const going = runs.filter((run) => !isOver(run));
   const newest = going.at(-1);
   if (newest !== undefined) {
     if (going.length > 1) return { text: `${plural(going.length, "run")} going on`, run: newest };
     return { text: newest.state === "queued" ? "Run waiting to start" : "Running", run: newest };
   }
-  const ended = runs.at(-1);
   // A cancelled run was ended by hand, so there is nothing to tell.
-  if (ended === undefined || !watched.has(ended.run_id) || ended.state === "cancelled") return null;
+  const ended = runs.filter((run) => watched.has(run.run_id) && run.state !== "cancelled").at(-1);
+  if (ended === undefined) return null;
   return { text: ended.state === "done" ? "Run done" : "Run failed", run: ended };
+}
+
+/** The runs whose end the screen at `route` shows: all where the runs are listed, on Results the
+ * one its address names, or else the newest that is done. */
+function shownAt(route: Route, runs: readonly Run[]): string[] {
+  const over = runs.filter(isOver);
+  if (route.screen === "monitor") return over.map(({ run_id }) => run_id);
+  if (route.screen !== "results") return [];
+  const { runId } = route;
+  const shown =
+    runId === undefined
+      ? over.filter(({ state }) => state === "done").at(-1)
+      : over.find(({ run_id }) => run_id === runId);
+  return shown === undefined ? [] : [shown.run_id];
+}
+
+/** The runs to tell the end of, once `going` go on: a new one ends the telling of those before. */
+function watchedNow(before: ReadonlySet<string>, going: readonly string[]): ReadonlySet<string> {
+  if (going.every((id) => before.has(id))) return before;
+  return new Set(going);
 }
 
 const ICONS = { done: CheckCircleIcon, failed: WarningCircleIcon } as const;
@@ -43,7 +74,7 @@ export function RunChip({
   route: Route;
   onGo: (route: Route) => void;
 }) {
-  const changes = useRunChanges(client, pid);
+  const { changes, isLost } = useRunFeed(client, pid);
   const [runs, setRuns] = useState<readonly Run[]>([]);
   const [watched, setWatched] = useState<ReadonlySet<string>>(new Set());
 
@@ -53,29 +84,25 @@ export function RunChip({
     void client.listRuns(pid).then((listed) => {
       // With no answer the chip keeps what it said; the runs' own screen shows the problem.
       if (!latest || listed.kind !== "ok") return;
-      setRuns(listed.data);
-      const going = listed.data.filter((run) => !FINAL_STATES.includes(run.state));
-      if (going.length > 0) {
-        setWatched((before) => new Set([...before, ...going.map((run) => run.run_id)]));
-      }
+      const started = startedRuns(listed.data);
+      setRuns(started);
+      const going = started.filter((run) => !isOver(run)).map(({ run_id }) => run_id);
+      setWatched((before) => watchedNow(before, going));
     });
     return () => {
       latest = false;
     };
   }, [client, pid, changes, route.screen]);
 
-  const here = route.screen === "monitor";
-  const opened = here || route.screen === "results" ? runs.at(-1) : undefined;
-  const seen =
-    opened !== undefined &&
-    FINAL_STATES.includes(opened.state) &&
-    watched.has(opened.run_id) &&
-    (here || route.runId === undefined || route.runId === opened.run_id);
+  const looked = shownAt(route, runs).filter((id) => watched.has(id));
+  const untold = new Set([...watched].filter((id) => !looked.includes(id)));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a set is a new one at each drawing; its size says when it changed
   useEffect(() => {
-    if (seen) setWatched(new Set());
-  }, [seen]);
+    if (looked.length > 0) setWatched(untold);
+  }, [looked.length]);
 
-  const chip = here || seen ? null : chipOf(runs, watched);
+  // Once the events are lost, nothing says how a run went on.
+  const chip = route.screen === "monitor" || isLost ? null : chipOf(runs, untold);
   const Glyph = chip === null ? PulseIcon : (ICONS[chip.run.state as "done"] ?? PulseIcon);
   return (
     <span role="status">

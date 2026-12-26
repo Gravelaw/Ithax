@@ -15,7 +15,7 @@ import { metricWords, whenText } from "../results/display";
 import { headline, keyMeasure, NO_FINDING } from "../results/report";
 import { shown } from "./model";
 import { own } from "./own";
-import { useRunChanges } from "./useSession";
+import { useRunFeed } from "./useSession";
 
 /** The last run that is done, with what it answered. */
 export interface LastAnswer {
@@ -23,11 +23,12 @@ export interface LastAnswer {
   body: SummaryBody;
 }
 
-/** The answer of the project's newest `done` run, read again when a run of it changes. */
-export function useLastAnswer(client: ApiClient, pid: string): LastAnswer | null {
-  const changes = useRunChanges(client, pid);
-  const [answer, setAnswer] = useState<LastAnswer | null>(null);
-  const held = answer?.run.run_id;
+/** The answer of the project's newest `done` run, read again when a run of it changes: "none"
+ * where no run is done, and `null` while it is not known or could not be read. */
+export function useLastAnswer(client: ApiClient, pid: string): LastAnswer | "none" | null {
+  const { changes } = useRunFeed(client, pid);
+  const [answer, setAnswer] = useState<LastAnswer | "none" | null>(null);
+  const held = answer === "none" ? undefined : answer?.run.run_id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run event asks for the runs again
   useEffect(() => {
     let open = true;
@@ -36,9 +37,12 @@ export function useLastAnswer(client: ApiClient, pid: string): LastAnswer | null
       const listed = await client.listRuns(pid);
       if (!open || listed.kind !== "ok") return;
       const run = listed.data.filter((each) => each.state === "done").at(-1);
+      if (run === undefined) setAnswer("none");
       if (run === undefined || run.run_id === held) return;
       const summary = await client.getSummary(run.run_id);
-      if (open && summary.kind === "ok") setAnswer({ run, body: summary.data });
+      if (!open) return;
+      if (summary.kind === "ok") setAnswer({ run, body: summary.data });
+      else setAnswer((before) => (before === "none" ? null : before));
     })();
     return () => {
       open = false;
@@ -78,14 +82,15 @@ export function ModelAbout({
   fallback: string;
   /** The experiment chosen in the top bar. */
   experiment: Experiment | undefined;
-  answer: LastAnswer | null;
+  answer: LastAnswer | "none" | null;
   projectId: string;
   onGo: (route: Route) => void;
 }) {
   const meta = own(model, "meta");
   const [question, rest] = firstSentence(textOf(own(meta, "description")));
   const length = own(experiment, "length");
-  const measure = answer === null ? null : keyMeasure(answer.body.summary);
+  const last = answer === "none" ? null : answer;
+  const measure = last === null ? null : keyMeasure(last.body.summary);
   return (
     <section className="panel-section model-about" aria-labelledby="model-heading">
       <h2 className="heading" id="model-heading">
@@ -113,24 +118,21 @@ export function ModelAbout({
             </dd>
           </>
         )}
-        <dt>Last answer</dt>
-        <dd>
-          {answer === null ? (
-            "None yet. Press Run to get one."
-          ) : (
-            <>
-              {answerText(answer)}{" "}
-              <span className="muted">From the run of {whenText(answer.run.created)}.</span>{" "}
-              <button
-                type="button"
-                className="link"
-                onClick={() => onGo({ screen: "results", projectId, runId: answer.run.run_id })}
-              >
-                See the results
-              </button>
-            </>
-          )}
-        </dd>
+        {answer === null ? null : <dt>Last answer</dt>}
+        {answer === "none" ? <dd>None yet. Press Run to get one.</dd> : null}
+        {last === null ? null : (
+          <dd>
+            {answerText(last)}{" "}
+            <span className="muted">From the run of {whenText(last.run.created)}.</span>{" "}
+            <button
+              type="button"
+              className="link"
+              onClick={() => onGo({ screen: "results", projectId, runId: last.run.run_id })}
+            >
+              See the results
+            </button>
+          </dd>
+        )}
       </dl>
     </section>
   );
