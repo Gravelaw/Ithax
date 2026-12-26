@@ -4,6 +4,7 @@
  * the zoom controls or the minimap. The arithmetic is in `src/canvas/fit.test.ts`.
  */
 import type { Page } from "@playwright/test";
+import type { Template } from "../src/api/types";
 import { expect, test } from "./fixtures";
 import { settled } from "./palette";
 import type { Service } from "./service";
@@ -102,9 +103,7 @@ for (const [name, width, height, textSize] of [
 /** The templates that are drawn as a graph: all but the plans. */
 async function drawnTemplates(service: Service): Promise<string[]> {
   const { body } = await service.api("GET", "/v1/templates");
-  return (body as { templates: { id: string; domain: string }[] }).templates
-    .filter(({ domain }) => domain !== "optimization")
-    .map(({ id }) => id);
+  return (body as Template[]).filter(({ domain }) => domain !== "optimization").map(({ id }) => id);
 }
 
 /** The least size of the drawing's text on the screen, in pixels, and how many blocks are cut off. */
