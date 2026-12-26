@@ -137,6 +137,18 @@ The product's process adapter is named `simpy` (entry point `simpy = ithax.engin
 The product's version follows owner decision F7: semantic versions, written to PEP 440 in the package (`0.1.0.dev0` until v0.1.0 is tagged).
 The group name follows the package name, `ithax` (owner decision C8; it was `lcsim.engines` while the package was the placeholder `lcsim`, and no release used that group, so it is not read).
 
+### Domains
+
+A domain is one `Domain` object (`src/ithax/model/domain.py`; #604): its name and words, its default engine, its component types, the top-level keys its model file must and may have, how its experiments run, what a new model starts with, its own checks, its reserved ids and the measures of its whole model.
+The loader, the schema pass, the meaning pass, the edits, the run summary, the service and the interface ask that object, and none has a list of domains of its own.
+A domain is found as an engine is, by a Python entry point in group `ithax.domains` that names the object; the product's own (`process`, `optimization`, `system_dynamics`, `agent`) are in `src/ithax/model/domains/`, one module each.
+`chain` is not one: it is a file of several models (spec 5 "Combining engines").
+The names of the product's domains, and `chain`, are reserved.
+A domain that does not load, whose object is no `Domain`, or that names a top-level key the format does not have or a component type another domain has, is left out with E103, as an engine is.
+The JSON Schema's part for each domain (the keys it needs, those it may not have, and the keys of its experiments) is derived from the object.
+A domain's own checks run in the meaning pass after the common ones; one that raises gives E104 at `/domain`, and the model does not load, since it was not checked.
+A new domain brings its spec, `docs/specs/domains/<domain>.md`; `docs/specs/domains/README.md` lists the steps.
+
 **Engine licence rule.** The product is AGPL-3.0-only (owner decisions B4 and C7, 2026-11-13).
 An adapter drives its engine as a separate process through the engine's own input and output files; it does not import the engine into the service process unless the engine's licence is recorded in a decision record (`docs/decisions/`; for the Phase 1 engines, the frozen `docs/DECISIONS.md`) as compatible with AGPL-3.0 for a combined work (Phase 1 engines SimPy, HiGHS via highspy, Pyomo and Optuna are MIT or BSD per PyPI metadata read on 2026-11-05 and may be imported).
 Engines are installed by the environment manager, not compiled into the product.
@@ -289,12 +301,13 @@ Running three example models against the first draft of the format forced four c
 
 Which keys are required, and the shape of `constraints`, depend on `domain`.
 A key that belongs to the other domain is an E100 error.
-When `domain` is not one of the Phase 1 values, the schema pass checks every key as above but requires and forbids no domain-specific key; the meaning pass reports E102.
+When `domain` is not an installed domain, the schema pass checks every key as above but requires and forbids no domain-specific key; the meaning pass reports E102.
 Phase 1 process and optimization engines accept only `fidelity: standard`; the fidelity ladder of spec 6 applies to physics domains.
 Another value is E173.
 The service selects the one installed adapter whose capabilities include the model's `domain`; if there are several and `run.engine` is absent, the domain's default adapter runs it (`simpy` for `process`, `highs` for `optimization`, `pysd` for `system_dynamics`, `mesa` for `agent`; #348, #816), and if there is none, or several and no default among them, the issue is E102.
 When `run.engine` is present, the adapter of that name is chosen, and E102 is raised if no installed adapter of that name handles the `domain`.
 The E102 `path` is `/domain` when no adapter handles the domain, and `/run/engine` otherwise.
+The caller gives the loader the installed engines, so that the model layer does not look for them itself (#604); a caller that gives none asks only whether the domain is installed.
 The loader checks this before building, since a model of a domain no engine runs cannot be built.
 Until an adapter existed for a Phase 1 domain (M2 for `process`, M5 for `optimization`), the model layer stood in for it, with no adapter name.
 From M5 both Phase 1 domains are checked against the discovered adapters and the stand-in is gone, so `run.engine` must name one of them (the product's are `simpy` for `process` and `highs` for `optimization`), and a domain no installed adapter handles is E102 at `/domain` (AKS-108).
@@ -518,7 +531,8 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E100 | schema | File does not match the schema: wrong JSON type, missing required key, or an unknown key at top level or in a component, connection, parameter or experiment, including a key that belongs to the other `domain`; also an `optimization` constraint or objective with neither `linear` nor `terms`, and a key added in format 0.2 in a file of an older minor ("Versioning"), or a constraint `value` with a rate unit (format 0.3, #77) in a file of a minor below 0.3; a key inside an experiment that its domain does not allow (`time_step` in `process`, `replications`, `warmup` or `search` in `system_dynamics`, `search` in `agent`), and the domain `system_dynamics` or `agent` in a file of a minor below 0.17 (spec 5; #437), or `chain` below 0.18 (#443) |
 | E101 | schema | Unsupported `format_version` |
 | E102 | meaning | No single engine for this `domain` |
-| E103 | service | An installed engine extension is refused when it is found ("Engine contract"); `path` is `""`, since it is about the installation and not a model |
+| E103 | service | An installed engine or domain extension is refused when it is found ("Engine contract"); `path` is `""`, since it is about the installation and not a model |
+| E104 | domain | A domain extension's own check raised, so the model was not checked ("Domains"); `path` is `/domain` |
 | E110 | meaning | Duplicate identifier |
 | E111 | meaning | Identifier does not match the pattern |
 | E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id; in `system_dynamics` also `time` and the expression functions `min`, `max`, `exp`, `ln`, `abs` and `if_then_else`, spec 5) |

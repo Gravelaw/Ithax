@@ -370,7 +370,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `POST /v1/settings/remote/check` | `{destination, python?, folder?}` | `{problem, cores, lacks}`: what the host answers ("Service rules", Remote host); nothing is stored |
 | `GET /v1/ui/{path}` |  | A file of the built interface; no token needed |
 | `GET /v1/engines` |  | Installed adapters with their capabilities |
-| `GET /v1/engines/problems` |  | Array of E103 issues: each engine extension left out, its package and why (#816; not exposed as an MCP tool) |
+| `GET /v1/engines/problems` |  | Array of E103 issues: each engine or domain extension left out, its package and why (#816, #604; not exposed as an MCP tool) |
 | `GET /v1/licences` |  | `{product, engines, python, packages, crates}`: every package and engine with its licence and authors (not exposed as an MCP tool) |
 | `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`: the calculators, `inputs` a JSON Schema (#779), `rows` what a file's row is to its lists: `apart`, a row of each by itself, `together`, one row of all, or `periods`, one period of each (M36, #951) |
 | `POST /v1/calculators/{kind}` | `{inputs}` | `{kind, answer, citation, issues}`: the answer, or `null` with the issues (#779) |
@@ -446,6 +446,8 @@ Notes on the rows:
   Those are a `sense`, an `op`, a variable's and a parameter's `type` as `enum`s, and a search's `budget` (at least 1) and `replications` and an experiment's `replications` (at least 2) as integers.
   The schema pass itself still uses the static schema, so the meaning pass reports its own codes.
   It also adds one top-level annotation, `x-component-types`, mapping each installed adapter's component type to the description that `GET /v1/schema/components/{type}` returns.
+  A second annotation, `x-domains`, maps each domain that an installed engine runs to `{name, words, engine, component_types, experiment_kind, time_unit, model_measures}` (#604): `engine` is the default one, and `experiment_kind` is `{new, stepped, deterministic, search}`, `new` being what a new experiment starts with, or `null` for a domain whose models are solved once.
+  The interface reads it for a domain that it has no notation for.
   An annotation does not change what the schema accepts, so the composed schema validates exactly as the static one (AKS-110, owner to confirm).
 - `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807).
   `metrics_from` names the setting whose entries give more measures, each with the stepped statistics (a population's `states`; spec 5), or is `null`.
@@ -470,7 +472,7 @@ Notes on the rows:
 - `POST /v1/projects`: without `template` the project holds `{format_version, meta: {name}, domain: "process", parameters: {}, components: [], connections: [], experiments: [{id: "base", length: "8 h", warmup: "0 s", replications: 30}], run: {target: "local", fidelity: "standard"}}`, which validates with no errors and one warning, W204, since it has no blocks yet (#95).
   With `domain` `"optimization"` it holds `{format_version, meta: {name}, domain: "optimization", variables: [], objective: {sense: "maximize", linear: {}}, constraints: [], run: {target: "local", fidelity: "standard"}}`, which also validates with no errors under spec 1 as it stands (it then shows E179, an optimization model with nothing to decide, until a variable is added: #80, spec 1).
   With `system_dynamics` or `agent` it holds no components and one experiment `base`, in days, and loads with no issue; with `chain` it holds no models and no links and loads with one warning, W204 at `/models` (#445; `docs/decisions/2026-12-15-new-domain-projects.md`): `"system_dynamics"` gives `{..., domain: "system_dynamics", time_unit: "d", parameters: {}, components: [], experiments: [{id: "base", length: "100 d", time_step: "0.25 d", record_interval: "1 d"}], run}`, `"agent"` gives `{..., domain: "agent", parameters: {}, components: [], experiments: [{id: "base", length: "100 d", time_step: "1 d", replications: 30}], run}`, and `"chain"` gives `{..., domain: "chain", models: [], links: [], run}`, whose members are then set with `PUT .../model`.
-  `domain` is `"process"` (the default), `"optimization"` (AKS-110, owner design review 2026-11-06), `"system_dynamics"`, `"agent"` or `"chain"` (spec 5, #445).
+  `domain` is `"process"` (the default), `"optimization"` (AKS-110, owner design review 2026-11-06), `"system_dynamics"`, `"agent"` or `"chain"` (spec 5, #445), or a domain that an extension adds, whose project holds what the domain gives for a new model (spec 1 "Domains"; #604).
   Projects live under `<user data folder>/projects/<id>/` unless `path` is given (proposed); the service keeps `projects.json` in its configuration folder mapping id to the folder's canonical path: resolved to its real path, absolute, with symbolic links and Windows junctions followed before a `..` after them is applied (as the file system reads `alias/../project`), so `projects.json` stores the folder itself, not the name a client used; the configuration and data folders are made canonical the same way when the service starts (review of PR #34, owner to confirm).
   `path` must be a full path, on Windows with a drive or a share (`C:\...`, `\\server\share\...`; `\projects` has no drive and names a folder on whichever drive is current), else 400 with E184; it must name a folder that does not exist or is empty, else 400 with E186.
   `name` is non-empty text.
@@ -735,7 +737,8 @@ One row per `domain` the service takes (`POST /v1/projects`), with how the Canva
 | `physical` (M25), `multibody` (M25a) | The read-only outline, until each has a notation | Not in the interface until then | Not built, and the service does not take them yet; each notation is written with its domain's milestone (spec 5 "New engine adapters") |
 | Any other domain | The read-only outline | Not in the interface | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
 
-"New empty project" offers `process`, `optimization`, `system_dynamics` and `agent`, and Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
+"New empty project" offers `process`, `optimization`, `system_dynamics` and `agent`, and after them each domain that an extension adds, by its words (`x-domains` of `GET /v1/schema`; #604), whose model opens as the outline.
+Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
 
 ### Canvas behaviour
 
@@ -1170,7 +1173,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   It starts at the model's `run.target` and sends `target` only when the user chooses another, so it never overrides a file's `remote` silently; what is chosen is not stored, and the estimate of the run's time beside it is for the target chosen.
   A chain takes no target, so its screen has none.
   Hardware shows what `GET /v1/system` detected and the tier this start uses, with the stored `tier` or "detect again at the next start" (`null`).
-  Engines lists `GET /v1/engines`, and below it, when an extension is left out, each issue of `GET /v1/engines/problems` (#816).
+  Engines lists `GET /v1/engines`, and below it, when an engine or domain extension is left out, each issue of `GET /v1/engines/problems` (#816).
   About links to Help, "Open source licences" (#89), which reads `GET /v1/licences` and the interface's `third-party.json` when it opens and shows tables of the engines, the Python, the libraries built into it, the Python packages, the desktop shell's crates (or where they are listed, when the service has none) and the interface packages, each with its version, licence and, where known, authors; a refused or failed read shows its problem and the other table still shows.
   The idle timeout is a field under Service, "Stop when idle for", entered in minutes, hours or days with a "Never" box that writes 0, and its range in words, "From 1 minute to 7 days, or never" (M11, AKS-141; #87, owner decision D8; `docs/design/wireframes/07-settings.svg`).
   The time limit is entered in seconds, minutes or hours and the memory limit in MB or GB, each shown in the largest unit that shows it whole; the service keeps seconds and bytes (#96).

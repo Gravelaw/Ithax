@@ -1,11 +1,12 @@
 """The meaning pass as one table (#437): every group of checks, in the order it runs, and
-whether a model of a stepped domain (spec 5 ``system_dynamics``, ``agent``) runs it.
+whether a model of every domain runs it.
 
-A ``process`` or ``optimization`` model runs every row. A stepped model runs the rows
-marked ``APPLIED``; every other row gives the reason it does not apply, with the spec line
-that says so. A new group of checks is a new row here: ``tests/model/test_validation_passes.py``
-fails for a public ``*_issues`` function of ``ithax.model.validation`` that is in no row,
-and for an applied row that a stepped model does not run.
+A domain with ``every_check`` (``process``, ``optimization``) runs every row. A model of any
+other, a stepped one (spec 5) or an extension's, runs the rows marked ``APPLIED``; every other
+row gives the reason it does not apply, with the spec line that says so. A new group of checks
+is a new row here: ``tests/model/test_validation_passes.py`` fails for a public ``*_issues``
+function of ``ithax.model.validation`` that is in no row, and for an applied row that a
+stepped model does not run.
 """
 
 from __future__ import annotations
