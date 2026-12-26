@@ -273,7 +273,11 @@ def _working(metrics: Metrics, server: str) -> float | None:
     shares = {name: share for name, share in spent.items() if share is not None}
     if not shares["blocked"]:
         return utilization
-    available = 1 - shares["down"] - shares["off_shift"]
+    # A unit that holds an item after its shift is in neither share, though not available.
+    scheduled = _mean(metrics, f"{server}.scheduled_fraction")
+    available = min(
+        1 - shares["down"] - shares["off_shift"], 1.0 if scheduled is None else scheduled
+    )
     # Work after the shift is in no available time, so it can't raise the share.
     return min(utilization, shares["working"] / available) if available > 0 else utilization
 
@@ -297,8 +301,8 @@ def _busiest(metrics: Metrics, model: Model) -> tuple[str, float] | None:
 def key_metrics(metrics: Metrics, model: Model) -> list[str]:
     """Spec 4's key metrics of one scenario, each once, in this order: every metric named in
     an objective, then in a constraint, then each sink's ``throughput`` and
-    ``cycle_time.mean`` (sinks in model order), then the ``wait.mean`` of the server with
-    the highest utilization; only those the summary has."""
+    ``cycle_time.mean`` (sinks in model order), then the ``wait.mean`` of the server that
+    works most (``_busiest``); only those the summary has."""
     names = [objective.metric for objective in model.objectives]
     names += [constraint.metric for constraint in model.constraints]
     for component in model.components:

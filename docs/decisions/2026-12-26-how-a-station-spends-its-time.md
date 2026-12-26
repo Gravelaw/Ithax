@@ -20,8 +20,9 @@ name it. After a batch, "1,440 created, 100 finished" reads as a loss.
   are off shift, failed or not: nobody expected them to work. The rest are down. A failed unit that
   holds an item is down, on shift or not.
 - The bottleneck is the server that works most of its available time: the blocked time is taken from
-  its busy time, and work after a shift does not raise its share. The wording stays "busy". A run made before these metrics is judged by its
-  `utilization`, as it was.
+  its busy time, and work after a shift does not raise its share, nor
+  does an item held overnight lower it. The wording stays "busy". A run made before these metrics is
+  judged by its `utilization`, as it was.
 - `<sink>.count` and `<sink>.throughput` still count a batch once. `<sink>.items` counts the items
   inside, and Results names the unit only where the two differ.
 - The numbers sent while a run goes on leave the shares out, so that the first 300 metrics reach
