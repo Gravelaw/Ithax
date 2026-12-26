@@ -26,7 +26,7 @@ def model_changed(run_folder: Path, project_folder: Path, experiment_id: str | N
     """Whether the project's ``model.json`` differs from the run's in what the run read;
     ``None`` where it cannot be told: one of them cannot be read, or the run is a member of a
     chain, whose model is not the project's own."""
-    ran, now = _document(run_folder / MODEL_FILE), _document(project_folder / MODEL_FILE)
+    ran, now = _document(run_folder), _document(project_folder)
     if ran is None or now is None:
         return None
     if now.get("domain") == "chain":
@@ -34,9 +34,9 @@ def model_changed(run_folder: Path, project_folder: Path, experiment_id: str | N
     return _read_by(ran, experiment_id) != _read_by(now, experiment_id)
 
 
-def _document(path: Path) -> dict[str, Any] | None:
+def _document(folder: Path) -> dict[str, Any] | None:
     try:
-        found = read_json(read_model_file(path), unique_keys=True)
+        found = read_json(read_model_file(folder / MODEL_FILE), unique_keys=True)
     except (OSError, ValueError):  # over the size limit, or the strict reader's refusal
         return None
     return found if isinstance(found, dict) else None
