@@ -11,10 +11,11 @@ scenario's averages and likely ranges with the code of the summary
 from __future__ import annotations
 
 import math
+import statistics
 import sys
 import time
 from array import array
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any
@@ -182,6 +183,13 @@ class _Scenario:
     values: dict[str, array[float]] = field(default_factory=dict)
 
 
+def _average(values: Sequence[float]) -> float | None:
+    try:
+        return statistics.fmean(values)
+    except OverflowError:
+        return None
+
+
 @dataclass
 class _Sums:
     """An event being worked out: over the first ``left`` values of each metric not yet done, so
@@ -190,6 +198,7 @@ class _Sums:
     name: str
     scenario: _Scenario
     finished: int
+    names: tuple[str, ...]
     left: list[tuple[str, int]]
     done: dict[str, dict[str, Any]] = field(default_factory=dict)
     spent: float = 0.0
@@ -245,16 +254,17 @@ class LiveNumbers:
             if scenario.finished != scenario.told and (last or now >= scenario.next_at):
                 scenario.told = scenario.finished
                 left = [(metric, len(values)) for metric, values in scenario.values.items()]
-                return _Sums(name, scenario, scenario.finished, left)
+                return _Sums(name, scenario, scenario.finished, tuple(scenario.values), left)
         return None
 
     def _estimate(self, scenario: _Scenario, metric: str, count: int) -> dict[str, Any]:
         """The summary's estimate of the first ``count`` values, ``None`` for what a float does
         not hold: these numbers only say how the run goes, and never end it."""
+        values = scenario.values[metric][:count]
         try:
-            found = estimate(scenario.values[metric][:count], self._confidence)
-        except OverflowError:
-            found = Estimate(None, None, count)
+            found = estimate(values, self._confidence)
+        except OverflowError:  # in the deviation, or in the average itself
+            found = Estimate(_average(values), None, count)
         mean, half_width = (
             None if value is None or not math.isfinite(value) else value
             for value in (found.mean, found.half_width)
@@ -266,7 +276,7 @@ class LiveNumbers:
         return {
             "type": "metrics",
             "scenario": sums.name,
-            "values": {metric: sums.done[metric] for metric in sums.scenario.values},
+            "values": {name: sums.done[name] for name in sums.names},
             "measures": sums.scenario.measures,
             "finished": sums.finished,
             "planned": self._planned,

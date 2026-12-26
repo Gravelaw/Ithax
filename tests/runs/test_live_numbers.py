@@ -130,6 +130,7 @@ def test_long_sums_let_the_run_be_watched_and_are_all_of_the_same_replications()
         assert calls < 10
         numbers.add(Replication("default", {name: (9.0, "s") for name in metrics}, 5))
         numbers.add(Replication("other", {}, 5))
+        numbers.add(Replication("default", {f"new {calls}": (9.0, "s")}, 5))
     assert calls > 1
     [event, *_] = events
     assert list(event["values"]) == list(metrics) and event["finished"] == 1
@@ -144,8 +145,16 @@ def test_numbers_no_float_holds_are_not_defined(count: int) -> None:
         numbers.add(one(value))
     [event] = numbers.due()
     found = event["values"]["till.wait.mean"]
-    assert found["half_width"] is None and found["n"] == count + 2
+    assert found == {"mean": 0.0, "half_width": None, "unit": "s", "n": count + 2}
     assert read_json(json_text(event).encode()) == event
+
+
+def test_an_average_no_float_holds_is_not_defined() -> None:
+    numbers = LiveNumbers(3, 0.95)
+    for _ in range(2):
+        numbers.add(one(sys.float_info.max))
+    [event] = numbers.due()
+    assert event["values"]["till.wait.mean"]["mean"] is None
 
 
 def test_a_scenario_told_of_in_full_keeps_no_values() -> None:
