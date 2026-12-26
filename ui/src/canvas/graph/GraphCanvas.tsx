@@ -54,6 +54,8 @@ import { useNarrow } from "../../app/narrow";
 import type { Route } from "../../app/router";
 import { plural } from "../../components/counts";
 import { Presence } from "../../components/Presence";
+import { RunCount } from "../../experiment/RunCount";
+import { runsText } from "../../experiment/runCount";
 import { useLessonFor } from "../../learn/LearnContext";
 import { StepCard } from "../../learn/StepCard";
 import { expanded, limitsOf } from "../../panes/sizes";
@@ -374,7 +376,8 @@ export function GraphCanvas({
   }, [glide]);
 
   const choices = experiments(model);
-  const chosenExperiment = experimentShown(choices, experiment)?.id ?? "";
+  const chosen = experimentShown(choices, experiment);
+  const chosenExperiment = chosen?.id ?? "";
 
   const selection: Selection = useMemo(
     () => ({
@@ -1020,7 +1023,11 @@ export function GraphCanvas({
         onChoose={setExperiment}
       />
       {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
-      <RunButton state={state} onRun={run} />
+      <RunButton
+        state={state}
+        {...(chosen === undefined ? {} : { what: runsText(model, chosen) })}
+        onRun={run}
+      />
     </ModelTools>
   );
 
@@ -1041,14 +1048,19 @@ export function GraphCanvas({
       onShowChange={showChange}
       parameter={asked}
       about={
-        <ModelAbout
-          model={model}
-          fallback={project.name ?? project.id}
-          experiment={experimentShown(choices, chosenExperiment)}
-          answer={answer}
-          projectId={project.id}
-          onGo={onGo}
-        />
+        <>
+          <ModelAbout
+            model={model}
+            fallback={project.name ?? project.id}
+            experiment={chosen}
+            answer={answer}
+            projectId={project.id}
+            onGo={onGo}
+          />
+          {chosen === undefined ? null : (
+            <RunCount client={client} projectId={project.id} model={model} experiment={chosen} />
+          )}
+        </>
       }
     />
   );

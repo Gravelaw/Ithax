@@ -587,6 +587,22 @@ describe("moving", () => {
   });
 });
 
+describe("how many runs Run starts (issue 636)", () => {
+  it("says it as the Experiment screen does, in the panel and on the button", async () => {
+    const model = coffeeShop();
+    model.experiments = [{ id: "base", length: "8 h", replications: 12 }];
+    renderCanvas({ model });
+    const runs = within(await screen.findByRole("region", { name: "Runs" }));
+    expect(runs.getByText(/^1 scenario × 12 repeat runs = 12 runs/)).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run" })).toHaveAttribute(
+        "title",
+        "1 scenario × 12 repeat runs = 12 runs",
+      ),
+    );
+  });
+});
+
 describe("validation and Run", () => {
   const problems = (model: Model): Issue[] =>
     model.components?.some((item) => item.id === "server_1")
