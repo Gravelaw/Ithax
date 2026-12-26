@@ -88,10 +88,11 @@ def test_no_milestone_closes_by_listing_or_a_catch_all() -> None:
 #: (``docs/decisions/2026-12-17-replan-milestone-order.md``), with M23i added on 2026-12-23
 #: (``docs/decisions/2026-12-23-interface-feel.md``) and M23f, M24a, M26a, M23b, M26b and M26c
 #: on 2026-12-25 (``docs/decisions/2026-12-25-expert-council.md``). M21c moved before M21b on
-#: 2026-12-26 (``docs/decisions/2026-12-26-adversarial-council.md``).
+#: 2026-12-26 (``docs/decisions/2026-12-26-adversarial-council.md``), and M35 to
+#: follow M21a the same day (``docs/decisions/2026-12-26-m35-before-the-beta.md``).
 PHASE_2 = (
-    "M17 M18 M19 M20 M21 M22 M23 M23h M23i M23f M23a M21a M21c M21b "
-    "M24 M35 M24a M24b M26a M30 M23b M26b M26 M26c M31 M27 M28 M29"
+    "M17 M18 M19 M20 M21 M22 M23 M23h M23i M23f M23a M21a M35 M21c M21b "
+    "M24 M24a M24b M26a M30 M23b M26b M26 M26c M31 M27 M28 M29"
 ).split()
 #: What follows release 1.0, which M29 closes (owner decision, 2026-12-25,
 #: ``docs/decisions/2026-12-25-what-release-1-0-holds.md``), lane by lane, with the domains
