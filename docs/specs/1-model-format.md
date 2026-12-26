@@ -837,7 +837,7 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
   Proposed default (AKS-99; the queue's series AKS-105, the store's AKS-106, the pool's AKS-107), owner to confirm.
 
 Units are a column, not Parquet metadata; `summary.json` repeats them per metric.
-`GET .../tables/{name}` accepts only these names.
+`GET .../tables/{name}` accepts only these names; from M21a also `convergence`, which is computed from `replications` when asked and never stored (#269).
 
 A run folder may be outside input (M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`): one that came with a project folder from someone else, or back from a remote host.
 So no reader takes a table's size on trust.
@@ -885,6 +885,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, a derived table (#548, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes yet): "Tables for the `process` domain" names `convergence`.
 - 2026-12-25, a failure's crew and stop (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): format 0.21; "Versioning" names `crew` and `stop_at_failed`; "Validation issues" adds W208; W201 counts the crew and judges `per_unit` under a schedule, and W206 is silent for spare units a crew moves to.
 - 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
 - 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.
