@@ -879,8 +879,9 @@ GET_RUN_STATUS = ToolSpec(
         "{name, version} of the engine that ran ('chain' for a chain run, whose chain lists its "
         "members in order, each {id, experiment_id, run_id, reused}, each member an ordinary run; "
         "chain is null for any other run); target is local (this machine) or remote; "
-        "replicating is {started, ended, at_once}, when the first replication started, when the "
-        "last ended and how many can run at once (null: one after another), or null; "
+        "replicating is {started, ended, at_once, at_most}, when the first replication started, "
+        "when the last ended and how many can run at once (null: one after another) and at most "
+        "(null: no limit), or null; "
         "partial is {finished, planned}, the replications a run that was stopped had finished "
         "and kept the results of, or null; "
         "time_limit_s is the seconds after which a queued or running run is stopped, or null "
@@ -900,7 +901,8 @@ GET_RUN_STATUS = ToolSpec(
         '"base", "engine": {"name": "simpy", "version": "4.1.2"}, "target": "local", '
         '"state": "running", "fraction": 0.4, "message": "", "created": '
         '"2026-11-08T09:30:12.418Z", "started": "2026-11-08T09:30:12.420Z", "ended": null, '
-        '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4}, '
+        '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4, '
+        '"at_most": null}, '
         '"partial": null, "error": null, "chain": null, "time_limit_s": 600.0}'
     ),
     calls=_get_run_status,

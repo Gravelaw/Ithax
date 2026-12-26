@@ -885,9 +885,10 @@ class LocalRun:
         if fraction == 0 and found is None:
             parallel = "replications" in self._adapter.capabilities().parallel_modes
             at_once = self.run_workers() if parallel else None
-            if at_once is not None and isinstance(self._adapter, FewerAtOnce):
-                at_once = self._adapter.at_once(self._model, at_once)
             found = {"started": utc_text(now()), "ended": None, "at_once": at_once}
+            if at_once is not None and isinstance(self._adapter, FewerAtOnce):
+                most = self._adapter.at_most(self._model)
+                found |= {"at_once": min(at_once, most), "at_most": most}
         elif fraction == 1 and found is not None and found["ended"] is None:
             found = {**found, "ended": utc_text(now())}
         else:

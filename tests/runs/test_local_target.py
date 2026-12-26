@@ -189,6 +189,7 @@ def test_the_manifest_says_when_the_replications_ran_and_how_many_at_once(
     manifest = read_manifest(run.folder)
     times = manifest["replicating"]
     assert times["at_once"] == at_once
+    assert times.get("at_most") == (2 if isinstance(adapter, AtMostTwoAdapter) else None)
     assert manifest["started"] <= times["started"] <= times["ended"] <= manifest["ended"]
 
 

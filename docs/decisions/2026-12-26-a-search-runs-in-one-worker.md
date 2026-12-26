@@ -29,7 +29,8 @@ population model ran its replications one after another whatever the workers (PR
 - The processes of a population model hold at most a million agents together, about 300 MB beside
   the 150 MB each process takes: each holds a whole population, and four of a million each took
   1.7 GB where one after another took 0.4 GB. A larger population runs in fewer processes, and the
-  manifest's `replicating.at_once` says how many, so that an estimate made from it holds.
+  manifest's `replicating` says how many ran at once and how many can at most, which the Experiment
+  screen's count and estimate keep to.
 
 ## Dependencies added
 

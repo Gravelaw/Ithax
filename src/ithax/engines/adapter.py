@@ -184,8 +184,8 @@ class KeepsFinished(Protocol):
 class FewerAtOnce(Protocol):
     """What an adapter adds that may run fewer replications at once than its workers (#821)."""
 
-    def at_once(self, model: Model, workers: int) -> int:
-        """How many ``run`` runs at once in up to ``workers``, however few there are."""
+    def at_most(self, model: Model) -> int:
+        """The most replications of ``model`` that ``run`` runs at once, however many workers."""
         ...
 
 

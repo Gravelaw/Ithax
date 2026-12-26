@@ -415,10 +415,15 @@ export interface Run {
   created: string;
   started: string | null;
   ended: string | null;
-  /** When a plain experiment's first replication started and its last ended, and how many can run
-   * at once where it ran, `null` for an engine that runs them one after another (spec 1 "Manifest
-   * values"); `null` or absent for any other run. */
-  replicating?: { started: string; ended: string | null; at_once: number | null } | null;
+  /** When a plain experiment's first replication started and its last ended, how many can run at
+   * once where it ran, `null` for an engine that runs them one after another, and how many the
+   * engine runs at once at most, `null` for no limit (spec 1 "Manifest values"); `null` or absent for any other run. */
+  replicating?: {
+    started: string;
+    ended: string | null;
+    at_once: number | null;
+    at_most?: number | null;
+  } | null;
   /** The repeat runs, over every option, that a stopped run had finished and kept the results of
    * (issue 813); `null` or absent for any other run. */
   partial?: { finished: number; planned: number } | null;

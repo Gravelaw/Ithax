@@ -348,7 +348,8 @@ export function runsTogether(engines: readonly Engine[], domain: unknown): boole
  * How many runs go at a time at `place`, or `null` when it is not known (issue 749) or the
  * engine runs them one after another (issue 748). The newest of `finished`, the finished runs
  * there, that says when its replications ran tells which; with none, `parallel` does for a run
- * here (`runsTogether`). Here the number is the service's `workers`; on the remote host its
+ * here (`runsTogether`). Here the number is the service's `workers`, or the fewer that its
+ * engine runs at most; on the remote host its
  * cores, which only such a run records.
  */
 export function atOnceAt(
@@ -359,7 +360,8 @@ export function atOnceAt(
 ): number | null {
   const last = finished.find((run) => run.replicating)?.replicating;
   if (place.target === "remote") return last?.at_once ?? null;
-  return (last ? last.at_once !== null : parallel) ? workers : null;
+  const together = last ? last.at_once !== null : parallel;
+  return together && workers !== null ? Math.min(workers, last?.at_most ?? workers) : null;
 }
 
 function ranAt(run: Run, place: Place): boolean {
@@ -439,20 +441,28 @@ export interface RunPace {
   atOnce: number;
 }
 
-/** The seconds from the first replication's start to the last one's end, and how many could
- * run at once; `null` when the run does not say, or says a time longer than the run. */
-function replicated(run: Run, seconds: number): { seconds: number; atOnce: number | null } | null {
+/** The seconds from the first replication's start to the last one's end, how many could run at
+ * once and how many at most; `null` when the run does not say, or says a time longer than it. */
+function replicated(
+  run: Run,
+  seconds: number,
+): { seconds: number; atOnce: number | null; atMost: number } | null {
   const found = run.replicating;
   if (!found?.ended) return null;
   const took = (Date.parse(found.ended) - Date.parse(found.started)) / 1000;
-  return took >= 0 && took <= seconds ? { seconds: took, atOnce: found.at_once } : null;
+  if (!(took >= 0 && took <= seconds)) return null;
+  return {
+    seconds: took,
+    atOnce: found.at_once,
+    atMost: found.at_most ?? Number.POSITIVE_INFINITY,
+  };
 }
 
 /**
  * The pace where a finished run ran, from it and its summary: the time of its replications ÷
  * the rounds they ran in, beside its start. The next run there has as many at once as this one
- * could, except that a local run has the service's `workers`, which may have changed since;
- * an engine that runs them one after another has one. `null` for a search's run (whose runs are
+ * could, except that a local run has the service's `workers`, which may have changed since,
+ * or the fewer that its engine runs at most; an engine that runs them one after another has one. `null` for a search's run (whose runs are
  * not its summary's scenarios × replications), for a run of another length or warm-up than
  * `timing`, or when a time or a count cannot be read.
  */
@@ -478,7 +488,8 @@ export function paceOf(
   return {
     start: seconds - found.seconds,
     perRun: found.seconds / rounds(runs, last),
-    atOnce: found.atOnce === null || run.target === "remote" ? last : workers,
+    atOnce:
+      found.atOnce === null || run.target === "remote" ? last : Math.min(workers, found.atMost),
   };
 }
 

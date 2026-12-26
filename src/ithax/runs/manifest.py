@@ -6,7 +6,7 @@ The fields, in spec 1 order: ``run_id``, ``project_id``, ``experiment_id``,
 ``ithax.model.streams.generator_info()``), ``product_version``, ``format_version``,
 ``seed``, ``fraction``, ``data_files``, then ``optimizer`` ``{name, version}`` on a search
 run only (the search method and the Optuna version; AKS-109), ``replicating``
-``{started, ended, at_once}`` once a plain experiment's first replication starts (#739),
+``{started, ended, at_once, at_most}`` once a plain experiment's first replication starts (#739),
 ``partial`` ``{finished, planned}`` on a stopped run that kept its finished replications
 (#813) and ``error`` on a failed run only.
 

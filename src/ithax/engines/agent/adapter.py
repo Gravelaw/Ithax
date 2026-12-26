@@ -90,12 +90,10 @@ class MesaAdapter(KeepsWorkers):
         """Checks beyond the common ones (codes E300 to E399): none."""
         return []
 
-    def at_once(self, model: Model, workers: int) -> int:
-        """How many replications ``run`` runs at once (``FewerAtOnce``)."""
+    def at_most(self, model: Model) -> int:
+        """How many replications run at once at most (``FewerAtOnce``)."""
         counts = [item.settings["count"] for item in model.components if item.type == "population"]
-        return _processes(
-            sum(int(count) for count in counts if isinstance(count, int | float)), workers
-        )
+        return _at_most(sum(int(count) for count in counts if isinstance(count, int | float)))
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         """Writes ``input.json`` for experiment ``experiment_id``."""
@@ -150,7 +148,7 @@ class MesaAdapter(KeepsWorkers):
         if cancel.is_set():
             return
         agents = sum(population["count"] for population in scenarios[0]["populations"])
-        at_once = _processes(agents, workers)
+        at_once = min(workers, _at_most(agents))
         if at_once == 1:
             begin()
             for task in tasks:
@@ -180,9 +178,9 @@ class MesaAdapter(KeepsWorkers):
         return Results(tables=tables, warnings=[], method=method)
 
 
-def _processes(agents: int, workers: int) -> int:
-    """How many of ``workers`` processes ``MAX_AGENTS_AT_ONCE`` leaves room for."""
-    return max(1, min(workers, MAX_AGENTS_AT_ONCE // max(1, agents)))
+def _at_most(agents: int) -> int:
+    """How many processes of ``agents`` each ``MAX_AGENTS_AT_ONCE`` leaves room for."""
+    return max(1, MAX_AGENTS_AT_ONCE // max(1, agents))
 
 
 def _scenario(model: Model, scenario: Scenario) -> dict[str, Any]:

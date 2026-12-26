@@ -133,8 +133,8 @@ class TimedAdapter(DummyAdapter):
 class AtMostTwoAdapter(TimedAdapter):
     """Runs at most two replications at once, whatever the workers."""
 
-    def at_once(self, model: Model, workers: int) -> int:
-        return min(workers, 2)
+    def at_most(self, model: Model) -> int:
+        return 2
 
 
 class SerialAdapter(TimedAdapter):
