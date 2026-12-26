@@ -1470,3 +1470,30 @@ def test_unfinished_counts_what_was_inside_after_the_warm_up() -> None:
         "warning: 49 of the 73 items that were inside after the warm-up or arrived were still "
         "inside at the end of the run, and their number was still growing."
     )
+
+
+@pytest.mark.parametrize("pool", [None, "staff"])
+def test_unfinished_is_not_hidden_by_units_that_stand_idle(
+    tmp_path: Path, pool: str | None
+) -> None:
+    """The overloaded day before 60 beds that are hardly used, and with 60 desks for the one
+    clerk who works at them (review): the units there are say nothing of who waits."""
+    path = Path(__file__).resolve().parents[2] / "benchmarks" / "overloaded_day" / "model.json"
+    document = json.loads(path.read_text("utf-8"))
+    desk = next(item for item in document["components"] if item["id"] == "desk")
+    if pool is None:
+        beds = {"capacity": 60, "service": {"dist": "constant", "value": "1 h"}}
+        document["components"].append({"id": "beds", "type": "server", "params": beds})
+        out = next(link for link in document["connections"] if link["from"] == "desk.out")
+        out["to"] = "beds.in"
+        document["connections"].append({"from": "beds.out", "to": "exit.in"})
+    else:
+        desk["params"] |= {"capacity": 60, "pool": pool}
+        clerk = {"id": pool, "type": "resource_pool", "params": {"capacity": 1}}
+        document["components"].append(clerk)
+    model = load_document(document).model
+    assert model is not None
+    summary = run_experiment(ProcessAdapter(), model, model.experiments[0].id, tmp_path).summary
+    assert summary is not None
+    [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
+    assert found.severity == "warning" and " of the 96 items that arrived were" in found.text

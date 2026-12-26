@@ -30,8 +30,9 @@ import numpy as np
 __all__ = ["KEPT", "PERCENTILES", "Tally", "TimeWeighted", "Window"]
 
 
-#: How many roundings a time that an item took can hold, one for each step of its way.
-_ROUNDINGS = 1024
+#: The share of the run's length that a time may be off by rounding: where a server never rests, its
+#: clock and the source's each add up their own roundings, up to 6e-12 of a run of 10 days.
+_ROUNDING = 1e-10
 
 
 @dataclass(frozen=True)
@@ -58,8 +59,8 @@ class Window:
 
     def reached(self, target: float | None) -> float | None:
         """The most that a time of just ``target`` may read: it is a difference of two readings
-        of the clock, each the sum of a few times and rounded to the floats near the run's end."""
-        return None if target is None else target + _ROUNDINGS * math.ulp(self.end)
+        of the clock, each a sum of rounded times."""
+        return None if target is None else target + _ROUNDING * self.end
 
 
 class TimeWeighted:

@@ -161,16 +161,26 @@ def test_the_share_within_a_target_counts_one_that_is_just_met() -> None:
     assert math.isnan(Tally(20.0).metrics("wait")["wait.within_target"])
 
 
-@pytest.mark.parametrize(("service", "met"), [("8.4 s", 1.0), ("8.400001 s", 0.0)])
+@pytest.mark.parametrize(
+    ("every", "units", "service", "target", "met"),
+    [
+        ("10 s", 1, "8.4 s", "8.4 s", 1.0),
+        ("10 s", 1, "8.4001 s", "8.4 s", 0.0),
+        # At just full load the servers' clocks and the source's drift apart all day.
+        ("4.2 s", 2, "8.4 s", "8.4 s", 1.0),
+        ("0.7 s", 3, "2.1 s", "2.1 s", 1.0),
+    ],
+)
 def test_an_item_that_takes_just_its_target_meets_it(
-    make_model: ModelMaker, service: str, met: float
+    make_model: ModelMaker, every: str, units: int, service: str, target: str, met: float
 ) -> None:
-    """An item every 10 s for a day, never waiting: its time is a difference of two rounded
-    clock times, more than half of them above 8.4 s (review)."""
+    """Nobody waits for a day, but a time is a difference of two rounded clock times, more
+    than half of them above the target (reviews)."""
+    desk = {"capacity": units, "service": constant(service)}
     components = [
-        {"id": "arrivals", "type": "source", "params": {"interarrival": constant("10 s")}},
-        {"id": "desk", "type": "server", "params": {"capacity": 1, "service": constant(service)}},
-        {"id": "exit", "type": "sink", "params": {"time_target": "8.4 s"}},
+        {"id": "arrivals", "type": "source", "params": {"interarrival": constant(every)}},
+        {"id": "desk", "type": "server", "params": desk},
+        {"id": "exit", "type": "sink", "params": {"time_target": target}},
     ]
     links = [("arrivals.out", "desk.in"), ("desk.out", "exit.in")]
     model = make_model(components, links, length="24 h", format_version=FORMAT_VERSION)

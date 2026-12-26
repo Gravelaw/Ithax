@@ -41,10 +41,11 @@ The rules, in spec 4's order (``RULES``):
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
   optimization") or a mathematical optimization's solution.
 
-- ``unfinished``: in each scenario, the items still inside at the end are at least 5% of those
-  created after warm-up (#819). It says that their number was still growing, a warning, when
-  it grew by at least that share and was above its average at the end by at least a quarter
-  of the growth (half of it where it grows evenly): averages then depend on the run's length.
+- ``unfinished``: in each scenario, the items still inside at the end are more than the servers
+  had in service on average, and at least 5% of those inside after the warm-up or created then
+  (#819). It says that their number was still growing, a warning, when it grew by more than both,
+  by the lower end of its interval, and was above its average at the end by at least a quarter of
+  the growth (half of it where it grows evenly): averages then depend on the run's length.
 
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
 ``unstable``, ``lost_items``, ``below_zero`` and ``unfinished`` for each scenario, then for
@@ -122,11 +123,11 @@ RULES: tuple[Rule, ...] = (
 
 Metrics = Mapping[str, Mapping[str, Any]]
 
-#: ``unfinished``: the least share of the items created that is still inside at the end, and
+#: ``unfinished``: the least share of the items there were that is still inside at the end, and
 #: that their number grew by where it is said to be growing.
 _MANY = 0.05
 
-#: The states ``_working`` reads.
+#: The states that a bottleneck's evidence tells.
 _STATES = ("working", "blocked", "down", "off_shift")
 
 
@@ -589,8 +590,8 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
 def _left_inside(
     scenario: str, results: Mapping[str, Any], summary: Mapping[str, Any], model: Model
 ) -> list[Finding]:
-    """The items still inside at the end, where they are many: more than the servers can have
-    in service, and 5% of all there were in the observed period (#819)."""
+    """The items still inside at the end, where they are many: more than the servers had in
+    service on average, and 5% of all there were in the observed period (#819)."""
     metrics: Metrics = results["metrics"]
     names = [f"{item.id}.created" for item in model.components if item.type == "source"]
     created = {name: _mean(metrics, name) or 0.0 for name in names}
@@ -598,7 +599,10 @@ def _left_inside(
     if start is None or mean is None or end is None or not any(created.values()):
         return []
     values = _values_ran(results, model)
-    in_service = math.fsum(_units(server, model, values) for server in _servers(model))
+    in_service = math.fsum(
+        math.ceil(_units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0))
+        for server in _servers(model)
+    )
     there = start + math.fsum(created.values())
     many = max(_MANY * there, in_service)
     if end < _MANY * there or end <= in_service:
