@@ -260,11 +260,28 @@
           "minimum": 0,
           "exclusive_minimum": true,
           "maximum": 1
+        },
+        {
+          "name": "wait_target",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0,
+          "exclusive_minimum": true
         }
       ]
     },
     "sink": {
-      "settings": []
+      "settings": [
+        {
+          "name": "time_target",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0,
+          "exclusive_minimum": true
+        }
+      ]
     },
     "source": {
       "settings": [

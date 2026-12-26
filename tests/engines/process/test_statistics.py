@@ -126,7 +126,6 @@ def test_the_percentiles_are_read_between_the_two_nearest_observations() -> None
         "wait.p90": pytest.approx(81.0),
         "wait.p95": pytest.approx(85.5),
         "wait.max": 90.0,
-        "wait.within_target": 1.0,  # there is none
     }
 
 
@@ -134,7 +133,7 @@ def test_percentiles_of_nothing_are_undefined_and_of_one_it() -> None:
     tally = Tally()
     assert all(math.isnan(value) for value in tally.metrics("wait").values())
     tally.observe(7.0)
-    assert {value for name, value in tally.metrics("wait").items() if "within" not in name} == {7.0}
+    assert set(tally.metrics("wait").values()) == {7.0}
 
 
 def test_a_very_long_run_counts_its_observations_in_classes() -> None:

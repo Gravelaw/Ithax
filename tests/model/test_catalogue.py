@@ -166,9 +166,9 @@ def test_settings_table_is_complete() -> None:
         (block.name, setting.name) for block in PROCESS_TYPES.values() for setting in block.settings
     }
     assert declared == {(t, s) for t, s, _, _ in SETTINGS}
-    # `unbatch` and `sink`: settings "none".
+    # `unbatch`: settings "none".
     assert PROCESS_TYPES["unbatch"].settings == ()
-    assert PROCESS_TYPES["sink"].settings == ()
+    assert [setting.name for setting in PROCESS_TYPES["sink"].settings] == ["time_target"]
 
 
 @pytest.mark.parametrize(("type_name", "setting", "kind", "required"), SETTINGS)
@@ -223,6 +223,9 @@ MINIMUMS = [
     ("server", "capacity", 1, False),
     ("server", "queue_capacity", 0, False),
     ("server", "learning_rate", 0, True),
+    ("server", "wait_target", 0, True),
+    ("queue", "wait_target", 0, True),
+    ("sink", "time_target", 0, True),
     ("queue", "capacity", 1, False),
     ("batch", "size", 1, False),
     ("batch", "timeout", 0, True),
