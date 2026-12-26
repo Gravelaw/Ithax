@@ -182,6 +182,22 @@ def test_paired_differences_take_every_pair_in_scenario_order() -> None:
     assert found[2].metrics["x.count"].estimate == estimate([-1.0, -3.0], 0.95)
 
 
+def test_a_rounding_is_no_spread_and_no_difference() -> None:
+    # The same share, summed in another order in one replication (#1056).
+    share = 5 / 7
+    found = estimate([share, share, math.nextafter(share, 1.0)], 0.95)
+    assert found.half_width == 0.0
+    assert estimate([share, share, share + 1e-9], 0.95).half_width != 0.0
+    rows = [
+        (scenario, rep, "press.state.idle", value, "1")
+        for scenario, value in (("a", 0.1 + 0.2), ("b", 0.3))
+        for rep in range(3)
+    ]
+    [pair] = paired_differences(replications(rows), ["a", "b"], 0.95)
+    assert pair.metrics["press.state.idle"].estimate == Estimate(0.0, 0.0, 3)
+    assert not pair.metrics["press.state.idle"].estimate.separated
+
+
 def test_one_scenario_has_no_differences() -> None:
     assert paired_differences(replications(ROWS), ["base"], 0.95) == []
 

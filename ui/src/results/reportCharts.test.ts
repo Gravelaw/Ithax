@@ -9,6 +9,7 @@ import {
   planSummary,
   searchSummary,
 } from "../test/runs";
+import { chartBlocks } from "./exportPdf";
 import { mainMeasures, reportCharts } from "./reportCharts";
 
 const titles = (summary: Summary) => reportCharts(summary, null).map(({ title }) => title);
@@ -54,6 +55,14 @@ describe("the report's charts", () => {
     const [many] = reportCharts(stations(300), null);
     expect(many?.note).toMatch(/The \d+ smallest are left out\.$/);
     expect(many?.rem).toBeLessThanOrEqual(40);
+  });
+
+  it("keep room for a note only where they have one (review)", () => {
+    const picture = { pixels: new Uint8Array(3), columns: 1, lines: 1 };
+    const chart = { title: "Waits", note: null, draw: () => ({}), rem: 18 };
+    expect(chartBlocks(chart, picture, true)).toMatchObject([{}, { keep: false }]);
+    const noted = chartBlocks({ ...chart, note: "Dot: the average." }, picture, true);
+    expect(noted).toMatchObject([{}, { keep: true }, { text: "Dot: the average." }]);
   });
 
   it("lead with the longest wait of any option (review)", () => {

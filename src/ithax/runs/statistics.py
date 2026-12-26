@@ -67,8 +67,13 @@ class Estimate:
         return abs(self.mean) > self.half_width
 
 
+#: The share of a number that the last binary figures of its calculation can take.
+ROUNDING = 1e-12
+
+
 def estimate(values: Iterable[float], confidence: float) -> Estimate:
-    """The mean of ``values`` and its half-width at ``confidence``, NaN values left out."""
+    """The mean of ``values`` and its half-width at ``confidence``, NaN values left out. Values
+    that differ by a rounding only have a half-width of 0 (#1056)."""
     kept = [value for value in values if not math.isnan(value)]
     n = len(kept)
     if n == 0:
@@ -77,7 +82,13 @@ def estimate(values: Iterable[float], confidence: float) -> Estimate:
     if n == 1:
         return Estimate(mean, None, 1)
     half_width = t_quantile(confidence, n) * statistics.stdev(kept) / math.sqrt(n)
-    return Estimate(mean, half_width, n)
+    return Estimate(mean, 0.0 if half_width <= ROUNDING * abs(mean) else half_width, n)
+
+
+def _difference(after: float, before: float) -> float:
+    """``after`` minus ``before``, 0 where they differ by a rounding only (#1056)."""
+    difference = after - before
+    return 0.0 if abs(difference) <= ROUNDING * max(abs(after), abs(before)) else difference
 
 
 @dataclass(frozen=True)
@@ -170,7 +181,7 @@ def paired_differences(
                     continue
                 after = later[metric][1]
                 differences = [
-                    after[rep] - before[rep]
+                    _difference(after[rep], before[rep])
                     for rep in sorted(before.keys() & after.keys())
                     if not math.isnan(before[rep]) and not math.isnan(after[rep])
                 ]
