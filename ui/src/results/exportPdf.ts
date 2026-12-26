@@ -46,7 +46,7 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
     const note = chart.note === null ? [] : [{ text: chart.note, size: 10, before: 2 }];
     return [
       { text: chart.title, size: 12, bold: true, before: 12, keep: true },
-      { ...picture, width: TEXT_WIDTH, before: 4, canShrink: isFirst, keep: true },
+      { ...picture, width: TEXT_WIDTH, before: 4, canShrink: isFirst, keep: chart.note !== null },
       ...note,
     ];
   };

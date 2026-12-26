@@ -77,7 +77,10 @@ describe("the remote host", () => {
     const user = userEvent.setup();
     await user.type(screen.getByRole("textbox", { name: "Host" }), "me@build-1");
     await user.click(screen.getByRole("button", { name: "Save the host" }));
+    rerender(<RemoteHost {...same} busy saved={null} />);
     await user.type(screen.getByRole("textbox", { name: "Folder there" }), "runs");
+    // Pressed again before the answer, it is refused, and the first answer changes nothing typed.
+    await user.click(screen.getByRole("button", { name: "Save the host" }));
     rerender(<RemoteHost {...same} saved={HOST} />);
     expect(screen.getByRole("textbox", { name: "Folder there" })).toHaveValue("runs");
   });

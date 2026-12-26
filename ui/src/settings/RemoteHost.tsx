@@ -77,7 +77,8 @@ export function RemoteHost({
     else act();
   };
   const save = (next: Partial<Stored> | null) => {
-    sent.current = typed;
+    // While another save is under way this one is refused, with a notice.
+    if (!busy) sent.current = typed;
     onSave(next);
   };
   const answer = checked?.host === asWritten ? checked.result : null;
