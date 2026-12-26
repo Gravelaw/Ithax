@@ -357,7 +357,7 @@ class LocalTarget:
         refuses it (``create`` then refuses it the same way, without reaching the host)."""
         if self.remote is None:
             return None
-        engines = None if self.adapters is None else installed_engines(self.adapters)
+        engines = installed_engines(self.adapters)
         model = load_text(model_file, data=self.data, engines=engines).model
         if model is None or (model.run.target if target is None else target) != "remote":
             return None  # a local run's columns are read once, by create (review of #493)
@@ -455,7 +455,7 @@ class LocalTarget:
     ) -> tuple[LocalRunArguments, RemoteTarget | None]:
         """Every check of ``create`` but the remote host's: the run's arguments, and the
         remote target when the run is ``remote``. Raises as ``create`` does."""
-        engines = None if self.adapters is None else installed_engines(self.adapters)
+        engines = installed_engines(self.adapters)
         loaded = load_text(model_file, seed_source=seed_source, data=self.data, engines=engines)
         if loaded.model is None:
             raise RunRefused(loaded.issues)
