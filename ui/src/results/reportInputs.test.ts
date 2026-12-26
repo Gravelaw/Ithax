@@ -67,6 +67,7 @@ describe("a value of the model in words", () => {
         { start: "8 h", capacity: 1 },
       ]),
     ).toBe("(start 0 h, capacity 2), (start 8 h, capacity 1)");
+    expect(inputText({ coefficient: { $table: "cost" } })).toBe("coefficient table cost");
     expect(inputText({ linear: { x: 3 }, op: "<=" })).toBe("linear x 3, op <=");
   });
 
@@ -121,6 +122,14 @@ describe("what was modelled", () => {
 });
 
 describe("the inputs", () => {
+  it("say that a blank description gives no source (review)", () => {
+    const held = ran(lineSummary());
+    const blank = { crews: { type: "integer", value: 2, description: "  " } };
+    const model = { ...held.model, parameters: blank } as typeof held.model;
+    const lines = texts(inputBlocks({ ...held, model }, false));
+    expect(lines).toContain("crews | 2 | any | not given");
+  });
+
   it("lists what the model holds, with where each named input comes from", () => {
     const lines = texts(inputBlocks(ran(lineSummary()), false));
     expect(lines).toContain("One welder, from the May study.");

@@ -50,7 +50,10 @@ function plainText(value: unknown, isInside: boolean): string {
     ...(file === undefined ? [] : [`file ${String(file)}`]),
     ...(column === undefined ? [] : [`column ${String(column)}`]),
     ...(expression === undefined ? [] : [expressionText(expression)]),
-    ...Object.entries(rest).map(([key, item]) => `${key} ${plainText(item, true)}`),
+    // "$table" is how the file writes a table's name.
+    ...Object.entries(rest).map(
+      ([key, item]) => `${key.replace(/^\$/, "")} ${plainText(item, true)}`,
+    ),
   ];
   const text = parts.length === 0 ? "none" : parts.join(", ");
   return isInside && parts.length > 1 ? `(${text})` : text;
@@ -156,7 +159,7 @@ export function inputBlocks(ran: Ran, isChangedSince: boolean): Block[] {
     name,
     inputText(value) + (unit === undefined ? "" : ` (in ${inputText(unit)})`),
     min === undefined && max === undefined ? "any" : limitsText(min, max),
-    description ?? "not given",
+    description?.trim() || "not given",
   ]);
   if (inputs.length > 0) {
     const head = ["Input", "Value", "Allowed", "Where it comes from"];
