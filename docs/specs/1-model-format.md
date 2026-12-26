@@ -909,6 +909,7 @@ Unreleased:
 - 2026-12-26, a pulse no step sees (#1024, M23f): "Validation issues", W212 also names a stretch of time no step falls in.
 - 2026-12-26, a plan that runs out of time (#814, M21a): "Validation issues", E192 also names a solver's time limit reached with no plan.
 - 2026-12-26, a derived table (#548, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes yet): "Tables for the `process` domain" names `convergence`.
+- 2026-12-26, how much a run is (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "Run folder and results", the manifest holds `replications`, those each scenario is to have, `null` for a deterministic run.
 - 2026-12-25, a failure's crew and stop (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): format 0.21; "Versioning" names `crew` and `stop_at_failed`; "Validation issues" adds W208; W201 counts the crew and judges `per_unit` under a schedule, and W206 is silent for spare units a crew moves to.
 - 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
 - 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.

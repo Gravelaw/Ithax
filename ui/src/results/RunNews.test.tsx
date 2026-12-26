@@ -76,7 +76,7 @@ it("says so as the model changes, and no longer once an undo brings back the one
     act(() => fake.sockets[0]?.emit({ type: "model", revision, client: null }));
   };
   await vi.waitFor(() => expect(fake.sockets).toHaveLength(1));
-  // The first tells only which revision there is.
+  // The revision was not known when the summary was read, so the first asks too.
   change(4, false);
   change(5, true);
   const told = /The model has changed since this run/;
@@ -86,19 +86,27 @@ it("says so as the model changes, and no longer once an undo brings back the one
   await vi.waitFor(() => expect(screen.queryByText(told)).toBeNull(), { timeout: 3 * RESTS_MS });
 });
 
-it("asks again when the model changed after the summary was read, before it was shown", async () => {
-  const { fake } = news([aRun()], false, 3);
-  fake.answer(`GET /v1/runs/${RID}/summary`, {
-    summary: {},
-    findings: [],
-    issues: [],
-    model_changed: true,
+it.each([
+  ["was read before the change", 3],
+  ["was read while the revision was not known yet", null],
+])("asks again when the summary %s, and until it is told", async (_, readAt) => {
+  const { fake } = news([aRun()], false, readAt);
+  let asked = 0;
+  fake.on(`GET /v1/runs/${RID}/summary`, () => {
+    asked += 1;
+    const body = { summary: {}, findings: [], issues: [], model_changed: true };
+    return asked === 1 ? "unreachable" : { status: 200, body };
   });
   await vi.waitFor(() => expect(fake.sockets).toHaveLength(1));
-  act(() => fake.sockets[0]?.emit({ type: "model", revision: 4, client: null }));
-  expect(
-    await screen.findByText(/The model has changed since this run/, undefined, {
-      timeout: 3 * RESTS_MS,
-    }),
-  ).toBeVisible();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: 4, client: null }));
+    await act(() => vi.advanceTimersByTimeAsync(RESTS_MS));
+    expect(asked).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(await screen.findByText(/The model has changed since this run/)).toBeVisible();
+    expect(asked).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

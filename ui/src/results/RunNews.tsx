@@ -21,8 +21,12 @@ export function newerRun(runs: readonly Run[], rid: string): Run | null {
 /** How long the model rests before it is asked whether it is still the one that ran. */
 export const RESTS_MS = 1000;
 
+/** How long after the service was not reached it is asked for again. */
+const ASK_AGAIN_MS = 5000;
+
 /** Whether the model has changed since the run, asked again after each change of it while Results
- * is open: an undo can bring back the model that ran. */
+ * is open: an undo can bring back the model that ran. `read` is the revision the summary was asked
+ * for at; where it was not known, the run is asked about again once it is. */
 function useModelChanged(
   client: ApiClient,
   rid: string,
@@ -31,17 +35,22 @@ function useModelChanged(
   isChanged: boolean,
 ): boolean {
   const [changed, setChanged] = useState(isChanged);
-  const asked = useRef<number | null>(read);
+  const told = useRef<number | null>(read);
   useEffect(() => {
-    if (revision === null || revision === asked.current) return;
-    const isFirst = asked.current === null;
-    asked.current = revision;
-    if (isFirst) return;
+    if (revision === null || revision === told.current) return;
     let open = true;
-    const timer = window.setTimeout(async () => {
+    let timer: number | undefined;
+    const ask = async () => {
       const summary = await client.getSummary(rid);
-      if (open && summary.kind === "ok") setChanged(summary.data.model_changed === true);
-    }, RESTS_MS);
+      if (!open) return;
+      if (summary.kind === "failed") {
+        timer = window.setTimeout(ask, ASK_AGAIN_MS);
+        return;
+      }
+      told.current = revision;
+      if (summary.kind === "ok") setChanged(summary.data.model_changed === true);
+    };
+    timer = window.setTimeout(ask, RESTS_MS);
     return () => {
       open = false;
       window.clearTimeout(timer);

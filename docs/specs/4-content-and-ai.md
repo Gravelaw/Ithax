@@ -562,6 +562,7 @@ Unreleased:
 
 - 2026-12-26, a run that finished its work, and items lost (#1022, M23f; `docs/decisions/2026-12-26-a-finding-needs-the-runs-word.md`): "Finding rules": `unstable` also needs unfinished work at the end of the run; the new rule `lost_items` comes before `bottleneck`.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
+- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "MCP tools": `get_run_status` gives `size` and `get_results` gives `model_changed`.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 - 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.
 

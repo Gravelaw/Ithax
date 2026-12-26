@@ -24,6 +24,8 @@ either would warn of a change that has none.
 - Where repeat runs go on at once, they are counted in rounds: by the share done alone, the first
   of eight to finish would say that eight times what is left is left. An option that takes longer
   than those before it can't be foreseen, so the time left then rises as its repeat runs finish.
+  With more than one option the time left is therefore no less than the share done says, which is
+  too long in the last round where the options are alike: too long is the safer mistake.
 - The notice on every other screen that a run goes on is the top bar's chip (#845), so the rail has
   no mark of its own.
 
