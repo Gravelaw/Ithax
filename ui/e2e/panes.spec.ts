@@ -1,7 +1,7 @@
 /**
  * The panes in the running interface (#714, #697; docs/design/design-system.md "Panes"):
- * dragging, the limits, what is remembered, the canvas's room, and that a resize never moves
- * the user's view. The keyboard and the size menu are in `src/panes/Pane.test.tsx`.
+ * dragging, the limits, what is remembered, that they lie over the drawing, and that a resize
+ * never moves the user's view. The keyboard and the size menu are in `src/panes/Pane.test.tsx`.
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
@@ -34,6 +34,11 @@ async function show(page: Page, screen: string, pid: string): Promise<void> {
     await expect(page.locator(".problems [role=status]")).not.toContainText("Checking");
   }
 }
+
+/** The palette opened to its names, as a user who asked for them has it (issue 1064). */
+const NAMES = { collapsed: false };
+
+const till = (page: Page) => page.locator('.react-flow__node[data-id="till"]');
 
 const divider = (page: Page, pane: string) =>
   page.getByRole("separator", { name: `Resize the ${pane}` });
@@ -72,29 +77,38 @@ test("panes are dragged within their limits, and are as they were after a reload
   page,
   service,
 }) => {
-  const pid = await open(page, service);
+  const pid = await open(page, service, { palette: NAMES });
   await show(page, "canvas", pid);
+  await till(page).click();
   const palette = page.locator(".palette");
   const side = page.locator(".side-pane");
   const view = page.locator(".react-flow__viewport");
   expect([await width(palette), await width(side)]).toEqual([208, 320]);
+  await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
   const before = await view.getAttribute("style");
+  const canvas = page.locator(".react-flow");
+  const whole = await width(canvas);
 
   await pull(page, divider(page, "palette"), 48);
   expect(await width(palette)).toBeCloseTo(256, 0);
   // Nothing is written until the drag ends.
-  expect(await stored(service)).toEqual({});
+  expect(await stored(service)).toEqual({ palette: NAMES });
   await page.mouse.up();
-  await expect.poll(() => stored(service)).toEqual({ palette: { size: 16 } });
+  await expect.poll(() => stored(service)).toEqual({ palette: { size: 16, ...NAMES } });
 
   // Past the largest, and to the left for a pane on the right.
   await pull(page, divider(page, "side panel"), -400);
   await page.mouse.up();
   expect(await width(side)).toBe(480);
-  // The user's view of the drawing is not fitted again.
-  expect(await view.getAttribute("style")).toBe(before);
-  // React Flow knows its new size: a block can be dropped at the pointer.
-  expect(await width(page.locator(".react-flow"))).toBeCloseTo(1280 - 76 - 256 - 480, 0);
+  // The drawing keeps its size and its zoom; only what is selected moves, out from under it.
+  expect(await width(canvas)).toBe(whole);
+  const zoom = (style: string | null) => /scale\(([\d.]+)\)/.exec(style ?? "")?.[1];
+  expect(zoom(await view.getAttribute("style"))).toBe(zoom(before));
+  await expect(async () => {
+    const [block, panel] = [await till(page).boundingBox(), await side.boundingBox()];
+    if (block === null || panel === null) throw new Error("not drawn");
+    expect(block.x + block.width).toBeLessThanOrEqual(panel.x + 0.5);
+  }).toPass();
 
   // Escape puts a drag back; past half the smallest size the pane collapses.
   await pull(page, divider(page, "palette"), 60);
@@ -105,14 +119,15 @@ test("panes are dragged within their limits, and are as they were after a reload
   await pull(page, divider(page, "palette"), -200);
   await page.mouse.up();
   await expect(page.locator("#palette-filter")).toBeHidden();
-  const wanted = { palette: { size: 16, collapsed: true }, "side-panel": { size: 30 } };
+  const wanted = { palette: { size: 16 }, "side-panel": { size: 30 } };
   await expect.poll(() => stored(service)).toEqual(wanted);
 
   await page.reload();
   await show(page, "canvas", pid);
   await expect(page.locator("#palette-filter")).toBeHidden();
+  await till(page).click();
   expect(await width(side)).toBe(480);
-  await page.getByRole("button", { name: "Expand the palette" }).click();
+  await page.getByRole("button", { name: "Show names" }).click();
   expect(await width(palette)).toBe(256);
   await divider(page, "palette").dblclick();
   expect(await width(palette)).toBe(208);
@@ -123,6 +138,7 @@ test("panes are dragged within their limits, and are as they were after a reload
   await expect(page.getByText("Every pane is back to its standard size.")).toBeVisible();
   expect(await stored(service)).toEqual({});
   await show(page, "canvas", pid);
+  await till(page).click();
   expect(await width(side)).toBe(320);
 });
 
@@ -130,7 +146,7 @@ test("a drag let go of at once keeps the size it reached, not the one last drawn
   page,
   service,
 }) => {
-  const pid = await open(page, service);
+  const pid = await open(page, service, { palette: NAMES });
   await show(page, "canvas", pid);
   const palette = page.locator(".palette");
   /** Presses on the divider, then moves by `dx` and lets go before the page draws again. */
@@ -147,11 +163,11 @@ test("a drag let go of at once keeps the size it reached, not the one last drawn
     await page.mouse.up();
   };
   await flick(80);
-  await expect.poll(() => stored(service)).toEqual({ palette: { size: 18 } });
+  await expect.poll(() => stored(service)).toEqual({ palette: { size: 18, ...NAMES } });
   expect(await width(palette)).toBe(288);
 
   // A collapsed pane pulled out opens where the pointer went, not at its smallest.
-  await page.getByRole("button", { name: "Collapse the palette" }).click();
+  await page.getByRole("button", { name: "Hide names" }).click();
   const strip = await width(palette);
   await flick(240);
   expect(await width(palette)).toBeCloseTo(strip + 240, 0);
@@ -160,7 +176,7 @@ test("a drag let go of at once keeps the size it reached, not the one last drawn
   await flick(-24);
   expect(await width(palette)).toBeCloseTo(strip + 216, 0);
   // The service has it a moment after the page: a press is judged against what was saved.
-  const before = { palette: { size: (strip + 216) / 16 } };
+  const before = { palette: { size: (strip + 216) / 16, ...NAMES } };
   await expect.poll(() => stored(service)).toEqual(before);
   // A press without a move changes nothing.
   await flick(0);
@@ -206,44 +222,58 @@ for (const [name, textSize, size] of [
   });
 }
 
-test("the canvas keeps 24 rem, and a pane has its size again when there is room", async ({
-  page,
-  service,
-}) => {
-  const pid = await open(page, service, { palette: { size: 20 }, "side-panel": { size: 30 } });
+test("panes that do not both fit narrow, and never leave the window", async ({ page, service }) => {
+  const pid = await open(page, service, {
+    palette: { size: 20, ...NAMES },
+    "side-panel": { size: 30 },
+  });
   await page.setViewportSize({ width: 1024, height: 700 });
   await show(page, "canvas", pid);
-  const canvas = page.locator(".canvas-flow");
-  // The side panel gives way first.
-  expect(await width(canvas)).toBeCloseTo(384, 0);
-  expect(await width(page.locator(".palette"))).toBeGreaterThan(290);
-  expect(await width(page.locator(".side-pane"))).toBeGreaterThanOrEqual(272);
-  expect(Number(await divider(page, "side panel").getAttribute("aria-valuenow"))).toBeLessThan(18);
+  const canvas = await width(page.locator(".canvas-flow"));
+  await till(page).click();
+  await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".palette")).toBeInViewport({ ratio: 1 });
+  expect(await width(page.locator(".canvas-flow"))).toBe(canvas);
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect.poll(() => width(page.locator(".side-pane"))).toBe(480);
-  expect(await width(canvas)).toBeGreaterThanOrEqual(384);
 });
 
-test("below 64 rem the side panel is the overlay, whatever was chosen for it", async ({
+test("below 64 rem the panes have their smallest sizes, and the names close once a type is chosen", async ({
   page,
   service,
 }) => {
   const pid = await open(
     page,
     service,
-    { palette: { size: 20 }, "side-panel": { size: 30, collapsed: true } },
+    { palette: { size: 20, ...NAMES }, "side-panel": { size: 30 } },
     200,
   );
   await show(page, "canvas", pid);
+  const filter = page.locator("#palette-filter");
   await expect(page.getByRole("separator")).toHaveCount(0);
   expect(await width(page.locator(".palette"))).toBe(352);
-  await page.locator('.react-flow__node[data-id="till"]').click();
+  const queue = page.getByRole("button", { name: "Queue", exact: true });
+  await queue.click();
+  await expect(filter).toBeHidden();
+  // The type stays chosen, and the focus with it.
+  await expect(queue).toHaveAttribute("aria-pressed", "true");
+  await expect(queue).toBeFocused();
+  await page.keyboard.press("Escape");
+  await till(page).click();
   await expect(page.locator(".side-sheet").getByRole("textbox", { name: "Id" })).toHaveValue(
     "till",
   );
-  await page.getByRole("button", { name: "Close the panel" }).click();
-  await page.getByRole("button", { name: "Collapse the palette" }).click();
-  await expect(page.locator("#palette-filter")).toBeHidden();
+  await page.getByRole("button", { name: "Close the side panel" }).click();
+  await expect(page.locator(".side-sheet")).toBeHidden();
+  // In a wide window the user still has the names they asked for.
+  expect((await stored(service)).palette).toEqual({ size: 20, ...NAMES });
+  await page.setViewportSize({ width: 2100, height: 900 });
+  await expect(filter).toBeVisible();
+  // Hidden there and narrow again, one press shows them.
+  await page.getByRole("button", { name: "Hide names" }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Show names" }).click();
+  await expect(filter).toBeVisible();
 
   // Where the columns stack, a collapsed pane is one line across the screen.
   await show(page, "experiment", pid);
@@ -251,27 +281,39 @@ test("below 64 rem the side panel is the overlay, whatever was chosen for it", a
   expect(await height(page.locator(".experiment-optimization"))).toBeLessThan(160);
 });
 
-test("a collapsed side panel stays so for a selection, and opens for a problem", async ({
+test("the side panel opens with a selection and goes with it, whatever was stored", async ({
   page,
   service,
 }) => {
   const pid = await open(page, service, { "side-panel": { collapsed: true } });
   await breakModel(service, pid);
   await show(page, "canvas", pid);
-  const till = page.locator('.react-flow__node[data-id="till"]');
+  const sheet = page.locator(".side-sheet");
   const id = page.getByRole("textbox", { name: "Id" });
   const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+  await expect(sheet).toBeHidden();
   expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
-  await till.click();
-  await expect(till).toHaveClass(/\bselected\b/);
-  await expect(id).toBeHidden();
-  await till.focus();
+  await till(page).click();
+  await expect(id).toHaveValue("till");
+  // Closed, it leaves nothing selected, and gives the focus back.
+  await page.getByRole("button", { name: "Close the side panel" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(till(page)).not.toHaveClass(/\bselected\b/);
+  await expect(till(page)).toBeFocused();
   await page.keyboard.press("F2");
   await expect(id).toBeFocused();
-  await expect(page.getByRole("button", { name: "Collapse the side panel" })).toBeVisible();
+  await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+  await expect(sheet).toBeHidden();
+  // A problem of the model's own parameter opens it on the parameter.
+  await page
+    .locator(".problems")
+    .getByRole("button", { name: /^Error/ })
+    .first()
+    .click();
+  await expect(sheet).toBeInViewport({ ratio: 1 });
 });
 
-test("an empty problems pane takes one line; with problems it resizes up to half", async ({
+test("an empty problems list is not drawn; with problems it resizes up to half", async ({
   page,
   service,
 }) => {
@@ -279,7 +321,7 @@ test("an empty problems pane takes one line; with problems it resizes up to half
   await show(page, "canvas", pid);
   const problems = page.locator(".problems");
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
-  expect(await height(problems)).toBeLessThanOrEqual(48);
+  expect(await height(problems)).toBeLessThanOrEqual(1);
   await expect(divider(page, "problems list")).toHaveCount(0);
 
   await breakModel(service, pid);
@@ -302,7 +344,7 @@ test("nothing in the palette is clipped, from its smallest to its largest", asyn
   service,
 }) => {
   for (const size of [11, 13, 20]) {
-    const pid = await open(page, service, { palette: { size } });
+    const pid = await open(page, service, { palette: { size, ...NAMES } });
     await show(page, "canvas", pid);
     await page.locator("#palette-order").selectOption("used");
     const clipped = await page.locator(".palette").evaluate((palette) => {

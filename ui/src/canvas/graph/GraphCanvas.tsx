@@ -29,7 +29,6 @@ import {
   MiniMap,
   type Node,
   type NodeChangeset,
-  Panel,
   ReactFlow,
   useReactFlow,
   useReactFlowStoreApi,
@@ -52,6 +51,7 @@ import type { ApiClient, ApiResult } from "../../api/client";
 import type { ComponentType, Issue, Model, Project } from "../../api/types";
 import { useNarrow } from "../../app/narrow";
 import type { Route } from "../../app/router";
+import { useTitleButton } from "../../app/title";
 import { plural } from "../../components/counts";
 import { Presence } from "../../components/Presence";
 import { RunCountText, useRunPace } from "../../experiment/RunCount";
@@ -67,6 +67,7 @@ import { lock } from "../busy";
 import type { Carried } from "../carry";
 import { DeleteDialog, deleted } from "../Dialogs";
 import { ExperimentPicker, experimentShown } from "../ExperimentPicker";
+import { roomOf } from "../fit";
 import { useFitOnce } from "../fitOnce";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../frame";
 import { type Glide, useGlide } from "../glide";
@@ -95,11 +96,12 @@ import { RunTargetPicker, targetSent, useRunTarget } from "../RunTarget";
 import type { Change } from "../review";
 import { type Box, lineRoom } from "../room";
 import { type PanelActions, type Selection, SidePanel } from "../SidePanel";
-import { ShowPanel, SideSheet, useSheet } from "../SideSheet";
+import { SideSheet, useSheet } from "../SideSheet";
 import { marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
 import { leastZoom, MAX_ZOOM } from "../zoom";
+import { useClearItem, useWhenUp } from "./clearItem";
 import { useEnds } from "./ends";
 import { focusedSelection, useReached } from "./focused";
 import { ItemActionsContext } from "./itemActions";
@@ -127,22 +129,41 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
+/** Whether the focus is in the side panel, or on the name that opens it. */
+const isInPanel = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest(".side-sheet, .title-button") !== null;
+
 function ZoomControls({
   glide,
   onFit,
   onTidy,
+  onKey,
   readOnly,
   busy,
 }: {
   glide: Glide;
   onFit: () => void;
   onTidy: () => void;
+  /** The canvas's own keys work here too. */
+  onKey: (event: ReactKeyboardEvent) => void;
   readOnly: boolean;
   busy: boolean;
 }) {
-  const { zoom } = useViewport();
+  const view = useViewport();
+  const { zoom } = view;
+  const outside = glide.outside(view);
   return (
-    <Panel position="bottom-left" className="zoom-controls">
+    <section className="zoom-controls" aria-label="View" onKeyDownCapture={onKey}>
+      {outside > 0 ? (
+        <button
+          type="button"
+          className="outside-view link"
+          title="Show the whole model (Ctrl+0)"
+          onClick={onFit}
+        >
+          {outside} outside the view
+        </button>
+      ) : null}
       <button
         type="button"
         className="icon-button"
@@ -189,8 +210,15 @@ function ZoomControls({
       >
         {Math.round(zoom * 100)}%
       </button>
-    </Panel>
+    </section>
   );
+}
+
+/** The overview, while part of the drawing is outside the view. */
+function Overview({ glide }: { glide: Glide }) {
+  return glide.outside(useViewport()) > 0 ? (
+    <MiniMap pannable zoomable ariaLabel="Overview of the model" />
+  ) : null;
 }
 
 interface GraphProps {
@@ -204,6 +232,8 @@ interface GraphProps {
   model: Model;
   session: NonNullable<ReturnType<typeof useSession>[1]>;
   types: Record<string, ComponentType>;
+  /** Whether it starts with the model's facts and parameters shown. */
+  showsModel: boolean;
 }
 
 export function GraphCanvas({
@@ -216,6 +246,7 @@ export function GraphCanvas({
   model,
   session,
   types,
+  showsModel,
 }: GraphProps) {
   const { settings, save, setPane } = useSettings();
   const flow = useReactFlow();
@@ -344,6 +375,7 @@ export function GraphCanvas({
     ran,
   ]);
 
+  const whenUp = useWhenUp();
   // A block just added or renamed takes the keyboard focus once it is drawn.
   // React Flow shows a node only once it is measured, so focusing is tried for a few frames.
   useEffect(() => {
@@ -363,7 +395,7 @@ export function GraphCanvas({
         // The blocks that made room may have left the view. In the same frame as that measuring,
         // after it: it must not read a view that glides. A view the user has chosen stays.
         requestAnimationFrame(() => {
-          if (glide.isFitted()) void glide.fit(area.current);
+          whenUp(() => void glide.fitAgain(area.current));
         });
       });
     };
@@ -374,8 +406,7 @@ export function GraphCanvas({
         ) ?? null;
       // One added outside the view is measured and then not mounted: the view goes to it.
       if (element === null && tries === 2) {
-        if (glide.isFitted()) void glide.fit(area.current);
-        else glide.centre(id);
+        whenUp(() => glide.find(area.current, id));
       }
       element?.focus({ preventScroll: true });
       reached.settle();
@@ -385,7 +416,7 @@ export function GraphCanvas({
     };
     focus();
     return () => cancelAnimationFrame(frame);
-  }, [nodes, focusAfter, updateInternals, glide, reached]);
+  }, [nodes, focusAfter, updateInternals, glide, reached, whenUp]);
 
   // On opening, the view fits the whole model once its blocks are measured and it is checked. A
   // slow check is not waited for: the fit then leaves the room the problems list may take, and is
@@ -404,27 +435,41 @@ export function GraphCanvas({
     nodes,
     () => {
       setGuessed(state.checking);
-      return glide.fit(area.current, { list: state.checking ? listRoom : 0, ms: 0 });
+      return glide.open(area.current, { list: state.checking ? listRoom : 0, ms: 0 });
     },
   );
   const fitted = opened && !guessed;
   useEffect(() => {
     if (!opened || !guessed || state.checking) return;
+    let callOff = () => {};
+    const again = () => void glide.fitAgain(area.current, 0).then(() => setGuessed(false));
     const frame = requestAnimationFrame(() => {
-      const again = glide.isFitted() ? glide.fit(area.current, { ms: 0 }) : Promise.resolve();
-      void again.then(() => setGuessed(false));
+      callOff = whenUp(again);
     });
-    return () => cancelAnimationFrame(frame);
-  }, [opened, guessed, state.checking, glide]);
+    return () => {
+      cancelAnimationFrame(frame);
+      callOff();
+    };
+  }, [opened, guessed, state.checking, glide, whenUp]);
   const notices = useRef<HTMLDivElement>(null);
+  const palette = useRef<HTMLElement>(null);
+  const low = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (notices.current === null || area.current === null) return;
-    const watch = new ResizeObserver(() => glide.clearNotices(area.current));
-    watch.observe(notices.current);
-    // The canvas too: the change a notice is about can also give the top bar another line.
-    watch.observe(area.current);
-    return () => watch.disconnect();
-  }, [glide]);
+    // A canvas of another size is fitted again, and so is one that something came over a block of.
+    const fitAgain = () => void glide.fitAgain(area.current, 0);
+    const size = new ResizeObserver(() => whenUp(fitAgain));
+    size.observe(area.current);
+    const clearOver = () => glide.clearOver(area.current);
+    const over = new ResizeObserver(() => whenUp(clearOver));
+    for (const part of [notices.current, palette.current, problems.current, low.current]) {
+      if (part !== null) over.observe(part);
+    }
+    return () => {
+      size.disconnect();
+      over.disconnect();
+    };
+  }, [glide, whenUp]);
 
   const choices = experiments(model);
   const chosen = experimentShown(choices, experiment);
@@ -449,6 +494,7 @@ export function GraphCanvas({
     selection.blocks.length + selection.connections.length === 0
       ? ""
       : `${selection.blocks.join(" ")}|${selection.connections.join(" ")}`,
+    showsModel,
   );
   // "N changes to review" opens the list in the side panel and moves the focus to it.
   const { reveal } = sheet;
@@ -583,7 +629,8 @@ export function GraphCanvas({
   const centre = useCallback((): Point => {
     const box = area.current?.getBoundingClientRect();
     if (!box) return { x: 0, y: 0 };
-    const middle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    const { left, right } = roomOf(area.current as HTMLElement);
+    const middle = { x: box.left + (left + box.width - right) / 2, y: box.top + box.height / 2 };
     return placeOf(flow.screenToFlowPosition(middle), scale);
   }, [flow, scale]);
 
@@ -845,9 +892,13 @@ export function GraphCanvas({
     [edges, joined],
   );
 
-  /** The items a key acts on: the item with the focus, which it selects, or the selection. */
-  const itemsFor = (target: EventTarget): Selection => {
-    const focused = reached.isReached() ? focusedSelection(target, nodes, edges) : null;
+  /**
+   * The items a key acts on: the item with the focus, which it selects, or the selection. Where
+   * nothing is selected a key that changes nothing (`isSafe`) takes any item with the focus.
+   */
+  const itemsFor = (target: EventTarget, isSafe = false): Selection => {
+    const isFree = isSafe && selection.blocks.length + selection.connections.length === 0;
+    const focused = reached.isReached() || isFree ? focusedSelection(target, nodes, edges) : null;
     if (focused === null) return selection;
     selectBlocks(focused.blocks);
     const [connection] = focused.connections;
@@ -890,7 +941,7 @@ export function GraphCanvas({
         setChoosing({ from });
       }
     } else if (key === "F2") {
-      if (itemsFor(event.target).blocks.length === 1) {
+      if (itemsFor(event.target, true).blocks.length === 1) {
         event.preventDefault();
         reveal("block-id");
       }
@@ -898,6 +949,8 @@ export function GraphCanvas({
       event.preventDefault();
       selectBlocks(components(model).map((item) => item.id));
     } else if (key === "Escape") {
+      // React Flow, which hears it next, would select the item with the focus again.
+      event.stopPropagation();
       if (placing !== null) setPlacing(null);
       else selectBlocks([]);
     } else if (control && (key === "=" || key === "+")) {
@@ -923,6 +976,44 @@ export function GraphCanvas({
     targetSent(where, model),
   );
 
+  // The side panel goes with what it shows, and gives the focus back to where it came from.
+  const closePanel = () => {
+    const [chosen] = selection.blocks;
+    const item = chosen === undefined ? null : `.react-flow__node[data-id="${CSS.escape(chosen)}"]`;
+    const back = item ?? (selection.connections.length > 0 ? ".canvas-flow" : ".title-button");
+    selectBlocks([]);
+    sheet.setOpen(false);
+    (document.querySelector<HTMLElement>(back) ?? area.current)?.focus();
+  };
+  const latestClose = useRef(closePanel);
+  latestClose.current = closePanel;
+  const isModelShown = sheet.open && selection.blocks.length + selection.connections.length === 0;
+  useTitleButton(isModelShown, () => {
+    if (isModelShown) closePanel();
+    else {
+      selectBlocks([]);
+      reveal();
+    }
+  });
+  // The one item selected, a block or a line, and where it is: one that moves may go under a pane.
+  const chosenNodes = nodes.filter((node) => node.selected);
+  const chosenLines = edges.filter((edge) => edge.selected && edge.type !== "reference");
+  const [chosenItem = null] =
+    chosenNodes.length + chosenLines.length === 1
+      ? [...chosenNodes, ...chosenLines].map(({ id }) => id)
+      : [];
+  const chosenAt = nodes.find((node) => node.id === chosenItem)?.position;
+  const chosenPlace = chosenAt === undefined ? "" : `${chosenAt.x},${chosenAt.y}`;
+  useClearItem({
+    glide,
+    canvas: area,
+    item: chosenItem,
+    place: chosenPlace,
+    isOpen: sheet.open,
+    isReady: fitted,
+    whenUp,
+  });
+
   const undo = useCallback(() => {
     if (!locked) void session.undo();
   }, [session, locked]);
@@ -935,6 +1026,10 @@ export function GraphCanvas({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && placing !== null) {
         setPlacing(null);
+        return;
+      }
+      if (event.key === "Escape" && !isTyping(event.target) && isInPanel(event.target)) {
+        latestClose.current();
         return;
       }
       if (!(event.ctrlKey || event.metaKey) || isTyping(event.target)) return;
@@ -958,7 +1053,7 @@ export function GraphCanvas({
   /** Selects a block and centres the view on it. */
   const centreOn = (component: string) => {
     selectBlocks([component]);
-    glide.centre(component);
+    glide.centre(area.current, component);
   };
 
   // Each Learn step selects its block, once the opening view is settled, and centres the view on
@@ -1064,7 +1159,6 @@ export function GraphCanvas({
           }}
         />
       }
-      before={narrow && !sheet.open ? <ShowPanel onShow={() => sheet.setOpen(true)} /> : null}
       changes={marks.length}
       onReview={() => {
         selectBlocks([]);
@@ -1128,12 +1222,13 @@ export function GraphCanvas({
   return (
     <ModelContexts state={state} session={session} review={frame.review}>
       <div
-        className={`canvas-screen${placing !== null ? " placing" : ""}${narrow ? " narrow" : ""}`}
+        className={`canvas-screen canvas-graph${placing !== null ? " placing" : ""}${narrow ? " narrow" : ""}`}
         aria-busy={busy}
       >
         {toolbar ? createPortal(tools, toolbar) : tools}
         <h1 className="visually-hidden">Model</h1>
         <Palette
+          ref={palette}
           types={types}
           domain={notationOf(model.domain).domain}
           noun={graph.noun}
@@ -1154,88 +1249,95 @@ export function GraphCanvas({
                 : null
           }
         />
-        <div className="canvas-centre">
-          <div ref={notices} className="canvas-notices" aria-live="polite">
-            <ModelNotices {...{ state, session, frame, refusal }} />
-          </div>
-          <section
-            ref={area}
-            className="canvas-flow"
-            data-region="canvas"
-            // "early" is shown too: the check has not come, and the view may be fitted again.
-            data-fitted={opened && guessed ? "early" : fitted}
-            aria-label="Canvas"
-            tabIndex={-1}
-            onKeyDownCapture={onCanvasKey}
-            onFocusCapture={reached.onFocusCapture}
-            {...ends.handlers}
-            onMouseDownCapture={(event) => {
-              if (!naming.press(event)) ends.handlers.onMouseDownCapture(event);
-            }}
-            onClickCapture={naming.click}
-          >
-            {components(model).length === 0 ? <graph.Blank /> : null}
-            <ItemActionsContext value={itemActions}>
-              <ReactFlow
-                nodes={shownNodes}
-                edges={shownEdges}
-                nodeTypes={graph.nodeTypes}
-                edgeTypes={graph.edgeTypes}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onNodeDragStop={onNodeDragStop}
-                onConnect={onConnect}
-                isValidConnection={graph.links?.canLink ?? (() => false)}
-                onPaneClick={onPaneClick}
-                onNodeClick={onNodeClick}
-                onEdgeClick={onEdgeClick}
-                minZoom={leastZoom(scale)}
-                maxZoom={MAX_ZOOM}
-                snapToGrid
-                snapGrid={[GRID * scale, GRID * scale]}
-                deleteKeyCode={null}
-                onlyRenderVisibleElements
-                nodesDraggable={!locked}
-                nodesConnectable={!locked && graph.links !== undefined}
-                elementsSelectable
-                // A selected line stays under the blocks it passes, as every line does.
-                elevateEdgesOnSelect={false}
-                connectOnClick
-              >
-                <Background variant={BackgroundVariant.Dots} gap={16 * scale} />
-                {carried !== null ? (
-                  <Landing
-                    carried={carried}
-                    place={place}
-                    scale={scale}
-                    nodes={nodes}
-                    edges={edges}
-                    onRedrawn={findPlaceAgain}
-                    Item={graph.Landing}
-                  />
-                ) : null}
-                {ends.line}
-                <ZoomControls
-                  glide={glide}
-                  onFit={() => void glide.fit(area.current)}
-                  onTidy={tidy}
-                  readOnly={readOnly}
-                  busy={busy}
+        <section
+          ref={area}
+          className="canvas-flow"
+          data-region="canvas"
+          // "early" is shown too: the check has not come, and the view may be fitted again.
+          data-fitted={opened && guessed ? "early" : fitted}
+          aria-label="Canvas"
+          tabIndex={-1}
+          onKeyDownCapture={onCanvasKey}
+          onFocusCapture={reached.onFocusCapture}
+          {...ends.handlers}
+          onMouseDownCapture={(event) => {
+            if (!naming.press(event)) ends.handlers.onMouseDownCapture(event);
+          }}
+          onClickCapture={naming.click}
+        >
+          {components(model).length === 0 ? <graph.Blank /> : null}
+          <ItemActionsContext value={itemActions}>
+            <ReactFlow
+              nodes={shownNodes}
+              edges={shownEdges}
+              nodeTypes={graph.nodeTypes}
+              edgeTypes={graph.edgeTypes}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onNodeDragStop={onNodeDragStop}
+              onConnect={onConnect}
+              isValidConnection={graph.links?.canLink ?? (() => false)}
+              onPaneClick={onPaneClick}
+              onNodeClick={onNodeClick}
+              onEdgeClick={onEdgeClick}
+              minZoom={leastZoom(scale)}
+              maxZoom={MAX_ZOOM}
+              snapToGrid
+              snapGrid={[GRID * scale, GRID * scale]}
+              deleteKeyCode={null}
+              onlyRenderVisibleElements
+              nodesDraggable={!locked}
+              nodesConnectable={!locked && graph.links !== undefined}
+              elementsSelectable
+              // A selected line stays under the blocks it passes, as every line does.
+              elevateEdgesOnSelect={false}
+              connectOnClick
+              // Away from the buttons that come at the bottom right.
+              attributionPosition="bottom-left"
+            >
+              <Background variant={BackgroundVariant.Dots} gap={16 * scale} />
+              {carried !== null ? (
+                <Landing
+                  carried={carried}
+                  place={place}
+                  scale={scale}
+                  nodes={nodes}
+                  edges={edges}
+                  onRedrawn={findPlaceAgain}
+                  Item={graph.Landing}
                 />
-                {hasRun && last !== null ? (
-                  <AfterRunBar
-                    answer={last}
-                    options={options}
-                    option={option}
-                    isShown={isRunShown}
-                    onOption={setPicked}
-                    onShow={setIsRunShown}
-                  />
-                ) : null}
-                <MiniMap pannable zoomable ariaLabel="Overview of the model" />
-              </ReactFlow>
-            </ItemActionsContext>
-          </section>
+              ) : null}
+              {ends.line}
+            </ReactFlow>
+          </ItemActionsContext>
+        </section>
+        <div className="canvas-centre">
+          <div className="canvas-top" data-region-of="canvas">
+            <div ref={notices} className="canvas-notices" aria-live="polite">
+              <ModelNotices {...{ state, session, frame, refusal }} />
+            </div>
+            <ZoomControls
+              glide={glide}
+              onFit={() => void glide.fit(area.current)}
+              onTidy={tidy}
+              onKey={onCanvasKey}
+              readOnly={readOnly}
+              busy={busy}
+            />
+          </div>
+          <div ref={low} className="canvas-low" data-region-of="canvas">
+            {fitted ? <Overview glide={glide} /> : null}
+            {hasRun && last !== null ? (
+              <AfterRunBar
+                answer={last}
+                options={options}
+                option={option}
+                isShown={isRunShown}
+                onOption={setPicked}
+                onShow={setIsRunShown}
+              />
+            ) : null}
+          </div>
           <ProblemsList
             ref={problems}
             model={model}
@@ -1244,7 +1346,7 @@ export function GraphCanvas({
             onChoose={chooseProblem}
           />
         </div>
-        <SideSheet narrow={narrow} open={sheet.open} onClose={() => sheet.setOpen(false)}>
+        <SideSheet narrow={narrow} open={sheet.open} onClose={closePanel}>
           {learning ? (
             <div className="side-column">
               <StepCard

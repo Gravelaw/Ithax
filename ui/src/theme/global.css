@@ -199,6 +199,23 @@ a {
   font-weight: 700;
 }
 
+/* The name on the Model screen, which opens the model's facts and parameters. */
+.title-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .topbar-runs {
   margin-right: auto;
 }

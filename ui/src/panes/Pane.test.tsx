@@ -7,7 +7,10 @@ import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { Pane } from "./Pane";
 
-function open(panes: Panes = {}, props: Partial<Parameters<typeof Pane>[0]> = {}) {
+/** The palette opened to its names, as it is only once the user asks (issue 1064). */
+const NAMES = { collapsed: false };
+
+function open(panes: Panes = { palette: NAMES }, props: Partial<Parameters<typeof Pane>[0]> = {}) {
   let stored = panes;
   const fake = new FakeService().on("PUT /v1/settings", (body) => {
     // As the service does: each pane sent replaces the stored one of its name.
@@ -56,14 +59,14 @@ describe("a pane (#714)", () => {
     expect(size()).toBe(11);
     await user.keyboard("{ArrowLeft}{End}{ArrowLeft}");
     expect(size()).toBe(19);
-    await saved({ palette: { size: 19 } });
+    await saved({ palette: { size: 19, ...NAMES } });
     await user.dblClick(divider());
     expect(size()).toBe(13);
-    await saved({ palette: {} });
+    await saved({ palette: NAMES });
   });
 
   it("collapses and comes back at its size, with what was typed in it and the focus", async () => {
-    const { user, divider, saved } = open({ palette: { size: 16 } });
+    const { user, divider, saved } = open({ palette: { size: 16, ...NAMES } });
     await user.type(screen.getByRole("textbox", { name: "Draft" }), "half");
     await user.click(screen.getByRole("button", { name: "Collapse the palette" }));
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -72,16 +75,16 @@ describe("a pane (#714)", () => {
     expect(expand).toHaveFocus();
     expect(expand).toHaveAttribute("aria-expanded", "false");
     expect(divider()).toHaveAttribute("aria-valuetext", "Collapsed");
-    await saved({ palette: { size: 16, collapsed: true } });
+    await saved({ palette: { size: 16 } });
     divider().focus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue("half");
     expect(size()).toBe(16);
-    await saved({ palette: { size: 16 } });
+    await saved({ palette: { size: 16, ...NAMES } });
   });
 
   it("takes a size from its menu, without dragging", async () => {
-    const { user, saved } = open({ palette: { size: 16 }, problems: { size: 8 } });
+    const { user, saved } = open({ palette: { size: 16, ...NAMES }, problems: { size: 8 } });
     const menu = screen.getByRole("combobox", { name: "Size of the palette" });
     expect(menu).toHaveDisplayValue("Your own size");
     for (const [word, rem] of [
@@ -94,7 +97,7 @@ describe("a pane (#714)", () => {
       expect(menu).toHaveDisplayValue(word);
     }
     // Another pane's size is kept.
-    await saved({ palette: {}, problems: { size: 8 } });
+    await saved({ palette: NAMES, problems: { size: 8 } });
   });
 
   it("that does not collapse has no such button, and Enter leaves it", async () => {
@@ -106,6 +109,29 @@ describe("a pane (#714)", () => {
     // The divider of a pane on the right grows it to the left.
     await user.keyboard("{ArrowLeft}");
     expect(size()).toBe(25);
+  });
+
+  it("starts as a strip where it is the block types, which opens to the names", async () => {
+    const { user, saved } = open({}, { strip: <p>Icons</p> });
+    expect(screen.getByText("Icons")).toBeVisible();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Expand the palette" }));
+    expect(screen.queryByText("Icons")).toBeNull();
+    expect(screen.getByRole("textbox")).toBeVisible();
+    await saved({ palette: NAMES });
+    await user.click(screen.getByRole("button", { name: "Collapse the palette" }));
+    await saved({ palette: {} });
+  });
+
+  it("that is closed has an X in place of a collapse", async () => {
+    let closed = 0;
+    const onClose = () => {
+      closed += 1;
+    };
+    const { user } = open({}, { name: "side-panel", side: "right", collapses: false, onClose });
+    await user.click(screen.getByRole("button", { name: "Close the palette" }));
+    expect(closed).toBe(1);
+    expect(screen.queryByRole("button", { name: /Collapse|Expand/ })).toBeNull();
   });
 
   it("with nothing to show is its bar alone, whatever was chosen", () => {
@@ -126,7 +152,7 @@ describe("a pane (#714)", () => {
     };
 
     it.each(["empty", "over"] as const)("ends when the pane is %s", async (what) => {
-      const { again, saved } = open({ palette: { size: 16 } });
+      const { again, saved } = open({ palette: { size: 16, ...NAMES } });
       drag(32);
       expect(size()).toBe(18);
       again({ [what]: true });
@@ -135,23 +161,23 @@ describe("a pane (#714)", () => {
       expect(size()).toBe(16);
       fireEvent.pointerMove(screen.getByRole("separator"), { ...MOUSE, buttons: 1, clientX: 48 });
       expect(size()).toBe(16);
-      await saved({ palette: { size: 16 } });
+      await saved({ palette: { size: 16, ...NAMES } });
     });
 
     it("ends where it was at the first move with no button pressed", async () => {
-      const { saved } = open({ palette: { size: 16 } });
+      const { saved } = open({ palette: { size: 16, ...NAMES } });
       const divider = drag(32);
       fireEvent.pointerMove(divider, { ...MOUSE, buttons: 0, clientX: 64 });
       fireEvent.pointerMove(divider, { ...MOUSE, buttons: 0, clientX: 48 });
       expect(size()).toBe(18);
-      await saved({ palette: { size: 18 } });
+      await saved({ palette: { size: 18, ...NAMES } });
     });
 
     // The first finger beside a mouse is primary too.
     it.each([false, true])(
       "goes on for the pointer that pressed, whatever a finger does (primary: %s)",
       async (isPrimary) => {
-        const { saved } = open({ palette: { size: 16 } });
+        const { saved } = open({ palette: { size: 16, ...NAMES } });
         const divider = drag(32);
         const finger = { pointerId: 2, isPrimary, clientX: 80 };
         fireEvent.pointerDown(divider, { ...finger, button: 0, buttons: 1 });
@@ -163,18 +189,18 @@ describe("a pane (#714)", () => {
         fireEvent.pointerMove(divider, { ...MOUSE, buttons: 1, clientX: 48 });
         expect(size()).toBe(19);
         fireEvent.pointerUp(divider, { ...MOUSE, button: 0, clientX: 48 });
-        await saved({ palette: { size: 19 } });
+        await saved({ palette: { size: 19, ...NAMES } });
       },
     );
 
     it("ends when the main button is let go, though the right one is still down", async () => {
-      const { saved } = open({ palette: { size: 16 } });
+      const { saved } = open({ palette: { size: 16, ...NAMES } });
       const divider = drag(32);
       fireEvent.pointerMove(divider, { ...MOUSE, buttons: 2, clientX: 64 });
       fireEvent.pointerMove(divider, { ...MOUSE, buttons: 2, clientX: 80 });
       fireEvent.pointerUp(divider, { ...MOUSE, button: 2, clientX: 80 });
       expect(size()).toBe(18);
-      await saved({ palette: { size: 18 } });
+      await saved({ palette: { size: 18, ...NAMES } });
     });
   });
 });

@@ -70,7 +70,6 @@ export function useFrame(session: CanvasSession, readOnly: boolean, wait: string
 export function ModelTools({
   state,
   reason,
-  before,
   changes,
   onReview,
   undo,
@@ -81,8 +80,6 @@ export function ModelTools({
   state: SessionState;
   /** Why Run waits (`SaveState`). */
   reason?: ReactNode;
-  /** What stands before the review's count. */
-  before?: ReactNode;
   /** How many changes there are to review. */
   changes: number;
   onReview: () => void;
@@ -95,7 +92,6 @@ export function ModelTools({
   return (
     <div className="canvas-tools">
       <SaveState state={state} {...(reason === undefined ? {} : { reason })} />
-      {before}
       <ReviewCount count={changes} onOpen={onReview} />
       {[
         { word: "Undo", label: state.undoLabel, act: undo, key: "Ctrl+Z", Glyph: ArrowUUpLeftIcon },

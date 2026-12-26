@@ -179,6 +179,51 @@
   padding: var(--space-3) var(--space-2) var(--space-1) var(--space-3);
 }
 
+/* The strip: an icon a type, with a line between the kinds. */
+.palette.pane-collapsed {
+  width: 3.25rem;
+  align-items: center;
+}
+
+.palette.pane-collapsed > .pane-bar {
+  padding: var(--space-1) 0 0;
+}
+
+.palette-strip {
+  min-height: 0;
+  padding: 0 0.375rem var(--space-2);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.palette-strip > section + section {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.palette-strip .palette-item {
+  justify-content: center;
+  width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+}
+
+/* Beside the strip, so that no icon moves; the drawing under it still takes the click. */
+.palette-strip > .palette-next {
+  position: absolute;
+  /* Under the line that a notice takes. */
+  top: 3.75rem;
+  left: calc(100% + var(--space-2));
+  width: max-content;
+  max-width: 16rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+}
+
 .palette > .pane-body {
   display: flex;
   flex-direction: column;
@@ -317,55 +362,111 @@
 
 /* The canvas and the problems list. */
 
-/* The canvas keeps at least 24 rem: the panes beside it give way (`panes.css`). */
+/*
+ * The drawing has the whole screen, and everything else lies over it (issue 1064): the block
+ * types at the left, the side panel at the right, and between them a column with the notices and
+ * the zoom controls at its top, and the overview, the last run and the problems at its bottom.
+ * The column takes no pointer where it is empty.
+ */
+.canvas-graph {
+  position: relative;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.canvas-graph > .canvas-flow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Its hint, beside it, stands before the notices. */
+.canvas-graph > .palette {
+  z-index: 2;
+}
+
+.canvas-graph > :is(.side-sheet, .canvas-centre) {
+  z-index: 1;
+}
+
+.canvas-graph > .palette,
+.canvas-graph > .side-sheet > .side-pane {
+  align-self: flex-start;
+  max-height: 100%;
+  border-radius: var(--radius-card);
+}
+
+.canvas-graph > .palette > .pane-divider::after {
+  inset-block: var(--radius-card);
+}
+
 .canvas-centre {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1 0 24rem;
+  gap: var(--space-2);
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
+  container: canvas / size;
+  pointer-events: none;
 }
 
-.canvas-centre > .canvas-flow {
-  flex: 1 1 0;
+.canvas-centre > .problems,
+:is(.canvas-top, .canvas-low) > :not(.canvas-notices) {
+  pointer-events: auto;
+}
+
+.canvas-top {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.canvas-low {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: auto;
+}
+
+.canvas-low > .react-flow__minimap {
+  position: static;
+  margin: 0;
 }
 
 .canvas-notices {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: 0 var(--space-3);
-}
-
-.canvas-notices:not(:empty) {
-  padding: var(--space-2) var(--space-3);
 }
 
 .canvas-notices .problem {
   margin-top: 0;
 }
 
-/* Over the graph's canvas they float, so that a notice never moves the drawing. */
-.canvas-centre > .canvas-notices {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 5;
+.canvas-top > .canvas-notices {
+  flex: 1 1 16rem;
   align-items: center;
-  pointer-events: none;
+  min-width: 0;
 }
 
-.canvas-centre > .canvas-notices > * {
+.canvas-top > .canvas-notices > * {
   width: fit-content;
   max-width: min(44rem, 100%);
+  max-height: 30cqh;
+  overflow-y: auto;
   box-shadow: var(--shadow-overlay);
 }
 
-.canvas-centre > .canvas-notices > :not(.leaving) {
+.canvas-top > .canvas-notices > :not(.leaving) {
   pointer-events: auto;
 }
 
-.canvas-centre > .canvas-notices > .notice {
+.canvas-top > .canvas-notices > .notice {
   background: var(--color-surface-overlay);
 }
 
@@ -401,11 +502,6 @@
 @container canvas (height < 20rem) {
   .react-flow__minimap {
     display: none;
-  }
-
-  /* What stands above the overview, then stands above the zoom controls. */
-  .after-run.after-run {
-    bottom: 3.5rem;
   }
 }
 
@@ -463,6 +559,9 @@
 
 .zoom-controls {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
   gap: var(--space-1);
   align-items: center;
   padding: var(--space-1);
@@ -797,6 +896,26 @@
   overflow-y: auto;
 }
 
+/* Without a problem it is only heard. */
+.pane.problems.problems-none {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* It gives up height before what stands above it leaves the window. */
+.canvas-centre > .problems {
+  flex-shrink: 1;
+  border-radius: var(--radius-card);
+}
+
+.canvas-centre > .problems:not(.pane-collapsed, .problems-none) {
+  min-height: min(6rem, 25%);
+}
+
 .problem-rows {
   list-style: none;
   margin: var(--space-2) 0 0;
@@ -1100,54 +1219,35 @@ li[data-held] {
   background: var(--color-surface-alt);
 }
 
-/*
- * Narrow (below 64 rem of the root's size: 1,024 px at 100% text, 2,048 px at 200%; #93,
- * WCAG 1.4.10): the palette narrows and the side panel becomes an overlay over the canvas,
- * opened on selection (design-system.md "Spacing and layout"; `SideSheet.tsx`).
- */
-.canvas-screen.narrow {
-  position: relative;
-}
-
-.canvas-screen.narrow > .palette:not(.pane-collapsed) {
+/* Narrow (below 64 rem of the root's size: 1,024 px at 100% text, 2,048 px at 200%; #93, WCAG
+ * 1.4.10): the panes have their smallest sizes. */
+.canvas-graph.narrow > .palette:not(.pane-collapsed) {
   flex: none;
   width: 11rem;
 }
 
-.canvas-screen.narrow > .canvas-centre {
-  flex: 1 1 0;
-}
-
-/* At the designed width the wrapper adds no box: the pane is the canvas's neighbour. */
+/* The side panel, as wide as its pane; closed, it takes no room while it leaves (`motion.css`). */
 .side-sheet {
-  display: contents;
+  display: flex;
+  flex: 0 0 auto;
+  max-width: 100%;
 }
 
-.side-sheet.narrow {
+.side-sheet.closed {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  width: min(20rem, 90%);
-  border-left: 1px solid var(--overlay-border);
-  background: var(--color-surface);
+  inset: var(--space-4) var(--space-4) var(--space-4) auto;
+}
+
+.side-sheet > .side-pane {
+  flex: none;
+  width: var(--pane-size);
+  min-width: 0;
+  max-width: 100%;
   box-shadow: var(--shadow-overlay);
 }
 
-.side-sheet-bar {
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--space-1) var(--space-2) 0;
-}
-
-.side-sheet.narrow > .side-pane {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  box-shadow: none;
+.canvas-graph.narrow > .side-sheet > .side-pane {
+  width: var(--pane-min);
 }
 
 .react-flow__minimap-svg {
@@ -1863,7 +1963,6 @@ li[data-held] {
 
 /* Above the overview; the notices take the top of the canvas. */
 .after-run {
-  bottom: 7rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

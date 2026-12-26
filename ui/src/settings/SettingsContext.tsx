@@ -91,7 +91,7 @@ export function SettingsProvider({
     (name: PaneName, change: (now: PaneState) => PaneState) => {
       const before = panes.current.now[name] ?? {};
       const after = change(before);
-      if (after.size === before.size && !after.collapsed === !before.collapsed) return;
+      if (after.size === before.size && after.collapsed === before.collapsed) return;
       const now = { ...panes.current.now, [name]: after };
       panes.current = { now, unsaved: { ...panes.current.unsaved, [name]: after } };
       setBody((body) => ({ ...body, settings: { ...body.settings, panes: now } }));

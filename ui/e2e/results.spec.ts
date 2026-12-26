@@ -20,6 +20,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { readPdf } from "../src/test/readPdf";
 import { expect, test } from "./fixtures";
+import { showModel } from "./palette";
 import { python, type Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -55,7 +56,7 @@ async function openProject(
 
 /** Presses Run once it is free, and returns the run id the monitor opens at. */
 async function run(page: Page): Promise<string> {
-  const button = page.getByRole("banner").getByRole("button", { name: "Run" });
+  const button = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
   await expect(button).not.toHaveAttribute("aria-disabled", "true");
   await button.click();
   await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
@@ -552,7 +553,7 @@ test("the report of a model over time has its chart over time (issue 270)", asyn
 }) => {
   const drug = example("templates", "drug_infusion", "model.json");
   await openProject(page, service, "Drug infusion", drug);
-  await page.getByRole("banner").getByRole("button", { name: "Run" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
   const pdf = await saved(page, "Export PDF");
@@ -899,6 +900,7 @@ for (const [code, model] of warned()) {
     await page.evaluate((hash) => {
       window.location.hash = hash;
     }, `#/canvas/${pid}`);
+    await showModel(page);
     const about = page.locator(".model-about");
     for (const { message } of summary.warnings) await expect(about).toContainText(message);
   });

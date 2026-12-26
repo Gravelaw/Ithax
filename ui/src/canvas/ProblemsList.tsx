@@ -4,7 +4,7 @@
  * the service's order, shown as the service wrote them (severity, code, component, message,
  * hint). Choosing an entry selects its block; an entry about a parameter opens the
  * parameters, and one about an experiment the Experiment screen. The counts are announced
- * in a polite live region. With no issues the pane is one line (issue 697), and
+ * in a polite live region. With no issues it is not seen (issue 1064), and
  * a long list is read a page at a time (issue 752).
  */
 import { WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
@@ -28,6 +28,8 @@ export const ProblemsList = forwardRef<
     ...issues.filter((issue) => issue.severity !== "error"),
   ];
   const at = usePages(ordered.length);
+  // It takes no room then, and still says the counts to a screen reader (issue 1064).
+  const isEmpty = issues.length === 0;
   return (
     <Pane
       ref={ref}
@@ -35,11 +37,11 @@ export const ProblemsList = forwardRef<
       side="bottom"
       called="the problems list"
       as="section"
-      className="problems"
-      data-region="problems"
+      className={isEmpty ? "problems problems-none" : "problems"}
+      {...(isEmpty ? {} : { "data-region": "problems" })}
       aria-labelledby="problems-heading"
       tabIndex={-1}
-      empty={issues.length === 0}
+      empty={isEmpty}
       title={
         <>
           <h2 className="subheading" id="problems-heading">
