@@ -346,7 +346,7 @@ export function trialPoints(search: Search): TrialPoints {
   // pull request 165); a time in the largest unit its means reach.
   const { rate } = search;
   const isInRange = [...means, search.after ?? 0].every((mean) => inUnit(mean, rate) !== null);
-  const [timeSymbol] = timeUnit(search.reach ?? 0);
+  const [timeSymbol] = timeUnit(search.like ?? 0);
   const [symbol, shown]: readonly [string, (mean: number) => number] =
     unit === "s"
       ? [timeSymbol, (mean) => inUnit(mean, timeSymbol) ?? mean]
@@ -393,7 +393,7 @@ export function trialsOption(search: Search, points: TrialPoints): Draw {
         const trial = search.trials.find(({ index }) => index === row);
         if (!trial?.objective) return null;
         const { mean, unit, half_width } = trial.objective;
-        const shown = meanText(search.metric, mean, unit, half_width, search.reach, search.rate);
+        const shown = meanText(search.metric, mean, unit, half_width, search.like, search.rate);
         const limits = trial.feasible ? "meets every limit" : "breaks a limit";
         return {
           title: `Trial ${row}${trial.best ? " (best)" : ""}`,
@@ -418,7 +418,7 @@ export function trialsOption(search: Search, points: TrialPoints): Draw {
                   [0, best],
                   [Math.max(points.count - 1, 1), best],
                 ],
-                `Best found: ${valueText(search.metric, search.after, unit, undefined, search.rate)}`,
+                `Best found: ${valueText(search.metric, search.after, unit, search.like, search.rate)}`,
               ),
             ]),
       ],

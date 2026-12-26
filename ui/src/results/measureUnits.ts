@@ -1,11 +1,11 @@
 /**
  * The units of a run's measures (issue 593): each keeps one unit all over Results and the report,
- * a time the largest one that any option's average reaches, or any trial of a search, a rate by the
- * length of the run.
+ * a time the largest one that its averages reach and in which none is too small to read, a rate by
+ * the length of the run.
  */
 import type { Estimate, Summary } from "../api/types";
 import { isShare, meanText, type RateUnit, rangeText, valueText } from "./display";
-import { largestOf, rateUnitOf, reachesOf, type Scenario } from "./summary";
+import { likesAmong, likesOf, rateUnitOf, type Scenario } from "./summary";
 
 type Average = Pick<Estimate, "mean" | "half_width" | "unit">;
 
@@ -23,11 +23,11 @@ export interface Units {
 }
 
 export function unitsIn(scenarios: readonly Scenario[], rate: RateUnit = "1/h"): Units {
-  return unitsFor(largestOf(scenarios.flatMap(({ metrics }) => metrics)), rate);
+  return unitsFor(likesAmong(scenarios.flatMap(({ metrics }) => metrics)), rate);
 }
 
-function unitsFor(reached: ReadonlyMap<string, number>, rate: RateUnit): Units {
-  const like = (metric: string, value: number | null) => reached.get(metric) ?? value ?? undefined;
+function unitsFor(likes: ReadonlyMap<string, number>, rate: RateUnit): Units {
+  const like = (metric: string, value: number | null) => likes.get(metric) ?? value ?? undefined;
   const mean: Units["mean"] = (metric, { mean, half_width, unit }) =>
     meanText(metric, mean, unit, half_width, like(metric, mean), rate);
   const range: Units["range"] = (metric, { mean, half_width, unit }) =>
@@ -48,5 +48,5 @@ function unitsFor(reached: ReadonlyMap<string, number>, rate: RateUnit): Units {
 }
 
 export function unitsOf(summary: Summary): Units {
-  return unitsFor(reachesOf(summary), rateUnitOf(summary));
+  return unitsFor(likesOf(summary), rateUnitOf(summary));
 }

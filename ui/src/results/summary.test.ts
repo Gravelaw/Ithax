@@ -250,7 +250,7 @@ describe("tradeOffOf", () => {
       basis: null,
       truncated: false,
       rate: "1/h",
-      reaches: [],
+      likes: [],
       stopped: 0,
     });
   });

@@ -135,9 +135,9 @@ export function scenariosOf(summary: Summary): Scenario[] {
   }));
 }
 
-/** The largest average, by size, that each measure reaches in any option or in any setting that a
- * search tried: it picks the measure's one unit (issue 593). */
-export function reachesOf(summary: Summary): Map<string, number> {
+/** The size that picks each measure's one unit (issue 593; `_Units` of the findings), from its
+ * averages in the options, and in the settings that a search tried for it. */
+export function likesOf(summary: Summary): Map<string, number> {
   const { search, searches } = summary;
   const all = [search, ...(isRecord(searches) ? Object.values(searches) : [])].filter(isRecord);
   const tried = all.flatMap((each) => {
@@ -147,16 +147,20 @@ export function reachesOf(summary: Summary): Map<string, number> {
       metricsOf(isRecord(item) ? item.metrics : {}).filter(([name]) => names.includes(name)),
     );
   });
-  return largestOf([...scenariosOf(summary).flatMap(({ metrics }) => metrics), ...tried]);
+  return likesAmong([...scenariosOf(summary).flatMap(({ metrics }) => metrics), ...tried]);
 }
 
-/** The largest average, by size, of each measure. */
-export function largestOf(metrics: readonly [string, Estimate][]): Map<string, number> {
-  const reached = new Map<string, number>();
+/** A size in the largest unit that any of a measure's averages reaches and in which none reads
+ * below 0.01: beside a wait of 0.111 s, one of 1.26 h is 4,540 s. */
+export function likesAmong(metrics: readonly [string, Estimate][]): Map<string, number> {
+  const ends = new Map<string, [least: number, most: number]>();
   for (const [metric, { mean }] of metrics) {
-    if (mean !== null) reached.set(metric, Math.max(reached.get(metric) ?? 0, Math.abs(mean)));
+    if (mean === null || mean === 0) continue;
+    const size = Math.abs(mean);
+    const [least, most] = ends.get(metric) ?? [size, size];
+    ends.set(metric, [Math.min(least, size), Math.max(most, size)]);
   }
-  return reached;
+  return new Map([...ends].map(([metric, [least, most]]) => [metric, Math.min(most, 100 * least)]));
 }
 
 /** How many repeat runs of each option had finished when the run was stopped, and how many each
@@ -247,8 +251,8 @@ export interface Search {
   trials: Trial[];
   /** The unit of its rates. */
   rate: RateUnit;
-  /** The largest that its metric reaches in the run, which picks its unit. */
-  reach: number | undefined;
+  /** The size that picks the unit of its metric (`likesOf`). */
+  like: number | undefined;
   /** A search with several objectives: its front (issue 350), or `null`. */
   front: TradeOff | null;
 }
@@ -270,7 +274,7 @@ export function sameSet(first: Record<string, number>, second: Record<string, nu
 
 /** A search run's `search` object, with every trial in the order evaluated. */
 export function searchOf(summary: Summary): Search | null {
-  return searchFrom(summary.search, summary);
+  return searchFrom(summary.search, rateUnitOf(summary), likesOf(summary));
 }
 
 /** Each search of a run: the one search, or one per scenario (issue 254), named by scenario. */
@@ -279,17 +283,21 @@ export function searchesOf(summary: Summary): { scenario: string | null; search:
   if (one !== null) return [{ scenario: null, search: one }];
   const searches = summary.searches;
   if (!isRecord(searches)) return [];
+  const [rate, likes] = [rateUnitOf(summary), likesOf(summary)];
   return Object.entries(searches).flatMap(([scenario, raw]) => {
-    const search = searchFrom(raw, summary);
+    const search = searchFrom(raw, rate, likes);
     return search === null ? [] : [{ scenario, search }];
   });
 }
 
-function searchFrom(search: unknown, summary: Summary): Search | null {
+function searchFrom(
+  search: unknown,
+  rate: RateUnit,
+  likes: ReadonlyMap<string, number>,
+): Search | null {
   if (!isRecord(search) || !isRecord(search.objective)) return null;
   const metric = search.objective.metric;
   if (typeof metric !== "string") return null;
-  const [rate, reaches] = [rateUnitOf(summary), reachesOf(summary)];
   const best = numbersOf(isRecord(search.best) ? search.best.set : undefined);
   const candidates = Array.isArray(search.candidates) ? search.candidates : [];
   const trials = candidates.flatMap((item, index): Trial[] => {
@@ -323,8 +331,8 @@ function searchFrom(search: unknown, summary: Summary): Search | null {
     variables,
     trials,
     rate,
-    reach: reaches.get(metric),
-    front: searchFrontOf(search, rate, reaches),
+    like: likes.get(metric),
+    front: searchFrontOf(search, rate, likes),
   };
 }
 
@@ -337,7 +345,7 @@ function searchFrom(search: unknown, summary: Summary): Search | null {
 function searchFrontOf(
   search: Record<string, unknown>,
   rate: RateUnit,
-  reaches: ReadonlyMap<string, number>,
+  likes: ReadonlyMap<string, number>,
 ): TradeOff | null {
   if (!Array.isArray(search.objectives) || !Array.isArray(search.front)) return null;
   const objectives = search.objectives.flatMap((item): string[] =>
@@ -370,7 +378,7 @@ function searchFrontOf(
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
     rate,
-    reaches: objectives.map((metric) => reaches.get(metric) ?? 0),
+    likes: objectives.map((metric) => likes.get(metric)),
     stopped: 0,
   };
 }
@@ -445,8 +453,9 @@ export interface TradeOff {
   truncated: boolean;
   /** The unit of its rates. */
   rate: RateUnit;
-  /** The largest that each of a search's objectives reaches in the run; empty for a plan. */
-  reaches: number[];
+  /** The size that picks the unit of each of a search's objectives (`likesOf`); empty for a
+   * plan. */
+  likes: (number | undefined)[];
   /** How many of a plan's solves reached a limit before they found any plan (issue 814). */
   stopped: number;
 }
@@ -480,7 +489,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
     basis: null,
     truncated: false,
     rate: rateUnitOf(summary),
-    reaches: [],
+    likes: [],
     stopped: numberOrNull(raw.stopped) ?? 0,
   };
 }

@@ -382,11 +382,13 @@
 
 /* The key numbers: what stands beside a value or under it. */
 
-/* The measure stays in sight as the options scroll by. */
-.key-numbers tr > :first-child {
-  position: sticky;
-  left: 0;
-  background: var(--color-surface);
+/* The measure stays in sight as the options scroll by, where there is room for both. */
+@container window (min-width: 48rem) {
+  .key-numbers tr > :first-child {
+    position: sticky;
+    left: 0;
+    background: var(--color-canvas);
+  }
 }
 
 .cell-range,

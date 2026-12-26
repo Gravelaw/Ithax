@@ -62,7 +62,7 @@ The readings of spec 4 these rules make are proposed defaults, owner to confirm
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
@@ -350,8 +350,54 @@ def _share_text(share: float) -> str:
 # --- the rules -----------------------------------------------------------------------------
 
 
+#: The least that an average may read in its unit; below it the unit is a smaller one.
+_READABLE = 0.01
+
+
+@dataclass(frozen=True)
+class _Units:
+    """How a run's averages are written (#593): those of one metric all in one unit, the largest
+    that any of them reaches and in which none reads below 0.01 (``likesOf`` of the interface)."""
+
+    likes: Mapping[str, float]
+    rate: str
+
+    @classmethod
+    def of(cls, summary: Mapping[str, Any]) -> _Units:
+        """From the averages of the scenarios, and of a search's settings in its objectives."""
+        ends: dict[str, tuple[float, float]] = {}
+        for metric, entry in _averages(summary):
+            if entry["mean"]:  # neither undefined nor 0
+                size = abs(entry["mean"])
+                least, most = ends.get(metric, (size, size))
+                ends[metric] = (min(least, size), max(most, size))
+        likes = {metric: min(most, least / _READABLE) for metric, (least, most) in ends.items()}
+        return cls(likes, rate_unit(summary.get("length")))
+
+    def text(self, metric: str, value: float | None, unit: str) -> str:
+        if value is None:
+            return "not defined"
+        return value_text(metric, value, unit, like=self.likes.get(metric), rate=self.rate)
+
+
+def _averages(summary: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    for results in summary.get("scenarios", {}).values():
+        yield from results["metrics"].items()
+    for search in [summary.get("search"), *summary.get("searches", {}).values()]:
+        if search:
+            goals = [search["objective"], *search.get("objectives", ())]
+            names = {goal["metric"] for goal in goals}
+            for candidate in search["candidates"]:
+                metrics = candidate.get("metrics", {})
+                yield from ((name, metrics[name]) for name in names if name in metrics)
+
+
 def _bottleneck(
-    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
+    scenario: str,
+    metrics: Metrics,
+    model: Model,
+    thresholds: Thresholds,
+    units: _Units,
 ) -> list[Finding]:
     busiest = _busiest(metrics, model)
     if busiest is None or busiest[1] < thresholds.bottleneck_utilization:
@@ -363,7 +409,7 @@ def _bottleneck(
     if wait is None or server in _without_a_queue(model):
         text += "."
     else:
-        text += f", with an average wait of {quantity(wait, 's')}."
+        text += f", with an average wait of {units.text(f'{server}.wait.mean', wait, 's')}."
     evidence: dict[str, JsonValue] = {
         f"{server}.utilization": _mean(metrics, f"{server}.utilization"),
         f"{server}.wait.mean": wait,
@@ -738,7 +784,11 @@ def _pool_use(
 
 
 def _not_enough_runs(
-    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds, rate: str
+    scenario: str,
+    metrics: Metrics,
+    model: Model,
+    thresholds: Thresholds,
+    units: _Units,
 ) -> list[Finding]:
     share = thresholds.relative_half_width
     listed: list[str] = []
@@ -757,10 +807,8 @@ def _not_enough_runs(
         n_required(metrics[name]["n"], metrics[name]["half_width"], metrics[name]["mean"], share)
         for name in listed
     )
-    mean_text = value_text(widest, entry["mean"], entry["unit"], rate=rate)
-    half_text = value_text(
-        widest, entry["half_width"], entry["unit"], like=entry["mean"], rate=rate
-    )
+    mean_text = units.text(widest, entry["mean"], entry["unit"])
+    half_text = units.text(widest, entry["half_width"], entry["unit"])
     text = (
         f"The estimates for {_listed(listed)} are still uncertain: {widest} is {mean_text} plus "
         f"or minus {half_text}. About {required:,} replications would be needed for a "
@@ -826,49 +874,34 @@ def _search_sense(summary: Mapping[str, Any], model: Model) -> str:
     return next(item.sense for item in model.objectives if item.id == objective_id)
 
 
-def _search_results(summary: Mapping[str, Any], model: Model) -> list[Finding]:
+def _search_results(summary: Mapping[str, Any], model: Model, units: _Units) -> list[Finding]:
     """The search result: of the one search, or of each scenario's search (#254)."""
     if "search" in summary:
         return _search_result(
-            summary["search"], next(iter(summary["scenarios"]), None), summary, model
+            summary["search"], next(iter(summary["scenarios"]), None), summary, model, units
         )
     return [
         finding
         for scenario, search in summary.get("searches", {}).items()
-        for finding in _search_result(search, scenario, summary, model)
+        for finding in _search_result(search, scenario, summary, model, units)
     ]
-
-
-def _shown(summary: Mapping[str, Any], metric: str, unit: str) -> Callable[[float | None], str]:
-    """How a run's averages of ``metric`` are written: all in one unit, the one that the largest
-    of any scenario or any setting a search tried reaches (``reachesOf`` of the interface; #593)."""
-    searches = [summary.get("search"), *summary.get("searches", {}).values()]
-    held = [
-        *summary.get("scenarios", {}).values(),
-        *(candidate for search in searches if search for candidate in search["candidates"]),
-    ]
-    means = (item.get("metrics", {}).get(metric, {}).get("mean") for item in held)
-    reach = max((abs(mean) for mean in means if mean is not None), default=0.0)
-    rate = rate_unit(summary.get("length"))
-
-    def shown(value: float | None) -> str:
-        if value is None:
-            return "not defined"
-        return value_text(metric, value, unit, like=reach, rate=rate)
-
-    return shown
 
 
 def _search_result(
-    search: Mapping[str, Any], scenario: str | None, summary: Mapping[str, Any], model: Model
+    search: Mapping[str, Any],
+    scenario: str | None,
+    summary: Mapping[str, Any],
+    model: Model,
+    units: _Units,
 ) -> list[Finding]:
     metric = search["objective"]["metric"]
     phrase = metric_phrase(metric)  # as Results names it (#419)
     before, after = search["objective"]["before"], search["objective"]["after"]
     candidates = search["candidates"]
-    shown = _shown(summary, metric, candidates[0]["metrics"][metric]["unit"])
+    unit = candidates[0]["metrics"][metric]["unit"]
     best = search["best"]["set"]
     settings = _settings_text(best, model)
+    start, end = (units.text(metric, value, unit) for value in (before, after))
     evidence: dict[str, JsonValue] = {
         "status": search["status"],
         "best": dict(best),
@@ -880,14 +913,14 @@ def _search_result(
     if search["status"] == "infeasible":
         text = (
             f"No setting tried meets every constraint. With the starting values, {settings}, "
-            f"{phrase} is {shown(before)}.{_sampled_text(search, infeasible=True)}"
+            f"{phrase} is {start}.{_sampled_text(search, infeasible=True)}"
         )
         return [Finding("optimization_result", "warning", None, scenario, text, evidence)]
     baseline = candidates[0]
     if best == baseline["set"]:
         text = (
             f"Best found: the starting values, {settings}. No setting tried improved {phrase}, "
-            f"which is {shown(before)}."
+            f"which is {start}."
         )
     else:
         sense = _search_sense(summary, model)
@@ -899,13 +932,13 @@ def _search_result(
         if not baseline["feasible"]:
             text = (
                 f"Best found: {settings}. The starting values break a constraint; {phrase} went "
-                f"from {shown(before)} to {shown(after)}."
+                f"from {start} to {end}."
             )
         else:
             verb = "improved" if better else "went"
             text = (
                 f"Best found: {settings}. {phrase[0].upper()}{phrase[1:]} {verb} from "
-                f"{shown(before)} to {shown(after)}."
+                f"{start} to {end}."
             )
     if "front" in search:
         text += _front_text(search, model)
@@ -1115,9 +1148,9 @@ def find(
     if model.program is not None:
         return _program_result(summary, model)
     found += _sketch_preview(summary)
-    found += _search_results(summary, model)
+    units = _Units.of(summary)
+    found += _search_results(summary, model, units)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
-    rate = rate_unit(summary.get("length"))
     for scenario, results in scenarios.items():
         unstable = _unstable(scenario, results, summary, model)
         found += unstable
@@ -1126,10 +1159,10 @@ def find(
         found += _left_inside(scenario, results, summary, model, bool(unstable))
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
-        found += _bottleneck(scenario, metrics, model, thresholds)
+        found += _bottleneck(scenario, metrics, model, thresholds, units)
         found += _idle_capacity(scenario, metrics, model, thresholds)
         found += _pool_use(scenario, metrics, model, thresholds)
-        found += _not_enough_runs(scenario, metrics, model, thresholds, rate)
+        found += _not_enough_runs(scenario, metrics, model, thresholds, units)
     for pair in summary["differences"]:
         found += _cannot_tell_apart(pair, scenarios, model, thresholds)
     return found

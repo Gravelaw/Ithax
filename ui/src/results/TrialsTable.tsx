@@ -108,7 +108,7 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
               found.mean,
               found.unit,
               found.half_width,
-              search.reach,
+              search.like,
               search.rate,
             );
       },
@@ -125,7 +125,7 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
               search.metric,
               found.half_width,
               found.unit,
-              search.reach ?? found.mean,
+              search.like ?? found.mean,
               search.rate,
             );
       },

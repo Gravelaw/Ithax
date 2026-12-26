@@ -7,7 +7,7 @@
 
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
-import { counted, plural } from "../components/counts";
+import { plural } from "../components/counts";
 import { comparison } from "./comparison";
 import {
   figures,
@@ -217,7 +217,7 @@ export function reportBlocks(
       const average =
         objective === null
           ? UNDEFINED
-          : `${meanText(search.metric, objective.mean, objective.unit, objective.half_width, search.reach, search.rate)} ${rangeText(search.metric, objective.half_width, objective.unit, search.reach ?? objective.mean, search.rate)}`;
+          : `${meanText(search.metric, objective.mean, objective.unit, objective.half_width, search.like, search.rate)} ${rangeText(search.metric, objective.half_width, objective.unit, search.like ?? objective.mean, search.rate)}`;
       line(
         `${trial.index}${trial.best ? " (best)" : ""}: ${values}; ${metricWords(search.metric)} ${average}; ` +
           `${trial.feasible ? "meets every limit" : "breaks a limit"}; ` +
@@ -231,8 +231,9 @@ export function reportBlocks(
     heading(`Key numbers: ${scenario.id}`);
     for (const [name, words, estimate] of keyNumbersOf(scenario)) {
       line(
-        `${words}: ${units.mean(name, estimate)}, likely range ${units.range(name, estimate)}, ` +
-          `${counted(estimate.n)} repeat runs`,
+        `${words}: ${units.mean(name, estimate)}, ` +
+          (estimate.half_width === null ? "" : `likely range ${units.range(name, estimate)}, `) +
+          plural(estimate.n, "repeat run"),
       );
     }
   }
@@ -256,8 +257,9 @@ export function reportBlocks(
     heading(`${difference.scenario} against ${difference.against}`);
     for (const { name, estimate, separated } of difference.metrics) {
       if (isDetail(name)) continue;
+      const range = estimate.half_width === null ? "" : ` ${units.differenceRange(name, estimate)}`;
       line(
-        `${metricWords(name)}: ${units.difference(name, estimate)} ${units.differenceRange(name, estimate)}, ` +
+        `${metricWords(name)}: ${units.difference(name, estimate)}${range}, ` +
           verdict(estimate, separated),
       );
     }

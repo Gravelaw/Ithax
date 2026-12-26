@@ -915,7 +915,8 @@ describe("exports", () => {
     await waitFor(() =>
       expect(saved.map((file) => file.name)).toEqual([`${RID}-replications.csv`]),
     );
-    expect(fake.requests.at(-1)?.search).toBe("?format=csv");
+    // The chart over time may read its values after it.
+    expect(fake.requests.map(({ search }) => search)).toContain("?format=csv");
     await user.click(screen.getByRole("button", { name: "Export PDF" }));
     await waitFor(() => expect(saved).toHaveLength(2));
     expect(saved[1]?.name).toBe(`${RID}.pdf`);

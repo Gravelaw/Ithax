@@ -161,6 +161,29 @@ describe("the comparison of a run's options", () => {
   });
 });
 
+describe("the unit of a time", () => {
+  it.each([
+    [
+      [3000, 4200],
+      ["0.833 h", "1.17 h"],
+    ],
+    [
+      [4540, 0, 40],
+      ["1.26 h", "0 h", "0.0111 h"],
+    ],
+    // In hours the last would be 0.0000308 (review).
+    [
+      [4540, 0.111],
+      ["4,540 s", "0.111 s"],
+    ],
+  ])("is one in which no average of %j is too small to read", (means, shown) => {
+    const options = means.map((mean, at) =>
+      option(`${at}`, { "till.wait.mean": estimate(mean, 1, "s") }),
+    );
+    expect(compared(options)[0]?.cells.map(({ mean }) => mean)).toEqual(shown);
+  });
+});
+
 describe("the unit of a rate", () => {
   it.each([
     [undefined, "30 per hour", "± 1.2 per hour"],

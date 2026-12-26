@@ -47,9 +47,7 @@ describe("the report", () => {
     expect(lines).toContain(
       "weld: average wait: 15.7 min, likely range ± 2.09 min, 30 repeat runs",
     );
-    expect(lines).toContain(
-      "whole model: average items in the system: 12.4, likely range not defined, 30 repeat runs",
-    );
+    expect(lines).toContain("whole model: average items in the system: 12.4, 30 repeat runs");
   });
 
   it("gives the run's warnings first, and no verdict for a step that is too long (#1017)", () => {

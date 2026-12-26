@@ -17,11 +17,10 @@ import {
 } from "./display";
 import type { FrontPoint, TradeOff } from "./summary";
 
-/** The largest absolute value in a column, or of its measure in the run, which picks the column's
- * time unit. */
-function reach(tradeOff: TradeOff, column: number): number {
+/** The size that picks a column's time unit: its measure's in the run, or its largest value. */
+function sizeOf(tradeOff: TradeOff, column: number): number {
   const values = tradeOff.points.map((point) => Math.abs(point.values[column] ?? 0));
-  return Math.max(tradeOff.reaches[column] ?? 0, ...values);
+  return tradeOff.likes[column] ?? Math.max(0, ...values);
 }
 
 /** An objective's name: a metric in words, `main goal` for a plan's objective. */
@@ -39,7 +38,7 @@ export function frontCell(tradeOff: TradeOff, point: FrontPoint, column: number)
   const unit = tradeOff.units[column];
   if (unit === null || unit === undefined) return planNumber(value);
   const metric = tradeOff.objectives[column] ?? "";
-  const like = reach(tradeOff, column);
+  const like = sizeOf(tradeOff, column);
   const half = point.halfWidths[column] ?? null;
   // A whole count with a range of ± 0 in full, as Key numbers show it (issue 418).
   const shown = meanText(metric, value, unit, half, like, tradeOff.rate);
@@ -88,7 +87,7 @@ export function frontAxis(
   const unit = tradeOff.units[column];
   const metric = tradeOff.objectives[column] ?? "";
   if (unit === "s") {
-    const [symbol] = timeUnit(reach(tradeOff, column));
+    const [symbol] = timeUnit(sizeOf(tradeOff, column));
     return { name, unit: symbol, shown: (value) => inUnit(value, symbol) ?? value };
   }
   if (unit === "1/s") {
