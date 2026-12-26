@@ -17,6 +17,7 @@ ISSUE = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a 
     [
         Report("progress", 0.25, "Replication 1"),
         Report("run", text="search-000"),
+        Report("evaluation", place="search-000"),
         Report("finished"),
         Report("error", text="Traceback é", step="collect", place="search-001"),
         Report("issue", text="Traceback", step="run", issue=ISSUE),

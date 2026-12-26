@@ -23,6 +23,7 @@ from dummy_adapters import (
     GRANDCHILD_RECORD,
     RUN_RECORD,
     STEP_RECORD,
+    AtMostTwoAdapter,
     BadTablesAdapter,
     CollectAbortingAdapter,
     CollectFailingAdapter,
@@ -170,8 +171,13 @@ def test_a_run_writes_the_full_run_folder(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("adapter", "workers", "at_once"),
-    [(TimedAdapter(), 1, 1), (TimedAdapter(), 4, 4), (SerialAdapter(), 4, None)],
-    ids=["one worker", "more workers than runs", "a serial engine"],
+    [
+        (TimedAdapter(), 1, 1),
+        (TimedAdapter(), 4, 4),
+        (AtMostTwoAdapter(), 4, 2),
+        (SerialAdapter(), 4, None),
+    ],
+    ids=["one worker", "more workers than runs", "fewer than the workers", "a serial engine"],
 )
 def test_the_manifest_says_when_the_replications_ran_and_how_many_at_once(
     tmp_path: Path, adapter: DummyAdapter, workers: int, at_once: int | None
@@ -183,6 +189,7 @@ def test_the_manifest_says_when_the_replications_ran_and_how_many_at_once(
     manifest = read_manifest(run.folder)
     times = manifest["replicating"]
     assert times["at_once"] == at_once
+    assert times.get("at_most") == (2 if isinstance(adapter, AtMostTwoAdapter) else None)
     assert manifest["started"] <= times["started"] <= times["ended"] <= manifest["ended"]
 
 

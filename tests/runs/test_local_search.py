@@ -1,10 +1,7 @@
 """A search experiment on the ``local`` run target (spec 1 "Division of labour" and "How the
 ``local`` target runs a run"; spec 2 "Simulation-based optimization"; AKS-109): each
-candidate evaluation is translated and collected in the search's driver and run in a spawned
-worker of its own, in its own subfolder of ``engine/``, and the run has the states and events
-of any run.
-
-Each evaluation starts a worker (about a second), so the searches are small.
+candidate evaluation is translated, run and collected in the search's one worker (#821), in its
+own subfolder of ``engine/``, and the run has the states and events of any run.
 """
 
 import json
@@ -22,6 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 from dummy_adapters import (
     GROWN_BYTES,
+    PROCESSES,
     SEARCH_INPUT,
     SEARCH_OUTPUT,
     STEP_RECORD,
@@ -35,6 +33,8 @@ from dummy_adapters import (
     SearchCollectWaitingAdapter,
     SearchFailingAdapter,
     SearchGrowingAdapter,
+    SearchIssueAdapter,
+    SearchKeepingAdapter,
     SearchPidAdapter,
     SearchSlowAdapter,
     SearchTermIgnoringAdapter,
@@ -53,6 +53,7 @@ from ithax.runs.manifest import MANIFEST_KEYS, read_manifest
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import HELD_RESULTS
 from ithax.runs.targets import LocalRun, LocalTarget
+from ithax.strict_json import read_json_object_file
 from processes import ABORTED, KILL, kill_quietly, process_ended
 
 
@@ -109,9 +110,7 @@ def test_a_search_run_writes_the_full_run_folder(tmp_path: Path) -> None:
     log = log_text(run)
     for line in ("state queued", "state running", "state done"):
         assert line in log
-    assert log.count("worker started") == 4
-    for folder in folders:
-        assert f"evaluation {folder}" in log
+    assert log.count("worker started") == 1
     assert not (run.folder / "worker.lock").exists()
 
 
@@ -134,7 +133,7 @@ def test_a_failing_candidate_fails_the_run_with_e190(tmp_path: Path) -> None:
     error = read_manifest(run.folder)["error"]
     assert error["code"] == "E190" and "2024" not in error["message"]
     log = log_text(run)
-    assert "candidate detail 2024" in log and "evaluation search-002" in log
+    assert "candidate detail 2024" in log and "run raised in search-002" in log
     assert not (run.folder / "summary.json").exists()
     assert not (run.engine_folder / "confirm-000").exists()
 
@@ -164,8 +163,7 @@ def test_a_cancel_while_a_candidate_runs_ends_the_search_cancelled(tmp_path: Pat
     thread = threading.Thread(target=run.execute)
     thread.start()
     deadline = time.monotonic() + 60
-    # Until search-001's worker has started, so the cancel reaches a running candidate.
-    while "worker started" not in log_text(run).partition("evaluation search-001")[2]:
+    while not (run.engine_folder / "search-001" / SEARCH_INPUT).exists():
         assert time.monotonic() < deadline
         time.sleep(0.05)
     run.cancel()
@@ -178,13 +176,13 @@ def test_a_cancel_while_a_candidate_runs_ends_the_search_cancelled(tmp_path: Pat
 
 
 @pytest.mark.measures_children
-def test_a_cancel_during_a_candidates_translate_starts_no_worker_for_it(
+def test_a_cancel_during_a_candidates_translate_does_not_run_it(
     tmp_path: Path,
 ) -> None:
     run = created(tmp_path, SearchTranslateWaitingAdapter(), small())
     cancel_in_step(run, "search-000", "translate")
     assert run.state == "cancelled"
-    assert "worker started" not in log_text(run)
+    assert not (run.engine_folder / "search-000" / SEARCH_OUTPUT).exists()
 
 
 @pytest.mark.measures_children
@@ -198,9 +196,8 @@ def test_a_cancel_during_a_candidates_collect_runs_no_further_candidate(
     assert not (run.folder / "summary.json").exists()
 
 
-def test_a_search_has_one_driver_and_reads_no_candidate_here(tmp_path: Path) -> None:
-    """#565: every candidate's ``translate`` and ``collect`` run in the search's one driver,
-    and its ``run`` in a worker of its own."""
+def test_a_search_has_one_worker_and_reads_no_candidate_here(tmp_path: Path) -> None:
+    """#565, #821: every step of every candidate runs in the search's one worker."""
     run = created(tmp_path, SearchPidAdapter(), small())
     assert run.execute() == "done", log_text(run)
     pids = {
@@ -209,15 +206,55 @@ def test_a_search_has_one_driver_and_reads_no_candidate_here(tmp_path: Path) -> 
     }
     assert len(pids) == 1 and os.getpid() not in pids
     log = log_text(run)
-    assert log.count("driver started") == 1 and log.count("worker started") == 4
-    assert f"driver started, process {pids.pop()}" in log
+    assert "driver" not in log and log.count("worker started") == 1
+    assert f"worker started, process {pids.pop()}" in log
+
+
+def test_a_candidate_stopped_by_its_model_is_named_in_the_log(tmp_path: Path) -> None:
+    """Review of #1038."""
+    run = created(tmp_path, SearchIssueAdapter(), searching("bowl", value=1, high=3))
+    assert run.execute() == "failed"
+    assert read_manifest(run.folder)["error"]["code"] == "E196"
+    assert "run stopped in search-002 with E196" in log_text(run)
+
+
+def test_a_search_finds_the_same_with_any_number_of_workers(tmp_path: Path) -> None:
+    """#821, with the product's own engine and its kept processes."""
+    model = Path(__file__).resolve().parents[2] / "benchmarks" / "machine_count" / "model.json"
+    document = read_json_object_file(model)
+    [experiment] = document["experiments"]
+    experiment.update({"length": "10 h", "warmup": "0 s", "replications": 3})
+    experiment["search"]["budget"] = 3
+    found = []
+    for workers in (1, 3):
+        run = LocalTarget(tmp_path / str(workers), workers=workers).create(
+            file_bytes(document), experiment["id"]
+        )
+        assert run.execute() == "done", log_text(run)
+        summary = read_json_object_file(run.folder / "summary.json")
+        tables = {path.name: pq.read_table(path) for path in (run.folder / "tables").iterdir()}
+        found.append(({k: v for k, v in summary.items() if k != "run_id"}, tables))
+    assert found[0] == found[1]
+
+
+def test_a_search_starts_its_processes_once_and_ends_them(tmp_path: Path) -> None:
+    """#821: four candidate evaluations, two replications each, in the same processes."""
+    run = created(tmp_path, SearchKeepingAdapter(), small())
+    assert run.execute() == "done", log_text(run)
+    records = [
+        json.loads(path.read_text("utf-8")) for path in run.engine_folder.glob("*/" + PROCESSES)
+    ]
+    used = {pid for record in records for pid in record}
+    assert len(records) == 4 and 1 <= len(used) <= 2
+    assert all(process_ended(pid) for pid in used)
 
 
 def test_a_candidate_whose_collect_aborts_fails_only_its_search(tmp_path: Path) -> None:
     run = created(tmp_path, SearchCollectAbortingAdapter(), small())
     assert run.execute() == "failed"
     assert read_manifest(run.folder)["error"]["code"] == "E190"
-    assert f"the driver ended without reporting, exit status {ABORTED}" in log_text(run)
+    assert f"the worker ended without reporting, exit status {ABORTED}" in log_text(run)
+    assert "; the last evaluation was search-001" in log_text(run)
     assert not (run.folder / "summary.json").exists()
 
 
@@ -238,6 +275,7 @@ def test_a_driver_can_only_ask_for_a_run_in_the_runs_own_folders(
 ) -> None:
     link, theirs = driver
     run = created(tmp_path, SearchAdapter(), small())
+    run._driven = True  # as a remote run
     with pytest.raises(UnreadableReport):
         run._serve(name, link)
     assert not theirs.poll(0.1)
@@ -313,11 +351,11 @@ CODES = {"cancel": None, "limit": "E192", "stop": "E191"}
 
 @pytest.mark.parametrize("how", ["cancel", "limit", "stop"])
 @pytest.mark.parametrize("while_in", ["run", "collect"])
-def test_every_stop_ends_the_driver_and_the_worker_and_nothing_is_written_after(
+def test_every_stop_ends_the_worker_and_nothing_is_written_after(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str, while_in: str
 ) -> None:
-    """A search has two processes: a stop while a candidate runs ends both, and a driver that
-    ignores it (in ``collect``) is killed before it can write into the ended run."""
+    """A worker that ignores the stop, as a candidate runs or in its ``collect``, is killed
+    before it can write into the ended run."""
     running = while_in == "run"
     adapter = SearchTermIgnoringAdapter() if running else SearchCollectStubbornAdapter()
     run = target(tmp_path, adapter, cancel_grace_s=0.3, limit_grace_s=0.3, kill_grace_s=0.3).create(
@@ -333,7 +371,7 @@ def test_every_stop_ends_the_driver_and_the_worker_and_nothing_is_written_after(
     manifest = read_manifest(run.folder)
     assert manifest.get("error", {}).get("code") == CODES[how]
     pids = started_processes(run)
-    assert len(pids) == (3 if running else 2)
+    assert len(pids) == 1
     assert all(process_ended(pid) for pid in pids)
     assert ("killed" if os.name == "posix" else "terminated") in log_text(run)
     names = {path.name for path in run.folder.rglob("*")}
@@ -341,10 +379,10 @@ def test_every_stop_ends_the_driver_and_the_worker_and_nothing_is_written_after(
 
 
 @pytest.mark.parametrize("how", ["grows", "dies"])
-def test_a_driver_lost_while_a_silent_candidate_runs_ends_both_at_once(
+def test_a_worker_lost_while_a_silent_candidate_runs_ends_the_run_at_once(
     tmp_path: Path, how: str
 ) -> None:
-    """The driver is watched while the candidate runs, not once it has ended: this candidate
+    """The worker is watched while the candidate runs, not once it has ended: this candidate
     reports nothing, ignores its stop and would run for 30 s (review of #686)."""
     grows = how == "grows"
     adapter = SearchGrowingAdapter() if grows else SearchTermIgnoringAdapter()
@@ -362,16 +400,17 @@ def test_a_driver_lost_while_a_silent_candidate_runs_ends_both_at_once(
     assert not thread.is_alive() and time.monotonic() - begun < 15, log_text(run)
     assert run.state == "failed"
     assert read_manifest(run.folder)["error"]["code"] == ("E192" if grows else "E190")
-    said = "memory limit exceeded by the driver" if grows else "driver ended without reporting"
+    assert "; the last evaluation was search-001" in log_text(run)
+    said = "memory limit exceeded; stopping" if grows else "worker ended without reporting"
     assert said in log_text(run)
     if grows:  # an ended driver's memory is not one that cannot be read
         assert "cannot be read" not in log_text(run)
     pids = started_processes(run)
-    assert len(pids) == 3 and all(process_ended(pid) for pid in pids)
+    assert len(pids) == 1 and all(process_ended(pid) for pid in pids)
     names = {path.name for path in run.folder.rglob("*")}
     assert not names & {"summary.json", "tables", HELD_RESULTS, "worker.lock"}
 
 
 def started_processes(run: LocalRun) -> list[int]:
-    """The process ids in the run's log, the driver's first."""
+    """The process ids in the run's log."""
     return [int(pid) for pid in re.findall(r"started, process (\d+)", log_text(run))]

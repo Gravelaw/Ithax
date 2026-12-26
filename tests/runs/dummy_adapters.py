@@ -35,6 +35,7 @@ from typing import Any
 import pyarrow as pa
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue
+from ithax.engines.pool import Cancelled, KeepsWorkers, Task
 from ithax.files import atomic_write
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
@@ -129,6 +130,13 @@ class TimedAdapter(DummyAdapter):
         super().work(workdir, on_progress, cancel)
 
 
+class AtMostTwoAdapter(TimedAdapter):
+    """Runs at most two replications at once, whatever the workers."""
+
+    def at_most(self, model: Model) -> int:
+        return 2
+
+
 class SerialAdapter(TimedAdapter):
     """Runs its replications one after another, whatever the workers."""
 
@@ -186,6 +194,19 @@ class SlowResultsAdapter(KeepingAdapter):
 
     def collect_finished(self, workdir: Path) -> Results | None:
         return self.collect(workdir)
+
+
+class SlowToStopAdapter(DummyAdapter):
+    """Half way at once, and takes 4 s to stop once told to."""
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        on_progress(Progress(0.5, "Half way"))
+        deadline = time.monotonic() + 30
+        while not cancel.is_set() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(4)  # sleep: an engine that is slow to stop
 
 
 class LargeKeepingAdapter(KeepingAdapter):
@@ -613,6 +634,47 @@ class SearchFailingAdapter(SearchAdapter):
         super().run(workdir, on_progress, cancel, workers)
 
 
+class SearchIssueAdapter(SearchAdapter):
+    """``run`` stops at ``search-002`` with the model's own issue, E196."""
+
+    def run(
+        self,
+        workdir: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        workers: int,
+    ) -> None:
+        if workdir.name == "search-002":
+            IssueAdapter().work(workdir, on_progress, cancel)
+        super().run(workdir, on_progress, cancel, workers)
+
+
+#: The processes ``SearchKeepingAdapter``'s replications ran in.
+PROCESSES = "processes.json"
+
+
+def process_of(workdir: Path, task: Task, cancelled: Cancelled) -> int:
+    return os.getpid()
+
+
+class SearchKeepingAdapter(KeepsWorkers, SearchAdapter):
+    """Runs two pairs of each candidate in processes and records them in ``PROCESSES``."""
+
+    def run(
+        self,
+        workdir: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        workers: int,
+    ) -> None:
+        found: dict[Task, int] = {}
+        tasks = [(0, 0), (0, 1)]
+        with self.replication_workers(2, len(tasks), ()) as processes:
+            processes.run(process_of, workdir, tasks, lambda: None, found.__setitem__, cancel)
+        super().run(workdir, on_progress, cancel, workers)
+        atomic_write(workdir / PROCESSES, json.dumps(sorted(set(found.values()))).encode())
+
+
 class SearchSlowAdapter(SearchAdapter):
     """Waits until cancelled (at most 30 s) at the second evaluation of a search."""
 
@@ -715,13 +777,13 @@ class SearchTermIgnoringAdapter(SearchAdapter):
         super().run(workdir, on_progress, cancel, workers)
 
 
-#: What ``SearchGrowingAdapter``'s driver takes and keeps.
+#: What ``SearchGrowingAdapter`` takes and keeps.
 GROWN_BYTES = 500 * 2**20
 
 
 class SearchGrowingAdapter(SearchTermIgnoringAdapter):
-    """Its driver takes ``GROWN_BYTES`` and keeps them once ``search-001``, which reports
-    nothing, runs: in a thread, since the driver itself waits for the candidate."""
+    """Takes ``GROWN_BYTES`` and keeps them once ``search-001``, which reports nothing, runs:
+    in a thread, since the candidate sleeps."""
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         super().translate(model, experiment_id, workdir)
