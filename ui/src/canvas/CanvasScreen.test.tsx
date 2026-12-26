@@ -901,7 +901,7 @@ describe("the properties panel", () => {
     expect(screen.getByRole("option", { name: "Default (fifo)" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Pool (optional)" })).toHaveValue("");
     await select(user, "exit");
-    expect(await screen.findByText("This block has no settings.")).toBeVisible();
+    expect(await screen.findByRole("textbox", { name: "Time target (optional)" })).toHaveValue("");
   });
 
   it("edits a distribution: its type, then each field as a number and a time unit", async () => {
