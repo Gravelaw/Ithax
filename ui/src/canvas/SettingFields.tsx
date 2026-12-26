@@ -61,7 +61,7 @@ import type { FieldName } from "./waiting";
 
 export type { EditPlan } from "./plans";
 
-/** What "Try a change" needs: the experiment chosen in the top bar, a write and a notice. */
+/** What "Try a change" needs: the experiment chosen for Run, a write and a notice. */
 export interface TryChangeActions {
   /** The experiment the option is added to; `null` when the model has none. */
   experiment: string | null;
@@ -591,7 +591,7 @@ function ValueField({
 /**
  * "Try a change" (`canvas-interactions.md` "Trying a change"): a small form asking the value
  * to try and a name for the option; adding it makes the field a parameter and adds a
- * scenario on the experiment chosen in the top bar, in one batch (`tryChange.ts`). The form
+ * scenario on the experiment chosen for Run, in one batch (`tryChange.ts`). The form
  * is a draft: it closes whenever the model shown changes.
  */
 function TryChange({

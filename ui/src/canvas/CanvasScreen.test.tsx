@@ -768,12 +768,14 @@ describe("validation and Run", () => {
     });
     fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(go).toHaveBeenCalledTimes(2));
+    await user.click(within(toolbar).getByRole("button", { name: "Run options" }));
     expect(within(toolbar).getByRole("combobox", { name: "Experiment" })).toHaveValue("base");
   });
 
   it("chooses the run's fidelity beside Run (issue 416)", async () => {
     const { fake, service, toolbar, user } = renderCanvas();
     await settled(toolbar);
+    await user.click(within(toolbar).getByRole("button", { name: "Run options" }));
     const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
     expect(fidelity).toHaveValue("standard");
     expect(
@@ -797,6 +799,7 @@ describe("validation and Run", () => {
     delete model.run;
     const { fake, toolbar, user } = renderCanvas({ model });
     await settled(toolbar);
+    await user.click(within(toolbar).getByRole("button", { name: "Run options" }));
     const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
     expect(fidelity).toHaveValue("standard");
     await user.selectOptions(fidelity, "sketch");
