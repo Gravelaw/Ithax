@@ -190,6 +190,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
   - Scope left out of the PR is a follow-up issue, linked under "Left" (#483 → #485).
 - **Full check before every commit** (`CLAUDE.md` "Commands"). `check.sh` catches route and request inventories; `fast.sh` does not. A change to documents only needs `bash scripts/check.sh docs` instead (`AGENTS.md` "CI").
 - **Say what is shared.** The PR body names the shared code touched and the other open PRs it overlaps.
+- **Look at the screen before closing an issue.** An issue with a line "In the interface" is done when the named screen shows it, seen in the running app or held by a browser test. #803 and #805 were closed while Results showed no warning of a run (#1017).
 - **Hold when told.** A paused session pushes nothing and spends no review.
 
 ### Stop doing
