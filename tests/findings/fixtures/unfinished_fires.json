@@ -1,0 +1,278 @@
+{
+ "about": "benchmarks/overloaded_day/model.json unchanged: an item every 15 min to a server of 30 min for a day, so 96 arrive, 47 leave and 49 are still inside (#819).",
+ "model": {
+  "format_version": "0.1",
+  "meta": {
+   "name": "Overloaded day, deterministic benchmark",
+   "description": "Spec 2 benchmark overloaded day: an item every 15 min to one server of constant 30 min, for one day. Item i, from 0, arrives at 15i min, starts at 30i and leaves at 30(i + 1): 96 arrive, 47 leave and 49 are still inside at the end."
+  },
+  "domain": "process",
+  "components": [
+   {
+    "id": "arrivals",
+    "type": "source",
+    "params": {
+     "interarrival": {
+      "dist": "constant",
+      "value": "15 min"
+     }
+    }
+   },
+   {
+    "id": "desk",
+    "type": "server",
+    "params": {
+     "capacity": 1,
+     "service": {
+      "dist": "constant",
+      "value": "30 min"
+     }
+    }
+   },
+   {
+    "id": "exit",
+    "type": "sink",
+    "params": {}
+   }
+  ],
+  "connections": [
+   {
+    "from": "arrivals.out",
+    "to": "desk.in"
+   },
+   {
+    "from": "desk.out",
+    "to": "exit.in"
+   }
+  ],
+  "experiments": [
+   {
+    "id": "benchmark",
+    "length": "24 h",
+    "warmup": "0 h",
+    "replications": 2,
+    "seed": 1053
+   }
+  ],
+  "run": {
+   "target": "local",
+   "fidelity": "standard"
+  }
+ },
+ "summary": {
+  "model": "Overloaded day, deterministic benchmark",
+  "experiment": "benchmark",
+  "fidelity": "standard",
+  "fidelity_label": "Standard: 2 replications of 1 d, 95% confidence",
+  "replications": 2,
+  "confidence": 0.95,
+  "length": 86400.0,
+  "warmup": 0.0,
+  "scenarios": {
+   "default": {
+    "set": {},
+    "metrics": {
+     "arrivals.created": {
+      "mean": 96.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "arrivals.discarded": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1/s",
+      "n": 2
+     },
+     "desk.wait.mean": {
+      "mean": 21150.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "desk.wait.p50": {
+      "mean": 21150.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "desk.wait.p90": {
+      "mean": 38070.00000000001,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "desk.wait.p95": {
+      "mean": 40185.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "desk.wait.max": {
+      "mean": 42300.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "desk.utilization": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.availability": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.scheduled_fraction": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.queue_length.mean": {
+      "mean": 24.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.queue_length.max": {
+      "mean": 48.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.reneged": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1/s",
+      "n": 2
+     },
+     "desk.state.working": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.state.blocked": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.state.waiting": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.state.down": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.state.off_shift": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "desk.state.idle": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "exit.throughput": {
+      "mean": 0.0005439814814814814,
+      "half_width": 0.0,
+      "unit": "1/s",
+      "n": 2
+     },
+     "exit.cycle_time.mean": {
+      "mean": 22500.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "exit.cycle_time.p50": {
+      "mean": 22500.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "exit.cycle_time.p90": {
+      "mean": 39060.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "exit.cycle_time.p95": {
+      "mean": 41129.99999999999,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "exit.cycle_time.max": {
+      "mean": 43200.0,
+      "half_width": 0.0,
+      "unit": "s",
+      "n": 2
+     },
+     "exit.count": {
+      "mean": 47.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "exit.items": {
+      "mean": 47.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "model.wip.mean": {
+      "mean": 25.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "model.wip.start": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "model.wip.end": {
+      "mean": 49.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     }
+    }
+   }
+  },
+  "differences": [],
+  "warnings": [
+   {
+    "code": "W201",
+    "severity": "warning",
+    "component": "desk",
+    "path": "/components/1",
+    "message": "The mean arrival rate at 'desk' (4 per hour) times its mean service time (30 min) is 2, which is at least its 'capacity' of 1, and its queue is unlimited, so the queue will grow without limit.",
+    "hint": "Raise the 'capacity' of 'desk', shorten its service time, or send less work to it."
+   },
+   {
+    "code": "W210",
+    "severity": "warning",
+    "component": null,
+    "path": "/experiments/0/warmup",
+    "message": "Results were still changing after warm-up: desk.queue_length in scenario default changed by 101% of its mean between the first and second halves of the observed period; model.wip in scenario default changed by 96% of its mean between the first and second halves of the observed period.",
+    "hint": "Lengthen 'warmup' and run again."
+   }
+  ]
+ }
+}

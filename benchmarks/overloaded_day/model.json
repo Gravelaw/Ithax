@@ -1,0 +1,59 @@
+{
+  "format_version": "0.1",
+  "meta": {
+    "name": "Overloaded day, deterministic benchmark",
+    "description": "Spec 2 benchmark overloaded day: an item every 15 min to one server of constant 30 min, for one day. Item i, from 0, arrives at 15i min, starts at 30i and leaves at 30(i + 1): 96 arrive, 47 leave and 49 are still inside at the end."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "15 min"
+        }
+      }
+    },
+    {
+      "id": "desk",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "30 min"
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "desk.in"
+    },
+    {
+      "from": "desk.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "24 h",
+      "warmup": "0 h",
+      "replications": 2,
+      "seed": 1053
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

@@ -268,6 +268,29 @@ test("a blocked station is told from a working one, and a batch from its items (
   await page.screenshot({ path: test.info().outputPath("stations.png"), fullPage: true });
 });
 
+test("an overloaded day tells who is still inside, and how long most waited (issue 819)", async ({
+  page,
+  service,
+}) => {
+  await openProject(page, service, "Day", example("benchmarks", "overloaded_day", "model.json"));
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const findings = page.getByRole("list", { name: "Findings" }).getByRole("listitem");
+  await expect(findings.filter({ hasText: "Not finished at the end" })).toContainText(
+    "49 items were still inside at the end of the run, in which 96 arrived, and their number was still growing.",
+  );
+  const table = page.getByRole("table", { name: /^The average of each wait and time/ });
+  await expect(table.getByRole("row", { name: "desk: wait" }).getByRole("cell")).toHaveText([
+    "5.88 h ± 0 h",
+    "5.88 h ± 0 h",
+    "10.6 h ± 0 h",
+    "11.2 h ± 0 h",
+    "11.8 h ± 0 h",
+  ]);
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+});
+
 test("a chart's row and its table's light together, and long names are whole (issue 713)", async ({
   page,
   service,

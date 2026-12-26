@@ -41,11 +41,16 @@ The rules, in spec 4's order (``RULES``):
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
   optimization") or a mathematical optimization's solution.
 
+- ``unfinished``: in each scenario, the items still inside at the end are at least 5% of those
+  created after warm-up (#819). It says that their number was still growing, a warning, when
+  it grew by at least that share and was above its average at the end by at least a quarter
+  of the growth (half of it where it grows evenly): averages then depend on the run's length.
+
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
-``unstable``, ``lost_items`` and ``below_zero`` for each scenario, then for each scenario in the
-summary's order ``bottleneck``,
-``idle_capacity`` (servers in model order), ``pool_use`` (pools in model order) and
-``not_enough_runs``, then the scenario pairs in the summary's ``differences`` order.
+``unstable``, ``lost_items``, ``below_zero`` and ``unfinished`` for each scenario, then for
+each scenario in the summary's order ``bottleneck``, ``idle_capacity`` (servers in model
+order), ``pool_use`` (pools in model order) and ``not_enough_runs``, then the scenario pairs in
+the summary's ``differences`` order.
 
 The readings of spec 4 these rules make are proposed defaults, owner to confirm
 (``docs/DECISIONS.md``, AKS-117; research note ``docs/research/spec-4-findings-wording.md``).
@@ -92,6 +97,7 @@ Rule = Literal[
     "unstable",
     "lost_items",
     "below_zero",
+    "unfinished",
     "idle_capacity",
     "pool_use",
     "not_enough_runs",
@@ -106,6 +112,7 @@ RULES: tuple[Rule, ...] = (
     "unstable",
     "lost_items",
     "below_zero",
+    "unfinished",
     "idle_capacity",
     "pool_use",
     "not_enough_runs",
@@ -114,6 +121,10 @@ RULES: tuple[Rule, ...] = (
 )
 
 Metrics = Mapping[str, Mapping[str, Any]]
+
+#: ``unfinished``: the least share of the items created that is still inside at the end, and
+#: that their number grew by where it is said to be growing.
+_MANY = 0.05
 
 #: The states ``_working`` reads.
 _STATES = ("working", "blocked", "down", "off_shift")
@@ -575,6 +586,37 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
     return found
 
 
+def _left_inside(scenario: str, metrics: Metrics, model: Model) -> list[Finding]:
+    """The items still inside at the end, where they are many (#819)."""
+    names = [f"{item.id}.created" for item in model.components if item.type == "source"]
+    created = {name: _mean(metrics, name) or 0.0 for name in names}
+    start, mean, end = (_mean(metrics, f"model.wip.{at}") for at in ("start", "mean", "end"))
+    arrived = math.fsum(created.values())
+    if start is None or mean is None or end is None or not arrived or end < _MANY * arrived:
+        return []
+    growth = end - start
+    is_growing = growth >= _MANY * arrived and end - mean >= growth / 4
+    text = (
+        f"{figures(end)} items were still inside at the end of the run, in which "
+        f"{figures(arrived)} arrived"
+    )
+    if is_growing:
+        text += (
+            ", and their number was still growing. Average waits and times then depend on how "
+            "long the run is."
+        )
+    else:
+        text += ". The averages leave out the waits and times that they had not finished."
+    evidence: dict[str, JsonValue] = {
+        **created,
+        "model.wip.start": start,
+        "model.wip.mean": mean,
+        "model.wip.end": end,
+    }
+    severity: Severity = "warning" if is_growing else "info"
+    return [Finding("unfinished", severity, None, scenario, text, evidence)]
+
+
 def _idle_capacity(
     scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
 ) -> list[Finding]:
@@ -960,6 +1002,7 @@ def find(
         found += _unstable(scenario, results, summary, model)
         found += _lost_items(scenario, results, _period(summary), model)
         found += _below_zero(scenario, results, model)
+        found += _left_inside(scenario, results["metrics"], model)
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)

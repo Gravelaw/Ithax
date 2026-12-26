@@ -378,7 +378,7 @@ export function metricNames(model: Model, types: Record<string, ComponentType>):
       names.push(`${component.id}.${metric}`);
     }
   }
-  names.push("model.wip.mean");
+  names.push("model.wip.mean", "model.wip.start", "model.wip.end");
   return names;
 }
 

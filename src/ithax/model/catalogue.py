@@ -338,9 +338,15 @@ _ABSENTEEISM = SettingSpec(
     ),
 )
 
+
 # Spec 2 "Statistic definitions", by component type.
+def _spread(name: str) -> tuple[str, ...]:
+    """The statistics of a wait or a time in the system (spec 2 "Percentiles"; #819)."""
+    return tuple(f"{name}.{statistic}" for statistic in ("mean", "p50", "p90", "p95", "max"))
+
+
 _SERVER_METRICS = (
-    "wait.mean",
+    *_spread("wait"),
     "utilization",
     "utilization.working",
     "availability",
@@ -468,7 +474,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 metrics=(
                     "queue_length.mean",
                     "queue_length.max",
-                    "wait.mean",
+                    *_spread("wait"),
                     "discarded",
                     "reneged",
                 ),
@@ -483,7 +489,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _number("size", minimum=1),
                     _time("timeout", required=False, above_zero=True),
                 ),
-                metrics=("wait.mean",),
+                metrics=_spread("wait"),
                 description=("Collects size items and releases them as one."),
             ),
             BlockType(
@@ -635,7 +641,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs=(),
                 outputs_from=None,
                 settings=(),
-                metrics=("throughput", "cycle_time.mean", "count", "items"),
+                metrics=("throughput", *_spread("cycle_time"), "count", "items"),
                 description=("Removes the item and records its statistics."),
             ),
         )
@@ -777,7 +783,7 @@ ALL_TYPES: Mapping[str, BlockType] = MappingProxyType(
 assert len(ALL_TYPES) == sum(map(len, COMPONENT_TYPES.values())), "a type name is shared"
 
 # Spec 2 "Statistic definitions": metrics of the whole model, named `model.<metric>`.
-MODEL_METRICS: tuple[str, ...] = ("wip.mean",)
+MODEL_METRICS: tuple[str, ...] = ("wip.mean", "wip.start", "wip.end")
 
 
 def whole_model_metrics(domain: object) -> tuple[str, ...]:
@@ -801,8 +807,7 @@ class MeasureKind(Enum):
 # (format 0.3, #77) or a plain number of items per second (AKS-90).
 MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
     {
-        "wait.mean": MeasureKind.TIME,
-        "cycle_time.mean": MeasureKind.TIME,
+        **dict.fromkeys((*_spread("wait"), *_spread("cycle_time")), MeasureKind.TIME),
         "throughput": MeasureKind.RATE,
         "orders": MeasureKind.RATE,
         "discarded": MeasureKind.RATE,
@@ -824,7 +829,7 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         "created": MeasureKind.NUMBER,
         "count": MeasureKind.NUMBER,
         "items": MeasureKind.NUMBER,
-        "wip.mean": MeasureKind.NUMBER,
+        **dict.fromkeys(MODEL_METRICS, MeasureKind.NUMBER),
     }
 )
 

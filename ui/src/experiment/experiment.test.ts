@@ -245,7 +245,9 @@ describe("objectives, constraints and the search", () => {
   it("lists the metrics of each block's type, and the model's", () => {
     const names = metricNames(coffeeShop(), componentTypes);
     expect(names).toContain("till.state.blocked");
-    expect(names.filter((name) => !name.includes(".state."))).toEqual([
+    expect(names).toContain("exit.cycle_time.p95");
+    const isMore = /\.state\.|\.p\d\d$|(wait|time)\.max$/;
+    expect(names.filter((name) => !isMore.test(name))).toEqual([
       "arrivals.created",
       "arrivals.discarded",
       "till.wait.mean",
@@ -261,6 +263,8 @@ describe("objectives, constraints and the search", () => {
       "exit.count",
       "exit.items",
       "model.wip.mean",
+      "model.wip.start",
+      "model.wip.end",
     ]);
   });
 

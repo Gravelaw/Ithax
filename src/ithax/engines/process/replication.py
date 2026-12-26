@@ -52,7 +52,7 @@ from ithax.engines.process.blocks import (
     ZeroTimeLoop,
 )
 from ithax.engines.process.statistics import TimeWeighted, Window
-from ithax.model.catalogue import MEASURE_KINDS, PROCESS_TYPES, MeasureKind
+from ithax.model.catalogue import MEASURE_KINDS, MODEL_METRICS, PROCESS_TYPES, MeasureKind
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_for
 
@@ -273,5 +273,7 @@ def _rows(scenario: Mapping[str, Any], blocks: Sequence[Block], context: Context
         for measure in PROCESS_TYPES[component["type"]].metrics:
             unit = UNITS[MEASURE_KINDS[measure]]
             rows.append((f"{block.id}.{measure}", measures[measure], unit))
-    rows.append(("model.wip.mean", context.wip.mean(), UNITS[MEASURE_KINDS["wip.mean"]]))
+    wip = context.wip
+    inside = {"wip.mean": wip.mean(), "wip.start": wip.start(), "wip.end": wip.value}
+    rows += [(f"model.{at}", inside[at], UNITS[MEASURE_KINDS[at]]) for at in MODEL_METRICS]
     return rows

@@ -70,6 +70,7 @@ def test_the_rules_are_those_of_spec_4() -> None:
         "unstable",
         "lost_items",
         "below_zero",
+        "unfinished",
         "idle_capacity",
         "pool_use",
         "not_enough_runs",
@@ -1400,3 +1401,31 @@ def test_the_bottleneck_is_the_station_that_works_most_not_a_blocked_one() -> No
     assert found.evidence["cut.utilization"] == 1.0
     assert found.evidence["cut.utilization.working"] == 0.92
     assert found.evidence["cut.state.blocked"] == 0.04
+
+
+def test_unfinished_says_when_the_number_inside_is_still_growing() -> None:
+    """#819: a day's 96 arrivals of which 47 leave, evenly behind; the same number inside
+    from the start is only told."""
+    summary, model = read_run("unfinished_fires")
+    [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
+    assert (found.severity, found.component, found.scenario) == ("warning", None, "default")
+    assert found.text == (
+        "49 items were still inside at the end of the run, in which 96 arrived, and their "
+        "number was still growing. Average waits and times then depend on how long the run is."
+    )
+    metrics = summary["scenarios"]["default"]["metrics"]
+    assert found.evidence == {
+        name: metrics[name]["mean"]
+        for name in ("arrivals.created", "model.wip.start", "model.wip.mean", "model.wip.end")
+    }
+    metrics["model.wip.start"]["mean"] = metrics["model.wip.mean"]["mean"] = 48.0
+    [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
+    assert found.severity == "info"
+    assert found.text == (
+        "49 items were still inside at the end of the run, in which 96 arrived. The averages "
+        "leave out the waits and times that they had not finished."
+    )
+    metrics["model.wip.end"]["mean"] = 4.0  # under 5% of 96
+    assert "unfinished" not in rules_of(find(summary, model))
+    del metrics["model.wip.end"]  # a run from before it was kept
+    assert "unfinished" not in rules_of(find(summary, model))

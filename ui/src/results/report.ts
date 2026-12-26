@@ -11,8 +11,8 @@ import { counted, plural } from "../components/counts";
 import { comparison } from "./comparison";
 import {
   figures,
+  isDetail,
   isShown,
-  isState,
   meanText,
   metricWords,
   NO_DUAL,
@@ -25,6 +25,7 @@ import {
 } from "./display";
 import { frontCell, frontName, unprovenText } from "./front";
 import type { Block } from "./pdf";
+import { SPREAD, spreadRows } from "./spread";
 import { stationRows } from "./stationShares";
 import {
   dependsOnStep,
@@ -46,6 +47,7 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   unstable: "Cannot keep up",
   lost_items: "Lost items",
   below_zero: "Below zero",
+  unfinished: "Not finished at the end",
   idle_capacity: "Idle capacity",
   pool_use: "Pool use",
   not_enough_runs: "Not enough runs",
@@ -232,6 +234,12 @@ export function reportBlocks(
       );
     }
   }
+  const spreads = spreadRows(scenariosOf(summary));
+  if (spreads.length > 0) heading("Waits and times in the system");
+  for (const { what, scenario, cells } of spreads) {
+    const spread = SPREAD.map(({ title }, at) => `${title.toLowerCase()} ${cells[at]}`);
+    line(`${what}${options ? ` (option ${scenario})` : ""}: ${spread.join(", ")}`);
+  }
   const stations = stationRows(scenariosOf(summary));
   if (stations.rows.length > 0) heading("How stations spend their time");
   for (const { station, scenario, shares } of stations.rows) {
@@ -245,7 +253,7 @@ export function reportBlocks(
   for (const difference of differencesOf(summary)) {
     heading(`${difference.scenario} against ${difference.against}`);
     for (const { name, estimate, separated } of difference.metrics) {
-      if (isState(name)) continue;
+      if (isDetail(name)) continue;
       line(
         `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)} ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +

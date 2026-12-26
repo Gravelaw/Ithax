@@ -12,15 +12,22 @@ observed period divided by its length; that is bookkeeping, not a numerical meth
   warm-up adds only its part after warm-up. Its maximum is the largest of the value held
   at the end of warm-up and every value taken during the period, including one held for
   no time.
-- A mean over no observations is NaN (spec 1 "Tables for the ``process`` domain").
+- A mean or a percentile over no observations is NaN (spec 1 "Tables for the ``process``
+  domain").
 """
 
 from __future__ import annotations
 
 import math
+from array import array
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
-__all__ = ["Tally", "TimeWeighted", "Window"]
+import numpy as np
+
+__all__ = ["KEPT", "PERCENTILES", "Tally", "TimeWeighted", "Window"]
 
 
 @dataclass(frozen=True)
@@ -55,6 +62,7 @@ class TimeWeighted:
         self._time = 0.0
         self._area = 0.0
         self._max: float | None = None
+        self._start = value
 
     @property
     def value(self) -> float:
@@ -92,11 +100,18 @@ class TimeWeighted:
         assert self._max is not None  # the end is after warm-up
         return self._max
 
+    def start(self) -> float:
+        """The value held as the observed period began."""
+        self._advance(self._window.end)
+        return self._start
+
     def _advance(self, time: float) -> None:
         if time < self._time:
             raise ValueError(f"time {time!r} s is before the last change at {self._time!r} s")
         start = max(self._time, self._window.warmup)
         stop = min(time, self._window.end)
+        if self._time < self._window.warmup <= time:
+            self._start = self._value
         if stop > start:
             self._area += self._value * (stop - start)
         if self._max is None and time > self._window.warmup:
@@ -105,18 +120,80 @@ class TimeWeighted:
         self._time = time
 
 
+#: How many observations a ``Tally`` keeps as they are, for its percentiles; beyond that it
+#: counts them in classes, each 0.1% wide, so that a long run's memory stays bounded.
+KEPT = 65_536
+_WIDTH = math.log(1.001)
+
+#: The percentiles that are reported, by metric name (spec 2 "Percentiles").
+PERCENTILES: Mapping[str, float] = MappingProxyType({"p50": 0.5, "p90": 0.9, "p95": 0.95})
+
+
 class Tally:
-    """Observations of one kind, such as waits; their plain mean."""
+    """Observations of one kind, such as waits, each at least 0: their plain mean, their
+    percentiles and the largest."""
 
     def __init__(self) -> None:
         self.count = 0
         self._total = 0.0
+        self._latest = array("d")
+        #: How many of the earlier observations each class holds, once there are too many.
+        self._classes: Counter[int] = Counter()
+        self._zeros = 0
+        self._largest = 0.0
 
     def observe(self, value: float) -> None:
         """Adds one observation."""
         self.count += 1
         self._total += value
+        self._latest.append(value)
+        if len(self._latest) > KEPT:
+            self._classify()
 
     def mean(self) -> float:
         """The mean of the observations, NaN when there are none."""
         return self._total / self.count if self.count else math.nan
+
+    def metrics(self, name: str) -> dict[str, float]:
+        """``<name>.mean``, ``.p50``, ``.p90``, ``.p95`` and ``.max``; NaN when there are no
+        observations."""
+        if not self.count:
+            found = dict.fromkeys(PERCENTILES, math.nan) | {"max": math.nan}
+        elif self._classes or self._zeros:
+            self._classify()
+            found = {key: self._among_classes(share) for key, share in PERCENTILES.items()}
+            found["max"] = self._largest
+        else:
+            values = np.frombuffer(self._latest)
+            at = np.quantile(values, [*PERCENTILES.values(), 1.0])
+            found = dict(zip((*PERCENTILES, "max"), map(float, at), strict=True))
+        return {f"{name}.mean": self.mean()} | {f"{name}.{key}": at for key, at in found.items()}
+
+    def _classify(self) -> None:
+        """Counts the latest observations in their classes and forgets them."""
+        values = np.array(self._latest)
+        above = values[values > 0]
+        self._zeros += len(values) - len(above)
+        classes, counts = np.unique(np.ceil(np.log(above) / _WIDTH), return_counts=True)
+        for place, count in zip(classes, counts, strict=True):
+            self._classes[int(place)] += int(count)
+        self._largest = max(self._largest, float(values.max(initial=0.0)))
+        self._latest = array("d")
+
+    def _among_classes(self, share: float) -> float:
+        """The percentile, each observation read as the middle of its class."""
+        place = (self.count - 1) * share
+        below = math.floor(place)
+        low, high = (self._ranked(rank) for rank in (below, min(below + 1, self.count - 1)))
+        return low + (high - low) * (place - below)
+
+    def _ranked(self, rank: int) -> float:
+        """The observation of ``rank``, the smallest being 0."""
+        passed = self._zeros
+        if rank < passed:
+            return 0.0
+        for place in sorted(self._classes):
+            passed += self._classes[place]
+            if rank < passed:
+                return min(self._largest, math.exp((place - 0.5) * _WIDTH))
+        return self._largest

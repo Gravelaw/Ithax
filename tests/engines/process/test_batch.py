@@ -57,7 +57,7 @@ def feed(context: Context, block: Batch, times: Sequence[float]) -> list[Item]:
 
 def test_the_batch_type_is_registered_with_its_metric() -> None:
     assert BLOCK_TYPES["batch"] is Batch
-    assert PROCESS_TYPES["batch"].metrics == ("wait.mean",)
+    assert PROCESS_TYPES["batch"].metrics[0] == "wait.mean"
 
 
 def test_a_batch_collects_size_items_and_releases_them_as_one(

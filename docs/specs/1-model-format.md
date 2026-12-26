@@ -490,7 +490,7 @@ An objective's `sense` is `minimize` or `maximize`.
 A constraint's `op` is `<=` or `>=` (an equality on a simulated mean is never met exactly), and its `value` is a plain number, or a time quantity for a metric measured in time (`wait.mean`, `cycle_time.mean`).
 A rate (`throughput`, `orders`, `discarded`, `reneged`: spec 2 defines each as a count divided by the period) is a rate quantity, from format 0.3 (#77): 30 items per hour is `"30 1/h"`; or a plain number of items per second, the SI unit in which results store it, as before 0.3: 30 items per hour is `0.008333`.
 A `value` of the wrong kind for its metric is E123.
-A metric name is `<component id>.<measure>[.<statistic>]` exactly as spec 2 lists it for the component's type, or `model.wip.mean`; `till.wait` without `.mean` is not one.
+A metric name is `<component id>.<measure>[.<statistic>]` exactly as spec 2 lists it for the component's type, or `model.wip.mean`, `model.wip.start` or `model.wip.end`; `till.wait` without `.mean` is not one.
 Metrics whose names are defined in spec 2 "Statistic definitions" are the only ones objectives and constraints may name; naming any other is E174.
 Item attributes, the `attribute` branch rule and the `priority` discipline came in format 0.16 (M19, #358; spec 2 "Attributes").
 
@@ -841,7 +841,7 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
 
 - `replications`: columns `scenario` (string), `replication` (int: the replication's number in its stream key, from 0, or from `search.replications` in a search's confirmation, #79), `metric` (string), `value` (float64), `unit` (string: SI symbol or `1`).
   The unit is `s` for a time (`wait.mean`, `cycle_time.mean`), `1/s` for a rate (`throughput`, `orders`, `discarded`, `reneged`; see "Metric names") and `1` for counts, fractions and numbers of items.
-  Rows follow the experiment's scenario order, then replication, then the model's component order with each component's metrics in spec 2 order, and `model.wip.mean` last.
+  Rows follow the experiment's scenario order, then replication, then the model's component order with each component's metrics in spec 2 order, and `model.wip.mean`, `model.wip.start` and `model.wip.end` last.
   A mean over no items (a `wait.mean` when no service started after warm-up, a `cycle_time.mean` when no item reached the sink after warm-up) is undefined: its row is written with `value` NaN, so every replication has the same rows.
   Proposed default (AKS-98), owner to confirm.
 - `timeseries`: columns `scenario`, `replication`, `metric`, `time_s` (float64 from run start), `value`, `unit`; time-persistent statistics sampled every `record_interval`.
@@ -898,6 +898,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, more metrics (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`): "Metric names" and the order of the replications table name `model.wip.start` and `model.wip.end`.
 - 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
 - 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
   "Manifest values" adds `at_most` to `replicating`.

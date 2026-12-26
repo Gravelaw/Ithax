@@ -8,7 +8,7 @@
 import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
-import { confidenceText, isState, metricWords, NOISE, noiseAmong } from "./display";
+import { confidenceText, isDetail, metricWords, NOISE, noiseAmong } from "./display";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
@@ -101,14 +101,14 @@ export interface Scenario {
 export type KeyNumber = [name: string, words: string, estimate: Estimate];
 
 /**
- * What Key numbers lists (issue 820): every metric but the shares of time, which have a table of
- * their own. Where batches or assemblies finish, the count and the rate say that each is one,
+ * What Key numbers lists (issue 820): every metric but those with a table of their own
+ * (`isDetail`). Where batches or assemblies finish, the count and the rate say that each is one,
  * and the items inside them have a row; elsewhere that row would only repeat the count.
  */
 export function keyNumbersOf(scenario: Scenario): KeyNumber[] {
   const means = new Map(scenario.metrics.map(([name, { mean }]) => [name, mean]));
   return scenario.metrics.flatMap(([name, estimate]): KeyNumber[] => {
-    if (isState(name)) return [];
+    if (isDetail(name)) return [];
     const dot = name.lastIndexOf(".");
     const [block, statistic] = [name.slice(0, dot), name.slice(dot + 1)];
     const items = means.get(`${block}.items`);

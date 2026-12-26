@@ -33,5 +33,47 @@
     "method": "three_se",
     "source": "A stable queue with no loss passes its arrival rate: lambda = 1/120 per second (30 per hour)",
     "milestone": "M2"
+  },
+  {
+    "metric": "exit.cycle_time.p50",
+    "value": 249.5329850015803,
+    "method": "three_se",
+    "source": "M/M/1 sojourn time is exponential with mean 360 s, so 50% are within 360 ln(2) = 249.5 s; Adan and Resing, Queueing Systems (2015), section 4.4",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.cycle_time.p90",
+    "value": 828.9306334778565,
+    "method": "three_se",
+    "source": "M/M/1 sojourn time is exponential with mean 360 s, so 90% are within 360 ln(10) = 828.9 s; Adan and Resing, Queueing Systems (2015), section 4.4",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.cycle_time.p95",
+    "value": 1078.4636184794365,
+    "method": "three_se",
+    "source": "M/M/1 sojourn time is exponential with mean 360 s, so 95% are within 360 ln(20) = 1078.5 s; Adan and Resing, Queueing Systems (2015), section 4.4",
+    "milestone": "M21"
+  },
+  {
+    "metric": "server.wait.p50",
+    "value": 145.96743891893917,
+    "method": "three_se",
+    "source": "M/M/1 wait: P(W > t) = 0.75 exp(-t/360 s), so 50% are within 360 ln(0.75/0.5) = 146.0 s; Adan and Resing, Queueing Systems (2015), section 4.4",
+    "milestone": "M21"
+  },
+  {
+    "metric": "server.wait.p90",
+    "value": 725.3650873952155,
+    "method": "three_se",
+    "source": "M/M/1 wait: P(W > t) = 0.75 exp(-t/360 s), so 90% are within 360 ln(0.75/0.1) = 725.4 s; Adan and Resing, Queueing Systems (2015), section 4.4",
+    "milestone": "M21"
+  },
+  {
+    "metric": "server.wait.p95",
+    "value": 974.8980723967953,
+    "method": "three_se",
+    "source": "M/M/1 wait: P(W > t) = 0.75 exp(-t/360 s), so 95% are within 360 ln(0.75/0.05) = 974.9 s; Adan and Resing, Queueing Systems (2015), section 4.4",
+    "milestone": "M21"
   }
 ]

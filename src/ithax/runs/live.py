@@ -11,6 +11,7 @@ scenario's averages and likely ranges with the code of the summary
 from __future__ import annotations
 
 import math
+import re
 import statistics
 import sys
 import time
@@ -42,6 +43,11 @@ EVERY_S = 2.0
 #: How many of a replication's metrics are sent, the first in the table's order: a model of a
 #: thousand blocks has thousands, which no one reads as they change. The event says of how many.
 MAX_LIVE_METRICS = 300
+#: The metrics left out, which are read together, on Results: the shares of a station's time
+#: (#820) and how far a wait or a time in the system spreads (#819).
+_DETAIL = re.compile(
+    r"\.state\.|\.utilization\.working$|\.(wait|cycle_time)\.(p50|p90|p95|max)$|^model\.wip\.start$"
+)
 #: The most of the service's time these sums may take: after one, this many times as long passes
 #: before the next.
 _REST = 20
@@ -55,8 +61,8 @@ Measured = tuple[float | None, str]
 
 @dataclass(frozen=True)
 class Replication:
-    """A finished replication of ``scenario``: its first metrics, of ``measures`` in all, the
-    shares of a station's time left out."""
+    """A finished replication of ``scenario``: its first metrics, of ``measures`` in all, those
+    of ``_DETAIL`` left out."""
 
     scenario: str
     metrics: Mapping[str, Measured]
@@ -127,12 +133,7 @@ def live_of(progress: Progress) -> Live | None:
 
 
 def _replication(finished: FinishedReplication) -> Replication:
-    # The shares of a station's time (#820) are read together, on Results.
-    rows = [
-        row
-        for row in finished.rows
-        if ".state." not in row[0] and not row[0].endswith(".utilization.working")
-    ]
+    rows = [row for row in finished.rows if not _DETAIL.search(row[0])]
     return Replication(finished.scenario, as_measured(rows), len(rows))
 
 

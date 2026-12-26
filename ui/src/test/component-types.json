@@ -358,6 +358,10 @@
     ],
     "metrics": [
       "wait.mean",
+      "wait.p50",
+      "wait.p90",
+      "wait.p95",
+      "wait.max",
       "utilization",
       "utilization.working",
       "availability",
@@ -496,7 +500,17 @@
         "required_when": ["discipline", "priority"]
       }
     ],
-    "metrics": ["queue_length.mean", "queue_length.max", "wait.mean", "discarded", "reneged"]
+    "metrics": [
+      "queue_length.mean",
+      "queue_length.max",
+      "wait.mean",
+      "wait.p50",
+      "wait.p90",
+      "wait.p95",
+      "wait.max",
+      "discarded",
+      "reneged"
+    ]
   },
   "batch": {
     "type": "batch",
@@ -525,7 +539,7 @@
         "exclusive_minimum": true
       }
     ],
-    "metrics": ["wait.mean"]
+    "metrics": ["wait.mean", "wait.p50", "wait.p90", "wait.p95", "wait.max"]
   },
   "unbatch": {
     "type": "unbatch",
@@ -823,6 +837,15 @@
     "inputs_from": null,
     "metrics_from": null,
     "settings": [],
-    "metrics": ["throughput", "cycle_time.mean", "count", "items"]
+    "metrics": [
+      "throughput",
+      "cycle_time.mean",
+      "cycle_time.p50",
+      "cycle_time.p90",
+      "cycle_time.p95",
+      "cycle_time.max",
+      "count",
+      "items"
+    ]
   }
 }

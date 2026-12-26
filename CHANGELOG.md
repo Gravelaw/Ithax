@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- Results shows how far waits and times in the system spread: what half, 90% and 95% of the items
+  are within, and the longest. A finding tells how many items were still inside at the end, where
+  they are many, and that averages depend on the run's length while their number grows (#819).
 - Results shows how each station and pool spends its time: working, blocked, waiting for the pool,
   down, off shift or idle. The bottleneck finding names the station that works most, where it could
   name one that was only blocked, and a count after a batch says that each batch is one (#820).

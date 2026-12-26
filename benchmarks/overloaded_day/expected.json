@@ -1,0 +1,93 @@
+[
+  {
+    "metric": "arrivals.created",
+    "value": 96.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): items arrive at 0, 15, ..., 1,425 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.count",
+    "value": 47.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): items 0 to 46 leave at 30, 60, ..., 1,410 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "model.wip.start",
+    "value": 0.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): nothing is inside at 0 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "model.wip.end",
+    "value": 49.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): 96 arrived and 47 left",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.wait.mean",
+    "value": 21150.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): items 0 to 47 start, item i after 15i min: 15 x 23.5 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.wait.p50",
+    "value": 21150.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): halfway between the waits of items 23 and 24: 352.5 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.wait.p90",
+    "value": 38070.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): rank 0.9 x 47 = 42.3 of the waits 15i min: 634.5 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.wait.p95",
+    "value": 40185.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): rank 0.95 x 47 = 44.65 of the waits 15i min: 669.75 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.wait.max",
+    "value": 42300.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): item 47 waits 705 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.cycle_time.p50",
+    "value": 22500.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): item i is inside for 30 + 15i min, i from 0 to 46: item 23, 375 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.cycle_time.p90",
+    "value": 39060.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): rank 0.9 x 46 = 41.4: 30 + 15 x 41.4 = 651 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.cycle_time.p95",
+    "value": 41130.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): rank 0.95 x 46 = 43.7: 30 + 15 x 43.7 = 685.5 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.cycle_time.max",
+    "value": 43200.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): item 46 is inside for 720 min",
+    "milestone": "M21"
+  }
+]

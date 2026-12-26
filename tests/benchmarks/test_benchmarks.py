@@ -110,6 +110,8 @@ STATED_SETTINGS = {
     "store_backlog": (2, 1000, 100),
     "schedule_deterministic": (2, 204, 12),
     "blocked_line": (2, 6, 1),
+    # "Overloaded day" (#819).
+    "overloaded_day": (2, 24, 0),
     # Spec 2 "Benchmark definitions": "The coffee shop", whose experiment is 30 replications
     # of 200 h with 10 h of warm-up.
     "machine_count": (30, 200, 10),
@@ -137,6 +139,7 @@ STATED_SETTINGS = {
 #: what the lines with a failure are about (W203), a very large limit what a linked decision
 #: is (W520), and machines no crew can use what a crew that stays has (W206).
 STATED_WARNINGS = {
+    "Overloaded day, deterministic benchmark": {"W201"},
     "Features that share capacity benchmark": {"W203"},
     "Crew and breakdowns benchmark": {"W206"},
     "Quantity linked to a yes/no decision benchmark": {"W520"},
