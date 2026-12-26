@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- Results shows how each station and pool spends its time: working, blocked, waiting for the pool,
+  down, off shift or idle. The bottleneck finding names the station that works most, where it could
+  name one that was only blocked, and a count after a batch says that each batch is one (#820).
 - A run says about how long it takes yet and how long it took, runs are listed newest first by
   their time, experiment and size, and Results says when the model has changed since the run or
   a newer run goes on (#592).

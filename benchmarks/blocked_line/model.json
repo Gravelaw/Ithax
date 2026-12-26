@@ -1,0 +1,76 @@
+{
+  "format_version": "0.1",
+  "meta": {
+    "name": "Blocked line, deterministic benchmark",
+    "description": "Spec 2 benchmark blocked line: items always wait for a press of constant 2 min, which feeds an oven of constant 3 min with no buffer between them. From 5 min on the press works 2 min of every 3 and holds its finished item for the third, while the oven works all the time."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "1 min"
+        }
+      }
+    },
+    {
+      "id": "press",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "2 min"
+        },
+        "queue_capacity": 5
+      }
+    },
+    {
+      "id": "oven",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "3 min"
+        },
+        "queue_capacity": 0
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "press.in"
+    },
+    {
+      "from": "press.out",
+      "to": "oven.in"
+    },
+    {
+      "from": "oven.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "6 h",
+      "warmup": "1 h",
+      "replications": 2,
+      "seed": 1052
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

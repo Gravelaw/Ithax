@@ -88,6 +88,7 @@ def test_a_batch_cycle_time_is_its_first_item_s(make_model: ModelMaker) -> None:
     connections = [("arrivals.out", "pack.in"), ("pack.out", "exit.in")]
     metrics = metrics_of_model(make_model(components, connections, length="600 s"))
     assert metrics["exit.count"] == 3.0
+    assert metrics["exit.items"] == metrics["arrivals.created"] - 1 == 9.0  # item 9 is left
     assert metrics["exit.throughput"] == 3 / 600
     assert metrics["exit.cycle_time.mean"] == 120.0
     assert metrics["pack.wait.mean"] == (120 + 60 + 0) / 3
@@ -105,7 +106,7 @@ def test_items_after_an_unbatch_keep_their_own_cycle_times(make_model: ModelMake
         ("unpack.out", "exit.in"),
     ]
     metrics = metrics_of_model(make_model(components, connections, length="600 s"))
-    assert metrics["exit.count"] == 9.0
+    assert metrics["exit.count"] == metrics["exit.items"] == 9.0
     assert metrics["exit.throughput"] == 9 / 600
     assert metrics["exit.cycle_time.mean"] == 60.0
     assert metrics["pack.wait.mean"] == 60.0

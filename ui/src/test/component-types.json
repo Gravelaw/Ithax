@@ -359,11 +359,18 @@
     "metrics": [
       "wait.mean",
       "utilization",
+      "utilization.working",
       "availability",
       "scheduled_fraction",
       "queue_length.mean",
       "queue_length.max",
-      "reneged"
+      "reneged",
+      "state.working",
+      "state.blocked",
+      "state.waiting",
+      "state.down",
+      "state.off_shift",
+      "state.idle"
     ]
   },
   "delay": {
@@ -665,7 +672,7 @@
         ]
       }
     ],
-    "metrics": ["utilization"]
+    "metrics": ["utilization", "state.working", "state.blocked", "state.off_shift", "state.idle"]
   },
   "schedule": {
     "type": "schedule",
@@ -816,6 +823,6 @@
     "inputs_from": null,
     "metrics_from": null,
     "settings": [],
-    "metrics": ["throughput", "cycle_time.mean", "count"]
+    "metrics": ["throughput", "cycle_time.mean", "count", "items"]
   }
 }

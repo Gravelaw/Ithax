@@ -47,7 +47,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
+import { figures, isState, meanText, metricWords, rangeText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, unprovenText } from "./front";
 import { OverTimeValues } from "./OverTimeValues";
 import { Plan } from "./Plan";
@@ -55,11 +55,13 @@ import { makePdf } from "./pdf";
 import { RunNews } from "./RunNews";
 import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
 import { ShowAsTable } from "./ShowAsTable";
+import { StationTime } from "./StationTime";
 import { saveFile } from "./save";
 import {
   dependsOnStep,
   differencesOf,
   footerOf,
+  keyNumbersOf,
   kindOf,
   partialText,
   type Scenario,
@@ -429,6 +431,7 @@ function Shown({
         <Searches client={client} project={project} searches={searches} />
       ) : null}
       {scenarios.length > 0 ? <KeyNumbers scenarios={scenarios} /> : null}
+      <StationTime scenarios={scenarios} />
       {differences.length > 0 ? (
         <>
           <h2 className="heading">Differences between options</h2>
@@ -448,16 +451,20 @@ function Shown({
                   </tr>
                 </thead>
                 <tbody>
-                  {difference.metrics.map(({ name, estimate, separated }) => (
-                    <tr key={name}>
-                      <th scope="row" title={name}>
-                        {metricWords(name)}
-                      </th>
-                      <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
-                      <td>{rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}</td>
-                      <td>{separated ? "Yes" : "Not yet"}</td>
-                    </tr>
-                  ))}
+                  {difference.metrics
+                    .filter(({ name }) => !isState(name))
+                    .map(({ name, estimate, separated }) => (
+                      <tr key={name}>
+                        <th scope="row" title={name}>
+                          {metricWords(name)}
+                        </th>
+                        <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
+                        <td>
+                          {rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}
+                        </td>
+                        <td>{separated ? "Yes" : "Not yet"}</td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
@@ -526,10 +533,10 @@ function KeyNumbers({ scenarios }: { scenarios: readonly Scenario[] }) {
               </tr>
             </thead>
             <tbody>
-              {scenario.metrics.map(([name, estimate]) => (
+              {keyNumbersOf(scenario).map(([name, words, estimate]) => (
                 <tr key={name}>
                   <th scope="row" title={name}>
-                    {metricWords(name)}
+                    {words}
                   </th>
                   <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
                   <td>{rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}</td>

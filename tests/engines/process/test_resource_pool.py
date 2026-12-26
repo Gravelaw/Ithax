@@ -75,7 +75,13 @@ def pooled_line(make_model: ModelMaker, **experiment: Any) -> Any:
 
 def test_the_pool_type_is_registered_with_its_metric() -> None:
     assert BLOCK_TYPES["resource_pool"] is ResourcePool
-    assert PROCESS_TYPES["resource_pool"].metrics == ("utilization",)
+    assert PROCESS_TYPES["resource_pool"].metrics == (
+        "utilization",
+        "state.working",
+        "state.blocked",
+        "state.off_shift",
+        "state.idle",
+    )
 
 
 def test_service_begins_only_when_the_server_unit_and_the_pool_unit_are_held(

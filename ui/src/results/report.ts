@@ -11,19 +11,25 @@ import { counted, plural } from "../components/counts";
 import { comparison } from "./comparison";
 import {
   figures,
+  isShown,
+  isState,
   meanText,
   metricWords,
   NO_DUAL,
   planNumber,
   rangeText,
   roomText,
+  STATE,
   UNDEFINED,
+  valueText,
 } from "./display";
 import { frontCell, frontName, unprovenText } from "./front";
 import type { Block } from "./pdf";
+import { stationRows } from "./stationShares";
 import {
   dependsOnStep,
   differencesOf,
+  keyNumbersOf,
   kindOf,
   noiseOf,
   partialText,
@@ -218,17 +224,28 @@ export function reportBlocks(
 
   for (const scenario of scenariosOf(summary)) {
     heading(`Key numbers: ${scenario.id}`);
-    for (const [name, estimate] of scenario.metrics) {
+    for (const [name, words, estimate] of keyNumbersOf(scenario)) {
       line(
-        `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)}, likely range ` +
+        `${words}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)}, likely range ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
           `${counted(estimate.n)} repeat runs`,
       );
     }
   }
+  const stations = stationRows(scenariosOf(summary));
+  if (stations.rows.length > 0) heading("How stations spend their time");
+  for (const { station, scenario, shares } of stations.rows) {
+    const spent = stations.states.flatMap(({ key, title }) => {
+      const share = shares[key];
+      if (share === undefined || share === null || !isShown(share)) return [];
+      return [`${title.toLowerCase()} ${valueText(`${station}.${STATE}${key}`, share, "1")}`];
+    });
+    line(`${station}${options ? ` (option ${scenario})` : ""}: ${spent.join(", ")}`);
+  }
   for (const difference of differencesOf(summary)) {
     heading(`${difference.scenario} against ${difference.against}`);
     for (const { name, estimate, separated } of difference.metrics) {
+      if (isState(name)) continue;
       line(
         `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)} ` +
           `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +

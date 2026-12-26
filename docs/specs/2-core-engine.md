@@ -321,6 +321,7 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | --- | --- |
 | `<server>.wait.mean` | Mean time from arrival at the server to start of service, over items whose service starts after warm-up |
 | `<server>.utilization` | Busy time in the observed period divided by the integral over the period of available capacity ("Failure"); without schedule or failure this equals busy time over capacity times the period. Busy time counts at each instant at most the available capacity: a unit finishing its item after scheduled capacity falls (see "Schedule") adds nothing, so utilization never exceeds 1. A unit holding an item its next block refused is busy (see "Blocking"; AKS-99, owner to confirm). A unit whose item waits for a pool unit, and a failed unit, whatever item it holds, are not busy (#786); a server whose available capacity is 0 over the whole observed period has no utilization (NaN, like a mean over no items). Confirmed at M4 with a schedule and a failure (AKS-107; owner to confirm) |
+| `<server>.utilization.working` | The same share without the units whose finished item the next block refused: at each instant the units that serve an item, at most the available capacity, over the available capacity (#820). The bottleneck is judged by it (spec 4 "Finding rules") |
 | `<sink>.throughput` | Items reaching the sink after warm-up, divided by the observed period |
 | `<sink>.cycle_time.mean` | Mean time from creation to sink, over items reaching the sink after warm-up |
 | `<server>.availability` | Time the server is not stopped by `stop_at_failed` (#809) and at least one unit is not failed (a unit slowed by a failure with `speed` counts as failed, #356), over the period; 1 without a failure. Time-weighted over the observed period like the other time-weighted statistics. One `failure` without `per_unit` fails one unit at a time ("Failure"), so a server of capacity 2 or more then always has availability 1 (confirmed at M4, AKS-107; owner to confirm) |
@@ -335,6 +336,8 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | `<store>.orders` | Orders placed at or after warm-up, counted when placed, divided by the period: a rate, like throughput (confirmed at M4, AKS-106; owner to confirm) |
 | `<source>.created` | Items created after warm-up |
 | `<sink>.count` | Items reaching the sink after warm-up |
+| `<sink>.items` | Items reaching the sink after warm-up, every item inside a batch or an assembly counted, where `<sink>.count` and `<sink>.throughput` count the batch or assembly as one; equal to `<sink>.count` without them (#820) |
+| `<server>.state.<state>`, `<pool>.state.<state>` | The share of its units' time in each state ("How a station spends its time"; #820) |
 | `<server\|queue>.reneged` | Items that left the block's waiting line when their patience ran out ("Reneging"), counted when they leave, at or after warm-up, divided by the period: a rate, like `discarded`; 0 without `patience` (#353) |
 | `<source>.discarded`, `<queue>.discarded` | Items discarded after warm-up, divided by the period: a rate, like throughput. A source discards an item its next block refuses; a `queue` with `on_full` `discard` an item arriving when it is full; a batch discarded counts once (confirmed at M4, AKS-105; owner to confirm) |
 | `model.wip.mean` | Time-weighted number of items in the system: created and not yet at a sink or discarded |
@@ -390,6 +393,28 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
   - **Scope.** A plain experiment, and of a search only the best candidate's confirmation, whose results the summary reports, its scenario named `default` (each listed scenario's best confirmation, by its id, #254; decided at M5, AKS-109, owner to confirm; see "Simulation-based optimization").
   - Simplest readings of the proposal (AKS-129), owner to confirm: the samples rather than a time-weighted integral, the halves by sample count, one warning per run, its path, message and hint, and the scope.
 
+
+### How a station spends its time
+
+`utilization` counts a unit that holds a finished item as busy, so in a blocked line a station can read 100% while it works far less.
+The shares of time tell the two apart (#820; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading).
+At every instant each of a server's `capacity` units, or a pool's, is in one state; a share is the time-weighted number of units in it over the observed period, divided by `capacity`, so the shares of one station add up to 1.
+
+| State | A unit is in it while |
+| --- | --- |
+| `working` | it serves an item |
+| `blocked` | it holds an item that cannot go on: a server's unit, a finished item that the next block refused ("Blocking"); a pool's, such an item or one whose server unit has failed |
+| `waiting` (servers only) | it holds an item that waits for a pool unit ("Pool") |
+| `down` (servers only) | it has failed, whatever item it holds, or `stop_at_failed` stops it while it is free ("Failure") |
+| `off_shift` | it is free, could not take an item, and is not scheduled ("Schedule") or, of a pool, absent ("Absenteeism") |
+| `idle` | none of these: it could work and has no item |
+
+- A unit that finishes its item after its shift ended is working until then, though `utilization` leaves that time out.
+- Which free units are off shift isn't told by the model, only how many are.
+  As many are idle as could take an item now, by the available capacity of "Failure"; of the rest, as many are off shift as are not scheduled, and the others are down.
+  So a failed unit costs nothing while the units that work suffice for the shift (`crew` `moves`).
+- A unit slowed by a failure with `speed` works while it serves.
+
 ### Benchmark definitions
 
 Each benchmark is a folder `benchmarks/<case>/` holding `model.json` (fixed `seed`) and `expected.json`: a list of `{metric, value, method, source, milestone}` where method is `three_se` (stochastic simulation), `exact` (deterministic, four significant figures) or `sig_figs_4` (optimization).
@@ -428,6 +453,7 @@ Each engine's answer is also checked against its own model, with no known answer
 | Partial availability | A saturated server (items every 0.5 min, `queue_capacity` 1, service constant 1 min) with a `failure` up constant 90 min, then slowed to `speed` 0.5 for constant 30 min; 100 h | `exit.count` 5,249 (renewal-reward: (90 · 1 + 30 · 0.5)/120 = 0.875 of the nominal rate, 105 items per 120 min cycle, 50 cycles, the completion at the run's end not counted); `availability` 0.75 | M19 |
 | Learning curve, 80% | 1,000 items, one every 1,000 s, into a server of capacity 1 with constant `service` 1,000 s and `learning_rate` 0.8; 2 replications of 300 h, no warm-up | Unit times 1, 2, 3, 4, 5, 10, 50, 100, 500, 1000: 1000, 800, 702, 640, 596, 477, 284, 227, 135, 108 s after rounding (ICEAA table, spec 5 "Benchmarks"); `cycle_time.mean` 158.67 s, the mean of 1000 n^b over the 1,000 units; `utilization` 0.14692; `exit.count` 1,000 | M24 |
 | Absenteeism | Two lines, each with all its items created at 0 s and constant service of 1 h, a server and a pool of equal `capacity`: a, 5 units, `absenteeism` p 0.1 and `shift` 8 h; b, 4 units, p 0.25, under a schedule of 4 units from 0 h to 8 h and 2 from 8 h to 16 h each day | Mean available capacity = scheduled capacity × (1 − p), read as the server's `utilization`: a 0.9 (4.5 of 5 units), b 0.375 (285 of 760 unit-hours); a's throughput 4.5/h; each pool's `utilization` 1 | M24 |
+| Blocked line, deterministic (#820) | An item each minute into a press of constant 2 min with 5 places to wait, which feeds an oven of constant 3 min with none; 2 replications of 6 h, 1 h warm-up | The press's `utilization` 1, of which `state.working` 2/3 and `state.blocked` 1/3; the oven's `state.working` 1 | M21a |
 | Product mix | Maximize 45 chairs + 80 tables; wood 5 and 20 per unit, 400 available; labour 10 and 15 per unit, 450 available | 24 chairs, 14 tables, profit 2,200 (unique: dual values 1 and 4 both positive) | M5 |
 | Knapsack (binary) | Maximize 10a + 13b + 8c + 7d, 5a + 6b + 4c + 3d ≤ 10 | 21 with b = c = 1 | M5 |
 | Assignment (binary) | 3×3 costs [[9, 2, 7], [6, 4, 3], [5, 8, 1]], each row and column once | 9 | M5 |
@@ -503,6 +529,11 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
   The number there in a shift of n units is binomial(n, 1 − p), of mean n(1 − p).
   For b the observed hours 10 to 200 hold 6 h × 2, 7 × (8 h × 4 + 8 h × 2) and 8 h × 4, 380 scheduled unit-hours, of which 285 are there on average, over the 4 × 190 of the server.
   The engine gave 0.90034 ± 0.00275 and 0.37574 ± 0.00284, and 0.00125047 ± 0.00000381 items per s.
+- **Blocked line** (#820).
+  `benchmarks/blocked_line` (seed 1052, which nothing draws from) as the table says, every row `exact`.
+  Event by event, in minutes: the press finishes its first item at 2 and hands it to the oven, and its second at 4, while the oven works until 5.
+  From 5 on the line repeats every 3: the oven takes the press's finished item, the press serves the next for 2 and holds it for 1 until the oven is free, and it always has another waiting.
+  The hours from 1 to 6 hold 100 whole cycles.
 - **Resource pool** (AKS-107, owner to confirm).
   `benchmarks/resource_pool` (seed 1009) holds both cases of the table in one model, as two lines that share nothing, since the harness runs one experiment and each component draws from its own stream: source `arrivals_a` (exponential interarrival times of mean 2 min) → server `server_a` (capacity 2, exponential service of mean 1.5 min, `pool` `pool_a` of capacity 1) → sink `exit_a`; and `arrivals_b` (mean 1 min) → `server_b` (capacity 2, mean 1.5 min, `pool` `pool_b` of capacity 2) → `exit_b`.
   With one pool unit, one item at a time is in service, first come first served, so line a is the M/M/1 queue: `server_a.wait.mean` 270 s, `server_a.queue_length.mean` 2.25 (an item holding a server unit while it waits for the pool unit is waiting, "Pool"), `pool_a.utilization` 0.75, and `server_a.utilization` 0.375, one busy unit of two for 0.75 of the time (a unit waiting for the pool is not busy).
@@ -941,6 +972,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them, `<server>.utilization.working` and `<sink>.items`; "Benchmark definitions" adds the blocked line.
 - 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
 

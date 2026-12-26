@@ -1035,7 +1035,9 @@ def test_a_run_s_numbers_so_far_reach_the_stream_and_the_last_are_the_summary_s(
         events, _code = read_until_closed(socket)
     numbers = [event for event in events if event["type"] == "metrics"]
     summary = client.get(f"/v1/runs/{rid}/summary").json()["summary"]
-    assert numbers[-1]["values"] == summary["scenarios"]["default"]["metrics"]
+    metrics = summary["scenarios"]["default"]["metrics"]
+    sent = numbers[-1]["values"]
+    assert sent and sent == {name: metrics[name] for name in sent}
     assert numbers[-1]["finished"] == numbers[-1]["planned"] == summary["replications"]
 
 

@@ -363,9 +363,16 @@ class Block:
         without a queue."""
         return 0
 
-    def send(self, item: Item, target: Block, then: Callable[[], None]) -> None:
+    def send(
+        self,
+        item: Item,
+        target: Block,
+        then: Callable[[], None],
+        refused: Callable[[], None] | None = None,
+    ) -> None:
         """Moves ``item`` to ``target`` and runs ``then``, now if ``target`` accepts it,
-        otherwise as soon as ``target`` frees space (spec 2 "Blocking")."""
+        otherwise as soon as ``target`` frees space (spec 2 "Blocking"), with ``refused`` run
+        first."""
         transfers = self.context.transfers
 
         def move() -> None:
@@ -377,6 +384,8 @@ class Block:
                 move()
             else:
                 target.blocked.append(move)
+                if refused is not None:
+                    refused()
 
         transfers.run(offer)
 
@@ -503,6 +512,8 @@ class _Hold:
     broken: bool = False
     #: Holds a pool unit.
     granted: bool = False
+    #: Its finished item was refused by the next block, and waits on the unit to move.
+    refused: bool = False
     #: The speed of its unit: below 1 while the unit is slowed by a failure with ``speed``
     #: (#356), which ``slow`` names.
     speed: float = 1.0
@@ -601,6 +612,13 @@ class Units(Block):
         self.up = TimeWeighted(window, 1.0)
         self.counted_busy = TimeWeighted(window)
         self.busy_units = TimeWeighted(window)
+        # How the units spend their time (spec 2 "How a station spends its time"; #820): the
+        # busy ones whose item cannot go on, those that are down and those off shift.
+        self.stuck_units = TimeWeighted(window)
+        # Those that serve an item, at most the available ones, as ``counted_busy`` is.
+        self.counted_working = TimeWeighted(window)
+        self.down_units = TimeWeighted(window)
+        self.off_units = TimeWeighted(window)
 
     @property
     def available(self) -> int:
@@ -626,6 +644,44 @@ class Units(Block):
         self.scheduled_units.set(now, min(self.scheduled, self.capacity))
         self.up.set(now, 1.0 if self._down() < self.capacity and not self.stopped else 0.0)
         self.counted_busy.set(now, min(self.busy, available))
+        self._note_working()
+        in_use, held_up = self.in_use(), self.held_up()
+        idle = max(0, available - in_use)
+        spare = self.capacity - in_use - held_up - idle
+        off = min(self.capacity - min(self.scheduled, self.capacity), spare)
+        self.off_units.set(now, off)
+        self.down_units.set(now, held_up + spare - off)
+
+    def stuck(self, change: int) -> None:
+        """A busy unit's item cannot go on (``change`` 1), or goes on again (-1)."""
+        self.stuck_units.add(self.now, change)
+        self._note_working()
+
+    def _note_working(self) -> None:
+        if self.varies:
+            working = self.busy - self.stuck_units.value
+            self.counted_working.set(self.now, min(working, self.available))
+
+    def held_up(self) -> int:
+        """The failed units that still hold an item; none on a pool, which has no failures."""
+        return 0
+
+    def in_use(self) -> int:
+        """The units that hold an item and have not failed."""
+        return self.busy
+
+    def shares(self, waiting: float | None = None) -> dict[str, float]:
+        """The share of the units' time in each state, over every unit and the whole period,
+        so that they add up to 1; ``waiting`` is the integral of the units whose item waits for
+        a pool."""
+        total = self.capacity * self.context.window.period
+        blocked = self.stuck_units.integral()
+        spent = {"working": self.busy_units.integral() - blocked, "blocked": blocked}
+        if waiting is not None:
+            spent |= {"waiting": waiting, "down": self.down_units.integral()}
+        spent["off_shift"] = self.off_units.integral()
+        shares = {f"state.{name}": max(0.0, held / total) for name, held in spent.items()}
+        return {**shares, "state.idle": max(0.0, 1.0 - math.fsum(shares.values()))}
 
     def _down(self) -> int:
         """The units that are down for ``availability`` and ``stop_at_failed``: a slowed one
@@ -657,6 +713,13 @@ class Units(Block):
             return self.busy_units.mean() / self.capacity
         available = self.available_units.integral()
         return self.counted_busy.integral() / available if available > 0.0 else math.nan
+
+    def working_utilization(self) -> float:
+        """Spec 2 ``<server>.utilization.working``: the same without the blocked units (#820)."""
+        if not self.varies:
+            return (self.busy_units.mean() - self.stuck_units.mean()) / self.capacity
+        available = self.available_units.integral()
+        return self.counted_working.integral() / available if available > 0.0 else math.nan
 
     def utilization_level(self) -> float:
         """The ``utilization`` time-series value now: busy units over ``capacity``, or, with
@@ -793,8 +856,19 @@ class Server(Units):
         self._stopped: deque[_Slow] = deque()
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
+        self.waiting_units = TimeWeighted(self.context.window)
         self.waits = Tally()
         self.patience = _Patience(self, settings.get("patience"))
+
+    def in_use(self) -> int:
+        return self.held
+
+    def held_up(self) -> int:
+        return len(self._broken)
+
+    def _note_waiting_units(self) -> None:
+        """Records the good units whose item waits for a pool unit."""
+        self.waiting_units.set(self.now, self.held - self.busy)
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
         if self.pool_id is not None:
@@ -850,17 +924,34 @@ class Server(Units):
         else:
             self.reserved += 1
             self._reserving[hold.seized] = hold
+            self._note_waiting_units()
+            self.track()
 
     def pool_granted(self, hold: _Hold) -> None:
         """The pool has given ``hold`` its unit; its service begins unless its server unit
         has failed meanwhile, and then begins at the repair."""
         hold.granted = True
         if hold.broken:
+            self._pool_stuck(1)
             return
         del self._reserving[hold.seized]
         self.reserved -= 1
         self._note_queue()
         self._begin(hold)
+        self._note_waiting_units()
+
+    def _pool_stuck(self, change: int) -> None:
+        """A pool unit is held by an item that cannot go on, or goes on again."""
+        assert self.pool is not None
+        self.pool.stuck(change)
+
+    def _refused(self, hold: _Hold) -> None:
+        """The next block has refused the hold's finished item."""
+        hold.refused = True
+        if not hold.broken:
+            self.stuck(1)
+            if hold.granted:
+                self._pool_stuck(1)
 
     def _begin(self, hold: _Hold) -> None:
         now = self.now
@@ -909,12 +1000,21 @@ class Server(Units):
         hold.state = "finished"
         if self.has_failure:  # only ``fail`` reads it; kept off the path of every item
             self._done[hold.started] = hold
-        self.send(hold.item, self.target("out"), lambda: self._release(hold))
+        self.send(
+            hold.item,
+            self.target("out"),
+            lambda: self._release(hold),
+            lambda: self._refused(hold),
+        )
 
     def _release(self, hold: _Hold) -> None:
+        if hold.granted and (hold.refused or hold.broken):
+            self._pool_stuck(-1)
         if hold.broken:  # its unit is out of service until the repair, now empty
             self._broken.remove(hold)
         else:
+            if hold.refused:
+                self.stuck(-1)
             if self.has_failure:
                 del self._done[hold.started]
             self.held -= 1
@@ -979,6 +1079,16 @@ class Server(Units):
         if hold.state != "reserved":
             self.busy -= 1
             self.busy_units.set(self.now, self.busy)
+        self._stuck_as_broken(hold, 1)
+
+    def _stuck_as_broken(self, hold: _Hold, change: int) -> None:
+        """The hold's unit is down (``change`` 1) or good again (-1): it is then not blocked
+        itself, and holds up the pool unit it has."""
+        if hold.refused:
+            self.stuck(-change)
+        elif hold.granted:
+            self._pool_stuck(change)
+        self._note_waiting_units()
 
     def _mend(self, hold: _Hold) -> None:
         """The hold's unit is repaired, and counts among the units in use again."""
@@ -987,6 +1097,7 @@ class Server(Units):
         if hold.state != "reserved":
             self.busy += 1
             self.busy_units.set(self.now, self.busy)
+        self._stuck_as_broken(hold, -1)
 
     def _stop(self, slow: _Slow) -> None:
         """A slowed unit that is free is also stopped by a failure."""
@@ -1010,6 +1121,7 @@ class Server(Units):
                 self.reserved -= 1
                 self._note_queue()
                 self._begin(hold)
+                self._note_waiting_units()
             else:
                 self._reserving[hold.seized] = hold
         elif self._stopped:  # a slowed unit stopped while free: slowed again
@@ -1087,6 +1199,7 @@ class Server(Units):
         return {
             "wait.mean": self.waits.mean(),
             "utilization": self.utilization(),
+            "utilization.working": self.working_utilization(),
             "availability": self.up.mean() if self.has_failure else 1.0,
             "scheduled_fraction": (
                 self.scheduled_units.integral() / (self.capacity * self.context.window.period)
@@ -1096,6 +1209,7 @@ class Server(Units):
             "queue_length.mean": self.queue_length.mean(),
             "queue_length.max": self.queue_length.maximum(),
             "reneged": self.patience.rate(),
+            **self.shares(self.waiting_units.integral()),
         }
 
     def levels(self) -> dict[str, float]:
@@ -1705,7 +1819,7 @@ class ResourcePool(Units):
             server.pool_granted(hold)
 
     def metrics(self) -> dict[str, float]:
-        return {"utilization": self.utilization()}
+        return {"utilization": self.utilization(), **self.shares()}
 
     def levels(self) -> dict[str, float]:
         return {"utilization": self.utilization_level()}
@@ -1841,13 +1955,16 @@ class Sink(Block):
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.count = 0
+        self.items = 0
         self.cycle_times = Tally()
 
     def receive(self, item: Item) -> None:
         now = self.now
-        self.context.wip.add(now, -item.count())
+        items = item.count()
+        self.context.wip.add(now, -items)
         if self.context.window.observes(now):
             self.count += 1
+            self.items += items
             self.cycle_times.observe(now - item.created)
 
     def metrics(self) -> dict[str, float]:
@@ -1855,6 +1972,7 @@ class Sink(Block):
             "throughput": self.count / self.context.window.period,
             "cycle_time.mean": self.cycle_times.mean(),
             "count": float(self.count),
+            "items": float(self.items),
         }
 
 

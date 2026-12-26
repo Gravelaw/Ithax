@@ -15,6 +15,7 @@ import {
   differencesOf,
   estimateOf,
   footerOf,
+  keyNumbersOf,
   kindOf,
   metricsOf,
   NO_WARRANTY,
@@ -285,5 +286,37 @@ describe("a search's front (issue 400)", () => {
     const front = searchOf(summary)?.front;
     expect(front?.points).toHaveLength(3);
     expect(front?.truncated).toBe(true);
+  });
+});
+
+describe("the key numbers of a line that finishes batches (issue 820)", () => {
+  const measure = (mean: number) => ({ mean, half_width: 0, unit: "1", n: 30 });
+  const words = (count: number, items: number) =>
+    keyNumbersOf({
+      id: "default",
+      metrics: [
+        ["arrivals.created", measure(1440)],
+        ["exit.throughput", measure(1)],
+        ["exit.count", measure(count)],
+        ["exit.items", measure(items)],
+        ["oven.state.idle", measure(0.5)],
+      ],
+    }).map(([, name]) => name);
+
+  it("say that each batch counts as one, and how many items are inside", () => {
+    expect(words(100, 1400)).toEqual([
+      "arrivals: items created",
+      "exit: throughput, a batch or assembly as one",
+      "exit: items finished, a batch or assembly as one",
+      "exit: items finished, inside batches too",
+    ]);
+  });
+
+  it("give one count where every item finishes on its own", () => {
+    expect(words(1400, 1400)).toEqual([
+      "arrivals: items created",
+      "exit: throughput",
+      "exit: items finished",
+    ]);
   });
 });
