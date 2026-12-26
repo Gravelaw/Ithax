@@ -21,6 +21,7 @@ from ithax.engines.adapter import (
     CancelToken,
     Capabilities,
     EngineAdapter,
+    FinishedReplication,
     Progress,
     Results,
     Table,
@@ -150,8 +151,8 @@ def test_progress_has_fraction_message_and_optional_metrics() -> None:
         "Scenario 1 of 2, replication 12 of 30",
         None,
     )
-    live = Progress(fraction=1, message="Done", metrics={"till.wait.mean": 273.3})
-    assert live.metrics == {"till.wait.mean": 273.3}
+    finished = FinishedReplication("default", [("till.wait.mean", 273.3, "s")])
+    assert Progress(fraction=1, message="Done", metrics=finished).metrics == finished
 
 
 @pytest.mark.parametrize("fraction", [0.0, 0.5, 1.0])

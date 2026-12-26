@@ -25,7 +25,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from ithax.engines.adapter import CancelToken, Progress
+from ithax.engines.adapter import CancelToken, FinishedReplication, Progress
 from ithax.engines.pool import Cancelled, ReplicationWorkers, Task
 from ithax.engines.process.replication import Outcome, run_replication
 from ithax.engines.process.translate import read_input
@@ -82,7 +82,8 @@ def run_all(
         finished[task[0]] += 1
         fraction = sum(finished) / len(tasks)
         message = _message(task[0], finished[task[0]], scenarios, replications)
-        on_progress(Progress(fraction, message))
+        scenario = engine_input["scenarios"][task[0]]["id"]
+        on_progress(Progress(fraction, message, FinishedReplication(scenario, outcome.rows)))
 
     def begin() -> None:
         on_progress(Progress(0.0, _message(0, 0, scenarios, replications)))

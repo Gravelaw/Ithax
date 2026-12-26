@@ -453,7 +453,31 @@ export interface StartedRun {
 export type RunEvent =
   | { type: "state"; state: RunState }
   | { type: "progress"; fraction: number; message: string }
-  | { type: "metrics"; scenario: string; values: Record<string, number> };
+  | {
+      /** An option's key numbers so far, from its `finished` repeat runs (issue 116). */
+      type: "metrics";
+      scenario: string;
+      values: Record<string, Estimate>;
+      /** How many measures the option has; `values` holds the first ones of a large model. */
+      measures: number;
+      finished: number;
+      planned: number;
+    }
+  | {
+      /** A search's trial that finished; `candidate` 0 is the model's own settings. */
+      type: "candidate";
+      scenario: string | null;
+      candidate: number;
+      values: Record<string, Measured>;
+      objectives: Record<string, Measured>;
+      feasible: boolean;
+    };
+
+/** A value in SI units; `null` where it is not defined. */
+export interface Measured {
+  value: number | null;
+  unit: string;
+}
 
 /** A metric's estimate in `summary.json` (spec 1), in SI units. */
 export interface Estimate {

@@ -7,7 +7,15 @@ from pathlib import Path
 import pytest
 
 from ithax.model.issues import Issue
-from ithax.runs.reports import MAX_REPORT_BYTES, Report, UnreadableReport, decode, encode
+from ithax.runs.live import Replication
+from ithax.runs.reports import (
+    MAX_REPORT_BYTES,
+    Kind,
+    Report,
+    UnreadableReport,
+    decode,
+    encode,
+)
 
 ISSUE = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a time.")
 
@@ -16,6 +24,7 @@ ISSUE = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a 
     "report",
     [
         Report("progress", 0.25, "Replication 1"),
+        Report("progress", 0.5, live=Replication("a", {"till.wait.mean": (None, "s")}, 1)),
         Report("run", text="search-000"),
         Report("evaluation", place="search-000"),
         Report("finished"),
@@ -26,6 +35,22 @@ ISSUE = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a 
 )
 def test_a_report_arrives_as_it_was_sent(report: Report) -> None:
     assert decode(encode(report)) == report
+
+
+@pytest.mark.parametrize("live", [{}, 3, {"candidate": 0}, Replication("a", {}, 1).as_dict()])
+def test_live_numbers_that_do_not_fit_are_left_out(live: object) -> None:
+    """They never end a run (review of pull request 1045)."""
+    found = {"kind": "progress", "fraction": 0.5, "text": "", "step": "", "issue": None}
+    kind: Kind = "finished" if live == Replication("a", {}, 1).as_dict() else "progress"
+    message = json.dumps({**found, "kind": kind, "place": "", "live": live}).encode()
+    assert decode(message) == Report(kind, 0.5)
+
+
+def test_live_numbers_too_long_for_a_message_are_left_out() -> None:
+    live = Replication("a", {"x" * MAX_REPORT_BYTES: (1.0, "s")}, 1)
+    assert decode(encode(Report("progress", 0.5, "Half", live=live))) == Report(
+        "progress", 0.5, "Half"
+    )
 
 
 def test_a_long_or_broken_traceback_is_cut_to_its_end_and_sent() -> None:
