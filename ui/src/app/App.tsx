@@ -65,6 +65,11 @@ export function App({ client }: { client: ApiClient }) {
   const [project, setProject] = useState<Project | null>(null);
   // The project the Build form has just made: its Canvas starts on the model's parameters.
   const [built, setBuilt] = useState<string | null>(null);
+  const shown = useRef(route.screen);
+  useEffect(() => {
+    if (shown.current === "canvas" && route.screen !== "canvas") setBuilt(null);
+    shown.current = route.screen;
+  }, [route.screen]);
   // The top bar's slot where a screen puts its own tools (the Canvas: save state, undo, Run).
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
 

@@ -101,7 +101,7 @@ import { marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
 import type { useSession } from "../useSession";
 import { leastZoom, MAX_ZOOM } from "../zoom";
-import { useClearItem } from "./clearItem";
+import { useClearItem, useWhenUp } from "./clearItem";
 import { useEnds } from "./ends";
 import { focusedSelection, useReached } from "./focused";
 import { ItemActionsContext } from "./itemActions";
@@ -405,8 +405,7 @@ export function GraphCanvas({
         ) ?? null;
       // One added outside the view is measured and then not mounted: the view goes to it.
       if (element === null && tries === 2) {
-        if (glide.isFitted()) void glide.fit(area.current);
-        else glide.centre(area.current, id);
+        glide.find(area.current, id);
       }
       element?.focus({ preventScroll: true });
       reached.settle();
@@ -435,7 +434,7 @@ export function GraphCanvas({
     nodes,
     () => {
       setGuessed(state.checking);
-      return glide.fit(area.current, { list: state.checking ? listRoom : 0, ms: 0 });
+      return glide.open(area.current, { list: state.checking ? listRoom : 0, ms: 0 });
     },
   );
   const fitted = opened && !guessed;
@@ -446,15 +445,18 @@ export function GraphCanvas({
     });
     return () => cancelAnimationFrame(frame);
   }, [opened, guessed, state.checking, glide]);
+  const whenUp = useWhenUp();
   const notices = useRef<HTMLDivElement>(null);
   const palette = useRef<HTMLElement>(null);
   const low = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (notices.current === null || area.current === null) return;
     // A canvas of another size is fitted again, and so is one that something came over a block of.
-    const size = new ResizeObserver(() => void glide.fitAgain(area.current, 0));
+    const fitAgain = () => void glide.fitAgain(area.current, 0);
+    const size = new ResizeObserver(() => whenUp(fitAgain));
     size.observe(area.current);
-    const over = new ResizeObserver(() => glide.clearOver(area.current));
+    const clearOver = () => glide.clearOver(area.current);
+    const over = new ResizeObserver(() => whenUp(clearOver));
     for (const part of [notices.current, palette.current, problems.current, low.current]) {
       if (part !== null) over.observe(part);
     }
@@ -462,7 +464,7 @@ export function GraphCanvas({
       size.disconnect();
       over.disconnect();
     };
-  }, [glide]);
+  }, [glide, whenUp]);
 
   const choices = experiments(model);
   const chosen = experimentShown(choices, experiment);
@@ -793,7 +795,7 @@ export function GraphCanvas({
     void send("tidy the drawing", graph.moves(model, places)).then((result) => {
       if (result?.kind !== "ok") return;
       setNotice("Tidied the drawing. Undo (Ctrl+Z).");
-      requestAnimationFrame(() => void glide.fit(area.current, { isWhole: true }));
+      requestAnimationFrame(() => void glide.fit(area.current));
     });
   };
 
@@ -954,7 +956,7 @@ export function GraphCanvas({
       glide.zoomOut();
     } else if (control && key === "0") {
       event.preventDefault();
-      void glide.fit(area.current, { isWhole: true });
+      void glide.fit(area.current);
     } else if (control && key === "1") {
       event.preventDefault();
       glide.zoomTo(1);
@@ -988,12 +990,23 @@ export function GraphCanvas({
       reveal();
     }
   });
+  // The one item selected, a block or a line, and where it is: one that moves may go under a pane.
+  const chosenNodes = nodes.filter((node) => node.selected);
+  const chosenLines = edges.filter((edge) => edge.selected && edge.type !== "reference");
+  const [chosenItem = null] =
+    chosenNodes.length + chosenLines.length === 1
+      ? [...chosenNodes, ...chosenLines].map(({ id }) => id)
+      : [];
+  const chosenAt = nodes.find((node) => node.id === chosenItem)?.position;
+  const chosenPlace = chosenAt === undefined ? "" : `${chosenAt.x},${chosenAt.y}`;
   useClearItem({
     glide,
     canvas: area,
-    item: selection.blocks.length === 1 ? (selection.blocks[0] ?? null) : null,
+    item: chosenItem,
+    place: chosenPlace,
     isOpen: sheet.open,
     isReady: fitted,
+    whenUp,
   });
 
   const undo = useCallback(() => {
@@ -1294,20 +1307,20 @@ export function GraphCanvas({
           </ItemActionsContext>
         </section>
         <div className="canvas-centre">
-          <div className="canvas-top">
+          <div className="canvas-top" data-region-of="canvas">
             <div ref={notices} className="canvas-notices" aria-live="polite">
               <ModelNotices {...{ state, session, frame, refusal }} />
             </div>
             <ZoomControls
               glide={glide}
-              onFit={() => void glide.fit(area.current, { isWhole: true })}
+              onFit={() => void glide.fit(area.current)}
               onTidy={tidy}
               onKey={onCanvasKey}
               readOnly={readOnly}
               busy={busy}
             />
           </div>
-          <div ref={low} className="canvas-low">
+          <div ref={low} className="canvas-low" data-region-of="canvas">
             {fitted ? <Overview glide={glide} /> : null}
             {hasRun && last !== null ? (
               <AfterRunBar

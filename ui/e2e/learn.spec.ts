@@ -78,6 +78,11 @@ logged(
     await expect(block(page, "arrivals")).toContainText("Step 1 of 4");
     await expect(page.getByRole("textbox", { name: "Id" })).toHaveValue("arrivals");
     await accessible(page);
+    // The panel closes at the first press, and comes back with the lesson in it.
+    await page.getByRole("button", { name: "Close the side panel" }).click();
+    await expect(page.locator(".side-sheet")).toBeHidden();
+    await page.locator(".title-button").click();
+    await expect(card(page).getByRole("heading", { name: "Customers arrive" })).toBeVisible();
 
     // Steps 2 and 3, each ringing its block.
     for (const [heading, id] of [

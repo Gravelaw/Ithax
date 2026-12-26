@@ -30,8 +30,12 @@ export function useSheet(learning: boolean, selected: string, starts: boolean): 
   // It was asked for in the change being drawn: a selection that ends with it leaves it open.
   const asked = useRef(starts);
   useEffect(() => {
-    if (learning || selected !== "") setOpen(true);
-    else if (!asked.current) setOpen(false);
+    if (learning) setOpen(true);
+  }, [learning]);
+  // In a lesson it stays when the selection goes, until its Close.
+  useEffect(() => {
+    if (selected !== "") setOpen(true);
+    else if (!learning && !asked.current) setOpen(false);
   }, [learning, selected]);
   useEffect(() => {
     asked.current = false;

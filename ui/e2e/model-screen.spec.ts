@@ -216,3 +216,124 @@ test("at 200% text nothing of the screen is cut off, and it meets WCAG 2.2 AA", 
   await expect(page.locator("#palette-filter")).toBeVisible();
   await whole();
 });
+
+/** Whether an element is wholly under nothing and in the drawing. */
+const isClear = async (item: Locator) => (await over(item)).length === 0;
+
+/** Puts the coffee shop's blocks at these places across. */
+const across = (service: Service, pid: string, places: Record<string, number>) =>
+  edit(
+    service,
+    pid,
+    Object.entries(places).map(([id, x]) => ({ edit: "set_ui", id, ui: { x, y: 0 } })),
+  );
+
+test("a deleted block hands the focus to one far outside the view", async ({ page, service }) => {
+  const pid = await open(page, service);
+  await across(service, pid, { arrivals: 0, till: 300, exit: 3000 });
+  await settled(page);
+  await page.reload();
+  await expect(page.locator(".canvas-flow")).toHaveAttribute("data-fitted", "true");
+  await expect(page.getByRole("button", { name: "1 outside the view" })).toBeVisible();
+  await block(page, "till").click();
+  await page.keyboard.press("Delete");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(block(page, "exit")).toBeFocused();
+  await expect.poll(() => isClear(block(page, "exit"))).toBe(true);
+});
+
+test("the window may change its size while the panel is open", async ({ page, service }) => {
+  await open(page, service, { template: "warehouse_pick_pack" });
+  await page.getByRole("button", { name: "Fit the model in view" }).click();
+  await block(page, "to_packing").click({ position: { x: 20, y: 10 } });
+  await expect.poll(() => isClear(block(page, "to_packing"))).toBe(true);
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await expect.poll(() => isClear(block(page, "to_packing"))).toBe(true);
+  await page.getByRole("button", { name: "Close the side panel" }).click();
+  await expect(page.locator(".side-sheet")).toBeHidden();
+  // The whole, as it was asked for, in the window there is now.
+  for (const item of await page.locator(".react-flow__node").all())
+    await expect.poll(() => isClear(item)).toBe(true);
+  await expect(page.getByRole("button", { name: /outside the view$/ })).toHaveCount(0);
+});
+
+test("the item with the keyboard stays in sight as the panel closes, and as it moves", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, { template: "warehouse_pick_pack", textSize: 200 });
+  const unload = block(page, "unload");
+  await unload.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(unload).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".side-sheet")).toBeHidden();
+  await expect(unload).toBeFocused();
+  await expect.poll(() => isClear(unload)).toBe(true);
+});
+
+test("a block moved under the panel is moved clear of it", async ({ page, service }) => {
+  await open(page, service);
+  await block(page, "exit").click();
+  for (let press = 0; press < 6; press += 1) {
+    await page.keyboard.press("Shift+ArrowRight");
+    await settled(page);
+  }
+  await expect.poll(() => isClear(block(page, "exit"))).toBe(true);
+});
+
+test("a line that is chosen is not left under the panel", async ({ page, service }) => {
+  await page.setViewportSize({ width: 1330, height: 800 });
+  const pid = await open(page, service);
+  await across(service, pid, { arrivals: 0, till: 800, exit: 1040 });
+  await settled(page);
+  await page.getByRole("button", { name: "Fit the model in view" }).click();
+  const line = page.locator(".react-flow__edge").last();
+  await line.focus();
+  await page.keyboard.press("Enter");
+  const sheet = page.locator(".side-sheet");
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => {
+      const [drawn, panel] = [await line.boundingBox(), await sheet.boundingBox()];
+      if (drawn === null || panel === null) return Number.NEGATIVE_INFINITY;
+      return panel.x - (drawn.x + drawn.width / 2);
+    })
+    .toBeGreaterThan(0);
+});
+
+test("a block let go on a line keeps the zoom, though its panel opens", async ({
+  page,
+  service,
+}) => {
+  await open(page, service);
+  const from = await block(page, "arrivals").boundingBox();
+  const to = await block(page, "till").boundingBox();
+  if (from === null || to === null) throw new Error("not drawn");
+  const pane = await page.locator(".react-flow__pane").boundingBox();
+  if (pane === null) throw new Error("no canvas");
+  await page
+    .getByRole("button", { name: "Delay", exact: true })
+    .dragTo(page.locator(".react-flow__pane"), {
+      force: true,
+      targetPosition: {
+        x: (from.x + from.width + to.x) / 2 - pane.x,
+        y: from.y + from.height / 2 - pane.y,
+      },
+    });
+  await expect(block(page, "delay_1")).toBeFocused();
+  await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".zoom-level")).toHaveText("100%");
+});
+
+test("F6 goes on from the zoom controls as from the drawing", async ({ page, service }) => {
+  const pid = await open(page, service);
+  await edit(service, pid, [{ edit: "set_parameter", id: "tills", value: 0 }]);
+  await expect(page.locator(".problem-row").first()).toBeVisible();
+  await page.getByRole("button", { name: "Zoom in" }).focus();
+  await page.keyboard.press("F6");
+  await expect(page.locator(".problems")).toBeFocused();
+});

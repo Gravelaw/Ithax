@@ -805,6 +805,8 @@ Each notation has its own rule below.
   The opening view is the same fit, but does not go below the zoom at which the drawing's smallest text is 11 px (#1030): a model that needs less opens at that zoom on the start of its flow, and a button beside the zoom controls, "N outside the view", shows the whole model as "Fit" and Ctrl+0 do.
   While the user has not moved the view, a change of the canvas's size fits the drawing again by the same rule, and so does a notice, the answer card, the problems list or the names of the block types when it comes over a block; the side panel never does, and a view the user moved stays.
   While the side panel is open what comes over the drawing does not fit it again: the selected item is moved clear.
+  A fit the canvas makes by itself leaves the panel's width out of account; a line counts as clear when its middle is.
+  The view never moves by itself while a button of the pointer is down, so that what is dragged stays under it.
 - **Connect.** A line is made by dragging from one end to the other, or by choosing one end and then the other; only ends the notation allows are offered.
   What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).
   In a `process` model, dragging from an output port to an input port sends `connect`, and dragging from an output port that is already connected replaces its connection.
@@ -1053,7 +1055,7 @@ None is built yet: each says its milestone, and until then the screens do as the
   - one scroll region moves a screen's content: the document itself does not scroll under it, so no screen shows two vertical scrollbars or scrolls into blank space;
   - no control or label is cut off, overlaps another or needs a sideways scroll to be read; a table that is wider than its place scrolls sideways inside its own frame with its first column kept in view;
   - no word is broken inside a table cell or a label; a rail label stays on one line whether or not it is the current screen;
-  - an empty problems list takes no room (on a drawn model; one line elsewhere until M21c, #1064), so the canvas has it;
+  - an empty problems list takes no room (#1064), so the canvas has it;
   - a list of more than 20 rows that is not the screen's subject (the repeat runs on Results) starts folded;
   - every button is styled by the design system, the review's Accept and Reject among them;
   - a quantity is shown in the largest unit that shows it in at most four significant figures ("8.43 GB", not "8.434253824 GB"), and one quantity keeps one unit on a page: the headline and the table below it agree.

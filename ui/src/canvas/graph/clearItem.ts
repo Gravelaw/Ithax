@@ -3,18 +3,29 @@
  * panel opens over the selected item, or the keyboard goes to an item that something lies over,
  * the view moves by just enough. It goes back when the panel closes, unless the user has moved it.
  */
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type { Glide } from "../glide";
 
-/** Whether a button of the pointer is down: an item that is dragged stays under the pointer. */
-function usePressed(): RefObject<boolean> {
-  const pressed = useRef(false);
+/** Does something once no button of the pointer is down; returns what calls it off. */
+export type WhenUp = (act: () => void) => () => void;
+
+/**
+ * An item that is dragged stays under the pointer: the view moves by itself only once the pointer
+ * is up, and in the frame after, when the item is let go.
+ */
+export function useWhenUp(): WhenUp {
+  const isDown = useRef(false);
+  const waiting = useRef(new Set<() => void>());
   useEffect(() => {
     const down = () => {
-      pressed.current = true;
+      isDown.current = true;
     };
     const up = () => {
-      pressed.current = false;
+      isDown.current = false;
+      const acts = [...waiting.current];
+      requestAnimationFrame(() => {
+        for (const act of acts) if (waiting.current.delete(act)) act();
+      });
     };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);
@@ -25,40 +36,52 @@ function usePressed(): RefObject<boolean> {
       window.removeEventListener("pointercancel", up, true);
     };
   }, []);
-  return pressed;
+  return useCallback((act) => {
+    if (isDown.current) waiting.current.add(act);
+    else act();
+    return () => {
+      waiting.current.delete(act);
+    };
+  }, []);
 }
 
 export function useClearItem({
   glide,
   canvas,
   item,
+  place,
   isOpen,
   isReady,
+  whenUp,
 }: {
   glide: Glide;
   canvas: RefObject<HTMLElement | null>;
-  /** The selected item, when it is one. */
+  /** The selected block or line, when it is one. */
   item: string | null;
+  /** Where it is, so that one that moves is looked at again. */
+  place: string;
   /** Whether the side panel is open. */
   isOpen: boolean;
   /** Whether the opening view is settled. */
   isReady: boolean;
+  whenUp: WhenUp;
 }): void {
-  const pressed = usePressed();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an item that moves is looked at again
   useEffect(() => {
+    glide.hold(item);
     if (!isReady) return;
     let frame = 0;
     const act = () => {
       frame = requestAnimationFrame(() => {
         if (!isOpen) {
-          glide.backFrom();
+          glide.backFrom(canvas.current);
           glide.clearOver(canvas.current);
-        } else if (item !== null) glide.uncover(canvas.current, item);
+        } else if (item !== null) glide.uncover(canvas.current);
       });
     };
+    let callOff = () => {};
     const soon = () => {
-      if (pressed.current) window.addEventListener("pointerup", act, { once: true });
-      else act();
+      callOff = whenUp(act);
     };
     soon();
     // A panel made wider may come over the item too, and so may a notice or a problem that comes.
@@ -69,20 +92,19 @@ export function useClearItem({
     for (const part of parts ?? []) size.observe(part);
     return () => {
       size.disconnect();
-      window.removeEventListener("pointerup", act);
+      callOff();
       cancelAnimationFrame(frame);
     };
-  }, [glide, canvas, item, isOpen, isReady, pressed]);
+  }, [glide, canvas, item, place, isOpen, isReady, whenUp]);
   useEffect(() => {
     const area = canvas.current;
     if (area === null || !isReady) return;
     let frame = 0;
     const onFocus = ({ target }: FocusEvent) => {
-      if (!(target instanceof Element) || !target.matches(".react-flow__node:focus-visible"))
-        return;
-      const id = target.getAttribute("data-id");
+      const items = ":is(.react-flow__node, .react-flow__edge):focus-visible";
+      if (!(target instanceof Element) || !target.matches(items)) return;
       // After React Flow, which moves the view to an item outside it.
-      if (id !== null) frame = requestAnimationFrame(() => glide.uncover(area, id));
+      frame = requestAnimationFrame(() => glide.uncover(area));
     };
     area.addEventListener("focusin", onFocus);
     return () => {

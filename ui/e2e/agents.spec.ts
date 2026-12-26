@@ -437,6 +437,17 @@ for (const text of [150, 200]) {
         expect(across > 0 && down > 0, `${drawn[index]}, ${drawn[index + 1 + other]}`).toBe(false);
       }
     }
+    const still = async () => {
+      let last = "";
+      await expect
+        .poll(async () => {
+          const now = JSON.stringify(await node(page, "people").boundingBox());
+          const isStill = now === last;
+          last = now;
+          return isStill;
+        })
+        .toBe(true);
+    };
     // A place is one of 100% text: the tool puts a state where it is used, far corner and all.
     const parts = async () => {
       const box = await node(page, "people").boundingBox();
@@ -450,6 +461,7 @@ for (const text of [150, 200]) {
     await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.8);
     await expect(node(page, at("state_1"))).toBeVisible();
     await saved(page);
+    await still();
     const [x, y] = await parts();
     expect(Math.abs(x - 0.75)).toBeLessThan(0.02);
     expect(Math.abs(y - 0.8)).toBeLessThan(0.02);
@@ -458,17 +470,6 @@ for (const text of [150, 200]) {
     await page.getByRole("button", { name: "Close the side panel" }).click();
     await expect(page.locator(".side-sheet")).toBeHidden();
     await page.getByRole("button", { name: "Fit the model in view" }).click();
-    const still = async () => {
-      let last = "";
-      await expect
-        .poll(async () => {
-          const now = JSON.stringify(await node(page, "people").boundingBox());
-          const isStill = now === last;
-          last = now;
-          return isStill;
-        })
-        .toBe(true);
-    };
     await still();
     const width = (await node(page, "people").boundingBox())?.width ?? 0;
     const from = await middle(page, at("state_1"));

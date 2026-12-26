@@ -265,6 +265,13 @@ test("below 64 rem the panes have their smallest sizes, and the names close once
   );
   await page.getByRole("button", { name: "Close the side panel" }).click();
   await expect(page.locator(".side-sheet")).toBeHidden();
+  // In a wide window the user still has the names they asked for.
+  expect((await stored(service)).palette).toEqual({ size: 20, ...NAMES });
+  await page.setViewportSize({ width: 2100, height: 900 });
+  await expect(filter).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Show names" }).click();
+  await expect(filter).toBeVisible();
 
   // Where the columns stack, a collapsed pane is one line across the screen.
   await show(page, "experiment", pid);

@@ -85,6 +85,8 @@ interface PaneProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
   onClose?: () => void;
   /** What it shows in place of its content while it is collapsed. */
   strip?: ReactNode;
+  /** It is collapsed for now, whatever was stored: what its button does then. */
+  onReopen?: (() => void) | undefined;
   /** What its button says to expand and to collapse it, in place of those words. */
   toggles?: readonly [expand: string, collapse: string];
   as?: "aside" | "section" | "div";
@@ -101,6 +103,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
     over = false,
     onClose,
     strip,
+    onReopen,
     toggles = [`Expand ${called}`, `Collapse ${called}`],
     as: Root = "div",
     className = "",
@@ -122,7 +125,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
   const [moving, setMoving] = useState<PaneState | null>(null);
   const kept = settings.panes?.[name] ?? {};
   const now = moving ?? kept;
-  const collapsed = empty || (collapses && isCollapsed(name, now));
+  const collapsed = empty || (collapses && (onReopen !== undefined || isCollapsed(name, now)));
   const size = now.size ?? standard;
   const upright = side !== "bottom";
 
@@ -169,7 +172,8 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
   const keep = (next: PaneState) => setPane(name, () => stored(name, next));
   const toggle = () => {
     setByHand(true);
-    keep({ ...kept, collapsed: !collapsed });
+    if (onReopen !== undefined) onReopen();
+    else keep({ ...kept, collapsed: !collapsed });
   };
 
   const at = (event: PointerEvent) => (upright ? event.clientX : event.clientY);

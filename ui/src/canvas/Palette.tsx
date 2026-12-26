@@ -144,14 +144,17 @@ export const Palette = forwardRef<HTMLElement, PaletteProps>(function Palette(
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState<Category | "all">("all");
   const [order, setOrder] = useState<PaletteOrder>("kind");
-  const { settings, setPane } = useSettings();
-  const isStrip = isCollapsed("palette", settings.panes?.palette ?? {});
+  const { settings } = useSettings();
   const narrow = useNarrow();
+  const [isShut, setShut] = useState(false);
+  const isShutNow = narrow && isShut;
+  const isStrip = isShutNow || isCollapsed("palette", settings.panes?.palette ?? {});
   // Where the window is narrow the names cover much of the drawing: they close once a type is
-  // chosen, and the focus stays on the type, whose button the strip draws anew.
+  // chosen, and the focus stays on the type, whose button the strip draws anew. What the user
+  // chose for a wide window is kept.
   const refocus = useRef(false);
   const taken = () => {
-    if (narrow && !isStrip) setPane("palette", ({ collapsed: _, ...size }) => size);
+    if (narrow && !isStrip) setShut(true);
   };
   useEffect(() => {
     if (!isStrip || !refocus.current) return;
@@ -254,6 +257,7 @@ export const Palette = forwardRef<HTMLElement, PaletteProps>(function Palette(
       aria-labelledby="palette-heading"
       tabIndex={-1}
       onKeyDown={onArrow}
+      onReopen={isShutNow ? () => setShut(false) : undefined}
       strip={
         <div className="palette-strip">
           {next}
