@@ -16,6 +16,14 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- **Stocks and flows, and agents, are drawn and edited on the Canvas**: stocks, flows with their
+  pipes, and populations with their states and transitions, each by pointer or keyboard. Home
+  lists the drug infusion and epidemic templates with their lessons, and "New empty project"
+  offers both. A chain, and any kind of model the Canvas cannot draw, opens as a read-only
+  outline and still runs (#538).
+- With nothing selected, the side panel tells what the model is: its question, its key measure,
+  the last answer, how many runs Run starts and how long they take (#845, #636).
+- A run that goes on, and how it ended, is told on every screen (#845).
 - **Calculators**, on a screen of their own that needs no project: the NIOSH lifting equation,
   SPAR-H human error probability, reliability block diagrams, the mean life of redundant units,
   life-data fits with units that did not fail, fault trees, and six for inventory (order

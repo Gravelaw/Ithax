@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.48 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.49 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -712,7 +712,7 @@ One row per `domain` the service takes (`POST /v1/projects`), with how the Canva
 | `optimization` | A Table view and a Diagram view | In the Table view | Built (M9) |
 | `system_dynamics` | A stock-and-flow diagram | On the canvas and in the side panel | Built (#585) |
 | `agent` | Populations with their states and transitions | On the canvas and in the side panel | Built (#586) |
-| `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is built last there and does not gate its close (#588) |
+| `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is planned in M23b (#588) |
 | `physical` (M25), `multibody` (M25a) | The read-only outline, until each has a notation | Not in the interface until then | Not built, and the service does not take them yet; each notation is written with its domain's milestone (spec 5 "New engine adapters") |
 | Any other domain | The read-only outline | Not in the interface | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
 
@@ -1242,30 +1242,9 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-26, M23a's stabilisation (#1004): the M23a rows of "Acceptance tests" name their tests; "Canvas behaviour", Positions, says what a screen reader hears of a reference line.
-- 2026-12-26, the run count on the Canvas (#636, M23a): "Canvas behaviour", the side panel with nothing selected, has the "Runs" section of the Experiment screen.
-  The top bar has no room for its text beside Run at 1,280 px, so Run names the number when the pointer is on it (reading).
-- 2026-12-25, one order for a screen's requests (#589, M23a; `docs/decisions/2026-12-25-one-order-for-a-screens-requests.md`): "Run monitor, Results and Settings" says that a read an action or a newer read overtook is set aside and asked for again.
-- 2026-12-25, the rail and the side panel (#845, M23a; `docs/decisions/2026-12-25-the-rail-holds-places.md`): "Screens" says what the rail holds and what its words are; "Run monitor, Results and Settings" replaces the mark on the rail (planned) with the run chip, and gives Results a way to the runs; "Canvas behaviour" says what the side panel tells of the model with nothing selected, and that a narrow window is told of.
-- 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out, how its lines go round its blocks and what "Tidy" does.
-- 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.
-- 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
-- 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.
-- 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
-- 2026-12-25, the drawing of agent models (#586, M23a; `docs/decisions/2026-12-25-the-agents-drawing.md`): "Canvas behaviour", Agent models, is built; Home lists the epidemic template, and "New empty project" offers the domain.
-  Deleting a population takes its transitions with it, a transition's card stands beside its arrow and moves with it, and a population is drawn no smaller than what it holds.
-- 2026-12-25, the stock-and-flow diagram (#585, M23a): "Canvas behaviour", System dynamics models, is built; Home lists the drug infusion template, and "New empty project" offers the domain.
-  "Detach these flows" is ticked at first, and an item's name is put in an expression by choosing the item, not by a drag.
-- 2026-12-25, a quantity's unit and the time step on the screens (#584, M23a): "Canvas behaviour" (A parameter's unit) and the Experiment screen's stepped fields are built; the Experiment screen offers only what the domain allows, so no search in a stepped one.
-- 2026-12-25, the frame that every model screen shares (#583, M23a): "Canvas behaviour" names the new place of the plan's resolver; nothing built changes what it does.
-- 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; which names are links, and that an outside change is marked and leaves the selection on its entry; the review lists a change of one model of a chain by its id.
-- 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.
-- 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
-  "Reverse" also exchanges the clouds' places.
-  Nothing built changes.
 - 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
 - 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
 
@@ -1643,3 +1622,42 @@ Unreleased:
   Version 1.48.
 - 2026-12-25, control charts are drawn (#951): "Screens", item 7, says what the chart shows, and "Endpoints" adds `chart` to a table of an answer.
   Version 1.48.
+- 2026-12-25, M23a's design is complete (#579): the notations research note is written ("Research before building"), and `docs/design/` has the wireframes, styles, action tables and accessibility rows of the stock-and-flow canvas, the agents canvas and the outline; the three items of "Design before building" are ticked.
+  "Reverse" also exchanges the clouds' places.
+  Nothing built changes.
+  Version 1.49.
+- 2026-12-25, the list of notations (#580, M23a): "Notations" says it is built.
+  Version 1.49.
+- 2026-12-25, the read-only outline (#581, M23a): "Domains the interface opens" and "Canvas behaviour", A domain the Canvas cannot draw, say that it is built, and how it lists a model inside another, a single value, a long value and a long list; which names are links, and that an outside change is marked and leaves the selection on its entry; the review lists a change of one model of a chain by its id.
+  Version 1.49.
+- 2026-12-25, the frame that every model screen shares (#583, M23a): "Canvas behaviour" names the new place of the plan's resolver; nothing built changes what it does.
+  Version 1.49.
+- 2026-12-25, a quantity's unit and the time step on the screens (#584, M23a): "Canvas behaviour" (A parameter's unit) and the Experiment screen's stepped fields are built; the Experiment screen offers only what the domain allows, so no search in a stepped one.
+  Version 1.49.
+- 2026-12-25, the stock-and-flow diagram (#585, M23a): "Canvas behaviour", System dynamics models, is built; Home lists the drug infusion template, and "New empty project" offers the domain.
+  "Detach these flows" is ticked at first, and an item's name is put in an expression by choosing the item, not by a drag.
+  Version 1.49.
+- 2026-12-25, the drawing of agent models (#586, M23a; `docs/decisions/2026-12-25-the-agents-drawing.md`): "Canvas behaviour", Agent models, is built; Home lists the epidemic template, and "New empty project" offers the domain.
+  Deleting a population takes its transitions with it, a transition's card stands beside its arrow and moves with it, and a population is drawn no smaller than what it holds.
+  Version 1.49.
+- 2026-12-25, a component of an unknown type (#582, M23a; `docs/decisions/2026-12-25-a-component-of-an-unknown-type.md`): "Canvas behaviour", A domain the Canvas cannot draw, no longer plans a list beside the canvas; every canvas draws it.
+  Version 1.49.
+- 2026-12-25, the drawing at larger text (#586, M23a; `docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`): "Canvas behaviour", Positions, says that places are for 100% text and grow with it.
+  Version 1.49.
+- 2026-12-25, the lessons and the speed of the new drawings (#587, M23a): "Performance targets" records the selection on 200 components in each drawing.
+  Version 1.49.
+- 2026-12-25, the words of a contact (#587, M23a): "Canvas behaviour", Agent models, says they are written where they have room near the line.
+  Version 1.49.
+- 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out, how its lines go round its blocks and what "Tidy" does.
+  Version 1.49.
+- 2026-12-25, the rail and the side panel (#845, M23a; `docs/decisions/2026-12-25-the-rail-holds-places.md`): "Screens" says what the rail holds and what its words are; "Run monitor, Results and Settings" replaces the mark on the rail (planned) with the run chip, and gives Results a way to the runs; "Canvas behaviour" says what the side panel tells of the model with nothing selected, and that a narrow window is told of.
+  Version 1.49.
+- 2026-12-25, one order for a screen's requests (#589, M23a; `docs/decisions/2026-12-25-one-order-for-a-screens-requests.md`): "Run monitor, Results and Settings" says that a read an action or a newer read overtook is set aside and asked for again.
+  Version 1.49.
+- 2026-12-26, the run count on the Canvas (#636, M23a): "Canvas behaviour", the side panel with nothing selected, has the "Runs" section of the Experiment screen.
+  The top bar has no room for its text beside Run at 1,280 px, so Run names the number when the pointer is on it (reading).
+  Version 1.49.
+- 2026-12-26, M23a's stabilisation (#1004): the M23a rows of "Acceptance tests" name their tests; "Canvas behaviour", Positions, says what a screen reader hears of a reference line.
+  Version 1.49.
+- 2026-12-26, M23a's close (#538): "Domains the interface opens" says that the drawing of a chain (#588) is planned in M23b.
+  Version 1.49.

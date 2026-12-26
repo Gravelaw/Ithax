@@ -1,10 +1,10 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.17 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.18 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.17 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** Version 0.18 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
@@ -402,13 +402,16 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 Unreleased:
 
-- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): `stock` gains `can_be_negative`, and a run says when a stock without it first fell below zero.
-- 2026-12-25, the stock-and-flow diagram and the drawing of agent models (#585, #586, M23a): the "Canvas style" note says they are built.
-- 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
 - 2026-12-25, the step of an agent model (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Agent-based models" adds "Steps that are too long", with W207 and the step of a new model; the label states an agent run's step; "Benchmarks" adds the fast SIR peak.
 - 2026-12-25, a step that is too long, and statistics over every step (#805, #808, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Statistic definitions" takes `max`, `min`, `time_of_max` and `mean` over every step, not over the records; "System dynamics" repeats a run at half its step, with W212 when a key number moves, and E409 names the step when the values swung further each step; "Benchmarks" adds the two-stock cycle and the stock that empties.
+
+2026-12-26, version 0.18, M23a closed (#1004):
+
+- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): `stock` gains `can_be_negative`, and a run says when a stock without it first fell below zero.
+- 2026-12-25, the stock-and-flow diagram and the drawing of agent models (#585, #586, M23a): the "Canvas style" note says they are built.
+- 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
 
 2026-12-25, version 0.17, M36 closed (#952):
 

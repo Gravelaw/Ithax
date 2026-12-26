@@ -200,7 +200,7 @@ Right-click on a block, a connection or the canvas opens a menu with the same co
 
 ## Other domains
 
-Planned for M23a (#538); the rules are spec 3 "Canvas behaviour", and the design is `canvas-redesign.md`. Selecting, moving, zoom, undo, saving, validation, running and outside changes work as above in every drawn domain. What a line stands for differs, so adding and linking do too. Each row is one batch and one undo step.
+Built in M23a (#538); the rules are spec 3 "Canvas behaviour", and the design is `canvas-redesign.md`. Selecting, moving, zoom, undo, saving, validation, running and outside changes work as above in every drawn domain. What a line stands for differs, so adding and linking do too. Each row is one batch and one undo step.
 
 What a drag does depends on where it starts **(design choice)**. A drag on an item's body moves it. A line starts only from the item's grip, a round handle that shows on its edge while the pointer is over it or it is selected, or from anywhere on the item while a line tool of the palette (Flow, Transition) is chosen.
 
