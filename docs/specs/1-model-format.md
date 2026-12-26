@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.54 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.55 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -903,16 +903,6 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-26, how an estimate narrows (#269, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`): "Tables for the `process` domain" gives the columns of `convergence`, now built.
-- 2026-12-26, more metrics (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`): format 0.23; "Versioning" names `wait_target` and `time_target`; "Metric names" and the order of the replications table name `model.wip.start` and `model.wip.end`.
-- 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
-- 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
-  "Manifest values" adds `at_most` to `replicating`.
-- 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".
-- 2026-12-26, a large process run (#813, M21a; `docs/decisions/2026-12-26-tables-written-as-replications-finish.md`): "Division of labour" says that `Results.tables` may stay in files, and that the process adapter writes each replication as it finishes.
-- 2026-12-26, a plan that runs out of time (#814, M21a): "Validation issues", E192 also names a solver's time limit reached with no plan.
-- 2026-12-26, a derived table (#548, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes yet): "Tables for the `process` domain" names `convergence`.
-- 2026-12-26, how much a run is (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "Run folder and results", the manifest holds `replications`, those each scenario is to have, `null` for a deterministic run.
 - 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
 
 2026-11-05, version 0.3, spec review council:
@@ -1233,3 +1223,22 @@ Unreleased:
   Version 1.54.
 - 2026-12-26, a parameter that changes nothing (#887, M23f): "Validation issues" adds W209.
   Version 1.54.
+- 2026-12-26, how much a run is (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "Run folder and results", the manifest holds `replications`, those each scenario is to have, `null` for a deterministic run.
+  Version 1.55.
+- 2026-12-26, a derived table (#548, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes yet): "Tables for the `process` domain" names `convergence`.
+  Version 1.55.
+- 2026-12-26, a plan that runs out of time (#814, M21a): "Validation issues", E192 also names a solver's time limit reached with no plan.
+  Version 1.55.
+- 2026-12-26, a large process run (#813, M21a; `docs/decisions/2026-12-26-tables-written-as-replications-finish.md`): "Division of labour" says that `Results.tables` may stay in files, and that the process adapter writes each replication as it finishes.
+  Version 1.55.
+- 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".
+  Version 1.55.
+- 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
+  "Manifest values" adds `at_most` to `replicating`.
+  Version 1.55.
+- 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
+  Version 1.55.
+- 2026-12-26, more metrics (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`): format 0.23; "Versioning" names `wait_target` and `time_target`; "Metric names" and the order of the replications table name `model.wip.start` and `model.wip.end`.
+  Version 1.55.
+- 2026-12-26, how an estimate narrows (#269, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`): "Tables for the `process` domain" gives the columns of `convergence`, now built.
+  Version 1.55.

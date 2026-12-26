@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.25 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.26 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -563,11 +563,6 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-26, the larger drawing (#1064, M21c; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`, a reading): "Build mode", Continue, names the side panel's model view, since the panel is closed with nothing selected.
-- 2026-12-26, a plan's goal and a rate's unit (#593, M21a; `docs/decisions/2026-12-26-one-table-for-the-options.md`): "Finding rules" gives `optimization_result` its `goal`, and "Display units" shows rates per day in a run longer than one.
-- 2026-12-26, the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): "Finding rules" adds `unfinished`, with its place in the order.
-- 2026-12-26, the bottleneck of a blocked line (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Finding rules" takes the time that a server is blocked from its busy time, and the evidence then holds its shares of time.
-- 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
-- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "MCP tools": `get_run_status` gives `size` and `get_results` gives `model_changed`.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 
 2026-11-05, version 0.3, spec review council:
@@ -735,3 +730,13 @@ Unreleased:
   Version 1.25.
 - 2026-12-26, a run that finished its work, and items lost (#1022, M23f; `docs/decisions/2026-12-26-a-finding-needs-the-runs-word.md`): "Finding rules": `unstable` also needs unfinished work at the end of the run; the new rule `lost_items` comes before `bottleneck`.
   Version 1.25.
+- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "MCP tools": `get_run_status` gives `size` and `get_results` gives `model_changed`.
+  Version 1.26.
+- 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
+  Version 1.26.
+- 2026-12-26, the bottleneck of a blocked line (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Finding rules" takes the time that a server is blocked from its busy time, and the evidence then holds its shares of time.
+  Version 1.26.
+- 2026-12-26, the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): "Finding rules" adds `unfinished`, with its place in the order.
+  Version 1.26.
+- 2026-12-26, a plan's goal and a rate's unit (#593, M21a; `docs/decisions/2026-12-26-one-table-for-the-options.md`): "Finding rules" gives `optimization_result` its `goal`, and "Display units" shows rates per day in a run longer than one.
+  Version 1.26.
