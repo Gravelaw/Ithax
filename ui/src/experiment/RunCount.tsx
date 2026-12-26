@@ -53,14 +53,15 @@ const NO_TIMING: Timing = { length: null, warmup: null };
  * How many runs go at a time where a run of `experiment` goes, and the pace there: that of its
  * last finished run that was not a search; `null` until it is known. It is read again when the
  * experiment shown, its length or warm-up, the target or the model's domain changes, and for
- * another `last` run, until when what was known stays.
+ * another `last` run, until when what was known stays; `last` is `null` while the caller does
+ * not know it yet, and nothing is read before it does.
  */
 export function useRunPace(
   client: ApiClient,
   projectId: string | null,
   model: Model,
   experiment: Experiment | undefined,
-  last?: string,
+  last?: string | null,
 ): Pace | null {
   const { length, warmup } = experiment === undefined ? NO_TIMING : timingOf(experiment);
   const experimentId = experiment?.id;
@@ -70,7 +71,7 @@ export function useRunPace(
   const [known, setKnown] = useState<{ asked: string; pace: Pace } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` holds what is read for, and another `last` run asks for it again
   useEffect(() => {
-    if (experimentId === undefined) return;
+    if (experimentId === undefined || last === null) return;
     let open = true;
     const read = async (): Promise<Pace> => {
       const [system, engines] = await Promise.all([client.getSystem(), client.getEngines()]);
@@ -86,8 +87,8 @@ export function useRunPace(
         if (!open || summary.kind !== "ok") return none;
         const found = summary.data.summary;
         if (isSearchSummary(found)) continue;
-        const last = paceOf(run, found, workers ?? 1, { length, warmup });
-        return { ...none, last, changed: timingChanged(found, { length, warmup }) };
+        const pace = paceOf(run, found, workers ?? 1, { length, warmup });
+        return { ...none, last: pace, changed: timingChanged(found, { length, warmup }) };
       }
       return none;
     };

@@ -69,7 +69,7 @@ import { useFitOnce } from "../fitOnce";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../frame";
 import { type Glide, useGlide } from "../glide";
 import { Landing, type LandingPlace, lineAt, onCanvas, stillOver } from "../Landing";
-import { ModelAbout, useLastAnswer } from "../ModelAbout";
+import { ModelAbout, useLastDone } from "../ModelAbout";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -392,9 +392,8 @@ export function GraphCanvas({
     [nodes, edges, state.renamed],
   );
   const narrow = useNarrow();
-  const answer = useLastAnswer(client, project.id);
-  const doneRun = answer === null || answer === "none" ? undefined : answer.run.run_id;
-  const pace = useRunPace(client, project.id, model, chosen, doneRun);
+  const { answer, ended } = useLastDone(client, project.id);
+  const pace = useRunPace(client, project.id, model, chosen, ended);
   const sheet = useSheet(
     learning !== null,
     selection.blocks.length + selection.connections.length === 0

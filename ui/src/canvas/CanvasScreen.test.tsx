@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Issue, Model, Project, Settings } from "../api/types";
+import type { Issue, Model, Project, Run, Settings } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { drawn, fitted, node, settled } from "../test/canvas";
@@ -619,22 +619,42 @@ describe("the runs of a search and the pace (issue 636)", () => {
     const model = coffeeShop();
     model.experiments = [{ id: "base", length: "8 h", replications: 12 }];
     const { fake } = renderCanvas({ model });
+    fake.answer("GET /v1/projects/p1/runs", []);
     const runs = within(await screen.findByRole("region", { name: "Runs" }));
     expect(await runs.findByText(/^Run once to see/)).toBeVisible();
+    // Opening the Canvas reads the pace once.
+    expect(fake.requested("GET", "/v1/system")).toHaveLength(1);
+    // Of two runs at once, the one created first ends last, at a length the pace can be read from.
+    const newest = aRun({ run_id: "newest", ended: "2026-11-08T10:15:03.000Z" });
     const done = aRun();
-    fake.answer("GET /v1/projects/p1/runs", [done]);
-    fake.answer(`GET /v1/runs/${done.run_id}/summary`, {
-      summary: { ...lineSummary(), length: 28800, warmup: 0 },
+    const summaryOf = (length: number) => ({
+      summary: { ...lineSummary(), length, warmup: 0 },
       findings: [],
       issues: [],
     });
-    // The screen and the feed of runs each have a socket.
-    await act(async () => {
-      for (const socket of fake.sockets) {
-        socket.emit({ type: "run", run_id: done.run_id, state: "done" });
-      }
-    });
+    fake.answer("GET /v1/runs/newest/summary", summaryOf(3600));
+    fake.answer(`GET /v1/runs/${done.run_id}/summary`, summaryOf(28800));
+    const end = (run: Run, listed: Run[]) =>
+      act(async () => {
+        fake.answer("GET /v1/projects/p1/runs", listed);
+        // The screen and the feed of runs each have a socket.
+        for (const socket of fake.sockets) {
+          socket.emit({ type: "run", run_id: run.run_id, state: "done" });
+        }
+      });
+    await end(newest, [newest]);
+    expect(await runs.findByText(/^The run length or warm-up has changed/)).toBeVisible();
+    await end(done, [done, newest]);
     expect(await runs.findByText(/at the pace of the last run\.$/)).toBeVisible();
+
+    // Clearing a selection shows it at once and asks nothing.
+    const asked = fake.requested("GET", "/v1/system").length;
+    fireEvent.click(node("till"));
+    expect(screen.queryByRole("region", { name: "Runs" })).toBeNull();
+    fireEvent.click(document.querySelector(".react-flow__pane") as HTMLElement);
+    const again = within(screen.getByRole("region", { name: "Runs" }));
+    expect(again.getByText(/at the pace of the last run\.$/)).toBeVisible();
+    expect(fake.requested("GET", "/v1/system")).toHaveLength(asked);
   });
 });
 
