@@ -46,7 +46,7 @@ A side panel can cover other blocks at the right of a full drawing while it is o
 
 None.
 
-## Added on 2026-12-26, as built
+### Added on 2026-12-26, as built
 
 - **While the side panel is open, nothing that comes over the drawing fits it again.** The panel narrows the notices and
   the zoom controls, which then grow taller and would come over a block, so a selection could change the zoom under a

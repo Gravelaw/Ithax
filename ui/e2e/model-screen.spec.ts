@@ -82,6 +82,7 @@ for (const [width, height] of [
     service,
   }) => {
     await page.setViewportSize({ width, height });
+    // template group: one of each domain that is drawn as a graph.
     for (const template of ["coffee_shop", "drug_infusion", "epidemic_agents"]) {
       await open(page, service, { template });
       await expect(page.locator(".side-sheet")).toBeHidden();

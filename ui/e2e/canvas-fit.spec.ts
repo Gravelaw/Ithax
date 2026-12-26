@@ -99,18 +99,13 @@ for (const [name, width, height, textSize] of [
   });
 }
 
-/** The templates that are drawn as a graph. */
-const DRAWN = [
-  "clinic_patient_flow",
-  "coffee_shop",
-  "drug_infusion",
-  "epidemic_agents",
-  "how_many_machines",
-  "inventory_reorder_point",
-  "machine_breakdowns",
-  "three_machine_line",
-  "warehouse_pick_pack",
-];
+/** The templates that are drawn as a graph: all but the plans. */
+async function drawnTemplates(service: Service): Promise<string[]> {
+  const { body } = await service.api("GET", "/v1/templates");
+  return (body as { templates: { id: string; domain: string }[] }).templates
+    .filter(({ domain }) => domain !== "optimization")
+    .map(({ id }) => id);
+}
 
 /** The least size of the drawing's text on the screen, in pixels, and how many blocks are cut off. */
 const read = (page: Page) =>
@@ -147,7 +142,7 @@ for (const [width, height, textSize] of [
     service,
   }) => {
     await page.setViewportSize({ width, height });
-    for (const template of DRAWN) {
+    for (const template of await drawnTemplates(service)) {
       const pid = await make(service, template, textSize);
       const { body } = await service.api("GET", `/v1/projects/${pid}/model`);
       const { components } = (body as { model: { components: unknown[] } }).model;
