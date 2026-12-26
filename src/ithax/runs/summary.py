@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ithax.engines.adapter import Results
+from ithax.engines.run_tables import table_parts
 from ithax.model.catalogue import DETERMINISTIC_DOMAINS
 from ithax.model.issues import Issue
 from ithax.model.model import Experiment, Model, ParameterValue
@@ -126,11 +127,11 @@ def build_summary(
         else []
     )
     issues = [*warnings, *results.warnings]
-    timeseries = results.tables.get("timeseries")
     # The warm-up check is for process runs: an agent population is meant to change, and a
     # system dynamics run has no warm-up (spec 5 "Experiments").
-    if timeseries is not None and experiment.search is None and model.domain == "process":
-        drifts = warmup_check(timeseries, experiment.warmup.magnitude, scenario_ids)
+    if "timeseries" in results.tables and experiment.search is None and model.domain == "process":
+        parts = table_parts(results.tables, "timeseries")
+        drifts = warmup_check(parts, experiment.warmup.magnitude, scenario_ids)
         warning = warmup_warning(drifts, index)
         if warning is not None:
             issues.append(warning)

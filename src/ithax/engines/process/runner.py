@@ -1,19 +1,18 @@
-"""Every scenario and replication of a run, in this process or in worker processes, and the
-``replications`` and ``timeseries`` tables they make (spec 1 "Division of labour" and
-"Tables for the ``process`` domain").
+"""Every scenario and replication of a run, in this process or in worker processes (spec 1
+"Division of labour").
 
 ``run_all`` runs each (scenario, replication) pair once, the replications numbered by
 their streams from the experiment's ``first_replication`` (0, or ``search.replications``
-for a search's confirmation; #79), and the tables carry those numbers. With ``workers``
+for a search's confirmation; #79). With ``workers``
 1 it runs them one after another in this process; otherwise in up to ``workers`` separately started
 (``spawn``) processes, through ``concurrent.futures.ProcessPoolExecutor``. Each pair
-depends only on the engine input and its own streams, and the rows are put in scenario
-and replication order, so the table does not depend on ``workers``.
+depends only on the engine input and its own streams, and is given to ``keep`` as it
+finishes (``ithax.engines.process.writer`` writes it).
 
 ``cancel`` is checked at least every ``POLL_SECONDS``: in this process between batches of
 events, and while workers run by the waiting loop, which then sets a stop event the
 workers check between batches of events, drops the pairs not started and waits for the
-running ones to stop. A cancelled run returns ``None``.
+running ones to stop. A cancelled run returns ``False``.
 
 Progress is reported as 0 when the first pair starts, once a worker is ready for it (spec 1
 "Engine contract"; #739), then after each pair, with the fraction done and a message naming
@@ -26,62 +25,26 @@ import multiprocessing
 import traceback
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
-from functools import partial
 from multiprocessing.context import SpawnContext
 from multiprocessing.synchronize import Event as ProcessEvent
 from pathlib import Path
-from typing import Any, TypeAlias
+from typing import Any
 
-import pyarrow as pa
-
-from ithax.engines.adapter import CancelToken, Progress, Table
-from ithax.engines.process.replication import Outcome, run_replication
+from ithax.engines.adapter import CancelToken, Progress
+from ithax.engines.process.replication import Outcome, Task, run_replication
 from ithax.engines.process.translate import read_input
-from ithax.files import atomic_write_with
 
 __all__ = [
     "POLL_SECONDS",
-    "REPLICATIONS_SCHEMA",
-    "TIMESERIES_SCHEMA",
-    "Task",
     "init_worker",
-    "replications_table",
     "run_all",
     "run_task",
-    "timeseries_table",
-    "write_table",
 ]
 
 #: The longest wait between two checks of ``cancel`` while workers run.
 POLL_SECONDS = 0.1
 #: How long a killed worker may take to be reaped.
 KILL_WAIT_SECONDS = 5.0
-
-#: One (scenario index, replication) pair.
-Task: TypeAlias = tuple[int, int]
-
-#: Spec 1 "Tables for the ``process`` domain".
-REPLICATIONS_SCHEMA = pa.schema(
-    [
-        ("scenario", pa.string()),
-        ("replication", pa.int64()),
-        ("metric", pa.string()),
-        ("value", pa.float64()),
-        ("unit", pa.string()),
-    ]
-)
-
-#: Spec 1 "Tables for the ``process`` domain".
-TIMESERIES_SCHEMA = pa.schema(
-    [
-        ("scenario", pa.string()),
-        ("replication", pa.int64()),
-        ("metric", pa.string()),
-        ("time_s", pa.float64()),
-        ("value", pa.float64()),
-        ("unit", pa.string()),
-    ]
-)
 
 # A worker process's engine input and stop event, set by ``init_worker``.
 _worker_input: dict[str, Any] = {}
@@ -113,11 +76,13 @@ def _message(scenario: int, finished: int, scenarios: int, replications: int) ->
 def run_all(
     workdir: Path,
     engine_input: Mapping[str, Any],
+    keep: Callable[[Task, Outcome], None],
     on_progress: Callable[[Progress], None],
     cancel: CancelToken,
     workers: int,
-) -> dict[Task, Outcome] | None:
-    """The outcome of every pair, or ``None`` when ``cancel`` was set."""
+) -> bool:
+    """Gives ``keep`` the outcome of every pair as it finishes; ``False`` when ``cancel`` was
+    set before the last."""
     if workers < 1:
         raise ValueError(f"workers {workers!r} is below 1")
     scenarios = len(engine_input["scenarios"])
@@ -126,14 +91,12 @@ def run_all(
     first = int(engine_input["experiment"]["first_replication"])
     numbers = range(first, first + replications)
     tasks = [(scenario, rep) for scenario in range(scenarios) for rep in numbers]
-    done: dict[Task, Outcome] = {}
-
     finished = [0] * scenarios
 
     def record(task: Task, outcome: Outcome) -> None:
-        done[task] = outcome
+        keep(task, outcome)
         finished[task[0]] += 1
-        fraction = len(done) / len(tasks)
+        fraction = sum(finished) / len(tasks)
         message = _message(task[0], finished[task[0]], scenarios, replications)
         on_progress(Progress(fraction, message))
 
@@ -141,17 +104,17 @@ def run_all(
         on_progress(Progress(0.0, _message(0, 0, scenarios, replications)))
 
     if cancel.is_set():  # no worker is started for a run cancelled already
-        return None
+        return False
     if workers == 1:
         begin()
         for task in tasks:
             outcome = run_replication(engine_input, *task, cancel.is_set)
             if outcome is None or cancel.is_set():
-                return None
+                return False
             record(task, outcome)
-        return done
+        return True
 
-    return _run_in_workers(workdir, tasks, begin, record, cancel, workers, done)
+    return _run_in_workers(workdir, tasks, begin, record, cancel, workers)
 
 
 def _run_in_workers(
@@ -161,14 +124,13 @@ def _run_in_workers(
     record: Callable[[Task, Outcome], None],
     cancel: CancelToken,
     workers: int,
-    done: dict[Task, Outcome],
-) -> dict[Task, Outcome] | None:
+) -> bool:
     """Every pair in up to ``workers`` spawned processes, ``begin`` called when the
-    first starts and each recorded as it finishes; ``done``, or ``None`` when ``cancel`` was set."""
+    first starts and each recorded as it finishes; ``False`` when ``cancel`` was set."""
     context = multiprocessing.get_context("spawn")
     stop, ready = context.Event(), context.Event()
     try:
-        return _in_pool(context, stop, ready, workdir, tasks, begin, record, cancel, workers, done)
+        return _in_pool(context, stop, ready, workdir, tasks, begin, record, cancel, workers)
     except BaseException as error:
         # The traceback keeps each frame it passed with its locals, the pool and ``stop``
         # among them; a caller that keeps the error in a cycle would leave ``stop`` to the
@@ -190,8 +152,7 @@ def _in_pool(
     record: Callable[[Task, Outcome], None],
     cancel: CancelToken,
     workers: int,
-    done: dict[Task, Outcome],
-) -> dict[Task, Outcome] | None:
+) -> bool:
     """``_run_in_workers`` in a pool of ``context`` processes told to stop by ``stop``, the
     first that is ready setting ``ready``."""
     pool = ProcessPoolExecutor(
@@ -209,19 +170,32 @@ def _in_pool(
             while pending:
                 if cancel.is_set():
                     _stop_all(stop, pending)
-                    return None  # leaving the block waits for the running pairs to stop
+                    return False  # leaving the block waits for the running pairs to stop
                 finished, pending = wait(pending, timeout=POLL_SECONDS, return_when=FIRST_COMPLETED)
-                for future in sorted(finished, key=futures.__getitem__):
-                    outcome = future.result()  # ends at once: wait() returned it done
-                    assert outcome is not None  # only a set stop event gives None
-                    record(futures[future], outcome)
+                _record_ended(finished, futures, record)
         except BaseException:
             # A pair raised (a RunIssue such as E196, or a fault): the other workers stop
             # and the pairs not started are cancelled, so leaving the block does not wait
             # for the rest of the run (review of PR #160).
             _stop_all(stop, pending)
             raise
-    return done
+    return True
+
+
+def _record_ended(
+    ended: set[Future[Outcome | None]],
+    futures: dict[Future[Outcome | None], Task],
+    record: Callable[[Task, Outcome], None],
+) -> None:
+    """Records each ended pair, in order, and lets go of its outcome, which its future holds: a
+    long run's would otherwise stay in memory after they are written (review of PR #1016)."""
+    left = sorted(ended, key=futures.__getitem__, reverse=True)
+    ended.clear()
+    while left:
+        future = left.pop()
+        outcome = future.result()  # ends at once: wait() returned it done
+        assert outcome is not None  # only a set stop event gives None
+        record(futures.pop(future), outcome)
 
 
 def _first_ready(
@@ -255,39 +229,3 @@ def _stop_all(stop: ProcessEvent, pending: set[Future[Outcome | None]]) -> None:
     stop.set()
     for future in pending:
         future.cancel()
-
-
-def _table(
-    engine_input: Mapping[str, Any],
-    done: Mapping[Task, Outcome],
-    schema: pa.Schema,
-    rows_of: Callable[[Outcome], list[Any]],
-) -> Table:
-    """A table of rows from every pair, each row prefixed with its scenario id and
-    replication, in scenario and replication order."""
-    columns: dict[str, list[Any]] = {name: [] for name in schema.names}
-    for task in sorted(done):
-        scenario_id = engine_input["scenarios"][task[0]]["id"]
-        for row in rows_of(done[task]):
-            for name, value in zip(schema.names, (scenario_id, task[1], *row), strict=True):
-                columns[name].append(value)
-    return pa.table(columns, schema=schema)
-
-
-def replications_table(engine_input: Mapping[str, Any], done: Mapping[Task, Outcome]) -> Table:
-    """The ``replications`` table, in scenario and replication order."""
-    return _table(engine_input, done, REPLICATIONS_SCHEMA, lambda outcome: outcome.rows)
-
-
-def timeseries_table(engine_input: Mapping[str, Any], done: Mapping[Task, Outcome]) -> Table:
-    """The ``timeseries`` table, in scenario and replication order, then by metric and
-    time."""
-    return _table(engine_input, done, TIMESERIES_SCHEMA, lambda outcome: outcome.series)
-
-
-def write_table(table: Table, path: Path) -> None:
-    """Writes ``table`` as Parquet, through a temporary file and a rename."""
-    import pyarrow.parquet as pq
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_with(path, partial(pq.write_table, table))

@@ -2,15 +2,24 @@
 real loader, and a block that records what reaches it."""
 
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
 import simpy
 
+from ithax.engines.adapter import CancelToken, Progress
 from ithax.engines.process.blocks import Block, Context, Item
-from ithax.engines.process.replication import Outcome, run_replication
+from ithax.engines.process.replication import Outcome, Task, run_replication
+from ithax.engines.process.runner import run_all
 from ithax.engines.process.statistics import TimeWeighted, Window
 from ithax.engines.process.translate import engine_input
+from ithax.engines.process.writer import (
+    REPLICATIONS_SCHEMA,
+    TIMESERIES_SCHEMA,
+    RunWriter,
+)
+from ithax.engines.run_tables import RunTables
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.streams import generator_for
@@ -145,7 +154,33 @@ def metrics_of_model(model: Model) -> dict[str, float]:
 
 def series_of_model(model: Model) -> dict[str, list[tuple[float, float]]]:
     """Each time series of replication 0 of the model's experiment ``e``, by name."""
-    series: dict[str, list[tuple[float, float]]] = {}
-    for metric, time, value, _ in outcome_of_model(model).series:
-        series.setdefault(metric, []).append((time, value))
-    return series
+    found = outcome_of_model(model).series
+    return {
+        metric: list(zip(found.times_s.tolist(), values, strict=True))
+        for metric, values in zip(found.metrics, found.values.tolist(), strict=True)
+    }
+
+
+def outcomes(
+    workdir: Path,
+    engine: Mapping[str, Any],
+    on_progress: Callable[[Progress], None],
+    cancel: CancelToken,
+    workers: int,
+) -> dict[Task, Outcome] | None:
+    """The outcome of every pair ``run_all`` runs, or ``None`` when ``cancel`` was set."""
+    done: dict[Task, Outcome] = {}
+    whole = run_all(workdir, engine, done.__setitem__, on_progress, cancel, workers)
+    return done if whole else None
+
+
+def written(folder: Path, engine: Mapping[str, Any], done: Mapping[Task, Outcome]) -> RunTables:
+    """The tables written of ``done``, its replications kept in the order it has them."""
+    replications, timeseries = folder / "replications.parquet", folder / "timeseries.parquet"
+    with RunWriter(engine, replications, timeseries) as writer:
+        for task, outcome in done.items():
+            writer.keep(task, outcome)
+        writer.finish()
+    return RunTables(
+        replications=(replications, REPLICATIONS_SCHEMA), timeseries=(timeseries, TIMESERIES_SCHEMA)
+    )
