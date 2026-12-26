@@ -419,6 +419,9 @@ export interface Run {
    * at once where it ran, `null` for an engine that runs them one after another (spec 1 "Manifest
    * values"); `null` or absent for any other run. */
   replicating?: { started: string; ended: string | null; at_once: number | null } | null;
+  /** The repeat runs, over every option, that a stopped run had finished and kept the results of
+   * (issue 813); `null` or absent for any other run. */
+  partial?: { finished: number; planned: number } | null;
   error: Issue | null;
   /** A chain run's members in order (spec 5 "Combining engines"), `null` for any other run. */
   chain?: { members: ChainMember[] } | null;

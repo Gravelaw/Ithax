@@ -11,6 +11,7 @@ import pyarrow as pa
 import pytest
 
 from ithax.engines.adapter import Results
+from ithax.findings import find
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document
 from ithax.model.model import Model
@@ -141,6 +142,29 @@ def test_a_process_summary_has_the_spec_1_layout() -> None:
     assert summary["warnings"] == []
     # Valid JSON: no NaN anywhere.
     json.dumps(summary, allow_nan=False)
+
+
+def test_a_run_stopped_early_counts_what_had_finished() -> None:
+    """#813: each scenario's own count, the pairs compared over the replications both have, and a
+    scenario with none left out."""
+    ids = ("one", "two", "three")
+    model = load(coffee_shop(replications=30, scenarios=[{"id": name, "set": {}} for name in ids]))
+    rows = [("one", rep, "till.utilization", 0.7 + rep / 100, "1") for rep in range(3)]
+    rows += [("two", rep, "till.utilization", 0.5, "1") for rep in (0, 2)]
+    results = Results(tables={"replications": replications(rows)}, warnings=[])
+    summary = build_summary(model, "base", results, stopped_early=True)
+    label = "Standard, stopped early: 0 to 3 of 30 replications of 210 h, 95% confidence"
+    assert summary["fidelity_label"] == label
+    assert summary["replications"] == 30
+    assert summary["partial"] == {"finished": {"one": 3, "two": 2, "three": 0}}
+    assert list(summary["scenarios"]) == ["one", "two"]
+    assert summary["scenarios"]["one"]["metrics"]["till.utilization"]["n"] == 3
+    (pair,) = summary["differences"]
+    assert pair["metrics"]["till.utilization"]["n"] == 2
+    find(summary, model)  # the rules read it
+
+    same = fidelity_label("standard", 30, 36000.0, 0.95, finished=[12, 12])
+    assert same == "Standard, stopped early: 12 of 30 replications of 10 h, 95% confidence"
 
 
 def test_scenarios_their_sets_in_si_and_differences() -> None:

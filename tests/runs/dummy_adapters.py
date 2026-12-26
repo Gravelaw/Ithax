@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from multiprocessing.connection import Connection
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 
@@ -145,6 +146,47 @@ class SlowAdapter(DummyAdapter):
         while not cancel.is_set() and time.monotonic() < deadline:
             on_progress(Progress(0.25, "Working"))
             time.sleep(0.05)
+
+
+class SlowTables(dict[str, pa.Table]):
+    """Tables that take 2 s to read."""
+
+    def get(self, name: str, default: object = None) -> Any:
+        time.sleep(2)  # sleep: what is slow in ``SlowKeepingAdapter``
+        return super().get(name, default)
+
+
+class KeepingAdapter(SlowAdapter):
+    """Runs until cancelled, and keeps the one replication it says had finished (#813)."""
+
+    def collect_finished(self, workdir: Path) -> Results | None:
+        atomic_write(workdir / OUTPUT_FILE, b"[0.5]")
+        return self.collect(workdir)
+
+
+class SlowKeepingAdapter(KeepingAdapter):
+    """Takes 2 s to keep it."""
+
+    def collect_finished(self, workdir: Path) -> Results | None:
+        kept = super().collect_finished(workdir)
+        assert kept is not None
+        return Results(tables=SlowTables(kept.tables), warnings=[])
+
+
+class KeepingNothingAdapter(KeepingAdapter):
+    """Had finished none."""
+
+    def collect_finished(self, workdir: Path) -> Results | None:
+        return None
+
+
+class KeepingFailsAdapter(KeepingAdapter):
+    """Keeps a table no Parquet file can hold."""
+
+    def collect_finished(self, workdir: Path) -> Results | None:
+        kept = super().collect_finished(workdir)
+        assert kept is not None
+        return Results(tables={**kept.tables, "timeseries": "not a table"}, warnings=[])
 
 
 class OneLookAdapter(DummyAdapter):

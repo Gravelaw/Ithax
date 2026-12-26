@@ -403,6 +403,7 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "started",
             "ended",
             "replicating",
+            "partial",
             "error",
             "chain",
             "time_limit_s",

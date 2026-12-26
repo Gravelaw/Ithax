@@ -76,6 +76,38 @@ export function scenariosOf(summary: Summary): Scenario[] {
   }));
 }
 
+/** How many repeat runs of each option had finished when the run was stopped, and how many each
+ * was to have (issue 813); `null` for a run that was not stopped. */
+export interface Partial {
+  finished: [string, number][];
+  planned: number;
+}
+
+export function partialOf(summary: Summary): Partial | null {
+  const { partial, replications } = summary;
+  if (!isRecord(partial) || !isRecord(partial.finished) || !isNumber(replications)) return null;
+  return { finished: Object.entries(numbersOf(partial.finished)), planned: replications };
+}
+
+/** What Results and the report say first of a run that was stopped, or `null`. */
+export function partialText(summary: Summary): string | null {
+  const partial = partialOf(summary);
+  if (partial === null) return null;
+  const { finished, planned } = partial;
+  const [only] = finished;
+  const total = finished.reduce((sum, [, count]) => sum + count, 0);
+  const counts =
+    finished.length === 1 && only !== undefined
+      ? `${counted(only[1])} of its ${counted(planned)} repeat runs`
+      : `${counted(total)} of its ${counted(planned * finished.length)} repeat runs (${finished
+          .map(([id, count]) => `${id}: ${counted(count)} of ${counted(planned)}`)
+          .join(", ")})`;
+  const missing = finished.some(([, count]) => count === 0)
+    ? " An option with none finished is not shown."
+    : "";
+  return `This run was stopped before its end. These results are from ${counts}. Repeat runs that take less time to work out finish first, so the averages can lean towards them.${missing}`;
+}
+
 export interface Difference {
   scenario: string;
   against: string;
@@ -366,9 +398,13 @@ export function footerOf(summary: Summary, run: Run): string[] {
     typeof summary.fidelity_label === "string" ? summary.fidelity_label : "not recorded";
   const replications = summary.replications;
   const confidence = summary.confidence;
+  const partial = partialOf(summary);
+  const ran = partial?.finished.map(([, count]) => count) ?? [];
+  const [fewest, most] = [Math.min(...ran), Math.max(...ran)];
+  const some = fewest === most ? counted(most) : `${counted(fewest)} to ${counted(most)}`;
   const replicated =
     isNumber(replications) && isNumber(confidence)
-      ? `Replications: ${counted(replications)} · Confidence: ${confidenceText(confidence)}`
+      ? `Replications: ${ran.length > 0 ? `${some} of ` : ""}${counted(replications)} · Confidence: ${confidenceText(confidence)}`
       : "Replications and confidence: not replicated";
   const engine =
     run.engine === null

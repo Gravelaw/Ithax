@@ -661,6 +661,7 @@ The process adapter (AKS-98): `translate` writes `engine/input.json`, holding th
 It leaves out `ui`, `label` and `meta`, so changing them leaves the file byte-equal.
 `run` runs each scenario and replication from its own streams, in the calling process (the run target's worker process) when `workers` is 1 and otherwise in up to `workers` separately started (spawned) processes; the results do not depend on `workers`.
 It writes `engine/output/replications.parquet` and `engine/output/timeseries.parquet` as the replications finish, in scenario and replication order, each part of a file holding whole replications; both are put in place once every replication has finished, and neither when it is cancelled (#813); `collect` returns both tables.
+A cancelled `run` leaves the tables of the replications that had finished in `engine/output/finished/`, and `collect_finished(workdir) -> Results | None`, which an adapter may add to the interface (`KeepsFinished`), returns them (#813).
 Proposed default, owner to confirm.
 
 The optimization adapter (AKS-108): `translate` writes `engine/input.json`, the model's `variables`, `objective` and `constraints` in the model file's layout with every number as a float (no `meta` or `run`, so changing them leaves the file byte-equal; a whole number too large for a float fails the run with E190).
@@ -715,6 +716,8 @@ A `summary.json` for the coffee shop run:
 
 `fidelity_label` is the text the interface shows (principle 4): the fidelity capitalised, then the replications actually run, the length and the confidence.
 A `sketch` run (spec 2 "Fidelity for process models", #253) is labelled "Sketch (preview): <n> replications of <length>, <c>% confidence" with the n it ran, and its `summary.json` adds `replications_requested`, the file's `replications`, after `replications`.
+A run that was stopped and kept its finished replications (#813) is labelled "Standard, stopped early: 12 of 30 replications of 200 h, 95% confidence", with the fewest and the most ("4 to 12 of 30") when the scenarios differ.
+Its `summary.json` adds `partial`, `{"finished": {<scenario>: <replications>}}` with every scenario, after `replications`, which stays the count asked for; a scenario with none finished is left out of `scenarios` and `differences`, and a pair is compared over the replications both have.
 A search run adds a `search` object, defined in spec 2; the rest of its `summary.json`, and its `tables/`, are those of the best candidate's confirmation, with the one scenario `default` (spec 2 "Simulation-based optimization"; AKS-109, owner to confirm).
 In the stepped domains (spec 5), the adapter's `Results.method`, when it gives one, follows the fidelity ("Standard: step 1/10 d, 100 replications of 200 d, 95% confidence"), and a deterministic run (`system_dynamics`) states only its length: "Standard: Euler, step 1/64 d, 200 d"; its metrics have `n` 1 and `half_width` `null`.
 The warm-up check (W210) runs on `process` runs only (#440).
@@ -769,7 +772,12 @@ How the `local` target runs a run (AKS-103, proposed default, owner to confirm):
 - **Cancel** sets the `multiprocessing.Event`.
   A queued run moves to `cancelled` at once and never starts.
   A running worker that has not stopped 5 s after the first cancel is terminated; cancelling again does not move that deadline.
-  A run whose token was set ends `cancelled`, unless it has failed (below), and no `summary.json` or `tables/` is written, even when the cancel arrives while `collect` runs; no step starts after a cancel.
+  A run whose token was set ends `cancelled`, unless it has failed (below), and no `summary.json` or `tables/` is written, even when the cancel arrives while `collect` runs, except those of the replications that had finished; no other step starts after a cancel.
+- **What a stopped run keeps** (#813; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading).
+  A plain experiment's run on the `local` target that ends `cancelled`, or `failed` with E192, keeps the results of the replications that had finished, when the engine keeps them (`KeepsFinished`: the process adapter) and at least one had.
+  The worker leaves them in the folder `.partial` of the run folder, `summary.json` last; while it is at it, it is given up to 30 s more after the cancel grace or, for the time limit, the limit grace, and no more over the memory limit.
+  The driving process moves them into place before the run is final, and the manifest then has `partial`, `{"finished", "planned"}`, the replications over every scenario; the run's state and `error` are as without them.
+  A fault while they are kept goes to `log.txt` and changes nothing else; a run ended any other way (E190, E191, an engine's own issue), a search, an optimization and a run on the `remote` target keep nothing.
   The worker leaves its results in the folder `.results` of the run folder, and the driving process moves them into place or removes them: that with the move to `done`, and the cancel, are taken in turn, so an accepted cancel is never lost.
   A cancel does not hide a failure: a run ends `failed` when its worker has reported an issue or an error, also one raised as it stops, when a limit passes before it has ended, or when `log.txt` already says that the worker has ended without a result.
 - **E190.** An exception from `translate`, `run` or `collect`, a worker process that cannot be started, a worker that ends without reporting, or an exception in the process driving the run while it is `running` (such as the service's own progress or state handling; AKS-112, owner to confirm), fails the run with E190 (`component` `null`, `path` `""`).
@@ -885,6 +893,7 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
+- 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".
 
 - 2026-12-26, a large process run (#813, M21a; `docs/decisions/2026-12-26-tables-written-as-replications-finish.md`): "Division of labour" says that `Results.tables` may stay in files, and that the process adapter writes each replication as it finishes.
 - 2026-12-26, a plan that runs out of time (#814, M21a): "Validation issues", E192 also names a solver's time limit reached with no plan.
