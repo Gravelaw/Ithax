@@ -54,9 +54,10 @@ import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display"
 import { frontCell, frontName, pointName, unprovenText } from "./front";
 import { Plan } from "./Plan";
 import { makePdf } from "./pdf";
-import { findingText, headline, reportBlocks, ruleName } from "./report";
+import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
 import { saveFile } from "./save";
 import {
+  dependsOnStep,
   differencesOf,
   footerOf,
   kindOf,
@@ -68,6 +69,7 @@ import {
   type TradeOff,
   type Trial,
   tradeOffOf,
+  warningsOf,
 } from "./summary";
 import { TrialsTable, trialEdits, trialSettingsText } from "./TrialsTable";
 import "./results.css";
@@ -268,6 +270,7 @@ function Shown({
   const { run, body } = loaded;
   const { summary, findings, issues } = body;
   const stopped = partialText(summary);
+  const warnings = warningsOf(summary);
   const kind = kindOf(summary);
   const scenarios = scenariosOf(summary);
   const differences = differencesOf(summary);
@@ -374,12 +377,19 @@ function Shown({
         <LessonResult learning={learning} onGo={onGo} onExit={exit} />
       ) : null}
       {stopped !== null ? <p className="notice">{stopped}</p> : null}
+      {warnings.length > 0 ? (
+        <section className="problem caution" aria-label="Warnings of this run">
+          <IssueList issues={warnings} />
+        </section>
+      ) : null}
       <p className="headline-card">{headline(findings, summary)}</p>
 
       <h2 className="heading" id="findings-heading">
         Findings
       </h2>
-      {findings.length === 0 ? (
+      {dependsOnStep(summary) ? (
+        <p>{NO_FINDINGS_YET}</p>
+      ) : findings.length === 0 ? (
         <p>No finding rule fired at the thresholds in Settings.</p>
       ) : (
         <ul className="findings" aria-labelledby="findings-heading">

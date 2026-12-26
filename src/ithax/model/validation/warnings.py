@@ -321,7 +321,8 @@ def _outputs(
     ``patience``, a batch
     with a ``timeout``, and a loss point (a discarding ``queue``, a source feeding a block
     that can refuse an item) give a flow that cannot be propagated (``None``). A server
-    passes its flow on, with a schedule or failure too (#73), as it does when overloaded.
+    passes its flow on, with a schedule or failure too (#73), as it does when overloaded; in
+    the case of a run that ended, no more than it can serve (``_served``, #1022).
     """
     ports = component.output_ports
     settings = component.settings
@@ -342,6 +343,8 @@ def _outputs(
     )
     if stops:
         return {port: None for port in ports}
+    if component.type == "server" and case.length is not None:
+        inflow = _served(model, graph, component, inflow, case)
     if component.type == "batch":
         size = _exact(model, _scalar(settings["size"]), "integer", case, None)
         if size is None or size < 1:
@@ -367,7 +370,34 @@ def _horizon(model: Model, period: Fraction, case: _Case) -> Fraction:
     return min(period, longest)
 
 
+def _served(model: Model, graph: _Graph, server: Component, inflow: _Flow, case: _Case) -> _Flow:
+    """What of ``inflow`` a server can pass on: at most its mean capacity over its mean service
+    time, so a station behind a slower one is not judged by items that never reach it."""
+    capacity = _mean_capacity(model, graph, server, case)
+    mean = _service_mean(model, server, case)
+    rate = _total(inflow)
+    if capacity is None or not mean or not rate or rate * mean <= capacity[0]:
+        return inflow
+    share = capacity[0] / (rate * mean)
+    return {held: part * share for held, part in inflow.items()}
+
+
 def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
+    """A source's mean arrival rate per second (``_arrival_rate``), and 0 when the case is a run
+    that ended after the source had created its ``max_items``: no queue it fed still grows."""
+    rate = _arrival_rate(model, source, case)
+    most = source.settings.get("max_items")
+    if not rate or most is None or case.length is None:
+        return rate
+    items = _exact(model, _scalar(most), "integer", case, None)
+    first = _scalar(source.settings.get("first_arrival", Quantity(0.0, Dimension.TIME)))
+    start = _exact(model, first, "quantity", case, Dimension.TIME)
+    if items is None or start is None:
+        return rate
+    return Fraction(0) if items <= rate * (case.length - start) else rate
+
+
+def _arrival_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
     """A source's mean arrival rate per second: 1 over the mean interarrival time, or with an
     ``arrival_rate`` the expected arrivals of a period over the period (judge decision on #359),
     or of the run over the run when that is shorter (``_horizon``), 0 when every rate is 0;

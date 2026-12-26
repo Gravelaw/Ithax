@@ -16,8 +16,12 @@ The rules, in spec 4's order (``RULES``):
   "Statistic definitions"); for a server whose capacity a ``schedule`` (on it or its pool)
   or a ``failure`` changes, the text says "of the time it was available".
 - ``unstable``: in each scenario, each server or pool that the check behind W201 finds
-  overloaded with the values the scenario ran with (#804). A W201 of the file as written, or
-  of a scenario that did not run, gives none.
+  overloaded with the values the scenario ran with (#804), when the run agrees (#1022): more
+  items than it holds in service waited at it, its sources had not ended, and as many were left
+  unfinished in its part of the model. A W201 of the file
+  as written, or of a scenario that did not run, gives none.
+- ``lost_items``: in each scenario, the share of the items that arrived and were turned away
+  or gave up waiting, when it is at least ``LOST_SHARE`` (#1022).
 - ``below_zero``: in each scenario, each stock of a system dynamics model that fell below zero
   without being marked as allowed to (``can_be_negative``), with the time (#818).
 - ``idle_capacity``: in each scenario, each server below ``idle_utilization`` that no
@@ -37,8 +41,8 @@ The rules, in spec 4's order (``RULES``):
   optimization") or a mathematical optimization's solution.
 
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
-``unstable`` and ``below_zero`` for each scenario, then for each scenario in the summary's
-order ``bottleneck``,
+``unstable``, ``lost_items`` and ``below_zero`` for each scenario, then for each scenario in the
+summary's order ``bottleneck``,
 ``idle_capacity`` (servers in model order), ``pool_use`` (pools in model order) and
 ``not_enough_runs``, then the scenario pairs in the summary's ``differences`` order.
 
@@ -63,7 +67,7 @@ from ithax.findings.display import (
     scaled,
     value_text,
 )
-from ithax.model.model import JsonValue, Model, ParameterType, ParameterValue
+from ithax.model.model import Component, JsonValue, Model, ParameterType, ParameterValue, ParamRef
 from ithax.model.units import Quantity
 from ithax.model.validation import load_issues, ran_case
 from ithax.model.zero import goal_noise, noise_among
@@ -84,6 +88,7 @@ __all__ = [
 Rule = Literal[
     "bottleneck",
     "unstable",
+    "lost_items",
     "below_zero",
     "idle_capacity",
     "pool_use",
@@ -97,6 +102,7 @@ Severity = Literal["info", "warning"]
 RULES: tuple[Rule, ...] = (
     "bottleneck",
     "unstable",
+    "lost_items",
     "below_zero",
     "idle_capacity",
     "pool_use",
@@ -234,6 +240,13 @@ def _of_the_time(component: str, varying: set[str]) -> str:
 # --- reading the summary -------------------------------------------------------------------
 
 
+#: From this share of its available time a station counts as always busy, as one whose queue
+#: keeps growing is. It is asked only where what reaches a station is not known (``_guessed``).
+ALWAYS_BUSY = 0.95
+#: The share of the items lost from which a run says so (#1022).
+LOST_SHARE = 0.05
+
+
 def _mean(metrics: Metrics, metric: str) -> float | None:
     entry = metrics.get(metric)
     if entry is None:
@@ -332,17 +345,163 @@ def _values_ran(results: Mapping[str, Any], model: Model) -> dict[str, Parameter
     return values
 
 
+#: Blocks after which one item is no longer one item, so arrivals and exits cannot be compared.
+_REPACKED = frozenset({"batch", "unbatch", "assemble"})
+
+
+def _part_of(component: str | None, model: Model) -> list[Component]:
+    """The blocks joined to a server, or to the servers of a pool, in model order: what happens
+    in another part of the model says nothing about them."""
+    joined: dict[str, set[str]] = {item.id: set() for item in model.components}
+    for link in model.connections:
+        ends = link.origin.component, link.destination.component
+        joined[ends[0]].add(ends[1])
+        joined[ends[1]].add(ends[0])
+    left = [
+        item.id for item in model.components if component in (item.id, item.settings.get("pool"))
+    ]
+    found: set[str] = set()
+    while left:  # bound: each block is added once
+        block = left.pop()
+        if block not in found:
+            found.add(block)
+            left += joined[block]
+    return [item for item in model.components if item.id in found]
+
+
+def _arrived_and_finished(
+    metrics: Metrics, blocks: Sequence[Component]
+) -> tuple[float, float] | None:
+    """How many items each repeat run created and finished in ``blocks``, on average; ``None``
+    when they cannot be compared."""
+    if any(item.type in _REPACKED for item in blocks):
+        return None
+    totals = []
+    for type_name, measure in (("source", "created"), ("sink", "count")):
+        counts = [
+            _mean(metrics, f"{item.id}.{measure}") for item in blocks if item.type == type_name
+        ]
+        known = [count for count in counts if count is not None]
+        if not known or len(known) < len(counts):
+            return None
+        totals.append(math.fsum(known))
+    return totals[0], totals[1]
+
+
+def _lost(metrics: Metrics, blocks: Sequence[Component]) -> list[tuple[str, str, float]]:
+    """Each block that lost items: its id, the measure and how many a second."""
+    found = []
+    for item in blocks:
+        for measure in ("discarded", "reneged"):
+            rate = _mean(metrics, f"{item.id}.{measure}")
+            if rate:
+                found.append((item.id, measure, rate))
+    return found
+
+
+def _units(component: str | None, model: Model, values: Mapping[str, ParameterValue]) -> float:
+    """The units of a server or a pool with the values that ran: what it can hold in service."""
+    capacity: object = next(
+        (item.settings.get("capacity") for item in model.components if item.id == component), 1
+    )
+    if isinstance(capacity, ParamRef):
+        name = capacity.parameter
+        capacity = values.get(name, model.parameters[name].value)
+    return float(capacity) if is_number(capacity) else 1.0
+
+
+def _period(summary: Mapping[str, Any]) -> float | None:
+    """The seconds a run was observed, after its warm-up."""
+    length, warmup = summary.get("length"), summary.get("warmup", 0)
+    if not is_number(length) or not is_number(warmup) or length <= warmup:
+        return None
+    return float(length - warmup)
+
+
+def _unfinished(
+    metrics: Metrics, blocks: Sequence[Component], period: float | None
+) -> float | None:
+    """How many of the items ``blocks`` created in the observed time were neither finished nor
+    lost at its end, less those that were there at its start; ``None`` when it cannot be told."""
+    counts = _arrived_and_finished(metrics, blocks)
+    lost = math.fsum(rate for *_, rate in _lost(metrics, blocks))
+    if counts is None or (lost and period is None):
+        return None
+    return counts[0] - counts[1] - lost * (period or 0.0)
+
+
+def _lost_items(
+    scenario: str, results: Mapping[str, Any], period: float | None, model: Model
+) -> list[Finding]:
+    if model.domain != "process" or period is None:
+        return []
+    metrics: Metrics = results["metrics"]
+    counts = _arrived_and_finished(metrics, model.components)
+    lost = _lost(metrics, model.components)
+    if counts is None or not lost or counts[0] <= 0:
+        return []
+    gone = math.fsum(rate for *_, rate in lost) * period
+    # After a warm-up more can leave than arrive: what was lost is a share of all that left.
+    share = gone / max(counts[0], counts[1] + gone)
+    if share < LOST_SHARE:
+        return []
+    turned = [block for block, measure, _ in lost if measure == "discarded"]
+    left = [block for block, measure, _ in lost if measure == "reneged"]
+    how = [f"turned away at {_listed(turned)}"] if turned else []
+    how += [f"gave up waiting at {_listed(left)}"] if left else []
+    text = (
+        f"{percent(share)} of the items were lost: {' or '.join(how)}. An average wait "
+        "counts only the items that were served."
+    )
+    evidence: dict[str, JsonValue] = {
+        f"{block}.{measure}": _mean(metrics, f"{block}.{measure}") for block, measure, _ in lost
+    }
+    evidence["share"] = share
+    block = lost[0][0] if len(lost) == 1 else None
+    return [Finding("lost_items", "warning", block, scenario, text, evidence)]
+
+
+def _guessed(blocks: Sequence[Component]) -> bool:
+    """Whether what a station passes on is not known in ``blocks``: a pool's units go to several
+    servers, or a server's work gets faster as it learns."""
+    pools = [item.settings["pool"] for item in blocks if "pool" in item.settings]
+    return len(set(pools)) < len(pools) or any("learning_rate" in item.settings for item in blocks)
+
+
+def _kept_up(
+    component: str | None,
+    metrics: Metrics,
+    period: float | None,
+    model: Model,
+    values: Mapping[str, ParameterValue],
+) -> bool:
+    """Whether the run shows that a server or pool kept up, whatever its load says (#1022). No
+    more ever waited at it than it holds in service, as behind a slower station; or no more was
+    left unfinished in its part of the model, as when a job ends after its shift."""
+    blocks, units = _part_of(component, model), _units(component, model, values)
+    utilization = _mean(metrics, f"{component}.utilization")
+    if utilization is not None and utilization < ALWAYS_BUSY and _guessed(blocks):
+        return True
+    waited = _mean(metrics, f"{component}.queue_length.max")
+    unfinished = _unfinished(metrics, blocks, period)
+    return any(count is not None and count <= units for count in (waited, unfinished))
+
+
 def _unstable(
-    scenario: str, results: Mapping[str, Any], length: object, model: Model
+    scenario: str, results: Mapping[str, Any], summary: Mapping[str, Any], model: Model
 ) -> list[Finding]:
     """Each server or pool that W201's check finds overloaded with the values this scenario
     ran with (#804) for ``length`` seconds, whatever the values as written, another scenario
-    or a longer experiment of the file would give."""
+    or a longer experiment of the file would give, when the run agrees (``_kept_up``)."""
     if model.domain != "process":
         return []
     found: list[Finding] = []
+    length = summary.get("length")
     seconds = Fraction(length) if is_number(length) and length > 0 else None
-    for issue in load_issues(model, ran_case(_values_ran(results, model), seconds)):
+    values = _values_ran(results, model)
+    for issue in load_issues(model, ran_case(values, seconds)):
+        if _kept_up(issue.component, results["metrics"], _period(summary), model, values):
+            continue
         text = (
             f"{issue.component} cannot keep up. Work arrives faster than it can be done, so "
             "the queue will keep growing."
@@ -760,7 +919,8 @@ def find(
     found += _search_results(summary, model)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():
-        found += _unstable(scenario, results, summary.get("length"), model)
+        found += _unstable(scenario, results, summary, model)
+        found += _lost_items(scenario, results, _period(summary), model)
         found += _below_zero(scenario, results, model)
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]

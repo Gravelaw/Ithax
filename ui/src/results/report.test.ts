@@ -11,10 +11,20 @@ import {
   paretoSummary,
   planSummary,
   SEARCH_FINDINGS,
+  STEP_WARNING,
   searchSummary,
 } from "../test/runs";
 import { metricPhrase } from "./display";
-import { findingText, headline, NO_FINDING, reportBlocks, ruleName } from "./report";
+import {
+  findingText,
+  headline,
+  keyMeasure,
+  NO_FINDING,
+  NO_FINDINGS_YET,
+  reportBlocks,
+  ruleName,
+  STEP_TOO_LONG,
+} from "./report";
 
 const texts = (blocks: { text: string }[]) => blocks.map((block) => block.text);
 
@@ -40,6 +50,23 @@ describe("the report", () => {
     expect(lines).toContain(
       "whole model: average items in the system: 12.4, likely range not defined, 30 repeat runs",
     );
+  });
+
+  it("gives the run's warnings first, and no verdict for a step that is too long (#1017)", () => {
+    const warned = { ...lineSummary(), warnings: [STEP_WARNING] };
+    const lines = texts(reportBlocks(warned, LINE_FINDINGS, []));
+    expect(lines[1]).toBe(
+      "Warning W212: The results depend on the step (Euler, step 1/4 d). Divide the experiment's 'time_step' by 40.",
+    );
+    expect(lines[2]).toBe(STEP_TOO_LONG);
+    expect(lines[lines.indexOf("Findings") + 1]).toBe(NO_FINDINGS_YET);
+    expect(lines.some((line) => line.startsWith("Bottleneck"))).toBe(false);
+    expect(keyMeasure(warned)).toBeNull();
+    const other = { ...lineSummary(), warnings: [{ ...STEP_WARNING, code: "W206", hint: null }] };
+    expect(texts(reportBlocks(other, LINE_FINDINGS, [])).slice(1, 3)).toEqual([
+      "Warning W206: The results depend on the step (Euler, step 1/4 d).",
+      LINE_FINDINGS[0]?.text,
+    ]);
   });
 
   it("says when no finding fired, and lists differences", () => {
@@ -199,6 +226,11 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
     // Review of pull request 471: the same best setting in scenarios that differ in other
     // parameters (a demand scenario's arrival rate) is not the same scenario.
     const demand = structuredClone(summary);
+    for (const { metrics } of demand.differences as {
+      metrics: Record<string, { half_width: number }>;
+    }[]) {
+      for (const estimate of Object.values(metrics)) estimate.half_width = 1;
+    }
     const sets = demand.scenarios as Record<string, { set: Record<string, unknown> }>;
     sets.one = { ...structuredClone(sets.one), set: { tills: 2, arrival_rate: "20 1/h" } };
     sets.three = { ...structuredClone(sets.three), set: { tills: 2, arrival_rate: "30 1/h" } };
@@ -207,7 +239,7 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
         "would tell.",
     );
     // Different settings, nothing told apart: more repeat runs may tell.
-    const other = structuredClone(summary);
+    const other = structuredClone(demand);
     const searches = other.searches as Record<string, { best: { set: unknown } }>;
     if (searches.one) searches.one.best = { set: { tills: 3 } };
     expect(headline([], other)).toBe(

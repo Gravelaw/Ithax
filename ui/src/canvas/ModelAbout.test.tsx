@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Model } from "../api/types";
 import { FakeService } from "../test/fakes";
-import { aRun, LINE_FINDINGS, lineSummary, RID } from "../test/runs";
+import { aRun, LINE_FINDINGS, lineSummary, RID, STEP_WARNING } from "../test/runs";
 import { firstSentence, ModelAbout, useLastDone } from "./ModelAbout";
 
 const MODEL: Model = {
@@ -46,6 +46,18 @@ describe("the model in the side panel", () => {
     expect(screen.getByText(new RegExp(LINE_FINDINGS[0]?.text ?? "none"))).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "See the results" }));
     expect(go).toHaveBeenLastCalledWith({ screen: "results", projectId: "p1", runId: RID });
+  });
+
+  it("says the run's warnings before its answer (issue 1017)", async () => {
+    const fake = answered().answer(`GET /v1/runs/${RID}/summary`, {
+      summary: { ...lineSummary(), warnings: [STEP_WARNING] },
+      findings: LINE_FINDINGS,
+      issues: [],
+    });
+    render(<About client={fake.client()} model={MODEL} />);
+    expect(await screen.findByText(/The results depend on the step/)).toBeVisible();
+    expect(screen.getByText(/this run gives no answer yet/)).toBeVisible();
+    expect(screen.queryByText("Key measure")).toBeNull();
   });
 
   it("says there is no answer yet, and shows the first one when its run is done", async () => {

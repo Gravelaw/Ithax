@@ -281,7 +281,8 @@ Thresholds are defaults, checked on the ten templates at M10 and kept (AKS-125, 
 | Finding | Fires when | Wording pattern |
 | --- | --- | --- |
 | `bottleneck` | A server has the highest utilization in the model (ties: the longest mean wait) and it is at least 0.85; utilization is relative to available capacity (spec 2), so a failing or part-time server is judged on the time it could work | "{server} is the bottleneck: busy {utilization} of the time, with an average wait of {wait}." |
-| `unstable` | The check behind W201 (one computation, not two) finds a server or pool overloaded with the values a scenario ran with, over one period of its shifts or arrival table, or that run when shorter; judged for each scenario that ran, never for the value as written when no scenario used it (#804) | "{server} cannot keep up. Work arrives faster than it can be done, so the queue will keep growing." |
+| `unstable` | The check behind W201 (one computation, not two) finds a server or pool overloaded with the values a scenario ran with, over one period of its shifts or arrival table, or that run when shorter; judged for each scenario that ran, never for the value as written when no scenario used it (#804); and the run agrees (#1022): a server passes on no more than it can serve, more items waited at the station than it has units (where a pool shared by several servers or a `learning_rate` hides what reaches a station, it was busy for at least 95% of the time it was available), the sources with a `max_items` had not created them all by the end (one that has counts as a rate of 0), and the blocks connected with it ended the run with more items unfinished than it has units | "{server} cannot keep up. Work arrives faster than it can be done, so the queue will keep growing." |
+| `lost_items` | In a `process` run, the items turned away (`discarded`) or that gave up waiting (`reneged`) are at least 5% of those created; judged for each scenario (#1022) | "{share} of the items were lost: turned away at {blocks} or gave up waiting at {blocks}. An average wait counts only the items that were served." |
 | `below_zero` | A stock of a `system_dynamics` run is below zero at some step, by more than rounding, and is not marked `can_be_negative` (spec 5; #818); judged for each scenario | "{stock} falls below zero after {time} and goes as low as {lowest}. If that cannot happen, limit what flows out of it; if it can, set 'Can be negative' on it." ("is below zero from the start" when it begins there) |
 | `idle_capacity` | A server's utilization (relative to available capacity) is below 0.30 and the server has no `schedule` | "{server} is idle {idle} of the time." |
 | `pool_use` | A resource pool's utilization (relative to its available capacity, spec 2) is at least 0.85, the `bottleneck` threshold; or it is below 0.30, the `idle_capacity` threshold, and the pool has no `schedule`. Each pool is judged on its own, in each scenario (M8-5, M10-67; M19, #257) | "{pool} is busy {utilization} of the time: {servers} wait for its units." ("{server} waits" when one server uses the pool; #425) or "{pool} is idle {idle} of the time." |
@@ -348,8 +349,8 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 
 - **Input and output.** `ithax.findings.find(summary, model, thresholds)` reads a finished run's `summary.json` and the model that ran, and computes nothing from the replications: every number is the summary's.
   It is a pure function (no run, file, network, solver, model or random number).
-  Findings come in a fixed order: `optimization_result`, `unstable` and `below_zero` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order) and `not_enough_runs`, then the scenario pairs.
-  `severity` is `info` for `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `below_zero`, `not_enough_runs` and an optimization without one; `pool_use` is `info`.
+  Findings come in a fixed order: `optimization_result`, `unstable`, `lost_items` and `below_zero` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order) and `not_enough_runs`, then the scenario pairs.
+  `severity` is `info` for `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `lost_items`, `below_zero`, `not_enough_runs` and an optimization without one; `pool_use` is `info`.
   `component` and `scenario` are `null` when a finding is not about one.
 - **Thresholds** are an input with the defaults above: the two utilizations from 0 to 1, the share above 0 and at most 1, the floors (60 s, 1 per hour) at least 0.
   The service takes them from `settings.json` and refuses a value outside these ranges there, as W220, before the rules see it (AKS-135).
@@ -359,6 +360,11 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   A server with `queue_capacity` 0 has no queue of its own: its items wait in the block before it, such as a `queue`, and its own wait is 0 s, so its text ends after "of the time", as when no wait is measured, and the evidence still holds its wait (AKS-125, owner to confirm; the three-machine-line template said "with an average wait of 0 s").
 - **`unstable`** is judged in each scenario by the check behind spec 1's W201, given the values that `summary.json` says the scenario set (for a search, the best candidate's) and the `length` it gives, with the check's `path` and `message` as evidence (#804).
   A W201 among the summary's `warnings` is about the model file, in the first case that fails, and gives no finding by itself: the value as written may have run in no scenario.
+  The check is made before a run and knows neither that items stop coming (`max_items`) nor that a job is finished after its shift, so the run has to agree: the items created, less those that reached a sink and those lost, in the mean repeat run, are more than the units of the station with the values that ran.
+  With a `batch`, `unbatch` or `assemble` in the model the two counts cannot be compared, and a run of an older version with losses gives no `length`: there the check decides alone.
+- **`lost_items`** gives no finding in a model with a `batch`, `unbatch` or `assemble`, for the same reason.
+  `component` is the block, when one lost them all.
+  The 5% is no setting.
 - **`idle_capacity`** is judged among servers; "no `schedule`" means none on the server or on the pool it names.
   A server with a `failure` is judged and is "idle {idle} of the time it was available".
 - **`pool_use`** (M19, #257) reuses the two utilization thresholds, so `finding_thresholds` keeps its five keys.
@@ -554,6 +560,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, a run that finished its work, and items lost (#1022, M23f; `docs/decisions/2026-12-26-a-finding-needs-the-runs-word.md`): "Finding rules": `unstable` also needs unfinished work at the end of the run; the new rule `lost_items` comes before `bottleneck`.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 - 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.

@@ -1,0 +1,169 @@
+{
+ "about": "examples/coffee_shop.json with 2 waiting places at the till, so 15.4% of the customers are turned away in theory (M/M/1/3 at 0.75); otherwise unchanged (seed 12345).",
+ "model": {
+  "format_version": "0.1",
+  "meta": {
+   "name": "Coffee shop"
+  },
+  "domain": "process",
+  "parameters": {
+   "tills": {
+    "value": 1,
+    "type": "integer",
+    "min": 1,
+    "max": 5
+   }
+  },
+  "components": [
+   {
+    "id": "arrivals",
+    "type": "source",
+    "params": {
+     "interarrival": {
+      "dist": "exponential",
+      "mean": "2 min"
+     }
+    }
+   },
+   {
+    "id": "till",
+    "type": "server",
+    "params": {
+     "capacity": {
+      "$param": "tills"
+     },
+     "service": {
+      "dist": "exponential",
+      "mean": "1.5 min"
+     },
+     "queue_capacity": 2
+    }
+   },
+   {
+    "id": "exit",
+    "type": "sink",
+    "params": {}
+   }
+  ],
+  "connections": [
+   {
+    "from": "arrivals.out",
+    "to": "till.in"
+   },
+   {
+    "from": "till.out",
+    "to": "exit.in"
+   }
+  ],
+  "experiments": [
+   {
+    "id": "base",
+    "length": "210 h",
+    "warmup": "10 h",
+    "replications": 30,
+    "seed": 12345
+   }
+  ],
+  "run": {
+   "target": "local",
+   "fidelity": "standard"
+  }
+ },
+ "summary": {
+  "model": "Coffee shop",
+  "experiment": "base",
+  "fidelity": "standard",
+  "fidelity_label": "Standard: 30 replications of 210 h, 95% confidence",
+  "replications": 30,
+  "confidence": 0.95,
+  "length": 756000.0,
+  "warmup": 36000.0,
+  "scenarios": {
+   "default": {
+    "set": {},
+    "metrics": {
+     "arrivals.created": {
+      "mean": 5979.733333333334,
+      "half_width": 27.840060805620787,
+      "unit": "1",
+      "n": 30
+     },
+     "arrivals.discarded": {
+      "mean": 0.001285648148148148,
+      "half_width": 2.015488853228805e-05,
+      "unit": "1/s",
+      "n": 30
+     },
+     "till.wait.mean": {
+      "mean": 73.12813810697708,
+      "half_width": 0.6552595137313867,
+      "unit": "s",
+      "n": 30
+     },
+     "till.utilization": {
+      "mean": 0.6326260115563972,
+      "half_width": 0.003351571162555366,
+      "unit": "1",
+      "n": 30
+     },
+     "till.availability": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 30
+     },
+     "till.scheduled_fraction": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 30
+     },
+     "till.queue_length.mean": {
+      "mean": 0.5133139662715419,
+      "half_width": 0.00462037087741369,
+      "unit": "1",
+      "n": 30
+     },
+     "till.queue_length.max": {
+      "mean": 2.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 30
+     },
+     "till.reneged": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1/s",
+      "n": 30
+     },
+     "exit.throughput": {
+      "mean": 0.007020138888888889,
+      "half_width": 3.270403441080414e-05,
+      "unit": "1/s",
+      "n": 30
+     },
+     "exit.cycle_time.mean": {
+      "mean": 163.24942601618594,
+      "half_width": 0.9881828872368383,
+      "unit": "s",
+      "n": 30
+     },
+     "exit.count": {
+      "mean": 5054.5,
+      "half_width": 23.546904775778977,
+      "unit": "1",
+      "n": 30
+     },
+     "model.wip.mean": {
+      "mean": 1.145939977827939,
+      "half_width": 0.007409298691212921,
+      "unit": "1",
+      "n": 30
+     }
+    }
+   }
+  },
+  "differences": [],
+  "warnings": []
+ }
+}

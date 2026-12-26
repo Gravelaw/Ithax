@@ -23,6 +23,7 @@ import {
   planSummary,
   RID,
   SEARCH_FINDINGS,
+  STEP_WARNING,
   searchSummary,
 } from "../test/runs";
 import { AT_BEST, planHeading } from "./Plan";
@@ -163,6 +164,15 @@ describe("a run's results", () => {
     expect(repeats).toHaveTextContent("15.2 min");
     expect(repeats).not.toHaveTextContent("912.41");
     expect(within(repeats).queryByRole("columnheader", { name: "unit" })).toBeNull();
+  });
+
+  it("shows the run's warnings before the headline (issue 1017)", async () => {
+    show(service({ ...lineSummary(), warnings: [{ ...STEP_WARNING, code: "W206" }] }));
+    const warnings = await screen.findByRole("region", { name: "Warnings of this run" });
+    expect(warnings).toHaveTextContent("W206 The results depend on the step");
+    expect(warnings).toHaveTextContent("Divide the experiment's 'time_step' by 40.");
+    const [card] = screen.getAllByText(LINE_FINDINGS[0]?.text ?? "");
+    expect(warnings.compareDocumentPosition(card as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("carries every footer item and the feedback link, which only opens the browser", async () => {
