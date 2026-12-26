@@ -10,8 +10,10 @@ import math
 
 import numpy as np
 import pytest
+from conftest import ModelMaker, constant, metrics_of_model
 
 from ithax.engines.process.statistics import KEPT, PERCENTILES, Tally, TimeWeighted, Window
+from ithax.model.schema import FORMAT_VERSION
 
 
 def test_a_window_is_the_period_from_warm_up_to_the_end() -> None:
@@ -157,3 +159,19 @@ def test_the_share_within_a_target_counts_one_that_is_just_met() -> None:
         tally.observe(value)
     assert tally.metrics("wait")["wait.within_target"] == 0.5
     assert math.isnan(Tally(20.0).metrics("wait")["wait.within_target"])
+
+
+@pytest.mark.parametrize(("service", "met"), [("8.4 s", 1.0), ("8.400001 s", 0.0)])
+def test_an_item_that_takes_just_its_target_meets_it(
+    make_model: ModelMaker, service: str, met: float
+) -> None:
+    """An item every 10 s for a day, never waiting: its time is a difference of two rounded
+    clock times, more than half of them above 8.4 s (review)."""
+    components = [
+        {"id": "arrivals", "type": "source", "params": {"interarrival": constant("10 s")}},
+        {"id": "desk", "type": "server", "params": {"capacity": 1, "service": constant(service)}},
+        {"id": "exit", "type": "sink", "params": {"time_target": "8.4 s"}},
+    ]
+    links = [("arrivals.out", "desk.in"), ("desk.out", "exit.in")]
+    model = make_model(components, links, length="24 h", format_version=FORMAT_VERSION)
+    assert metrics_of_model(model)["exit.cycle_time.within_target"] == met

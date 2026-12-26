@@ -12,6 +12,7 @@ says.
 
 import json
 import threading
+from collections.abc import Mapping
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -1410,7 +1411,7 @@ def test_unfinished_says_when_the_number_inside_is_still_growing() -> None:
     [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
     assert (found.severity, found.component, found.scenario) == ("warning", None, "default")
     assert found.text == (
-        "49 items were still inside at the end of the run, in which 96 arrived, and their "
+        "49 of the 96 items that arrived were still inside at the end of the run, and their "
         "number was still growing. Average waits and times then depend on how long the run is."
     )
     metrics = summary["scenarios"]["default"]["metrics"]
@@ -1422,10 +1423,50 @@ def test_unfinished_says_when_the_number_inside_is_still_growing() -> None:
     [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
     assert found.severity == "info"
     assert found.text == (
-        "49 items were still inside at the end of the run, in which 96 arrived. The averages "
+        "49 of the 144 items that arrived were still inside at the end of the run. The averages "
         "leave out the waits and times that they had not finished."
     )
-    metrics["model.wip.end"]["mean"] = 4.0  # under 5% of 96
+    metrics["model.wip.end"]["mean"] = 4.0  # under 5% of 144
     assert "unfinished" not in rules_of(find(summary, model))
     del metrics["model.wip.end"]  # a run from before it was kept
     assert "unfinished" not in rules_of(find(summary, model))
+
+
+def inside(change: Mapping[str, Mapping[str, float | None]], **run: float) -> str | None:
+    """What ``unfinished`` says of the overloaded day with other numbers: a line of one desk."""
+    summary, model = read_run("unfinished_fires")
+    summary.update(run)
+    metrics = summary["scenarios"]["default"]["metrics"]
+    for metric, entry in change.items():
+        metrics[metric].update(entry)
+    found = [item for item in find(summary, model) if item.rule == "unfinished"]
+    return found[0].severity + ": " + found[0].text if found else None
+
+
+def test_unfinished_is_silent_about_what_is_only_in_service() -> None:
+    """An item every 30 min to a desk of 20 min, for 8.1 h: nothing ever waits (review)."""
+    ends = {"mean": 1.0, "half_width": 0.0}
+    assert inside({"arrivals.created": {"mean": 17.0}, "model.wip.end": ends}) is None
+
+
+def test_unfinished_calls_growing_only_what_is_more_than_chance() -> None:
+    """A stable desk at 75% for 8 h: about 5 of 80 inside, plus or minus 4; one replication
+    has no interval."""
+    mean = {"model.wip.mean": {"mean": 2.6}, "arrivals.created": {"mean": 80.0}}
+    for spread in (4.0, None):
+        said = inside(mean | {"model.wip.end": {"mean": 5.0, "half_width": spread}})
+        assert said is not None and said.startswith("info: 5 of the 80 items that arrived were")
+
+
+def test_unfinished_counts_what_was_inside_after_the_warm_up() -> None:
+    """The overloaded day observed from 12 h: 25 inside then, and 48 arrivals (review)."""
+    change = {
+        "arrivals.created": {"mean": 48.0},
+        "model.wip.start": {"mean": 25.0},
+        "model.wip.mean": {"mean": 37.0},
+    }
+    said = inside(change, warmup=43200.0)
+    assert said is not None and said.startswith(
+        "warning: 49 of the 73 items that were inside after the warm-up or arrived were still "
+        "inside at the end of the run, and their number was still growing."
+    )

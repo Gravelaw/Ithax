@@ -47,7 +47,7 @@ from typing import Any
 import pytest
 
 from ithax.engines.registry import select_adapter
-from ithax.model.catalogue import MODEL_METRICS, PROCESS_TYPES
+from ithax.model.catalogue import MODEL_METRICS, PROCESS_TYPES, component_metrics
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.runs.manager import run_experiment
@@ -384,7 +384,7 @@ def emitted_metrics(model: Model) -> set[str]:
     metrics = {
         f"{component.id}.{measure}"
         for component in model.components
-        for measure in PROCESS_TYPES[component.type].metrics
+        for measure in component_metrics(PROCESS_TYPES[component.type], component.settings)
     } | {f"model.{measure}" for measure in MODEL_METRICS}
     search = model.experiments[0].search if model.experiments else None
     if search is None:
@@ -529,7 +529,8 @@ def test_each_expected_row_is_well_formed_and_names_an_emitted_metric(case: str)
         milestone_number(row.milestone)
     assert len({row.metric for row in expected}) == len(expected)
     if case in M2_CASES:
-        assert {row.milestone for row in expected} == {"M2"}
+        # Its percentiles came with M21a (#819).
+        assert {row.milestone for row in expected} <= {"M2", "M21"}
         assert {row.method for row in expected} == {"three_se"}
     if is_optimization(document):
         assert {row.method for row in expected} == {"sig_figs_4"}

@@ -20,12 +20,15 @@ of it.
 - A block keeps 65,536 observations as they are. Beyond that it counts them in classes 0.1% wide,
   so a percentile of a longer run is within 0.05% and memory stays bounded.
 - `model.wip.start` and `model.wip.end` are the items inside as the observed period begins and ends.
-- The finding `unfinished` fires at 5% of the items created. It says "still growing" where the
-  number grew by 5% of them and ended above its average by a quarter of the growth. An even growth
+- The finding `unfinished` fires at 5% of the items that were inside as the observed period began or
+  created in it, and only for more items than the servers have units, which a line that keeps up may
+  hold too. It says "still growing" where the number grew by more than that, by the lower end of its
+  likely range, and ended above its average by a quarter of the growth. An even growth
   ends above it by half, and one that levelled off early by little. The stored averages are kept.
 - A target is a setting of the block (`wait_target`, `time_target`; format 0.23) and not of the
-  experiment, so that each station and each option can have its own and a parameter can set it. Its
-  share is reported only where there is one, and a limit that names it otherwise is E174.
+  experiment, so that each station and each option can have its own and a parameter can set it. A time
+  that is over it only by the rounding of the clock meets it. Its share is reported only where there
+  is one, and a limit that names it otherwise is E174.
 - The largest wait depends on how many items there are, so it is a description of the runs, not an
   estimate of a limit. It is shown with its likely range all the same.
 

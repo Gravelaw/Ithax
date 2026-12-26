@@ -278,7 +278,7 @@ test("an overloaded day tells who is still inside, and how long most waited (iss
   await page.getByRole("button", { name: "See the results" }).click();
   const findings = page.getByRole("list", { name: "Findings" }).getByRole("listitem");
   await expect(findings.filter({ hasText: "Not finished at the end" })).toContainText(
-    "49 items were still inside at the end of the run, in which 96 arrived, and their number was still growing.",
+    "49 of the 96 items that arrived were still inside at the end of the run, and their number was still growing.",
   );
   const table = page.getByRole("table", { name: /^The average of each wait and time/ });
   await expect(table.getByRole("row", { name: "desk: wait" }).getByRole("cell")).toHaveText([

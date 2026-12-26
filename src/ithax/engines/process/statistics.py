@@ -30,6 +30,10 @@ import numpy as np
 __all__ = ["KEPT", "PERCENTILES", "Tally", "TimeWeighted", "Window"]
 
 
+#: How many roundings a time that an item took can hold, one for each step of its way.
+_ROUNDINGS = 1024
+
+
 @dataclass(frozen=True)
 class Window:
     """The observed period, from ``warmup`` to ``end``, in seconds from the run start."""
@@ -51,6 +55,11 @@ class Window:
     def observes(self, time: float) -> bool:
         """Whether an event at ``time`` falls in the observed period."""
         return time >= self.warmup
+
+    def reached(self, target: float | None) -> float | None:
+        """The most that a time of just ``target`` may read: it is a difference of two readings
+        of the clock, each the sum of a few times and rounded to the floats near the run's end."""
+        return None if target is None else target + _ROUNDINGS * math.ulp(self.end)
 
 
 class TimeWeighted:

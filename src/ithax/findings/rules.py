@@ -586,19 +586,32 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
     return found
 
 
-def _left_inside(scenario: str, metrics: Metrics, model: Model) -> list[Finding]:
-    """The items still inside at the end, where they are many (#819)."""
+def _left_inside(
+    scenario: str, results: Mapping[str, Any], summary: Mapping[str, Any], model: Model
+) -> list[Finding]:
+    """The items still inside at the end, where they are many: more than the servers can have
+    in service, and 5% of all there were in the observed period (#819)."""
+    metrics: Metrics = results["metrics"]
     names = [f"{item.id}.created" for item in model.components if item.type == "source"]
     created = {name: _mean(metrics, name) or 0.0 for name in names}
     start, mean, end = (_mean(metrics, f"model.wip.{at}") for at in ("start", "mean", "end"))
-    arrived = math.fsum(created.values())
-    if start is None or mean is None or end is None or not arrived or end < _MANY * arrived:
+    if start is None or mean is None or end is None or not any(created.values()):
         return []
-    growth = end - start
-    is_growing = growth >= _MANY * arrived and end - mean >= growth / 4
+    values = _values_ran(results, model)
+    in_service = math.fsum(_units(server, model, values) for server in _servers(model))
+    there = start + math.fsum(created.values())
+    many = max(_MANY * there, in_service)
+    if end < _MANY * there or end <= in_service:
+        return []
+    # What the growth is at least, by the interval of its end; one replication has none.
+    spread = metrics["model.wip.end"]["half_width"]
+    growth = -math.inf if spread is None else end - start - float(spread)
+    is_growing = growth >= many and end - mean >= (end - start) / 4
+    verb = "was" if figures(end) == "1" else "were"
+    warm_up = "were inside after the warm-up or " if summary.get("warmup") else ""
     text = (
-        f"{figures(end)} items were still inside at the end of the run, in which "
-        f"{figures(arrived)} arrived"
+        f"{figures(end)} of the {figures(there)} items that {warm_up}arrived {verb} still inside "
+        "at the end of the run"
     )
     if is_growing:
         text += (
@@ -1002,7 +1015,7 @@ def find(
         found += _unstable(scenario, results, summary, model)
         found += _lost_items(scenario, results, _period(summary), model)
         found += _below_zero(scenario, results, model)
-        found += _left_inside(scenario, results["metrics"], model)
+        found += _left_inside(scenario, results, summary, model)
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)

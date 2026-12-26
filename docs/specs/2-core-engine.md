@@ -404,6 +404,7 @@ Of n observations in order, the first numbered 0, the percentile p is at rank (n
 Up to 65,536 observations of one block in one replication are kept as they are; beyond that they are counted in classes 0.1% wide, each read as its middle, so the percentile is within 0.05% and the largest is exact.
 With no observations each is NaN, like the mean.
 With a `wait_target` on a server or a queue, or a `time_target` on a sink, the share of the same observations that are at most the target is `.within_target`, so "80% of calls answered in 20 s" is a `wait_target` of 20 s and a limit `wait.within_target` >= 0.8; an item that left before it was served has no wait ("Reneging") and is not in the share.
+A time is a difference of two readings of the clock, so one that is over the target by no more than their rounding (1,024 times the spacing of the floats at the run's end) meets it.
 Items still waiting or inside at the end have no observation, so in a system that cannot keep up every one of these, and the mean, depends on the run's length; the finding `unfinished` says so (spec 4).
 
 ### How a station spends its time
