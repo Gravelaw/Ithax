@@ -13,8 +13,8 @@ import pytest
 LAST_CLOSED = "M20"
 # M19 and M20 closed on 2026-12-05. M21, M22 and M23 run at the same time
 # (docs/decisions/2026-12-06-parallel-m21-m22-m23.md); M23's spec 5 cases are active,
-# and M24's from its first case (#781).
-ACTIVE: frozenset[str] = frozenset({"M23", "M24"})
+# M24's from its first case (#781), and "M21" those of M21a (#820).
+ACTIVE: frozenset[str] = frozenset({"M21", "M23", "M24"})
 
 
 @pytest.fixture
