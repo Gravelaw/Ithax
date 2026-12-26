@@ -53,11 +53,15 @@ export function RemoteHost({
   // A saved host is shown as it was stored, its defaults filled in; the fields stay, so that the
   // keyboard keeps its place, which goes to the first of them with "Remove the host".
   const stored = useRef(saved);
+  /** The fields as they were when they were sent to be stored: what is typed since then stays. */
+  const sent = useRef<Stored | null>(null);
   useEffect(() => {
     const before = stored.current;
     if (JSON.stringify(before) === JSON.stringify(saved)) return;
     stored.current = saved;
-    setTyped(saved ?? EMPTY);
+    const written = sent.current;
+    sent.current = null;
+    setTyped((now) => (written === null || now === written ? (saved ?? EMPTY) : now));
     if (saved === null) destination.current?.focus();
   }, [saved]);
   /** The host as typed; a field left empty takes the service's default. */
@@ -72,6 +76,10 @@ export function RemoteHost({
     if (host.destination === undefined) destination.current?.focus();
     else act();
   };
+  const save = (next: Partial<Stored> | null) => {
+    sent.current = typed;
+    onSave(next);
+  };
   const answer = checked?.host === asWritten ? checked.result : null;
   return (
     <form
@@ -79,7 +87,7 @@ export function RemoteHost({
       aria-labelledby={`${id}-heading`}
       onSubmit={(event) => {
         event.preventDefault();
-        withHost(() => onSave(host));
+        withHost(() => save(host));
       }}
     >
       <h3 className="subheading" id={`${id}-heading`}>
@@ -102,7 +110,10 @@ export function RemoteHost({
               required={key === "destination"}
               value={typed[key]}
               aria-describedby={`${id}-${key}-hint`}
-              onChange={(event) => setTyped({ ...typed, [key]: event.target.value })}
+              onChange={(event) => {
+                setTyped({ ...typed, [key]: event.target.value });
+                setChecked(null);
+              }}
             />
             <span className="muted small" id={`${id}-${key}-hint`}>
               {hint}
@@ -136,7 +147,7 @@ export function RemoteHost({
             type="button"
             className="link"
             aria-disabled={busy || undefined}
-            onClick={() => onSave(null)}
+            onClick={() => save(null)}
           >
             Remove the host
           </button>
