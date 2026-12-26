@@ -1719,7 +1719,11 @@ DECODERS = (
     "pyarrow.ipc",
 )
 #: The modules that only a decode worker runs (``bounded_child.run_child``).
-CHILD_MODULES = {"model/data_child.py", "service/run_table_child.py"}
+CHILD_MODULES = {
+    "model/data_child.py",
+    "service/run_table_child.py",
+    "service/run_table_part.py",
+}
 _RUN = "a run's worker or driver"
 #: (file, function) -> the process that calls it.
 DECODER_USERS = {
@@ -1788,7 +1792,7 @@ def test_the_service_only_writes_with_the_decoder_it_imports() -> None:
 
 
 def test_only_the_child_helper_names_a_child_module() -> None:
-    """A module that only a decode worker runs is imported by no other module."""
+    """A module that only a decode worker runs is imported by no module of another process."""
     names = {f"ithax.{name.removesuffix('.py').replace('/', '.')}" for name in CHILD_MODULES}
     importers = {
         path.relative_to(SRC).as_posix()
@@ -1796,7 +1800,7 @@ def test_only_the_child_helper_names_a_child_module() -> None:
         for node in ast.walk(ast.parse(path.read_text("utf-8")))
         if names & set(_imported(node))
     }
-    assert importers == set()
+    assert importers <= CHILD_MODULES
 
 
 def test_decoder_imports_finds_each_form() -> None:

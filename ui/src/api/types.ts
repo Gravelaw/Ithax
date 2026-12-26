@@ -486,6 +486,16 @@ export interface SummaryBody {
   issues: Issue[];
 }
 
+/**
+ * Which rows of a run's table are asked for: those of one replication or metric; of these, at
+ * most `points` of each series, evenly spread (issue 606).
+ */
+export interface TablePart {
+  replication?: number;
+  metric?: string;
+  points?: number;
+}
+
 /** One row of `GET /v1/runs/{rid}/tables/{name}?format=json`. */
 export type TableRow = Record<string, unknown>;
 

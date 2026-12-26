@@ -230,6 +230,7 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
     return list !== null && chart !== null && Boolean(list.compareDocumentPosition(chart) & 4);
   });
   expect(before).toBe(true);
+  await expect(page.getByRole("img", { name: /^Over time: / })).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 

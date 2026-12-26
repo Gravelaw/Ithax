@@ -899,6 +899,7 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 - 2026-12-26, a parameter that changes nothing (#887, M23f): "Validation issues" adds W209.
 - 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
+  "Manifest values" adds `at_most` to `replicating`.
 - 2026-12-26, which code made a result (#1019, M23f; `docs/decisions/2026-12-26-the-digest-of-the-code.md`): "Run folder and results": `manifest.json` gains `code_sha256`, and so does the line of the remote host's `check`, where another digest is refused as another version is.
 - 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".
 

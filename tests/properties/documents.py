@@ -537,7 +537,7 @@ def run_table_refusal(folder: Path, raw: bytes) -> str | None:
     path.write_bytes(raw)
     try:
         with _child_read("ithax.service.run_table", TABLE_LIMITS):
-            rows = json.loads(read_run_table(path, "replications", "json"))
+            rows = json.loads(read_run_table(path, "replications"))
     except UnreadableTable as refused:
         assert str(refused)
         return str(refused)
@@ -553,7 +553,7 @@ def _table_readers_answer(raw: bytes) -> bool:
     """What the child process that reads a run's table answers."""
     with mock.patch("ithax.service.run_table.run_child", return_value=raw):
         try:
-            read_run_table(Path("table.parquet"), "replications", "json")
+            read_run_table(Path("table.parquet"), "replications")
         except UnreadableTable as refused:
             assert str(refused)
             return False
@@ -941,7 +941,7 @@ KINDS: dict[str, DocumentKind] = {
     "run table": DocumentKind(
         _in_folder(lambda folder, raw: run_table_refusal(folder, raw) is None),
         _replications,
-        (f"{_SERVICE}.run_table_child:table_text",),
+        (f"{_SERVICE}.run_table_child:write_table",),
         examples=20,
         at_most=CHILD_READS,
         packing=hostile_files.PARQUET,
@@ -949,7 +949,7 @@ KINDS: dict[str, DocumentKind] = {
     "table reader's answer": DocumentKind(
         _table_readers_answer,
         lambda: (b'{"bytes":2}\n[]',),
-        (f"{_SERVICE}.run_table:read_run_table",),
+        (f"{_SERVICE}.run_table:_head",),
     ),
     "csv file": DocumentKind(
         _data_file("csv"),

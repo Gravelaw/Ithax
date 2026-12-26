@@ -4,7 +4,7 @@
  *
  * It shows the run its address names, or else the project's most recent `done` run, from
  * `GET /v1/runs/{rid}`, `.../summary` and, for a simulation, `.../tables/replications` and
- * `.../tables/timeseries`. Everything shown is worked out from those answers for that run;
+ * the shown part of `.../tables/timeseries`. Everything shown is worked out from those answers for that run;
  * the view of one run is keyed by its id, so nothing outlives the run it came from.
  *
  * The order: the headline card (the first finding, which says why), the findings and the
@@ -15,7 +15,7 @@
  */
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import {
   FINAL_STATES,
@@ -44,17 +44,16 @@ import {
   barRows,
   barsOption,
   frontOption,
-  overTime,
-  overTimeOption,
-  timeseriesMetrics,
   trialPoints,
   trialsOption,
 } from "./charts";
 import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, unprovenText } from "./front";
+import { OverTimeValues } from "./OverTimeValues";
 import { Plan } from "./Plan";
 import { makePdf } from "./pdf";
 import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
+import { ShowAsTable } from "./ShowAsTable";
 import { saveFile } from "./save";
 import {
   dependsOnStep,
@@ -158,7 +157,6 @@ interface Loaded {
   run: Run;
   body: SummaryBody;
   replications: ApiResult<TableRow[]> | null;
-  timeseries: ApiResult<TableRow[]> | null;
 }
 
 /** One run's results; `key` it by the run id. */
@@ -197,13 +195,8 @@ function RunResults({
         return;
       }
       const simulated = kindOf(summary.data.summary) !== "optimization";
-      const [replications, timeseries] = simulated
-        ? await Promise.all([
-            client.getTable(rid, "replications"),
-            client.getTable(rid, "timeseries"),
-          ])
-        : [null, null];
-      if (open) setLoaded({ run: run.data, body: summary.data, replications, timeseries });
+      const replications = simulated ? await client.getTable(rid, "replications") : null;
+      if (open) setLoaded({ run: run.data, body: summary.data, replications });
     })();
     return () => {
       open = false;
@@ -281,7 +274,6 @@ function Shown({
   const [exportProblem, setExportProblem] = useState<ApiResult<unknown> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const replications = loaded.replications?.kind === "ok" ? loaded.replications.data : null;
-  const timeseries = loaded.timeseries?.kind === "ok" ? loaded.timeseries.data : null;
 
   /** One export at a time; a press meanwhile is not taken, and says so. */
   const exportWith = (make: () => Promise<ApiResult<unknown> | null>) => {
@@ -453,8 +445,9 @@ function Shown({
         </>
       ) : null}
       {scenarios.length > 0 ? <Bars scenarios={scenarios} /> : null}
-      {timeseries !== null && timeseries.length > 0 ? <OverTimeChart rows={timeseries} /> : null}
-      <ServiceProblem result={loaded.timeseries} />
+      {kind !== "optimization" ? (
+        <OverTimeValues client={client} rid={rid} replications={replications} />
+      ) : null}
 
       {kind !== "optimization" ? (
         <>
@@ -482,24 +475,6 @@ function Shown({
 export function fileName(project: Project): string {
   const name = (project.name ?? "").replace(/[^A-Za-z0-9 ._-]/g, "_").trim();
   return name === "" ? "project" : name;
-}
-
-function ShowAsTable({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        className="link"
-        aria-expanded={open}
-        aria-label={`${open ? "Hide the table" : "Show as table"}: ${label}`}
-        onClick={() => setOpen((shown) => !shown)}
-      >
-        {open ? "Hide the table" : "Show as table"}
-      </button>
-      {open ? <div className="table-wrap">{children}</div> : null}
-    </>
-  );
 }
 
 function KeyNumbers({ scenarios }: { scenarios: readonly Scenario[] }) {
@@ -596,62 +571,6 @@ function BarFigure({ group }: { group: BarGroup }) {
                 <td>
                   {value === null || value.half === null ? UNDEFINED : `± ${figures(value.half)}`}
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ShowAsTable>
-    </figure>
-  );
-}
-
-function OverTimeChart({ rows }: { rows: readonly TableRow[] }) {
-  const light = useRowLight();
-  const metrics = useMemo(() => timeseriesMetrics(rows), [rows]);
-  const [picked, setPicked] = useState("");
-  const metric = metrics.includes(picked) ? picked : (metrics[0] ?? "");
-  const data = useMemo(() => overTime(rows, metric), [rows, metric]);
-  const draw = useMemo(() => overTimeOption(data), [data]);
-  const title = `Over time: ${metricWords(metric)}, average of the repeat runs`;
-  return (
-    <figure className="result-chart">
-      <figcaption className="subheading">Over time, average of the repeat runs</figcaption>
-      <label className="inline-field">
-        <span>Value</span>
-        <select value={metric} onChange={(event) => setPicked(event.target.value)}>
-          {metrics.map((name) => (
-            <option key={name} value={name}>
-              {metricWords(name)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Chart draw={draw} label={`${title}. Show as table gives the numbers.`} light={light} />
-      <p className="chart-caption">
-        The value at each recorded time, averaged over the repeat runs; the settling-in time is
-        included.
-      </p>
-      <ShowAsTable label={title}>
-        <table className="data-table">
-          <caption className="visually-hidden">{title}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Time ({data.timeSymbol})</th>
-              {data.lines.map((line) => (
-                <th key={line.scenario} scope="col" className="mono">
-                  {line.scenario}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody {...light.body}>
-            {data.times.map((time, index) => (
-              <tr key={time} data-row={index}>
-                <th scope="row">{figures(time, 4)}</th>
-                {data.lines.map((line) => {
-                  const value = line.values[index] ?? null;
-                  return <td key={line.scenario}>{value === null ? "—" : figures(value, 4)}</td>;
-                })}
               </tr>
             ))}
           </tbody>

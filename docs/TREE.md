@@ -118,11 +118,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 14 open, 5 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 13 open, 6 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (11 open, 1 closed)
+      - Features (10 open, 2 closed)
         - [ ] #116 Live key numbers on the Run monitor
         - [ ] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
         - [ ] #270 M21: Embedded fonts and charts in the PDF report
@@ -130,10 +130,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #591 The remote target cannot be set or chosen in the app
         - [ ] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
         - [ ] #593 Results page: one comparison table, quiet trivial numbers, consistent units
-        - [ ] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
         - [ ] #679 Results show the key numbers before the tables have loaded
         - [ ] #819 Percentiles, service levels and what is left unfinished, beside every mean
         - [ ] #820 Show how a station spends its time: working, blocked, starved, down or off shift
+        - [x] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
         - [x] #821 A search keeps its workers: about four times faster with the same result
       - Fixes and bugs (2 open, 2 closed)
         - [ ] #1026 A trade-off never shows the decisions behind its plans
@@ -220,7 +220,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #783 Calculator screen: a form for each calculator, with the answer and its citation
       - Research (0 open, 1 closed)
         - [x] #778 M24 research note: a formula and a published worked example for each calculator
-    - **M26 Spec 5: design studies and surrogates** (open; 12 open, 0 closed issues)
+    - **M26 Spec 5: design studies and surrogates** (open; 13 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
       - Features (10 open, 0 closed)
@@ -234,8 +234,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #859 Plan the next trials
         - [ ] #926 Add runs to a finished run until the range is narrow enough
         - [ ] #927 Search settings: step, starting guesses and a time limit
-      - Other (1 open, 0 closed)
+      - Other (2 open, 0 closed)
         - [ ] #1042 Agents: a population of 10^13 ends a run with a memory error instead of a message
+        - [ ] #1044 Agents: the step check runs before the replications on one core, without a word
     - **M25 Spec 5: physical models** (open; 5 open, 0 closed issues)
       - Features (5 open, 0 closed)
         - [ ] #287 M25: Spec 5 physical and multibody models

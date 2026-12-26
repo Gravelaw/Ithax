@@ -2,17 +2,19 @@
 
 ``python -I -m ithax.service.run_table_child --memory N --cpu S`` limits itself first
 (``bounded_child.limit_self``), reads what is asked on standard input, the JSON object
-``{"path", "name", "form"}``, then writes a JSON line and, for a table
-that is read, its text: ``{"bytes": n}`` and the ``n`` bytes of ``table_text``, or
-``{"refused": message}``. Any other end is ``run_table.read_run_table``'s refusal.
+``{"path", "name", "form", "part"}``, then writes a JSON line and, for a table that is read, its
+text: for ``json``, ``{"bytes": n}`` and the ``n`` bytes of ``table_text``; for ``csv``, whose
+standard output is a file of the parent's (#606), ``{"form": "csv"}`` and the text up to the
+file's end, written a batch at a time, whole when the exit status is 0; or
+``{"refused": message}``. Any other end is the refusal of ``run_table``.
 
 A run folder may come from someone else or from a remote host, and a Parquet file of a few
 kilobytes can decode to gigabytes. ``table_text`` checks the file's footer before it decodes a
-row: the columns against spec 1's layout, the rows against ``MAX_TABLE_ROWS`` and the stated
-uncompressed size against ``MAX_TABLE_BYTES``. A footer can understate what is decoded (a text
-held once in a dictionary is written in every row that names it), so each batch is counted
-against the same size before a cell of it is made: by Arrow's own lengths first, a text over
-``MAX_TEXT_BYTES`` refused, and only then by what each text takes written.
+row: the columns against spec 1's layout and, for a whole table, the rows and the stated
+uncompressed size against the form's limits (``_Room``). A footer can understate what is
+decoded (a text held once in a dictionary is written in every row that names it), so each batch
+is counted against the same size before a cell of it is made: by Arrow's own lengths first, a
+text over ``MAX_TEXT_BYTES`` refused, and only then by what each text takes written.
 """
 
 from __future__ import annotations
@@ -22,7 +24,11 @@ import csv
 import io
 import math
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from functools import partial
+from io import RawIOBase
+from itertools import chain
 from pathlib import Path
 from typing import BinaryIO, TypeAlias
 
@@ -34,46 +40,103 @@ from ithax.model.bounded_child import limit_self
 from ithax.service.run_table import (
     CANNOT_READ,
     LAYOUT,
+    MAX_CSV_BYTES,
     MAX_TABLE_BYTES,
     MAX_TABLE_ROWS,
     MAX_TEXT_BYTES,
+    NO_ROOM,
+    NO_ROOM_STATUS,
     NO_TABLE,
+    WHOLE,
     CellKind,
+    Part,
     UnreadableTable,
+    is_full,
 )
+from ithax.service.run_table_part import chosen
 from ithax.strict_json import json_text, read_json
 
-__all__ = ["main", "table_text"]
+__all__ = ["main", "table_text", "write_table"]
 
-#: Rows decoded at a time, so their size is counted before much is held.
-_BATCH_ROWS = 4096
 #: Rows written as one JSON text: a text takes up to four times its bytes while it is a ``str``.
 _JSON_ROWS = 64
 
 _Cell: TypeAlias = str | int | float | None
 
 
-def table_text(path: Path, name: str, form: str) -> bytes:
-    """The table ``name`` in the Parquet file ``path`` as UTF-8 text: a JSON array of one
-    object a row for the ``form`` ``json``, or ``csv`` with a header row. A float that is not
-    finite is ``null``, or an empty field. ``UnreadableTable`` for anything else."""
+def table_text(path: Path, name: str, form: str, part: Part = WHOLE) -> bytes:
+    """The ``part`` of the table ``name`` in the Parquet file ``path`` as UTF-8 text: a JSON
+    array of one object a row for the ``form`` ``json``, or ``csv`` with a header row. A float
+    that is not finite is ``null``, or an empty field. ``UnreadableTable`` for anything else."""
+    text = bytearray()
+    write_table(path, name, form, part, text.extend)
+    return bytes(text)
+
+
+def write_table(
+    path: Path, name: str, form: str, part: Part, write: Callable[[bytes], object]
+) -> None:
+    """``table_text`` given to ``write`` a batch of rows at a time."""
     layout = LAYOUT[name]
     texts = [column for column, kind in layout.items() if kind == "text"]
+    room = _Room(MAX_TABLE_ROWS, MAX_TABLE_BYTES) if form == "json" else _Room(None, MAX_CSV_BYTES)
     try:
         with _opened(path) as file:
             footer = pq.ParquetFile(file)
-            _check_footer(footer, layout)
+            _check_layout(footer, layout)
+            if part == WHOLE:
+                room.check(footer)
             # Text is read as a dictionary, so a repeated value is held once until it is
             # counted. Only now: pyarrow raises KeyError for a column the file lacks.
             parquet = pq.ParquetFile(file, metadata=footer.metadata, read_dictionary=texts)
-            batches = _batches(parquet, _json_size if form == "json" else _csv_size)
-            return _json(batches) if form == "json" else _csv(list(layout), batches)
+            batches = _rows(
+                chosen(parquet, part), _json_size if form == "json" else _csv_size, room
+            )
+            if form == "json":
+                _json(batches, write)
+            else:
+                _csv(list(layout), batches, write)
     except UnreadableTable:
         raise
     except (MemoryError, pa.ArrowMemoryError):
         raise UnreadableTable("The table needs more memory to read than is allowed.") from None
-    except Exception:  # pyarrow raises many kinds on untrusted bytes
-        raise UnreadableTable(CANNOT_READ) from None
+    except Exception as failed:  # pyarrow raises many kinds on untrusted bytes
+        raise UnreadableTable(NO_ROOM if is_full(failed) else CANNOT_READ) from None
+
+
+@dataclass
+class _Room:
+    """The most ``rows`` (``None``: any number) and ``size`` in bytes an answer may take."""
+
+    rows: int | None
+    size: int
+
+    def check(self, parquet: pq.ParquetFile) -> None:
+        """Refuses a table whose footer already states more."""
+        footer = parquet.metadata
+        if self.rows is not None and footer.num_rows > self.rows:
+            raise UnreadableTable(
+                f"The table has {footer.num_rows:,} rows; at most {self.rows:,} are read at once. "
+                "Ask for a part of it, or for CSV."
+            )
+        stated = sum(
+            max(footer.row_group(group).column(column).total_uncompressed_size, 0)
+            for group in range(footer.num_row_groups)
+            for column in range(footer.num_columns)
+        )
+        if stated > self.size:
+            raise UnreadableTable(
+                f"The table holds {stated:,} bytes uncompressed in {footer.num_rows:,} rows; at "
+                f"most {self.size:,} bytes are read."
+            )
+
+    def take(self, rows: int, size: int) -> None:
+        """Counts what a batch decoded to; refuses once that is more than there is room for."""
+        self.size -= size
+        if self.rows is not None:
+            self.rows -= rows
+        if self.size < 0 or (self.rows is not None and self.rows < 0):
+            raise _decodes_to_more()
 
 
 def _opened(path: Path) -> BinaryIO:
@@ -93,27 +156,12 @@ def _opened(path: Path) -> BinaryIO:
         ) from None
 
 
-def _check_footer(parquet: pq.ParquetFile, layout: Mapping[str, CellKind]) -> None:
+def _check_layout(parquet: pq.ParquetFile, layout: Mapping[str, CellKind]) -> None:
     schema = parquet.schema_arrow
     if schema.names != list(layout) or not all(
         _is_kind(column.type, layout[column.name]) for column in schema
     ):
         raise UnreadableTable("The table's columns are not the layout a run writes.")
-    footer = parquet.metadata
-    if footer.num_rows > MAX_TABLE_ROWS:
-        raise UnreadableTable(
-            f"The table has {footer.num_rows:,} rows; at most {MAX_TABLE_ROWS:,} are read."
-        )
-    stated = sum(
-        max(footer.row_group(group).column(column).total_uncompressed_size, 0)
-        for group in range(footer.num_row_groups)
-        for column in range(footer.num_columns)
-    )
-    if stated > MAX_TABLE_BYTES:
-        raise UnreadableTable(
-            f"The table holds {stated:,} bytes uncompressed in {footer.num_rows:,} rows; at most "
-            f"{MAX_TABLE_BYTES:,} bytes are read."
-        )
 
 
 def _is_kind(found: pa.DataType, kind: CellKind) -> bool:
@@ -125,25 +173,23 @@ def _is_kind(found: pa.DataType, kind: CellKind) -> bool:
     return bool(pa.types.is_string(held) or pa.types.is_large_string(held))
 
 
-def _batches(
-    parquet: pq.ParquetFile, size: Callable[[str], int]
+def _rows(
+    batches: Iterable[pa.RecordBatch], size: Callable[[str], int], room: _Room
 ) -> Iterator[list[dict[str, _Cell]]]:
-    """The table's rows, a batch at a time, each batch's bytes counted before its rows are
+    """The rows of ``batches``, each batch's bytes counted against ``room`` before its rows are
     made: a number's own, and a text's ``size`` once written, for every row that has it."""
-    used = rows = 0
-    for batch in parquet.iter_batches(batch_size=_BATCH_ROWS):
-        rows += batch.num_rows
+    for batch in batches:
+        used = 0
         columns: list[tuple[list[_Cell], list[int | None]] | list[_Cell]] = []
         for column in batch.columns:
             if pa.types.is_dictionary(column.type):
-                held, places, taken = _texts(column, size, MAX_TABLE_BYTES - used)
+                held, places, taken = _texts(column, size, room.size - used)
                 used += taken
                 columns.append((held, places))
             else:
                 used += column.nbytes
                 columns.append(column.to_pylist())
-        if rows > MAX_TABLE_ROWS or used > MAX_TABLE_BYTES:
-            raise _decodes_to_more()
+        room.take(batch.num_rows, used)
         cells = [_named(*column) if isinstance(column, tuple) else column for column in columns]
         yield [
             dict(zip(batch.schema.names, map(_cell, row), strict=True))
@@ -153,8 +199,8 @@ def _batches(
 
 def _decodes_to_more() -> UnreadableTable:
     return UnreadableTable(
-        f"The table's rows decode to more than {MAX_TABLE_BYTES:,} bytes or {MAX_TABLE_ROWS:,} "
-        "rows, the most that are read."
+        f"The rows asked for decode to more than is read at once: {MAX_TABLE_BYTES:,} bytes or "
+        f"{MAX_TABLE_ROWS:,} rows, or {MAX_CSV_BYTES:,} bytes as CSV."
     )
 
 
@@ -200,28 +246,55 @@ def _csv_size(text: str) -> int:
     return len(text.encode("utf-8")) + text.count('"') + 2
 
 
-def _json(batches: Iterator[list[dict[str, _Cell]]]) -> bytes:
-    out = io.BytesIO()
-    out.write(b"[")
+def _json(batches: Iterator[list[dict[str, _Cell]]], write: Callable[[bytes], object]) -> None:
+    before = b"["
     for rows in batches:
         for start in range(0, len(rows), _JSON_ROWS):
             text = json_text(rows[start : start + _JSON_ROWS], compact=True)
-            out.write((b"," if out.tell() > 1 else b"") + text[1:-1].encode("utf-8"))
-    out.write(b"]")
-    return out.getvalue()
+            write(before + text[1:-1].encode("utf-8"))
+            before = b","
+    write(b"[]" if before == b"[" else b"]")
 
 
-def _csv(names: list[str], batches: Iterator[list[dict[str, _Cell]]]) -> bytes:
-    out = io.BytesIO()
-    text = io.TextIOWrapper(out, encoding="utf-8", newline="")
-    writer = csv.writer(text)
-    writer.writerow(names)
-    for rows in batches:
+def _csv(
+    names: list[str],
+    batches: Iterator[list[dict[str, _Cell]]],
+    write: Callable[[bytes], object],
+) -> None:
+    for rows in chain([[_heading(names)]], batches):
+        text = io.StringIO(newline="")
         # The writer writes None as an empty field and a float as its repr, the shortest text
         # that reads back to it.
-        writer.writerows(row.values() for row in rows)
-    text.flush()
-    return out.getvalue()
+        csv.writer(text).writerows(row.values() for row in rows)
+        write(text.getvalue().encode("utf-8"))
+
+
+def _heading(names: list[str]) -> dict[str, _Cell]:
+    return {name: name for name in names}
+
+
+def _write_all(sink: RawIOBase | BinaryIO, data: bytes) -> None:
+    """Every byte of ``data``: a raw file may take a part of them."""
+    left = memoryview(data)
+    while left:
+        left = left[sink.write(left) or 0 :]
+
+
+def _answer_csv(path: Path, name: str, part: Part, sink: BinaryIO) -> None:
+    """The head and the CSV into ``sink``, the parent's file, or the refusal in their place.
+    Written without a buffer, so that nothing of a CSV the disk had no room for is left."""
+    raw = getattr(sink, "raw", sink)
+    _write_all(raw, _line({"form": "csv"}))
+    try:
+        write_table(path, name, "csv", part, partial(_write_all, raw))
+    except UnreadableTable as refused:
+        raw.seek(0)
+        raw.truncate()
+        _write_all(raw, _line({"refused": str(refused)}))
+
+
+def _line(head: dict[str, object]) -> bytes:
+    return json_text(head, compact=True).encode("utf-8") + b"\n"
 
 
 def main(
@@ -237,14 +310,21 @@ def main(
     limit(options.memory, options.cpu)
     asked = read_json(source.read())
     assert isinstance(asked, dict)
-    text = b""
-    head: dict[str, object]
+    path, name, part = Path(asked["path"]), asked["name"], Part(**asked["part"])
+    if asked["form"] == "csv":
+        try:
+            _answer_csv(path, name, part, sink)
+        except OSError as failed:
+            if is_full(failed):  # not even for the head, or for a refusal
+                return NO_ROOM_STATUS
+            raise
+        return 0
     try:
-        text = table_text(Path(asked["path"]), asked["name"], asked["form"])
-        head = {"bytes": len(text)}
+        text = table_text(path, name, "json", part)
     except UnreadableTable as refused:
-        head = {"refused": str(refused)}
-    sink.write(json_text(head, compact=True).encode("utf-8") + b"\n")
+        sink.write(_line({"refused": str(refused)}))
+        return 0
+    sink.write(_line({"bytes": len(text)}))
     sink.write(text)
     return 0
 
