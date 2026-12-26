@@ -92,6 +92,23 @@ for (const [name, width, height, textSize] of [
   });
 }
 
+test("a check slower than the opening view leaves no room for a list that does not come", async ({
+  page,
+  service,
+}) => {
+  await page.route(/\/validate$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
+  await open(page, service, await make(service, "warehouse_pick_pack", 200));
+  const opened = await view(page);
+  await page.locator(".canvas-flow").focus();
+  await page.keyboard.press("Control+-");
+  await expect.poll(() => view(page)).not.toBe(opened);
+  await page.keyboard.press("Control+0");
+  await expect.poll(() => view(page)).toBe(opened);
+});
+
 for (const [width, height, textSize] of [
   [1280, 800, 100],
   [1024, 640, 100],

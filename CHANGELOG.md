@@ -66,6 +66,7 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- A model that takes a moment to check no longer opens smaller than it needs to on the Canvas.
 - With an expression in focus, a click on an item after a finished value selects the item; its
   name used to be added to the number (#1025).
 - A trade-off over whole numbers no longer lists a plan that another plan beats at the same cost.
