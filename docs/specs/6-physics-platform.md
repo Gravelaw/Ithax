@@ -110,7 +110,7 @@ A reading of 2026-12-04 (review of #319), not an owner decision. A spec 1 identi
 
 ## Model file for physics domains (Proposed framework, #313; vocabulary Open)
 
-Decided by #313 for its framework. The next free minor format version after spec 5's, additive: a file of an older version loads unchanged. A physics key in a file of an older minor is E100, with the hint to set `format_version`. Each physics domain gets fixtures under `tests/compat/models/<minor>/`, and a test shows every 0.1 and 0.2 fixture loads unchanged. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`. This section fixes the framework. Each annex spec fills in its vocabulary: load kinds, support kinds, physics settings, analysis kinds and measures.
+Decided by #313 for its framework. A minor format version by spec 1's rule ("Versioning"), additive: a file of an older version loads unchanged. A physics key in a file of an older minor is E100, with the hint to set `format_version`. Each physics domain gets fixtures under `tests/compat/models/<minor>/`, and a test shows every 0.1 and 0.2 fixture loads unchanged. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`. This section fixes the framework. Each annex spec fills in its vocabulary: load kinds, support kinds, physics settings, analysis kinds and measures.
 
 | Key | `solid`, `fluid`, `explicit`, `forming`, `electromagnetic`, `manufacturing` (annexes A to D, G, I) | `particles` (F) | `materials` (E) | `flowsheet` (H) |
 | --- | --- | --- | --- | --- |
@@ -170,7 +170,7 @@ The check comes from the CalculiX trial: a model with no supports ran to exit 0 
 
 Each edit lands with its milestone, with a compat test (`tests/compat/`):
 
-- "Top-level keys": the physics keys and domains above, in the next free minor format version.
+- "Top-level keys": the physics keys and domains above, in a minor format version by spec 1's rule ("Versioning").
 - "Validation issues": the `prepare` pass and E450 to E458, W460 to W463; the passes list gains `prepare` and `results`.
 - "Before a run exists" and "Where each method runs": the prepare job, its worker, cache and refusal as E172 is refused.
 - `run.fidelity`: `sketch`, `standard` and `detailed` for physics domains; E173 reads the chosen adapter's `Capabilities.fidelities` instead of a constant.

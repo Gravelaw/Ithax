@@ -16,6 +16,8 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -25,15 +27,18 @@ from ithax.engines.adapter import Capabilities, EngineAdapter, Progress, Results
 from ithax.engines.process.adapter import ProcessAdapter
 from ithax.engines.registry import (
     ENTRY_POINT_GROUP,
+    PRODUCT_ENGINES,
     Selection,
+    discover,
     installed_adapters,
     installed_engines,
     load_adapters,
     select_adapter,
 )
-from ithax.model.catalogue import PROCESS_TYPES
+from ithax.model.catalogue import ALL_TYPES, DOMAINS, PROCESS_TYPES
 from ithax.model.issues import Issue
 from ithax.model.validation import InstalledEngine
+from ithax.model.validation.engines import DEFAULT_ENGINES
 
 PROCESS_CLASS = "ithax.engines.process.adapter:ProcessAdapter"
 
@@ -117,9 +122,9 @@ def installed(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[object]]:
 
 @pytest.fixture
 def fresh_cache() -> Iterator[None]:
-    installed_adapters.cache_clear()
+    registry.installed.cache_clear()
     yield
-    installed_adapters.cache_clear()
+    registry.installed.cache_clear()
 
 
 def warnings_in(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -258,10 +263,10 @@ def test_a_name_that_differs_from_the_entry_point_is_left_out_and_logged(
 ) -> None:
     # Spec 1 "Engine contract" (AKS-97): the entry-point name must equal the class name,
     # since run.engine names the adapter; otherwise the adapter is left out.
-    installed += [FakeEntryPoint("simpy", SalabimAdapter), FakeEntryPoint("dummy", DummyAdapter)]
+    installed += [FakeEntryPoint("ciw", SalabimAdapter), FakeEntryPoint("dummy", DummyAdapter)]
     assert list(load_adapters()) == ["dummy"]
     [message] = warnings_in(caplog)
-    assert "'simpy'" in message
+    assert "'ciw'" in message
     assert "'salabim'" in message
 
 
@@ -288,11 +293,11 @@ def test_three_entry_points_with_one_name_are_logged_once(
 
 
 def adapter_with(name: str, domains: object, *types: str) -> FakeEntryPoint:
-    """An entry point whose adapter gives the component types named, each a process block."""
+    """An entry point whose adapter gives the component types named, as the catalogue does."""
 
     class Adapter(DummyAdapter):
         def capabilities(self) -> Capabilities:
-            blocks = {type_name: PROCESS_TYPES["server"] for type_name in types}
+            blocks = {name: ALL_TYPES.get(name, PROCESS_TYPES["server"]) for name in types}
             return replace(super().capabilities(), component_types=blocks)
 
     Adapter.name = name
@@ -300,18 +305,151 @@ def adapter_with(name: str, domains: object, *types: str) -> FakeEntryPoint:
     return FakeEntryPoint(name, Adapter)
 
 
-def test_two_domains_with_one_component_type_name_are_both_left_out(
-    installed: list[object], caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    ("domains", "types", "why"),
+    [
+        (("flowsheet",), (), "Ithax has no domain 'flowsheet'"),
+        (("process", "flowsheet"), ("server",), "Ithax has no domain 'flowsheet'"),
+        ((), (), "it gives no domain"),
+        (("process",), ("server", "reactor"), "no component type 'reactor'"),
+        (("agent",), ("server",), "no component type 'server'"),
+        (("optimization",), ("server",), "no component type 'server'"),
+    ],
+)
+def test_an_extension_with_an_unknown_domain_or_type_is_refused(
+    installed: list[object], domains: Sequence[str], types: Sequence[str], why: str
 ) -> None:
-    installed += [
-        adapter_with("flowsheets", ("flowsheet",), "source", "reactor"),
-        adapter_with("lines", ("process",), "source", "server"),
-        adapter_with("people", ("agent",), "population"),
-    ]
-    assert list(load_adapters()) == ["people"]
-    [message] = warnings_in(caplog)
-    assert "'flowsheets' and 'lines'" in message
-    assert "'source'" in message
+    """A model of it raised while it loaded, though ``/v1/engines`` offered it (#816)."""
+    installed += [adapter_with("odd", domains, *types), FakeEntryPoint("dummy", DummyAdapter)]
+    found = discover()
+    assert list(found.adapters) == ["dummy"]
+    [issue] = found.issues
+    assert (issue.code, issue.path, issue.component) == ("E103", "", None)
+    assert "'odd' (fake_engine:Adapter)" in issue.message and why in issue.message
+
+
+def test_a_type_described_otherwise_than_the_catalogue_does_is_refused(
+    installed: list[object],
+) -> None:
+    class Adapter(DummyAdapter):
+        def capabilities(self) -> Capabilities:
+            server = replace(PROCESS_TYPES["server"], inputs=())
+            return replace(super().capabilities(), component_types={"server": server})
+
+    installed.append(FakeEntryPoint("dummy", Adapter))
+    [issue] = discover().issues
+    assert "describes the component type 'server' otherwise" in issue.message
+
+
+@pytest.mark.parametrize("name", ENGINE_NAMES)
+def test_an_extension_cannot_take_a_product_engine_s_name(
+    installed: list[object], name: str
+) -> None:
+    """It left both out, so no model of the domain ran (#816)."""
+    taking = FakeEntryPoint(name, DummyAdapter)
+    [product] = [p for p in entry_points(group=ENTRY_POINT_GROUP) if p.name == name]
+    installed += [taking, product]
+    found = discover()
+    assert list(found.adapters) == [name]
+    assert type(found.adapters[name]).__module__.startswith("ithax.")
+    assert taking.loads == []
+    [issue] = found.issues
+    assert "Ithax's own engine has this name" in issue.message
+
+
+def test_the_reserved_names_and_the_default_engines_are_the_product_s() -> None:
+    assert sorted(PRODUCT_ENGINES) == ENGINE_NAMES
+    assert set(DEFAULT_ENGINES) == set(DOMAINS)
+    for domain, name in DEFAULT_ENGINES.items():
+        assert domain in installed_adapters()[name].capabilities().domains
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_second_engine_changes_no_model_s_engine(domain: str) -> None:
+    """A model that names no engine was E102 beside a second one, the templates too (#816)."""
+    another = DummyAdapter()
+    another.domains = (domain,)
+    selection = select_adapter(domain, None, {**installed_adapters(), "dummy": another})
+    assert selection.adapter is not None and selection.adapter.name == DEFAULT_ENGINES[domain]
+
+
+def test_a_module_that_exits_when_imported_is_left_out(installed: list[object]) -> None:
+    installed.append(FakeEntryPoint("dummy", SystemExit(3)))
+    [issue] = discover().issues
+    assert "failed to load (SystemExit: 3)" in issue.message
+
+
+class Unspeakable(Exception):
+    def __str__(self) -> str:
+        raise ValueError("no words")
+
+
+class Panic(BaseException):
+    """What a Rust extension raises."""
+
+
+@pytest.mark.parametrize(
+    ("error", "said"), [(Unspeakable(), "(Unspeakable)"), (Panic("lost"), "(Panic: lost)")]
+)
+def test_no_error_of_an_extension_stops_the_others(
+    installed: list[object], error: BaseException, said: str
+) -> None:
+    installed += [FakeEntryPoint("broken", error), FakeEntryPoint("dummy", DummyAdapter)]
+    found = discover()
+    assert list(found.adapters) == ["dummy"]
+    assert f"it failed to load {said}" in found.issues[0].message
+
+
+def test_the_user_s_own_interrupt_is_not_an_extension_s_error(installed: list[object]) -> None:
+    installed.append(FakeEntryPoint("dummy", KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        discover()
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"hardware": None}, {"domains": {"process"}}, {"licence": 5}, {"fidelities": None}]
+)
+def test_capabilities_with_a_field_of_another_kind_are_refused(
+    installed: list[object], wrong: dict[str, Any]
+) -> None:
+    """``GET /v1/engines`` answered 500 for every engine."""
+
+    class Adapter(DummyAdapter):
+        def capabilities(self) -> Capabilities:
+            return replace(super().capabilities(), **wrong)
+
+    installed.append(FakeEntryPoint("dummy", Adapter))
+    [issue] = discover().issues
+    assert f"an engine's {next(iter(wrong))} " in issue.message
+
+
+def packaged(name: str, value: str, package: str | None) -> EntryPoint:
+    """An entry point as ``entry_points`` gives it, of an installed package."""
+    point = EntryPoint(name, value, ENTRY_POINT_GROUP)
+    vars(point)["dist"] = SimpleNamespace(name=package, version=package and "1.0")
+    return point
+
+
+def test_an_extension_that_names_a_product_class_is_an_extension(installed: list[object]) -> None:
+    """It took the product's own engine out."""
+    value = "ithax.engines.process.adapter:ProcessAdapter"
+    installed += [packaged("simpy", value, "copycat"), packaged("simpy", value, "ithax")]
+    found = discover()
+    assert list(found.adapters) == ["simpy"]
+    assert "(copycat 1.0, " in found.issues[0].message
+
+
+def test_a_package_that_does_not_say_its_name(installed: list[object]) -> None:
+    installed.append(packaged("odd", "nowhere:Adapter", None))
+    [issue] = discover().issues
+    assert "'odd' (a package without a name, nowhere:Adapter)" in issue.message
+
+
+def test_ithax_s_own_engine_is_not_called_an_extension(installed: list[object]) -> None:
+    installed.append(packaged("highs", "ithax.nothing:Adapter", "ithax"))
+    [issue] = discover().issues
+    assert issue.message.startswith("Ithax's own engine 'highs' (ithax 1.0, ")
+    assert issue.hint is not None and issue.hint.startswith("Install Ithax again")
 
 
 def test_two_engines_of_one_domain_may_describe_the_same_types(
@@ -441,7 +579,8 @@ def test_run_engine_chooses_among_several_adapters() -> None:
 
 
 def test_several_adapters_and_no_run_engine_is_e102_at_run_engine() -> None:
-    adapters: dict[str, EngineAdapter] = {"simpy": ProcessAdapter(), "salabim": SalabimAdapter()}
+    # Only where the domain's default engine is not installed (#816).
+    adapters: dict[str, EngineAdapter] = {"dummy": DummyAdapter(), "salabim": SalabimAdapter()}
     selection = select_adapter("process", None, adapters)
     assert selection.adapter is None
     [issue] = selection.issues
@@ -467,7 +606,7 @@ def test_duplicates_left_out_leave_no_engine_for_the_domain(
     installed: list[object],
 ) -> None:
     # Spec 1 "Engine contract": duplicates are left out; if no single engine remains, E102.
-    installed += [FakeEntryPoint("simpy", ProcessAdapter, value=f"e{n}:A") for n in range(2)]
+    installed += [FakeEntryPoint("dummy", DummyAdapter, value=f"e{n}:A") for n in range(2)]
     [issue] = select_adapter("process", None, load_adapters()).issues
     assert (issue.code, issue.path) == ("E102", "/domain")
 

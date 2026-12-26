@@ -237,8 +237,9 @@ def test_no_engine_installed_at_all() -> None:
     assert issue.hint == "Install an engine for this domain."
 
 
+#: Neither is the domain's default engine, which runs a model that names none (#816).
 TWO_PROCESS_ENGINES = (
-    InstalledEngine("simpy", ("process",)),
+    InstalledEngine("ciw", ("process",)),
     InstalledEngine("salabim", ("process", "agents")),
     InstalledEngine("highs", ("optimization",)),
 )
@@ -248,8 +249,8 @@ def test_several_engines_and_no_run_engine() -> None:
     [issue] = engine_issues("process", None, TWO_PROCESS_ENGINES)
     assert (issue.code, issue.path) == ("E102", "/run/engine")
     assert "'engine'" in issue.message
-    assert "('simpy' or 'salabim')" in issue.message
-    assert issue.hint == "Add 'engine' to 'run', naming one of: 'simpy' or 'salabim'."
+    assert "('ciw' or 'salabim')" in issue.message
+    assert issue.hint == "Add 'engine' to 'run', naming one of: 'ciw' or 'salabim'."
 
 
 def test_run_engine_chooses_among_several() -> None:
@@ -264,7 +265,7 @@ def test_run_engine_that_does_not_handle_the_domain(name: str) -> None:
     assert (issue.code, issue.path) == ("E102", "/run/engine")
     assert f"'{name}'" in issue.message
     assert "no installed engine of that name handles the domain 'process'" in issue.message
-    assert issue.hint == "Name one of: 'simpy' or 'salabim'."
+    assert issue.hint == "Name one of: 'ciw' or 'salabim'."
 
 
 def test_run_engine_naming_two_installed_engines() -> None:

@@ -463,6 +463,11 @@ export class ApiClient {
     return this.request("GET", "/v1/engines");
   }
 
+  /** `GET /v1/engines/problems`: why each engine extension left out was refused (issue 816). */
+  getEngineProblems(): Promise<ApiResult<Issue[]>> {
+    return this.request("GET", "/v1/engines/problems");
+  }
+
   /** `GET /v1/calculators`: each with its inputs, citation and worked example (issue 783). */
   listCalculators(): Promise<ApiResult<Calculator[]>> {
     return this.request("GET", "/v1/calculators");

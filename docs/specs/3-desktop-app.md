@@ -370,6 +370,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `POST /v1/settings/remote/check` | `{destination, python?, folder?}` | `{problem, cores, lacks}`: what the host answers ("Service rules", Remote host); nothing is stored |
 | `GET /v1/ui/{path}` |  | A file of the built interface; no token needed |
 | `GET /v1/engines` |  | Installed adapters with their capabilities |
+| `GET /v1/engines/problems` |  | Array of E103 issues: each engine extension left out, its package and why (#816; not exposed as an MCP tool) |
 | `GET /v1/licences` |  | `{product, engines, python, packages, crates}`: every package and engine with its licence and authors (not exposed as an MCP tool) |
 | `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`: the calculators, `inputs` a JSON Schema (#779), `rows` what a file's row is to its lists: `apart`, a row of each by itself, `together`, one row of all, or `periods`, one period of each (M36, #951) |
 | `POST /v1/calculators/{kind}` | `{inputs}` | `{kind, answer, citation, issues}`: the answer, or `null` with the issues (#779) |
@@ -1166,7 +1167,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   It starts at the model's `run.target` and sends `target` only when the user chooses another, so it never overrides a file's `remote` silently; what is chosen is not stored, and the estimate of the run's time beside it is for the target chosen.
   A chain takes no target, so its screen has none.
   Hardware shows what `GET /v1/system` detected and the tier this start uses, with the stored `tier` or "detect again at the next start" (`null`).
-  Engines lists `GET /v1/engines`.
+  Engines lists `GET /v1/engines`, and below it, when an extension is left out, each issue of `GET /v1/engines/problems` (#816).
   About links to Help, "Open source licences" (#89), which reads `GET /v1/licences` and the interface's `third-party.json` when it opens and shows tables of the engines, the Python, the libraries built into it, the Python packages, the desktop shell's crates (or where they are listed, when the service has none) and the interface packages, each with its version, licence and, where known, authors; a refused or failed read shows its problem and the other table still shows.
   The idle timeout is a field under Service, "Stop when idle for", entered in minutes, hours or days with a "Never" box that writes 0, and its range in words, "From 1 minute to 7 days, or never" (M11, AKS-141; #87, owner decision D8; `docs/design/wireframes/07-settings.svg`).
   The time limit is entered in seconds, minutes or hours and the memory limit in MB or GB, each shown in the largest unit that shows it whole; the service keeps seconds and bytes (#96).

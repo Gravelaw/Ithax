@@ -3,6 +3,7 @@
 
 - ``GET /v1/engines``: each adapter's ``Capabilities``, by adapter name, with its
   component types as a list of names.
+- ``GET /v1/engines/problems``: an E103 issue for each engine extension left out (#816).
 - ``GET /v1/schema/components/{type}``: one component type's description: its domain and
   adapter, a one-sentence ``description``, its ports, its settings (each with the keys of
   the catalogue that apply to it) and its metrics. A type no installed adapter has is 404
@@ -23,10 +24,11 @@ from fastapi import APIRouter, Depends
 from fastapi import Path as PathParameter
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.model.catalogue import BlockType, SettingKind, SettingSpec
+from ithax.model.catalogue import TYPE_DOMAINS, BlockType, SettingKind, SettingSpec
 from ithax.model.schema import published_schema
 from ithax.model.sd_expressions import HELP
 from ithax.model.units import Quantity
+from ithax.model.validation.engines import DEFAULT_ENGINES
 from ithax.service.errors import NOT_FOUND, ServiceError
 from ithax.service.state import ServiceState, service_state
 
@@ -117,15 +119,15 @@ def describe_component(
 def _component_types(
     adapters: Mapping[str, EngineAdapter],
 ) -> Iterator[tuple[str, BlockType, str, str]]:
-    """Each component type once: (type, block, adapter name, domain), adapters by name."""
+    """Each component type once: (type, block, adapter name, domain), adapters by name. A
+    domain's default engine comes first, so an extension does not take its types (#816)."""
     seen: set[str] = set()
-    for name in sorted(adapters):
-        capabilities = adapters[name].capabilities()
-        domain = capabilities.domains[0] if capabilities.domains else ""
-        for type_name, block in capabilities.component_types.items():
+    defaults = DEFAULT_ENGINES.values()
+    for name in sorted(adapters, key=lambda name: (name not in defaults, name)):
+        for type_name, block in adapters[name].capabilities().component_types.items():
             if type_name not in seen:
                 seen.add(type_name)
-                yield type_name, block, name, domain
+                yield type_name, block, name, TYPE_DOMAINS[type_name]
 
 
 def composed_schema(adapters: Mapping[str, EngineAdapter]) -> dict[str, Any]:
@@ -158,6 +160,12 @@ def describe_engine(adapter: EngineAdapter) -> dict[str, Any]:
 def list_engines(state: State) -> list[dict[str, Any]]:
     """The installed adapters with their capabilities, by name."""
     return [describe_engine(state.adapters[name]) for name in sorted(state.adapters)]
+
+
+@router.get("/engines/problems")
+def list_engine_problems(state: State) -> list[dict[str, Any]]:
+    """Why each engine extension that was left out was refused, as E103 issues."""
+    return [issue.as_dict() for issue in state.engine_issues]
 
 
 @router.get("/schema")

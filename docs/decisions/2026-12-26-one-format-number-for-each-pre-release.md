@@ -3,7 +3,8 @@
 ## Status
 
 Accepted, 2026-12-26, M35 (#903), from the expert council's second round, whose findings the owner asked to
-have built. Where the numbers are kept is a reading (reversible).
+have built. Where the numbers are kept is a reading (reversible). Supersedes, in `2026-12-04-m19-format-shapes.md`, the line that every
+addition takes the next free minor.
 
 ## Context
 

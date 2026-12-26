@@ -13,9 +13,14 @@ from ithax.model.validation._common import (
 )
 
 #: The engine that runs a domain when several are installed and ``run.engine`` names none
-#: (spec 1 "Top-level keys"; #348): SCIP also takes ``optimization`` models, but only a
-#: model that names it runs on it.
-DEFAULT_ENGINES = {"optimization": "highs"}
+#: (spec 1 "Top-level keys"; #348): another runs only a model that names it, so an extension
+#: changes no answer (#816), and SCIP, which also takes ``optimization`` models, neither.
+DEFAULT_ENGINES = {
+    "agent": "mesa",
+    "optimization": "highs",
+    "process": "simpy",
+    "system_dynamics": "pysd",
+}
 
 
 @dataclass(frozen=True)

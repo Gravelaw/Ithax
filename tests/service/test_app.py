@@ -19,6 +19,7 @@ from ithax.service.config import ServiceConfig
 AKS_110_ROUTES = {
     ("GET", "/v1/system"),
     ("GET", "/v1/engines"),
+    ("GET", "/v1/engines/problems"),
     ("GET", "/v1/schema"),
     ("GET", "/v1/schema/components/{type}"),
     ("GET", "/v1/templates"),
