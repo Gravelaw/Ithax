@@ -25,10 +25,19 @@ from dataclasses import dataclass, field
 from ithax.runs.states import FINAL_STATES
 from ithax.service.events import Event, Listener
 
-__all__ = ["MAX_CANDIDATES", "RunFeed", "Snapshot", "progress_event", "state_event"]
+__all__ = [
+    "MAX_CANDIDATES",
+    "MAX_SCENARIOS",
+    "RunFeed",
+    "Snapshot",
+    "progress_event",
+    "state_event",
+]
 
 #: How many of a search's candidates a stream opened during it gets: the last ones.
 MAX_CANDIDATES = 1000
+#: Of how many scenarios it gets the latest key numbers: the last ones to begin.
+MAX_SCENARIOS = 100
 
 
 @dataclass(frozen=True)
@@ -107,6 +116,8 @@ class RunFeed:
                 return
             if event["type"] == "metrics":
                 live.numbers[event["scenario"]] = event
+                if len(live.numbers) > MAX_SCENARIOS:
+                    del live.numbers[next(iter(live.numbers))]
             else:
                 live.candidates.append(event)
             for listener in live.listeners:

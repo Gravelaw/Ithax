@@ -684,7 +684,7 @@ One is sent for each scenario at most every 2 s, less often where the sums take 
 An average or a half-width that no float holds is `null`.
 The process adapter gives them, on this machine or a remote host; an `optimization` run has no replications, and the other adapters send none yet.
 `candidate` events give a search's candidates as their search stage ends, each once and in order: `{"type": "candidate", "scenario", "candidate", "values", "objectives", "feasible"}`, with `candidate` from 0 (the baseline), `values` and `objectives` by name as `{value, unit}` in SI units, `feasible` whether every limit is met, and `scenario` `null` unless the search is made in each scenario; `values` has the first 300 variables, one that no float holds with the value `null`; a search sends no `metrics` events.
-A stream opened during a run gets, after the state and the progress, the latest `metrics` event of each scenario and the last 1,000 `candidate` events.
+A stream opened during a run gets, after the state and the progress, the latest `metrics` event of each scenario (of the last 100 to begin) and the last 1,000 `candidate` events.
 What the client sends after the token is ignored.
 
 ### Project folder
@@ -1278,7 +1278,7 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
-- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`, a reading): "Endpoints" adds `size` to a run and `model_changed` to a summary; "Run monitor" tells the time taken and left and lists runs newest first; "Results" says when the model changed and when there is a newer run.
+- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`, a reading): "Endpoints" adds `size` to a run and `model_changed` to a summary; "Run monitor" tells the time taken and left and lists runs newest first; "Results" says when the model changed and when there is a newer run; "Progress events": a stream opened during a run gets the numbers of at most 100 scenarios (review of PR #1045).
 - 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-26-what-a-live-numbers-event-holds.md`): "Progress events" gives the `metrics` event's fields, which had not been sent before, and the new `candidate` event; "Run monitor" shows them, with "Pause updates".
 - 2026-12-26, a table by parts (#606, M21a; `docs/decisions/2026-12-26-a-table-by-parts-and-its-csv-from-a-file.md`): "Endpoints" (`GET .../tables/{name}`) adds `scenario`, `replication`, `metric`, `points`, `offset` and `limit`, and CSV without a limit on its rows, "Service rules" how that CSV is handed over; Results reads its chart over time one value at a time.
 - 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
