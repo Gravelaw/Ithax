@@ -874,9 +874,9 @@ class LocalRun:
         """Records when a plain experiment's first replication started (the engine's report of
         0) and the last ended (1), so that an estimate made from this run scales its replications
         only and not its start and end (spec 1 "Manifest values"; #739). ``at_once`` is the
-        workers, or the fewer the engine uses, however few the runs, so that it says how a larger count would run there too;
-        ``None`` for an engine that runs them one after another. A search has many
-        candidates and an optimization has no replications, so neither has these times."""
+        workers, or the fewer the engine uses, however few the runs, so that it says how a
+        larger count would run there too; ``None`` for an engine that runs them one after another.
+        A search has many candidates and an optimization has no replications, so neither has these times."""
         experiment = next((e for e in self._model.experiments if e.id == self._experiment_id), None)
         if self._search or experiment is None:
             return
