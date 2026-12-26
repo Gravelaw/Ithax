@@ -16,6 +16,7 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A stocks-and-flows run warns when a short pulse falls between two steps and is left out (#1024).
 - A plan that runs out of time shows the best one found and how far from the best it may be; it
   used to be lost. A trade-off keeps and marks the plans whose solve stopped early (#814).
 - **Stocks and flows, and agents, are drawn and edited on the Canvas**: stocks, flows with their
@@ -65,6 +66,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- With an expression in focus, a click on an item after a finished value selects the item; its
+  name used to be added to the number (#1025).
 - A trade-off over whole numbers no longer lists a plan that another plan beats at the same cost.
   Run such models again (#1021).
 - Results words what one more unit of a limit is worth as a bound: "Goal change per unit more, at

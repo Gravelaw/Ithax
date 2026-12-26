@@ -1,12 +1,28 @@
 /**
  * Putting an item's name in the expression being written by clicking the item (spec 3 "System
  * dynamics models", Information links): the name goes to the draft at the caret, and nothing is
- * sent until the field is left. The field listens for `NAME_EVENT` (`SettingFields.tsx`).
+ * sent until the field is left. Where a name cannot stand, as after a finished number, the click
+ * selects the item, as it does with no field in focus (issue 1025). The field listens for `NAME_EVENT` (`SettingFields.tsx`).
  */
 import { type MouseEvent, useRef } from "react";
 import type { Model } from "../../api/types";
 import { components } from "../model";
 import { NAME_EVENT } from "../SettingFields";
+
+/** Whether a name can stand where the caret is: in an empty field, after an operator, a bracket
+ * or a comma, or in place of a part that is chosen and followed by one. */
+export function nameFits(text: string, start: number, end: number): boolean {
+  if (text.trim() === "") return true;
+  if (/[-+*/^(,<>=]\s*$/.test(text.slice(0, start))) return true;
+  return start < end && /^\s*[-+*/^),<>=]/.test(text.slice(end));
+}
+
+function takesName(field: Element): boolean {
+  const box = field.querySelector("input, textarea") as HTMLInputElement | null;
+  if (box === null) return false;
+  const end = box.value.length;
+  return nameFits(box.value, box.selectionStart ?? end, box.selectionEnd ?? end);
+}
 
 export function useNaming(isOn: boolean, model: Model, selected: readonly string[]) {
   const named = useRef(false);
@@ -15,7 +31,7 @@ export function useNaming(isOn: boolean, model: Model, selected: readonly string
     press: (event: MouseEvent): boolean => {
       named.current = false;
       const field = document.activeElement?.closest(".expression");
-      if (!isOn || !field || event.button !== 0) return false;
+      if (!isOn || !field || event.button !== 0 || !takesName(field)) return false;
       const node = (event.target as Element).closest<HTMLElement>(".react-flow__node");
       const id = node?.dataset.id;
       if (id === undefined || !components(model).some((item) => item.id === id)) return false;
