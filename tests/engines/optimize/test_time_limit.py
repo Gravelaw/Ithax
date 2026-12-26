@@ -220,10 +220,11 @@ def test_a_limit_before_any_plan_says_so(
 
 def test_the_limit_to_raise_is_the_one_that_came_first() -> None:
     """Review of PR #1015: a model's 3,600 s never ends a solve of a run of 600 s."""
-    assert not comes_first(None, 600.0, LAST)
-    assert not comes_first(3600.0, 600.0, LAST)
-    assert comes_first(540.0, 600.0, LAST)
-    assert comes_first(3600.0, None, LAST)
+    assert not comes_first(None, 600.0, LAST, 1.0)
+    assert not comes_first(3600.0, 600.0, LAST, 1.0)
+    assert comes_first(540.0, 600.0, LAST, 540.0)
+    assert not comes_first(540.0, 600.0, LAST, 541.0)  # a second solve, which the run's ended
+    assert comes_first(3600.0, None, LAST, 3600.0)
 
 
 def test_a_trade_off_keeps_the_points_that_a_gap_or_a_limit_stopped(
@@ -337,6 +338,7 @@ def test_a_trade_off_starts_no_solve_after_the_run_s_time(
     asked.clear()
     assert front(program, {DEADLINE: 0.0}, on_stopped=short.append) == []
     assert asked == []
+    assert sum(short) == (4 + 30 - 7) + 2 + 30  # each goal's first solve, and the grid
 
 
 def test_the_plan_is_written_before_the_trade_off(

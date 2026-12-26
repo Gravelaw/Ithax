@@ -55,7 +55,7 @@ export function unprovenText(tradeOff: TradeOff): string | null {
   if (tradeOff.stopped > 0) {
     const solves =
       tradeOff.stopped === 1 ? "1 solve" : `${tradeOff.stopped.toLocaleString("en-US")} solves`;
-    sentences.push(`${solves} ended too early to be used, so the trade-off may miss plans.`);
+    sentences.push(`${solves} ended early, so the trade-off may miss plans.`);
   }
   return sentences.length === 0 ? null : sentences.join(" ");
 }

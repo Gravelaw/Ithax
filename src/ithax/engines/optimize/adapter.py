@@ -179,7 +179,7 @@ class HighsAdapter:
             document = {"solver": solver, **_solution(program, outcome), **more}
             atomic_write(output, encode_json(document))
 
-        limit_s = read_time_limit(workdir)
+        limit_s, started = read_time_limit(workdir), time.monotonic()
         options = _timed(program, options_for(program.settings), limit_s)
         try:
             outcome = solve(program, options=options, stop=cancel.is_set, on_plan=write)
@@ -188,8 +188,8 @@ class HighsAdapter:
                 return
             if stopped.condition != "maxTimeLimit":
                 raise
-            own = program.settings.time_limit
-            raise NoPlanInTime(comes_first(own, limit_s, _share(program))) from stopped
+            own, spent = program.settings.time_limit, time.monotonic() - started
+            raise NoPlanInTime(comes_first(own, limit_s, _share(program), spent)) from stopped
         if cancel.is_set():
             remove(output)
             return

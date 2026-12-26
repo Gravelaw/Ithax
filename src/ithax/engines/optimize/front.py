@@ -303,6 +303,8 @@ def front(
     solves = _Solves(dict(options or {}), stop, on_stopped, 2 * len(goals) + grid)
     rows = _payoff(program, goals, solves)
     if not rows:
+        if solves.late():
+            on_stopped(grid)
         return []
     found = [*rows, *_candidates(program, goals, rows, solves)]
     kept: list[Point] = []

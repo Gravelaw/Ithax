@@ -56,9 +56,10 @@ class NoPlanInTime(RunIssue):
         return NoPlanInTime, (self.own_limit,)
 
 
-def comes_first(own: float | None, limit_s: float | None, share: float) -> bool:
-    """Whether the model's own time limit ``own`` ends a solve before ``share`` of the run's."""
-    return own is not None and (limit_s is None or own <= limit_s * share)
+def comes_first(own: float | None, limit_s: float | None, share: float, spent_s: float) -> bool:
+    """Whether the model's own time limit ``own`` ended a solve, ``spent_s`` after the first one
+    started, and not ``share`` of the run's."""
+    return own is not None and (limit_s is None or max(own, spent_s) <= limit_s * share)
 
 
 def write_time_limit(workdir: Path, seconds: float) -> None:

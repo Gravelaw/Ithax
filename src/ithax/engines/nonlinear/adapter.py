@@ -412,9 +412,13 @@ class ScipAdapter:
         if found is None:
             return
         given = read_json_object_file(workdir / INPUT_FILE)
-        own = comes_first(given.get("limits", {}).get("time_limit"), limit_s, SHARE)
+        own = given.get("limits", {}).get("time_limit")
+
+        def no_plan() -> NoPlanInTime:
+            return NoPlanInTime(comes_first(own, limit_s, SHARE, time.monotonic() - started))
+
         if _out_of_time(found):
-            raise NoPlanInTime(own)
+            raise no_plan()
         if _planned(found) and not _sound(given, found):
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
             if limit_s is not None:
@@ -429,7 +433,7 @@ class ScipAdapter:
             if found is None:
                 return
             if _out_of_time(found):
-                raise NoPlanInTime(own)
+                raise no_plan()
             # The first solve found a plan, so none from the strict one proves nothing.
             if not (_planned(found) and _sound(given, found)):
                 raise PlanBroken("SCIP")

@@ -100,11 +100,11 @@ describe("a front with plans that are not proven (issue 814)", () => {
       "2 of these plans came from a solve that ended before it proved its plan the best, so a better plan may exist.",
     );
     expect(unprovenText(partly([true, true, true], 1))).toBe(
-      "1 solve ended too early to be used, so the trade-off may miss plans.",
+      "1 solve ended early, so the trade-off may miss plans.",
     );
     expect(unprovenText(partly([false, true, true], 2))).toBe(
       "1 of these plans came from a solve that ended before it proved its plan the best, so a better plan may exist. " +
-        "2 solves ended too early to be used, so the trade-off may miss plans.",
+        "2 solves ended early, so the trade-off may miss plans.",
     );
   });
 
