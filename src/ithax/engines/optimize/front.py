@@ -6,8 +6,9 @@ Nothing here optimizes: each point is a linear program built from the model's an
 f_k, each turned to a minimization by its sign s_i:
 
 - **Payoff table.** For each objective, its best value, then (lexicographically) the best
-  sum of the others' scaled values with it held there, so each row is Pareto optimal; a row
-  whose second solve is not optimal (another goal unbounded there) is left out. The
+  sum of the others' scaled values with it held there, so a row whose solves are both
+  proven is Pareto optimal; a row whose second solve finds no plan (another goal unbounded
+  there) is left out. The
   ideal is each objective's best; the nadir estimate its worst over the rows; the range
   their difference (1 where it is 0).
 - **Weighted sum.** For each weight vector of a grid of ``points - 1`` steps over the
@@ -17,14 +18,17 @@ f_k, each turned to a minimization by its sign s_i:
   each other objective from its ideal to its nadir, minimize s_0 f_0 / range_0, plus the
   same small sum, with s_i f_i <= s_i e_i.
 
-The points found are kept when no other point is at least as good in every objective and
-better in one, without repeats, ordered by f_0 from its worst value to its best.
+A solve that a limit stops gives the best plan it had found, and none starts once the run's
+time for them has passed (#814). The points found are kept when no
+other point is at least as good in every objective and better in one, without repeats, ordered by
+f_0 from its worst value to its best.
 """
 
 from __future__ import annotations
 
 import itertools
 import math
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -32,8 +36,10 @@ from types import MappingProxyType
 
 from ithax.engines.optimize.plan_check import PlanBroken
 from ithax.engines.optimize.solver import (
+    DEADLINE,
     Outcome,
     SolverStopped,
+    capped,
     clean,
     generated_name,
     size,
@@ -56,6 +62,35 @@ class Point:
 
     values: Mapping[str, float]
     variables: Mapping[str, float]
+    #: Whether HiGHS proved the solves that gave it; one stopped at a limit is kept (#814).
+    proven: bool = True
+
+
+@dataclass
+class _Solves:
+    """The solves of one front: their options, how many are still to come, which share the
+    time that is left, when they stop, and what is told how many a limit ended that the front
+    is short of."""
+
+    options: Mapping[str, object]
+    stop: Callable[[], bool]
+    on_stopped: Callable[[int], None]
+    left: int
+
+    def late(self) -> bool:
+        """Whether the time for solves has passed. Building a solve takes time too, so a
+        thousand of them with none left would outlast the run."""
+        deadline = self.options.get(DEADLINE)
+        return isinstance(deadline, float) and time.monotonic() >= deadline
+
+    def next_options(self) -> Mapping[str, object]:
+        """The next solve's options, its time an equal part of what is left."""
+        deadline = self.options.get(DEADLINE)
+        share = max(1, self.left)
+        self.left -= 1
+        if not isinstance(deadline, float):
+            return self.options
+        return capped(self.options, max(0.0, deadline - time.monotonic()) / share)
 
 
 def _goals(program: LinearProgram) -> list[Goal]:
@@ -96,12 +131,16 @@ def _solve(
     program: LinearProgram,
     linear: Mapping[str, float] | None,
     extra: Sequence[LinearConstraint],
-    options: Mapping[str, object],
-    stop: Callable[[], bool],
+    solves: _Solves,
 ) -> Outcome | None:
-    """One solve, or ``None`` for an objective a float cannot hold, for a solve whose plans
-    all break one of the model's limits (#787), and when ``stop`` ends it before another."""
+    """One solve's outcome with a plan, or ``None``: for an objective a float cannot hold, a
+    solve whose plans all break one of the model's limits (#787), one that finds none, and
+    when ``stop`` ends it before another."""
+    options = solves.next_options()
     if linear is None:
+        return None
+    if solves.late():
+        solves.on_stopped(1)
         return None
     built = LinearProgram(
         variables=program.variables,
@@ -109,45 +148,52 @@ def _solve(
         constraints=(*program.constraints, *extra),
     )
     try:
-        return solve(built, options=options, stop=stop, probe=False)
+        found = solve(built, options=options, stop=solves.stop, probe=False)
     except PlanBroken:
         return None
-    except SolverStopped:
-        if stop():
+    except SolverStopped as stopped:
+        if solves.stop():
             return None
-        raise
+        if not stopped.at_a_limit:
+            raise
+        solves.on_stopped(1)
+        return None
+    return found if found.status in ("optimal", "feasible") else None
 
 
-def _point(goals: Sequence[Goal], outcome: Outcome) -> Point:
+def _point(goals: Sequence[Goal], outcome: Outcome, proven: bool = True) -> Point:
     # Cleaned beside its own terms, as the solver's objective is (#693).
     found = outcome.values
     values = {g.id: clean(_value(g.linear, found), size(g.linear, found)) for g in goals}
-    return Point(MappingProxyType(values), MappingProxyType(dict(outcome.values)))
+    plan = MappingProxyType(dict(outcome.values))
+    return Point(MappingProxyType(values), plan, proven=proven and outcome.status == "optimal")
 
 
 def _payoff(
     program: LinearProgram,
     goals: Sequence[Goal],
-    options: Mapping[str, object],
-    stop: Callable[[], bool],
+    solves: _Solves,
 ) -> list[Point]:
     rows: list[Point] = []
     for goal in goals:
-        if stop():  # review of PR #377: no solve starts once the run is cancelled
+        if solves.stop():  # review of PR #377: no solve starts once the run is cancelled
             return []
-        best = _solve(program, _combined([(Fraction(1), goal)]), (), options, stop)
-        if best is None or best.status != "optimal":
+        best = _solve(program, _combined([(Fraction(1), goal)]), (), solves)
+        if best is None:
             continue
+        ideal = best.status == "optimal"
+        if not ideal:  # the front may end before this goal's best value
+            solves.on_stopped(1)
         others = [(Fraction(1), other) for other in goals if other is not goal]
         hold = _limit("trade_off_hold", goal, _value(goal.linear, best.values))
-        if stop():
+        if solves.stop():
             return []
-        lexicographic = _solve(program, _combined(others), (hold,), options, stop)
+        lexicographic = _solve(program, _combined(others), (hold,), solves)
         # The first solve's plan is one of many when the others can still improve on its
         # optimal face; unless the tie-break settles it, it is no Pareto point (review of
         # PR #377), so the row is left out.
-        if lexicographic is not None and lexicographic.status == "optimal":
-            rows.append(_point(goals, lexicographic))
+        if lexicographic is not None:
+            rows.append(_point(goals, lexicographic, proven=ideal))
     return rows
 
 
@@ -175,12 +221,18 @@ def _range(best: float, worst: float) -> Fraction:
     return abs(Fraction(worst) - Fraction(best))
 
 
+def _count(method: str, goals: int, steps: int) -> int:
+    """How many solves a method's grid of ``steps`` steps asks for."""
+    if method == "weighted_sum":
+        return math.comb(steps + goals - 1, goals - 1)
+    return int((steps + 1) ** (goals - 1))
+
+
 def _candidates(
     program: LinearProgram,
     goals: Sequence[Goal],
     rows: Sequence[Point],
-    options: Mapping[str, object],
-    stop: Callable[[], bool],
+    solves: _Solves,
 ) -> Iterator[Point]:
     assert program.trade_off is not None
     trade_off = program.trade_off
@@ -204,11 +256,15 @@ def _candidates(
             )
             for bounds in itertools.product(*grids)
         )
+    solves.left = _count(trade_off.method, len(goals), steps)
     for parts, extra in plans:
-        if stop():
+        if solves.stop():
             return
-        outcome = _solve(program, _combined(parts), extra, options, stop)
-        if outcome is not None and outcome.status == "optimal":
+        if solves.late():
+            solves.on_stopped(solves.left)
+            return
+        outcome = _solve(program, _combined(parts), extra, solves)
+        if outcome is not None:
             yield _point(goals, outcome)
 
 
@@ -233,18 +289,26 @@ def front(
     program: LinearProgram,
     options: Mapping[str, object] | None = None,
     stop: Callable[[], bool] = lambda: False,
+    on_stopped: Callable[[int], None] = lambda count: None,
 ) -> list[Point]:
-    """The trade-off front of ``program`` (which has a ``trade_off``); empty when no point
-    solves to optimality, or when ``stop``, asked before each solve, is true during the
-    payoff table."""
-    given = dict(options or {})
+    """The trade-off front of ``program`` (which has a ``trade_off``); empty when no solve
+    finds a plan, or when ``stop``, asked before each solve, is true during the payoff table.
+    With a ``DEADLINE`` in ``options`` the solves share the time left, and none starts after it.
+    A solve that a limit ends with a plan gives a point that is not ``proven``. ``on_stopped``
+    is given how many solves the front is short of (#814): those with no plan, and those that
+    did not prove a goal's best value, where the front ends."""
+    assert program.trade_off is not None
     goals = _goals(program)
-    rows = _payoff(program, goals, given, stop)
+    grid = _count(program.trade_off.method, len(goals), program.trade_off.points - 1)
+    solves = _Solves(dict(options or {}), stop, on_stopped, 2 * len(goals) + grid)
+    rows = _payoff(program, goals, solves)
     if not rows:
+        if solves.late():
+            on_stopped(grid)
         return []
-    found = [*rows, *_candidates(program, goals, rows, given, stop)]
+    found = [*rows, *_candidates(program, goals, rows, solves)]
     kept: list[Point] = []
-    for point in found:
+    for point in sorted(found, key=lambda point: not point.proven):  # a proven one of repeats
         if any(_dominates(goals, other, point) for other in found):
             continue
         if any(all(_same(point.values[g.id], k.values[g.id]) for g in goals) for k in kept):

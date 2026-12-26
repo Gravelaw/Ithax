@@ -123,6 +123,7 @@ def test_a_local_run_of_the_product_mix_writes_the_full_run_folder(tmp_path: Pat
         "engine/input.json",
         "engine/output",
         "engine/output/solution.json",
+        "engine/time-limit.json",
         "log.txt",
         "manifest.json",
         "model.json",

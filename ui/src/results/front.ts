@@ -43,6 +43,23 @@ export function frontCell(tradeOff: TradeOff, point: FrontPoint, column: number)
   return half === null ? shown : `${shown} ${rangeText(metric, half, unit, like)}`;
 }
 
+/** How much of a plan's front is not proven, in words; `null` when all of it is (issue 814). */
+export function unprovenText(tradeOff: TradeOff): string | null {
+  const unproven = tradeOff.points.filter((point) => !point.proven).length;
+  const sentences: string[] = [];
+  if (unproven > 0) {
+    sentences.push(
+      `${unproven.toLocaleString("en-US")} of these plans came from a solve that ended before it proved its plan the best, so a better plan may exist.`,
+    );
+  }
+  if (tradeOff.stopped > 0) {
+    const solves =
+      tradeOff.stopped === 1 ? "1 solve" : `${tradeOff.stopped.toLocaleString("en-US")} solves`;
+    sentences.push(`${solves} ended early, so the trade-off may miss plans.`);
+  }
+  return sentences.length === 0 ? null : sentences.join(" ");
+}
+
 /** A setting as its variables and values: "tills 2, staff 3". */
 export function settingText(variables: readonly (readonly [string, number])[]): string {
   return variables.map(([name, value]) => `${name} ${figures(value, 4)}`).join(", ");

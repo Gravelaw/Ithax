@@ -715,6 +715,7 @@ class LocalRun:
             self.folder,
             self.engine_folder,
             self._target.workers,
+            self._started_at + self._target.limits.time_s,
         )
         try:
             if self._driven:

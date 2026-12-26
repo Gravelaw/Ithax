@@ -13,6 +13,7 @@ the finishing order of spec 1: ``tables/``, whole, then ``summary.json``, then t
 from __future__ import annotations
 
 import contextlib
+import time
 import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results, RunIssue
+from ithax.engines.time_limit import write_time_limit
 from ithax.files import move, remove, remove_tree, sync_folder
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -46,6 +48,8 @@ __all__ = [
     "run_main",
 ]
 
+#: What a plan's run keeps of its time for loading the solver and writing the results.
+ENDING_S = 1.0
 #: The folder in the run folder where the worker leaves its results.
 HELD_RESULTS = ".results"
 #: The archive a remote host sends back, and the folder it is unpacked into, both in the run
@@ -70,7 +74,8 @@ ForkingPickler.register(MappingProxyType, _reduced)
 class RunTask:
     """What a run's worker is given: the adapter's class, the model as the run made it (its
     ``data`` columns read), the experiment, the warnings the summary starts with, the run
-    folder, the adapter's workdir and its number of processes."""
+    folder, the adapter's workdir, its number of processes and when the run's
+    time limit is reached (``time.monotonic()``, which this machine's processes share)."""
 
     adapter_class: Callable[[], EngineAdapter]
     model: Model
@@ -79,6 +84,13 @@ class RunTask:
     folder: Path
     workdir: Path
     workers: int
+    deadline: float
+
+    def translate(self, adapter: EngineAdapter) -> None:
+        """The engine input, and for a plan the time its solves have (#814)."""
+        adapter.translate(self.model, self.experiment_id, self.workdir)
+        if self.model.program is not None:
+            write_time_limit(self.workdir, max(1.0, self.deadline - time.monotonic() - ENDING_S))
 
 
 #: What a child does with its task: the steps of a run, and the report of how they ended.
@@ -130,7 +142,7 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
     step = "translate"
     try:
         adapter = task.adapter_class()
-        adapter.translate(task.model, task.experiment_id, task.workdir)
+        task.translate(adapter)
         if not token.is_set():
             step = "run"
             adapter.run(task.workdir, report, token, task.workers)

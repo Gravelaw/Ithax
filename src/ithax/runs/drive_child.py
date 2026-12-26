@@ -121,7 +121,7 @@ class _Driver:
         """A remote run: ``translate``, the host's ``run``, ``collect``."""
         task, step = self.task, "translate"
         try:
-            self.adapter.translate(task.model, task.experiment_id, task.workdir)
+            task.translate(self.adapter)
             if self.token.is_set():
                 return Report("finished")
             step = "run"

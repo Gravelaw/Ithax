@@ -1071,8 +1071,10 @@ EXEMPT: dict[str, str] = {
     ),
     **dict.fromkeys(
         (
+            "ithax.engines.nonlinear.adapter:_timed",
             "ithax.engines.optimize.translate:read_input",
             "ithax.engines.process.translate:read_input",
+            "ithax.engines.time_limit:read_time_limit",
         ),
         "the engine's input this product wrote; read by the adapter's run in the worker, whose "
         "exception is a failed run",

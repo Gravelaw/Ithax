@@ -28,6 +28,7 @@ import contextlib
 import math
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Set
 from importlib import metadata
 from pathlib import Path
@@ -43,6 +44,7 @@ from ithax.engines.optimize.plan_check import (
     row_scale,
 )
 from ithax.engines.optimize.values import clean, is_tight
+from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first, read_time_limit
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import (
@@ -62,6 +64,9 @@ OUTPUT_FILE = Path("output") / "scip.json"
 #: The input of the second solve of a model whose first plan breaks a limit, and its SCIP
 #: feasibility tolerance (the default is 1e-6; SCIP's own epsilon is 1e-9).
 STRICT_INPUT_FILE = Path("input-strict.json")
+#: The input of a solve whose time the run's limit bounds (#814): ``input.json`` keeps the
+#: model's own settings, which the results name.
+TIMED_INPUT_FILE = Path("input-timed.json")
 STRICT = 1e-9
 #: The driver's standard error, written to a file so a full pipe cannot stall it (review of
 #: PR #381); its tail goes into the error when the driver fails.
@@ -329,6 +334,26 @@ def _reported(
     }
 
 
+def _capped(limits: Mapping[str, float], seconds: float) -> dict[str, float]:
+    """``limits`` with a ``time_limit`` of at most ``seconds``."""
+    kept = min(limits.get("time_limit", seconds), seconds)
+    return {**limits, "time_limit": max(0.0, kept)}
+
+
+def _out_of_time(found: Mapping[str, Any]) -> bool:
+    return found["status"] == "timelimit" and not _planned(found)
+
+
+def _timed(workdir: Path, limit_s: float | None) -> Path:
+    """The input file to solve: the model's, stopping after ``SHARE`` of the run's time limit."""
+    if limit_s is None:
+        return INPUT_FILE
+    given = read_json_object_file(workdir / INPUT_FILE)
+    timed = {**given, "limits": _capped(given.get("limits", {}), limit_s * SHARE)}
+    atomic_write(workdir / TIMED_INPUT_FILE, encode_json(timed))
+    return TIMED_INPUT_FILE
+
+
 class ScipAdapter:
     """The SCIP adapter for nonlinear ``optimization`` models."""
 
@@ -381,12 +406,24 @@ class ScipAdapter:
             return
         output.parent.mkdir(parents=True, exist_ok=True)
         on_progress(Progress(0.0, "Solving with SCIP"))
-        found = self._solved(workdir, INPUT_FILE, cancel)
+        started = time.monotonic()
+        limit_s = read_time_limit(workdir)
+        found = self._solved(workdir, _timed(workdir, limit_s), cancel)
         if found is None:
             return
         given = read_json_object_file(workdir / INPUT_FILE)
+        own = given.get("limits", {}).get("time_limit")
+
+        def no_plan() -> NoPlanInTime:
+            return NoPlanInTime(comes_first(own, limit_s, SHARE, time.monotonic() - started))
+
+        if _out_of_time(found):
+            raise no_plan()
         if _planned(found) and not _sound(given, found):
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
+            if limit_s is not None:
+                left = limit_s * LAST - (time.monotonic() - started)
+                strict["limits"] = _capped(strict["limits"], left)
             atomic_write(workdir / STRICT_INPUT_FILE, encode_json(strict))
             on_progress(Progress(0.5, "The plan breaks a limit: solving again, strictly"))
             try:
@@ -395,6 +432,8 @@ class ScipAdapter:
                 raise PlanBroken("SCIP") from error
             if found is None:
                 return
+            if _out_of_time(found):
+                raise no_plan()
             # The first solve found a plan, so none from the strict one proves nothing.
             if not (_planned(found) and _sound(given, found)):
                 raise PlanBroken("SCIP")

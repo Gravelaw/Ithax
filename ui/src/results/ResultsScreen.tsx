@@ -44,7 +44,7 @@ import {
   trialsOption,
 } from "./charts";
 import { figures, meanText, metricWords, rangeText, UNDEFINED } from "./display";
-import { frontCell, frontName, pointName } from "./front";
+import { frontCell, frontName, pointName, unprovenText } from "./front";
 import { Plan } from "./Plan";
 import { makePdf } from "./pdf";
 import { findingText, headline, reportBlocks, ruleName } from "./report";
@@ -792,6 +792,8 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
   const search = tradeOff.basis !== null;
   const method = FRONT_METHODS[tradeOff.method] ?? (search ? "NSGA-II" : "the ε-constraint method");
   const noun = search ? "settings" : "plans";
+  const unproven = unprovenText(tradeOff);
+  const marked = tradeOff.points.some((point) => !point.proven);
   const sentence = search
     ? `${counted(tradeOff.points.length)} settings that no other setting tried beats in every goal, found by ${method}.`
     : `${counted(tradeOff.points.length)} plans that no other plan beats in every goal, found by ${method}.`;
@@ -801,6 +803,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
         {scenario === null ? "The trade-off" : `The trade-off in option ${scenario}`}
       </h2>
       <p>{sentence}</p>
+      {unproven !== null ? <p className="chart-caption">{unproven}</p> : null}
       {tradeOff.basis !== null ? <p className="chart-caption">{tradeOff.basis}</p> : null}
       {tradeOff.truncated ? (
         <p className="chart-caption">
@@ -829,6 +832,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
                   {frontName(tradeOff, column)}
                 </th>
               ))}
+              {marked ? <th scope="col">Proven the best?</th> : null}
             </tr>
           </thead>
           <tbody {...light.body}>
@@ -838,6 +842,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
                 {tradeOff.objectives.map((name, column) => (
                   <td key={name}>{frontCell(tradeOff, point, column)}</td>
                 ))}
+                {marked ? <td>{point.proven ? "Yes" : "No"}</td> : null}
               </tr>
             ))}
           </tbody>

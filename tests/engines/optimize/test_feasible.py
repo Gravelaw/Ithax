@@ -19,7 +19,7 @@ import pytest
 from pyomo.contrib.solver.common.results import TerminationCondition
 
 from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
-from ithax.engines.optimize.solver import SolverStopped
+from ithax.engines.time_limit import NoPlanInTime
 from ithax.model.loading import load_document
 
 COUNT = 40
@@ -123,7 +123,7 @@ def test_an_infeasible_model_has_no_gap(tmp_path: Path) -> None:
 def test_a_stop_without_a_solution_is_still_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A time limit reached before any plan is found leaves nothing to report: E190.
+    # A time limit reached before any plan is found leaves nothing to report: E192 (#814).
     from ithax.engines.optimize import solver
 
     class Stopped:
@@ -135,7 +135,7 @@ def test_a_stop_without_a_solution_is_still_an_error(
     result = load_document(knapsack(time_limit="1 s"))
     assert result.model is not None
     HighsAdapter().translate(result.model, None, tmp_path)
-    with pytest.raises(SolverStopped, match="maxTimeLimit"):
+    with pytest.raises(NoPlanInTime, match="E192"):
         HighsAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
     assert not (tmp_path / SOLUTION_FILE).exists()
 
