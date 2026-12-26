@@ -18,7 +18,15 @@ from ithax.files import atomic_write
 from ithax.model.issues import Issue
 from ithax.strict_json import encode_json, read_json_object_file, real_in
 
-__all__ = ["LAST", "LIMIT_FILE", "SHARE", "NoPlanInTime", "read_time_limit", "write_time_limit"]
+__all__ = [
+    "LAST",
+    "LIMIT_FILE",
+    "SHARE",
+    "NoPlanInTime",
+    "comes_first",
+    "read_time_limit",
+    "write_time_limit",
+]
 
 #: Where the run's time limit is written, relative to ``workdir``.
 LIMIT_FILE = Path("time-limit.json")
@@ -39,13 +47,18 @@ class NoPlanInTime(RunIssue):
                 code="E192",
                 component=None,
                 path="/solver/time_limit" if own_limit else "",
-                message="The solver reached its time limit before it found a plan.",
+                message="The solver reached its time limit before it found a plan that holds.",
                 hint=f"Raise {where or 'the time limit in Settings'}, or make the model smaller.",
             )
         )
 
     def __reduce__(self) -> tuple[type[NoPlanInTime], tuple[bool]]:
         return NoPlanInTime, (self.own_limit,)
+
+
+def comes_first(own: float | None, limit_s: float | None, share: float) -> bool:
+    """Whether the model's own time limit ``own`` ends a solve before ``share`` of the run's."""
+    return own is not None and (limit_s is None or own <= limit_s * share)
 
 
 def write_time_limit(workdir: Path, seconds: float) -> None:

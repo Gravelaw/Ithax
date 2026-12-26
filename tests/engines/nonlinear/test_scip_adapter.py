@@ -327,13 +327,16 @@ def test_costs_in_tiny_numbers_give_the_best_plan(tmp_path: Path, sense: str) ->
     assert (solution["status"], solution["objective"]) == ("optimal", pytest.approx(best))
 
 
-@pytest.mark.parametrize("status", ["infeasible", "timelimit"])
+@pytest.mark.parametrize(
+    ("status", "raised"), [("infeasible", PlanBroken), ("timelimit", NoPlanInTime)]
+)
 def test_a_strict_solve_with_no_plan_after_a_broken_one_proves_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str, raised: type[Exception]
 ) -> None:
+    """Nor is one that ran out of time a fault of the model's numbers (#814)."""
     (tmp_path / INPUT_FILE).write_bytes(encode_json(AT_LEAST_4))
     answers(monkeypatch, answer(1.0), {**answer(None, status), "solutions": 0})
-    with pytest.raises(PlanBroken):
+    with pytest.raises(raised):
         ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
 
 

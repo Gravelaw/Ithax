@@ -718,7 +718,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   - **When no plan of these solves meets the limits but one was found**, the model is solved again with feasibility tolerances of 10⁻⁹: on HiGHS with each constraint whose coefficients are all below 1 multiplied so, and then as written.
   - **Then, on HiGHS,** the same two ways with the `integer` and `binary` variables fixed at the values found.
     That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
-  - **When no plan holds** the run fails with E524 (spec 1); a point of a trade-off is left out.
+  - **When no plan holds** the run fails with E524 (spec 1), or with E192 when the time ended one of the later solves (#814); a point of a trade-off is left out.
     A solve that finds no plan does not make the model `infeasible` when another found a broken one: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
     A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
   - Each of these solves has the model's `time_limit`, as each probe for other plans has, and ends inside the run's time ("Time").
@@ -748,7 +748,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 An `optimization` model with a `trade_off` (spec 1; format 0.4; #349, owner decision B1, M20) has a front of plans, each one HiGHS solve of a linear program built from the model's (`ithax.engines.optimize.front`); nothing in Ithax optimizes (guide rule 7).
 Each objective is made a minimization by its sign.
 
-- **Payoff table.** Each objective is optimized alone, then the scaled sum of the others is optimized with it held at its best, so each row is Pareto optimal; a row with a solve that finds no plan (another objective unbounded there) is left out, so a front can be empty.
+- **Payoff table.** Each objective is optimized alone, then the scaled sum of the others is optimized with it held at its best, so each row whose two solves are proven is Pareto optimal; a row with a solve that finds no plan (another objective unbounded there) is left out, so a front can be empty.
   Each objective's ideal is its best value, its nadir estimate its worst over the rows, its range their difference (1 when 0).
 - **Weighted sum.** For each weight vector of a grid of `points - 1` steps over the simplex, the sum of each weight times the objective over its range is minimized.
   Weighted sums find only the front's supported points (its corners for a linear program).
@@ -756,10 +756,11 @@ Each objective is made a minimization by its sign.
 - **ε-constraint** (Haimes, Lasdon and Wismer 1971).
   For each combination of `points` values of each other objective, evenly from its ideal to its nadir, `objective` is minimized with each other objective held no worse than its value.
 - Both add 10⁻⁶ times every scaled objective, so a tie goes to a Pareto-optimal plan.
-  A solve stopped at a gap or a time limit gives its best plan as a point, marked as not proven, and one stopped with no plan is counted (#814); a solve that finds no plan gives no point.
+  A solve stopped at a gap or a time limit gives its best plan as a point, marked as not proven (#814); a solve that finds no plan gives no point.
+  No solve starts once the run's time for solves has passed ("Time").
   The points kept are those no other point dominates, without repeats, ordered by `objective` from its worst value to its best.
 - **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …], "proven": [true, …], "stopped": 0}`.
-  `proven` says for each point of `front`, in its order, whether its solve was `optimal`, and `stopped` how many solves reached a limit before they found a plan; a summary from before #814 has neither, and all its points are proven.
+  `proven` says for each point of `front`, in its order, whether each solve that gave it was `optimal`, and `stopped` how many solves the front is short of: those that reached a limit with no plan, those not started for lack of time, and those that did not prove an objective's best value, before which the front may then end; a summary from before #814 has neither, and all its points are proven.
   Each point's objectives are cleaned beside their own terms, as `objective` is ("Values").
   No point is probed for other plans.
   The benchmark `trade_off` checks the five ε-constraint points of a front derived by hand.
@@ -775,7 +776,7 @@ It is SCIP 10 from the PySCIPOpt wheel, run as a separate process: the adapter w
 A cancel stops the driver (SIGTERM, then SIGKILL after 5 s) and writes nothing.
 SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum within its default tolerances.
 
-- **Status.** SCIP's `optimal`, `infeasible` and `unbounded` are spec 2's; a limit reached with a plan (`timelimit`, `gaplimit`, `nodelimit`, `userinterrupt` and SCIP's other limits) is `feasible`; anything else (`inforunbd`, a limit with no plan) fails the run with E190.
+- **Status.** SCIP's `optimal`, `infeasible` and `unbounded` are spec 2's; a limit reached with a plan (`timelimit`, `gaplimit`, `nodelimit`, `userinterrupt` and SCIP's other limits) is `feasible`; a time limit reached with no plan is E192 ("Time"); anything else (`inforunbd`, another limit with no plan) fails the run with E190.
 - **Values.** As HiGHS's: an `integer` or `binary` variable reported whole, other numbers cleaned of noise (#76).
   `gap` is SCIP's relative gap; a value SCIP gives as infinite is `null`.
   A constraint's `slack` comes from its expression's value at the plan, `tight` as for HiGHS, and `dual` is `null`: SCIP gives no duals for a nonlinear program.

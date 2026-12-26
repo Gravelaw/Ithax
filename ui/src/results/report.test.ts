@@ -281,7 +281,7 @@ describe("the trade-off in the report (issue 351)", () => {
     Object.assign(summary.trade_off as object, { proven: [true, false, true], stopped: 0 });
     const text = texts(reportBlocks(summary, [], []));
     expect(text).toContain("Plan 2: main goal 1.5, y_goal 0.5 (not proven the best)");
-    expect(text.join(" ")).toContain("1 of these plans came from a solve that stopped");
+    expect(text.join(" ")).toContain("1 of these plans came from a solve that ended");
   });
 });
 

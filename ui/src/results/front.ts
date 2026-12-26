@@ -49,17 +49,13 @@ export function unprovenText(tradeOff: TradeOff): string | null {
   const sentences: string[] = [];
   if (unproven > 0) {
     sentences.push(
-      `${unproven.toLocaleString("en-US")} of these plans came from a solve that stopped at its limit, so a better plan may exist.`,
+      `${unproven.toLocaleString("en-US")} of these plans came from a solve that ended before it proved its plan the best, so a better plan may exist.`,
     );
   }
   if (tradeOff.stopped > 0) {
-    const [solves, theyWere] =
-      tradeOff.stopped === 1
-        ? ["1 solve", "it"]
-        : [`${tradeOff.stopped.toLocaleString("en-US")} solves`, "they"];
-    sentences.push(
-      `${solves} reached a limit before ${theyWere} found a plan, so the trade-off may miss plans.`,
-    );
+    const solves =
+      tradeOff.stopped === 1 ? "1 solve" : `${tradeOff.stopped.toLocaleString("en-US")} solves`;
+    sentences.push(`${solves} ended too early to be used, so the trade-off may miss plans.`);
   }
   return sentences.length === 0 ? null : sentences.join(" ");
 }

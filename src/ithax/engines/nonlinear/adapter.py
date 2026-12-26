@@ -44,7 +44,7 @@ from ithax.engines.optimize.plan_check import (
     row_scale,
 )
 from ithax.engines.optimize.values import clean, is_tight
-from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, read_time_limit
+from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first, read_time_limit
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import (
@@ -340,6 +340,10 @@ def _capped(limits: Mapping[str, float], seconds: float) -> dict[str, float]:
     return {**limits, "time_limit": max(0.0, kept)}
 
 
+def _out_of_time(found: Mapping[str, Any]) -> bool:
+    return found["status"] == "timelimit" and not _planned(found)
+
+
 def _timed(workdir: Path, limit_s: float | None) -> Path:
     """The input file to solve: the model's, stopping after ``SHARE`` of the run's time limit."""
     if limit_s is None:
@@ -408,9 +412,9 @@ class ScipAdapter:
         if found is None:
             return
         given = read_json_object_file(workdir / INPUT_FILE)
-        if found["status"] == "timelimit" and not _planned(found):
-            own = given.get("limits", {}).get("time_limit")
-            raise NoPlanInTime(own is not None and (limit_s is None or own <= limit_s * SHARE))
+        own = comes_first(given.get("limits", {}).get("time_limit"), limit_s, SHARE)
+        if _out_of_time(found):
+            raise NoPlanInTime(own)
         if _planned(found) and not _sound(given, found):
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
             if limit_s is not None:
@@ -424,6 +428,8 @@ class ScipAdapter:
                 raise PlanBroken("SCIP") from error
             if found is None:
                 return
+            if _out_of_time(found):
+                raise NoPlanInTime(own)
             # The first solve found a plan, so none from the strict one proves nothing.
             if not (_planned(found) and _sound(given, found)):
                 raise PlanBroken("SCIP")

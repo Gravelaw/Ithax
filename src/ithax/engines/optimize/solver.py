@@ -420,12 +420,14 @@ def _checked(
     the values found, a plan whose gap is taken to the bound of the solve before. Each of these
     is asked with every row below 1 scaled, then as written, since either alone can lose a
     model (``_first``). ``PlanBroken`` when no plan holds; ``SolverStopped`` when ``stop`` is
-    true before a further solve."""
+    true before a further solve, and when the time ends one that might have found a sound plan
+    (#814)."""
     answer = _first(program, continuous, given, stop)
     if not answer.planned or _sound(program, answer):
         return answer
     strict = {**given, **_STRICT}
     ways = (1.0, 0.0) if _is_scaled(program, 1.0) else (0.0,)
+    ended: _Answer | SolverStopped | None = None
     for small in ways:
         if stop():
             raise SolverStopped("cancelled")
@@ -434,12 +436,16 @@ def _checked(
             answer = again
             if _sound(program, answer):
                 return answer
+        ended = again if _out_of_time(again) else ended
     for small in () if continuous else ways:
         if stop():
             raise SolverStopped("cancelled")
         fixed = _fixed(program, answer, strict, small)
-        if fixed is not None:
+        if isinstance(fixed, _Answer):
             return fixed
+        ended = fixed if _out_of_time(fixed) else ended
+    if isinstance(ended, SolverStopped):
+        raise ended
     raise PlanBroken("HiGHS")
 
 
@@ -504,6 +510,10 @@ def _told(found: _Answer | SolverStopped) -> _Answer:
     return found
 
 
+def _out_of_time(found: _Answer | SolverStopped | None) -> bool:
+    return isinstance(found, SolverStopped) and found.condition == "maxTimeLimit"
+
+
 def _at_a_limit(found: _Answer | SolverStopped) -> bool:
     return isinstance(found, SolverStopped) and found.at_a_limit
 
@@ -553,10 +563,10 @@ def _sound(program: LinearProgram, answer: _Answer) -> bool:
 
 def _fixed(
     program: LinearProgram, answer: _Answer, options: Mapping[str, object], small: float
-) -> _Answer | None:
-    """The best plan with each whole variable at its value in ``answer``; ``None`` when there
-    is none. It is ``optimal`` only when ``answer``'s bound, which holds for every plan,
-    proves it."""
+) -> _Answer | SolverStopped | None:
+    """The best plan with each whole variable at its value in ``answer``; why the solve stopped,
+    or ``None``, when there is none. It is ``optimal`` only when ``answer``'s bound, which holds
+    for every plan, proves it."""
     values = answer.outcome.values
     held = tuple(
         item
@@ -566,8 +576,8 @@ def _fixed(
     )
     try:
         found = _attempt(replace(program, variables=held), True, options, small=small)
-    except SolverStopped:
-        return None
+    except SolverStopped as stopped:
+        return stopped
     if found.outcome.status != "optimal" or not _sound(program, found):
         return None
     exact = _relative_gap(found.outcome.objective, answer.bound)

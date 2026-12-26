@@ -18,7 +18,10 @@ every point whose solve stopped at a gap or a limit, without a word (OPT-10). Th
   interface.
 - A search for a better plan stops after 80% of that. Checks, probes and a trade-off's points stop
   at 90%. A linear program has no plan before it ends, so it may use the 90% at once.
-- The points of a trade-off share the time left equally, so one hard point cannot take it all.
+- The points of a trade-off share the time left equally, so one hard point cannot take it all,
+  and none starts once the time has passed: building a thousand solves outlasts the run by itself.
+- A goal's best value that was not proven counts as a missing solve, since the front may end
+  before it.
 - A point that stopped early is kept and marked as not proven. Its gap is not reported, because
   it is the gap of a weighted sum of the goals, not of a number the user knows.
 - A time limit reached with no plan is E192 and says which limit to raise. It was E190, "the
@@ -27,6 +30,8 @@ every point whose solve stopped at a gap or a limit, without a word (OPT-10). Th
 
 ## Consequences
 
+- On a remote host the time is counted from the start there, so sending the model's file comes out
+  of the last 10%.
 - A model that needed more than 80% of the run's limit to be proven the best is now `feasible`
   with its gap, unless the limit in Settings is raised.
 - `trade_off` in `summary.json` gains `proven` and `stopped`.

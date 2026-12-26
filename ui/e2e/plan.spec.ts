@@ -184,6 +184,8 @@ test("a plan and a trade-off stopped at a limit show what was found, not proven"
   await expect(page.getByRole("heading", { name: "The plan found" })).toBeVisible();
   await expect(page.getByText(/may be better than this one by up to/)).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Proven the best?" })).toBeVisible();
-  await expect(page.getByText(/came from a solve that stopped at its limit/)).toBeVisible();
+  await expect(
+    page.getByText(/came from a solve that ended before it proved its plan the best/),
+  ).toBeVisible();
   await accessible(page);
 });

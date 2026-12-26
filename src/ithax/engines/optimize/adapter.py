@@ -42,7 +42,7 @@ from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
 from ithax.engines.optimize.values import is_tight
-from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, read_time_limit
+from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first, read_time_limit
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
@@ -68,17 +68,22 @@ ALTERNATE_OPTIMA = Issue(
 )
 
 
+def _share(program: LinearProgram) -> float:
+    """The part of the run's time after which the search for a plan ends. A linear program
+    stopped early has no plan to keep, so it gets all that solves may take."""
+    whole = any(item.type != "continuous" for item in program.variables)
+    return SHARE if whole else LAST
+
+
 def _timed(
     program: LinearProgram, options: Mapping[str, object], limit_s: float | None
 ) -> dict[str, object]:
-    """``options`` with the time a run of ``limit_s`` seconds leaves its solves. A linear
-    program stopped early has no plan to keep, so it gets all of it."""
+    """``options`` with the time a run of ``limit_s`` seconds leaves its solves."""
     from ithax.engines.optimize.solver import DEADLINE, capped
 
     if limit_s is None:
         return dict(options)
-    whole = any(item.type != "continuous" for item in program.variables)
-    timed = capped(options, limit_s * SHARE) if whole else dict(options)
+    timed = capped(options, limit_s * _share(program))
     return {**timed, DEADLINE: time.monotonic() + limit_s * LAST}
 
 
@@ -174,7 +179,8 @@ class HighsAdapter:
             document = {"solver": solver, **_solution(program, outcome), **more}
             atomic_write(output, encode_json(document))
 
-        options = _timed(program, options_for(program.settings), read_time_limit(workdir))
+        limit_s = read_time_limit(workdir)
+        options = _timed(program, options_for(program.settings), limit_s)
         try:
             outcome = solve(program, options=options, stop=cancel.is_set, on_plan=write)
         except SolverStopped as stopped:
@@ -183,11 +189,12 @@ class HighsAdapter:
             if stopped.condition != "maxTimeLimit":
                 raise
             own = program.settings.time_limit
-            raise NoPlanInTime(own is not None and own == options.get("time_limit")) from stopped
+            raise NoPlanInTime(comes_first(own, limit_s, _share(program))) from stopped
         if cancel.is_set():
             remove(output)
             return
         if program.trade_off is not None and outcome.status in ("optimal", "feasible"):
+            write(outcome)
             trade_off = self._trade_off(program, options, cancel)
             if cancel.is_set():
                 remove(output)
@@ -201,14 +208,12 @@ class HighsAdapter:
         self, program: LinearProgram, options: Mapping[str, object], cancel: CancelToken
     ) -> dict[str, Any]:
         """The front of ``program``'s trade-off (#349), for ``summary.json``: ``proven`` for
-        each point of ``front``, and how many solves a limit ended with no plan (#814)."""
+        each point of ``front``, and how many solves it is short of (#814)."""
         from ithax.engines.optimize.front import front
 
         assert program.trade_off is not None
-        stopped: list[None] = []
-        points = front(
-            program, options, stop=cancel.is_set, on_stopped=lambda: stopped.append(None)
-        )
+        stopped: list[int] = []
+        points = front(program, options, stop=cancel.is_set, on_stopped=stopped.append)
         ids = ["objective", *(goal.id for goal in program.trade_off.goals)]
         return {
             "method": program.trade_off.method,
@@ -218,7 +223,7 @@ class HighsAdapter:
                 for point in points
             ],
             "proven": [point.proven for point in points],
-            "stopped": len(stopped),
+            "stopped": sum(stopped),
         }
 
     def collect(self, workdir: Path) -> Results:

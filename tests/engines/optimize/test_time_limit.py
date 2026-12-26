@@ -15,12 +15,15 @@ import random
 import threading
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pyomo.contrib.solver.common.factory import SolverFactory
 
+from ithax.engines.optimize import front as optimize_front
 from ithax.engines.optimize import solver
 from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
 from ithax.engines.optimize.front import front
@@ -31,6 +34,7 @@ from ithax.engines.time_limit import (
     LIMIT_FILE,
     SHARE,
     NoPlanInTime,
+    comes_first,
     read_time_limit,
     write_time_limit,
 )
@@ -214,6 +218,14 @@ def test_a_limit_before_any_plan_says_so(
     assert not (tmp_path / SOLUTION_FILE).exists()
 
 
+def test_the_limit_to_raise_is_the_one_that_came_first() -> None:
+    """Review of PR #1015: a model's 3,600 s never ends a solve of a run of 600 s."""
+    assert not comes_first(None, 600.0, LAST)
+    assert not comes_first(3600.0, 600.0, LAST)
+    assert comes_first(540.0, 600.0, LAST)
+    assert comes_first(3600.0, None, LAST)
+
+
 def test_a_trade_off_keeps_the_points_that_a_gap_or_a_limit_stopped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -232,11 +244,12 @@ def test_a_trade_off_keeps_the_points_that_a_gap_or_a_limit_stopped(
         return solver._unproven(first(*given, **more))
 
     monkeypatch.setattr(solver, "_attempt", attempt)
-    stopped: list[None] = []
-    points = front(program, on_stopped=lambda: stopped.append(None))
+    stopped: list[int] = []
+    points = front(program, on_stopped=stopped.append)
     assert points
     assert not any(point.proven for point in points)
-    assert len(stopped) == 1
+    # The solve with no plan, and the two that did not prove a goal's best value.
+    assert sum(stopped) == 3
     assert len(points) <= len(whole)
 
 
@@ -268,6 +281,94 @@ def test_a_front_s_solves_share_the_time_left(
     assert len(seen) == 7
     assert seen[0] == pytest.approx(100, abs=5)
     assert seen[-1] > 600
+
+
+def test_a_payoff_row_is_proven_only_when_both_its_solves_are(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #1015: the second solve proves its plan the best beside the value the first
+    one found, which another plan may beat; and the front then ends before the goal's best."""
+    HighsAdapter().translate(loaded(two_goals(points=2)), None, tmp_path)
+    program = read_input(tmp_path)
+    real = solver.solve
+    asked: list[int] = []
+
+    def stopped_early(*given: Any, **more: Any) -> Any:
+        """The first solve ends with x 0 and y 9, at 27 where the best is 3."""
+        asked.append(1)
+        found = real(*given, **more)
+        if len(asked) > 1:
+            return found
+        return replace(found, status="feasible", objective=27.0, values={"x": 0.0, "y": 9.0})
+
+    monkeypatch.setattr("ithax.engines.optimize.front.solve", stopped_early)
+    short: list[int] = []
+    solves = optimize_front._Solves({}, lambda: False, short.append, 4)
+    rows = optimize_front._payoff(program, optimize_front._goals(program), solves)
+    assert [row.proven for row in rows] == [False, True]
+    assert short == [1]
+
+
+def test_a_trade_off_starts_no_solve_after_the_run_s_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of PR #1015: a thousand solves of 0 s, each built first, outlasted the run."""
+    HighsAdapter().translate(loaded(two_goals(points=30)), None, tmp_path)
+    program = read_input(tmp_path)
+    clock = [0.0]
+    monkeypatch.setattr(
+        "ithax.engines.optimize.front.time", SimpleNamespace(monotonic=lambda: clock[0])
+    )
+    real = solver.solve
+    asked: list[int] = []
+
+    def slow(*given: Any, **more: Any) -> Any:
+        asked.append(1)
+        clock[0] += 10.0
+        more["options"] = {}
+        return real(*given, **more)
+
+    monkeypatch.setattr("ithax.engines.optimize.front.solve", slow)
+    short: list[int] = []
+    points = front(program, {DEADLINE: 65.0}, on_stopped=short.append)
+    assert len(asked) == 7  # the last one started at 60 s
+    assert sum(short) == 4 + 30 - 7
+    assert points and all(point.proven for point in points)
+    asked.clear()
+    assert front(program, {DEADLINE: 0.0}, on_stopped=short.append) == []
+    assert asked == []
+
+
+def test_the_plan_is_written_before_the_trade_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def written(*_: object, **__: object) -> list[object]:
+        found = json.loads((tmp_path / SOLUTION_FILE).read_text(encoding="utf-8"))
+        assert found["status"] == "optimal" and "trade_off" not in found
+        return []
+
+    monkeypatch.setattr(optimize_front, "front", written)
+    assert ran(two_goals(), tmp_path, 100.0)["trade_off"]["front"] == []
+
+
+def test_a_broken_plan_whose_next_solve_ran_out_of_time_is_e192(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not E524, which blames the model's numbers (review of PR #1015)."""
+    real = solver._attempt
+    asked: list[int] = []
+
+    def attempt(*given: Any, **more: Any) -> Any:
+        asked.append(1)
+        if len(asked) > 1:
+            raise SolverStopped("maxTimeLimit")
+        return real(*given, **more)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    monkeypatch.setattr(solver, "_sound", lambda *_: False)
+    with pytest.raises(NoPlanInTime):
+        ran(_one_goal(), tmp_path, 100.0)
+    assert len(asked) > 1
 
 
 def test_the_summary_says_which_points_are_proven(tmp_path: Path) -> None:

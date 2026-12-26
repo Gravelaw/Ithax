@@ -90,21 +90,21 @@ describe("a front with plans that are not proven (issue 814)", () => {
     return front;
   }
 
-  it("says how many came from a solve that stopped, and how many found none", () => {
+  it("says how many came from a solve that ended early, and how many are missing", () => {
     expect(partly([true, false, false], 0).points.map((point) => point.proven)).toEqual([
       true,
       false,
       false,
     ]);
     expect(unprovenText(partly([true, false, false], 0))).toBe(
-      "2 of these plans came from a solve that stopped at its limit, so a better plan may exist.",
+      "2 of these plans came from a solve that ended before it proved its plan the best, so a better plan may exist.",
     );
     expect(unprovenText(partly([true, true, true], 1))).toBe(
-      "1 solve reached a limit before it found a plan, so the trade-off may miss plans.",
+      "1 solve ended too early to be used, so the trade-off may miss plans.",
     );
     expect(unprovenText(partly([false, true, true], 2))).toBe(
-      "1 of these plans came from a solve that stopped at its limit, so a better plan may exist. " +
-        "2 solves reached a limit before they found a plan, so the trade-off may miss plans.",
+      "1 of these plans came from a solve that ended before it proved its plan the best, so a better plan may exist. " +
+        "2 solves ended too early to be used, so the trade-off may miss plans.",
     );
   });
 
