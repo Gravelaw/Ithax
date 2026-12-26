@@ -6,6 +6,7 @@
 raises: what is wrong with one is an issue at its place.
 """
 
+from ithax.calculators.bolts import BOLTED_JOINT
 from ithax.calculators.calculator import Answer, Calculation, Calculator, Citation, Table, Value
 from ithax.calculators.comparing import COMPARE_GROUPS
 from ithax.calculators.decisions import DECISION_TREE
@@ -54,5 +55,6 @@ _LISTED = (
     INVESTMENT,
     DECISION_TREE,
     SHAFT_FATIGUE,
+    BOLTED_JOINT,
 )
 CALCULATORS: dict[str, Calculator] = {item.kind: item for item in _LISTED}
