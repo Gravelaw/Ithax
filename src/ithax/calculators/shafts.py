@@ -138,8 +138,8 @@ def _not_shown(shaft: _Shaft, repeats: float | None, limit: float) -> tuple[str,
     turns = math.fsum(n for _, n in shaft.schedule)
     if min(turns, turns if repeats is None else repeats * turns) < _SHORT:
         told.append(
-            f"Below about {_SHORT:,} cycles the steel yields at its notches: so short a life asks "
-            "for an analysis of the strain there, which this is not."
+            f"Below about {_SHORT:,} cycles the steel may yield at its notches: where it does, the "
+            "strain there needs an analysis, which this is not."
         )
     if repeats is None:
         told.append(
