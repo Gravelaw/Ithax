@@ -271,6 +271,22 @@ describe("the canvas's session with the service", () => {
     expect(fake.requested("GET", MODEL)).toHaveLength(1);
   });
 
+  it("validates only once a write has its answer (issue 589)", async () => {
+    const { fake, session } = setup();
+    session.start();
+    await vi.advanceTimersByTimeAsync(VALIDATE_MS);
+    const checks = fake.requested("POST", VALIDATE).length;
+    const release = fake.holdWrites();
+    const pending = write(session, [label("till", "T")]);
+    fake.sockets[0]?.emit({ type: "data", file: "a.csv", change: "imported", client: "ui" });
+    await vi.advanceTimersByTimeAsync(4 * VALIDATE_MS);
+    expect(fake.requested("POST", VALIDATE)).toHaveLength(checks);
+    release();
+    await pending;
+    await vi.advanceTimersByTimeAsync(4 * VALIDATE_MS);
+    expect(fake.requested("POST", VALIDATE).length).toBeGreaterThan(checks);
+  });
+
   it("reloads and clears undo on a revision it did not write, and ignores its own", async () => {
     const { fake, service, session } = setup();
     session.start();
