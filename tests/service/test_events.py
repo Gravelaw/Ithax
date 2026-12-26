@@ -432,9 +432,37 @@ def test_a_run_listener_that_falls_behind_is_closed_the_same_way() -> None:
             for step in range(MAX_QUEUED_EVENTS + 1):
                 feed.progress("r", step / (MAX_QUEUED_EVENTS + 1), "")
             await asyncio.sleep(0)  # sleep: lets the loop run the queued deliveries
-            await runs._follow(socket, listener)  # type: ignore[arg-type]
+            await runs._follow(socket, listener, ())  # type: ignore[arg-type]
 
     asyncio.run(scenario())
+    assert socket.closed == (1013, "slow")
+
+
+def test_a_client_that_stops_reading_a_searchs_candidates_is_closed_too() -> None:
+    """Review of pull request 1045: the live numbers that open a stream are sent as the events
+    after them are, so a send of them that never ends does not keep the handler."""
+
+    class Slow(_Stuck):
+        async def send_json(self, data: Json) -> None:
+            if len(self.sent) == 2:
+                await super().send_json(data)
+            self.sent.append(data)
+
+    feed = RunFeed()
+    feed.begin("r")
+    for number in range(5):
+        feed.live_event("r", {"type": "candidate", "candidate": number})
+    socket = Slow(close_blocks=False)
+
+    async def scenario() -> None:
+        with feed.listen("r") as (snapshot, listener):
+            assert snapshot is not None
+            for step in range(MAX_QUEUED_EVENTS + 1):
+                feed.progress("r", step / (MAX_QUEUED_EVENTS + 1), "")
+            await asyncio.wait_for(runs._follow(socket, listener, snapshot.live), 10)  # type: ignore[arg-type]
+
+    asyncio.run(scenario())
+    assert [event["candidate"] for event in socket.sent] == [0, 1]
     assert socket.closed == (1013, "slow")
 
 

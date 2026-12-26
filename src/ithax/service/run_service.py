@@ -89,7 +89,7 @@ from ithax.service.errors import (
     ServiceError,
     malformed,
 )
-from ithax.service.events import ProjectEvents
+from ithax.service.events import Event, ProjectEvents
 from ithax.service.finding_settings import read_finding_settings
 from ithax.service.lifetime import Lifetime
 from ithax.service.model_store import ModelStore
@@ -410,6 +410,9 @@ class RunService:
     def _on_progress(self, run: ServiceRun, fraction: float, message: str) -> None:
         self.feed.progress(run.run_id, fraction, message)
 
+    def _on_live(self, run: LocalRun, event: Event) -> None:
+        self.feed.live_event(run.run_id, event)
+
     # --- starting ----------------------------------------------------------------------
 
     def submit(self, pid: str, experiment_id: str | None, target: str | None, client: str) -> str:
@@ -492,6 +495,7 @@ class RunService:
             adapters=self.adapters,
             on_state=self._on_state,
             on_progress=self._on_progress,
+            on_live=self._on_live,
             data=read_data_index(folder / DATA_FOLDER),
             remote=remote,
             reads=reads,

@@ -106,6 +106,13 @@ def test_main_runs_the_installed_adapter_named_in_the_manifest(tmp_path: Path) -
     assert main([str(engine), "--workers", "1"], stdout=out, stderr=err) == EXIT_DONE
     assert err.getvalue() == ""
     lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    # Each finished replication's metrics are beside its report (#116).
+    lives = [line.pop("live", None) for line in lines]
+    assert [None if live is None else live["scenario"] for live in lives] == [
+        None,
+        "default",
+        "default",
+    ]
     assert lines == [
         {"type": "progress", "fraction": 0.0, "message": "Scenario 1 of 1, replication 0 of 2"},
         {"type": "progress", "fraction": 0.5, "message": "Scenario 1 of 1, replication 1 of 2"},

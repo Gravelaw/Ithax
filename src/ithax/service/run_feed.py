@@ -18,13 +18,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
+from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ithax.runs.states import FINAL_STATES
 from ithax.service.events import Event, Listener
 
-__all__ = ["RunFeed", "Snapshot", "progress_event", "state_event"]
+__all__ = ["MAX_CANDIDATES", "RunFeed", "Snapshot", "progress_event", "state_event"]
+
+#: How many of a search's candidates a stream opened during it gets: the last ones.
+MAX_CANDIDATES = 1000
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,8 @@ class Snapshot:
     state: str
     fraction: float
     message: str
+    #: Each scenario's latest key numbers, then the search's candidates, in order (#116).
+    live: tuple[Event, ...] = ()
 
 
 def state_event(state: str) -> Event:
@@ -51,7 +57,13 @@ class _Live:
     state: str
     fraction: float = 0.0
     message: str = ""
+    numbers: dict[str, Event] = field(default_factory=dict)
+    candidates: deque[Event] = field(default_factory=lambda: deque(maxlen=MAX_CANDIDATES))
     listeners: list[Listener] = field(default_factory=list)
+
+    def snapshot(self) -> Snapshot:
+        live = (*self.numbers.values(), *self.candidates)
+        return Snapshot(self.state, self.fraction, self.message, live)
 
 
 class RunFeed:
@@ -75,7 +87,7 @@ class RunFeed:
         """The run's state and progress now; ``None`` when it is not live."""
         with self._lock:
             live = self._runs.get(run_id)
-            return None if live is None else Snapshot(live.state, live.fraction, live.message)
+            return None if live is None else live.snapshot()
 
     def progress(self, run_id: str, fraction: float, message: str) -> None:
         """A progress report of ``run_id``."""
@@ -86,6 +98,19 @@ class RunFeed:
             live.fraction, live.message = fraction, message
             for listener in live.listeners:
                 listener.deliver(progress_event(fraction, message))
+
+    def live_event(self, run_id: str, event: Event) -> None:
+        """A ``metrics`` or ``candidate`` event of ``run_id`` (``ithax.runs.live``)."""
+        with self._lock:
+            live = self._runs.get(run_id)
+            if live is None:
+                return
+            if event["type"] == "metrics":
+                live.numbers[event["scenario"]] = event
+            else:
+                live.candidates.append(event)
+            for listener in live.listeners:
+                listener.deliver(event)
 
     def state(self, run_id: str, state: str) -> None:
         """A state change of ``run_id``; a final state also drops the run."""
@@ -109,7 +134,7 @@ class RunFeed:
             live = self._runs.get(run_id)
             snapshot = None
             if live is not None:
-                snapshot = Snapshot(live.state, live.fraction, live.message)
+                snapshot = live.snapshot()
                 live.listeners.append(listener)
         try:
             yield snapshot, listener

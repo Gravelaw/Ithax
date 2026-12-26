@@ -37,7 +37,7 @@ from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import receive_task, send
 from ithax.runs.groups import lead_group
-from ithax.runs.reports import Report
+from ithax.runs.reports import Report, progress_report
 from ithax.runs.summary import build_summary
 from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER, write_summary, write_tables
 from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
@@ -152,7 +152,7 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
     """Every step in turn, none after a cancel but keeping what had finished; how it ended."""
 
     def report(progress: Progress) -> None:
-        send(connection, Report("progress", progress.fraction, progress.message))
+        send(connection, progress_report(progress))
 
     step = "translate"
     try:

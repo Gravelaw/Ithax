@@ -29,7 +29,7 @@ from ithax.engines.pool import keeping_workers
 from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import ChildLink, receive_task, send
-from ithax.runs.reports import Report, UnreadableReport
+from ithax.runs.reports import Report, UnreadableReport, progress_report
 from ithax.runs.run_child import HELD_RESULTS, RunTask, child_steps, hold_results
 from ithax.runs.scenario_search import run_experiment_search
 from ithax.runs.summary import build_summary
@@ -121,7 +121,7 @@ class _Driver:
         return self.search() if search else self.single()
 
     def report(self, progress: Progress) -> None:
-        send(self.connection, Report("progress", progress.fraction, progress.message))
+        send(self.connection, progress_report(progress))
 
     def ask_run(self, folder: str, report: Callable[[Progress], None]) -> None:
         """Has the service run ``engine/<folder>`` (``""``: ``engine/``) and waits for it."""
