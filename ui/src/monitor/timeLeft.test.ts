@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import { whenText } from "../results/display";
 import { aRun, RID } from "../test/runs";
 import { runNames, sizeText } from "./runNames";
-import { isEven, leftText, repeatsOf, secondsLeft, tookSeconds } from "./timeLeft";
+import { isEven, leftText, paceOf, secondsLeft, tookSeconds } from "./timeLeft";
 
-const ONE = { count: 100, atOnce: 1 };
+const ONE = { kind: "steady" } as const;
+const rounds = (count: number, atOnce: number, hasOptions = false) =>
+  ({ kind: "rounds", count, atOnce, hasOptions }) as const;
 
 /** When each of `durations` ends, `atOnce` going on together. */
 function ends(durations: readonly number[], atOnce: number): number[] {
@@ -37,13 +39,13 @@ describe("the time left", () => {
   });
 
   it("counts the rounds of repeat runs that go on at once", () => {
-    const ten = { count: 10, atOnce: 8 };
+    const ten = rounds(10, 8);
     // The first of a round of eight says that all are nearly done, and that one more round comes.
     expect(secondsLeft(100, 0.1, 0, ten)).toBe(100);
     expect(secondsLeft(110, 0.8, 0, ten)).toBe(110);
     expect(secondsLeft(200, 0.9, 0, ten)).toBeCloseTo(6.25);
     // All go on at once: the first to end says only that the end is near.
-    expect(secondsLeft(100, 0.25, 0, { count: 4, atOnce: 8 })).toBeNull();
+    expect(secondsLeft(100, 0.25, 0, rounds(4, 8))).toBeNull();
   });
 
   it.each([
@@ -58,19 +60,27 @@ describe("the time left", () => {
     const half = Math.ceil(count / 2);
     const now = times[half - 1] ?? 0;
     const truth = (times.at(-1) ?? 0) - now;
-    const left = secondsLeft(now, half / count, 0, { count, atOnce }) ?? 0;
+    const left = secondsLeft(now, half / count, 0, atOnce === 1 ? ONE : rounds(count, atOnce)) ?? 0;
     expect(left / truth).toBeGreaterThan(0.5);
     expect(left / truth).toBeLessThan(2);
   });
 
+  it("says no less than the share does where another option may take longer", () => {
+    // Ten repeat runs of 100 s are done, then ten of 300 s, eight at once.
+    expect(secondsLeft(280, 0.5, 80, rounds(20, 8))).toBe(20);
+    expect(secondsLeft(280, 0.5, 80, rounds(20, 8, true))).toBe(120);
+  });
+
   it("needs to know how many repeat runs go on at once", () => {
     const replicating = { started: "", ended: null, at_once: 4 };
-    expect(repeatsOf(aRun({ size, replicating }))).toEqual({ count: 30, atOnce: 4 });
-    expect(repeatsOf(aRun({ size, replicating: { ...replicating, at_once: null } }))?.atOnce).toBe(
-      1,
+    expect(paceOf(aRun({ size, replicating }))).toEqual(rounds(30, 4));
+    expect(paceOf(aRun({ size: { ...size, scenarios: 2 }, replicating }))).toEqual(
+      rounds(60, 4, true),
     );
-    expect(repeatsOf(aRun({ size, replicating: null }))).toBeNull();
-    expect(repeatsOf(aRun({ size: null, replicating }))).toBeNull();
+    expect(paceOf(aRun({ size, replicating: { ...replicating, at_once: null } }))).toEqual(ONE);
+    expect(paceOf(aRun({ size: { ...size, replications: null }, replicating }))).toEqual(ONE);
+    expect(paceOf(aRun({ size, replicating: null }))).toBeNull();
+    expect(paceOf(aRun({ size: null, replicating }))).toBeNull();
   });
 
   it("is within a factor of two half way through a minute whose pace is uneven", () => {
@@ -137,6 +147,9 @@ describe("what a run is called", () => {
     expect(sizeText(aRun({ size: { ...size, scenarios: 2, replications: 1 } }))).toBe(
       "2 options, 1 repeat run each",
     );
+    const fixed = { ...size, replications: null };
+    expect(sizeText(aRun({ size: fixed }))).toBe("one run");
+    expect(sizeText(aRun({ size: { ...fixed, scenarios: 3 } }))).toBe("3 options");
     expect(sizeText(aRun({ size: search }))).toBe("a search");
     expect(sizeText(aRun({ size: { ...search, scenarios: 3 } }))).toBe(
       "a search for each of 3 options",

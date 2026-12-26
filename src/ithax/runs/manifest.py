@@ -134,7 +134,8 @@ def new_manifest(
     ``None`` and its ``scenario_ids`` empty (AKS-108). A search run adds ``optimizer``
     (AKS-109). ``target`` is the run target the run was started on (AKS-112: the
     request's, when it gave one). ``fidelity`` is the run's ``run.fidelity`` (#253),
-    ``replications`` those each scenario is to have (#592)."""
+    ``replications`` those each scenario of a run with an experiment is to have, ``None`` for a
+    deterministic one (#592)."""
     info = generator_info()
     manifest: dict[str, Any] = {
         "run_id": run_id,
@@ -158,7 +159,7 @@ def new_manifest(
         "data_files": [dict(entry) for entry in data_files],
         "fidelity": fidelity,
     }
-    if replications is not None:
+    if experiment_id is not None:
         manifest["replications"] = replications
     if optimizer is not None:
         manifest["optimizer"] = dict(optimizer)

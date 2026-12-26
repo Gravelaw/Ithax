@@ -625,7 +625,11 @@ def test_the_summary_is_summary_json_with_its_findings_and_issues(
 
 def test_a_deterministic_run_has_no_repeat_runs(client: TestClient) -> None:
     pid = project(client, SYSTEM_DYNAMICS, "system_dynamics")
-    assert wait_state(client, start(client, pid), *FINAL)["size"] is None
+    assert wait_state(client, start(client, pid), *FINAL)["size"] == {
+        "scenarios": 1,
+        "replications": None,
+        "search": False,
+    }
 
 
 def test_the_summary_says_when_the_model_has_changed_since(client: TestClient) -> None:

@@ -13,14 +13,17 @@ either would warn of a change that has none.
 ## Decision
 
 - The service compares the run's `model.json` with the project's, without what no run reads: a
-  component's `ui` and `label`, `meta`, `format_version`, `run.target`, and every experiment but the
+  component's `ui` and `label`, a `description`, `meta`, `format_version`, `run.target`, and every experiment but the
   run's. `GET .../summary` gives the answer as `model_changed`.
 - It is `null`, and nothing is said, for a chain's member, whose model was made from the chain's,
   and where a file cannot be read.
 - A data file imported again under the same name is not looked at: its digest is in the run's
   manifest, so this can follow if it is asked for.
-- The time left is told for a run of repeat runs only. A search, a chain and a plan show the time
-  taken.
+- The time left is told for a run of repeat runs or a deterministic one. A search, a chain and a
+  plan show the time taken.
+- Where repeat runs go on at once, they are counted in rounds: by the share done alone, the first
+  of eight to finish would say that eight times what is left is left. An option that takes longer
+  than those before it can't be foreseen, so the time left then rises as its repeat runs finish.
 - The notice on every other screen that a run goes on is the top bar's chip (#845), so the rail has
   no mark of its own.
 

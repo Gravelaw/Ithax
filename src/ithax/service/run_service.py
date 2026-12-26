@@ -193,11 +193,15 @@ def _replicating(value: object) -> dict[str, Any] | None:
 
 def _size(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
     """How much a run of an experiment is, as the run endpoints show it (#592): ``{scenarios,
-    replications, search}``, the replications each scenario is to have; ``None`` for a run without
-    an experiment, one from before #592, or a record changed outside the product."""
-    replications = whole_in(manifest.get("replications"), 1, MAX_WHOLE)
+    replications, search}``, the replications each scenario is to have, ``None`` for a
+    deterministic run; ``None`` for a run without an experiment, one from before #592, or a
+    record changed outside the product."""
+    told = manifest.get("replications", 0)
+    replications = whole_in(told, 1, MAX_WHOLE)
     scenarios = manifest.get("scenario_ids")
-    if replications is None or not isinstance(scenarios, list) or not scenarios:
+    if (told is not None and replications is None) or not isinstance(scenarios, list):
+        return None
+    if not scenarios:
         return None
     search = manifest.get("optimizer") is not None
     return {"scenarios": len(scenarios), "replications": replications, "search": search}

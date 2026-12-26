@@ -37,6 +37,9 @@ export function sizeText({ size, chain, experiment_id }: Run): string {
       ? `a search for each of ${counted(size.scenarios)} options`
       : "a search";
   }
+  if (size.replications === null) {
+    return size.scenarios > 1 ? plural(size.scenarios, "option") : "one run";
+  }
   const each = plural(size.replications, "repeat run");
   return size.scenarios > 1 ? `${plural(size.scenarios, "option")}, ${each} each` : each;
 }

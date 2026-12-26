@@ -157,6 +157,36 @@ describe("the time a run takes and the list of runs (issue 592)", () => {
     expect(fake.requested("GET", `/v1/runs/${RID}`)).toHaveLength(1);
   });
 
+  it("asks again for how many repeat runs go on at once after the service was not reached", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const started = new Date(Date.now() - 400_000).toISOString();
+      const four = { scenarios: 1, replications: 4, search: false };
+      const run = aRun({ state: "running", started, ended: null, size: four });
+      let asked = 0;
+      const replicating = { started, ended: null, at_once: 1, at_most: null };
+      const fake = new FakeService()
+        .answer("GET /v1/projects/p1/runs", [run])
+        .on(`GET /v1/runs/${RID}`, () => {
+          asked += 1;
+          return asked === 1 ? "unreachable" : { status: 200, body: { ...run, replicating } };
+        });
+      monitor(fake);
+      const socket = await runSocket(fake);
+      act(() => {
+        socket.emit({ type: "state", state: "running" });
+        socket.emit({ type: "progress", fraction: 0.5, message: "" });
+      });
+      await waitFor(() => expect(asked).toBe(1));
+      expect(screen.queryByText(/ left\./)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(await screen.findByText(/About .* left\./)).toBeVisible();
+      expect(asked).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lists the newest first, by when it started, its experiment and how much it is", async () => {
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
       aRun({ run_id: OLD, created: OLD_AT, size: { ...size, scenarios: 1 } }),

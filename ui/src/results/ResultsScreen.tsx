@@ -15,7 +15,7 @@
  */
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import {
   FINAL_STATES,
@@ -26,7 +26,7 @@ import {
 } from "../api/types";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
-import { undoSteps, useSession } from "../canvas/useSession";
+import { undoSteps, useRunFeed, useSession } from "../canvas/useSession";
 import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
@@ -158,6 +158,8 @@ interface Loaded {
   run: Run;
   body: SummaryBody;
   replications: ApiResult<TableRow[]> | null;
+  /** The model's revision when the summary was asked for, `null` if it was not known. */
+  readAt: number | null;
 }
 
 /** One run's results; `key` it by the run id. */
@@ -175,6 +177,9 @@ function RunResults({
   const [problem, setProblem] = useState<ApiResult<unknown> | null>(null);
   const [notDone, setNotDone] = useState<Run | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const feed = useRunFeed(client, project.id);
+  const revision = useRef(feed.revision);
+  revision.current = feed.revision;
 
   useEffect(() => {
     let open = true;
@@ -189,6 +194,7 @@ function RunResults({
         setNotDone(run.data);
         return;
       }
+      const readAt = revision.current;
       const summary = await client.getSummary(rid);
       if (!open) return;
       if (summary.kind !== "ok") {
@@ -197,7 +203,7 @@ function RunResults({
       }
       const simulated = kindOf(summary.data.summary) !== "optimization";
       const replications = simulated ? await client.getTable(rid, "replications") : null;
-      if (open) setLoaded({ run: run.data, body: summary.data, replications });
+      if (open) setLoaded({ run: run.data, body: summary.data, replications, readAt });
     })();
     return () => {
       open = false;
@@ -243,7 +249,9 @@ function RunResults({
       </Waiting>
     );
   }
-  return <Shown client={client} project={project} rid={rid} loaded={loaded} onGo={onGo} />;
+  return (
+    <Shown client={client} project={project} rid={rid} loaded={loaded} feed={feed} onGo={onGo} />
+  );
 }
 
 function Shown({
@@ -251,12 +259,14 @@ function Shown({
   project,
   rid,
   loaded,
+  feed,
   onGo,
 }: {
   client: ApiClient;
   project: Project;
   rid: string;
   loaded: Loaded;
+  feed: ReturnType<typeof useRunFeed>;
   onGo: (route: Route) => void;
 }) {
   // The run of a lesson's exercise shows the prediction and the explanation first (AKS-124).
@@ -373,6 +383,8 @@ function Shown({
         client={client}
         pid={project.id}
         rid={rid}
+        feed={feed}
+        readAt={loaded.readAt}
         isModelChanged={body.model_changed === true}
         onGo={onGo}
       />

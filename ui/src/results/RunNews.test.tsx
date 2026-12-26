@@ -3,6 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Run } from "../api/types";
+import { useRunFeed } from "../canvas/useSession";
 import { FakeService } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
 import { newerRun, RESTS_MS, RunNews } from "./RunNews";
@@ -12,12 +13,18 @@ const done = aRun({ run_id: "done" });
 const failed = aRun({ run_id: "failed", state: "failed" });
 const member = { id: "a", experiment_id: "base", run_id: "going", reused: false };
 
-function news(runs: readonly Run[], isModelChanged = false) {
+function News({
+  client,
+  ...rest
+}: Pick<Parameters<typeof RunNews>[0], "client" | "isModelChanged" | "readAt" | "onGo">) {
+  return <RunNews client={client} pid="p1" rid={RID} feed={useRunFeed(client, "p1")} {...rest} />;
+}
+
+function news(runs: readonly Run[], isModelChanged = false, readAt: number | null = null) {
   const fake = new FakeService().answer("GET /v1/projects/p1/runs", runs);
   const go = vi.fn();
-  render(
-    <RunNews client={fake.client()} pid="p1" rid={RID} isModelChanged={isModelChanged} onGo={go} />,
-  );
+  const client = fake.client();
+  render(<News client={client} isModelChanged={isModelChanged} readAt={readAt} onGo={go} />);
   return { fake, go, user: userEvent.setup() };
 }
 
@@ -77,4 +84,21 @@ it("says so as the model changes, and no longer once an undo brings back the one
   expect(fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(1);
   change(6, false);
   await vi.waitFor(() => expect(screen.queryByText(told)).toBeNull(), { timeout: 3 * RESTS_MS });
+});
+
+it("asks again when the model changed after the summary was read, before it was shown", async () => {
+  const { fake } = news([aRun()], false, 3);
+  fake.answer(`GET /v1/runs/${RID}/summary`, {
+    summary: {},
+    findings: [],
+    issues: [],
+    model_changed: true,
+  });
+  await vi.waitFor(() => expect(fake.sockets).toHaveLength(1));
+  act(() => fake.sockets[0]?.emit({ type: "model", revision: 4, client: null }));
+  expect(
+    await screen.findByText(/The model has changed since this run/, undefined, {
+      timeout: 3 * RESTS_MS,
+    }),
+  ).toBeVisible();
 });

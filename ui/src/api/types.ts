@@ -429,7 +429,7 @@ export interface Run {
   partial?: { finished: number; planned: number } | null;
   /** How much the run is: its options, the repeat runs each is to have, and whether it is a
    * search (issue 592); `null` or absent for a run with no experiment and for an older one. */
-  size?: { scenarios: number; replications: number; search: boolean } | null;
+  size?: { scenarios: number; replications: number | null; search: boolean } | null;
   error: Issue | null;
   /** A chain run's members in order (spec 5 "Combining engines"), `null` for any other run. */
   chain?: { members: ChainMember[] } | null;

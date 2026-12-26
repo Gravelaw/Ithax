@@ -7,7 +7,6 @@ import type { ApiClient } from "../api/client";
 import { FINAL_STATES, type Run } from "../api/types";
 import { startedRuns } from "../app/RunChip";
 import type { Route } from "../app/router";
-import { useRunFeed } from "../canvas/useSession";
 
 /** The newest run started after `rid`, one that goes on before one that is done; `null` when
  * there is none, or when `rid` is not in the list. */
@@ -28,10 +27,11 @@ function useModelChanged(
   client: ApiClient,
   rid: string,
   revision: number | null,
+  read: number | null,
   isChanged: boolean,
 ): boolean {
   const [changed, setChanged] = useState(isChanged);
-  const asked = useRef<number | null>(null);
+  const asked = useRef<number | null>(read);
   useEffect(() => {
     if (revision === null || revision === asked.current) return;
     const isFirst = asked.current === null;
@@ -54,17 +54,23 @@ export function RunNews({
   client,
   pid,
   rid,
+  feed,
+  readAt,
   isModelChanged,
   onGo,
 }: {
   client: ApiClient;
   pid: string;
   rid: string;
+  /** The project's events (`useRunFeed`), heard since before the summary was read. */
+  feed: { changes: number; revision: number | null };
+  /** The model's revision when the summary was asked for, `null` if it was not known. */
+  readAt: number | null;
   isModelChanged: boolean;
   onGo: (route: Route) => void;
 }) {
-  const { changes, revision } = useRunFeed(client, pid);
-  const hasChanged = useModelChanged(client, rid, revision, isModelChanged);
+  const { changes, revision } = feed;
+  const hasChanged = useModelChanged(client, rid, revision, readAt, isModelChanged);
   const [newer, setNewer] = useState<Run | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run event asks for the runs again
   useEffect(() => {

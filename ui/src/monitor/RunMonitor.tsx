@@ -28,8 +28,8 @@ import {
   isEven,
   LEAST_SHARE,
   leftText,
-  type Repeats,
-  repeatsOf,
+  type Pace,
+  paceOf,
   secondsLeft,
   tookSeconds,
 } from "./timeLeft";
@@ -64,6 +64,9 @@ export const STATE_WORDS: Readonly<Record<RunState, string>> = {
 export function hasResults(run: Run): boolean {
   return run.state === "done" || Boolean(run.partial);
 }
+
+/** How long after a run could not be read it is asked for again. */
+const ASK_AGAIN_MS = 5000;
 
 const UNFINISHED: readonly RunState[] = ["queued", "running"];
 
@@ -274,16 +277,16 @@ function tookText(run: Run): string {
 }
 
 /** The time since `since`, a time the service gave, told second by second, and the time left by
- * its `progress` where its `repeats` are known. A screen reader reads
+ * its `progress` where its `pace` is known. A screen reader reads
  * them when it comes to them, and is not told each second. */
 function Elapsed({
   since,
   progress,
-  repeats,
+  pace,
 }: {
   since: string;
   progress: Progress;
-  repeats: Repeats | null;
+  pace: Pace | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -292,9 +295,9 @@ function Elapsed({
   }, []);
   const seconds = (now - Date.parse(since)) / 1000;
   const left =
-    repeats === null
+    pace === null
       ? null
-      : secondsLeft(seconds, progress.fraction, Math.max(0, now - progress.at) / 1000, repeats);
+      : secondsLeft(seconds, progress.fraction, Math.max(0, now - progress.at) / 1000, pace);
   return (
     <>
       <span role="timer" className="elapsed">
@@ -387,15 +390,20 @@ function RunView({
   useEffect(() => {
     if (!isAsking) return;
     let open = true;
-    void client.getRun(rid).then((result) => {
-      if (open && result.kind === "ok") setRead(result.data);
-    });
+    let again: number | undefined;
+    const ask = async () => {
+      const result = await client.getRun(rid);
+      if (!open) return;
+      if (result.kind === "ok") setRead(result.data);
+      else again = window.setTimeout(ask, ASK_AGAIN_MS);
+    };
+    void ask();
     return () => {
       open = false;
+      window.clearTimeout(again);
     };
   }, [client, rid, isAsking]);
-  const repeats =
-    run !== null && isEven(run) ? (repeatsOf(run) ?? (read && repeatsOf(read))) : null;
+  const pace = run !== null && isEven(run) ? (paceOf(run) ?? (read && paceOf(read))) : null;
 
   const limit = run?.time_limit_s ?? null;
   const percent = Math.round(progress.fraction * 100);
@@ -447,7 +455,7 @@ function RunView({
       </p>
       {progress.state === "running" && run?.started ? (
         <p className="muted">
-          Running for <Elapsed since={run.started} progress={progress} repeats={repeats} />
+          Running for <Elapsed since={run.started} progress={progress} pace={pace} />
           {limit === null ? "" : ` It is stopped after ${quantity(limit, "s")}.`}
         </p>
       ) : null}
