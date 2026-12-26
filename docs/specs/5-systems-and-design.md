@@ -404,11 +404,6 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
-- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
-
 2026-12-26, version 0.19, M23f closed (#1047):
 
 - 2026-12-26, agents as arrays and their step (#1033, M23f; `docs/decisions/2026-12-26-agents-as-one-array.md`): "Agent-based models": the agents of a replication are one NumPy array, with the same counts; Steps that are too long, a run is checked at half its step with chance left out.

@@ -200,15 +200,6 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Releases" says that the beta comes after M21c and M21b, whose order changed.
-- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): new domains start beside release 1.0.
-- 2026-12-25, the expert council's second round (owner request; `docs/decisions/2026-12-25-every-domain-planned.md`): "Scope and build order" says that every domain has a place, what Ithax can and cannot be better at, and which two facts are shown for each domain.
-- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Scope and build order", "Platform and hardware" and "Risks and open items" say that Windows runs natively, a preview before the beta and an installer in M27, with WSL 2 as the fallback.
-- 2026-12-25, owner decision (#849; `docs/decisions/2026-12-25-what-release-1-0-holds.md`): "Scope and build order" says what release 1.0 holds.
-- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`): "Scope and build order" says how one set of modules serves many industries, and names what Ithax does not try to be the best at; "AI access" says that what an assistant reads goes to its provider.
-
 - 2026-12-24, stale sentences (#577, M23h; the plan review of 2026-12-17, "Spec fixes"; no behaviour changes): "Releases" names the pre-releases at each milestone's close and the beta checkpoint, as the owner decided on 2026-12-17 (`docs/decisions/2026-12-17-replan-releases.md`). Version 0.8.
 - 2026-12-17, the product review's redesigns (`docs/decisions/2026-12-17-ux-redesigns.md`): "Product principles" adds principle 7, answer first and in the user's words; "Success measures" says what the walkthroughs count for cognitive load, with the first informal reading. Version 0.7.
 - 2026-12-17, stale sentences (replan, spec drift): "Licence and community" and "Risks and open items" send a new record to `docs/decisions/`, since `docs/DECISIONS.md` is frozen (#244); the open items for the Phase 3 order and the engine research are ticked (#315, #121). Version 0.6.

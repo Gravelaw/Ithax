@@ -560,11 +560,6 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-26, the larger drawing (#1064, M21c; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`, a reading): "Build mode", Continue, names the side panel's model view, since the panel is closed with nothing selected.
-- 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
-
 2026-11-05, version 0.3, spec review council:
 
 - C24 (PRD-6, PRD-7, SIM-18, ARCH-19, SIM-8, PRD-14, TEST-18, SIM-17): template table with blocks and scope; Phase 1 scope sentence; summary findings aligned; Build mode form; `expected.json` sources.

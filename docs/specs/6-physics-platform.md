@@ -536,13 +536,6 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): the guide's milestones replace #315's placeholders, and M51 may start before the Phase 2 release.
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
-- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
-- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
-
 2026-12-26, version 0.4, M37 closed (#992):
 
 - 2026-12-26, M37 closed (#992): the acceptance row of the rolling calculators names its tests.

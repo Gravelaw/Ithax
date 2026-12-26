@@ -13,6 +13,7 @@ from ithax.model.migration import FORMAT_VERSION
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import reflow_specs  # noqa: E402
+import spec_changes  # noqa: E402
 
 CLAUDE_MD = ROOT / "CLAUDE.md"
 BUILD_GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
@@ -307,6 +308,11 @@ def repeated_openings(text: str) -> list[str]:
                 found.append(lead.group(0))
             lead_ins.add(lead.group(1))
     return found
+
+
+def test_the_change_notes_of_the_specs_are_in_order() -> None:
+    """A note is a file of its own, never a line in the spec's list, where each conflicts (#902)."""
+    assert spec_changes.problems(SPECS) == []
 
 
 @pytest.mark.parametrize("spec", sorted(SPECS.glob("*.md")), ids=lambda path: path.name)
