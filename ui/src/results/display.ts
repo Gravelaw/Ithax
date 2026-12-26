@@ -78,6 +78,8 @@ export function exactQuantity(value: unknown): string | null {
 
 /** The start of the shares of its time that a station spends in each state (issue 820). */
 export const STATE = "state.";
+/** The share of its available time that a station works: only the bottleneck finding asks for it. */
+const WORKING = ".utilization.working";
 
 const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 
@@ -158,7 +160,7 @@ export function timeUnit(seconds: number): readonly [string, number] {
 
 /** Whether a metric is a share of time, shown as a percentage. */
 export function isState(metric: string): boolean {
-  return metric.includes(`.${STATE}`);
+  return metric.includes(`.${STATE}`) || metric.endsWith(WORKING);
 }
 
 /** Whether a share is more than the rounding of a sum of shares. */
@@ -268,6 +270,7 @@ export function whenText(iso: string): string {
 const STATISTICS: Readonly<Record<string, string>> = {
   "wait.mean": "average wait",
   utilization: "busy share",
+  "utilization.working": "share of available time working",
   throughput: "throughput",
   "cycle_time.mean": "average time in the system",
   availability: "availability",

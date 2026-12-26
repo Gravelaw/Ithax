@@ -1380,11 +1380,13 @@ def test_the_bottleneck_is_the_station_that_works_most_not_a_blocked_one() -> No
     summary, model = read_run("bottleneck_fires")
     metrics = summary["scenarios"]["default"]["metrics"]
 
-    def spent(server: str, utilization: float, **shares: float) -> None:
-        metrics[f"{server}.utilization"]["mean"] = utilization
+    def spent(server: str, utilization: float, working: float, blocked: float = 0.0) -> None:
+        shares = {"utilization": utilization, "utilization.working": working}
         for state in ("working", "blocked", "down", "off_shift"):
-            share = {"mean": shares.get(state, 0.0), "half_width": 0.0, "unit": "1", "n": 30}
-            metrics[f"{server}.state.{state}"] = share
+            shares[f"state.{state}"] = blocked if state == "blocked" else 0.0
+        for name, mean in shares.items():
+            share = {"mean": mean, "half_width": 0.0, "unit": "1", "n": 30}
+            metrics[f"{server}.{name}"] = share
 
     def bottlenecks() -> list[Finding]:
         return [item for item in find(summary, model) if item.rule == "bottleneck"]
@@ -1392,18 +1394,9 @@ def test_the_bottleneck_is_the_station_that_works_most_not_a_blocked_one() -> No
     spent("cut", 1.0, working=0.67, blocked=0.33)
     [found] = bottlenecks()
     assert found.component == "weld" and "weld.state.blocked" not in found.evidence
-    # Over the time that it is available: 0.45 of the 0.5 that it is on shift and good.
-    spent("cut", 1.0, working=0.46, blocked=0.04, down=0.1, off_shift=0.4)
+    spent("cut", 1.0, working=0.92, blocked=0.04)
     [found] = bottlenecks()
     assert found.component == "cut" and found.text.startswith("cut is the bottleneck: busy 92%")
     assert found.evidence["cut.utilization"] == 1.0
+    assert found.evidence["cut.utilization.working"] == 0.92
     assert found.evidence["cut.state.blocked"] == 0.04
-    # Work after the shift, 0.5 of all time, can't make it busier than its utilization.
-    spent("cut", 0.4, working=0.5, blocked=0.01, off_shift=0.4)
-    [found] = bottlenecks()
-    assert found.component == "weld"
-    # On shift a third of the time, always at work then; it holds an item every night.
-    spent("cut", 1.0, working=0.33, blocked=0.66)
-    metrics["cut.scheduled_fraction"]["mean"] = 1 / 3
-    [found] = bottlenecks()
-    assert found.component == "cut" and found.text.startswith("cut is the bottleneck: busy 99%")

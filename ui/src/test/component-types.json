@@ -359,6 +359,7 @@
     "metrics": [
       "wait.mean",
       "utilization",
+      "utilization.working",
       "availability",
       "scheduled_fraction",
       "queue_length.mean",

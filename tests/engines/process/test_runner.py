@@ -331,7 +331,7 @@ def test_the_table_has_the_spec_columns_in_scenario_and_replication_order(
     table = written(tmp_path / "output", engine, shuffled)["replications"]
     assert table.schema == REPLICATIONS_SCHEMA
     assert table.schema.names == ["scenario", "replication", "metric", "value", "unit"]
-    assert table.num_rows == 6 * 20
+    assert table.num_rows == 6 * 21
     keys = list(zip(table["scenario"].to_pylist(), table["replication"].to_pylist(), strict=True))
     assert keys == sorted(keys, key=lambda key: (["one", "two"].index(key[0]), key[1]))
     assert keys[0] == ("one", 0) and keys[-1] == ("two", 2)

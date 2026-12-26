@@ -342,6 +342,7 @@ _ABSENTEEISM = SettingSpec(
 _SERVER_METRICS = (
     "wait.mean",
     "utilization",
+    "utilization.working",
     "availability",
     "scheduled_fraction",
     "queue_length.mean",
@@ -809,6 +810,7 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         "utilization": MeasureKind.NUMBER,
         "availability": MeasureKind.NUMBER,
         "scheduled_fraction": MeasureKind.NUMBER,
+        "utilization.working": MeasureKind.NUMBER,
         "state.working": MeasureKind.NUMBER,
         "state.blocked": MeasureKind.NUMBER,
         "state.waiting": MeasureKind.NUMBER,

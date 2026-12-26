@@ -332,6 +332,7 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
             (
                 "wait.mean",
                 "utilization",
+                "utilization.working",
                 "availability",
                 "scheduled_fraction",
                 "queue_length.mean",

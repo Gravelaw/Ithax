@@ -250,6 +250,7 @@ describe("objectives, constraints and the search", () => {
       "arrivals.discarded",
       "till.wait.mean",
       "till.utilization",
+      "till.utilization.working",
       "till.availability",
       "till.scheduled_fraction",
       "till.queue_length.mean",

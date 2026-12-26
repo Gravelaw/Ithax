@@ -128,7 +128,11 @@ def live_of(progress: Progress) -> Live | None:
 
 def _replication(finished: FinishedReplication) -> Replication:
     # The shares of a station's time (#820) are read together, on Results.
-    rows = [row for row in finished.rows if ".state." not in row[0]]
+    rows = [
+        row
+        for row in finished.rows
+        if ".state." not in row[0] and not row[0].endswith(".utilization.working")
+    ]
     return Replication(finished.scenario, as_measured(rows), len(rows))
 
 

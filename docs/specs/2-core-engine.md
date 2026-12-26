@@ -321,6 +321,7 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | --- | --- |
 | `<server>.wait.mean` | Mean time from arrival at the server to start of service, over items whose service starts after warm-up |
 | `<server>.utilization` | Busy time in the observed period divided by the integral over the period of available capacity ("Failure"); without schedule or failure this equals busy time over capacity times the period. Busy time counts at each instant at most the available capacity: a unit finishing its item after scheduled capacity falls (see "Schedule") adds nothing, so utilization never exceeds 1. A unit holding an item its next block refused is busy (see "Blocking"; AKS-99, owner to confirm). A unit whose item waits for a pool unit, and a failed unit, whatever item it holds, are not busy (#786); a server whose available capacity is 0 over the whole observed period has no utilization (NaN, like a mean over no items). Confirmed at M4 with a schedule and a failure (AKS-107; owner to confirm) |
+| `<server>.utilization.working` | The same share without the units whose finished item the next block refused: at each instant the units that serve an item, at most the available capacity, over the available capacity (#820). The bottleneck is judged by it (spec 4 "Finding rules") |
 | `<sink>.throughput` | Items reaching the sink after warm-up, divided by the observed period |
 | `<sink>.cycle_time.mean` | Mean time from creation to sink, over items reaching the sink after warm-up |
 | `<server>.availability` | Time the server is not stopped by `stop_at_failed` (#809) and at least one unit is not failed (a unit slowed by a failure with `speed` counts as failed, #356), over the period; 1 without a failure. Time-weighted over the observed period like the other time-weighted statistics. One `failure` without `per_unit` fails one unit at a time ("Failure"), so a server of capacity 2 or more then always has availability 1 (confirmed at M4, AKS-107; owner to confirm) |
@@ -971,7 +972,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them and `<sink>.items`; "Benchmark definitions" adds the blocked line.
+- 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them, `<server>.utilization.working` and `<sink>.items`; "Benchmark definitions" adds the blocked line.
 - 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
 

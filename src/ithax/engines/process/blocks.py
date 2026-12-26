@@ -615,6 +615,8 @@ class Units(Block):
         # How the units spend their time (spec 2 "How a station spends its time"; #820): the
         # busy ones whose item cannot go on, those that are down and those off shift.
         self.stuck_units = TimeWeighted(window)
+        # Those that serve an item, at most the available ones, as ``counted_busy`` is.
+        self.counted_working = TimeWeighted(window)
         self.down_units = TimeWeighted(window)
         self.off_units = TimeWeighted(window)
 
@@ -642,12 +644,23 @@ class Units(Block):
         self.scheduled_units.set(now, min(self.scheduled, self.capacity))
         self.up.set(now, 1.0 if self._down() < self.capacity and not self.stopped else 0.0)
         self.counted_busy.set(now, min(self.busy, available))
+        self._note_working()
         in_use, held_up = self.in_use(), self.held_up()
         idle = max(0, available - in_use)
         spare = self.capacity - in_use - held_up - idle
         off = min(self.capacity - min(self.scheduled, self.capacity), spare)
         self.off_units.set(now, off)
         self.down_units.set(now, held_up + spare - off)
+
+    def stuck(self, change: int) -> None:
+        """A busy unit's item cannot go on (``change`` 1), or goes on again (-1)."""
+        self.stuck_units.add(self.now, change)
+        self._note_working()
+
+    def _note_working(self) -> None:
+        if self.varies:
+            working = self.busy - self.stuck_units.value
+            self.counted_working.set(self.now, min(working, self.available))
 
     def held_up(self) -> int:
         """The failed units that still hold an item; none on a pool, which has no failures."""
@@ -700,6 +713,13 @@ class Units(Block):
             return self.busy_units.mean() / self.capacity
         available = self.available_units.integral()
         return self.counted_busy.integral() / available if available > 0.0 else math.nan
+
+    def working_utilization(self) -> float:
+        """Spec 2 ``<server>.utilization.working``: the same without the blocked units (#820)."""
+        if not self.varies:
+            return (self.busy_units.mean() - self.stuck_units.mean()) / self.capacity
+        available = self.available_units.integral()
+        return self.counted_working.integral() / available if available > 0.0 else math.nan
 
     def utilization_level(self) -> float:
         """The ``utilization`` time-series value now: busy units over ``capacity``, or, with
@@ -923,13 +943,13 @@ class Server(Units):
     def _pool_stuck(self, change: int) -> None:
         """A pool unit is held by an item that cannot go on, or goes on again."""
         assert self.pool is not None
-        self.pool.stuck_units.add(self.now, change)
+        self.pool.stuck(change)
 
     def _refused(self, hold: _Hold) -> None:
         """The next block has refused the hold's finished item."""
         hold.refused = True
         if not hold.broken:
-            self.stuck_units.add(self.now, 1)
+            self.stuck(1)
             if hold.granted:
                 self._pool_stuck(1)
 
@@ -994,7 +1014,7 @@ class Server(Units):
             self._broken.remove(hold)
         else:
             if hold.refused:
-                self.stuck_units.add(self.now, -1)
+                self.stuck(-1)
             if self.has_failure:
                 del self._done[hold.started]
             self.held -= 1
@@ -1065,7 +1085,7 @@ class Server(Units):
         """The hold's unit is down (``change`` 1) or good again (-1): it is then not blocked
         itself, and holds up the pool unit it has."""
         if hold.refused:
-            self.stuck_units.add(self.now, -change)
+            self.stuck(-change)
         elif hold.granted:
             self._pool_stuck(change)
         self._note_waiting_units()
@@ -1179,6 +1199,7 @@ class Server(Units):
         return {
             "wait.mean": self.waits.mean(),
             "utilization": self.utilization(),
+            "utilization.working": self.working_utilization(),
             "availability": self.up.mean() if self.has_failure else 1.0,
             "scheduled_fraction": (
                 self.scheduled_units.integral() / (self.capacity * self.context.window.period)

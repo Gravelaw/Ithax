@@ -156,6 +156,38 @@ def test_a_failed_unit_with_an_item_is_down_after_its_shift(make_model: ModelMak
     assert till == {"working": 100 / 400, "down": 300 / 400}
 
 
+def test_an_item_held_after_the_shift_does_not_count_against_the_work_in_it(
+    make_model: ModelMaker,
+) -> None:
+    """The till is on shift for the first 200 s of 400 and fails for 40 s after every 100 s.
+    It serves from 0 to 100 and from 140 to 160 s, when the packer, busy until 500 s, refuses
+    the item. Of the 160 s that it could work it worked 120 and was blocked for 40; the item
+    then stays until the end of the run. Its shares of all the time can't tell that."""
+    packer = server(capacity=1, service="500 s", queue_capacity=0) | {"id": "packer"}
+    till = server(capacity=1, service="60 s")
+    links = [("arrivals.out", "till.in"), ("till.out", "packer.in"), ("packer.out", "exit.in")]
+    parts = [source(interarrival="60 s"), till, packer, sink()]
+    model = make_model(
+        [*parts, shift("till", "0 s", "200 s", 1), failure("100 s", "40 s")], links, length="400 s"
+    )
+    metrics = metrics_of_model(model)
+    assert metrics["till.utilization"] == 1
+    assert metrics["till.utilization.working"] == pytest.approx(120 / 160)
+    assert states(metrics, "till") == {
+        "working": 120 / 400,
+        "blocked": 180 / 400,
+        "down": 100 / 400,
+    }
+
+
+def test_work_after_the_shift_is_in_no_available_time(make_model: ModelMaker) -> None:
+    """On shift for 100 s, busy from 0 to 150 s."""
+    parts = [source(interarrival="1000 s"), server(capacity=1, service="150 s"), sink()]
+    model = make_model([*parts, shift("till", "0 s", "100 s", 1)], LINE, length="400 s")
+    metrics = metrics_of_model(model)
+    assert metrics["till.utilization.working"] == metrics["till.utilization"] == 1
+
+
 @pytest.mark.parametrize("case", ["shared_capacity", "crew_and_breakdowns", "failure_speed"])
 def test_the_shares_of_every_station_add_up_to_one(case: str) -> None:
     """With failures, shifts, pools and blocking together."""

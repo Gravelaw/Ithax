@@ -39,6 +39,7 @@ _LARGER_TIME_UNITS = ("d", "h", "min")
 # definitions").
 _FRACTIONS = (
     ".utilization",
+    ".utilization.working",
     ".availability",
     ".scheduled_fraction",
     ".state.working",
@@ -150,6 +151,7 @@ def value_text(metric: str, value: float, unit: str, *, like: float | None = Non
 STATISTICS: dict[str, str] = {
     "wait.mean": "average wait",
     "utilization": "busy share",
+    "utilization.working": "share of available time working",
     "throughput": "throughput",
     "cycle_time.mean": "average time in the system",
     "availability": "availability",

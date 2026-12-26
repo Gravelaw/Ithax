@@ -19,10 +19,10 @@ name it. After a batch, "1,440 created, 100 finished" reads as a loss.
 - As many free units are idle as could take an item now. Of the others, those that are not scheduled
   are off shift, failed or not: nobody expected them to work. The rest are down. A failed unit that
   holds an item is down, on shift or not.
-- The bottleneck is the server that works most of its available time: the blocked time is taken from
-  its busy time, and work after a shift does not raise its share, nor
-  does an item held overnight lower it. The wording stays "busy". A run made before these metrics is
-  judged by its `utilization`, as it was.
+- The bottleneck is the server that works most of its available time. That share is measured in the
+  run, as `<server>.utilization.working`. It can't be worked out from the shares above, which count
+  work and held items after a shift too. The wording stays "busy". A run made before these metrics
+  is judged by its `utilization`, as it was.
 - `<sink>.count` and `<sink>.throughput` still count a batch once. `<sink>.items` counts the items
   inside, and Results names the unit only where the two differ.
 - The numbers sent while a run goes on leave the shares out, so that the first 300 metrics reach
@@ -30,7 +30,7 @@ name it. After a batch, "1,440 created, 100 finished" reads as a loss.
 
 ## Consequences
 
-- A summary and the replications table have six more rows for each server, four for each pool and one
+- A summary and the replications table have seven more rows for each server, four for each pool and one
   for each sink.
 - Reopened by a wish to set a goal or a limit on the working share by default.
 

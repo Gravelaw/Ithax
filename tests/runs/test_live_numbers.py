@@ -189,7 +189,8 @@ def test_a_value_that_no_float_holds_is_sent_as_none() -> None:
 
 def test_the_shares_of_a_stations_time_are_not_sent() -> None:
     """They are read together, on Results (#820)."""
-    rows = [("cut.state.idle", 0.5, "1"), ("cut.wait.mean", 60.0, "s")]
+    rows = [("cut.state.idle", 0.5, "1"), ("cut.utilization.working", 0.4, "1")]
+    rows += [("cut.wait.mean", 60.0, "s")]
     live = live_of(Progress(0.5, "", FinishedReplication("a", rows)))
     assert live == Replication("a", {"cut.wait.mean": (60.0, "s")}, 1)
 
@@ -263,7 +264,9 @@ def test_the_last_numbers_of_each_scenario_are_the_summarys(
         assert last["finished"] == last["planned"] == 4
         metrics = summary["scenarios"][name]["metrics"]
         assert last["values"] == {
-            metric: found for metric, found in metrics.items() if ".state." not in metric
+            metric: found
+            for metric, found in metrics.items()
+            if ".state." not in metric and not metric.endswith(".utilization.working")
         }
         assert last["measures"] == len(last["values"])
 

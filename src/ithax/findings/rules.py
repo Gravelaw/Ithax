@@ -265,21 +265,9 @@ def _mean(metrics: Metrics, metric: str) -> float | None:
 def _working(metrics: Metrics, server: str) -> float | None:
     """The share of its available time that a server works: its ``utilization`` without the
     time its units hold a finished item that the next block refuses (#820). A run from before
-    the shares of time were kept has only its utilization."""
-    utilization = _mean(metrics, f"{server}.utilization")
-    spent = {name: _mean(metrics, f"{server}.state.{name}") for name in _STATES}
-    if utilization is None or None in spent.values():
-        return utilization
-    shares = {name: share for name, share in spent.items() if share is not None}
-    if not shares["blocked"]:
-        return utilization
-    # A unit that holds an item after its shift is in neither share, though not available.
-    scheduled = _mean(metrics, f"{server}.scheduled_fraction")
-    available = min(
-        1 - shares["down"] - shares["off_shift"], 1.0 if scheduled is None else scheduled
-    )
-    # Work after the shift is in no available time, so it can't raise the share.
-    return min(utilization, shares["working"] / available) if available > 0 else utilization
+    this was measured has only its ``utilization``."""
+    measured = f"{server}.utilization.working"
+    return _mean(metrics, measured if measured in metrics else f"{server}.utilization")
 
 
 def _busiest(metrics: Metrics, model: Model) -> tuple[str, float] | None:
@@ -357,6 +345,7 @@ def _bottleneck(
         f"{server}.wait.mean": wait,
     }
     if _mean(metrics, f"{server}.state.blocked"):
+        evidence[f"{server}.utilization.working"] = working
         evidence |= {
             f"{server}.state.{name}": _mean(metrics, f"{server}.state.{name}") for name in _STATES
         }
