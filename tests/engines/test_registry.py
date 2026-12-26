@@ -389,7 +389,12 @@ class Panic(BaseException):
 
 
 @pytest.mark.parametrize(
-    ("error", "said"), [(Unspeakable(), "(Unspeakable)"), (Panic("lost"), "(Panic: lost)")]
+    ("error", "said"),
+    [
+        (Unspeakable(), "(Unspeakable)"),
+        (Panic("lost"), "(Panic: lost)"),
+        (Panic("x" * 9000), f"(Panic: {'x' * 493}...)"),
+    ],
 )
 def test_no_error_of_an_extension_stops_the_others(
     installed: list[object], error: BaseException, said: str
