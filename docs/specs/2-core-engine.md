@@ -993,10 +993,6 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
-
 2026-11-05, version 0.3, spec review council:
 
 - C11 (ARCH-19, SIM-8, SIM-13, ARCH-16, TEST-5, SIM-5, SIM-2): summary aligned with binding text; benchmark milestones; 3 × standard error pass rule with fixed seeds and 100 replications.

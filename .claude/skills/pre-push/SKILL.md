@@ -26,7 +26,7 @@ Retrospective P8 and its evidence item 5: a review round costs 7 to 25 minutes, 
 4. Check the rest of the change:
    - New behaviour has a test.
    - A fix has a fixture or benchmark that fails before it and passes after.
-   - A departure from a spec changes the spec in the same PR, with a dated line under "Unreleased" and the replaced statement deleted (guide rule 6). The version number is not changed, except in a milestone's closing PR, and except in a PR opened before #550 merged, which keeps its numbered line and takes the next free version at merge.
+   - A departure from a spec changes the spec in the same PR, with a dated line in `docs/specs/changes/<spec>/<issue>.md` and the replaced statement deleted (guide rule 6). The version number is not changed, except in a milestone's closing PR.
    - A new dependency has its licence in a decision record under `docs/decisions/`, and `uv lock` was run.
 5. Run `bash scripts/check.sh; echo EXIT=$?`, plus `pytest -m benchmark`. When the branch changes documents only, run `bash scripts/check.sh docs; echo EXIT=$?` instead of both.
    - Also run `cd ui && npm run check` when `ui/` changed.

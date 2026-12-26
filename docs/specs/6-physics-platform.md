@@ -4,7 +4,7 @@
 
 Phase 3 builds the shared services every physics solver needs once, then adds solver families one annex at a time. The shared services are the larger half of the work.
 
-> **Warning: proposed, not yet specified.** Version 0.4 is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
+> **Warning: proposed, not yet specified.** This version is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts. No section of this version is Specified.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on the owner decision it names ("Owner decisions" below). A default that applies unanswered makes a section Specified only once its Phase 3 milestone exists and the session starting that milestone has checked it against the code.
 > - **Open:** not yet detailed, because an engine has not run, a source has not been read, or an annex spec must define it.
@@ -535,13 +535,6 @@ The milestones are the build guide's, approved by the owner (#942). M37 was P3-1
 The order "each annex passes its benchmarks before the next annex's work starts" is a milestone rule in the build guide (#315), not a test here.
 
 ## Changes in this version
-
-Unreleased:
-
-- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): the guide's milestones replace #315's placeholders, and M51 may start before the Phase 2 release.
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
-- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
-- 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
 
 2026-12-26, version 0.4, M37 closed (#992):
 

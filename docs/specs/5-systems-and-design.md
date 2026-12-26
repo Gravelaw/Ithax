@@ -4,7 +4,7 @@
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.19 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** This version is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
@@ -403,11 +403,6 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 | Agent walkthroughs in the student and business-analyst roles (C1) build and run one model of each new domain built by then: on the Canvas for a domain spec 3 gives a notation, and through an assistant for one shown read-only | M29 | agent | |
 
 ## Changes in this version
-
-Unreleased:
-
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
-- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
 
 2026-12-26, version 0.19, M23f closed (#1047):
 

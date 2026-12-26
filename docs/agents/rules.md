@@ -21,10 +21,9 @@ Two readers:
 - P2 covers any other correctness defect, whether against a spec rule, a class below, or neither.
 - Skip nits, naming and refactoring suggestions.
 - Each changed spec (guide rule 6; `docs/decisions/2026-12-17-replan-process-rules.md`):
-  - its dated line goes under "Unreleased", at the head of "Changes in this version", in that spec's existing format;
-  - its version number changes only in a milestone's closing PR, which gives the unreleased lines their version;
+  - its dated line goes in `docs/specs/changes/<spec>/<issue>.md`, never in the spec's own list (#902); `test_the_change_notes_of_the_specs_are_in_order` in `tests/test_docs.py` finds an "Unreleased" list, a reviewer any other line;
+  - its version number changes only in a milestone's closing PR, which folds the notes in (`python scripts/spec_changes.py`);
   - a statement the change replaces is deleted in the same diff.
-  - Transition (guide rule 6): a PR opened before #550 merged keeps its numbered line and is renumbered at merge to the next free version after `main`'s (#539, #543, the PRs for #111, #511, #512 and #515, and the replan's spec PRs #620, #622 and the two that follow them). The three bullets above apply from the first PR opened after #550 merges.
 
 ### Merge heads
 
@@ -34,7 +33,7 @@ A head that merges `main` is reviewed for what the merge changed beyond its two 
 - lines dropped from either side;
 - a paragraph left beside its replacement;
 - shared tests and inventories that lost one side;
-- a change-log line that left "Unreleased", or a version number changed outside a closing PR; neither is a finding in a PR opened before #550 merged, which is renumbered at merge (guide rule 6).
+- a change note folded into its spec, or a version number changed, outside a closing PR (guide rule 6).
 
 ### Treat as P1
 
@@ -207,7 +206,7 @@ Read this with `CLAUDE.md`. It is drawn from M21 to M23, which ran in parallel o
 
 When the orchestrator says "merge main", make one push:
 1. `git fetch origin main && git merge origin/main`.
-2. For each spec the PR changes, keep its change-log line under "Unreleased" and leave the version number as main has it (guide rule 6). A PR opened before #550 merged keeps its numbered line and takes the next free version after main's, as before (guide rule 6, the transition).
+2. Leave each spec's version number and change list as main has them: the PR's own notes are files under `docs/specs/changes/` (guide rule 6).
 3. Resolve each conflict so both sides' changes survive, except in `docs/DECISIONS.md` and `docs/decisions/`: there, take main's file whole and put the branch's change in a new record (`pre-push` step 1). Keep additions from both sides (shared tests, inventories, change-log lines). Where both changed the same text, write one version carrying both changes, never the old text beside its replacement. If the PR changed a file outside its scope, raise it with the orchestrator rather than dropping the change in the merge.
 4. Run `bash scripts/check.sh; echo EXIT=$?` (`bash scripts/check.sh docs` when the PR changes documents only) and `python scripts/decisions_append_only.py origin/main`, plus `cd ui && npm run check` when `ui/` changed.
 5. Report as below. The orchestrator has a fresh Claude agent review the new head ("Review requests", `docs/decisions/2026-12-21-summaries-on-github.md`).

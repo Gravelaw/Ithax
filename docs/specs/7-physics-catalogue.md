@@ -270,10 +270,6 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`): the Rolling group is M37, and M38 builds the first calculators for alloys and gases.
-
 2026-12-26, version 0.4, M37 closed (#992):
 
 - 2026-12-26, M37 closed (#992): the acceptance rows of M37 name their tests.

@@ -2,7 +2,7 @@
 
 Milestone status, one row per milestone of the build guide (`docs/specs/build-guide.md`,
 "Milestones"). Moved here from `CLAUDE.md`'s "Current state" on 2026-11-14 (retrospective
-P8, #99). A session's last act updates its milestone's row (guide "Session procedure").
+P8, #99). A milestone's closing PR updates its row (guide rule 6).
 Counts and CI results are copied from a named command's output (guide "Numbers in the
 record").
 
@@ -54,7 +54,7 @@ table above in its closing PR.
 
 | Milestone | State |
 | --- | --- |
-| M35 A new domain is a folder | Next (#901), now that M21a has closed (`docs/decisions/2026-12-26-m35-before-the-beta.md`). #816, #902 and #903 may start at once. Routing (M33) goes on after it; its core is built (#1037). |
+| M35 A new domain is a folder | In progress since 2026-12-26 (#901; `docs/decisions/2026-12-26-m35-before-the-beta.md`), beside M21c. Routing (M33) goes on after it; its core is built (#1037). |
 | M21c First use: the answer, the words and the starting state | Started beside M21a (#1067). The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c and M21b: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603, #844, #1028, #1029, the native Windows preview (#833) and the owner's #102. |
