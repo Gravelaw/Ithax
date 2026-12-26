@@ -16,16 +16,16 @@ something is selected.
 
 - **The drawing takes about 88% of the window.** Block types become a slim strip, and the answer appears on the
   drawing (#1064).
-- **It joins M21c, before the beta,** and #1030 is fixed with it.
+- **It joins M21c, before the beta.**
 
-**Readings (reversible):** the strip opens to names; the model's facts and parameters go behind the project's name;
+**Readings (reversible):** #1030 is fixed with it; the strip opens to names; the model's facts and parameters go behind the project's name;
 Experiment and Fidelity go into Run's menu, as the mock `docs/design/preview/model-screen.html` shows. The mock is a
 static picture, not a specification: M21c writes spec 3's acceptance row and the design files first. The answer
 card says only what a finding says.
 
 ## Consequences
 
-- The fixed places of the panes (`2026-12-24-panes-as-built.md`) change on this screen. M21c amends that record's
+- The fixed places of the panes (`2026-12-23-interface-feel.md`, point 3; `2026-12-24-panes-as-built.md`) change on this screen. M21c amends that record's
   rules in the design files.
 - Lessons, browser tests and wireframe 01 that name the palette or the side panel change with it.
 

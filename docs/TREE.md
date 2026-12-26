@@ -118,15 +118,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 3 open, 17 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 2 open, 18 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (2 open, 10 closed)
-        - [ ] #270 M21: Embedded fonts and charts in the PDF report
+      - Features (1 open, 11 closed)
         - [ ] #553 M21a: Run monitor, results and the remote target in the app (parent)
         - [x] #116 Live key numbers on the Run monitor
         - [x] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
+        - [x] #270 M21: Embedded fonts and charts in the PDF report
         - [x] #591 The remote target cannot be set or chosen in the app
         - [x] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
         - [x] #593 Results page: one comparison table, quiet trivial numbers, consistent units
@@ -157,10 +157,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
-    - **M21c First use: the answer, the words and the starting state** (open; 17 open, 0 closed issues)
+    - **M21c First use: the answer, the words and the starting state** (open; 18 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
-      - Features (12 open, 0 closed)
+      - Features (13 open, 0 closed)
         - [ ] #555 M21c: First use: the answer, the words and the starting state (parent)
         - [ ] #595 The Results headline often misses the point of the model
         - [ ] #596 Error and guidance text speaks the file format
@@ -173,6 +173,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #826 Say why a plan is impossible: name the limits in conflict and the smallest change
         - [ ] #827 Shortest queue, as a customer sees it
         - [ ] #1035 "Try a change" on a station under a shift raises both numbers
+        - [ ] #1064 Canvas: the drawing takes nearly the whole window and gives the answer
       - Fixes and bugs (4 open, 0 closed)
         - [ ] #810 Warn when a shared pool can lock a process model for ever
         - [ ] #824 A template's hidden search silently replaces the options the user adds

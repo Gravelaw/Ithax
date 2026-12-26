@@ -755,6 +755,7 @@ Each notation has its own rule below.
 - **Views.** A notation has one view or more of the same model, with a switch when there are several: the graph of a `process`, `system_dynamics` or `agent` model; the Table and the Diagram of an `optimization` model; the outline of a domain without a notation.
   The top bar (the save state, Undo and Redo, the changes to review, the experiment picker, Run), the side panel, the problems list and the notices are the same in every view of every domain.
   With nothing selected the side panel begins with the model itself (#845): its name, its question (the first sentence of `meta.description`, the rest under "More about this model"), the run length of the experiment chosen, the key measure and the answer of the project's newest `done` run, with a way to its results.
+  M21c changes this (#1064, owner decision of 2026-12-26): the drawing takes about 88% of the window, block types are a slim strip, and the answer stands on the drawing; until it is built, the places above hold.
   The key measure is, until a template names its own (spec 4 `key_measure`, M21c), the first of average wait, average time in the system, throughput and average queue length that the run's first option has, else its first metric; the answer is the headline of Results, or "Nothing stands out.", after the messages of the run's warnings (#1017).
   Under it stands the "Runs" section of the Experiment screen for the same experiment: how many runs Run starts, and how long they take; Run names the number when the pointer is on it (#636).
   In a window under 768 px wide, whatever the text size, the screens that change the model say that editing needs a wide window and that Results reads well in this one; it can be dismissed, and nothing is taken away.
@@ -1310,6 +1311,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, owner decision (#1064, M21c; `docs/decisions/2026-12-26-the-drawing-takes-the-window.md`; no behaviour changes yet): "Canvas behaviour", Views, says that the drawing is to take nearly the whole Model screen.
 - 2026-12-26, the remote host in the interface (#591, M21a; `docs/decisions/2026-12-26-the-remote-host-in-the-interface.md`, a reading): "Settings" has the host's fields and its check, and "Run on" beside Run; "Service rules" (Remote host) and "Endpoints" add `POST /v1/settings/remote/check`; the estimate is for the target chosen.
 - 2026-12-26, two runs beside each other, and a chain's results (#800, #1027, M21a; `docs/decisions/2026-12-26-two-runs-beside-each-other.md`, a reading): "Results" adds "Compare with another run" and shows a finished chain by its last model.
 - 2026-12-26, the repeat runs and the last run on the Canvas (#269, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`, `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`, a reading): "Endpoints" (`GET .../tables/{name}`) says what is asked of `convergence`; "Results" adds the dots of the repeat runs and how the likely range narrows; "Canvas behaviour" adds "After a run".
