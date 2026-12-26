@@ -265,6 +265,55 @@ def test_prices_of_very_different_units_are_kept(seed: int) -> None:
     assert outcome.plan.cost == pytest.approx(cheapest(problem), rel=1e-6)
 
 
+def windowed(kinds: tuple[Vehicle, ...]) -> Problem:
+    """A hundred stops with windows of two hours in a square of 50 km."""
+    rng = Random(0)
+    stops = []
+    for k in range(100):
+        opens = rng.randrange(0, 21_600, 60)
+        x, y = rng.uniform(0, 5e4), rng.uniform(0, 5e4)
+        stops.append(Stop(f"s{k}", rng.randint(1, 10), x, y, 300, opens, opens + 7200))
+    return Problem((Depot("depot", 25_000, 25_000),), tuple(stops), kinds)
+
+
+def test_a_dear_spare_vehicle_does_not_make_the_plan_dearer() -> None:
+    """Its price once left the others too few steps to tell them apart (review of #627)."""
+
+    def kind(name: str, distance_cost: float, fixed_cost: float = 0) -> Vehicle:
+        return Vehicle(
+            name,
+            "depot",
+            "depot",
+            count=30,
+            capacity=100,
+            latest=36_000,
+            fixed_cost=fixed_cost,
+            distance_cost=distance_cost,
+            time_cost=0.005,
+            speed=15,
+        )
+
+    kinds = (kind("dear", 0.0005), kind("cheap", 0.00042))
+    spare = kind("spare", 0.0005, 10_000)
+    without = solve(windowed(kinds), patience=1_500).plan
+    beside = solve(windowed((*kinds, spare)), patience=1_500).plan
+    assert without is not None and beside is not None
+    assert beside.cost <= without.cost * 1.03
+    assert {route.vehicle for route in beside.routes} == {"cheap"}
+
+
+@pytest.mark.parametrize(
+    ("earliest", "latest", "leg"), [(1080, 1461.6, 381.6), (3600, 4802.4, 1202.4)]
+)
+def test_a_leg_that_fills_the_whole_shift_is_driven(
+    earliest: float, latest: float, leg: float
+) -> None:
+    ways = np.array([[0, 9, leg], [9, 0, 9], [leg, 0, 0]])
+    van = Vehicle("van", "a", "b", earliest=earliest, latest=latest)
+    problem = Problem((Depot("a"), Depot("b")), (Stop("s"),), (van,), ways, ways)
+    assert solve(problem, patience=200).plan is not None
+
+
 def test_the_cheaper_of_two_very_dear_vehicles_is_used() -> None:
     kinds = (
         Vehicle("dear", "depot", "depot", fixed_cost=1e9),

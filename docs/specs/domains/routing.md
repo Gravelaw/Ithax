@@ -38,11 +38,11 @@ Each stop is visited once, by one vehicle, on one route. A route starts at the v
 
 PyVRP takes whole numbers only.
 
-- Distance, time and load each get a unit. Limits, windows, services and demands are whole multiples of it where they can be, so ten loads of 0.1 fill a vehicle of 1.
-- What does not fit a unit is rounded by less than one unit, which is about a millionth of the largest number: a need up, a limit down. A plan that fits the rounded problem fits the real one.
-- The rounding adds up along a route. A plan may be missed when a route of 20 legs has less than about 20 units to spare.
+- Distance, time and load each get a unit. Limits, windows, services and demands are whole multiples of it where they can be, so ten loads of 0.1 fill a vehicle of 1. Numbers stay exact up to 131,072 units, such as a day in seconds or 131 km in metres.
+- What does not fit a unit is rounded by less than one unit, which is then about 1/16,000 of the largest number (3 m in 50 km): a need up, a limit down. A plan that fits the rounded problem fits the real one.
+- The rounding adds up along a route. A plan may be missed when a route of 20 legs has less than about 20 units to spare, which is 60 m in 50 km. A finer unit would leave too few steps for the prices when one vehicle is very dear.
 - A leg longer than every vehicle's limit does not count as the largest number. Any other very long leg does, so "no road" is not to be written as a huge distance; the model file needs a way to say it.
-- Prices are kept exactly where they can be. Otherwise they are rounded as finely as still leaves a broken limit dearer than anything it saves. They only guide the search.
+- Prices are kept exactly where they can be. Otherwise they are rounded as finely as still leaves a limit broken by a thousandth of the largest number dearer than anything it saves. They only guide the search.
 - A shift that holds no whole unit of time is not used.
 
 ## The search
