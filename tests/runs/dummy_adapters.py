@@ -35,6 +35,7 @@ from typing import Any
 import pyarrow as pa
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue
+from ithax.engines.pool import Cancelled, KeepsWorkers, Task
 from ithax.files import atomic_write
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.issues import Issue
@@ -613,6 +614,32 @@ class SearchFailingAdapter(SearchAdapter):
         super().run(workdir, on_progress, cancel, workers)
 
 
+#: The processes ``SearchKeepingAdapter``'s replications ran in.
+PROCESSES = "processes.json"
+
+
+def process_of(workdir: Path, task: Task, cancelled: Cancelled) -> int:
+    return os.getpid()
+
+
+class SearchKeepingAdapter(KeepsWorkers, SearchAdapter):
+    """Runs two pairs of each candidate in processes and records them in ``PROCESSES``."""
+
+    def run(
+        self,
+        workdir: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        workers: int,
+    ) -> None:
+        found: dict[Task, int] = {}
+        tasks = [(0, 0), (0, 1)]
+        with self.replication_workers(2, len(tasks), ()) as processes:
+            processes.run(process_of, workdir, tasks, lambda: None, found.__setitem__, cancel)
+        super().run(workdir, on_progress, cancel, workers)
+        atomic_write(workdir / PROCESSES, json.dumps(sorted(set(found.values()))).encode())
+
+
 class SearchSlowAdapter(SearchAdapter):
     """Waits until cancelled (at most 30 s) at the second evaluation of a search."""
 
@@ -715,13 +742,13 @@ class SearchTermIgnoringAdapter(SearchAdapter):
         super().run(workdir, on_progress, cancel, workers)
 
 
-#: What ``SearchGrowingAdapter``'s driver takes and keeps.
+#: What ``SearchGrowingAdapter`` takes and keeps.
 GROWN_BYTES = 500 * 2**20
 
 
 class SearchGrowingAdapter(SearchTermIgnoringAdapter):
-    """Its driver takes ``GROWN_BYTES`` and keeps them once ``search-001``, which reports
-    nothing, runs: in a thread, since the driver itself waits for the candidate."""
+    """Takes ``GROWN_BYTES`` and keeps them once ``search-001``, which reports nothing, runs:
+    in a thread, since the candidate sleeps."""
 
     def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
         super().translate(model, experiment_id, workdir)

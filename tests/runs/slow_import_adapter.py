@@ -1,6 +1,6 @@
 """A dummy adapter whose module takes 1 s to import (#459): a worker started with it is
 still importing the adapter, in multiprocessing's start-up, for that second, so a signal
-sent at once reaches it before ``child_main`` runs."""
+sent at once reaches it while it imports this."""
 
 import time
 

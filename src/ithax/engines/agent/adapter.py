@@ -7,7 +7,9 @@ Registered in ``pyproject.toml`` as entry point ``mesa`` in group ``ithax.engine
 
 - ``translate`` writes ``input.json``: each scenario's populations and transitions, every
   rate in SI units with that scenario's parameter values, and the run's steps.
-- ``run`` builds one ``WellMixed`` Mesa model per scenario and replication, its generator
+- ``run`` runs each scenario and replication in this process, or with more ``workers`` in
+  processes of their own (``ithax.engines.pool``): it builds one ``WellMixed``
+  Mesa model per scenario and replication, its generator
   from ``<seed>:<replication>:@agents`` (``ithax.model.streams.agent_generator``), steps it
   and counts each population's states at every step, of which the curve keeps those every
   ``record_interval`` (``ithax.engines.stepped``, #808); ``cancel`` is
@@ -25,12 +27,13 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from fractions import Fraction
-from functools import partial
+from functools import lru_cache, partial
 from importlib import import_module, metadata
 from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
+from ithax.engines.pool import Cancelled, KeepsWorkers, Task
 from ithax.engines.run_tables import read_run_table
 from ithax.engines.stepped import (
     REPLICATIONS_SCHEMA,
@@ -55,22 +58,24 @@ __all__ = ["INPUT_FILE", "MesaAdapter"]
 INPUT_FILE = "input.json"
 REPLICATIONS_FILE = Path("output") / "replications.parquet"
 TIMESERIES_FILE = Path("output") / "timeseries.parquet"
+#: What a process that runs replications imports before the first.
+WORKER_MODULES = ("ithax.engines.agent.wellmixed",)
 
 
-class MesaAdapter:
+class MesaAdapter(KeepsWorkers):
     """The Mesa adapter for the ``agent`` domain."""
 
     name: str = "mesa"
     version: str = metadata.version("mesa")
 
     def capabilities(self) -> Capabilities:
-        """The ``agent`` domain and its two types, no special hardware, Apache-2.0,
-        imported into the process."""
+        """The ``agent`` domain and its two types, no special hardware, parallel replications,
+        Apache-2.0, imported into the process."""
         return Capabilities(
             domains=("agent",),
             component_types=AGENT_TYPES,
             hardware=(),
-            parallel_modes=(),
+            parallel_modes=("replications",),
             licence="Apache-2.0",
             invocation="in-process",
             distribution="mesa",
@@ -113,26 +118,38 @@ class MesaAdapter:
         engine_input = read_json_object_file(workdir / INPUT_FILE)
         for output in (REPLICATIONS_FILE, TIMESERIES_FILE):
             remove(workdir / output)
-        series: list[Series] = []
         scenarios = engine_input["scenarios"]
         first, count = engine_input["first_replication"], engine_input["replications"]
-        total, done = len(scenarios) * count, 0
+        tasks = [(at, rep) for at in range(len(scenarios)) for rep in range(first, first + count)]
+        found: dict[Task, list[Series]] = {}
+
+        def begin() -> None:
+            scenario = scenarios[0]["id"]
+            on_progress(Progress(0.0, f"Scenario {scenario}, replication 0 of {len(tasks):,}"))
+
+        def record(task: Task, series: list[Series]) -> None:
+            found[task] = series
+            scenario = scenarios[task[0]]["id"]
+            message = f"Scenario {scenario}, replication {len(found):,} of {len(tasks):,}"
+            on_progress(Progress(len(found) / len(tasks), message))
+
         # Loaded here, so the first replication's time does not hold Mesa's import (#739).
-        import_module("ithax.engines.agent.wellmixed")
-        on_progress(Progress(0.0, f"Scenario {scenarios[0]['id']}, replication 0 of {total:,}"))
-        for scenario in scenarios:
-            for replication in range(first, first + count):
-                found = _replication(engine_input, scenario, replication, cancel)
-                if found is None:
+        import_module(WORKER_MODULES[0])
+        if cancel.is_set():
+            return
+        if workers == 1:
+            begin()
+            for task in tasks:
+                one = run_pair(engine_input, task, cancel.is_set)
+                if one is None:
                     return
-                series += _series(scenario, replication, found)
-                done += 1
-                on_progress(
-                    Progress(
-                        done / total,
-                        f"Scenario {scenario['id']}, replication {done:,} of {total:,}",
-                    )
-                )
+                record(task, one)
+        else:
+            with self.replication_workers(workers, len(tasks), WORKER_MODULES) as processes:
+                if not processes.run(run_task, workdir, tasks, begin, record, cancel):
+                    return
+        # In scenario and replication order, whichever ended first.
+        series = [one for task in tasks for one in found[task]]
         for table, path in (
             (timeseries_table(series), TIMESERIES_FILE),
             (replications_table(series), REPLICATIONS_FILE),
@@ -183,11 +200,32 @@ def _transition(model: Model, scenario: Scenario, item: Component) -> dict[str, 
     }
 
 
+@lru_cache(maxsize=1)
+def _input(workdir: Path) -> dict[str, Any]:
+    """In a worker process: the engine input, read once for all its pairs. A folder's input does
+    not change while a process lives: a search has a folder for each setting."""
+    return read_json_object_file(workdir / INPUT_FILE)
+
+
+def run_task(workdir: Path, task: Task, cancelled: Cancelled) -> list[Series] | None:
+    """One pair in a worker process."""
+    return run_pair(_input(workdir), task, cancelled)
+
+
+def run_pair(
+    engine_input: Mapping[str, Any], task: Task, cancelled: Cancelled
+) -> list[Series] | None:
+    """One replication of one scenario; ``None`` when it was cancelled."""
+    scenario, replication = engine_input["scenarios"][task[0]], task[1]
+    found = _replication(engine_input, scenario, replication, cancelled)
+    return None if found is None else _series(scenario, replication, found)
+
+
 def _replication(
     engine_input: Mapping[str, Any],
     scenario: Mapping[str, Any],
     replication: int,
-    cancel: CancelToken,
+    cancelled: Cancelled,
 ) -> Recorder | None:
     # Mesa is imported where it runs, not with the adapter at every service start (#658).
     from ithax.engines.agent import wellmixed
@@ -212,7 +250,7 @@ def _replication(
             ],
             engine_input["step_s"],
             agent_generator(engine_input["seed"], replication),
-            cancel.is_set,
+            cancelled,
         )
     except wellmixed.Cancelled:
         return None

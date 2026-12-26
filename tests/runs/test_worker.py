@@ -13,12 +13,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from dummy_adapters import DummyAdapter, FailingAdapter, IssueAdapter
+from dummy_adapters import FailingAdapter, IssueAdapter
 
 from ithax.engines.process.adapter import REPLICATIONS_FILE, TIMESERIES_FILE, ProcessAdapter
 from ithax.model.loading import load_text
 from ithax.runs import worker
-from ithax.runs.reports import decode
 from ithax.runs.targets import LocalTarget
 from ithax.runs.worker import (
     CANCEL_FILE,
@@ -29,7 +28,6 @@ from ithax.runs.worker import (
     EXIT_USAGE,
     FileCancelToken,
     WatchedToken,
-    child_main,
     main,
     parent_alive,
 )
@@ -97,54 +95,6 @@ def test_the_watched_token_is_set_when_the_parent_has_gone() -> None:
 def test_the_main_process_has_no_parent_to_lose() -> None:
     assert multiprocessing.parent_process() is None
     assert parent_alive() is True
-
-
-# --- the spawned worker's function, run in this process --------------------------------
-
-
-def received(connection: Any) -> list[tuple[Any, ...]]:
-    messages = []
-    while True:  # bound: the other end is closed
-        try:
-            report = decode(connection.recv_bytes())
-        except EOFError:  # child_main closed its end
-            break
-        fields = {
-            "progress": (report.fraction, report.text),
-            "error": (report.text,),
-            "finished": (),
-        }
-        messages.append((report.kind, *fields[report.kind]))
-    return messages
-
-
-def test_child_main_runs_the_adapter_and_reports(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
-    monkeypatch.setattr(worker, "release_interrupts", lambda: None)
-    (tmp_path / "dummy_input.json").write_text('{"experiment": "base"}', encoding="utf-8")
-    ours, send = multiprocessing.Pipe(duplex=False)
-    child_main(DummyAdapter, str(tmp_path), threading.Event(), 3, send)
-    assert received(ours) == [
-        ("progress", 0.5, "Replication 1 of 2"),
-        ("progress", 1.0, "Replication 2 of 2"),
-        ("finished",),
-    ]
-    assert json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))["workers"] == 3
-
-
-def test_child_main_reports_the_traceback_of_an_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # In this process, not a worker's: the runner's own SIGINT must stay as it is (#482).
-    monkeypatch.setattr(worker, "release_interrupts", lambda: None)
-    (tmp_path / "dummy_input.json").write_text("{}", encoding="utf-8")
-    ours, send = multiprocessing.Pipe(duplex=False)
-    child_main(FailingAdapter, str(tmp_path), threading.Event(), 1, send)
-    [(kind, details)] = received(ours)
-    assert kind == "error"
-    assert "Traceback" in details and "secret engine detail 4711" in details
 
 
 # --- python -m ithax.runs.worker, in this process ----------------------------------------

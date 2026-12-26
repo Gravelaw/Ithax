@@ -534,7 +534,7 @@ STARTS_A_CHILD = {"Popen", "ProcessPoolExecutor", "Pool", "Process", "run", "che
 #: test that makes that step fail.
 CHILD_OWNERS = {
     ("engines/nonlinear/adapter.py", "_solved"): "_stop, on any exception of the wait",
-    ("engines/process/runner.py", "_in_pool"): "_submitted, which ends what the pool started",
+    ("engines/pool.py", "__init__"): "close, on any exception of a run and at the end of a with",
     ("launcher/launch.py", "start_service"): "nothing: the service is meant to outlive it",
     ("mcp/client.py", "_start"): "nothing: the service is meant to outlive it",
     ("model/bounded_child.py", "run_child"): "_let_go, in the finally of the read",

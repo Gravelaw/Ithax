@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable
+from functools import partial
 from importlib import metadata
 from pathlib import Path
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
+from ithax.engines.pool import KeepsWorkers
 from ithax.engines.process.translate import read_input, write_input
 from ithax.engines.run_tables import RunTables
 from ithax.files import remove_tree
@@ -39,7 +41,7 @@ TIMESERIES_FILE = Path("output") / "timeseries.parquet"
 FINISHED_FOLDER = Path("output") / "finished"
 
 
-class ProcessAdapter:
+class ProcessAdapter(KeepsWorkers):
     """The SimPy adapter for the ``process`` domain."""
 
     name: str = "simpy"
@@ -89,8 +91,9 @@ class ProcessAdapter:
         engine_input = read_input(workdir)
         replications, timeseries = workdir / REPLICATIONS_FILE, workdir / TIMESERIES_FILE
         remove_tree(workdir / FINISHED_FOLDER)
+        processes = partial(self.replication_workers, workers, modules=(run_all.__module__,))
         with RunWriter(engine_input, replications, timeseries) as writer:
-            if run_all(workdir, engine_input, writer.keep, on_progress, cancel, workers):
+            if run_all(workdir, engine_input, writer.keep, on_progress, cancel, workers, processes):
                 writer.finish()
             elif writer.kept > 0:
                 writer.finish(workdir / FINISHED_FOLDER)

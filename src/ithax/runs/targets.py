@@ -17,9 +17,8 @@ done ``summary.json`` and ``tables/``. ``worker.lock`` is held while the run is 
 Where each method runs: ``validate`` in the process that calls ``create`` and ``execute``;
 ``translate``, ``run`` and ``collect`` in one worker process started with ``spawn``
 (``ithax.runs.run_child``; #565), whose token is a ``multiprocessing.Event``; its results are
-moved into place here. A search and a remote run have a driver, a child process that does
-all but ``run`` (``ithax.runs.drive_child``) and asks this process for each ``run``, in a
-worker (``ithax.runs.worker.child_main``) or on the host. While a
+moved into place here. A remote run has a driver, a child process that does all but ``run``
+(``ithax.runs.drive_child``) and asks this process for each ``run`` on the host. While a
 worker runs, this process reads its reports, writes progress to the manifest at most once
 a second, and enforces the limits (``ithax.runs.limits``): E192 sets the token, gives the
 worker ``limit_grace_s`` to stop and then terminates it. A cancelled worker that has not
@@ -31,8 +30,9 @@ in ``log.txt``.
 
 A search experiment (spec 2 "Simulation-based optimization"; AKS-109) runs the same way once
 per candidate evaluation, each in its own subfolder of ``engine/`` (``search-<n>``,
-``confirm-<n>``; ``ithax.runs.search``), with one worker per evaluation and one time limit for
-the whole run. The run folder's ``summary.json`` and ``tables/`` are the best candidate's
+``confirm-<n>``; ``ithax.runs.search``), all in the run's one worker, which keeps the processes
+its replications run in (#821), and with one time limit for the whole run.
+The run folder's ``summary.json`` and ``tables/`` are the best candidate's
 confirmation with the ``search`` object, and the manifest names the search method and the
 Optuna version in ``optimizer``.
 
@@ -81,7 +81,7 @@ from ithax.model.units import in_unit
 from ithax.runs.cancel import RunCancel
 from ithax.runs.channel import ChildLink
 from ithax.runs.column_reads import ColumnReads
-from ithax.runs.drive_child import DONE, STOPPED, Relay, drive_main
+from ithax.runs.drive_child import DONE, STOPPED, Relay, drive_main, search_main
 from ithax.runs.fidelity import sketched
 from ithax.runs.groups import adopt_group, end_group
 from ithax.runs.ids import new_run_id
@@ -110,7 +110,7 @@ from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER
-from ithax.runs.worker import child_main, interrupts_held
+from ithax.runs.worker import interrupts_held
 from ithax.strict_json import read_json_object_file
 
 if TYPE_CHECKING:
@@ -561,9 +561,9 @@ class LocalRun:
         self._next_driver_look = 0.0
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
-        # A search, and a remote run, has a driver (``ithax.runs.drive_child``), and why the
-        # last ``run`` it asked for failed.
-        self._driven = self._search or not self._runs_here
+        # A remote run has a driver (``ithax.runs.drive_child``), and why the last ``run`` it
+        # asked for failed.
+        self._driven = not self._runs_here
         self._run_failure: tuple[Issue, str] | None = None
         target.runs_root.mkdir(parents=True, exist_ok=True)
         while True:  # bound: a fresh run id each pass; ids repeat rarely
@@ -732,7 +732,8 @@ class LocalRun:
             if self._driven:
                 failure = self._in_driver(task)
             else:
-                failure = self._in_worker(lambda cancel, link: (run_main, (cancel, link)), task)
+                body = search_main if self._search else run_main
+                failure = self._in_worker(lambda cancel, link: (body, (cancel, link)), task)
             if failure is not None:
                 kept = self._place_partial() if failure[0].code == "E192" else {}
                 discard_results(self.folder)  # before the run is final: a kill may come between
@@ -742,7 +743,7 @@ class LocalRun:
             discard_results(self.folder)
 
     def _in_driver(self, task: RunTask) -> tuple[Issue, str] | None:
-        """Runs the driver of a search or a remote run; what ``_run_worker`` returns. A
+        """Runs the driver of a remote run; what ``_in_worker`` returns. A
         ``run`` it asked for that failed says why, not the driver."""
         failure = self._in_worker(
             lambda cancel, link: (drive_main, (self._search, cancel, link)), task, "driver"
@@ -873,8 +874,8 @@ class LocalRun:
         0) and the last ended (1), so that an estimate made from this run scales its replications
         only and not its start and end (spec 1 "Manifest values"; #739). ``at_once`` is the
         workers, however few the runs, so that it says how a larger count would run there too;
-        ``None`` for an engine that runs them one after another. A search starts a worker for each
-        candidate and an optimization has no replications, so neither has these times."""
+        ``None`` for an engine that runs them one after another. A search has many
+        candidates and an optimization has no replications, so neither has these times."""
         experiment = next((e for e in self._model.experiments if e.id == self._experiment_id), None)
         if self._search or experiment is None:
             return
@@ -899,24 +900,21 @@ class LocalRun:
         return "cancelled"
 
     def _run_worker(self, workdir: Path) -> tuple[Issue, str] | None:
-        """Runs ``run`` in ``workdir`` in a spawned worker; the issue (E190, E192, or the one
-        a ``RunIssue`` carries, #74) and the details for ``log.txt`` when it failed,
-        otherwise ``None`` (finished or cancelled)."""
-        adapter, workers = type(self._adapter), self._target.workers
-        return self._in_worker(
-            lambda cancel, send: (child_main, (adapter, str(workdir), cancel, workers, send))
-        )
+        """Runs ``run`` in ``workdir`` for a driver, as ``ithax.runs.remote`` does on the host;
+        what ``_in_worker`` returns."""
+        raise NotImplementedError  # pragma: no cover - only a remote run has a driver
 
     def _in_worker(
-        self, body: WorkerBody, task: RunTask | None = None, role: Role = "worker"
+        self, body: WorkerBody, task: RunTask, role: Role = "worker"
     ) -> tuple[Issue, str] | None:
         """Runs ``body`` in a spawned worker, under the run's limits, to its end, and gives it
-        ``task`` once it has started; what ``_run_worker`` returns."""
+        ``task`` once it has started; the issue (E190, E192, or the one a ``RunIssue`` carries,
+        #74) and the details for ``log.txt`` when it failed, otherwise ``None`` (finished or
+        cancelled)."""
         context = multiprocessing.get_context("spawn")
         link = ChildLink(context)
         try:
-            if task is not None:
-                link.give(task)
+            link.give(task)
             with self._cancel.for_worker() as shared:
                 return self._in_worker_with(context, body(shared, link.theirs), link, role)
         finally:

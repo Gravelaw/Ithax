@@ -40,6 +40,7 @@ import numpy as np
 import simpy
 
 from ithax.engines.adapter import RunIssue
+from ithax.engines.pool import Task
 from ithax.engines.process.blocks import (
     BLOCK_TYPES,
     INSTANT_STEP_LIMIT,
@@ -68,9 +69,6 @@ __all__ = [
     "build_blocks",
     "run_replication",
 ]
-
-#: One (scenario index, replication) pair.
-Task: TypeAlias = tuple[int, int]
 
 #: One row of the ``replications`` table without its scenario and replication.
 Row: TypeAlias = tuple[str, float, str]

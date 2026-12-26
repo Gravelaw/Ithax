@@ -54,6 +54,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Changed
 
+- A search starts its worker processes once instead of once for every setting, so a short one takes
+  about a third of the time, with the same answer; the repeat runs of a population model now use
+  every core allowed (#821).
 - A process run that is cancelled, or stopped at its time limit, keeps the results of the repeat runs
   that had finished, marked as partial (#813).
 - A large process run uses far less memory: 1,000 machines run 30 times now finish with their

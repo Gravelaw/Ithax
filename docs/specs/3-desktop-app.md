@@ -1128,6 +1128,7 @@ The values measured are baselines, not gates, until targets are set after Phase 
 | Open a model of 9,001 parameters, until its 5,873 problems are listed | 2 s |
 
 - A large process run (M21a, #813), a gate: 1,000 servers, 30 replications of 24 h, from its creation to its results, within 60 seconds and 1,500 MiB for all its processes together (`tests/perf/test_large_runs.py`; measured on 4 cores: 20 seconds and 860 MiB).
+- A search (M21a, #821), a gate: 20 settings of 10 replications each, from its creation to its results, within 30 seconds (`tests/perf/test_search.py`; measured on 4 cores: about 5 seconds).
 
 How the three service targets are measured (AKS-114, owner to confirm; `tests/perf/test_service.py`): "ready" is the first 200 from `GET /v1/system`, timed from just before `python -m ithax.service` is started; validation is `POST .../validate` of a model of 200 components (a source, 198 servers in a line and a sink) timed from request to response over loopback HTTP, the largest of 20 calls; idle memory is the resident memory of the service and every process it started, after 5 seconds with no request, both just after the start and after a run has ended, with 300 MB read as 300,000,000 bytes.
 Measured at M6 on 4 cores (`docs/research/perf-M6.md`; not the low tier, owner to confirm): on Python 3.13, ready in at most 1.4 seconds, validation in at most 0.16 seconds (median 0.08), idle at 178 MiB after the start and 249 MiB (261 MB) after a run; on Python 3.11 within 5% of these, idle at 257 MiB (269 MB) after a run.
@@ -1240,7 +1241,7 @@ If a finding contradicts this spec, update the spec first.
 | Results says when the model has changed since the run shown and when a newer run goes on, with a way to it; runs are listed newest first by time, experiment and repeat runs (#592) | M21a | agent; `ui/e2e/run-monitor.spec.ts` (new) | |
 | `GET /v1/runs/{rid}/tables/{name}` takes `offset` and `limit` and a thinned `timeseries`; a run whose table is past the limit of a whole read shows its chart over time, and its CSV is streamed in bounded memory (#606) | M21a | agent; tests under `tests/service/`, `ui/e2e/results.spec.ts` | |
 | A model of 1,000 blocks run 30 times over 24 h finishes within the budget that "Performance targets" gives it; a process run stopped by a limit or a cancel offers its finished repeat runs, marked as partial (#813) | M21a | agent; the nightly performance run, tests under `tests/runs/`, `ui/e2e/results.spec.ts` | `tests/perf/test_large_runs.py`, `tests/runs/test_partial_results.py`; `a run cancelled part way offers the results of its finished repeat runs` |
-| A search over 20 settings starts its worker processes once, and its results equal those of one worker; a cancel or a limit still ends every process of it, and an agent run's repeat runs use the same workers (#821) | M21a | agent; tests under `tests/runs/`, and the nightly performance run | |
+| A search over 20 settings starts its worker processes once, and its results equal those of one worker; a cancel or a limit still ends every process of it, and an agent run's repeat runs use the same workers (#821) | M21a | agent; tests under `tests/runs/`, and the nightly performance run | `tests/engines/test_pool.py`, `tests/runs/test_local_search.py`, `tests/engines/agent/test_mesa_adapter.py`, `tests/perf/test_search.py` |
 | A plan stopped by its time limit shows the best plan found with its gap, and a trade-off's points that stopped at a limit are kept and marked (#814) | M21a | agent; tests under `tests/engines/` and `tests/runs/`, `ui/e2e/plan.spec.ts` | `tests/engines/optimize/test_time_limit.py`; `a plan and a trade-off stopped at a limit show what was found, not proven` |
 | Waits and times in the system have a share within a target, the 50th, 90th and 95th percentiles and the maximum, each with its likely range, and a large number still inside at the end is said (#819) | M21a | agent; a spec 2 benchmark, `ui/e2e/results.spec.ts` | |
 | Results shows how each server and pool spends its time, blocked apart from working, and the bottleneck finding names the station that works most (#820) | M21a | agent; a spec 2 benchmark, `ui/e2e/results.spec.ts` | |
@@ -1260,6 +1261,7 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
+- 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Endpoints" adds `partial` to a run and gives such a run's summary and tables; "Run monitor" and "Results" say how they are shown.
 
 - 2026-12-26, a large process run (#813, M21a): "Performance targets" gives 1,000 blocks run 30 times a time and a memory budget.

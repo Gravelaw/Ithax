@@ -1,11 +1,14 @@
-"""The driver of a search or of a remote run, a child process of the service (spec 1
+"""A search, and the driver of a remote run, in a child process of the service (spec 1
 "Division of labour"; #565).
 
-Neither can do every step in the worker that runs the engine (``ithax.runs.run_child``): a
-search runs each candidate in a worker of its own, and a remote run runs on the host. So one
-driver lives as long as the run and does the rest: the search itself, every ``translate`` and
+A search on this machine does every step of every candidate in its one worker
+(``search_main``), which keeps the processes its replications run in from one candidate to the
+next (#821).
+
+A remote run, a search or not, runs on the host, so its child is a driver, which lives as long
+as the run and does the rest: the search itself, every ``translate`` and
 ``collect``, the summary and the tables. For each ``run`` it asks the service, which starts
-the worker, or ``ssh``, under the run's limits as before, passes its progress on, and answers
+``ssh`` under the run's limits, passes its progress on, and answers
 when it has ended. The service's messages are pickled tuples; the driver's are ``Report``s.
 
 - ``("progress", fraction, message)``: from the ``run`` asked for;
@@ -19,8 +22,11 @@ import traceback
 from collections.abc import Callable
 from multiprocessing.connection import Connection
 from pathlib import Path
+from typing import Literal
 
-from ithax.engines.adapter import CancelToken, Progress, Results
+from ithax.engines.adapter import CancelToken, Progress, Results, RunIssue
+from ithax.engines.pool import keeping_workers
+from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import ChildLink, receive_task, send
 from ithax.runs.reports import Report, UnreadableReport
@@ -28,7 +34,7 @@ from ithax.runs.run_child import HELD_RESULTS, RunTask, child_steps, hold_result
 from ithax.runs.scenario_search import run_experiment_search
 from ithax.runs.summary import build_summary
 
-__all__ = ["DONE", "PROGRESS", "STOPPED", "Relay", "drive_main"]
+__all__ = ["DONE", "PROGRESS", "STOPPED", "Relay", "drive_main", "search_main"]
 
 PROGRESS = "progress"
 DONE = "done"
@@ -73,11 +79,13 @@ class _Stopped(Exception):
 
 
 class _StepFailed(Exception):
-    """A candidate's ``translate`` or ``collect`` raised; the report of it."""
+    """A candidate's step raised; the report of it, which carries the issue of a model that
+    stopped its run (#74)."""
 
-    def __init__(self, step: str, place: str) -> None:
+    def __init__(self, step: str, place: str, issue: Issue | None = None) -> None:
         super().__init__(step)
-        self.report = Report("error", text=traceback.format_exc(), step=step, place=place)
+        kind: Literal["issue", "error"] = "error" if issue is None else "issue"
+        self.report = Report(kind, text=traceback.format_exc(), step=step, place=place, issue=issue)
 
 
 def drive_main(search: bool, cancel: CancelToken, connection: Connection) -> None:
@@ -85,6 +93,15 @@ def drive_main(search: bool, cancel: CancelToken, connection: Connection) -> Non
 
     def steps(task: RunTask, token: CancelToken, connection: Connection) -> Report:
         return _Driver(task, token, connection).whole(search)
+
+    child_steps(steps, cancel, connection)
+
+
+def search_main(cancel: CancelToken, connection: Connection) -> None:
+    """The spawned worker's body for a search on this machine."""
+
+    def steps(task: RunTask, token: CancelToken, connection: Connection) -> Report:
+        return _Search(task, token, connection).whole(True)
 
     child_steps(steps, cancel, connection)
 
@@ -177,7 +194,26 @@ class _Driver:
         if self.token.is_set():
             return None
         self.ask_run(folder.name, report)
+        if self.token.is_set():
+            return None
         try:
             return self.adapter.collect(folder)
         except Exception:
             raise _StepFailed("collect", folder.name) from None
+
+
+class _Search(_Driver):
+    """A search that does every step here, ``run`` included."""
+
+    def search(self) -> Report:
+        with keeping_workers(self.adapter):
+            return super().search()
+
+    def ask_run(self, folder: str, report: Callable[[Progress], None]) -> None:
+        task = self.task
+        try:
+            self.adapter.run(task.workdir / folder, report, self.token, task.workers)
+        except RunIssue as stopped:
+            raise _StepFailed("run", folder, stopped.issue) from None
+        except Exception:
+            raise _StepFailed("run", folder) from None

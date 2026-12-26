@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results
+from ithax.engines.pool import keeping_workers
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
 from ithax.runs.fidelity import sketched
@@ -224,9 +225,10 @@ def _run_search(
             return None
         return adapter.collect(folder)
 
-    found = run_experiment_search(
-        model, experiment_id, workdir, evaluate, on_progress, issues, token.is_set
-    )
+    with keeping_workers(adapter):
+        found = run_experiment_search(
+            model, experiment_id, workdir, evaluate, on_progress, issues, token.is_set
+        )
     if found is None:
         return RunOutcome("cancelled", issues, None, None)
     return RunOutcome("done", issues, found.results, found.summary)

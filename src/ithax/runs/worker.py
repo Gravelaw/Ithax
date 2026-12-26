@@ -1,13 +1,9 @@
 """The worker process: where an adapter's ``run`` runs (spec 1 "Run targets"; AKS-103).
 
-Two ways in, both platform-neutral (spec 3 "Architecture": no fork-only process code):
+A run on this machine starts ``ithax.runs.run_child`` (or, for a search, ``drive_child``) with
+the ``spawn`` method; what such a process does first and how it learns that it is to stop are here.
+Platform-neutral (spec 3 "Architecture": no fork-only process code), as is the other way in:
 
-- ``child_main``: the function the ``local`` target starts with the ``spawn`` method. It
-  creates the adapter's class with no arguments, calls ``run`` with the target's
-  ``multiprocessing.Event`` as the token (``WatchedToken`` also reads as set once the
-  process that started it has ended), and sends what happens through a pipe as
-  ``ithax.runs.reports`` messages: each progress report, then how it ended. A plain local
-  run's worker runs ``ithax.runs.run_child.run_main`` instead, every step of the run.
 - ``python -m ithax.runs.worker <workdir> [--workers N]``: the entry point the remote and
   cluster targets invoke. ``<workdir>`` is ``runs/<run_id>/engine/`` with the
   engine's input already translated. It reads the adapter's name from ``engine.name`` in
@@ -34,13 +30,11 @@ import sys
 import time
 import traceback
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import TextIO
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, RunIssue
 from ithax.engines.registry import installed_adapters
-from ithax.runs.channel import send
 from ithax.runs.exit_codes import (
     CANCEL_FILE,
     EXIT_CANCELLED,
@@ -49,8 +43,6 @@ from ithax.runs.exit_codes import (
     EXIT_ISSUE,
     EXIT_USAGE,
 )
-from ithax.runs.groups import lead_group
-from ithax.runs.reports import Report
 from ithax.strict_json import json_text, read_json_object_file
 
 __all__ = [
@@ -62,7 +54,6 @@ __all__ = [
     "EXIT_USAGE",
     "FileCancelToken",
     "WatchedToken",
-    "child_main",
     "interrupts_held",
     "main",
     "parent_alive",
@@ -140,37 +131,6 @@ def release_interrupts() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     if hasattr(signal, "pthread_sigmask"):  # Windows has neither the mask nor the hold
         signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
-
-
-def child_main(
-    adapter_class: Callable[[], EngineAdapter],
-    workdir: str,
-    cancel: CancelToken,
-    workers: int,
-    connection: Connection,
-) -> None:
-    """The spawned worker's body: runs the adapter in ``workdir`` and reports through
-    ``connection``, which it closes. It leads a process group of its own, which the
-    service stops with it (``ithax.runs.groups``, #316). A SIGINT ends it as SIGTERM does,
-    never as an exception that code might swallow (``release_interrupts``, #459)."""
-    lead_group()
-    release_interrupts()
-    try:
-
-        def report(progress: Progress) -> None:
-            send(connection, Report("progress", progress.fraction, progress.message))
-
-        try:
-            adapter_class().run(Path(workdir), report, WatchedToken(cancel, parent_alive), workers)
-        except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
-            details = traceback.format_exc()
-            send(connection, Report("issue", text=details, step="run", issue=stopped.issue))
-        except Exception:
-            send(connection, Report("error", text=traceback.format_exc(), step="run"))
-        else:
-            send(connection, Report("finished"))
-    finally:
-        connection.close()
 
 
 def _engine_name(workdir: Path) -> str:
