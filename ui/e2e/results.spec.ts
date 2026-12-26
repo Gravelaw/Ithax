@@ -171,10 +171,23 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
     "scenario,replication,metric,value,unit",
   );
   const pdf = await saved(page, "Export PDF");
-  expect(pdf.name).toBe(`${rid}.pdf`);
-  const pages = (await readPdf(readFileSync(pdf.path))).map((item) => item.text);
+  expect(pdf.name).toBe(`Coffee shop ${rid}.pdf`);
+  const read = await readPdf(readFileSync(pdf.path));
+  const pages = read.map((item) => item.text);
   expect(pages.length).toBeGreaterThan(0);
   for (const text of pages) for (const item of footerItems) expect(text).toContain(item);
+  // The fonts and the chart are in the file, which needs nothing else to be read (issue 270).
+  const fonts = read.flatMap((item) => item.fonts);
+  expect(fonts.length).toBeGreaterThan(0);
+  for (const { name, isEmbedded } of fonts) {
+    expect(name).toMatch(/^AtkinsonHyperlegibleNext-/);
+    expect(isEmbedded).toBe(true);
+  }
+  expect(read[0]?.pictures).toHaveLength(1);
+  expect(pages[0]).toContain("Each repeat run: till: average wait");
+  expect(pages[0]).toContain("The main numbers");
+  expect(pages[0]).toContain("What was modelled Run length 8.75 d, of which the first 10 h settle");
+  expect(pages.at(-1)).toContain("till Server Capacity tills Service exponential, mean 1.5 min");
   const zip = await saved(page, "Export project (zip)");
   expect(zip.name).toBe("Coffee shop.zip");
   const names = execFileSync(
@@ -198,6 +211,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   for (const path of [
     `POST /v1/projects/${pid}/runs`,
     `GET /v1/runs/${rid}/summary`,
+    `GET /v1/runs/${rid}/model`,
     `GET /v1/runs/${rid}/tables/replications`,
     `GET /v1/projects/${pid}/export`,
   ]) {
@@ -530,6 +544,23 @@ test("the canvas shows the last run on its blocks, and says when the model has c
   await expect(page.locator(".block-ran")).toHaveCount(0);
   await page.getByRole("button", { name: "Show the last run" }).click();
   await expect(weld.locator(".block-ran")).toBeVisible();
+});
+
+test("the report of a model over time has its chart over time (issue 270)", async ({
+  page,
+  service,
+}) => {
+  const drug = example("templates", "drug_infusion", "model.json");
+  await openProject(page, service, "Drug infusion", drug);
+  await page.getByRole("banner").getByRole("button", { name: "Run" }).click();
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const pdf = await saved(page, "Export PDF");
+  const pages = await readPdf(readFileSync(pdf.path));
+  expect(pages[0]?.text).toContain("Over time: ");
+  expect(pages[0]?.pictures).toHaveLength(1);
+  const told = pages.map(({ text }) => text).join(" ");
+  expect(told).toContain("infusion_rate 10 any not given");
 });
 
 test("an optimization model's run shows the best plan", async ({ page, service }) => {

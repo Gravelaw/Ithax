@@ -30,6 +30,10 @@ describe("the remote host", () => {
     expect(onSave).not.toHaveBeenCalled();
     await user.type(screen.getByRole("textbox", { name: "Folder there" }), "runs");
     expect(screen.queryByText(/^The host can run models/)).toBeNull();
+    // It does not come back with the text it was of, as the host may have changed since (review).
+    await user.clear(screen.getByRole("textbox", { name: "Folder there" }));
+    expect(screen.queryByText(/^The host can run models/)).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "Folder there" }), "runs");
     await user.click(screen.getByRole("button", { name: "Save the host" }));
     expect(onSave).toHaveBeenLastCalledWith({ destination: "me@build-1", folder: "runs" });
   });
@@ -65,6 +69,20 @@ describe("the remote host", () => {
     rerender(<RemoteHost {...same} saved={null} />);
     expect(screen.getByRole("textbox", { name: "Host" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "Host" })).toHaveFocus();
+  });
+
+  it("keeps what is typed while it is saved (review)", async () => {
+    const same = { client: new FakeService().client(), inUse: null, busy: false, onSave: vi.fn() };
+    const { rerender } = render(<RemoteHost {...same} saved={null} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Host" }), "me@build-1");
+    await user.click(screen.getByRole("button", { name: "Save the host" }));
+    rerender(<RemoteHost {...same} busy saved={null} />);
+    await user.type(screen.getByRole("textbox", { name: "Folder there" }), "runs");
+    // Pressed again before the answer, it is refused, and the first answer changes nothing typed.
+    await user.click(screen.getByRole("button", { name: "Save the host" }));
+    rerender(<RemoteHost {...same} saved={HOST} />);
+    expect(screen.getByRole("textbox", { name: "Folder there" })).toHaveValue("runs");
   });
 
   it("says what an answer means", () => {

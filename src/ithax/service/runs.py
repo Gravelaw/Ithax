@@ -6,6 +6,7 @@
 - ``GET /v1/runs/{rid}``: the run's state, progress and timings;
 - ``POST /v1/runs/{rid}/cancel``: the run after the cancel; 409 with E188 once it has ended;
 - ``GET /v1/runs/{rid}/events``: the run's progress events (WebSocket);
+- ``GET /v1/runs/{rid}/model``: ``{model}``, the model as the run read it (#270);
 - ``GET /v1/runs/{rid}/summary``: ``{summary, findings, issues}``: ``summary.json``, its
   findings and the W220 issues of the finding thresholds (AKS-135);
 - ``GET /v1/runs/{rid}/tables/{name}``: ``replications`` or ``timeseries``, or a part of
@@ -88,6 +89,12 @@ def get_run(rid: str, state: State) -> dict[str, Any]:
 def cancel_run(rid: str, state: State) -> dict[str, Any]:
     """Cancel the run."""
     return state.runs.cancel(rid)
+
+
+@router.get("/runs/{rid}/model")
+def get_run_model(rid: str, state: State) -> dict[str, Any]:
+    """The model that the run ran."""
+    return state.runs.ran(rid)
 
 
 @router.get("/runs/{rid}/summary")

@@ -527,6 +527,18 @@ def _model_that_ran(folder: Path, raw: bytes) -> bool:
     return True
 
 
+def _model_shown(folder: Path, raw: bytes) -> bool:
+    """The model that ran, as ``GET /v1/runs/{rid}/model`` gives it."""
+    (folder / MODEL_FILE).write_bytes(raw)
+    service: Any = SimpleNamespace(find=lambda rid: (folder, {}))
+    try:
+        body = RunService.ran(service, "r-1")
+    except ServiceError as error:
+        return _refused(error, "E185")
+    json.dumps(body, allow_nan=False)
+    return True
+
+
 def _members_results(folder: Path, raw: bytes) -> bool:
     """A chain member's ``summary.json``, kept for the links from it."""
     (folder / MODEL_FILE).write_bytes(b"{}")
@@ -985,6 +997,9 @@ KINDS: dict[str, DocumentKind] = {
         _in_folder(_model_that_ran),
         _ran(MODEL_FILE),
         (f"{_SERVICE}.run_service:RunService._run_model",),
+    ),
+    "model shown of a run": DocumentKind(
+        _in_folder(_model_shown), _ran(MODEL_FILE), (f"{_SERVICE}.run_service:RunService.ran",)
     ),
     "member's summary.json": DocumentKind(
         _in_folder(_members_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._keep",)

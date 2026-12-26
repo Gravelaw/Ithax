@@ -8,6 +8,8 @@ $.inputs_from null
 $.metrics array
 $.metrics[] string
 $.metrics_from null
+$.metrics_if object
+$.metrics_if.wait_target string
 $.outputs array
 $.outputs[] string
 $.outputs_from null
@@ -17,8 +19,10 @@ $.settings[].choices array
 $.settings[].choices[] string
 $.settings[].default string
 $.settings[].dimension string
+$.settings[].exclusive_minimum boolean
 $.settings[].integer boolean
 $.settings[].kind string
+$.settings[].maximum number
 $.settings[].minimum number
 $.settings[].name string
 $.settings[].refers_to array
