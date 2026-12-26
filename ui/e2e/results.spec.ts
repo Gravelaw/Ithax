@@ -58,7 +58,7 @@ async function run(page: Page): Promise<string> {
   const button = page.getByRole("banner").getByRole("button", { name: "Run" });
   await expect(button).not.toHaveAttribute("aria-disabled", "true");
   await button.click();
-  await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
   const rid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
   await expect(page.getByRole("heading", { name: `Run ${rid}` })).toBeVisible();
   return rid;
