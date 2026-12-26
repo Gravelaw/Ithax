@@ -166,6 +166,7 @@ CASES = (
             "idle_capacity_silent",
             "optimization_result_silent",
             "sketch_preview_silent",
+            "unfinished_silent",
         ),
     ),
     Case(
@@ -175,6 +176,13 @@ CASES = (
         "so the till's load is 1.5 / 1.4 = 1.07 of its capacity and loading raises W201; "
         "otherwise unchanged (seed 12345).",
         ("unstable_fires",),
+    ),
+    Case(
+        "benchmarks/overloaded_day/model.json",
+        _unchanged,
+        "benchmarks/overloaded_day/model.json unchanged: an item every 15 min to a server of "
+        "30 min for a day, so 96 arrive, 47 leave and 49 are still inside (#819).",
+        ("unfinished_fires",),
     ),
     Case(
         COFFEE,

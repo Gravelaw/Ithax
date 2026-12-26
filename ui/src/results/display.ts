@@ -81,7 +81,7 @@ export const STATE = "state.";
 /** The share of its available time that a station works: only the bottleneck finding asks for it. */
 const WORKING = ".utilization.working";
 
-const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
+const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction", ".within_target"];
 
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
@@ -161,6 +161,16 @@ export function timeUnit(seconds: number): readonly [string, number] {
 /** Whether a metric is a share of time, shown as a percentage. */
 export function isState(metric: string): boolean {
   return metric.includes(`.${STATE}`) || metric.endsWith(WORKING);
+}
+
+/** Whether a metric is read in a table of its own, so not among the key numbers: a share of time
+ * (issue 820), or how far a wait or a time in the system spreads (issue 819). */
+export function isDetail(metric: string): boolean {
+  return (
+    isState(metric) ||
+    /\.(wait|cycle_time)\.(p50|p90|p95|max)$/.test(metric) ||
+    metric === "model.wip.start"
+  );
 }
 
 /** Whether a share is more than the rounding of a sum of shares. */
@@ -272,7 +282,17 @@ const STATISTICS: Readonly<Record<string, string>> = {
   utilization: "busy share",
   "utilization.working": "share of available time working",
   throughput: "throughput",
+  "wait.p50": "median wait",
+  "wait.p90": "wait that 90% are within",
+  "wait.p95": "wait that 95% are within",
+  "wait.max": "longest wait",
+  "wait.within_target": "share of waits within the target",
   "cycle_time.mean": "average time in the system",
+  "cycle_time.p50": "median time in the system",
+  "cycle_time.p90": "time in the system that 90% are within",
+  "cycle_time.p95": "time in the system that 95% are within",
+  "cycle_time.max": "longest time in the system",
+  "cycle_time.within_target": "share of times in the system within the target",
   availability: "availability",
   scheduled_fraction: "scheduled share",
   "state.working": "share of time working",
@@ -292,6 +312,8 @@ const STATISTICS: Readonly<Record<string, string>> = {
   items: "items finished, inside batches too",
   discarded: "items discarded",
   "wip.mean": "average items in the system",
+  "wip.start": "items in the system at the start",
+  "wip.end": "items in the system at the end",
   // The time series' (spec 1 "Tables for the `process` domain").
   queue_length: "queue length",
   stock: "stock",

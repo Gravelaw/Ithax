@@ -201,7 +201,8 @@ A minor increase is additive: a reader accepts any file with its own major and a
 A major increase ships a migration that rewrites the file after asking the user.
 E101 is raised for an unknown major or a minor above the reader's, and for a string that is not two ASCII decimal integers without leading zeros joined by a dot (`"0.1.0"`, `"v0.1"`, `"0.01"`); a `format_version` that is not a string is E100.
 A file with E101 gets no other schema issue, because it may follow another version's schema.
-This reader is version 0.22, so it opens 0.0 to 0.22 (AKS-123, #77, #258, #348, #108, #347, #352, #349, #350, #353, #354, #357, #356, #355, #358, #437, #443, #781, #782, #809, #818).
+This reader is version 0.23, so it opens 0.0 to 0.23 (AKS-123, #77, #258, #348, #108, #347, #352, #349, #350, #353, #354, #357, #356, #355, #358, #437, #443, #781, #782, #809, #818, #819).
+Format 0.23 adds `wait_target` on a server and a queue and `time_target` on a sink (#819, spec 2 "Percentiles"), a time above 0 (E123 otherwise).
 Format 0.22 adds a stock's `can_be_negative` (#818, spec 5 "System dynamics"), true or false (E123 otherwise).
 Format 0.21 adds a failure's `crew`, the word `moves` or `stays`, and `stop_at_failed`, a whole number of at least 1 (#809, spec 2 "Failure"; E123 otherwise).
 Format 0.20 adds a pool's `absenteeism` (#782, spec 2 "Absenteeism"), an object `{probability, shift}`: `probability` at least 0 and below 1, and an optional `shift` above 0 s, 24 h when absent, which is E123 beside a schedule that targets the pool.
@@ -225,7 +226,7 @@ Format 0.5 adds a nonlinear `expression` in the objective or a constraint ("Nonl
 Format 0.4 adds set aliases, a term's `index` and a table as a variable's bound ("Indexed optimization"); a file whose `format_version` is 0.0 to 0.3 that uses one is E100 at it (the alias set, the `index`, the bound), with a hint to set `format_version` to `"0.4"`.
 Format 0.3 adds the rate units of "Quantities" in a `process` constraint's `value`; such a value in a file whose `format_version` is 0.0 to 0.2 is E100 at that `value`, with a hint to set `format_version` to `"0.3"` or write the rate as a plain number of items per second.
 Format 0.2 adds the indexed optimization keys of "Top-level keys" (`sets`, `tables`, a variable's `over`, a constraint's `for`, `terms` in a constraint or the objective, and a `linear` that may then be left out); a file whose `format_version` is 0.0 or 0.1 and holds one of them is E100 at that key, with a hint to set `format_version` to `"0.2"`, since a reader of that minor would not know the key.
-A file written by the service (a new project) gets the reader's version, 0.22; a file of an older minor keeps its version when edited (owner to confirm), except that an edit bringing in a key, component type or setting of a later minor raises the file to the lowest minor that has everything it uses (review of PR #387, `docs/decisions/2026-12-05-an-edit-raises-the-format-minor.md`).
+A file written by the service (a new project) gets the reader's version, 0.23; a file of an older minor keeps its version when edited (owner to confirm), except that an edit bringing in a key, component type or setting of a later minor raises the file to the lowest minor that has everything it uses (review of PR #387, `docs/decisions/2026-12-05-an-edit-raises-the-format-minor.md`).
 Each new major version ships a migration that upgrades older files.
 The app never opens a file it cannot migrate without saying so.
 A migration is a function from one major version to another, registered for that pair of majors; a file is migrated through the fewest registered steps, and a file of the reader's major with a minor above the reader's is never migrated.
@@ -487,10 +488,10 @@ Objectives and constraints refer to metrics by these names:
 ```
 
 An objective's `sense` is `minimize` or `maximize`.
-A constraint's `op` is `<=` or `>=` (an equality on a simulated mean is never met exactly), and its `value` is a plain number, or a time quantity for a metric measured in time (`wait.mean`, `cycle_time.mean`).
+A constraint's `op` is `<=` or `>=` (an equality on a simulated mean is never met exactly), and its `value` is a plain number, or a time quantity for a metric measured in time (a statistic of `wait` or `cycle_time` but `within_target`).
 A rate (`throughput`, `orders`, `discarded`, `reneged`: spec 2 defines each as a count divided by the period) is a rate quantity, from format 0.3 (#77): 30 items per hour is `"30 1/h"`; or a plain number of items per second, the SI unit in which results store it, as before 0.3: 30 items per hour is `0.008333`.
 A `value` of the wrong kind for its metric is E123.
-A metric name is `<component id>.<measure>[.<statistic>]` exactly as spec 2 lists it for the component's type, or `model.wip.mean`; `till.wait` without `.mean` is not one.
+A metric name is `<component id>.<measure>[.<statistic>]` exactly as spec 2 lists it for the component's type, or `model.wip.mean`, `model.wip.start` or `model.wip.end`; `till.wait` without `.mean` is not one.
 Metrics whose names are defined in spec 2 "Statistic definitions" are the only ones objectives and constraints may name; naming any other is E174.
 Item attributes, the `attribute` branch rule and the `priority` discipline came in format 0.16 (M19, #358; spec 2 "Attributes").
 
@@ -840,8 +841,8 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
 #### Tables for the `process` domain
 
 - `replications`: columns `scenario` (string), `replication` (int: the replication's number in its stream key, from 0, or from `search.replications` in a search's confirmation, #79), `metric` (string), `value` (float64), `unit` (string: SI symbol or `1`).
-  The unit is `s` for a time (`wait.mean`, `cycle_time.mean`), `1/s` for a rate (`throughput`, `orders`, `discarded`, `reneged`; see "Metric names") and `1` for counts, fractions and numbers of items.
-  Rows follow the experiment's scenario order, then replication, then the model's component order with each component's metrics in spec 2 order, and `model.wip.mean` last.
+  The unit is `s` for a time (a statistic of `wait` or `cycle_time` but `within_target`), `1/s` for a rate (`throughput`, `orders`, `discarded`, `reneged`; see "Metric names") and `1` for counts, fractions and numbers of items.
+  Rows follow the experiment's scenario order, then replication, then the model's component order with each component's metrics in spec 2 order, and `model.wip.mean`, `model.wip.start` and `model.wip.end` last.
   A mean over no items (a `wait.mean` when no service started after warm-up, a `cycle_time.mean` when no item reached the sink after warm-up) is undefined: its row is written with `value` NaN, so every replication has the same rows.
   Proposed default (AKS-98), owner to confirm.
 - `timeseries`: columns `scenario`, `replication`, `metric`, `time_s` (float64 from run start), `value`, `unit`; time-persistent statistics sampled every `record_interval`.
@@ -898,6 +899,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, more metrics (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`): format 0.23; "Versioning" names `wait_target` and `time_target`; "Metric names" and the order of the replications table name `model.wip.start` and `model.wip.end`.
 - 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
 - 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
   "Manifest values" adds `at_most` to `replicating`.

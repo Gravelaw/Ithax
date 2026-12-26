@@ -534,5 +534,5 @@ def test_only_a_process_model_reports_the_whole_model_metrics() -> None:
         model = load_document(document).model
         assert model is not None
         assert not any(name.startswith("model.") for name in model_metrics(model, "base"))
-    assert whole_model_metrics("process") == ("wip.mean",)
+    assert whole_model_metrics("process") == ("wip.mean", "wip.start", "wip.end")
     assert whole_model_metrics("agent") == whole_model_metrics("system_dynamics") == ()

@@ -41,11 +41,19 @@ The rules, in spec 4's order (``RULES``):
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
   optimization") or a mathematical optimization's solution.
 
+- ``unfinished``: in each scenario, the items still inside at the end are more than the servers
+  had in service on average and the batches hold, and at least 5% of those inside after the
+  warm-up or created then (#819). It says that their number was still growing, a warning, when
+  it grew by more than both, by the lower end of its interval, and was above its average at the
+  end by at least a quarter of the growth (half of it where it grows evenly): averages then
+  depend on the run's length. With a ``schedule`` or an ``arrival_rate`` it says so only where
+  the number grew by more than arrive in one period, or beside an ``unstable``.
+
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
-``unstable``, ``lost_items`` and ``below_zero`` for each scenario, then for each scenario in the
-summary's order ``bottleneck``,
-``idle_capacity`` (servers in model order), ``pool_use`` (pools in model order) and
-``not_enough_runs``, then the scenario pairs in the summary's ``differences`` order.
+``unstable``, ``lost_items``, ``below_zero`` and ``unfinished`` for each scenario, then for
+each scenario in the summary's order ``bottleneck``, ``idle_capacity`` (servers in model
+order), ``pool_use`` (pools in model order) and ``not_enough_runs``, then the scenario pairs in
+the summary's ``differences`` order.
 
 The readings of spec 4 these rules make are proposed defaults, owner to confirm
 (``docs/DECISIONS.md``, AKS-117; research note ``docs/research/spec-4-findings-wording.md``).
@@ -92,6 +100,7 @@ Rule = Literal[
     "unstable",
     "lost_items",
     "below_zero",
+    "unfinished",
     "idle_capacity",
     "pool_use",
     "not_enough_runs",
@@ -106,6 +115,7 @@ RULES: tuple[Rule, ...] = (
     "unstable",
     "lost_items",
     "below_zero",
+    "unfinished",
     "idle_capacity",
     "pool_use",
     "not_enough_runs",
@@ -115,7 +125,11 @@ RULES: tuple[Rule, ...] = (
 
 Metrics = Mapping[str, Mapping[str, Any]]
 
-#: The states ``_working`` reads.
+#: ``unfinished``: the least share of the items there were that is still inside at the end, and
+#: that their number grew by where it is said to be growing.
+_MANY = 0.05
+
+#: The states that a bottleneck's evidence tells.
 _STATES = ("working", "blocked", "down", "off_shift")
 
 
@@ -427,10 +441,19 @@ def _units(component: str | None, model: Model, values: Mapping[str, ParameterVa
     capacity: object = next(
         (item.settings.get("capacity") for item in model.components if item.id == component), 1
     )
-    if isinstance(capacity, ParamRef):
-        name = capacity.parameter
-        capacity = values.get(name, model.parameters[name].value)
-    return float(capacity) if is_number(capacity) else 1.0
+    return _ran(capacity, model, values, 1.0)
+
+
+def _ran(
+    setting: object, model: Model, values: Mapping[str, ParameterValue], otherwise: float
+) -> float:
+    """The number a setting had with the values that ran, a time in seconds."""
+    if isinstance(setting, ParamRef):
+        name = setting.parameter
+        setting = values.get(name, model.parameters[name].value)
+    if isinstance(setting, Quantity):
+        setting = setting.magnitude
+    return float(setting) if is_number(setting) else otherwise
 
 
 def _period(summary: Mapping[str, Any]) -> float | None:
@@ -573,6 +596,86 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
         }
         found.append(Finding("below_zero", "warning", stock, scenario, text, evidence))
     return found
+
+
+def _repeats(model: Model, values: Mapping[str, ParameterValue]) -> float:
+    """The seconds after which the load repeats: the longest period of a ``schedule`` or an
+    ``arrival_rate`` table, a day where none is written; 0 for a load that is always the same."""
+    periods = [0.0]
+    for item in model.components:
+        rates = item.settings.get("arrival_rate")
+        if item.type == "schedule" or isinstance(rates, Mapping):
+            settings = rates if isinstance(rates, Mapping) else item.settings
+            periods.append(_ran(settings.get("period"), model, values, 86400.0))
+    return max(periods)
+
+
+def _held_on_purpose(metrics: Metrics, model: Model, values: Mapping[str, ParameterValue]) -> float:
+    """The items that a line which keeps up may hold: in service on average, each server's
+    rounded up, and those that wait for their batch to be full."""
+    serving = (
+        math.ceil(_units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0))
+        for server in _servers(model)
+    )
+    batches = (
+        _ran(item.settings.get("size"), model, values, 0.0)
+        for item in model.components
+        if item.type == "batch"
+    )
+    return sum((*serving, *batches))  # not fsum, which raises where sizes add up to infinity
+
+
+def _left_inside(
+    scenario: str,
+    results: Mapping[str, Any],
+    summary: Mapping[str, Any],
+    model: Model,
+    is_overloaded: bool,
+) -> list[Finding]:
+    """The items still inside at the end, where they are many: more than a line that keeps up
+    may hold, and 5% of all there were in the observed period (#819). Where the load comes and
+    goes, a run may end as a day's queue is long: the number grows from day to day where more
+    are left than come in a day, or where a station is overloaded."""
+    metrics: Metrics = results["metrics"]
+    names = [f"{item.id}.created" for item in model.components if item.type == "source"]
+    created = {name: _mean(metrics, name) or 0.0 for name in names}
+    start, mean, end = (_mean(metrics, f"model.wip.{at}") for at in ("start", "mean", "end"))
+    if start is None or mean is None or end is None or not any(created.values()):
+        return []
+    values = _values_ran(results, model)
+    held = _held_on_purpose(metrics, model, values)
+    there = start + math.fsum(created.values())
+    many = max(_MANY * there, held)
+    if end < _MANY * there or end <= held:
+        return []
+    # What the growth is at least, by the interval of its end; one replication has none.
+    spread = metrics["model.wip.end"]["half_width"]
+    growth = -math.inf if spread is None else end - start - float(spread)
+    is_growing = growth >= many and end - mean >= (end - start) / 4
+    period, observed = _repeats(model, values), _period(summary)
+    a_day = 0.0 if observed is None else math.fsum(created.values()) * period / observed
+    is_growing = is_growing and (is_overloaded or growth > a_day)
+    verb = "was" if figures(end) == "1" else "were"
+    warm_up = "were inside after the warm-up or " if summary.get("warmup") else ""
+    text = (
+        f"{figures(end)} of the {figures(there)} items that {warm_up}arrived {verb} still inside "
+        "at the end of the run"
+    )
+    if is_growing:
+        text += (
+            ", and their number was still growing. Average waits and times then depend on how "
+            "long the run is."
+        )
+    else:
+        text += ". The averages leave out the waits and times that they had not finished."
+    evidence: dict[str, JsonValue] = {
+        **created,
+        "model.wip.start": start,
+        "model.wip.mean": mean,
+        "model.wip.end": end,
+    }
+    severity: Severity = "warning" if is_growing else "info"
+    return [Finding("unfinished", severity, None, scenario, text, evidence)]
 
 
 def _idle_capacity(
@@ -957,9 +1060,11 @@ def find(
     found += _search_results(summary, model)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():
-        found += _unstable(scenario, results, summary, model)
+        unstable = _unstable(scenario, results, summary, model)
+        found += unstable
         found += _lost_items(scenario, results, _period(summary), model)
         found += _below_zero(scenario, results, model)
+        found += _left_inside(scenario, results, summary, model, bool(unstable))
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)

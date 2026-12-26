@@ -32,7 +32,7 @@ LINE = [("arrivals.out", "till.in"), ("till.out", "exit.in")]
 
 
 def test_reneged_is_a_metric_of_servers_and_queues() -> None:
-    assert PROCESS_TYPES["server"].metrics[7] == "reneged"
+    assert PROCESS_TYPES["server"].metrics[11] == "reneged"
     assert PROCESS_TYPES["queue"].metrics[-1] == "reneged"
 
 

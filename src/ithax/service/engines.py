@@ -105,6 +105,8 @@ def describe_component(
         "metrics_from": block.metrics_from,
         "settings": [describe_setting(spec) for spec in block.settings],
         "metrics": list(block.metrics),
+        # The measure each of these settings adds when it is given (#819).
+        "metrics_if": dict(block.metrics_if),
         **(help_text if written else {}),
     }
 

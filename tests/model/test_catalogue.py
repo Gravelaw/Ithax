@@ -116,6 +116,9 @@ SETTINGS = [
     ("server", "discipline", SettingKind.IDENTIFIER, False),
     ("server", "pool", SettingKind.IDENTIFIER, False),
     ("server", "patience", SettingKind.DISTRIBUTION, False),
+    ("server", "wait_target", SettingKind.QUANTITY, False),
+    ("queue", "wait_target", SettingKind.QUANTITY, False),
+    ("sink", "time_target", SettingKind.QUANTITY, False),
     ("delay", "time", SettingKind.DISTRIBUTION, True),
     ("branch", "routes", SettingKind.IDENTIFIER, True),
     ("branch", "rule", SettingKind.IDENTIFIER, True),
@@ -163,9 +166,9 @@ def test_settings_table_is_complete() -> None:
         (block.name, setting.name) for block in PROCESS_TYPES.values() for setting in block.settings
     }
     assert declared == {(t, s) for t, s, _, _ in SETTINGS}
-    # `unbatch` and `sink`: settings "none".
+    # `unbatch`: settings "none".
     assert PROCESS_TYPES["unbatch"].settings == ()
-    assert PROCESS_TYPES["sink"].settings == ()
+    assert [setting.name for setting in PROCESS_TYPES["sink"].settings] == ["time_target"]
 
 
 @pytest.mark.parametrize(("type_name", "setting", "kind", "required"), SETTINGS)
@@ -220,6 +223,9 @@ MINIMUMS = [
     ("server", "capacity", 1, False),
     ("server", "queue_capacity", 0, False),
     ("server", "learning_rate", 0, True),
+    ("server", "wait_target", 0, True),
+    ("queue", "wait_target", 0, True),
+    ("sink", "time_target", 0, True),
     ("queue", "capacity", 1, False),
     ("batch", "size", 1, False),
     ("batch", "timeout", 0, True),
@@ -324,13 +330,18 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
 # --- metrics (spec 2 "Statistic definitions") ---------------------------------------------
 
 
+def spread(name: str) -> tuple[str, ...]:
+    """Spec 2 "Percentiles" (#819)."""
+    return (f"{name}.mean", f"{name}.p50", f"{name}.p90", f"{name}.p95", f"{name}.max")
+
+
 @pytest.mark.parametrize(
     ("type_name", "metrics"),
     [
         (
             "server",
             (
-                "wait.mean",
+                *spread("wait"),
                 "utilization",
                 "utilization.working",
                 "availability",
@@ -348,10 +359,10 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
         ),
         (
             "queue",
-            ("queue_length.mean", "queue_length.max", "wait.mean", "discarded", "reneged"),
+            ("queue_length.mean", "queue_length.max", *spread("wait"), "discarded", "reneged"),
         ),
-        ("sink", ("throughput", "cycle_time.mean", "count", "items")),
-        ("batch", ("wait.mean",)),
+        ("sink", ("throughput", *spread("cycle_time"), "count", "items")),
+        ("batch", spread("wait")),
         (
             "resource_pool",
             ("utilization", "state.working", "state.blocked", "state.off_shift", "state.idle"),
@@ -370,11 +381,15 @@ def test_metrics_per_type(type_name: str, metrics: tuple[str, ...]) -> None:
 
 
 def test_model_metrics() -> None:
-    assert MODEL_METRICS == ("wip.mean",)
+    assert MODEL_METRICS == ("wip.mean", "wip.start", "wip.end")
 
 
 def test_every_measure_has_a_kind() -> None:
-    measures = {metric for block in PROCESS_TYPES.values() for metric in block.metrics}
+    measures = {
+        metric
+        for block in PROCESS_TYPES.values()
+        for metric in (*block.metrics, *block.metrics_if.values())
+    }
     assert set(MEASURE_KINDS) == measures | set(MODEL_METRICS)
 
 
@@ -383,7 +398,7 @@ def test_measure_kinds() -> None:
     # orders and discards are "divided by the period", so rates; the rest plain numbers.
     times = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.TIME}
     rates = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.RATE}
-    assert times == {"wait.mean", "cycle_time.mean"}
+    assert times == {*spread("wait"), *spread("cycle_time")}
     assert rates == {"throughput", "orders", "discarded", "reneged"}
 
 

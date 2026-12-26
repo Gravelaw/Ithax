@@ -47,7 +47,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, isState, meanText, metricWords, rangeText, UNDEFINED } from "./display";
+import { figures, isDetail, meanText, metricWords, rangeText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, unprovenText } from "./front";
 import { OverTimeValues } from "./OverTimeValues";
 import { Plan } from "./Plan";
@@ -55,6 +55,7 @@ import { makePdf } from "./pdf";
 import { RunNews } from "./RunNews";
 import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
 import { ShowAsTable } from "./ShowAsTable";
+import { SpreadTable } from "./SpreadTable";
 import { StationTime } from "./StationTime";
 import { saveFile } from "./save";
 import {
@@ -431,6 +432,7 @@ function Shown({
         <Searches client={client} project={project} searches={searches} />
       ) : null}
       {scenarios.length > 0 ? <KeyNumbers scenarios={scenarios} /> : null}
+      <SpreadTable scenarios={scenarios} />
       <StationTime scenarios={scenarios} />
       {differences.length > 0 ? (
         <>
@@ -452,7 +454,7 @@ function Shown({
                 </thead>
                 <tbody>
                   {difference.metrics
-                    .filter(({ name }) => !isState(name))
+                    .filter(({ name }) => !isDetail(name))
                     .map(({ name, estimate, separated }) => (
                       <tr key={name}>
                         <th scope="row" title={name}>

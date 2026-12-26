@@ -1179,7 +1179,8 @@ def test_metrics_spec_2_defines_pass() -> None:
         (
             "exit.wait.mean",
             "but 'exit' is a sink, which reports only 'exit.throughput', "
-            "'exit.cycle_time.mean', 'exit.count' or 'exit.items'",
+            "'exit.cycle_time.mean', 'exit.cycle_time.p50', 'exit.cycle_time.p90', "
+            "'exit.cycle_time.p95', 'exit.cycle_time.max', 'exit.count' or 'exit.items'",
         ),
         ("till.wait", "but 'till' is a server, which reports only 'till.wait.mean'"),
         ("model.throughput", "but the whole model reports only 'model.wip.mean'"),

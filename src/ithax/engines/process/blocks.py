@@ -857,7 +857,7 @@ class Server(Units):
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
         self.waiting_units = TimeWeighted(self.context.window)
-        self.waits = Tally()
+        self.waits = Tally(self.context.window.reached(settings.get("wait_target")))
         self.patience = _Patience(self, settings.get("patience"))
 
     def in_use(self) -> int:
@@ -1197,7 +1197,7 @@ class Server(Units):
 
     def metrics(self) -> dict[str, float]:
         return {
-            "wait.mean": self.waits.mean(),
+            **self.waits.metrics("wait"),
             "utilization": self.utilization(),
             "utilization.working": self.working_utilization(),
             "availability": self.up.mean() if self.has_failure else 1.0,
@@ -1340,7 +1340,7 @@ class Queue(Block):
         self._stalled = False
         self._deciding = False
         self.queue_length = TimeWeighted(self.context.window)
-        self.waits = Tally()
+        self.waits = Tally(self.context.window.reached(settings.get("wait_target")))
         self.discarded = 0
         self.patience = _Patience(self, settings.get("patience"))
 
@@ -1452,7 +1452,7 @@ class Queue(Block):
         return {
             "queue_length.mean": self.queue_length.mean(),
             "queue_length.max": self.queue_length.maximum(),
-            "wait.mean": self.waits.mean(),
+            **self.waits.metrics("wait"),
             "discarded": self.discarded / self.context.window.period,
             "reneged": self.patience.rate(),
         }
@@ -1568,7 +1568,7 @@ class Batch(Block):
         self.send(unit, self.target("out"), moved)
 
     def metrics(self) -> dict[str, float]:
-        return {"wait.mean": self.waits.mean()}
+        return self.waits.metrics("wait")
 
 
 class Unbatch(Block):
@@ -1956,7 +1956,7 @@ class Sink(Block):
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.count = 0
         self.items = 0
-        self.cycle_times = Tally()
+        self.cycle_times = Tally(self.context.window.reached(settings.get("time_target")))
 
     def receive(self, item: Item) -> None:
         now = self.now
@@ -1970,7 +1970,7 @@ class Sink(Block):
     def metrics(self) -> dict[str, float]:
         return {
             "throughput": self.count / self.context.window.period,
-            "cycle_time.mean": self.cycle_times.mean(),
+            **self.cycle_times.metrics("cycle_time"),
             "count": float(self.count),
             "items": float(self.items),
         }

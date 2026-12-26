@@ -112,10 +112,10 @@ Where they differ from the summary above, these win.
 | Type | Ports | Settings | Behaviour |
 | --- | --- | --- | --- |
 | `source` | `out` | `interarrival` (distribution) or, from format 0.8, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer), `attributes` (object of distributions of plain numbers, by attribute name, format 0.16, see "Attributes") | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
-| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
+| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `wait_target` (time above 0, format 0.23, see "Percentiles"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
 | `delay` | `in`, `out` | `time` (distribution) | Holds each item for the sampled time; no queue, no capacity limit |
 | `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue` or, from format 0.16, `attribute`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute` | Sends each item down one route |
-| `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
+| `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `wait_target` (time above 0, format 0.23, see "Percentiles"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
 | `batch` | `in`, `out` | `size` (integer), optional `timeout` (time quantity) | Collects `size` items and releases them as one |
 | `unbatch` | `in`, `out` | none | Splits a batch back into its items |
 | `assemble` | one input per key of `parts`, `out` | `parts` (object from input port name to a whole number of at least 1; format 0.12) | Takes that many items from each input and makes one item of them (see "Assembly") |
@@ -123,7 +123,7 @@ Where they differ from the summary above, these win.
 | `resource_pool` | none | `capacity` (integer), optional `absenteeism` (`{probability, shift}`, format 0.20, see "Absenteeism") | Shared staff or tools; servers name it in their `pool` setting |
 | `schedule` | none | `target`, `shifts`, optional `period` (time quantity, default 24 h) | Changes the capacity of a server or pool over time |
 | `failure` | none | `target`, `time_to_failure`, `time_to_repair`, optional `per_unit` (true or false) and `preventive` (`{age, duration}`), both format 0.13, and `speed` (a number at least 0 and below 1, format 0.14), `crew` (`moves`, the default, or `stays`) and `stop_at_failed` (a whole number of at least 1), both format 0.21 (see "Failure") | Takes a server out of service at random and returns it after repair |
-| `sink` | `in` | none | Removes the item and records its statistics |
+| `sink` | `in` | optional `time_target` (time above 0, format 0.23, see "Percentiles") | Removes the item and records its statistics |
 
 Item attributes, the `attribute` rule and the `priority` discipline come in format 0.16 (#358, see "Attributes").
 M19 also added time-varying arrivals (D10), and leaving the queue, assembly, periodic stock policies and partial availability (D11), each under its own rule below; probabilistic calendars and multitasking come in Phase 3 (D11).
@@ -335,12 +335,15 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | `<store>.stockouts` | Items that found stock at zero, counted when they arrive, at or after warm-up: a count of items, like `<sink>.count`, not a rate; an item that arrives before warm-up and gets its unit after it is not counted (confirmed at M4, AKS-106; owner to confirm) |
 | `<store>.orders` | Orders placed at or after warm-up, counted when placed, divided by the period: a rate, like throughput (confirmed at M4, AKS-106; owner to confirm) |
 | `<source>.created` | Items created after warm-up |
+| `<server\|queue\|batch>.wait.p50`, `.p90`, `.p95`, `.max`; `<sink>.cycle_time.p50`, `.p90`, `.p95`, `.max` | The time that 50%, 90% and 95% of the observations behind the `.mean` are within, and the largest ("Percentiles"; #819) |
+| `<server\|queue>.wait.within_target`, `<sink>.cycle_time.within_target` | The share of the observations behind the `.mean` that are at most the block's `wait_target` or `time_target`; reported only where that setting is given ("Percentiles"; #819) |
 | `<sink>.count` | Items reaching the sink after warm-up |
 | `<sink>.items` | Items reaching the sink after warm-up, every item inside a batch or an assembly counted, where `<sink>.count` and `<sink>.throughput` count the batch or assembly as one; equal to `<sink>.count` without them (#820) |
 | `<server>.state.<state>`, `<pool>.state.<state>` | The share of its units' time in each state ("How a station spends its time"; #820) |
 | `<server\|queue>.reneged` | Items that left the block's waiting line when their patience ran out ("Reneging"), counted when they leave, at or after warm-up, divided by the period: a rate, like `discarded`; 0 without `patience` (#353) |
 | `<source>.discarded`, `<queue>.discarded` | Items discarded after warm-up, divided by the period: a rate, like throughput. A source discards an item its next block refuses; a `queue` with `on_full` `discard` an item arriving when it is full; a batch discarded counts once (confirmed at M4, AKS-105; owner to confirm) |
 | `model.wip.mean` | Time-weighted number of items in the system: created and not yet at a sink or discarded |
+| `model.wip.start`, `model.wip.end` | The number of items in the system as the observed period begins, before any event at that instant, and as the run ends (#819) |
 
 - The observed period runs from the end of warm-up to the end of the run.
 - An event at exactly the end of warm-up belongs to the observed period: counts and observations take events at or after warm-up (an item reaching a sink at that instant counts, and so does a wait whose service starts then).
@@ -393,6 +396,16 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
   - **Scope.** A plain experiment, and of a search only the best candidate's confirmation, whose results the summary reports, its scenario named `default` (each listed scenario's best confirmation, by its id, #254; decided at M5, AKS-109, owner to confirm; see "Simulation-based optimization").
   - Simplest readings of the proposal (AKS-129), owner to confirm: the samples rather than a time-weighted integral, the halves by sample count, one warning per run, its path, message and hint, and the scope.
 
+
+### Percentiles
+
+A percentile is worked out in each replication from the observations that its `.mean` averages, and then averaged across the replications like any metric, with its interval ("Replications"; #819; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading).
+Of n observations in order, the first numbered 0, the percentile p is at rank (n − 1)p; between two ranks it lies between their observations in proportion (type 7 of Hyndman and Fan, "Sample quantiles in statistical packages", 1996).
+Up to 65,536 observations of one block in one replication are kept as they are; beyond that they are counted in classes 0.1% wide, each read as its middle, so the percentile is within 0.05% and the largest is exact.
+With no observations each is NaN, like the mean.
+With a `wait_target` on a server or a queue, or a `time_target` on a sink, the share of the same observations that are at most the target is `.within_target`, so "80% of calls answered in 20 s" is a `wait_target` of 20 s and a limit `wait.within_target` >= 0.8; an item that left before it was served has no wait ("Reneging") and is not in the share.
+A time is a difference of two readings of the clock, so one that is over the target by no more than their rounding (1e-10 of the run's length) meets it.
+Items still waiting or inside at the end have no observation, so in a system that cannot keep up every one of these, and the mean, depends on the run's length; the finding `unfinished` says so (spec 4).
 
 ### How a station spends its time
 
@@ -454,6 +467,7 @@ Each engine's answer is also checked against its own model, with no known answer
 | Learning curve, 80% | 1,000 items, one every 1,000 s, into a server of capacity 1 with constant `service` 1,000 s and `learning_rate` 0.8; 2 replications of 300 h, no warm-up | Unit times 1, 2, 3, 4, 5, 10, 50, 100, 500, 1000: 1000, 800, 702, 640, 596, 477, 284, 227, 135, 108 s after rounding (ICEAA table, spec 5 "Benchmarks"); `cycle_time.mean` 158.67 s, the mean of 1000 n^b over the 1,000 units; `utilization` 0.14692; `exit.count` 1,000 | M24 |
 | Absenteeism | Two lines, each with all its items created at 0 s and constant service of 1 h, a server and a pool of equal `capacity`: a, 5 units, `absenteeism` p 0.1 and `shift` 8 h; b, 4 units, p 0.25, under a schedule of 4 units from 0 h to 8 h and 2 from 8 h to 16 h each day | Mean available capacity = scheduled capacity × (1 − p), read as the server's `utilization`: a 0.9 (4.5 of 5 units), b 0.375 (285 of 760 unit-hours); a's throughput 4.5/h; each pool's `utilization` 1 | M24 |
 | Blocked line, deterministic (#820) | An item each minute into a press of constant 2 min with 5 places to wait, which feeds an oven of constant 3 min with none; 2 replications of 6 h, 1 h warm-up | The press's `utilization` 1, of which `state.working` 2/3 and `state.blocked` 1/3; the oven's `state.working` 1 | M21a |
+| Overloaded day, deterministic (#819) | An item every 15 min from 0 h to one server of constant 30 min; 2 replications of 24 h, no warm-up | 96 created, 47 at the sink, `model.wip.start` 0 and `model.wip.end` 49; `wait.p50` 352.5, `.p90` 634.5, `.p95` 669.75 and `.max` 705 min; `cycle_time.p50` 375, `.p90` 651, `.p95` 685.5 and `.max` 720 min; within targets of 6 h, 25 of 48 waits and 23 of 47 times | M21a |
 | Product mix | Maximize 45 chairs + 80 tables; wood 5 and 20 per unit, 400 available; labour 10 and 15 per unit, 450 available | 24 chairs, 14 tables, profit 2,200 (unique: dual values 1 and 4 both positive) | M5 |
 | Knapsack (binary) | Maximize 10a + 13b + 8c + 7d, 5a + 6b + 4c + 3d ≤ 10 | 21 with b = c = 1 | M5 |
 | Assignment (binary) | 3×3 costs [[9, 2, 7], [6, 4, 3], [5, 8, 1]], each row and column once | 9 | M5 |
@@ -529,6 +543,12 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
   The number there in a shift of n units is binomial(n, 1 − p), of mean n(1 − p).
   For b the observed hours 10 to 200 hold 6 h × 2, 7 × (8 h × 4 + 8 h × 2) and 8 h × 4, 380 scheduled unit-hours, of which 285 are there on average, over the 4 × 190 of the server.
   The engine gave 0.90034 ± 0.00275 and 0.37574 ± 0.00284, and 0.00125047 ± 0.00000381 items per s.
+- **M/M/1 percentiles** (#819).
+  `benchmarks/mm1` also checks them, every row `three_se`: the time in the system is exponential of mean 360 s, so the share 1 − q is within 360 ln(1/q) s: 249.5, 828.9 and 1,078.5 s; and P(W > t) = 0.75 exp(−t/360 s), so the wait is within 360 ln(0.75/q) s: 146.0, 725.4 and 974.9 s (Adan and Resing, section 4.4).
+- **Overloaded day** (#819).
+  `benchmarks/overloaded_day` (seed 1053, which nothing draws from) as the table says, every row `exact`; it loads with W201.
+  Item i, from 0, arrives at 15i min, starts at 30i and leaves at 30(i + 1): items 0 to 47 start, waiting 15i, and items 0 to 46 leave, after 30 + 15i.
+  The 90th percentile of the 48 waits is at rank 0.9 × 47 = 42.3, so 634.5 min.
 - **Blocked line** (#820).
   `benchmarks/blocked_line` (seed 1052, which nothing draws from) as the table says, every row `exact`.
   Event by event, in minutes: the press finishes its first item at 2 and hands it to the oven, and its second at 4, while the oven works until 5.
@@ -972,6 +992,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, percentiles and the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): the new section "Percentiles" defines `.p50`, `.p90`, `.p95` and `.max` for waits and times in the system; "Block reference" gives `server` and `queue` a `wait_target` and `sink` a `time_target` (format 0.23), whose shares are `.within_target`; "Statistic definitions" adds them, `model.wip.start` and `model.wip.end`; "Benchmark definitions" adds the overloaded day and the M/M/1 percentiles.
 - 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them, `<server>.utilization.working` and `<sink>.items`; "Benchmark definitions" adds the blocked line.
 - 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.

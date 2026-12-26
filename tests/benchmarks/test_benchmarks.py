@@ -47,7 +47,7 @@ from typing import Any
 import pytest
 
 from ithax.engines.registry import select_adapter
-from ithax.model.catalogue import MODEL_METRICS, PROCESS_TYPES
+from ithax.model.catalogue import MODEL_METRICS, PROCESS_TYPES, component_metrics
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.runs.manager import run_experiment
@@ -110,6 +110,8 @@ STATED_SETTINGS = {
     "store_backlog": (2, 1000, 100),
     "schedule_deterministic": (2, 204, 12),
     "blocked_line": (2, 6, 1),
+    # "Overloaded day" (#819).
+    "overloaded_day": (2, 24, 0),
     # Spec 2 "Benchmark definitions": "The coffee shop", whose experiment is 30 replications
     # of 200 h with 10 h of warm-up.
     "machine_count": (30, 200, 10),
@@ -137,6 +139,7 @@ STATED_SETTINGS = {
 #: what the lines with a failure are about (W203), a very large limit what a linked decision
 #: is (W520), and machines no crew can use what a crew that stays has (W206).
 STATED_WARNINGS = {
+    "Overloaded day, deterministic benchmark": {"W201"},
     "Features that share capacity benchmark": {"W203"},
     "Crew and breakdowns benchmark": {"W206"},
     "Quantity linked to a yes/no decision benchmark": {"W520"},
@@ -381,7 +384,7 @@ def emitted_metrics(model: Model) -> set[str]:
     metrics = {
         f"{component.id}.{measure}"
         for component in model.components
-        for measure in PROCESS_TYPES[component.type].metrics
+        for measure in component_metrics(PROCESS_TYPES[component.type], component.settings)
     } | {f"model.{measure}" for measure in MODEL_METRICS}
     search = model.experiments[0].search if model.experiments else None
     if search is None:
@@ -526,7 +529,8 @@ def test_each_expected_row_is_well_formed_and_names_an_emitted_metric(case: str)
         milestone_number(row.milestone)
     assert len({row.metric for row in expected}) == len(expected)
     if case in M2_CASES:
-        assert {row.milestone for row in expected} == {"M2"}
+        # Its percentiles came with M21a (#819).
+        assert {row.milestone for row in expected} <= {"M2", "M21"}
         assert {row.method for row in expected} == {"three_se"}
     if is_optimization(document):
         assert {row.method for row in expected} == {"sig_figs_4"}

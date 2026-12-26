@@ -91,6 +91,10 @@ def test_the_queue_type_is_registered_with_its_metrics() -> None:
         "queue_length.mean",
         "queue_length.max",
         "wait.mean",
+        "wait.p50",
+        "wait.p90",
+        "wait.p95",
+        "wait.max",
         "discarded",
         "reneged",
     )

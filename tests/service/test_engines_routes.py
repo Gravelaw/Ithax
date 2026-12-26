@@ -143,7 +143,16 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "exclusive_minimum": True,
             "maximum": 1,
         },
+        {
+            "name": "wait_target",
+            "kind": "quantity",
+            "required": False,
+            "dimension": "time",
+            "minimum": 0,
+            "exclusive_minimum": True,
+        },
     ]
+    assert server["metrics_if"] == {"wait_target": "wait.within_target"}
     assert server["inputs"] == ["in"]
     assert server["outputs"] == ["out"]
     assert server["outputs_from"] is None
@@ -186,7 +195,8 @@ def test_an_unknown_component_type_is_404_with_e185(client: TestClient) -> None:
 def test_describe_component_names_its_engine_and_domain() -> None:
     described = describe_component("sink", PROCESS_TYPES["sink"], "simpy", "process")
     assert described["engine"] == "simpy"
-    assert described["settings"] == []
+    assert [setting["name"] for setting in described["settings"]] == ["time_target"]
+    assert described["metrics_if"] == {"time_target": "cycle_time.within_target"}
 
 
 def test_a_type_two_adapters_declare_is_described_once_by_the_first() -> None:
@@ -237,6 +247,7 @@ def test_spec_5_s_component_types_are_served(
         "settings",
         "metrics",
         "metrics_from",
+        "metrics_if",
         *(["expression"] if domain == "system_dynamics" else []),
     }
     assert body["metrics_from"] == ("states" if component_type == "population" else None)
