@@ -91,6 +91,7 @@ import { Palette } from "../Palette";
 import { type AskedParameter, issueField } from "../Parameters";
 import { ProblemsList } from "../ProblemsList";
 import { type EditPlan, editsWrite } from "../plans";
+import { RunTargetPicker, targetSent, useRunTarget } from "../RunTarget";
 import type { Change } from "../review";
 import { type Box, lineRoom } from "../room";
 import { type PanelActions, type Selection, SidePanel } from "../SidePanel";
@@ -288,6 +289,7 @@ export function GraphCanvas({
     [learnTarget, learnTag],
   );
 
+  const where = useRunTarget(client);
   const { answer, ended } = useLastDone(client, project.id, state.revision);
   const [isRunShown, setIsRunShown] = useState(true);
   const [picked, setPicked] = useState("");
@@ -441,7 +443,7 @@ export function GraphCanvas({
     [nodes, edges, state.renamed],
   );
   const narrow = useNarrow();
-  const pace = useRunPace(client, project.id, model, chosen, ended);
+  const pace = useRunPace(client, project.id, model, chosen, ended, where.picked);
   const sheet = useSheet(
     learning !== null,
     selection.blocks.length + selection.connections.length === 0
@@ -913,7 +915,13 @@ export function GraphCanvas({
     }
   };
 
-  const run = useRun(session, project.id, chosenExperiment === "" ? null : chosenExperiment, onGo);
+  const run = useRun(
+    session,
+    project.id,
+    chosenExperiment === "" ? null : chosenExperiment,
+    onGo,
+    targetSent(where, model),
+  );
 
   const undo = useCallback(() => {
     if (!locked) void session.undo();
@@ -1072,6 +1080,7 @@ export function GraphCanvas({
         onChoose={setExperiment}
       />
       {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
+      <RunTargetPicker choice={where} model={model} />
       <RunButton
         state={state}
         {...(chosen === undefined ? {} : { what: runsText(model, chosen) })}
@@ -1245,6 +1254,7 @@ export function GraphCanvas({
                 session={session}
                 present={components(model).some((item) => item.id === learnTarget)}
                 what={graph.noun}
+                target={targetSent(where, model)}
                 onGo={onGo}
               />
               {panel}

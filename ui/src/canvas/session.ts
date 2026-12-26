@@ -34,7 +34,15 @@
  */
 
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
-import type { Edit, Issue, Model, ModelWriteBody, ProjectEvent, StartedRun } from "../api/types";
+import type {
+  Edit,
+  Issue,
+  Model,
+  ModelWriteBody,
+  ProjectEvent,
+  RunTarget,
+  StartedRun,
+} from "../api/types";
 import { plural } from "../components/counts";
 import { RequestOrder } from "../components/requestOrder";
 import { components, movesIn, type Point } from "./model";
@@ -473,11 +481,14 @@ export class CanvasSession {
    * refusal is the session's `refusal`, shown like a refused write; a start clears it.
    * `null` when it is not taken (busy, read-only, not loaded).
    */
-  startRun(experimentId: string | null): Promise<ApiResult<StartedRun> | null> {
+  startRun(
+    experimentId: string | null,
+    target: RunTarget | null = null,
+  ): Promise<ApiResult<StartedRun> | null> {
     if (!this.canWrite()) return Promise.resolve(null);
     this.set({ busy: true, starting: true });
     const job = (async () => {
-      const result = await this.client.startRun(this.pid, experimentId);
+      const result = await this.client.startRun(this.pid, experimentId, target);
       this.set({ busy: false, starting: false, refusal: result.kind === "ok" ? null : result });
       this.afterBusy();
       return result;

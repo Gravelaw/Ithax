@@ -18,6 +18,7 @@ import { findingText, KEY_MEASURES } from "./report";
 import {
   type ChangedDecision,
   changeOf,
+  isRounding,
   measurePairs,
   type PlanPair,
   planPair,
@@ -270,7 +271,8 @@ function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
   const change = canSubtract ? (second.objective ?? 0) - (first.objective ?? 0) : null;
   const reached = [goalText(first, floors[0]), goalText(second, floors[1])] as const;
   // Two that read otherwise are not called the same, however close they are for their size.
-  const goalNoise = reached[0] === reached[1] ? Math.max(pair.goalNoise, ...floors) : 0;
+  const readAlike = reached[0] === reached[1] || isRounding(first.objective, second.objective);
+  const goalNoise = readAlike ? Math.max(pair.goalNoise, ...floors) : 0;
   return (
     <>
       <TableBox label="The goal of the two plans">

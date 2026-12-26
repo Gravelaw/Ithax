@@ -63,7 +63,7 @@ from ithax.runs.host_folders import recorded_folder
 from ithax.runs.live import Candidate, Replication
 from ithax.runs.manager import run_experiment
 from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest, result_record
-from ithax.runs.remote import RemoteHost, RemoteRun, _compare
+from ithax.runs.remote import RemoteHost, RemoteRun, _read_answer
 from ithax.runs.reports import Report, UnreadableReport, decode, encode
 from ithax.runs.tables import SUMMARY_FILE
 from ithax.runs.targets import MODEL_FILE
@@ -745,10 +745,11 @@ HOST_CORES = 4
 def _hosts_check(raw: bytes) -> bool:
     """A remote host's answer to ``check``."""
     adapter = installed_adapters()["simpy"]
-    issue, workers = _compare(0, raw, adapter)
-    assert workers >= 1 and (issue is None or issue.code == "E172")
-    assert workers == HOST_CORES or raw not in _hosts_checks()  # the document has what is read
-    return issue is None
+    found = _read_answer(0, raw)
+    assert found.cores >= 1
+    # The document has what is read.
+    assert found.cores == HOST_CORES or raw not in _hosts_checks()
+    return found.problem is None and found.lacks(adapter) is None
 
 
 def _hosts_checks() -> tuple[bytes, ...]:
@@ -941,7 +942,7 @@ KINDS: dict[str, DocumentKind] = {
     "settings body": DocumentKind(
         _in_folder(_settings_body),
         _always(SETTINGS),
-        (f"{_SERVICE}.settings_store:SettingsStore.write",),
+        (f"{_SERVICE}.settings_store:_read_body",),
     ),
     "projects.json": DocumentKind(
         _in_folder(_projects),
@@ -1042,7 +1043,7 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "run's child's report": DocumentKind(_report, _reports, ("ithax.runs.reports:decode",)),
     "remote host's check": DocumentKind(
-        _hosts_check, _hosts_checks, ("ithax.runs.remote:_compare",)
+        _hosts_check, _hosts_checks, ("ithax.runs.remote:_read_answer",)
     ),
     "folder on a remote host": DocumentKind(
         _hosts_folder,

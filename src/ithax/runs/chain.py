@@ -339,6 +339,8 @@ class ChainRun:
         try:
             run = reused or self._target.create(model_file, experiment, chain_inputs=inputs)
         except RunRefused as refused:
+            if self._cancelled:  # it ended the member's host check, which refused the member
+                return self._stop()
             # A value passed in breaks the member's checks, such as its parameter's ``max``.
             return self._fail(self._in_member(member, refused.issues[0], "was refused"))
         except ExperimentChoiceError as refused:

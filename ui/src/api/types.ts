@@ -33,6 +33,7 @@ export type {
   CalculatorIssue,
   FileColumn,
   FileColumns,
+  RemoteCheck,
   SystemInfo,
 } from "./schema";
 
@@ -113,6 +114,13 @@ export interface FindingThresholds {
   min_rate_per_s: number;
 }
 
+/** The remote host as Settings holds it (spec 3 "Remote host"). */
+export interface RemoteHost {
+  destination: string;
+  python: string;
+  folder: string;
+}
+
 /** `settings` of `GET /v1/settings`. */
 export interface Settings {
   tier: TierName;
@@ -124,7 +132,7 @@ export interface Settings {
   finding_thresholds: FindingThresholds;
   interface: InterfacePreferences;
   /** The remote host (spec 3 "Remote host"); `null` or absent when none is set. */
-  remote?: { destination: string } | null;
+  remote?: RemoteHost | null;
   /** The panes the user has changed (spec 3 "Service rules", Panes; issue 714). */
   panes?: Panes;
 }
@@ -448,6 +456,9 @@ export interface ChainMember {
   run_id: string | null;
   reused: boolean;
 }
+
+/** Where a run goes, as it is chosen beside Run. */
+export type RunTarget = "local" | "remote";
 
 /** `POST /v1/projects/{pid}/runs`. */
 export interface StartedRun {

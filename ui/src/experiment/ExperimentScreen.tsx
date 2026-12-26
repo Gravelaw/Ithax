@@ -16,7 +16,7 @@
 import { MinusCircleIcon, PlusIcon } from "@phosphor-icons/react";
 import { type RefObject, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { ComponentType, Experiment, Issue, Model, Project } from "../api/types";
+import type { ComponentType, Experiment, Issue, Model, Project, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
 import { experimentShown } from "../canvas/ExperimentPicker";
@@ -37,6 +37,7 @@ import {
 } from "../canvas/model";
 import { isDeterministic, notationOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
+import { RunTargetPicker, type TargetChoice, targetSent, useRunTarget } from "../canvas/RunTarget";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
@@ -122,6 +123,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
   const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? {}) : {};
   const [chosen, setChosen] = useState<string | null>(null);
   const unsaved = useRef<Unsaved>(new Map());
+  const where = useRunTarget(client);
   const onCanvas = () => project && onGo({ screen: "canvas", projectId: project.id });
   return (
     <ModelScreen
@@ -146,6 +148,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
             unsaved={unsaved}
             projectId={project.id}
             experiment={shown.id}
+            where={where}
             onGo={onGo}
           />
         );
@@ -170,7 +173,7 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
             readOnly={state.failing}
             writes={keeping(writes, session, unsaved)}
             types={types}
-            reader={{ client, projectId: project?.id ?? null }}
+            reader={{ client, projectId: project?.id ?? null, target: where.picked }}
             chosen={chosen}
             onChoose={setChosen}
             onCanvas={onCanvas}
@@ -197,6 +200,7 @@ function RunExperiment({
   unsaved,
   projectId,
   experiment,
+  where,
   onGo,
 }: {
   state: SessionState;
@@ -205,22 +209,28 @@ function RunExperiment({
   unsaved: RefObject<Unsaved>;
   projectId: string;
   experiment: string;
+  where: TargetChoice;
   onGo: (route: Route) => void;
 }) {
-  const run = useRun(session, projectId, experiment, onGo);
+  const { model } = state;
+  const target = model === null ? null : targetSent(where, model);
+  const run = useRun(session, projectId, experiment, onGo, target);
   const wait = () => {
     const lost = [...unsaved.current.values()].some((until) => until > Date.now());
     writes.say(lost ? `${WAIT_MODEL} ${RUN_WAIT}` : RUN_WAIT);
   };
   return (
-    <RunButton
-      state={state}
-      what={`Run experiment ${experiment}`}
-      onRun={() => {
-        if (runBlocked(session.getState())?.pointer === "busy") wait();
-        else run();
-      }}
-    />
+    <>
+      {model === null ? null : <RunTargetPicker choice={where} model={model} />}
+      <RunButton
+        state={state}
+        what={`Run experiment ${experiment}`}
+        onRun={() => {
+          if (runBlocked(session.getState())?.pointer === "busy") wait();
+          else run();
+        }}
+      />
+    </>
   );
 }
 
@@ -235,6 +245,8 @@ interface Parts {
 interface Reader {
   client: ApiClient;
   projectId: string | null;
+  /** The target picked beside Run; `null` for the model's own. */
+  target: RunTarget | null;
 }
 
 function Experiments({

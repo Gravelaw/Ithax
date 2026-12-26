@@ -5,6 +5,7 @@
 
 import { CheckCircleIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type ReactNode, useCallback } from "react";
+import type { RunTarget } from "../api/types";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
 import { useMounted } from "../components/useMounted";
@@ -68,16 +69,17 @@ export function useRun(
   projectId: string,
   experiment: string | null,
   onGo: (route: Route) => void,
+  target: RunTarget | null = null,
 ): () => void {
   const mounted = useMounted();
   return useCallback(() => {
     if (runBlocked(session.getState()) !== null) return;
-    void session.startRun(experiment).then((result) => {
+    void session.startRun(experiment, target).then((result) => {
       if (result?.kind === "ok" && mounted.current) {
         onGo({ screen: "monitor", projectId, runId: result.data.run_id });
       }
     });
-  }, [session, onGo, projectId, experiment, mounted]);
+  }, [session, onGo, projectId, experiment, target, mounted]);
 }
 
 /**

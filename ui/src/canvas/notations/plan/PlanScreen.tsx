@@ -14,6 +14,7 @@
 import { GraphIcon, TableIcon } from "@phosphor-icons/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import type { ApiClient } from "../../../api/client";
 import type { Model, Project } from "../../../api/types";
 import type { Route } from "../../../app/router";
 import { useLessonFor } from "../../../learn/LearnContext";
@@ -24,6 +25,7 @@ import { useModelKeys } from "../../modelKeys";
 import { ProblemsList } from "../../ProblemsList";
 import { editsWrite } from "../../plans";
 import { ReviewList } from "../../ReviewParts";
+import { RunTargetPicker, targetSent, useRunTarget } from "../../RunTarget";
 import { type CanvasSession, marksOf, type SessionState } from "../../session";
 import { RunButton, useRun, WAIT } from "../../Toolbar";
 import { planCommit } from "../../waiting";
@@ -43,6 +45,7 @@ import { everyNothingToDecide, WarningMark } from "./warnings";
 type View = "table" | "diagram";
 
 export function PlanScreen({
+  client,
   project,
   toolbar,
   onGo,
@@ -50,6 +53,7 @@ export function PlanScreen({
   model,
   session,
 }: {
+  client: ApiClient;
   project: Project;
   toolbar: HTMLElement | null;
   onGo: (route: Route) => void;
@@ -136,7 +140,8 @@ export function PlanScreen({
   );
 
   // An optimization model's run takes no experiment (spec 3 `POST .../runs`).
-  const run = useRun(session, project.id, null, onGo);
+  const where = useRunTarget(client);
+  const run = useRun(session, project.id, null, onGo, targetSent(where, model));
   const undo = useCallback(() => {
     if (!locked) void session.undo();
   }, [session, locked]);
@@ -162,6 +167,7 @@ export function PlanScreen({
       redo={redo}
       keys
     >
+      <RunTargetPicker choice={where} model={model} />
       <RunButton state={state} onRun={run} />
     </ModelTools>
   );
@@ -292,6 +298,7 @@ export function PlanScreen({
               session={session}
               present={present}
               what="part of the plan"
+              target={targetSent(where, model)}
               onGo={onGo}
             />
           </div>

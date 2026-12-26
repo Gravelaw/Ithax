@@ -77,6 +77,7 @@ describe("ApiClient requests", () => {
     ["getSystem", [], "GET", "/v1/system"],
     ["getSettings", [], "GET", "/v1/settings"],
     ["putSettings", [{ tier: "low" }], "PUT", "/v1/settings"],
+    ["checkRemote", [{ destination: "h" }], "POST", "/v1/settings/remote/check"],
     ["listProjects", [], "GET", "/v1/projects"],
     ["createProject", [{ name: "a" }], "POST", "/v1/projects"],
     ["openProject", ["/home/a"], "POST", "/v1/projects/open"],
@@ -237,9 +238,11 @@ describe("the run, results and export routes (AKS-138)", () => {
       status: 202,
       data: { run_id: "r" },
     });
+    await client.startRun("p 1", "base", "remote");
     await client.startRun("p 1", null);
     expect(service.requests.map((request) => request.body)).toEqual([
       { experiment_id: "base" },
+      { experiment_id: "base", target: "remote" },
       {},
     ]);
   });

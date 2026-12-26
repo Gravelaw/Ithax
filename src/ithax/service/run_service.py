@@ -48,6 +48,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -70,7 +71,7 @@ from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.queue import RunQueue
-from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
+from ithax.runs.remote import KILL_WAIT_S, HostChecks, RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES, JobState
 from ithax.runs.tables import SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
@@ -324,6 +325,7 @@ class RunService:
         self.config_dir = config_dir
         #: The service's own, not a project's: a project folder may come from someone else.
         self.host_folders = HostFolders(config_dir / HOST_FOLDERS)
+        self.host_checks = HostChecks()
         self.feed = RunFeed()
         self.queue = RunQueue(settings.max_concurrent_runs, on_finished=self._finished)
         self._lock = threading.Lock()
@@ -368,14 +370,18 @@ class RunService:
                 self._prepare(entry["id"], Path(entry["path"]))
 
     def stop(self, timeout_s: float = STOP_WAIT_S) -> None:
-        """Starts no more runs, interrupts every unfinished run (E191) and waits up to
-        ``timeout_s`` for them to end."""
+        """Starts no more runs, interrupts every unfinished run (E191), ends the checks of
+        remote hosts and waits up to ``timeout_s`` for all of them to end."""
+        ends = time.monotonic() + timeout_s
         self.queue.close()
         with self._lock:
             active = list(self._active.values())
         for item in active:
             item.run.interrupt()
-        if not self.queue.join(timeout_s):
+        # After the interrupts, so that a chain whose check ends here is interrupted, not failed.
+        if not self.host_checks.end(min(KILL_WAIT_S, timeout_s)):
+            _log.warning("A check of the remote host was still ending when the service stopped.")
+        if not self.queue.join(max(ends - time.monotonic(), 0.0)):
             _log.warning("Runs were still ending when the service stopped.")
 
     # --- the run target's hooks ----------------------------------------------------------
@@ -477,7 +483,7 @@ class RunService:
         is set."""
         if self.settings.remote is None:
             return None
-        remote = _Checked(self.settings.remote, self.host_folders)
+        remote = _Checked(self.settings.remote, self.host_folders, self.host_checks)
         adapter = self._settled(
             pid,
             reads,
@@ -493,7 +499,7 @@ class RunService:
         """The remote host for a chain's member, not checked yet; ``None`` when none is set."""
         if self.settings.remote is None:
             return None
-        return _Checked(self.settings.remote, self.host_folders)
+        return _Checked(self.settings.remote, self.host_folders, self.host_checks)
 
     def _local_target(
         self,
@@ -872,8 +878,10 @@ class _Checked(RemoteTarget):
     made between the two holds (a run's target or engine edited, a data file imported)
     can bring it under them for that request."""
 
-    def __init__(self, host: RemoteHost, folders: HostFolders, ssh: Ssh | None = None) -> None:
-        super().__init__(host, folders, ssh)
+    def __init__(
+        self, host: RemoteHost, folders: HostFolders, checks: HostChecks, ssh: Ssh | None = None
+    ) -> None:
+        super().__init__(host, folders, ssh, checks)
         self._answer: tuple[tuple[str, str, bool], tuple[Issue | None, int]] | None = None
 
     def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:

@@ -34,6 +34,7 @@ import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { figures, inSize, quantity } from "../results/display";
 import { DEFAULT_PREFERENCES } from "./preferences";
+import { RemoteHost } from "./RemoteHost";
 import { useSettings } from "./SettingsContext";
 import "../results/results.css";
 import { BYTES, IDLE_MINUTES, LIMIT_SECONDS, UnitField } from "./UnitField";
@@ -181,7 +182,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
               <th scope="row" className="mono">
                 remote (SSH)
               </th>
-              <td>Not available in this version</td>
+              <td>{settings.remote?.destination ?? "No host set"}</td>
             </tr>
             <tr>
               <th scope="row" className="mono">
@@ -191,6 +192,21 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             </tr>
           </tbody>
         </table>
+
+        {loading ? null : (
+          <RemoteHost
+            client={client}
+            saved={settings.remote ?? null}
+            inUse={detected === null ? undefined : (detected.remote_host ?? null)}
+            busy={busy}
+            onSave={(remote) =>
+              write(
+                { remote } as SettingsChange,
+                `The remote host is ${remote === null ? "removed" : "saved"}.`,
+              )
+            }
+          />
+        )}
 
         <h2 className="heading">Runs and limits</h2>
         <div className="settings-fields">

@@ -214,18 +214,19 @@ def test_the_hosts_cores_are_the_runs_workers() -> None:
     cases = ((8, 8), (0, 1), (2.5, 1), ("8", 1), (None, 1), (4096, MAX_WORKERS))
     for cores, workers in cases:
         found = json.dumps({**answer, "cores": cores}).encode()
-        assert remote._compare(0, found, adapter) == (None, workers)
-    issue, _ = remote._compare(1, b"", adapter)
-    assert issue is not None and "did not answer" in issue.message
+        read = remote._read_answer(0, found)
+        assert (read.problem, read.lacks(adapter), read.cores) == (None, None, workers)
+    assert "did not answer" in str(remote._read_answer(1, b"").problem)
 
 
 def test_a_host_with_another_build_of_the_same_version_is_refused() -> None:
     """#1019: every build between two releases calls itself by the same version."""
     answer = {"product_version": ithax.__version__, "engines": {"dummy": "9.9.9"}, "cores": 8}
     for digest, build in (({}, "an older build"), ({"code_sha256": "0" * 64}, "another build")):
-        issue, _ = remote._compare(0, json.dumps({**answer, **digest}).encode(), DummyAdapter())
-        assert issue is not None
-        assert f"it has {build} of Ithax {ithax.__version__}; install the same" in issue.message
+        found = remote._read_answer(0, json.dumps({**answer, **digest}).encode())
+        assert f"it has {build} of Ithax {ithax.__version__}; install the same" in str(
+            found.problem
+        )
 
 
 def test_a_remote_run_records_how_many_replications_the_host_runs_at_once(tmp_path: Path) -> None:

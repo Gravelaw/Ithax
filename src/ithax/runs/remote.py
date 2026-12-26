@@ -37,8 +37,8 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
 
@@ -64,6 +64,7 @@ __all__ = [
     "CHECK_TIMEOUT_S",
     "SSH_FAILED",
     "TRANSFER_TIMEOUT_S",
+    "HostAnswer",
     "RemoteHost",
     "RemoteRun",
     "RemoteTarget",
@@ -182,65 +183,135 @@ def _unreachable(why: str, *, requested: bool = False) -> Issue:
     )
 
 
-class RemoteTarget:
-    """The remote host runs go to (``host``), the folders made on it (``folders``) and how it
-    is reached (``ssh``)."""
+@dataclass(frozen=True)
+class HostAnswer:
+    """What a host answers to ``check``: why it can run nothing, or its processors, at most what
+    ``remote_host run`` takes (``MAX_WORKERS``), and the version of each engine there."""
 
-    def __init__(self, host: RemoteHost, folders: HostFolders, ssh: Ssh | None = None) -> None:
+    problem: str | None = None
+    cores: int = 1
+    engines: Mapping[str, object] = field(default_factory=dict)
+
+    def lacks(self, adapter: EngineAdapter) -> str | None:
+        """Why the host cannot run ``adapter``'s runs."""
+        found = self.engines.get(adapter.name)
+        if found == adapter.version:
+            return None
+        return f"its engine '{adapter.name}' is {found!s}, not {adapter.version}"
+
+
+class HostChecks:
+    """The checks of hosts that a service is making, so that its stop ends their ``ssh``,
+    which would outlive it (review of #591)."""
+
+    def __init__(self) -> None:
+        self._turn = threading.Condition()
+        self._running = 0
+        self._ended = False
+
+    @property
+    def running(self) -> int:
+        return self._running
+
+    def reason(self) -> str | None:
+        """Why a check stops, for ``_supervise``."""
+        return "the service is stopping" if self._ended else None
+
+    @contextlib.contextmanager
+    def one(self) -> Iterator[None]:
+        """Holds one check: ``end`` waits for it."""
+        with self._turn:
+            self._running += 1
+        try:
+            yield
+        finally:
+            with self._turn:
+                self._running -= 1
+                self._turn.notify_all()
+
+    def end(self, wait_s: float) -> bool:
+        """Stops every check and those that come after, and waits up to ``wait_s`` until
+        none runs: whether none does."""
+        with self._turn:
+            self._ended = True
+            return self._turn.wait_for(lambda: self._running == 0, wait_s)
+
+
+class RemoteTarget:
+    """The remote host runs go to (``host``), the folders made on it (``folders``), how it is
+    reached (``ssh``) and what ends its checks (``checks``)."""
+
+    def __init__(
+        self,
+        host: RemoteHost,
+        folders: HostFolders,
+        ssh: Ssh | None = None,
+        checks: HostChecks | None = None,
+    ) -> None:
         self.host = host
         self.folders = folders
+        self.checks = HostChecks() if checks is None else checks
         self.ssh = Ssh() if ssh is None else ssh
 
     def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:
         """E172 when the host cannot run ``adapter``'s runs, at ``/target`` when the request
         chose the target (``requested``), and the host's processor count (the remote run's
         ``workers``)."""
+        found = self.look()
+        why = found.problem or found.lacks(adapter)
+        if why is not None:
+            return _unreachable(why, requested=requested), 1
+        return None, found.cores
+
+    def look(self) -> HostAnswer:
+        """What the host answers to ``check``, within ``CHECK_TIMEOUT_S``."""
+        if (ended := self.checks.reason()) is not None:
+            return HostAnswer(ended)
         command = self.ssh.command(self.host, ["check"])
         try:
             answer = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
-            status, reason, _ = _run_to_end(command, answer, limit_s=CHECK_TIMEOUT_S)
+            with self.checks.one():
+                status, reason, _ = _run_to_end(
+                    command, answer, limit_s=CHECK_TIMEOUT_S, stop=self.checks.reason
+                )
         except (_NotStarted, RuntimeError):  # ``RuntimeError``: no thread to read it with
-            return _unreachable("ssh could not be started", requested=requested), 1
+            return HostAnswer("ssh could not be started")
         if answer.problem is not None:
-            return _unreachable(answer.problem, requested=requested), 1
+            return HostAnswer(answer.problem)
         if reason is not None:
-            return _unreachable("it did not answer in time", requested=requested), 1
+            stopped = self.checks.reason()
+            return HostAnswer("it did not answer in time" if stopped is None else stopped)
         if status == SSH_FAILED:
-            why = "ssh could not connect or log in"
-            return _unreachable(why, requested=requested), 1
+            return HostAnswer("ssh could not connect or log in")
         answer.file.seek(0)
-        return _compare(status or 0, answer.file.read(), adapter, requested=requested)
+        return _read_answer(status or 0, answer.file.read())
 
     def new_run(self, workers: int, *, local: LocalRunArguments) -> RemoteRun:
         """A remote run of ``workers`` workers, created ``queued`` like a ``LocalRun``."""
         return RemoteRun(self, workers, local)
 
 
-def _compare(
-    status: int, output: bytes, adapter: EngineAdapter, *, requested: bool = False
-) -> tuple[Issue | None, int]:
-    """What the host's ``check`` answer means for a run of ``adapter``: the workers are the
-    host's processors, at most what ``remote_host run`` takes (``MAX_WORKERS``)."""
+def _read_answer(status: int, output: bytes) -> HostAnswer:
+    """What the output of the host's ``check`` says."""
     try:
         answer = read_json(output) if status == 0 else None
     except ValueError:
         answer = None
     if not isinstance(answer, dict) or not isinstance(answer.get("engines"), dict):
-        return _unreachable("Ithax did not answer there", requested=requested), 1
+        return HostAnswer("Ithax did not answer there")
     if answer.get("product_version") != ithax.__version__:
-        why = f"it has Ithax {answer.get('product_version')!s}, not {ithax.__version__}"
-        return _unreachable(why, requested=requested), 1
+        return HostAnswer(
+            f"it has Ithax {answer.get('product_version')!s}, not {ithax.__version__}"
+        )
     if answer.get("code_sha256") != code_sha256():
         # Every build between two releases has one version (#1019).
         build = "an older build" if "code_sha256" not in answer else "another build"
-        why = f"it has {build} of Ithax {ithax.__version__}; install the same one on both"
-        return _unreachable(why, requested=requested), 1
-    found = answer["engines"].get(adapter.name)
-    if found != adapter.version:
-        why = f"its engine '{adapter.name}' is {found!s}, not {adapter.version}"
-        return _unreachable(why, requested=requested), 1
+        return HostAnswer(
+            f"it has {build} of Ithax {ithax.__version__}; install the same one on both"
+        )
     cores = answer.get("cores")
-    return None, min(cores, MAX_WORKERS) if is_whole(cores) and cores >= 1 else 1
+    usable = min(cores, MAX_WORKERS) if is_whole(cores) and cores >= 1 else 1
+    return HostAnswer(None, usable, answer["engines"])
 
 
 def _start(

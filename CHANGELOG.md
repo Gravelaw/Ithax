@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- Runs can go to another computer from the interface: Settings has the remote host's fields and
+  checks that it can run your models, and "Run on" beside Run chooses it (#591).
 - Results sets another run beside the one shown: two plans by their goal and the decisions that
   differ, two simulations on the measures you choose, of one project or two (#800). A finished
   chain opens the results of its last model (#1027).

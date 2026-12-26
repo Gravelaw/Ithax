@@ -117,7 +117,7 @@ describe("Settings reads", () => {
     ).toHaveTextContent("available");
     expect(
       within(targets).getByRole("rowheader", { name: "remote (SSH)" }).closest("tr"),
-    ).toHaveTextContent("Not available in this version");
+    ).toHaveTextContent("No host set");
     expect(screen.getByRole("rowheader", { name: "simpy" }).closest("tr")).toHaveTextContent(
       "simpy4.1.2processMIT",
     );

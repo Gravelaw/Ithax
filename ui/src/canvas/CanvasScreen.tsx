@@ -91,6 +91,7 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
   if (canvas === "plan") {
     return (
       <PlanScreen
+        client={client}
         project={project}
         toolbar={toolbar}
         onGo={onGo}
@@ -104,6 +105,7 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
   if (canvas === "outline") {
     return (
       <OutlineScreen
+        client={client}
         project={project}
         toolbar={toolbar}
         onGo={onGo}

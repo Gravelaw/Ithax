@@ -35,8 +35,11 @@ import type {
   Project,
   ProjectEvent,
   ReadAs,
+  RemoteCheck,
+  RemoteHost,
   Run,
   RunEvent,
+  RunTarget,
   SchemaBody,
   SettingsBody,
   SettingsChange,
@@ -322,6 +325,11 @@ export class ApiClient {
     return this.request("PUT", "/v1/settings", change);
   }
 
+  /** `POST /v1/settings/remote/check`: what a host answers, stored or not; up to 30 s. */
+  checkRemote(host: Partial<RemoteHost>): Promise<ApiResult<RemoteCheck>> {
+    return this.request("POST", "/v1/settings/remote/check", host);
+  }
+
   listProjects(): Promise<ApiResult<Project[]>> {
     return this.request("GET", "/v1/projects");
   }
@@ -485,14 +493,18 @@ export class ApiClient {
 
   /**
    * `POST .../runs`: a `process` model's run of `experimentId`; an `optimization` model's
-   * with `null`, which sends no `experiment_id` (spec 3).
+   * with `null`, which sends no `experiment_id` (spec 3). `target` is sent only when it was
+   * chosen beside Run (issue 591); without it the model's own is used.
    */
-  startRun(pid: string, experimentId: string | null): Promise<ApiResult<StartedRun>> {
-    return this.request(
-      "POST",
-      `/v1/projects/${encodeURIComponent(pid)}/runs`,
-      experimentId === null ? {} : { experiment_id: experimentId },
-    );
+  startRun(
+    pid: string,
+    experimentId: string | null,
+    target: RunTarget | null = null,
+  ): Promise<ApiResult<StartedRun>> {
+    return this.request("POST", `/v1/projects/${encodeURIComponent(pid)}/runs`, {
+      ...(experimentId === null ? {} : { experiment_id: experimentId }),
+      ...(target === null ? {} : { target }),
+    });
   }
 
   /** `GET .../runs`: the project's runs in the order accepted. */
