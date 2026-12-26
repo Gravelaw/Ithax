@@ -13,10 +13,9 @@ Registered in ``pyproject.toml`` as entry point ``mesa`` in group ``ithax.engine
   from ``<seed>:<replication>:@agents`` (``ithax.model.streams.agent_generator``), steps it
   and counts each population's states at every step, of which the curve keeps those every
   ``record_interval`` (``ithax.engines.stepped``, #808); ``cancel`` is
-  asked before the build and each step, and within a step. Then it writes the
-  ``replications`` and ``timeseries`` tables (``ithax.engines.stepped``), whose statistics start
-  at ``warmup``, and what halving the step moves (``step_check``); nothing when cancelled.
-- ``collect`` reads both tables, and gives W212 when a key number moved.
+  asked before the build and each step, and within a step. The statistics start at
+  ``warmup``, and ``step_check`` says what halving the step moves.
+- The files, the tables and ``collect`` are ``ithax.engines.stepped_adapter``'s.
 
 Replications are numbered from the experiment's ``first_replication``, as in spec 1.
 """
@@ -26,42 +25,28 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from fractions import Fraction
-from functools import lru_cache, partial
+from functools import lru_cache
 from importlib import import_module, metadata
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, Table
+from ithax.engines.adapter import CancelToken, Capabilities, Progress
 from ithax.engines.pool import Cancelled, KeepsWorkers, Task
-from ithax.engines.run_tables import read_run_table
-from ithax.engines.stepped import (
-    REPLICATIONS_SCHEMA,
-    TIMESERIES_SCHEMA,
-    Recorder,
-    Series,
-    replications_table,
-    timeseries_table,
-)
-from ithax.engines.system_dynamics.step_check import Moved, as_record, step_issue
-from ithax.files import atomic_write, atomic_write_with, remove
+from ithax.engines.stepped import Recorder, Series
+from ithax.engines.stepped_adapter import INPUT_FILE, Simulated, SteppedAdapter, as_float
+from ithax.engines.system_dynamics.step_check import Moved, as_record
 from ithax.model.catalogue import AGENT_TYPES
-from ithax.model.exact import to_float
-from ithax.model.issues import Issue
-from ithax.model.model import Component, Model, ParamRef, Scenario
-from ithax.model.steps import step_in_words, step_unit
+from ithax.model.model import Component, Experiment, Model, ParamRef, Scenario
+from ithax.model.steps import step_unit
 from ithax.model.streams import agent_generator
-from ithax.model.units import UNIT_SIZES, Quantity
-from ithax.strict_json import encode_json, read_json_object_file
+from ithax.model.units import Quantity
+from ithax.strict_json import read_json_object_file
 
 if TYPE_CHECKING:
     from ithax.engines.agent.wellmixed import Population, Transition
 
 __all__ = ["INPUT_FILE", "MesaAdapter"]
 
-INPUT_FILE = "input.json"
-STEP_FILE = Path("output") / "step_check.json"
-REPLICATIONS_FILE = Path("output") / "replications.parquet"
-TIMESERIES_FILE = Path("output") / "timeseries.parquet"
 #: What a process that runs replications imports before the first.
 WORKER_MODULES = ("ithax.engines.agent.wellmixed",)
 
@@ -71,7 +56,7 @@ WORKER_MODULES = ("ithax.engines.agent.wellmixed",)
 MAX_AGENTS_AT_ONCE = 1_000_000
 
 
-class MesaAdapter(KeepsWorkers):
+class MesaAdapter(KeepsWorkers, SteppedAdapter):
     """The Mesa adapter for the ``agent`` domain."""
 
     name: str = "mesa"
@@ -90,53 +75,45 @@ class MesaAdapter(KeepsWorkers):
             distribution="mesa",
         )
 
-    def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones (codes E300 to E399): none."""
-        return []
-
     def at_most(self, model: Model) -> int:
         """How many replications run at once at most (``FewerAtOnce``)."""
         counts = [item.settings["count"] for item in model.components if item.type == "population"]
         return _at_most(sum(int(count) for count in counts if isinstance(count, int | float)))
 
-    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
-        """Writes ``input.json`` for experiment ``experiment_id``."""
-        index, experiment = next(
-            (index, item)
-            for index, item in enumerate(model.experiments)
-            if item.id == experiment_id
-        )
+    def unit(self, model: Model, step: Fraction) -> str:
+        """The unit that says the step best: an ``agent`` model has no ``time_unit``."""
+        return step_unit(step)
+
+    def method(self, step: str) -> str:
+        """The step, and what the range beside it leaves out."""
+        return f"step {step} (the range covers chance, not the step)"
+
+    def judged(self, step: str) -> str:
+        return f"step {step}, with chance left out"
+
+    def prepare(
+        self, model: Model, experiment: Experiment, unit: str, workdir: Path
+    ) -> dict[str, Any]:
+        """The seed, the replications and each scenario's populations and transitions."""
+        assert experiment.grid is not None  # translate checked it
         grid = experiment.grid
-        if grid is None:
-            raise ValueError("an agent experiment needs its time grid")
-        engine_input = {
-            "experiment": index,
+        return {
             "seed": experiment.seed,
             "first_replication": experiment.first_replication,
             "replications": experiment.replications,
-            "step_s": _float(grid.time_step),
-            "steps": int(grid.length / grid.time_step),
-            "record_every": int(grid.record_interval / grid.time_step),
-            "step_exact_s": [grid.time_step.numerator, grid.time_step.denominator],
-            "method": _method(grid.time_step),
             "warmup_steps": math.ceil(grid.warmup / grid.time_step),
             "scenarios": [_scenario(model, scenario) for scenario in experiment.scenarios],
         }
-        workdir.mkdir(parents=True, exist_ok=True)
-        atomic_write(workdir / INPUT_FILE, encode_json(engine_input))
 
-    def run(
+    def simulate(
         self,
         workdir: Path,
+        engine_input: Mapping[str, Any],
         on_progress: Callable[[Progress], None],
         cancel: CancelToken,
         workers: int,
-    ) -> None:
-        """Runs every scenario and replication, then writes the two tables; nothing when
-        cancelled."""
-        engine_input = read_json_object_file(workdir / INPUT_FILE)
-        for output in (REPLICATIONS_FILE, TIMESERIES_FILE, STEP_FILE):
-            remove(workdir / output)
+    ) -> Simulated | None:
+        """Every scenario's step check, then every replication, up to ``workers`` at once."""
         scenarios = engine_input["scenarios"]
         first, count = engine_input["first_replication"], engine_input["replications"]
         tasks = [(at, rep) for at in range(len(scenarios)) for rep in range(first, first + count)]
@@ -158,7 +135,7 @@ class MesaAdapter(KeepsWorkers):
         for scenario in scenarios:  # before the replications, so the run ends with the last one
             moved = _step_check(engine_input, scenario, cancel)
             if moved is None:
-                return
+                return None
             moves += moved
         agents = sum(population["count"] for population in scenarios[0]["populations"])
         at_once = min(workers, _at_most(agents))
@@ -167,40 +144,18 @@ class MesaAdapter(KeepsWorkers):
             for task in tasks:
                 one = run_pair(engine_input, task, cancel.is_set)
                 if one is None:
-                    return
+                    return None
                 record(task, one)
         else:
             with self.replication_workers(at_once, len(tasks), WORKER_MODULES) as processes:
                 if not processes.run(run_task, workdir, tasks, begin, record, cancel):
-                    return
+                    return None
         # In scenario and replication order, whichever ended first.
         series = [one for task in tasks for one in found[task]]
-        for table, path in (
-            (timeseries_table(series), TIMESERIES_FILE),
-            (replications_table(series), REPLICATIONS_FILE),
-        ):
-            (workdir / path).parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_with(workdir / path, partial(_write_parquet, table))
         from ithax.engines.agent.step_check import TOLERANCE
 
         checks = as_record(engine_input["experiment"], moves, None, None, tolerance=TOLERANCE)
-        atomic_write(workdir / STEP_FILE, encode_json(checks))
-
-    def collect(self, workdir: Path) -> Results:
-        """The two tables ``run`` wrote, W212 when halving the step moves a key number, and the
-        method; ``FileNotFoundError`` when ``run`` did not finish."""
-        replications = read_run_table(workdir / REPLICATIONS_FILE, REPLICATIONS_SCHEMA)
-        timeseries = read_run_table(workdir / TIMESERIES_FILE, TIMESERIES_SCHEMA)
-        engine_input = read_json_object_file(workdir / INPUT_FILE)
-        method = engine_input["method"]
-        step = Fraction(*engine_input["step_exact_s"])
-        unit = step_unit(step)
-        shown = f"step {step_in_words(step / UNIT_SIZES[unit], unit)}, with chance left out"
-        issue = step_issue(
-            read_json_object_file(workdir / STEP_FILE), step / UNIT_SIZES[unit], unit, shown
-        )
-        tables = {"replications": replications, "timeseries": timeseries}
-        return Results(tables=tables, warnings=[] if issue is None else [issue], method=method)
+        return Simulated(series, checks)
 
 
 def _at_most(agents: int) -> int:
@@ -288,7 +243,7 @@ def _step_check(
     return checked(
         scenario["id"],
         *_parts(scenario),
-        Fraction(*engine_input["step_exact_s"]),
+        Fraction(*engine_input["step_s"]),
         engine_input["steps"],
         engine_input["warmup_steps"],
         agent_generator(engine_input["seed"], engine_input["first_replication"]),
@@ -308,7 +263,7 @@ def _replication(
     try:
         model = wellmixed.WellMixed(
             *_parts(scenario),
-            engine_input["step_s"],
+            as_float(Fraction(*engine_input["step_s"])),
             agent_generator(engine_input["seed"], replication),
             cancelled,
         )
@@ -317,20 +272,13 @@ def _replication(
     try:
         return wellmixed.recorded(
             model,
-            Fraction(*engine_input["step_exact_s"]),
-            engine_input["record_every"],
+            Fraction(*engine_input["step_s"]),
+            engine_input["steps_per_record"],
             engine_input["steps"],
             engine_input["warmup_steps"],
         )
     finally:
         del model.people  # Mesa keeps a model in a reference cycle, so it is freed late
-
-
-def _method(step: Fraction) -> str:
-    """The method in the label (spec 5): the step, and what the range beside it leaves out."""
-    unit = step_unit(step)
-    words = step_in_words(step / UNIT_SIZES[unit], unit)
-    return f"step {words} (the range covers chance, not the step)"
 
 
 def _series(scenario: Mapping[str, Any], replication: int, found: Recorder) -> list[Series]:
@@ -352,16 +300,3 @@ def _series(scenario: Mapping[str, Any], replication: int, found: Recorder) -> l
         )
         for column, measure in enumerate(measures)
     ]
-
-
-def _write_parquet(table: Table, target: Path) -> None:
-    import pyarrow.parquet as pq
-
-    pq.write_table(table, target)
-
-
-def _float(value: int | float | Fraction) -> float:
-    converted = to_float(value)
-    if converted is None:
-        raise ValueError(f"{value} is beyond the largest float")
-    return converted
