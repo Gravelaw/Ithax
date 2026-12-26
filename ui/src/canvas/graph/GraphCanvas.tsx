@@ -54,6 +54,8 @@ import { useNarrow } from "../../app/narrow";
 import type { Route } from "../../app/router";
 import { plural } from "../../components/counts";
 import { Presence } from "../../components/Presence";
+import { RunCountText, useRunPace } from "../../experiment/RunCount";
+import { runsText } from "../../experiment/runCount";
 import { useLessonFor } from "../../learn/LearnContext";
 import { StepCard } from "../../learn/StepCard";
 import { expanded, limitsOf } from "../../panes/sizes";
@@ -67,7 +69,7 @@ import { useFitOnce } from "../fitOnce";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../frame";
 import { type Glide, useGlide } from "../glide";
 import { Landing, type LandingPlace, lineAt, onCanvas, stillOver } from "../Landing";
-import { ModelAbout, useLastAnswer } from "../ModelAbout";
+import { ModelAbout, useLastDone } from "../ModelAbout";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -374,7 +376,8 @@ export function GraphCanvas({
   }, [glide]);
 
   const choices = experiments(model);
-  const chosenExperiment = experimentShown(choices, experiment)?.id ?? "";
+  const chosen = experimentShown(choices, experiment);
+  const chosenExperiment = chosen?.id ?? "";
 
   const selection: Selection = useMemo(
     () => ({
@@ -389,7 +392,8 @@ export function GraphCanvas({
     [nodes, edges, state.renamed],
   );
   const narrow = useNarrow();
-  const answer = useLastAnswer(client, project.id);
+  const { answer, ended } = useLastDone(client, project.id);
+  const pace = useRunPace(client, project.id, model, chosen, ended);
   const sheet = useSheet(
     learning !== null,
     selection.blocks.length + selection.connections.length === 0
@@ -1020,7 +1024,11 @@ export function GraphCanvas({
         onChoose={setExperiment}
       />
       {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
-      <RunButton state={state} onRun={run} />
+      <RunButton
+        state={state}
+        {...(chosen === undefined ? {} : { what: runsText(model, chosen) })}
+        onRun={run}
+      />
     </ModelTools>
   );
 
@@ -1041,14 +1049,21 @@ export function GraphCanvas({
       onShowChange={showChange}
       parameter={asked}
       about={
-        <ModelAbout
-          model={model}
-          fallback={project.name ?? project.id}
-          experiment={experimentShown(choices, chosenExperiment)}
-          answer={answer}
-          projectId={project.id}
-          onGo={onGo}
-        />
+        <>
+          <ModelAbout
+            model={model}
+            fallback={project.name ?? project.id}
+            experiment={chosen}
+            answer={answer}
+            projectId={project.id}
+            onGo={onGo}
+          />
+          {chosen === undefined ? null : (
+            <div className="panel-section">
+              <RunCountText model={model} experiment={chosen} pace={pace} />
+            </div>
+          )}
+        </>
       }
     />
   );

@@ -23,11 +23,28 @@ export interface LastAnswer {
   body: SummaryBody;
 }
 
-/** The answer of the project's newest `done` run, read again when a run of it changes: "none"
- * where no run is done, and `null` while it is not known or could not be read. */
-export function useLastAnswer(client: ApiClient, pid: string): LastAnswer | "none" | null {
+/** The run that ended last, which with several runs at once need not be the newest one. */
+function endedLast(done: readonly Run[]): Run | undefined {
+  return done.reduce<Run | undefined>(
+    (last, run) => ((run.ended ?? "") >= (last?.ended ?? "") ? run : last),
+    undefined,
+  );
+}
+
+/** What is known of the project's `done` runs: "none" where no run is done, and `null` while it
+ * is not known or could not be read. */
+export interface LastDone {
+  /** The answer of the newest of them. */
+  answer: LastAnswer | "none" | null;
+  /** The id of the one that ended last. */
+  ended: string | null;
+}
+
+/** The project's `done` runs in short, read again when a run of it changes. */
+export function useLastDone(client: ApiClient, pid: string): LastDone {
   const { changes } = useRunFeed(client, pid);
   const [answer, setAnswer] = useState<LastAnswer | "none" | null>(null);
+  const [ended, setEnded] = useState<string | null>(null);
   const held = answer === "none" ? undefined : answer?.run.run_id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run event asks for the runs again
   useEffect(() => {
@@ -36,7 +53,9 @@ export function useLastAnswer(client: ApiClient, pid: string): LastAnswer | "non
       // No answer to either leaves what is shown; Results tells the problem.
       const listed = await client.listRuns(pid);
       if (!open || listed.kind !== "ok") return;
-      const run = listed.data.filter((each) => each.state === "done").at(-1);
+      const done = listed.data.filter((each) => each.state === "done");
+      setEnded(endedLast(done)?.run_id ?? "none");
+      const run = done.at(-1);
       if (run === undefined) setAnswer("none");
       if (run === undefined || run.run_id === held) return;
       const summary = await client.getSummary(run.run_id);
@@ -48,7 +67,7 @@ export function useLastAnswer(client: ApiClient, pid: string): LastAnswer | "non
       open = false;
     };
   }, [client, pid, changes, held]);
-  return answer;
+  return { answer, ended };
 }
 
 /** Text of the model file, which one edited by hand can hold as anything. */

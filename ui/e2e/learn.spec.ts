@@ -116,7 +116,7 @@ logged(
     expect(model.model.meta.template).toBe("coffee_shop");
     await runExercise.click();
 
-    await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
     const rid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
     await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
     const runBody = (await service.api("GET", `/v1/runs/${rid}`)).body as {

@@ -7,12 +7,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Issue, Model, Project, Settings } from "../api/types";
+import type { Issue, Model, Project, Run, Settings } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
+import { aRun, lineSummary } from "../test/runs";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
 import { NO_ROWS } from "./rows";
 import type { SessionState } from "./session";
@@ -584,6 +585,76 @@ describe("moving", () => {
     await settled(toolbar);
     expect(service.component("exit")?.ui).toEqual({ x: 480, y: 0 });
     expect(within(toolbar).getByRole("button", { name: "Undo" })).toBeDisabled();
+  });
+});
+
+describe("how many runs Run starts (issue 636)", () => {
+  it("says it as the Experiment screen does, in the panel and on the button", async () => {
+    const model = coffeeShop();
+    model.experiments = [{ id: "base", length: "8 h", replications: 12 }];
+    renderCanvas({ model });
+    const runs = within(await screen.findByRole("region", { name: "Runs" }));
+    expect(runs.getByText(/^1 scenario × 12 repeat runs = 12 runs/)).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run" })).toHaveAttribute(
+        "title",
+        "1 scenario × 12 repeat runs = 12 runs",
+      ),
+    );
+  });
+});
+
+describe("the runs of a search and the pace (issue 636)", () => {
+  it("names a search's planned runs on Run", async () => {
+    const model = coffeeShop();
+    model.experiments = [
+      { id: "base", length: "8 h", replications: 12, search: { budget: 20, replications: 10 } },
+    ];
+    renderCanvas({ model });
+    const run = await screen.findByRole("button", { name: "Run" });
+    await waitFor(() => expect(run.title).toMatch(/^Planned: \d+ runs$/));
+  });
+
+  it("tells how long the runs take once a run is done, with no other screen between", async () => {
+    const model = coffeeShop();
+    model.experiments = [{ id: "base", length: "8 h", replications: 12 }];
+    const { fake } = renderCanvas({ model });
+    fake.answer("GET /v1/projects/p1/runs", []);
+    const runs = within(await screen.findByRole("region", { name: "Runs" }));
+    expect(await runs.findByText(/^Run once to see/)).toBeVisible();
+    // Opening the Canvas reads the pace once.
+    expect(fake.requested("GET", "/v1/system")).toHaveLength(1);
+    // Of two runs at once, the one created first ends last, at a length the pace can be read from.
+    const newest = aRun({ run_id: "newest", ended: "2026-11-08T10:15:03.000Z" });
+    const done = aRun();
+    const summaryOf = (length: number) => ({
+      summary: { ...lineSummary(), length, warmup: 0 },
+      findings: [],
+      issues: [],
+    });
+    fake.answer("GET /v1/runs/newest/summary", summaryOf(3600));
+    fake.answer(`GET /v1/runs/${done.run_id}/summary`, summaryOf(28800));
+    const end = (run: Run, listed: Run[]) =>
+      act(async () => {
+        fake.answer("GET /v1/projects/p1/runs", listed);
+        // The screen and the feed of runs each have a socket.
+        for (const socket of fake.sockets) {
+          socket.emit({ type: "run", run_id: run.run_id, state: "done" });
+        }
+      });
+    await end(newest, [newest]);
+    expect(await runs.findByText(/^The run length or warm-up has changed/)).toBeVisible();
+    await end(done, [done, newest]);
+    expect(await runs.findByText(/at the pace of the last run\.$/)).toBeVisible();
+
+    // Clearing a selection shows it at once and asks nothing.
+    const asked = fake.requested("GET", "/v1/system").length;
+    fireEvent.click(node("till"));
+    expect(screen.queryByRole("region", { name: "Runs" })).toBeNull();
+    fireEvent.click(document.querySelector(".react-flow__pane") as HTMLElement);
+    const again = within(screen.getByRole("region", { name: "Runs" }));
+    expect(again.getByText(/at the pace of the last run\.$/)).toBeVisible();
+    expect(fake.requested("GET", "/v1/system")).toHaveLength(asked);
   });
 });
 

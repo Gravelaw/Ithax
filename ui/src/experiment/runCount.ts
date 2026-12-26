@@ -581,6 +581,13 @@ export function searchText(count: RunCount, plan: SearchPlan): string {
   return `A search of ${stageText(plan)}, ${confirmText(count, plan)}${scenarios}`;
 }
 
+/** What a run of `experiment` runs, in a line, without how many go at a time. */
+export function runsText(model: Model, experiment: Experiment): string {
+  const count = runCountOf(model, experiment);
+  const plan = searchPlanOf(model, experiment);
+  return plan === null ? countText(count, null) : planText(count, plan, null);
+}
+
 /** "Planned: 170 runs, up to 4 at a time", or "Up to 200 runs ..." for a front. */
 export function planText(count: RunCount, plan: SearchPlan, atOnce: number | null): string {
   const total = searchRuns(count, plan);

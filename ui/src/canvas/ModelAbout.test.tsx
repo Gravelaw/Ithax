@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Model } from "../api/types";
 import { FakeService } from "../test/fakes";
 import { aRun, LINE_FINDINGS, lineSummary, RID } from "../test/runs";
-import { firstSentence, ModelAbout, useLastAnswer } from "./ModelAbout";
+import { firstSentence, ModelAbout, useLastDone } from "./ModelAbout";
 
 const MODEL: Model = {
   meta: { name: "Three-machine line", description: "Where do parts wait? Each part is cut." },
@@ -19,7 +19,7 @@ function About({ client, model }: { client: ReturnType<FakeService["client"]>; m
       model={model}
       fallback="Line"
       experiment={{ id: "base", length: "110 h" }}
-      answer={useLastAnswer(client, "p1")}
+      answer={useLastDone(client, "p1").answer}
       projectId="p1"
       onGo={go}
     />

@@ -739,6 +739,7 @@ Each notation has its own rule below.
   The top bar (the save state, Undo and Redo, the changes to review, the experiment picker, Run), the side panel, the problems list and the notices are the same in every view of every domain.
   With nothing selected the side panel begins with the model itself (#845): its name, its question (the first sentence of `meta.description`, the rest under "More about this model"), the run length of the experiment chosen, the key measure and the answer of the project's newest `done` run, with a way to its results.
   The key measure is, until a template names its own (spec 4 `key_measure`, M21c), the first of average wait, average time in the system, throughput and average queue length that the run's first option has, else its first metric; the answer is the headline of Results, or "Nothing stands out."
+  Under it stands the "Runs" section of the Experiment screen for the same experiment: how many runs Run starts, and how long they take; Run names the number when the pointer is on it (#636).
   In a window under 768 px wide, whatever the text size, the screens that change the model say that editing needs a wide window and that Results reads well in this one; it can be dismissed, and nothing is taken away.
 - **Add.** Dragging an item from the palette adds it with a generated id, such as `server_2`, and default settings.
   An item is added as its notation says: for most, one `add_component`.
@@ -1240,6 +1241,8 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, the run count on the Canvas (#636, M23a): "Canvas behaviour", the side panel with nothing selected, has the "Runs" section of the Experiment screen.
+  The top bar has no room for its text beside Run at 1,280 px, so Run names the number when the pointer is on it (reading).
 - 2026-12-25, one order for a screen's requests (#589, M23a; `docs/decisions/2026-12-25-one-order-for-a-screens-requests.md`): "Run monitor, Results and Settings" says that a read an action or a newer read overtook is set aside and asked for again.
 - 2026-12-25, the rail and the side panel (#845, M23a; `docs/decisions/2026-12-25-the-rail-holds-places.md`): "Screens" says what the rail holds and what its words are; "Run monitor, Results and Settings" replaces the mark on the rail (planned) with the run chip, and gives Results a way to the runs; "Canvas behaviour" says what the side panel tells of the model with nothing selected, and that a narrow window is told of.
 - 2026-12-25, blocks without places and Tidy (#817, M23a; `docs/decisions/2026-12-25-places-and-tidy.md`): "Canvas behaviour", Positions, says how a `process` model is laid out, how its lines go round its blocks and what "Tidy" does.

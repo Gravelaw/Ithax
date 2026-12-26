@@ -230,7 +230,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   const run = page.getByRole("banner").getByRole("button", { name: "Run" });
   await expect(run).not.toHaveAttribute("aria-disabled", "true");
   await run.click();
-  await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
   const rid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
   await expect(page.getByRole("heading", { name: `Run ${rid}` })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: `Progress of run ${rid}` })).toBeVisible();

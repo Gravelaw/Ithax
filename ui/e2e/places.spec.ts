@@ -46,7 +46,7 @@ test("the panel says what the model is, and its last answer once a run is done",
   await expect(about).toContainText("Run length210 h");
   await expect(about).toContainText("None yet. Press Run to get one.");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
   await expect(rail(page, "Results")).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
   await rail(page, "Model").click();
@@ -55,7 +55,7 @@ test("the panel says what the model is, and its last answer once a run is done",
   await about.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toBeVisible();
   await page.getByRole("button", { name: "See the runs" }).click();
-  await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
 });
 
 test("a run that goes on is told on every screen, and its end where it was not watched", async ({
