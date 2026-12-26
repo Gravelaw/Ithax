@@ -59,6 +59,7 @@ else uses (Pyomo would leave it unset).
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -74,6 +75,7 @@ from ithax.model.exact import reported
 from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings
 
 __all__ = [
+    "DEADLINE",
     "LARGEST_COEFFICIENT",
     "NOISE_ULPS",
     "PROVEN_GAP",
@@ -101,6 +103,11 @@ PROVEN_GAP = 1e-4
 
 #: HiGHS refuses a program with a coefficient of a row this large (``large_matrix_value``).
 LARGEST_COEFFICIENT = 1e15
+
+#: Beside HiGHS's options: the ``time.monotonic()`` after which no solve goes on (#814).
+DEADLINE = "deadline"
+#: A probe for other plans may take as long as the solve it follows did, and at least this.
+PROBE_S = 10.0
 
 #: Termination conditions that stop a solve at a limit, with a plan if HiGHS found one.
 _LIMITS = frozenset(
@@ -140,6 +147,11 @@ class SolverStopped(Exception):
     def __init__(self, condition: str) -> None:
         self.condition = condition
         super().__init__(f"HiGHS ended with the termination condition {condition}")
+
+    @property
+    def at_a_limit(self) -> bool:
+        """Whether the solve stopped at a limit, with no plan."""
+        return self.condition in {limit.name for limit in _LIMITS}
 
 
 @dataclass(frozen=True)
@@ -267,12 +279,16 @@ def _solve_once(model: _PyomoModel, options: Mapping[str, object]) -> _PyomoResu
     opt = SolverFactory(_SOLVER)
     if not opt.available():
         raise SolverStopped("unavailable")
+    given = dict(options)
+    deadline = given.pop(DEADLINE, None)
+    if isinstance(deadline, float):
+        given = capped(given, max(0.0, deadline - time.monotonic()))
     return opt.solve(
         model,
         load_solutions=False,
         raise_exception_on_nonoptimal_result=False,
         tee=False,
-        solver_options=dict(options),
+        solver_options=given,
     )
 
 
@@ -325,6 +341,13 @@ def options_for(settings: SolverSettings) -> dict[str, object]:
     return options
 
 
+def capped(options: Mapping[str, object], seconds: float) -> dict[str, object]:
+    """``options`` with a ``time_limit`` of at most ``seconds``."""
+    limit = options.get("time_limit")
+    kept = min(limit, seconds) if isinstance(limit, float) else seconds
+    return {**options, "time_limit": kept}
+
+
 def _nothing(status: Status) -> Outcome:
     return Outcome(status, None, {}, {}, None)
 
@@ -335,11 +358,14 @@ def solve(
     options: Mapping[str, object] | None = None,
     stop: Callable[[], bool] = lambda: False,
     probe: bool = True,
+    on_plan: Callable[[Outcome], None] = lambda outcome: None,
 ) -> Outcome:
-    """Solves ``program`` with HiGHS; ``options`` are HiGHS options for every solve (the
-    adapter passes none). ``stop`` is asked before each alternate-optimum probe, and a
-    probe is not started once it is true (review of PR #178: a run's cancel); the outcome
-    then says no alternate. ``SolverStopped`` when HiGHS gives no answer of the three."""
+    """Solves ``program`` with HiGHS; ``options`` are HiGHS options for every solve, and
+    ``DEADLINE``. ``on_plan`` is given the outcome before a probe starts (#814), and a probe
+    takes no longer than the solve did, or ``PROBE_S``. ``stop`` is asked before each alternate-
+    optimum probe, and a probe is not started once it is true (review of PR #178: a run's
+    cancel); the outcome then says no alternate. ``SolverStopped`` when HiGHS gives no answer of
+    the three."""
     if not all(_holds(item) for item in program.constraints if not item.linear):
         return _nothing("infeasible")
     continuous = all(variable.type == "continuous" for variable in program.variables)
@@ -357,10 +383,14 @@ def solve(
     ):
         raise PlanBroken("HiGHS")
     given = dict(options or {})
+    started = time.monotonic()
     answer = _checked(program, continuous, given, stop)
+    took = max(PROBE_S, time.monotonic() - started)
     if answer.outcome.status != "optimal" or not probe:  # nor are a trade-off's points (#349)
         return answer.outcome
-    return replace(answer.outcome, alternate=_has_alternate(program, answer, stop))
+    on_plan(answer.outcome)
+    probed = replace(answer, options=capped(answer.options, took))
+    return replace(answer.outcome, alternate=_has_alternate(program, probed, stop))
 
 
 @dataclass(frozen=True)
@@ -475,7 +505,7 @@ def _told(found: _Answer | SolverStopped) -> _Answer:
 
 
 def _at_a_limit(found: _Answer | SolverStopped) -> bool:
-    return isinstance(found, SolverStopped) and found.condition in {c.name for c in _LIMITS}
+    return isinstance(found, SolverStopped) and found.at_a_limit
 
 
 def _better(program: LinearProgram, one: _Answer, other: _Answer) -> bool:

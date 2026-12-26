@@ -275,6 +275,14 @@ describe("the trade-off in the report (issue 351)", () => {
     expect(text).toContain("Trade-off");
     expect(text).toContain("Plan 2: main goal 1.5, y_goal 0.5");
   });
+
+  it("marks a plan that a limit stopped before it was proven (issue 814)", () => {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { proven: [true, false, true], stopped: 0 });
+    const text = texts(reportBlocks(summary, [], []));
+    expect(text).toContain("Plan 2: main goal 1.5, y_goal 0.5 (not proven the best)");
+    expect(text.join(" ")).toContain("1 of these plans came from a solve that stopped");
+  });
 });
 
 describe("a search's front in the report (issue 400)", () => {

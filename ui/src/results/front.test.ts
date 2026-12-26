@@ -1,7 +1,7 @@
 /** A trade-off front in the names and units Key numbers use (issue 419). */
 import { describe, expect, it } from "vitest";
 import { frontSummary, paretoSummary } from "../test/runs";
-import { frontAxis, frontCell, frontName } from "./front";
+import { frontAxis, frontCell, frontName, unprovenText } from "./front";
 import { searchOf, tradeOffOf } from "./summary";
 
 function searchFront() {
@@ -78,5 +78,38 @@ describe("an exact count on a front (issue 418)", () => {
     if (!first || !second) throw new Error("the fixture has three points");
     expect(frontCell(counts, first, 0)).toBe("5,249 ± 0");
     expect(frontCell(counts, second, 0)).toBe("5,248 ± 0");
+  });
+});
+
+describe("a front with plans that are not proven (issue 814)", () => {
+  function partly(proven: boolean[], stopped: number) {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { proven, stopped });
+    const front = tradeOffOf(summary);
+    if (!front) throw new Error("the fixture has a front");
+    return front;
+  }
+
+  it("says how many came from a solve that stopped, and how many found none", () => {
+    expect(partly([true, false, false], 0).points.map((point) => point.proven)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(unprovenText(partly([true, false, false], 0))).toBe(
+      "2 of these plans came from a solve that stopped at its limit, so a better plan may exist.",
+    );
+    expect(unprovenText(partly([true, true, true], 1))).toBe(
+      "1 solve reached a limit before it found a plan, so the trade-off may miss plans.",
+    );
+    expect(unprovenText(partly([false, true, true], 2))).toBe(
+      "1 of these plans came from a solve that stopped at its limit, so a better plan may exist. " +
+        "2 solves reached a limit before they found a plan, so the trade-off may miss plans.",
+    );
+  });
+
+  it("says nothing of a front that is proven, or from before issue 814", () => {
+    expect(unprovenText(partly([true, true, true], 0))).toBeNull();
+    expect(unprovenText(planFront())).toBeNull();
   });
 });

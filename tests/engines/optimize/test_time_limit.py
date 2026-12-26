@@ -1,0 +1,283 @@
+"""A plan found before a time limit is reported (#814; spec 2 "Mathematical optimization in the
+model file", Time).
+
+The hard case is a knapsack with ten limits and 100 yes/no decisions whose values follow their
+weights, the kind of Chu and Beasley (1998): HiGHS finds a plan at once and needs far longer
+than these tests to prove one the best.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import pickle
+import random
+import threading
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pyomo.contrib.solver.common.factory import SolverFactory
+
+from ithax.engines.optimize import solver
+from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
+from ithax.engines.optimize.front import front
+from ithax.engines.optimize.solver import DEADLINE, SolverStopped, capped, solve
+from ithax.engines.optimize.translate import read_input
+from ithax.engines.time_limit import (
+    LAST,
+    LIMIT_FILE,
+    SHARE,
+    NoPlanInTime,
+    read_time_limit,
+    write_time_limit,
+)
+from ithax.model.loading import load_document
+from ithax.model.model import Model
+from ithax.runs.limits import Limits
+from ithax.runs.targets import LocalTarget
+from ithax.strict_json import encode_json
+
+
+def hard(**more: Any) -> dict[str, Any]:
+    drawn = random.Random(814)
+    names = [f"item{n}" for n in range(100)]
+    rows = [{name: drawn.randint(1, 1000) for name in names} for _ in range(10)]
+    values = {name: sum(row[name] for row in rows) // 10 + drawn.randint(0, 500) for name in names}
+    return {
+        "format_version": "0.7",
+        "meta": {"name": "Hard to prove"},
+        "domain": "optimization",
+        "variables": [{"id": name, "type": "binary"} for name in names],
+        "objective": {"sense": "maximize", "linear": values},
+        "constraints": [
+            {"id": f"room{n}", "linear": row, "op": "<=", "rhs": sum(row.values()) // 2}
+            for n, row in enumerate(rows)
+        ],
+        **more,
+    }
+
+
+def two_goals(points: int = 3, kind: str = "integer") -> dict[str, Any]:
+    """x + y >= 3 with two costs; ``x`` and ``y`` whole."""
+    return {
+        "format_version": "0.9",
+        "meta": {"name": "Two goals"},
+        "domain": "optimization",
+        "variables": [{"id": name, "type": kind, "lower": 0, "upper": 9} for name in "xy"],
+        "objective": {"sense": "minimize", "linear": {"x": 1, "y": 3}},
+        "constraints": [{"id": "need", "linear": {"x": 1, "y": 1}, "op": ">=", "rhs": 3}],
+        "trade_off": {
+            "method": "epsilon_constraint",
+            "points": points,
+            "objectives": [{"id": "other", "sense": "minimize", "linear": {"x": 2, "y": 1}}],
+        },
+    }
+
+
+def loaded(document: Mapping[str, Any]) -> Model:
+    result = load_document(document)
+    assert result.model is not None, [issue.as_dict() for issue in result.issues]
+    return result.model
+
+
+def ran(document: Mapping[str, Any], workdir: Path, limit_s: float | None) -> dict[str, Any]:
+    adapter = HighsAdapter()
+    adapter.translate(loaded(document), None, workdir)
+    if limit_s is not None:
+        write_time_limit(workdir, limit_s)
+    adapter.run(workdir, lambda _: None, threading.Event(), 1)
+    solution = adapter.collect(workdir).solution
+    assert solution is not None
+    return solution
+
+
+def limits_of_solves(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The ``time_limit`` HiGHS is given at each solve."""
+    seen: list[float] = []
+    real = SolverFactory(solver._SOLVER)
+
+    class Asked:
+        def available(self) -> bool:
+            return True
+
+        def version(self) -> Any:
+            return real.version()
+
+        def solve(self, model: object, **given: Any) -> Any:
+            seen.append(given["solver_options"].get("time_limit", math.inf))
+            return real.solve(model, **given)
+
+    monkeypatch.setattr(solver, "SolverFactory", lambda _name: Asked())
+    return seen
+
+
+def test_a_run_that_reaches_its_limit_keeps_the_plan_found(tmp_path: Path) -> None:
+    """The whole path, as the service runs it: before #814 this run was killed, E192. A tenth of
+    the limit is left for the results, which a machine busy with other tests needs."""
+    target = LocalTarget(tmp_path / "runs", limits=Limits(time_s=20.0, memory_bytes=None))
+    run = target.create(encode_json(hard()))
+    assert run.execute() == "done", run.manifest["error"]
+    summary = json.loads((run.folder / "summary.json").read_text(encoding="utf-8"))
+    assert summary["status"] == "feasible"
+    assert summary["gap"] > solver.PROVEN_GAP
+    assert summary["settings"] == {"time_limit": None, "mip_gap": None}  # the model's own
+    assert sum(summary["variables"].values()) > 0
+    assert (run.engine_folder / LIMIT_FILE).exists()
+
+
+def test_a_solve_gets_its_share_and_the_model_s_own_limit_when_sooner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = limits_of_solves(monkeypatch)
+    document = {**hard(), "variables": [{"id": f"item{n}", "type": "binary"} for n in range(100)]}
+    document["constraints"] = [{"id": "few", "linear": {"item0": 1}, "op": "<=", "rhs": 1}]
+    ran(document, tmp_path / "share", 100.0)
+    assert seen[0] == 100.0 * SHARE
+    # The probes for other plans may take as long as the solve did, or 10 s.
+    assert [limit for limit in seen[1:] if limit > solver.PROBE_S] == []
+    seen.clear()
+    ran({**document, "solver": {"time_limit": "20 s"}}, tmp_path / "own", 100.0)
+    assert seen[0] == 20.0
+    seen.clear()
+    ran(document, tmp_path / "none", None)
+    assert seen[0] == math.inf
+
+
+def test_a_linear_program_has_all_of_the_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = limits_of_solves(monkeypatch)
+    ran(two_goals(kind="continuous"), tmp_path, 100.0)
+    assert 100 * SHARE < seen[0] <= 100 * LAST
+
+
+def test_no_solve_goes_past_the_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    HighsAdapter().translate(loaded(hard()), None, tmp_path)
+    program = read_input(tmp_path)
+    seen = limits_of_solves(monkeypatch)
+    with pytest.raises(SolverStopped, match="maxTimeLimit") as stopped:
+        solve(program, options={DEADLINE: time.monotonic() - 1})
+    assert stopped.value.at_a_limit
+    assert set(seen) == {0.0}
+    assert capped({"time_limit": 3.0}, 5.0) == {"time_limit": 3.0}
+    assert capped({"mip_rel_gap": 0.1}, 5.0) == {"mip_rel_gap": 0.1, "time_limit": 5.0}
+
+
+def test_the_plan_is_written_before_the_probes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found: list[dict[str, Any]] = []
+
+    def probe(*_: object) -> bool:
+        found.append(json.loads((tmp_path / SOLUTION_FILE).read_text(encoding="utf-8")))
+        return True
+
+    monkeypatch.setattr(solver, "_has_alternate", probe)
+    ran(_one_goal(), tmp_path, 100.0)
+    assert [(item["status"], item["alternate"]) for item in found] == [("optimal", False)]
+    after = json.loads((tmp_path / SOLUTION_FILE).read_text(encoding="utf-8"))
+    assert after["alternate"] is True
+
+
+def _one_goal() -> dict[str, Any]:
+    document = two_goals()
+    del document["trade_off"]
+    return document
+
+
+@pytest.mark.parametrize(
+    ("own", "path", "hint"),
+    [
+        (None, "", "Raise the time limit in Settings, or make the model smaller."),
+        (
+            "1 s",
+            "/solver/time_limit",
+            "Raise 'time_limit' in the model's 'solver' settings, or make the model smaller.",
+        ),
+    ],
+)
+def test_a_limit_before_any_plan_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, own: str | None, path: str, hint: str
+) -> None:
+    def stopped(*_: object, **__: object) -> None:
+        raise SolverStopped("maxTimeLimit")
+
+    monkeypatch.setattr(solver, "_attempt", stopped)
+    with pytest.raises(NoPlanInTime) as raised:
+        ran(hard(**({} if own is None else {"solver": {"time_limit": own}})), tmp_path, 100.0)
+    issue = raised.value.issue
+    assert (issue.code, issue.path, issue.hint) == ("E192", path, hint)
+    assert pickle.loads(pickle.dumps(raised.value)).issue == issue
+    assert not (tmp_path / SOLUTION_FILE).exists()
+
+
+def test_a_trade_off_keeps_the_points_that_a_gap_or_a_limit_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Points that stop with a plan are kept and marked; those with none are counted."""
+    HighsAdapter().translate(loaded(two_goals(points=4)), None, tmp_path)
+    program = read_input(tmp_path)
+    whole = front(program)
+    assert all(point.proven for point in whole)
+    first = solver._attempt
+    asked: list[int] = []
+
+    def attempt(*given: Any, **more: Any) -> Any:
+        asked.append(1)
+        if len(asked) == 6:
+            raise SolverStopped("maxTimeLimit")
+        return solver._unproven(first(*given, **more))
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    stopped: list[None] = []
+    points = front(program, on_stopped=lambda: stopped.append(None))
+    assert points
+    assert not any(point.proven for point in points)
+    assert len(stopped) == 1
+    assert len(points) <= len(whole)
+
+
+def test_a_proven_point_is_kept_of_two_that_are_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    HighsAdapter().translate(loaded(two_goals()), None, tmp_path)
+    program = read_input(tmp_path)
+    first = solver._attempt
+    asked: list[int] = []
+
+    def attempt(*given: Any, **more: Any) -> Any:
+        """The payoff table, the first four solves, is unproven; the grid is proven."""
+        asked.append(1)
+        found = first(*given, **more)
+        return solver._unproven(found) if len(asked) <= 4 else found
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    assert all(point.proven for point in front(program))
+
+
+def test_a_front_s_solves_share_the_time_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    HighsAdapter().translate(loaded(two_goals(points=3)), None, tmp_path)
+    seen = limits_of_solves(monkeypatch)
+    front(read_input(tmp_path), {DEADLINE: time.monotonic() + 700.0})
+    # Two solves for each of the two goals, then three points.
+    assert len(seen) == 7
+    assert seen[0] == pytest.approx(100, abs=5)
+    assert seen[-1] > 600
+
+
+def test_the_summary_says_which_points_are_proven(tmp_path: Path) -> None:
+    trade_off = ran(two_goals(), tmp_path, 100.0)["trade_off"]
+    assert trade_off["proven"] == [True] * len(trade_off["front"])
+    assert trade_off["stopped"] == 0
+
+
+@pytest.mark.parametrize("text", ['{"time_limit_s": 0}', '{"time_limit_s": "9"}', "{}"])
+def test_a_limit_that_is_no_time_is_none(tmp_path: Path, text: str) -> None:
+    assert read_time_limit(tmp_path) is None
+    (tmp_path / LIMIT_FILE).write_text(text, encoding="utf-8")
+    assert read_time_limit(tmp_path) is None

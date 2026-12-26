@@ -232,6 +232,7 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
         values: values as number[],
         halfWidths: estimates.map((found) => found?.half_width ?? null),
         variables: Object.entries(numbersOf(point.set)),
+        proven: true,
       },
     ];
   });
@@ -242,6 +243,7 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
     points,
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
+    stopped: 0,
   };
 }
 
@@ -297,6 +299,8 @@ export interface FrontPoint {
   /** Each value's half-width: a search's confirmed estimate; `null` for a plan's value. */
   halfWidths: (number | null)[];
   variables: [string, number][];
+  /** Whether the solve that gave a plan proved it; one stopped at a limit is kept (issue 814). */
+  proven: boolean;
 }
 
 export interface TradeOff {
@@ -311,6 +315,8 @@ export interface TradeOff {
   basis: string | null;
   /** Whether a search left out candidates of its front from confirmation. */
   truncated: boolean;
+  /** How many of a plan's solves reached a limit before they found any plan (issue 814). */
+  stopped: number;
 }
 
 /**
@@ -321,7 +327,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
   const raw = summary.trade_off;
   if (!isRecord(raw) || !Array.isArray(raw.objectives) || !Array.isArray(raw.front)) return null;
   const objectives = raw.objectives.filter((item): item is string => typeof item === "string");
-  const points = raw.front.flatMap((point): FrontPoint[] => {
+  const points = raw.front.flatMap((point, index): FrontPoint[] => {
     if (!isRecord(point)) return [];
     const values = objectives.map((name) => numberOrNull(point[name]) ?? null);
     if (values.some((value) => value === null)) return [];
@@ -330,6 +336,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
         values: values as number[],
         halfWidths: values.map(() => null),
         variables: Object.entries(numbersOf(point.variables)),
+        proven: provenAt(raw.proven, index),
       },
     ];
   });
@@ -340,7 +347,13 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
     points,
     basis: null,
     truncated: false,
+    stopped: numberOrNull(raw.stopped) ?? 0,
   };
+}
+
+/** Whether a front's plan is proven; a run from before issue 814 kept no other plan. */
+function provenAt(proven: unknown, index: number): boolean {
+  return !Array.isArray(proven) || proven[index] !== false;
 }
 
 /**

@@ -83,7 +83,7 @@ def task_in(folder: Path) -> RunTask:
     model = load_text((ROOT / "examples" / "coffee_shop.json").read_bytes()).model
     assert model is not None
     (folder / "engine").mkdir()
-    return RunTask(DummyAdapter, model, "base", (), folder, folder / "engine", 1)
+    return RunTask(DummyAdapter, model, "base", (), folder, folder / "engine", 1, 600.0)
 
 
 @pytest.mark.parametrize("looks", [2, 3])

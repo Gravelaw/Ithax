@@ -115,3 +115,75 @@ test("the product mix entered by pointer validates with no issues and equals the
   await page.getByRole("button", { name: /^labour/ }).click();
   await expect(page.getByRole("textbox", { name: "Name of limit 2" })).toBeFocused();
 });
+
+/** A knapsack with ten limits and 100 yes/no decisions: a plan is found at once, and proving one
+ * the best takes far longer than a test. */
+function hardToProve(more: Record<string, unknown>): Record<string, unknown> {
+  let drawn = 814;
+  const next = () => {
+    drawn = (drawn * 48271) % 2147483647;
+    return drawn;
+  };
+  const names = Array.from({ length: 100 }, (_, index) => `item${index}`);
+  const rows = Array.from({ length: 10 }, () =>
+    Object.fromEntries(names.map((name) => [name, 1 + (next() % 1000)])),
+  );
+  const total = (name: string) => rows.reduce((sum, row) => sum + (row[name] ?? 0), 0);
+  const values = names.map((name) => [name, Math.floor(total(name) / 10) + (next() % 500)]);
+  return {
+    format_version: "0.9",
+    meta: { name: "Hard to prove" },
+    domain: "optimization",
+    variables: names.map((id) => ({ id, type: "binary" })),
+    objective: { sense: "maximize", linear: Object.fromEntries(values) },
+    constraints: rows.map((linear, index) => ({
+      id: `room${index}`,
+      linear,
+      op: "<=",
+      rhs: Math.floor(Object.values(linear).reduce((sum, value) => sum + value, 0) / 2),
+    })),
+    ...more,
+  };
+}
+
+test("a plan and a trade-off stopped at a limit show what was found, not proven", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const created = await service.api("POST", "/v1/projects", {
+    name: "Hard to prove",
+    domain: "optimization",
+  });
+  const { id } = created.body as { id: string };
+  const count = { id: "count", sense: "minimize", linear: { item0: 1, item1: 1, item2: 1 } };
+  await service.api(
+    "PUT",
+    `/v1/projects/${id}/model`,
+    hardToProve({
+      solver: { time_limit: "1 s" },
+      trade_off: { method: "epsilon_constraint", points: 2, objectives: [count] },
+    }),
+  );
+  const started = await service.api("POST", `/v1/projects/${id}/runs`, {});
+  const { run_id } = started.body as { run_id: string };
+  await expect
+    .poll(
+      async () =>
+        ((await service.api("GET", `/v1/runs/${run_id}`)).body as { state: string }).state,
+      {
+        timeout: 60_000,
+      },
+    )
+    .toBe("done");
+  await page.goto(service.url);
+  await expect(page.getByText("Hard to prove").first()).toBeVisible();
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, `#/results/${id}/${run_id}`);
+  await expect(page.getByRole("heading", { name: "The plan found" })).toBeVisible();
+  await expect(page.getByText(/may be better than this one by up to/)).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Proven the best?" })).toBeVisible();
+  await expect(page.getByText(/came from a solve that stopped at its limit/)).toBeVisible();
+  await accessible(page);
+});

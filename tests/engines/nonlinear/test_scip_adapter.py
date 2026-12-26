@@ -25,6 +25,7 @@ from ithax.engines.nonlinear.adapter import (
 )
 from ithax.engines.optimize.plan_check import PlanBroken
 from ithax.engines.registry import installed_adapters
+from ithax.engines.time_limit import NoPlanInTime, write_time_limit
 from ithax.model.loading import load_document
 from ithax.model.model import Expression, LinearConstraint, LinearObjective, LinearProgram, Variable
 from ithax.strict_json import encode_json
@@ -394,3 +395,40 @@ def test_a_rounded_value_is_judged_as_reported() -> None:
     row = {"sum": [{"product": [1e8, X]}]}
     assert not _sound(one_row(row, ">=", 29.0, "integer"), answer(2.9e-7))
     assert _sound(one_row(row, ">=", 29.0), answer(2.9e-7))
+
+
+def test_scip_stops_inside_the_run_s_time_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#814: the solve stops after its share, and the results name the model's own settings."""
+    (tmp_path / INPUT_FILE).write_bytes(encode_json({**AT_LEAST_4, "limits": {"mip_gap": 0.1}}))
+    write_time_limit(tmp_path, 100.0)
+    asked: list[dict[str, float]] = []
+    found = iter([answer(1.0), answer(2.0, "timelimit")])
+
+    def solved(_self: ScipAdapter, workdir: Path, given: Path, _cancel: Any) -> dict[str, Any]:
+        asked.append(json.loads((workdir / given).read_text(encoding="utf-8"))["limits"])
+        return next(found)
+
+    monkeypatch.setattr(ScipAdapter, "_solved", solved)
+    ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+    assert asked[0] == {"mip_gap": 0.1, "time_limit": 80.0}
+    # The second, strict solve has what is left of 90 s.
+    assert asked[1]["time_limit"] == pytest.approx(90, abs=5)
+    solution = ScipAdapter().collect(tmp_path).solution
+    assert solution is not None
+    assert solution["status"] == "feasible"
+    assert solution["settings"] == {"time_limit": None, "mip_gap": 0.1}
+
+
+@pytest.mark.parametrize(("own", "path"), [(None, ""), (5.0, "/solver/time_limit")])
+def test_a_limit_before_scip_finds_a_plan_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, own: float | None, path: str
+) -> None:
+    limits = {} if own is None else {"time_limit": own}
+    (tmp_path / INPUT_FILE).write_bytes(encode_json({**AT_LEAST_4, "limits": limits}))
+    write_time_limit(tmp_path, 100.0)
+    answers(monkeypatch, {**answer(None, "timelimit"), "solutions": 0})
+    with pytest.raises(NoPlanInTime) as raised:
+        ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
+    assert raised.value.issue.path == path

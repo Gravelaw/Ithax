@@ -18,6 +18,12 @@ name and version beside it, and ``alternate``: whether a probe found a
 second plan of the same objective (#176). ``collect`` returns the layout as
 ``Results.solution``, with no tables, and W211 among its warnings when ``alternate``.
 
+Time (#814): with the run's time limit beside the input (``ithax.engines.time_limit``), a solve
+of a program with a whole variable stops after ``SHARE`` of it, or at the model's own
+``time_limit`` when that is sooner, and all the solves together after ``LAST``, so the plan
+found is reported. ``solution.json`` is written before the probes for other plans, and again
+after them.
+
 Cancel: a HiGHS solve called through Pyomo cannot be interrupted (engine gap, recorded in
 ``docs/DECISIONS.md``), so ``run`` checks ``cancel`` before and after the solve, and before
 each alternate-optimum probe (review of PR #178), and writes nothing when it is set; a
@@ -26,7 +32,8 @@ solve longer than the cancel grace is ended by the run target, which terminates 
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping
 from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -35,6 +42,7 @@ from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
 from ithax.engines.optimize.values import is_tight
+from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, read_time_limit
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
@@ -58,6 +66,20 @@ ALTERNATE_OPTIMA = Issue(
     message="Other plans reach the same objective; the plan shown is one of them.",
     hint="To prefer one of them, add a small cost or a constraint that tells them apart.",
 )
+
+
+def _timed(
+    program: LinearProgram, options: Mapping[str, object], limit_s: float | None
+) -> dict[str, object]:
+    """``options`` with the time a run of ``limit_s`` seconds leaves its solves. A linear
+    program stopped early has no plan to keep, so it gets all of it."""
+    from ithax.engines.optimize.solver import DEADLINE, capped
+
+    if limit_s is None:
+        return dict(options)
+    whole = any(item.type != "continuous" for item in program.variables)
+    timed = capped(options, limit_s * SHARE) if whole else dict(options)
+    return {**timed, DEADLINE: time.monotonic() + limit_s * LAST}
 
 
 def _solution(program: LinearProgram, outcome: Outcome) -> dict[str, Any]:
@@ -128,7 +150,8 @@ class HighsAdapter:
     ) -> None:
         """Solves the program once (``workers`` is not used) and writes
         ``workdir/output/solution.json``; writes nothing when ``cancel`` is set before or
-        after the solve. ``SolverStopped`` when HiGHS gives no answer of the three, and
+        after the solve. ``NoPlanInTime`` (E192) when a time limit comes before a plan,
+        ``SolverStopped`` when HiGHS gives no answer of the three for another reason, and
         ``PlanBroken`` (E524) when its plans break the model's own limits (#787)."""
         # The engine is imported where it runs, not with the adapter at every service start (#658).
         from ithax.engines.optimize.solver import (
@@ -144,33 +167,48 @@ class HighsAdapter:
         if cancel.is_set():
             return
         on_progress(Progress(0.0, "Solving with HiGHS"))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        solver = {"name": "HiGHS", "version": solver_version()}
+
+        def write(outcome: Outcome, **more: object) -> None:
+            document = {"solver": solver, **_solution(program, outcome), **more}
+            atomic_write(output, encode_json(document))
+
+        options = _timed(program, options_for(program.settings), read_time_limit(workdir))
         try:
-            outcome = solve(program, options=options_for(program.settings), stop=cancel.is_set)
-        except SolverStopped:
+            outcome = solve(program, options=options, stop=cancel.is_set, on_plan=write)
+        except SolverStopped as stopped:
             if cancel.is_set():  # it asks before the further solves of a broken plan (#787)
                 return
-            raise
+            if stopped.condition != "maxTimeLimit":
+                raise
+            own = program.settings.time_limit
+            raise NoPlanInTime(own is not None and own == options.get("time_limit")) from stopped
         if cancel.is_set():
+            remove(output)
             return
-        document = {
-            "solver": {"name": "HiGHS", "version": solver_version()},
-            **_solution(program, outcome),
-        }
-        if program.trade_off is not None and outcome.status == "optimal":
-            document["trade_off"] = self._trade_off(program, cancel)
+        if program.trade_off is not None and outcome.status in ("optimal", "feasible"):
+            trade_off = self._trade_off(program, options, cancel)
             if cancel.is_set():
+                remove(output)
                 return
-        output.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(output, encode_json(document))
+            write(outcome, trade_off=trade_off)
+        else:
+            write(outcome)
         on_progress(Progress(1.0, f"Solved: {outcome.status}"))
 
-    def _trade_off(self, program: LinearProgram, cancel: CancelToken) -> dict[str, Any]:
-        """The front of ``program``'s trade-off (#349), for ``summary.json``."""
+    def _trade_off(
+        self, program: LinearProgram, options: Mapping[str, object], cancel: CancelToken
+    ) -> dict[str, Any]:
+        """The front of ``program``'s trade-off (#349), for ``summary.json``: ``proven`` for
+        each point of ``front``, and how many solves a limit ended with no plan (#814)."""
         from ithax.engines.optimize.front import front
-        from ithax.engines.optimize.solver import options_for
 
         assert program.trade_off is not None
-        points = front(program, options_for(program.settings), stop=cancel.is_set)
+        stopped: list[None] = []
+        points = front(
+            program, options, stop=cancel.is_set, on_stopped=lambda: stopped.append(None)
+        )
         ids = ["objective", *(goal.id for goal in program.trade_off.goals)]
         return {
             "method": program.trade_off.method,
@@ -179,6 +217,8 @@ class HighsAdapter:
                 {**{name: point.values[name] for name in ids}, "variables": dict(point.variables)}
                 for point in points
             ],
+            "proven": [point.proven for point in points],
+            "stopped": len(stopped),
         }
 
     def collect(self, workdir: Path) -> Results:
