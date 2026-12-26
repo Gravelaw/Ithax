@@ -146,6 +146,9 @@ def _parts(values: Mapping[str, Any], problems: Problems) -> _Parts | None:
     elif values["load_to"] > parts.length * (1 + _ROUNDING):
         message = f"The parts are {figure(parts.length)} mm thick in all, less than 'load_to'."
         problems.add(("inputs", "load_to"), message, "Give a depth within the parts.")
+    elif values["load_from"] >= parts.length * (1 - _ROUNDING):
+        message = "The load enters below the last part, so nothing lies between its two depths."
+        problems.add(("inputs", "load_from"), message, "Give a depth above the last part's end.")
     return parts if len(problems.issues) == before else None
 
 

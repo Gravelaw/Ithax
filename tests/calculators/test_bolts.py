@@ -171,6 +171,16 @@ def test_the_whole_thickness_is_told_however_it_is_summed() -> None:
     assert value(answer, "opens_at") == pytest.approx(expected, rel=1e-12)
 
 
+def test_a_first_depth_at_the_whole_thickness_is_refused() -> None:
+    """Rounding alone may put it past the parts, where a cone is narrower than the hole."""
+    parts = [{"thickness": thick, "modulus": 200} for thick in (6.9, 29.2, 39.2)]
+    ends = {"load_from": 75.300000001, "load_to": 75.300000002}
+    wide = {"head": 15, "nut": 11.000000000000002, "hole": 11}
+    done = JOINT.calculate({**JOINT.example, "parts": parts, **ends, **wide})
+    assert done.answer is None
+    assert [(issue.code, issue.path) for issue in done.issues] == [("E412", "/inputs/load_from")]
+
+
 def test_a_bolt_past_its_proof_strength_does_not_hold() -> None:
     answer = joint(load=0, bolt={"proof": 200})
     assert value(answer, "opening_safety") is None
