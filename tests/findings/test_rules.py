@@ -1497,3 +1497,31 @@ def test_unfinished_is_not_hidden_by_units_that_stand_idle(
     assert summary is not None
     [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
     assert found.severity == "warning" and " of the 96 items that arrived were" in found.text
+
+
+@pytest.mark.parametrize(
+    ("service", "severity"),
+    [("7.5 min", "info"), ("20 min", "warning")],
+)
+def test_unfinished_does_not_take_a_nights_queue_for_growth(
+    tmp_path: Path, service: str, severity: str
+) -> None:
+    """An item every 30 min day and night to a desk on shift for 8 h a day (review): at 7.5 min
+    it clears the queue every day, and 32 are inside at every midnight; at 20 min it can't."""
+    each = line("a", "30 min", service)
+    shifts = [{"start": "0 h", "end": "8 h", "capacity": 1}]
+    shift = {"id": "shift", "type": "schedule", "params": {"target": "a_s1", "shifts": shifts}}
+    each["components"].append(shift)
+    document = {
+        "format_version": "0.23",
+        "meta": {"name": "One shift"},
+        "domain": "process",
+        **each,
+        "experiments": [{"id": "base", "length": "48 h", "replications": 2, "seed": 1}],
+    }
+    model = load_document(document).model
+    assert model is not None
+    summary = run_experiment(ProcessAdapter(), model, "base", tmp_path).summary
+    assert summary is not None
+    [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
+    assert found.severity == severity

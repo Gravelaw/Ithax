@@ -46,6 +46,7 @@ The rules, in spec 4's order (``RULES``):
   (#819). It says that their number was still growing, a warning, when it grew by more than both,
   by the lower end of its interval, and was above its average at the end by at least a quarter of
   the growth (half of it where it grows evenly): averages then depend on the run's length.
+  With a ``schedule`` or an ``arrival_rate`` it says so only beside an ``unstable``.
 
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
 ``unstable``, ``lost_items``, ``below_zero`` and ``unfinished`` for each scenario, then for
@@ -587,11 +588,25 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
     return found
 
 
+def _comes_and_goes(model: Model) -> bool:
+    """Whether the load changes over the day: a ``schedule``, or an ``arrival_rate`` table."""
+    return any(
+        item.type == "schedule" or (item.type == "source" and "arrival_rate" in item.settings)
+        for item in model.components
+    )
+
+
 def _left_inside(
-    scenario: str, results: Mapping[str, Any], summary: Mapping[str, Any], model: Model
+    scenario: str,
+    results: Mapping[str, Any],
+    summary: Mapping[str, Any],
+    model: Model,
+    is_overloaded: bool,
 ) -> list[Finding]:
     """The items still inside at the end, where they are many: more than the servers had in
-    service on average, and 5% of all there were in the observed period (#819)."""
+    service on average, and 5% of all there were in the observed period (#819). Where the load
+    comes and goes, a run may end as a day's queue is long, so there only an overload tells
+    that the number grows from day to day."""
     metrics: Metrics = results["metrics"]
     names = [f"{item.id}.created" for item in model.components if item.type == "source"]
     created = {name: _mean(metrics, name) or 0.0 for name in names}
@@ -611,6 +626,7 @@ def _left_inside(
     spread = metrics["model.wip.end"]["half_width"]
     growth = -math.inf if spread is None else end - start - float(spread)
     is_growing = growth >= many and end - mean >= (end - start) / 4
+    is_growing = is_growing and (is_overloaded or not _comes_and_goes(model))
     verb = "was" if figures(end) == "1" else "were"
     warm_up = "were inside after the warm-up or " if summary.get("warmup") else ""
     text = (
@@ -1016,10 +1032,11 @@ def find(
     found += _search_results(summary, model)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():
-        found += _unstable(scenario, results, summary, model)
+        unstable = _unstable(scenario, results, summary, model)
+        found += unstable
         found += _lost_items(scenario, results, _period(summary), model)
         found += _below_zero(scenario, results, model)
-        found += _left_inside(scenario, results, summary, model)
+        found += _left_inside(scenario, results, summary, model, bool(unstable))
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds)

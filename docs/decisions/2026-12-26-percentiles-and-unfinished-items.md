@@ -22,9 +22,11 @@ of it.
 - `model.wip.start` and `model.wip.end` are the items inside as the observed period begins and ends.
 - The finding `unfinished` fires at 5% of the items that were inside as the observed period began or
   created in it, and only for more items than the servers had in service on average, which a line
-  that keeps up holds too. It says "still growing" where the number grew by more than that, by the lower end of its
-  likely range, and ended above its average by a quarter of the growth. An even growth
-  ends above it by half, and one that levelled off early by little. The stored averages are kept.
+  that keeps up holds too. It says "still growing" where the number grew by more than that, by the
+  lower end of its likely range, and ended above its average by a quarter of the growth. Where a
+  shift or an arrival table makes the load come and go, it says so only beside `unstable`: a run may
+  end while the day's queue is long. An even growth ends above it by half, and one that levelled off
+  early by little. The stored averages are kept.
 - A target is a setting of the block (`wait_target`, `time_target`; format 0.23) and not of the
   experiment, so that each station and each option can have its own and a parameter can set it. A time
   that is over it only by the rounding of the clock meets it. Its share is reported only where there
