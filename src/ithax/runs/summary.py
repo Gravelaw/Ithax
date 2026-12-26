@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from ithax.engines.adapter import Results
+from ithax.engines.adapter import Results, Table
 from ithax.engines.run_tables import table_parts
 from ithax.model.catalogue import DETERMINISTIC_DOMAINS
 from ithax.model.issues import Issue
@@ -59,18 +59,29 @@ def fidelity_label(
     *,
     method: str | None = None,
     deterministic: bool = False,
+    finished: Sequence[int] | None = None,
 ) -> str:
     """The text the interface shows (spec 1 "Run folder and results"), such as "Standard:
     30 replications of 200 h, 95% confidence", or "Sketch (preview): 5 replications of
     200 h, 95% confidence" with the count a sketch ran (#253); ``length`` is in seconds.
     An engine's ``method`` follows the fidelity, and a deterministic run states only its
-    length: "Standard: Euler, step 1/64 d, 200 d" (spec 5 "The method in the label")."""
+    length: "Standard: Euler, step 1/64 d, 200 d" (spec 5 "The method in the label"). A run
+    stopped early states how many replications had ``finished`` in each scenario: "Standard,
+    stopped early: 12 of 30 replications of 200 h, 95% confidence", the fewest and the most when
+    they differ (#813)."""
     name = "Sketch (preview)" if fidelity == "sketch" else fidelity.capitalize()
+    if finished is not None:
+        name = f"{name}, stopped early"
     lead = f"{name}: {method}, " if method else f"{name}: "
     if deterministic:
         return f"{lead}{format_length(length)}"
     percent = f"{confidence * 100:g}"
-    return f"{lead}{replications:,} replications of {format_length(length)}, {percent}% confidence"
+    count = f"{replications:,} replications"
+    if finished is not None:
+        fewest, most = min(finished), max(finished)
+        some = f"{most:,}" if fewest == most else f"{fewest:,} to {most:,}"
+        count = f"{some} of {count}"
+    return f"{lead}{count} of {format_length(length)}, {percent}% confidence"
 
 
 def _fidelity(model: Model) -> str:
@@ -92,17 +103,30 @@ def _experiment(model: Model, experiment_id: str | None) -> tuple[int, Experimen
     raise ValueError(f"the model has no experiment {experiment_id!r}")
 
 
+def _finished(experiment: Experiment, replications: Table | None) -> dict[str, int]:
+    """How many replications of each scenario ``replications`` holds."""
+    counts = dict.fromkeys((scenario.id for scenario in experiment.scenarios), 0)
+    if replications is not None:
+        for row in replications.group_by(["scenario", "replication"]).aggregate([]).to_pylist():
+            counts[row["scenario"]] += 1
+    return counts
+
+
 def build_summary(
     model: Model,
     experiment_id: str | None,
     results: Results,
     warnings: Sequence[Issue] = (),
+    *,
+    stopped_early: bool = False,
 ) -> dict[str, Any]:
     """The ``summary.json`` dict of a run of ``model``'s experiment ``experiment_id``.
 
     ``warnings`` are issues to list before the adapter's (its ``validate`` warnings). When
     ``results.solution`` is set (an optimization run), ``experiment_id`` is not used.
-    An experiment the model does not have raises ``ValueError``.
+    An experiment the model does not have raises ``ValueError``. With ``stopped_early`` the
+    results are of the replications that had finished (#813): ``partial`` counts them for each
+    scenario, and a scenario with none is left out of the rest.
     """
     fidelity = _fidelity(model)
     if results.solution is not None:
@@ -113,9 +137,11 @@ def build_summary(
             "warnings": [issue.as_dict() for issue in (*warnings, *results.warnings)],
         }
     index, experiment = _experiment(model, experiment_id)
-    scenario_ids = [scenario.id for scenario in experiment.scenarios]
     confidence = experiment.confidence
     replications = results.tables.get("replications")
+    finished = _finished(experiment, replications) if stopped_early else None
+    scenarios = [s for s in experiment.scenarios if finished is None or finished[s.id] > 0]
+    scenario_ids = [scenario.id for scenario in scenarios]
     metrics = (
         across_replications(replications, scenario_ids, confidence)
         if replications is not None
@@ -146,8 +172,10 @@ def build_summary(
             confidence,
             method=results.method,
             deterministic=model.domain in DETERMINISTIC_DOMAINS,
+            finished=None if finished is None else list(finished.values()),
         ),
         "replications": experiment.replications,
+        **({} if finished is None else {"partial": {"finished": finished}}),
         # A sketch's requested count beside the count it ran (#253).
         **(
             {"replications_requested": experiment.replications_requested}
@@ -172,7 +200,7 @@ def build_summary(
                     else {}
                 ),
             }
-            for scenario in experiment.scenarios
+            for scenario in scenarios
         },
         "differences": [pair.as_dict() for pair in differences],
         "warnings": [issue.as_dict() for issue in issues],

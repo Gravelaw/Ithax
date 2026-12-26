@@ -55,6 +55,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Changed
 
+- A process run that is cancelled, or stopped at its time limit, keeps the results of the repeat runs
+  that had finished, marked as partial (#813).
 - A large process run uses far less memory: 1,000 machines run 30 times now finish with their
   results, where the run used to end at the memory limit after its last repeat run (#813).
 - A new decision of a plan starts with a lower bound of 0, and an empty bound reads "no limit"

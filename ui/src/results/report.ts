@@ -26,6 +26,7 @@ import {
   differencesOf,
   kindOf,
   noiseOf,
+  partialText,
   sameScenarioSet,
   sameSet,
   scenariosOf,
@@ -174,6 +175,9 @@ export function reportBlocks(
   const model = typeof summary.model === "string" ? summary.model : "";
   blocks.push({ text: `Results${model === "" ? "" : `: ${model}`}`, size: H1, bold: true });
   blocks.push({ text: headline(findings, summary), size: H2, bold: true, before: 10 });
+
+  const stopped = partialText(summary);
+  if (stopped !== null) line(stopped, 4);
 
   heading("Findings");
   if (findings.length === 0) line("None.");

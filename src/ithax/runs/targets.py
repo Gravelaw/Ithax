@@ -23,7 +23,9 @@ worker (``ithax.runs.worker.child_main``) or on the host. While a
 worker runs, this process reads its reports, writes progress to the manifest at most once
 a second, and enforces the limits (``ithax.runs.limits``): E192 sets the token, gives the
 worker ``limit_grace_s`` to stop and then terminates it. A cancelled worker that has not
-stopped after ``cancel_grace_s`` is terminated too. An exception from ``translate``,
+stopped after ``cancel_grace_s`` is terminated too. Either way a worker that is keeping the
+replications that had finished is given ``saving_grace_s`` more, and what it kept is put in
+place as the run's partial results (#813). An exception from ``translate``,
 ``run`` or ``collect``, or a worker that ends without reporting, is E190, with the details
 in ``log.txt``.
 
@@ -70,7 +72,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines, select_adapter
-from ithax.files import remove
+from ithax.files import remove, remove_tree
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import SeedSource, load_text
@@ -96,6 +98,7 @@ from ithax.runs.manifest import (
 )
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import (
+    HELD_PARTIAL,
     RunTask,
     discard_leftovers,
     discard_results,
@@ -106,7 +109,9 @@ from ithax.runs.run_log import RunLog
 from ithax.runs.search import optimizer_record, search_method
 from ithax.runs.snapshots import ColumnSnapshot, read_columns, with_columns, write_snapshots
 from ithax.runs.states import FINAL_STATES, JobState, check_move
+from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER
 from ithax.runs.worker import child_main, interrupts_held
+from ithax.strict_json import read_json_object_file
 
 if TYPE_CHECKING:
     from ithax.runs.remote import RemoteTarget
@@ -116,6 +121,7 @@ __all__ = [
     "KILL_GRACE_S",
     "LIMIT_GRACE_S",
     "MODEL_FILE",
+    "SAVING_GRACE_S",
     "LocalRun",
     "LocalRunArguments",
     "LocalTarget",
@@ -138,6 +144,9 @@ ENGINE_FOLDER = "engine"
 CANCEL_GRACE_S = 5.0
 #: How long a worker over a limit may take to stop before it is terminated.
 LIMIT_GRACE_S = 2.0
+#: How much longer a stopped worker is given while it keeps the replications that had finished
+#: (#813): after a cancel or the time limit, never over the memory limit.
+SAVING_GRACE_S = 30.0
 #: How long a terminated worker may take to end before it is killed (``terminate`` is
 #: SIGTERM on POSIX, which a worker can ignore; ``kill`` is SIGKILL).
 KILL_GRACE_S = 2.0
@@ -307,6 +316,7 @@ class LocalTarget:
         adapters: Mapping[str, EngineAdapter] | None = None,
         cancel_grace_s: float = CANCEL_GRACE_S,
         limit_grace_s: float = LIMIT_GRACE_S,
+        saving_grace_s: float = SAVING_GRACE_S,
         kill_grace_s: float = KILL_GRACE_S,
         on_state: StateHook | None = None,
         on_progress: ProgressHook | None = None,
@@ -325,6 +335,7 @@ class LocalTarget:
         self.adapters = adapters
         self.cancel_grace_s = cancel_grace_s
         self.limit_grace_s = limit_grace_s
+        self.saving_grace_s = saving_grace_s
         self.kill_grace_s = kill_grace_s
         self.on_state = on_state
         self.on_progress = on_progress
@@ -679,9 +690,9 @@ class LocalRun:
             if self.state == "queued":
                 self._fail(issue, details)
 
-    def _fail(self, issue: Issue, details: str) -> JobState:
+    def _fail(self, issue: Issue, details: str, **fields: object) -> JobState:
         self.log(details.rstrip("\n"))
-        self.move("failed", error=issue.as_dict())
+        self.move("failed", error=issue.as_dict(), **fields)
         return "failed"
 
     def execute(self) -> JobState:
@@ -723,8 +734,9 @@ class LocalRun:
             else:
                 failure = self._in_worker(lambda cancel, link: (run_main, (cancel, link)), task)
             if failure is not None:
+                kept = self._place_partial() if failure[0].code == "E192" else {}
                 discard_results(self.folder)  # before the run is final: a kill may come between
-                return self._fail(*failure)
+                return self._fail(*failure, **kept)
             return self._end_done()
         finally:
             discard_results(self.folder)
@@ -764,8 +776,9 @@ class LocalRun:
         # final: a cancel accepted while collecting is never lost.
         with self._mutex:
             if self._cancel.is_set():
+                kept = {} if self._interrupted else self._place_partial()
                 discard_results(self.folder)
-                return self._end_cancelled()
+                return self._end_cancelled(**kept)
             try:
                 place_results(self.folder)
             except Exception:
@@ -776,6 +789,28 @@ class LocalRun:
                 )
             self.move("done", fraction=1.0)
         return "done"
+
+    def _place_partial(self) -> dict[str, Any]:
+        """Puts what a stopped run's worker kept of its finished replications in place and
+        returns the manifest's ``partial`` for it; nothing when it kept none, or not whole
+        (#813). A failure here changes nothing of how the run ended."""
+        held = self.folder / HELD_PARTIAL / SUMMARY_FILE
+        if not held.is_file():  # written last
+            return {}
+        try:
+            summary = read_json_object_file(held)
+            finished = summary["partial"]["finished"]
+            partial = {
+                "finished": sum(finished.values()),
+                "planned": summary["replications"] * len(finished),
+            }
+            place_results(self.folder, HELD_PARTIAL)
+        except Exception:
+            self.log("keeping the finished replications raised:\n" + traceback.format_exc())
+            remove_tree(self.folder / TABLES_FOLDER)
+            return {}
+        self.log(f"kept {partial['finished']:,} of {partial['planned']:,} replications")
+        return {"partial": partial}
 
     def _report_progress(self, fraction: float, message: str) -> None:
         """A ``run``'s own progress: recorded, or passed to the driver that asked for it."""
@@ -854,13 +889,13 @@ class LocalRun:
             return
         self._manifest.update(replicating=found)
 
-    def _end_cancelled(self) -> JobState:
-        """Ends a run whose token was set: ``cancelled``, or ``failed`` with E191 when the
-        service stopped it."""
+    def _end_cancelled(self, **fields: object) -> JobState:
+        """Ends a run whose token was set: ``cancelled``, with the manifest's ``fields``, or
+        ``failed`` with E191 when the service stopped it."""
         if self._interrupted:
             self.move("failed", error=_interrupted().as_dict())
             return "failed"
-        self.move("cancelled")
+        self.move("cancelled", **fields)
         return "cancelled"
 
     def _run_worker(self, workdir: Path) -> tuple[Issue, str] | None:
@@ -919,6 +954,8 @@ class LocalRun:
         # Before the log says that it ended: a cancel from then on is too late to turn a
         # failure into ``cancelled``.
         failure = self._failure(role, report, exceeded, exit_code)
+        if report is not None and report.kind == "finished" and report.text:
+            self.log(report.text.rstrip("\n"))
         self.log(f"{role} ended, exit status {exit_code}")
         return failure
 
@@ -1003,21 +1040,55 @@ class LocalRun:
             if clock >= next_memory:
                 next_memory = clock + MEMORY_POLL_S
                 memory = self._read_memory(worker)
-            exceeded = limit_exceeded(
-                limits, elapsed_s=clock - self._started_at, memory_bytes=memory
-            )
+            # A cancelled run that is keeping its results has the saving grace, not the run's time.
+            keeping = self._cancelled_at is not None and self._saving()
+            elapsed = 0.0 if keeping else clock - self._started_at
+            exceeded = limit_exceeded(limits, elapsed_s=elapsed, memory_bytes=memory)
             if exceeded is not None or self._driver_lost():
                 if exceeded is not None:
                     self.log(f"{exceeded} limit exceeded; stopping the worker")
                 self._cancel.set()
-                self._stop(worker, pid, self._target.limit_grace_s)
-                return report, exceeded
+                worker.join(self._target.limit_grace_s)
+                if exceeded == "time":
+                    self._let_save(worker)
+                self._stop(worker, pid, 0.0)
+                return self._last_report(link) or report, exceeded
             if (
                 self._cancelled_at is not None
-                and clock - self._cancelled_at > self._target.cancel_grace_s
+                and clock - self._cancelled_at > self._cancel_grace_s()
             ):
                 self._stop(worker, pid, 0.0)
         return report, None
+
+    def _saving(self) -> bool:
+        """Whether the worker is working out results of which it may keep some (#813)."""
+        return not self._interrupted and (self.folder / HELD_PARTIAL).is_dir()
+
+    def _cancel_grace_s(self) -> float:
+        """How long after a cancel the worker is ended."""
+        saving = self._target.saving_grace_s if self._saving() else 0.0
+        return self._target.cancel_grace_s + saving
+
+    def _let_save(self, worker: BaseProcess) -> None:
+        """Waits for a worker that is keeping what had finished, for the saving grace, while it
+        is within the memory limit."""
+        limits = self._target.limits
+        ends = time.monotonic() + self._target.saving_grace_s
+        while worker.is_alive() and self._saving() and time.monotonic() < ends:
+            if limit_exceeded(limits, elapsed_s=0.0, memory_bytes=self._read_memory(worker)):
+                self.log("memory limit exceeded while keeping the finished replications")
+                return
+            worker.join(MEMORY_POLL_S)
+
+    @staticmethod
+    def _last_report(link: ChildLink) -> Report | None:
+        """What a worker that has ended reported last, of what was not read yet: how keeping
+        its finished replications went, for ``log.txt``."""
+        report = None
+        with contextlib.suppress(EOFError, OSError, UnreadableReport):
+            while (message := link.take(POLL_S)) is not None:
+                report = message
+        return report
 
     def _read_memory(self, process: BaseProcess) -> int | None:
         if self._target.limits.memory_bytes is None:

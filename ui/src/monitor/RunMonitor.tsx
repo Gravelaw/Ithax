@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import { FINAL_STATES, type Project, type Run, type RunState } from "../api/types";
 import type { Route } from "../app/router";
+import { counted } from "../components/counts";
 import { IssueList, LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
 import { useRequestOrder } from "../components/useRequestOrder";
 import { TOLD_MS } from "../components/Waiting";
@@ -29,7 +30,10 @@ export const NO_LIVE_NUMBERS =
 
 /** What is said of a run's key numbers, which only a run that is done has: averages with their
  * likely ranges, or a plan's or a deterministic run's own, so it names neither (issue 754). */
-function keyNumbersText(state: RunState | null): string {
+function keyNumbersText(state: RunState | null, partial: Run["partial"]): string {
+  if (partial && (state === "cancelled" || state === "failed")) {
+    return `The run was stopped before its end. The key numbers of the ${counted(partial.finished)} of ${counted(partial.planned)} repeat runs that had finished are on Results.`;
+  }
   if (state === "done") return "The key numbers are on Results.";
   if (state === "cancelled") {
     return "The run was cancelled before its end, so it has no key numbers.";
@@ -49,6 +53,11 @@ export const STATE_WORDS: Readonly<Record<RunState, string>> = {
   failed: "Failed",
   cancelled: "Cancelled",
 };
+
+/** Whether Results shows the run: it is done, or was stopped and kept its finished repeat runs. */
+export function hasResults(run: Run): boolean {
+  return run.state === "done" || Boolean(run.partial);
+}
 
 const UNFINISHED: readonly RunState[] = ["queued", "running"];
 
@@ -211,7 +220,7 @@ function Monitor({
                           Cancel
                         </button>
                       ) : null}
-                      {run.state === "done" ? (
+                      {hasResults(run) ? (
                         <button
                           type="button"
                           className="link"
@@ -383,7 +392,7 @@ function RunView({
             Cancel run
           </button>
         ) : null}
-        {progress.state === "done" ? (
+        {progress.state === "done" || (run?.partial && !going) ? (
           <button type="button" className="primary" onClick={onResults}>
             See the results
           </button>
@@ -394,7 +403,7 @@ function RunView({
         <>
           <h3 className="subheading">Key numbers</h3>
           {progress.state === null || going ? <p className="live-note">{NO_LIVE_NUMBERS}</p> : null}
-          <p className="chart-caption">{keyNumbersText(progress.state)}</p>
+          <p className="chart-caption">{keyNumbersText(progress.state, run?.partial)}</p>
         </>
       ) : null}
     </section>

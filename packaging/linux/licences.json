@@ -474,6 +474,16 @@
       "licence": "MIT",
       "note": "The MIT classifier; LICENSE in .dist-info (docs/research/spec-5-pysd.md) (#436)"
     },
+    "pyvrp": {
+      "version": "0.14.1",
+      "licence": "MIT",
+      "note": "License-Expression; LICENSE.md in .dist-info; the routing engine, installed without matplotlib (docs/decisions/2026-12-26-pyvrp-dependency.md) (#627)",
+      "notices": "engine-licences/pyvrp",
+      "bundled": [
+        "pybind11 3.0.0: BSD-3-Clause",
+        "spdlog 1.17.0: MIT"
+      ]
+    },
     "python-multipart": {
       "version": "0.0.37",
       "licence": "Apache-2.0"
@@ -583,6 +593,11 @@
     "uvicorn": {
       "version": "0.58.0",
       "licence": "BSD-3-Clause"
+    },
+    "vrplib": {
+      "version": "2.2.0",
+      "licence": "MIT",
+      "note": "License-Expression; LICENSE.md in .dist-info; pyvrp imports it (#627)"
     },
     "websockets": {
       "version": "17.4",

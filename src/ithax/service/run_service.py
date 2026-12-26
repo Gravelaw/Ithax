@@ -200,6 +200,18 @@ def _replicating(value: object) -> dict[str, Any] | None:
     return {"started": started, "ended": ended, "at_once": at_once}
 
 
+def _partial(value: object) -> dict[str, int] | None:
+    """The manifest's ``partial`` as the run endpoints show it, ``{finished, planned}``;
+    ``None`` for a run that kept nothing (#813) or a record changed outside the product."""
+    if not isinstance(value, dict):
+        return None
+    planned = whole_in(value.get("planned"), 1, MAX_WHOLE)
+    finished = None if planned is None else whole_in(value.get("finished"), 1, planned)
+    if planned is None or finished is None:
+        return None
+    return {"finished": finished, "planned": planned}
+
+
 def _text(value: object) -> str | None:
     """A text field of the manifest, ``None`` for a record changed outside the product."""
     return value if isinstance(value, str) else None
@@ -653,6 +665,7 @@ class RunService:
             "started": manifest.get("started"),
             "ended": manifest.get("ended"),
             "replicating": _replicating(manifest.get("replicating")),
+            "partial": _partial(manifest.get("partial")),
             "error": manifest.get("error"),
             "chain": _chain(manifest.get("chain")),
             "time_limit_s": None,
@@ -663,6 +676,7 @@ class RunService:
                 fraction=snapshot.fraction,
                 message=snapshot.message,
                 ended=None,
+                partial=None,
                 error=None,
             )
             if snapshot.state == "queued":
@@ -729,10 +743,12 @@ class RunService:
         return self.run(rid)
 
     def _done(self, rid: str) -> tuple[Path, dict[str, Any]]:
-        """The folder and manifest of run ``rid``, which must be ``done``."""
+        """The folder and manifest of run ``rid``, which must be ``done``, or stopped with
+        the results of the replications that had finished (#813)."""
         folder, manifest = self.find(rid)
-        state = self._view(manifest)["state"]
-        if state != "done":
+        view = self._view(manifest)
+        state = view["state"]
+        if state != "done" and view["partial"] is None:
             raise _not_allowed(
                 f"The run '{rid}' is {state}, so it has no results; they are written when it "
                 "is done."

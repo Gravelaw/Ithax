@@ -1,0 +1,16 @@
+PyVRP 0.14.1 (https://pyvrp.org), installed in the package from the PyPI wheel
+pyvrp-0.14.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+(SHA-256 ab92b19550bb330cde302109b195ea9f411e82692e41fc3dca5c5af9138f18fe). The routing
+core runs it (#627).
+
+PyVRP itself is MIT; its LICENSE.md is in pyvrp-0.14.1.dist-info/licenses/. Its extension
+modules compile in two libraries whose notices the wheel does not carry, at the versions in
+the source's subprojects/*.wrap files:
+- pybind11 3.0.0: BSD-3-Clause, pybind11-LICENSE.txt;
+- spdlog 1.17.0: MIT, spdlog-LICENSE.txt. It is built with std_format=enabled (the source's
+  meson.build), so the fmt library that its licence file names is not used.
+
+The source:
+- PyVRP: https://pypi.org/project/pyvrp/0.14.1/#files (pyvrp-0.14.1.tar.gz).
+- pybind11: https://github.com/pybind/pybind11, tag v3.0.0.
+- spdlog: https://github.com/gabime/spdlog, tag v1.17.0.

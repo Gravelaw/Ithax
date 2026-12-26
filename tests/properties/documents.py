@@ -1089,6 +1089,8 @@ EXEMPT: dict[str, str] = {
     "ithax.model.data_child:main": _REQUEST,
     "ithax.service.run_table_child:main": _REQUEST,
     "ithax.model.schema:_schema": "schema.json, shipped in the package",
+    "ithax.runs.targets:LocalRun._place_partial": "what this run's worker has just written; "
+    "whatever it raises is caught there, and the run keeps nothing",
     "ithax.runs.chain:ChainRun.__init__": "the chain file, already loaded as a model",
     "ithax.runs.chain:member_document": "a deep copy: it decodes its own encoding",
     "ithax.runs.manifest:read_manifest": "a manifest this process holds and writes",

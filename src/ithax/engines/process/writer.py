@@ -54,10 +54,10 @@ PART_ROWS = 100_000
 
 
 class _File:
-    """One table's file, written a part at a time beside ``path`` and moved there at the end."""
+    """One table's file, written a part at a time beside ``path`` and moved at the end."""
 
     def __init__(self, path: Path, schema: pa.Schema) -> None:
-        self._path, self._schema = path, schema
+        self._schema = schema
         self._temporary = temporary_path(path)
         self._parts: list[pa.Table] = []
         self._rows = 0
@@ -84,9 +84,10 @@ class _File:
         self._writer.close()
         self._file.close()
 
-    def place(self) -> None:
-        """Puts the closed file in place."""
-        move(self._temporary, self._path)
+    def place(self, path: Path) -> None:
+        """Moves the closed file to ``path``."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        move(self._temporary, path)
 
     def discard(self) -> None:
         """Lets go of a file that was not put in place, and removes it. Closing it writes its end
@@ -97,7 +98,8 @@ class _File:
                 self._writer.close()
             with contextlib.suppress(OSError):
                 self._file.close()
-        remove(self._temporary)
+        with contextlib.suppress(OSError):  # another program holds it (Windows)
+            remove(self._temporary)
 
 
 def _repeated(text: str, count: int) -> pa.Array:
@@ -117,8 +119,15 @@ class RunWriter:
         self._count = int(experiment["replications"])
         self._next: Task = (0, self._first)
         self._waiting: dict[Task, Outcome] = {}
+        #: How many replications it was given.
+        self.kept = 0
+        self._paths = replications, timeseries
         self._replications = _File(replications, REPLICATIONS_SCHEMA)
-        self._timeseries = _File(timeseries, TIMESERIES_SCHEMA)
+        try:
+            self._timeseries = _File(timeseries, TIMESERIES_SCHEMA)
+        except BaseException:
+            self._replications.discard()
+            raise
 
     def __enter__(self) -> Self:
         return self
@@ -136,6 +145,7 @@ class RunWriter:
 
     def keep(self, task: Task, outcome: Outcome) -> None:
         """Writes a finished replication, or holds it until those before it are written."""
+        self.kept += 1
         self._waiting[task] = outcome
         while (found := self._waiting.pop(self._next, None)) is not None:
             self._add(self._next, found)
@@ -143,15 +153,16 @@ class RunWriter:
             last = replication + 1 == self._first + self._count
             self._next = (scenario + 1, self._first) if last else (scenario, replication + 1)
 
-    def finish(self) -> None:
-        """Puts both files in place, the replications kept so far in them."""
+    def finish(self, folder: Path | None = None) -> None:
+        """Puts both files, with the replications kept so far, in place, or into ``folder``."""
         for task in sorted(self._waiting):
             self._add(task, self._waiting.pop(task))
         files = self._replications, self._timeseries
         for file in files:
             file.close()
-        for file in files:  # once both are whole: a full disk leaves neither
-            file.place()
+        for file, path in zip(files, self._paths, strict=True):
+            # Once both are whole: a full disk leaves neither.
+            file.place(path if folder is None else folder / path.name)
 
     def _add(self, task: Task, outcome: Outcome) -> None:
         scenario = self._scenarios[task[0]]

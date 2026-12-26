@@ -303,6 +303,27 @@ test("a fresh load mid-run finds the run and shows its progress until it is done
   await expect(bar).toHaveAttribute("aria-valuenow", "100");
 });
 
+test("a run cancelled part way offers the results of its finished repeat runs (issue 813)", async ({
+  page,
+  service,
+}) => {
+  const model = example("examples", "coffee_shop.json");
+  const [experiment] = model.experiments as Record<string, unknown>[];
+  if (experiment) Object.assign(experiment, { length: "1500 h", replications: 500 });
+  await openProject(page, service, "Cancelled coffee shop", model);
+  await run(page);
+  await expect(page.locator(".progress-text")).toContainText(/replication [1-9]\d* of 500/, {
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: "Cancel run" }).click();
+  await expect(page.locator(".state-badge")).toHaveText("Cancelled", { timeout: 60_000 });
+  await expect(page.getByText(/of 500 repeat runs that had finished are on Results/)).toBeVisible();
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.getByText(/^This run was stopped before its end\./)).toBeVisible();
+  await expect(page.getByText(/Standard, stopped early: \d+ of 500 replications/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Key numbers" })).toBeVisible();
+});
+
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
   await openProject(
     page,

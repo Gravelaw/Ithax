@@ -20,7 +20,7 @@ from ithax.files import is_temporary, temporary_path
 from ithax.runs.index import INDEX_FILE
 from ithax.runs.manifest import MANIFEST_FILE
 from ithax.service import export
-from ithax.service.run_service import _engine, _replicating
+from ithax.service.run_service import _engine, _partial, _replicating
 from service.service_support import assert_error
 from service.test_runs import (
     FINAL,
@@ -336,3 +336,23 @@ def test_the_replications_times_are_shown_only_in_their_declared_shape(
 @pytest.mark.parametrize("value", [None, [], "2026", {}, {"started": "2026", "ended": None}])
 def test_a_run_without_the_replications_times_shows_none(value: object) -> None:
     assert _replicating(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ({"finished": 12, "planned": 30, "other": 1}, {"finished": 12, "planned": 30}),
+        ({"finished": 30, "planned": 30}, {"finished": 30, "planned": 30}),
+        ({"finished": 31, "planned": 30}, None),
+        ({"finished": 0, "planned": 30}, None),
+        ({"finished": 1, "planned": "30"}, None),
+        ({"finished": 1.5, "planned": 30}, None),
+        ({"planned": 30}, None),
+        ([12, 30], None),
+        (None, None),
+    ],
+)
+def test_partial_results_are_shown_only_in_their_declared_shape(
+    value: object, shown: dict[str, int] | None
+) -> None:
+    assert _partial(value) == shown

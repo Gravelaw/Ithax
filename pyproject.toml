@@ -50,6 +50,9 @@ dependencies = [
     # docs/decisions/2026-12-04-pyscipopt-dependency.md).
     "pyscipopt>=6.3.0",
     "python-multipart>=0.0.33",
+    # Delivery routes (M33, #627). Pinned: it is still 0.x. Installed without matplotlib, which
+    # it declares for its plots alone (docs/decisions/2026-12-26-pyvrp-dependency.md).
+    "pyvrp==0.14.1",
     "scipy>=1.17.1",
     "simpy>=4.1.2",
     # Inventory calculators (spec 5; #630). Run only in the calculators' child process, and
@@ -310,8 +313,9 @@ timeout_constant = 10.0
 timeout_multiplier = 3.0
 
 [tool.uv]
-# pymoo declares matplotlib for its plots; Ithax never draws with it, so it is never
-# installed (a marker no platform has). See docs/decisions/2026-12-05-pymoo-dependency.md.
+# pymoo and PyVRP declare matplotlib for their plots; Ithax never draws with it, so it is never
+# installed (a marker no platform has). See docs/decisions/2026-12-05-pymoo-dependency.md and
+# docs/decisions/2026-12-26-pyvrp-dependency.md.
 #
 # PySD declares pandas[excel] for Vensim's Excel data functions, which XMILE models
 # without lookups never call (spec 5 "System dynamics"); pandas is taken without the

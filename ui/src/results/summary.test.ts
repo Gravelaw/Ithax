@@ -18,6 +18,7 @@ import {
   metricsOf,
   NO_WARRANTY,
   PLAN_NO_WARRANTY,
+  partialText,
   scenariosOf,
   searchOf,
   solutionOf,
@@ -160,6 +161,32 @@ describe("summary.json", () => {
     expect(bare[0]).toBe("Model: not recorded");
     expect(bare[2]).toBe("Fidelity: not recorded");
     expect(bare[4]).toBe("Engine: not recorded");
+  });
+});
+
+describe("a run stopped before its end (issue 813)", () => {
+  const stopped = (finished: Record<string, number>) => ({
+    ...lineSummary(),
+    partial: { finished },
+  });
+
+  it("says how many repeat runs its results are from, and what that does to them", () => {
+    expect(partialText(lineSummary())).toBeNull();
+    expect(partialText({ ...lineSummary(), partial: { finished: 12 } })).toBeNull();
+    expect(partialText(stopped({ default: 12 }))).toBe(
+      "This run was stopped before its end. These results are from 12 of its 30 repeat runs. " +
+        "Repeat runs that take less time to work out finish first, so the averages can lean " +
+        "towards them.",
+    );
+    const two = partialText(stopped({ today: 30, faster: 0 }));
+    expect(two).toContain("30 of its 60 repeat runs (today: 30 of 30, faster: 0 of 30)");
+    expect(two).toContain("An option with none finished is not shown.");
+  });
+
+  it("counts them in the footer", () => {
+    const line = (finished: Record<string, number>) => footerOf(stopped(finished), aRun())[3];
+    expect(line({ default: 12 })).toBe("Replications: 12 of 30 · Confidence: 95%");
+    expect(line({ today: 30, faster: 4 })).toBe("Replications: 4 to 30 of 30 · Confidence: 95%");
   });
 });
 
