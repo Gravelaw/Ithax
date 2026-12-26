@@ -1040,9 +1040,10 @@ class LocalRun:
             if clock >= next_memory:
                 next_memory = clock + MEMORY_POLL_S
                 memory = self._read_memory(worker)
-            exceeded = limit_exceeded(
-                limits, elapsed_s=clock - self._started_at, memory_bytes=memory
-            )
+            # A cancelled run that is keeping its results has the saving grace, not the run's time.
+            keeping = self._cancelled_at is not None and self._saving()
+            elapsed = 0.0 if keeping else clock - self._started_at
+            exceeded = limit_exceeded(limits, elapsed_s=elapsed, memory_bytes=memory)
             if exceeded is not None or self._driver_lost():
                 if exceeded is not None:
                     self.log(f"{exceeded} limit exceeded; stopping the worker")

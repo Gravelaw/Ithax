@@ -121,6 +121,20 @@ def test_a_run_stopped_while_its_results_are_worked_out_keeps_them_all(tmp_path:
     assert held_nothing(run)
 
 
+def test_a_time_limit_that_passes_while_a_cancelled_run_keeps_them_does_not_fail_it(
+    tmp_path: Path,
+) -> None:
+    run = created(
+        tmp_path,
+        SlowResultsAdapter(),
+        limits=Limits(time_s=4),
+        on_progress=once_past(1, LocalRun.cancel),
+    )
+    assert run.execute() == "cancelled"
+    assert "error" not in read_manifest(run.folder)
+    assert read_manifest(run.folder)["partial"] == {"finished": 2, "planned": 2}
+
+
 def test_a_run_that_ends_by_itself_leaves_no_folder_of_kept_results(tmp_path: Path) -> None:
     run = created(tmp_path, SlowResultsAdapter())
     assert run.execute() == "done"
