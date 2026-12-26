@@ -188,7 +188,7 @@ def test_the_coffee_shop_fires_neither_and_its_findings_read_the_run_s_model(
     set_thresholds(config, {"bottleneck_utilization": 0.7})
     put = client.put(f"/v1/projects/{pid}/model", content=json.dumps(example("three_machine_line")))
     assert put.status_code == 200, put.text
-    assert summary(client, rid) == fired
+    assert summary(client, rid) == {**fired, "model_changed": True}
 
     # A threshold that cannot be used is W220 in issues, and its default is used.
     set_thresholds(config, {"bottleneck_utilization": 7, "relative_half_width": 0.03})
