@@ -118,30 +118,31 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 12 open, 7 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 3 open, 17 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (9 open, 3 closed)
-        - [ ] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
+      - Features (2 open, 10 closed)
         - [ ] #270 M21: Embedded fonts and charts in the PDF report
         - [ ] #553 M21a: Run monitor, results and the remote target in the app (parent)
-        - [ ] #591 The remote target cannot be set or chosen in the app
-        - [ ] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
-        - [ ] #593 Results page: one comparison table, quiet trivial numbers, consistent units
-        - [ ] #679 Results show the key numbers before the tables have loaded
-        - [ ] #819 Percentiles, service levels and what is left unfinished, beside every mean
-        - [ ] #820 Show how a station spends its time: working, blocked, starved, down or off shift
         - [x] #116 Live key numbers on the Run monitor
+        - [x] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
+        - [x] #591 The remote target cannot be set or chosen in the app
+        - [x] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
+        - [x] #593 Results page: one comparison table, quiet trivial numbers, consistent units
         - [x] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
+        - [x] #679 Results show the key numbers before the tables have loaded
+        - [x] #819 Percentiles, service levels and what is left unfinished, beside every mean
+        - [x] #820 Show how a station spends its time: working, blocked, starved, down or off shift
         - [x] #821 A search keeps its workers: about four times faster with the same result
-      - Fixes and bugs (2 open, 2 closed)
-        - [ ] #1026 A trade-off never shows the decisions behind its plans
-        - [ ] #1027 A finished chain opens an error page instead of results
+      - Fixes and bugs (0 open, 4 closed)
         - [x] #813 A large process run finishes, then fails while writing and loses everything
         - [x] #814 A plan that runs out of time is lost, though the solver had found one
-      - Other (1 open, 0 closed)
-        - [ ] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
+        - [x] #1026 A trade-off never shows the decisions behind its plans
+        - [x] #1027 A finished chain opens an error page instead of results
+      - Other (1 open, 1 closed)
+        - [ ] #1056 M21a: Stabilisation (fix-only)
+        - [x] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
     - **M21b Editing indexed models, and the review follow-ups** (open; 9 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
@@ -314,7 +315,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 1 open, 20 closed issues)
+    - **M23f Answers you can trust** (closed; 0 open, 21 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #846 Check each engine's answer against its own model, and each pair of features that share capacity
       - Features (0 open, 1 closed)
@@ -337,9 +338,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #1023 The comparison headline praises a change that gains nothing or loses customers
         - [x] #1024 Stock and flow: a dose shorter than the step vanishes without a warning
         - [x] #1025 Stock and flow: clicking the next stock writes its name into the setting just finished
-      - Other (1 open, 1 closed)
-        - [ ] #1047 M23f: Stabilisation (fix-only)
+      - Other (0 open, 2 closed)
         - [x] #971 A finished run sometimes hangs until its time limit
+        - [x] #1047 M23f: Stabilisation (fix-only)
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 4 open, 0 closed issues)
       - Features (2 open, 0 closed)
         - [ ] #588 Canvas step 9: a read-only drawing of a chain
@@ -347,7 +348,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #999 An edit of a model with 2,000 components takes more than half a second
         - [ ] #1001 A line of 800 blocks takes most of a minute to open on the Canvas
-    - **M24a Process models for real projects** (open; 6 open, 1 closed issues)
+    - **M24a Process models for real projects** (open; 8 open, 1 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #809 Owner decision: are failed machines taken from the crew on shift?
       - Features (6 open, 0 closed)
@@ -357,13 +358,18 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #923 Stop the line when a station stops
         - [ ] #924 Keep a resource through several steps
         - [ ] #925 Arrivals in groups, and from a list of times
-    - **M26a Plans you can vary: formulas, parameters, scenarios** (open; 5 open, 0 closed issues)
+      - Other (2 open, 0 closed)
+        - [ ] #1057 A schedule whose period is tiny loads, and its run never ends
+        - [ ] #1061 A line with batches of batches can be told that its number still grows
+    - **M26a Plans you can vary: formulas, parameters, scenarios** (open; 6 open, 0 closed issues)
       - Features (5 open, 0 closed)
         - [ ] #835 Plans that take parameters and scenarios
         - [ ] #852 M26a: Plans you can vary: formulas, parameters, scenarios and ranges (parent)
         - [ ] #853 Type a formula in a plan's goal or limit
         - [ ] #854 Benchmarks for nonlinear blending: pooling, a mixture and copper concentrate
         - [ ] #939 Units in a plan: warn when unlike things are added
+      - Other (1 open, 0 closed)
+        - [ ] #1058 Results: compare two runs of chains by the name of each model
     - **M26b Blending modules and recipe sheet** (open; 2 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #855 M26b: Blending modules and a recipe sheet (parent)
@@ -474,7 +480,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 9 open, 0 closed issues)
+    - **Later: not placed yet** (open; 11 open, 0 closed issues)
       - Features (7 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
@@ -485,6 +491,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #1032 Calculators: say when an answer is outside its method
+      - Other (2 open, 0 closed)
+        - [ ] #1059 The Canvas shows items moving along its lines after a run
+        - [ ] #1060 The PDF report shows a picture of the model
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
   - **Backlog** (28 open issues with no milestone)

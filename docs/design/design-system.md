@@ -464,7 +464,8 @@ Found by the design seat on 2026-12-26 (`docs/research/council-2026-12-26/ux.md`
 - A field for a time does not take a unit that is typed in it (#597).
 - Titles are not hidden below 50% zoom (#850).
 
-A larger change of the Model screen, with the drawing at about 88% of the window, waits for the owner.
+A larger change of the Model screen, with the drawing at about 88% of the window, is decided and planned in M21c
+(#1064; `docs/decisions/2026-12-26-the-drawing-takes-the-window.md`; mock in `preview/model-screen.html`).
 
 ## Changes
 
