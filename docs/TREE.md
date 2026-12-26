@@ -393,15 +393,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #951 Calculators take their data from a file, and draw their control chart
       - Research (0 open, 1 closed)
         - [x] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
-    - **M37 Machine parts and rolling** (open; 6 open, 1 closed issues)
+    - **M37 Machine parts and rolling** (open; 5 open, 2 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #992 M37: stabilise and close
-      - Features (5 open, 0 closed)
+      - Features (4 open, 1 closed)
         - [ ] #906 M37: Machine parts and rolling (parent)
-        - [ ] #988 M37: a calculator that says whether a shaft lasts
         - [ ] #989 M37: a calculator for a preloaded bolted joint
         - [ ] #990 M37: calculators for the strength and the life of spur gears
         - [ ] #991 M37: a calculator for one cold rolling pass
+        - [x] #988 M37: a calculator that says whether a shaft lasts
       - Research (0 open, 1 closed)
         - [x] #987 M37: name each machine calculator's source and worked example, and its acceptance rows
     - **M38 Alloys and gases** (open; 1 open, 0 closed issues)
