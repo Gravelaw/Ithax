@@ -71,6 +71,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- After an update, a chain no longer reuses a part that an older build computed, and a remote host
+  with another build of the same version is refused (#1019).
 - The headline of a comparison leads with fewer items finished or more lost, then the time in the
   system, and says when a change gains nothing overall or makes no difference at all (#1023, #887).
 - "Cannot keep up" is no longer said of a run that finished its work, and a run that lost at least

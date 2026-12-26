@@ -9,15 +9,15 @@ seconds or per second, as the summary holds it. The member's ``manifest.json`` g
 ``chain_inputs``: for each such parameter the upstream run id, the SHA-256 of the model
 file that ran, the metric, the statistic (``mean``), the value and the unit.
 
-An upstream member is not run again when a ``done`` run in the target's runs folder has
-the same model file and the same result record (``manifest.RESULT_KEYS``: experiment,
-engine and generator versions, data digests and the rest): that run is reused, and the
-chain's manifest says so. The chain run itself is a run folder whose manifest is an
-ordinary one (engine ``chain``, no experiment) with a ``chain`` record: the members in
-order, each with its run id and whether it was reused. It ends ``done`` when every
-member is done, ``cancelled`` when cancelled, and ``failed`` with the failing member's
-issue, at its place in the chain file, otherwise; any other error of its own fails it
-with E190.
+An upstream member is not run again when a ``done`` run in the target's runs folder has the
+same model file and the same result record (``manifest.RESULT_KEYS``: experiment, engine and
+generator versions, the digest of Ithax's code, data digests and the rest) and a
+``summary.json`` that can be read: that run is reused, and the chain's manifest says so. The
+chain run itself is a run folder whose manifest is an ordinary one (engine ``chain``, no
+experiment) with a ``chain`` record: the members in order, each with its run id and whether it
+was reused. It ends ``done`` when every member is done, ``cancelled`` when cancelled, and
+``failed`` with the failing member's issue, at its place in the chain file, otherwise; any
+other error of its own fails it with E190.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from ithax.model.bounded_child import ChildrenEnded
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
-from ithax.model.model_file import ModelFileTooLarge, member_file, read_model_file
+from ithax.model.model_file import member_file, read_model_file
 from ithax.runs.ids import new_run_id
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manager import ExperimentChoiceError
@@ -373,7 +373,9 @@ class ChainRun:
                 continue
             try:
                 same = read_model_file(folder / _MODEL_FILE) == model_file
-            except (OSError, ModelFileTooLarge):
+                if same:  # results that cannot be read are made again (#1019)
+                    read_json_object_file(folder / SUMMARY_FILE)
+            except (OSError, ValueError):  # UnreadableJSON and ModelFileTooLarge are
                 continue
             if same:
                 return _Finished(manifest["run_id"], folder)

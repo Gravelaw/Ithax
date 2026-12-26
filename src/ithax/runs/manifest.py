@@ -3,7 +3,8 @@
 The fields, in spec 1 order: ``run_id``, ``project_id``, ``experiment_id``,
 ``scenario_ids``, ``state``, ``created``, ``started``, ``ended``, ``target``, ``host``,
 ``client``, ``engine`` ``{name, version}``, ``generator`` ``{name, numpy_version}`` (from
-``ithax.model.streams.generator_info()``), ``product_version``, ``format_version``,
+``ithax.model.streams.generator_info()``), ``product_version``, ``code_sha256`` (the
+digest of Ithax's own code, #1019), ``format_version``,
 ``seed``, ``fraction``, ``data_files``, then ``optimizer`` ``{name, version}`` on a search
 run only (the search method and the Optuna version; AKS-109), ``replicating``
 ``{started, ended, at_once, at_most}`` once a plain experiment's first replication starts (#739),
@@ -35,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 import ithax
+from ithax.code_digest import code_sha256
 from ithax.files import atomic_write
 from ithax.model.streams import generator_info
 from ithax.runs.states import JOB_STATES
@@ -79,6 +81,7 @@ MANIFEST_KEYS = (
     "engine",
     "generator",
     "product_version",
+    "code_sha256",
     "format_version",
     "seed",
     "fraction",
@@ -144,6 +147,7 @@ def new_manifest(
         "engine": {"name": engine_name, "version": engine_version},
         "generator": {"name": info.name, "numpy_version": info.numpy_version},
         "product_version": ithax.__version__,
+        "code_sha256": code_sha256(),
         "format_version": format_version,
         "seed": seed,
         "fraction": 0.0,
@@ -160,13 +164,15 @@ def new_manifest(
 
 #: The manifest keys that, with the model file's bytes, decide a run's results: a chain
 #: reuses an earlier run only when all of them are equal (spec 5 "Combining engines";
-#: review of #519): the experiment, the engine and generator versions, Ithax's version, the
+#: review of #519): the experiment, the engine and generator versions, Ithax's version and
+#: the digest of its code (absent from an older run, which is then not reused), the
 #: format, every ``data`` file's digest, the fidelity and a search's optimizer.
 RESULT_KEYS = (
     "experiment_id",
     "engine",
     "generator",
     "product_version",
+    "code_sha256",
     "format_version",
     "data_files",
     "fidelity",
