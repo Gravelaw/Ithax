@@ -98,7 +98,8 @@ class _File:
                 self._writer.close()
             with contextlib.suppress(OSError):
                 self._file.close()
-        remove(self._temporary)
+        with contextlib.suppress(OSError):  # another program holds it (Windows)
+            remove(self._temporary)
 
 
 def _repeated(text: str, count: int) -> pa.Array:
@@ -122,7 +123,11 @@ class RunWriter:
         self.kept = 0
         self._paths = replications, timeseries
         self._replications = _File(replications, REPLICATIONS_SCHEMA)
-        self._timeseries = _File(timeseries, TIMESERIES_SCHEMA)
+        try:
+            self._timeseries = _File(timeseries, TIMESERIES_SCHEMA)
+        except BaseException:
+            self._replications.discard()
+            raise
 
     def __enter__(self) -> Self:
         return self

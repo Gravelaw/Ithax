@@ -98,6 +98,33 @@ def test_samples_are_equal_by_value() -> None:
     assert first != "samples"
 
 
+@pytest.mark.parametrize("fails_at", ["open", "close"])
+def test_a_fault_of_the_second_table_leaves_neither(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails_at: str
+) -> None:
+    """Second review of PR #1016: as it is opened, and as both are finished."""
+    opened, made = Path.open, []
+
+    def second_fails(path: Path, mode: str = "r", *others: Any, **named: Any) -> Any:
+        if mode != "wb":
+            return opened(path, mode, *others, **named)
+        made.append(path)
+        if len(made) == 1:
+            return opened(path, mode)
+        if fails_at == "open":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return io.BufferedWriter(FullDisk(path, mode), 100_000)
+
+    monkeypatch.setattr(Path, "open", second_fails)
+    with (
+        pytest.raises(OSError, match="No space left"),
+        RunWriter(ENGINE, tmp_path / "a.parquet", tmp_path / "b.parquet") as run,
+    ):
+        run.keep((0, 5), outcome((0, 5)))
+        run.finish()
+    assert len(made) == 2 and list(tmp_path.iterdir()) == []
+
+
 class FullDisk(io.FileIO):
     """A file whose disk has no room for more than its first bytes."""
 
