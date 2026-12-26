@@ -2,11 +2,11 @@
  * How far waits and times in the system spread (spec 3 "Results"; issue 819): an average hides
  * the long waits, so half, 90% and 95% of the items are given too, and the longest.
  */
-import { SPREAD, spreadRows } from "./spread";
+import { spreadOf } from "./spread";
 import type { Scenario } from "./summary";
 
 export function SpreadTable({ scenarios }: { scenarios: readonly Scenario[] }) {
-  const rows = spreadRows(scenarios);
+  const { rows, columns } = spreadOf(scenarios);
   if (rows.length === 0) return null;
   const hasOptions = scenarios.length > 1;
   return (
@@ -15,14 +15,14 @@ export function SpreadTable({ scenarios }: { scenarios: readonly Scenario[] }) {
       <div className="table-wrap">
         <table className="data-table">
           <caption className="visually-hidden">
-            The average of each wait and time, what half, 90% and 95% of the items are within, and
-            the longest
+            The average of each wait and time, what half, 90% and 95% of the items are within, the
+            longest, and the share within its target
           </caption>
           <thead>
             <tr>
               <th scope="col">Measure</th>
               {hasOptions ? <th scope="col">Option</th> : null}
-              {SPREAD.map(({ key, title }) => (
+              {columns.map(({ key, title }) => (
                 <th key={key} scope="col">
                   {title}
                 </th>
@@ -34,7 +34,7 @@ export function SpreadTable({ scenarios }: { scenarios: readonly Scenario[] }) {
               <tr key={`${scenario} ${what}`}>
                 <th scope="row">{what}</th>
                 {hasOptions ? <td className="mono">{scenario}</td> : null}
-                {SPREAD.map(({ key }, at) => (
+                {columns.map(({ key }, at) => (
                   <td key={key}>{cells[at]}</td>
                 ))}
               </tr>

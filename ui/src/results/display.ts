@@ -81,7 +81,7 @@ export const STATE = "state.";
 /** The share of its available time that a station works: only the bottleneck finding asks for it. */
 const WORKING = ".utilization.working";
 
-const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
+const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction", ".within_target"];
 
 /** Shown for a mean or half-width that `summary.json` gives as `null` (undefined). */
 export const UNDEFINED = "not defined";
@@ -286,11 +286,13 @@ const STATISTICS: Readonly<Record<string, string>> = {
   "wait.p90": "wait that 90% are within",
   "wait.p95": "wait that 95% are within",
   "wait.max": "longest wait",
+  "wait.within_target": "share of waits within the target",
   "cycle_time.mean": "average time in the system",
   "cycle_time.p50": "median time in the system",
   "cycle_time.p90": "time in the system that 90% are within",
   "cycle_time.p95": "time in the system that 95% are within",
   "cycle_time.max": "longest time in the system",
+  "cycle_time.within_target": "share of times in the system within the target",
   availability: "availability",
   scheduled_fraction: "scheduled share",
   "state.working": "share of time working",

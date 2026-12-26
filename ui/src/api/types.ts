@@ -311,6 +311,8 @@ export interface ComponentType {
   inputs_from?: string | null;
   /** The setting whose entries name more measures, each with the stepped statistics. */
   metrics_from?: string | null;
+  /** The measure that each of these settings adds when it is given (issue 819). */
+  metrics_if?: Record<string, string>;
   /** How the type's expression settings are written, when it has one (issue 807). */
   expression?: { grammar: string; functions: string[]; comparisons: string[]; example: string };
   settings: SettingDescription[];

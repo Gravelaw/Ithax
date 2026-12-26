@@ -372,6 +372,9 @@ NEWER_SETTINGS: Mapping[tuple[str, str], str] = MappingProxyType(
         ("failure", "crew"): "21",
         ("failure", "stop_at_failed"): "21",
         ("stock", "can_be_negative"): "22",
+        ("server", "wait_target"): "23",
+        ("queue", "wait_target"): "23",
+        ("sink", "time_target"): "23",
     }
 )
 #: The domains whose components have rows here and in ``NEWER_TYPES``.

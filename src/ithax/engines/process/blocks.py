@@ -857,7 +857,7 @@ class Server(Units):
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
         self.waiting_units = TimeWeighted(self.context.window)
-        self.waits = Tally()
+        self.waits = Tally(settings.get("wait_target"))
         self.patience = _Patience(self, settings.get("patience"))
 
     def in_use(self) -> int:
@@ -1340,7 +1340,7 @@ class Queue(Block):
         self._stalled = False
         self._deciding = False
         self.queue_length = TimeWeighted(self.context.window)
-        self.waits = Tally()
+        self.waits = Tally(settings.get("wait_target"))
         self.discarded = 0
         self.patience = _Patience(self, settings.get("patience"))
 
@@ -1956,7 +1956,7 @@ class Sink(Block):
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.count = 0
         self.items = 0
-        self.cycle_times = Tally()
+        self.cycle_times = Tally(settings.get("time_target"))
 
     def receive(self, item: Item) -> None:
         now = self.now

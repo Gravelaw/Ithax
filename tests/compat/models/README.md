@@ -54,3 +54,7 @@ and breakdowns benchmark at 0.21, whose additions are a failure's `crew` and `st
 On 2026-12-25 (M23a, #818) it gained `0.22/`: `stock_below_zero.json` is a warehouse of 100 that
 sells 15 a day and an account that may be overdrawn, at 0.22, whose addition is a stock's
 `can_be_negative`.
+
+On 2026-12-26 (M21a, #819) it gained `0.23/`: `benchmarks-overloaded_day.json` is the overloaded
+day benchmark at 0.23, whose additions are `wait_target` on a server and a queue and `time_target`
+on a sink.

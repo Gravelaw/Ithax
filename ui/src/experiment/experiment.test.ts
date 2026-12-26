@@ -268,6 +268,15 @@ describe("objectives, constraints and the search", () => {
     ]);
   });
 
+  it("lists the share within a target only where there is one (issue 819)", () => {
+    const model = coffeeShop();
+    const share = "till.wait.within_target";
+    expect(metricNames(model, componentTypes)).not.toContain(share);
+    const till = (model.components as { id: string; params: Record<string, unknown> }[])[1];
+    if (till !== undefined) till.params.wait_target = "4 min";
+    expect(metricNames(model, componentTypes)).toContain(share);
+  });
+
   it("appends to a list, creating it when absent", () => {
     const model = withScenarios();
     const item = { id: "c", metric: "till.utilization", op: "<=", value: 0.85 };

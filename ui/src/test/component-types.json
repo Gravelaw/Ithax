@@ -39,7 +39,8 @@
         }
       }
     ],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "transition": {
     "type": "transition",
@@ -81,7 +82,8 @@
         "required": false
       }
     ],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "stock": {
     "type": "stock",
@@ -106,6 +108,7 @@
       }
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
+    "metrics_if": {},
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
       "functions": [
@@ -152,6 +155,7 @@
       }
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
+    "metrics_if": {},
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
       "functions": [
@@ -184,6 +188,7 @@
       }
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
+    "metrics_if": {},
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
       "functions": [
@@ -289,7 +294,8 @@
         }
       }
     ],
-    "metrics": ["created", "discarded"]
+    "metrics": ["created", "discarded"],
+    "metrics_if": {}
   },
   "server": {
     "type": "server",
@@ -354,6 +360,14 @@
         "minimum": 0,
         "exclusive_minimum": true,
         "maximum": 1
+      },
+      {
+        "name": "wait_target",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0,
+        "exclusive_minimum": true
       }
     ],
     "metrics": [
@@ -375,7 +389,10 @@
       "state.down",
       "state.off_shift",
       "state.idle"
-    ]
+    ],
+    "metrics_if": {
+      "wait_target": "wait.within_target"
+    }
   },
   "delay": {
     "type": "delay",
@@ -395,7 +412,8 @@
         "dimension": "time"
       }
     ],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "branch": {
     "type": "branch",
@@ -453,7 +471,8 @@
         "required_when": ["rule", "attribute"]
       }
     ],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "queue": {
     "type": "queue",
@@ -498,6 +517,14 @@
         "kind": "identifier",
         "required": false,
         "required_when": ["discipline", "priority"]
+      },
+      {
+        "name": "wait_target",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0,
+        "exclusive_minimum": true
       }
     ],
     "metrics": [
@@ -510,7 +537,10 @@
       "wait.max",
       "discarded",
       "reneged"
-    ]
+    ],
+    "metrics_if": {
+      "wait_target": "wait.within_target"
+    }
   },
   "batch": {
     "type": "batch",
@@ -539,7 +569,8 @@
         "exclusive_minimum": true
       }
     ],
-    "metrics": ["wait.mean", "wait.p50", "wait.p90", "wait.p95", "wait.max"]
+    "metrics": ["wait.mean", "wait.p50", "wait.p90", "wait.p95", "wait.max"],
+    "metrics_if": {}
   },
   "unbatch": {
     "type": "unbatch",
@@ -552,7 +583,8 @@
     "inputs_from": null,
     "metrics_from": null,
     "settings": [],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "assemble": {
     "type": "assemble",
@@ -578,7 +610,8 @@
         }
       }
     ],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "store": {
     "type": "store",
@@ -641,7 +674,8 @@
         "required": false
       }
     ],
-    "metrics": ["stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max"]
+    "metrics": ["stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max"],
+    "metrics_if": {}
   },
   "resource_pool": {
     "type": "resource_pool",
@@ -686,7 +720,8 @@
         ]
       }
     ],
-    "metrics": ["utilization", "state.working", "state.blocked", "state.off_shift", "state.idle"]
+    "metrics": ["utilization", "state.working", "state.blocked", "state.off_shift", "state.idle"],
+    "metrics_if": {}
   },
   "schedule": {
     "type": "schedule",
@@ -744,7 +779,8 @@
         "default": "86400 s"
       }
     ],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "failure": {
     "type": "failure",
@@ -824,7 +860,8 @@
         "minimum": 1
       }
     ],
-    "metrics": []
+    "metrics": [],
+    "metrics_if": {}
   },
   "sink": {
     "type": "sink",
@@ -836,7 +873,16 @@
     "outputs_from": null,
     "inputs_from": null,
     "metrics_from": null,
-    "settings": [],
+    "settings": [
+      {
+        "name": "time_target",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0,
+        "exclusive_minimum": true
+      }
+    ],
     "metrics": [
       "throughput",
       "cycle_time.mean",
@@ -846,6 +892,9 @@
       "cycle_time.max",
       "count",
       "items"
-    ]
+    ],
+    "metrics_if": {
+      "time_target": "cycle_time.within_target"
+    }
   }
 }

@@ -287,6 +287,7 @@ test("an overloaded day tells who is still inside, and how long most waited (iss
     "10.6 h ± 0 h",
     "11.2 h ± 0 h",
     "11.8 h ± 0 h",
+    "52.1% ± 0%",
   ]);
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });

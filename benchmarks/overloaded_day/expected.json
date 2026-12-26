@@ -89,5 +89,19 @@
     "method": "exact",
     "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): item 46 is inside for 720 min",
     "milestone": "M21"
+  },
+  {
+    "metric": "desk.wait.within_target",
+    "value": 0.5208333333333334,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): waits 15i min of items 0 to 47, at most 360 min for items 0 to 24: 25 of 48",
+    "milestone": "M21"
+  },
+  {
+    "metric": "exit.cycle_time.within_target",
+    "value": 0.48936170212765956,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): times 30 + 15i min of items 0 to 46, at most 360 min for items 0 to 22: 23 of 47",
+    "milestone": "M21"
   }
 ]

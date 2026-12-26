@@ -143,7 +143,16 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "exclusive_minimum": True,
             "maximum": 1,
         },
+        {
+            "name": "wait_target",
+            "kind": "quantity",
+            "required": False,
+            "dimension": "time",
+            "minimum": 0,
+            "exclusive_minimum": True,
+        },
     ]
+    assert server["metrics_if"] == {"wait_target": "wait.within_target"}
     assert server["inputs"] == ["in"]
     assert server["outputs"] == ["out"]
     assert server["outputs_from"] is None

@@ -1,5 +1,5 @@
 {
-  "format_version": "0.1",
+  "format_version": "0.23",
   "meta": {
     "name": "Overloaded day, deterministic benchmark",
     "description": "Spec 2 benchmark overloaded day: an item every 15 min to one server of constant 30 min, for one day. Item i, from 0, arrives at 15i min, starts at 30i and leaves at 30(i + 1): 96 arrive, 47 leave and 49 are still inside at the end."
@@ -24,13 +24,16 @@
         "service": {
           "dist": "constant",
           "value": "30 min"
-        }
+        },
+        "wait_target": "6 h"
       }
     },
     {
       "id": "exit",
       "type": "sink",
-      "params": {}
+      "params": {
+        "time_target": "6 h"
+      }
     }
   ],
   "connections": [

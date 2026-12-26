@@ -23,6 +23,9 @@ of it.
 - The finding `unfinished` fires at 5% of the items created. It says "still growing" where the
   number grew by 5% of them and ended above its average by a quarter of the growth. An even growth
   ends above it by half, and one that levelled off early by little. The stored averages are kept.
+- A target is a setting of the block (`wait_target`, `time_target`; format 0.23) and not of the
+  experiment, so that each station and each option can have its own and a parameter can set it. Its
+  share is reported only where there is one, and a limit that names it otherwise is E174.
 - The largest wait depends on how many items there are, so it is a description of the runs, not an
   estimate of a limit. It is shown with its likely range all the same.
 

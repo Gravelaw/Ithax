@@ -374,8 +374,11 @@ export function renameScenarioPlan(experimentId: string, from: string, to: strin
 export function metricNames(model: Model, types: Record<string, ComponentType>): string[] {
   const names: string[] = [];
   for (const component of components(model)) {
-    for (const metric of own<ComponentType>(types, component.type)?.metrics ?? []) {
-      names.push(`${component.id}.${metric}`);
+    const type = own<ComponentType>(types, component.type);
+    for (const metric of type?.metrics ?? []) names.push(`${component.id}.${metric}`);
+    for (const [setting, metric] of Object.entries(type?.metrics_if ?? {})) {
+      const isGiven = (component.params?.[setting] ?? null) !== null;
+      if (isGiven) names.push(`${component.id}.${metric}`);
     }
   }
   names.push("model.wip.mean", "model.wip.start", "model.wip.end");

@@ -131,9 +131,11 @@ PERCENTILES: Mapping[str, float] = MappingProxyType({"p50": 0.5, "p90": 0.9, "p9
 
 class Tally:
     """Observations of one kind, such as waits, each at least 0: their plain mean, their
-    percentiles and the largest."""
+    percentiles and the largest, and the share of them within ``target`` where it is given."""
 
-    def __init__(self) -> None:
+    def __init__(self, target: float | None = None) -> None:
+        self._target = math.inf if target is None else target
+        self._within = 0
         self.count = 0
         self._total = 0.0
         self._latest = array("d")
@@ -146,6 +148,8 @@ class Tally:
         """Adds one observation."""
         self.count += 1
         self._total += value
+        if value <= self._target:
+            self._within += 1
         self._latest.append(value)
         if len(self._latest) > KEPT:
             self._classify()
@@ -155,10 +159,10 @@ class Tally:
         return self._total / self.count if self.count else math.nan
 
     def metrics(self, name: str) -> dict[str, float]:
-        """``<name>.mean``, ``.p50``, ``.p90``, ``.p95`` and ``.max``; NaN when there are no
-        observations."""
+        """``<name>.mean``, ``.p50``, ``.p90``, ``.p95`` and ``.max``, and ``.within_target``,
+        which is of use with a target only; NaN when there are no observations."""
         if not self.count:
-            found = dict.fromkeys(PERCENTILES, math.nan) | {"max": math.nan}
+            found = dict.fromkeys((*PERCENTILES, "max", "within_target"), math.nan)
         elif self._classes or self._zeros:
             self._classify()
             found = {key: self._among_classes(share) for key, share in PERCENTILES.items()}
@@ -167,6 +171,8 @@ class Tally:
             values = np.frombuffer(self._latest)
             at = np.quantile(values, [*PERCENTILES.values(), 1.0])
             found = dict(zip((*PERCENTILES, "max"), map(float, at), strict=True))
+        if self.count:
+            found["within_target"] = self._within / self.count
         return {f"{name}.mean": self.mean()} | {f"{name}.{key}": at for key, at in found.items()}
 
     def _classify(self) -> None:

@@ -25,7 +25,7 @@ import {
 } from "./display";
 import { frontCell, frontName, unprovenText } from "./front";
 import type { Block } from "./pdf";
-import { SPREAD, spreadRows } from "./spread";
+import { spreadOf } from "./spread";
 import { stationRows } from "./stationShares";
 import {
   dependsOnStep,
@@ -234,10 +234,10 @@ export function reportBlocks(
       );
     }
   }
-  const spreads = spreadRows(scenariosOf(summary));
-  if (spreads.length > 0) heading("Waits and times in the system");
-  for (const { what, scenario, cells } of spreads) {
-    const spread = SPREAD.map(({ title }, at) => `${title.toLowerCase()} ${cells[at]}`);
+  const spreads = spreadOf(scenariosOf(summary));
+  if (spreads.rows.length > 0) heading("Waits and times in the system");
+  for (const { what, scenario, cells } of spreads.rows) {
+    const spread = spreads.columns.map(({ title }, at) => `${title.toLowerCase()} ${cells[at]}`);
     line(`${what}${options ? ` (option ${scenario})` : ""}: ${spread.join(", ")}`);
   }
   const stations = stationRows(scenariosOf(summary));

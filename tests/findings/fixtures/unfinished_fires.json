@@ -1,7 +1,7 @@
 {
  "about": "benchmarks/overloaded_day/model.json unchanged: an item every 15 min to a server of 30 min for a day, so 96 arrive, 47 leave and 49 are still inside (#819).",
  "model": {
-  "format_version": "0.1",
+  "format_version": "0.23",
   "meta": {
    "name": "Overloaded day, deterministic benchmark",
    "description": "Spec 2 benchmark overloaded day: an item every 15 min to one server of constant 30 min, for one day. Item i, from 0, arrives at 15i min, starts at 30i and leaves at 30(i + 1): 96 arrive, 47 leave and 49 are still inside at the end."
@@ -26,13 +26,16 @@
      "service": {
       "dist": "constant",
       "value": "30 min"
-     }
+     },
+     "wait_target": "6 h"
     }
    },
    {
     "id": "exit",
     "type": "sink",
-    "params": {}
+    "params": {
+     "time_target": "6 h"
+    }
    }
   ],
   "connections": [
@@ -186,6 +189,12 @@
       "unit": "1",
       "n": 2
      },
+     "desk.wait.within_target": {
+      "mean": 0.5208333333333334,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
      "exit.throughput": {
       "mean": 0.0005439814814814814,
       "half_width": 0.0,
@@ -230,6 +239,12 @@
      },
      "exit.items": {
       "mean": 47.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 2
+     },
+     "exit.cycle_time.within_target": {
+      "mean": 0.48936170212765956,
       "half_width": 0.0,
       "unit": "1",
       "n": 2

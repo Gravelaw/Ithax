@@ -163,6 +163,9 @@ class BlockType:
     # The setting whose entries name further measures, each with the stepped statistics
     # (spec 5 "New engine adapters"; #439): a population's `states`. None for none.
     metrics_from: str | None = None
+    # The measure that each of these settings adds when it is given (spec 2 "Percentiles";
+    # #819): a server's `wait_target` its `wait.within_target`.
+    metrics_if: Mapping[str, str] = MappingProxyType({})
 
     def setting(self, name: str) -> SettingSpec | None:
         """The setting called ``name``, or ``None`` when the type has no such setting."""
@@ -171,14 +174,16 @@ class BlockType:
 
 def component_metrics(block: BlockType, settings: Mapping[str, object]) -> tuple[str, ...]:
     """The metric names after ``<component id>.`` of a component of ``block`` with these
-    ``settings``: its type's, then for each entry of its ``metrics_from`` setting (a
-    population's states) the entry with each stepped statistic (spec 5 "Statistic
-    definitions"; #439)."""
+    ``settings``: its type's, then those of ``metrics_if`` whose setting is given, then for
+    each entry of its ``metrics_from`` setting (a population's states) the entry with each
+    stepped statistic (spec 5 "Statistic definitions"; #439)."""
+    given = (at for name, at in block.metrics_if.items() if settings.get(name) is not None)
+    metrics = (*block.metrics, *given)
     entries = settings.get(block.metrics_from) if block.metrics_from else None
     if not isinstance(entries, tuple):
-        return block.metrics
+        return metrics
     return (
-        *block.metrics,
+        *metrics,
         *(
             f"{entry}.{statistic}"
             for entry in entries
@@ -305,6 +310,10 @@ _ATTRIBUTES = SettingSpec(
     ),
 )
 
+# The wait, or the time in the system, that items should be within (spec 2 "Percentiles"; #819).
+_WAIT_TARGET = _time("wait_target", required=False, above_zero=True)
+_WITHIN_WAIT = MappingProxyType({"wait_target": "wait.within_target"})
+
 # How long an item waits before it leaves (spec 2 "Reneging"; #353, D11).
 _PATIENCE = SettingSpec("patience", SettingKind.DISTRIBUTION, False, dimension=Dimension.TIME)
 
@@ -401,8 +410,10 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _PATIENCE,
                     _PRIORITY,
                     _LEARNING_RATE,
+                    _WAIT_TARGET,
                 ),
                 metrics=_SERVER_METRICS,
+                metrics_if=_WITHIN_WAIT,
                 description=(
                     "Items wait in the server's own queue, then hold one unit of capacity for one "
                     "service time; with learning_rate, each doubling of the services started "
@@ -470,6 +481,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _word("on_full", ("block", "discard"), "block"),
                     _PATIENCE,
                     _PRIORITY,
+                    _WAIT_TARGET,
                 ),
                 metrics=(
                     "queue_length.mean",
@@ -478,6 +490,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     "discarded",
                     "reneged",
                 ),
+                metrics_if=_WITHIN_WAIT,
                 description=("A standalone buffer, for use ahead of a batch or branch."),
             ),
             BlockType(
@@ -640,7 +653,8 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 inputs=("in",),
                 outputs=(),
                 outputs_from=None,
-                settings=(),
+                settings=(_time("time_target", required=False, above_zero=True),),
+                metrics_if=MappingProxyType({"time_target": "cycle_time.within_target"}),
                 metrics=("throughput", *_spread("cycle_time"), "count", "items"),
                 description=("Removes the item and records its statistics."),
             ),
@@ -812,6 +826,8 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         "orders": MeasureKind.RATE,
         "discarded": MeasureKind.RATE,
         "reneged": MeasureKind.RATE,
+        "wait.within_target": MeasureKind.NUMBER,
+        "cycle_time.within_target": MeasureKind.NUMBER,
         "utilization": MeasureKind.NUMBER,
         "availability": MeasureKind.NUMBER,
         "scheduled_fraction": MeasureKind.NUMBER,

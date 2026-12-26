@@ -116,6 +116,9 @@ SETTINGS = [
     ("server", "discipline", SettingKind.IDENTIFIER, False),
     ("server", "pool", SettingKind.IDENTIFIER, False),
     ("server", "patience", SettingKind.DISTRIBUTION, False),
+    ("server", "wait_target", SettingKind.QUANTITY, False),
+    ("queue", "wait_target", SettingKind.QUANTITY, False),
+    ("sink", "time_target", SettingKind.QUANTITY, False),
     ("delay", "time", SettingKind.DISTRIBUTION, True),
     ("branch", "routes", SettingKind.IDENTIFIER, True),
     ("branch", "rule", SettingKind.IDENTIFIER, True),
@@ -379,7 +382,11 @@ def test_model_metrics() -> None:
 
 
 def test_every_measure_has_a_kind() -> None:
-    measures = {metric for block in PROCESS_TYPES.values() for metric in block.metrics}
+    measures = {
+        metric
+        for block in PROCESS_TYPES.values()
+        for metric in (*block.metrics, *block.metrics_if.values())
+    }
     assert set(MEASURE_KINDS) == measures | set(MODEL_METRICS)
 
 

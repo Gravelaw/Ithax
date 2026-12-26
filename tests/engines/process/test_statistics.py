@@ -126,6 +126,7 @@ def test_the_percentiles_are_read_between_the_two_nearest_observations() -> None
         "wait.p90": pytest.approx(81.0),
         "wait.p95": pytest.approx(85.5),
         "wait.max": 90.0,
+        "wait.within_target": 1.0,  # there is none
     }
 
 
@@ -133,7 +134,7 @@ def test_percentiles_of_nothing_are_undefined_and_of_one_it() -> None:
     tally = Tally()
     assert all(math.isnan(value) for value in tally.metrics("wait").values())
     tally.observe(7.0)
-    assert set(tally.metrics("wait").values()) == {7.0}
+    assert {value for name, value in tally.metrics("wait").items() if "within" not in name} == {7.0}
 
 
 def test_a_very_long_run_counts_its_observations_in_classes() -> None:
@@ -149,3 +150,11 @@ def test_a_very_long_run_counts_its_observations_in_classes() -> None:
         assert found[f"wait.{name}"] == pytest.approx(np.quantile(values, share), rel=0.0006)
     assert len(tally._latest) <= KEPT and len(tally._classes) < 20_000
     assert tally.metrics("wait") == found  # reading them changes nothing
+
+
+def test_the_share_within_a_target_counts_one_that_is_just_met() -> None:
+    tally = Tally(20.0)
+    for value in (0.0, 20.0, 20.1, 45.0):
+        tally.observe(value)
+    assert tally.metrics("wait")["wait.within_target"] == 0.5
+    assert math.isnan(Tally(20.0).metrics("wait")["wait.within_target"])

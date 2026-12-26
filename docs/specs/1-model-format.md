@@ -201,7 +201,8 @@ A minor increase is additive: a reader accepts any file with its own major and a
 A major increase ships a migration that rewrites the file after asking the user.
 E101 is raised for an unknown major or a minor above the reader's, and for a string that is not two ASCII decimal integers without leading zeros joined by a dot (`"0.1.0"`, `"v0.1"`, `"0.01"`); a `format_version` that is not a string is E100.
 A file with E101 gets no other schema issue, because it may follow another version's schema.
-This reader is version 0.22, so it opens 0.0 to 0.22 (AKS-123, #77, #258, #348, #108, #347, #352, #349, #350, #353, #354, #357, #356, #355, #358, #437, #443, #781, #782, #809, #818).
+This reader is version 0.23, so it opens 0.0 to 0.23 (AKS-123, #77, #258, #348, #108, #347, #352, #349, #350, #353, #354, #357, #356, #355, #358, #437, #443, #781, #782, #809, #818, #819).
+Format 0.23 adds `wait_target` on a server and a queue and `time_target` on a sink (#819, spec 2 "Percentiles"), a time above 0 (E123 otherwise).
 Format 0.22 adds a stock's `can_be_negative` (#818, spec 5 "System dynamics"), true or false (E123 otherwise).
 Format 0.21 adds a failure's `crew`, the word `moves` or `stays`, and `stop_at_failed`, a whole number of at least 1 (#809, spec 2 "Failure"; E123 otherwise).
 Format 0.20 adds a pool's `absenteeism` (#782, spec 2 "Absenteeism"), an object `{probability, shift}`: `probability` at least 0 and below 1, and an optional `shift` above 0 s, 24 h when absent, which is E123 beside a schedule that targets the pool.
@@ -225,7 +226,7 @@ Format 0.5 adds a nonlinear `expression` in the objective or a constraint ("Nonl
 Format 0.4 adds set aliases, a term's `index` and a table as a variable's bound ("Indexed optimization"); a file whose `format_version` is 0.0 to 0.3 that uses one is E100 at it (the alias set, the `index`, the bound), with a hint to set `format_version` to `"0.4"`.
 Format 0.3 adds the rate units of "Quantities" in a `process` constraint's `value`; such a value in a file whose `format_version` is 0.0 to 0.2 is E100 at that `value`, with a hint to set `format_version` to `"0.3"` or write the rate as a plain number of items per second.
 Format 0.2 adds the indexed optimization keys of "Top-level keys" (`sets`, `tables`, a variable's `over`, a constraint's `for`, `terms` in a constraint or the objective, and a `linear` that may then be left out); a file whose `format_version` is 0.0 or 0.1 and holds one of them is E100 at that key, with a hint to set `format_version` to `"0.2"`, since a reader of that minor would not know the key.
-A file written by the service (a new project) gets the reader's version, 0.22; a file of an older minor keeps its version when edited (owner to confirm), except that an edit bringing in a key, component type or setting of a later minor raises the file to the lowest minor that has everything it uses (review of PR #387, `docs/decisions/2026-12-05-an-edit-raises-the-format-minor.md`).
+A file written by the service (a new project) gets the reader's version, 0.23; a file of an older minor keeps its version when edited (owner to confirm), except that an edit bringing in a key, component type or setting of a later minor raises the file to the lowest minor that has everything it uses (review of PR #387, `docs/decisions/2026-12-05-an-edit-raises-the-format-minor.md`).
 Each new major version ships a migration that upgrades older files.
 The app never opens a file it cannot migrate without saying so.
 A migration is a function from one major version to another, registered for that pair of majors; a file is migrated through the fewest registered steps, and a file of the reader's major with a minor above the reader's is never migrated.
@@ -898,7 +899,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-26, more metrics (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`): "Metric names" and the order of the replications table name `model.wip.start` and `model.wip.end`.
+- 2026-12-26, more metrics (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`): format 0.23; "Versioning" names `wait_target` and `time_target`; "Metric names" and the order of the replications table name `model.wip.start` and `model.wip.end`.
 - 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
 - 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
   "Manifest values" adds `at_most` to `replicating`.
