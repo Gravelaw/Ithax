@@ -180,11 +180,14 @@ def solve(
     until.start(last=numbers.firm)
     result = _search(problem, numbers, until, drawn)
     steps = result.num_iterations
+    timed = until.reason == "time_limit"
     if not (result.is_feasible() or numbers.firm or until.reason == "cancelled"):
         numbers = whole(problem, firm=True)
         until.start(last=True)
         result = _search(problem, numbers, until, drawn)
         steps += result.num_iterations
     assert until.reason is not None  # only ``until`` ends the search
+    # The clock decided how far the first search came, however the second ended.
+    stopped: Stopped = "time_limit" if timed and until.reason == "patience" else until.reason
     plan = _plan(problem, numbers, result) if result.is_feasible() else None
-    return Outcome(plan, until.reason, steps)
+    return Outcome(plan, stopped, steps)

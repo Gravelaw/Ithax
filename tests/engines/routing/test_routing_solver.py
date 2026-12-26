@@ -343,13 +343,17 @@ def test_two_jobs_that_just_miss_one_shift_get_a_van_each(
     assert plan is not None and len(plan.routes) == 30
 
 
-def test_a_plan_is_found_when_a_van_costs_far_more_than_a_moment_late() -> None:
+def nearly_two_in_a_shift() -> Problem:
     """Two jobs of 14,395 s and three legs of 5 s pass the shift by 5 s: too little to count at
-    first, so the search with firm limits finds the plan."""
+    first, so only the search with firm limits finds a plan."""
     times = 5.0 * (1 - np.eye(31))
     van = Vehicle("van", "d", "d", count=40, latest=28_800, fixed_cost=150, distance_cost=0.0005)
     stops = tuple(Stop(f"s{k}", service=14_395) for k in range(30))
-    problem = Problem((Depot("d"),), stops, (van,), distances=times * 10, times=times)
+    return Problem((Depot("d"),), stops, (van,), distances=times * 10, times=times)
+
+
+def test_a_plan_is_found_when_a_van_costs_far_more_than_a_moment_late() -> None:
+    problem = nearly_two_in_a_shift()
     assert not whole(problem).firm and whole(problem, firm=True).firm
     outcome = solve(problem, patience=500)
     assert outcome.plan is not None and len(outcome.plan.routes) == 30
@@ -358,13 +362,75 @@ def test_a_plan_is_found_when_a_van_costs_far_more_than_a_moment_late() -> None:
 
 def test_a_search_with_no_plan_yet_leaves_half_the_time_to_the_next() -> None:
     until = _Until(patience=10**9, time_limit=0.0, cancelled=lambda: False)
-    until._half, until._ends = 0.0, math.inf
+    assert until._half == until._ends
+    until = _Until(patience=10**9, time_limit=1000.0, cancelled=lambda: False)
+    assert until._ends - until._half == pytest.approx(500)
+    until._half = 0.0
     until.start(last=False)
     assert until(float(UNLIMITED)) and until.reason == "time_limit"
     until.start(last=False)
     assert not until(5.0)
     until.start(last=True)
     assert not until(float(UNLIMITED))
+
+
+def test_a_first_search_that_the_clock_ended_is_not_forgotten(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second search ends by patience, but how it went hangs on the clock too."""
+    begin = _Until.start
+
+    def start(until: _Until, *, last: bool) -> None:
+        begin(until, last=last)
+        until._half = 0.0
+
+    monkeypatch.setattr(_Until, "start", start)
+    outcome = solve(nearly_two_in_a_shift(), patience=300)
+    assert outcome.stopped == "time_limit" and outcome.plan is not None
+
+
+@pytest.mark.parametrize("day", [0, 5, 59])
+def test_a_shift_that_starts_on_a_tenth_of_an_hour_can_be_filled(day: int) -> None:
+    """8.2 h is 29519.999999999996 s, whose noise weighs more once the clock starts there."""
+    for tenths in range(1, 160):
+        opens = day * 86_400 + tenths / 10 * 3600
+        van = Vehicle("van", "d", "d", earliest=opens, latest=opens + 28_800)
+        stops = tuple(Stop(f"s{k}", service=8800) for k in range(3))
+        ways = 600.0 * (1 - np.eye(4))
+        problem = Problem((Depot("d"),), stops, (van,), distances=ways, times=ways)
+        assert whole(problem).clock == 200
+    assert solve(problem, patience=20).plan is not None
+
+
+def test_a_van_with_no_shift_leaves_in_time_for_the_first_appointment() -> None:
+    """The leg is rounded up and the appointment down, so it needs more than the leg before it."""
+    ways = 3600.0 * (1 - np.eye(3))
+    stops = (
+        Stop("a", earliest=36_000, latest=36_000),
+        Stop("b", earliest=39_600, latest=50_000, service=1000 / 3),
+    )
+    vans = (Vehicle("van", "d", "d", count=2),)
+    problem = Problem((Depot("d"),), stops, vans, distances=ways, times=ways)
+    assert solve(problem, patience=200).plan is not None
+
+
+def test_a_shift_too_short_to_count_from_its_start_stays_as_given() -> None:
+    van = Vehicle("van", "d", "d", earliest=1e6, latest=1e6 + 1e-7)
+    problem = Problem((Depot("d"),), (Stop("a", 1),), (van,), times=np.zeros((2, 2)))
+    assert whole(problem).begins == 0
+
+
+def test_the_latest_start_there_is_can_be_the_first_moment() -> None:
+    """The noise of 1e12 is a whole second."""
+    van = Vehicle("van", "d", "d", earliest=LARGEST)
+    problem = Problem((Depot("d"),), (Stop("a", 1, x=5),), (van,))
+    plan = solve(problem, patience=20).plan
+    assert plan is not None and plan.routes[0].leaves >= LARGEST
+
+
+def test_a_load_alone_needs_no_second_search() -> None:
+    problem = small(capacity=1)
+    assert whole(problem).firm
 
 
 @pytest.mark.parametrize("earliest", [0.0, 28_800.0])

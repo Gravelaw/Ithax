@@ -72,8 +72,9 @@ def test_numbers_with_a_shared_unit_are_kept_exactly() -> None:
     assert numbers.distances.tolist() == [[0, 10], [10, 0]]  # of 500 m
     assert numbers.vehicles[0].max_distance == 19
     assert numbers.demands[0] * 2 == numbers.vehicles[0].capacity * 3  # type: ignore[operator]
-    assert numbers.clock == 100 and numbers.windows == ((36, 48, 3),)
-    assert numbers.times[0].tolist() == [[0, 5], [5, 0]]
+    assert numbers.begins == 3060  # a leg of 500 s, and a little more, before the window
+    assert numbers.clock == 20 and numbers.windows == ((27, 87, 15),)
+    assert numbers.times[0].tolist() == [[0, 25], [25, 0]]
 
 
 def test_a_time_with_the_floats_noise_is_the_time_meant() -> None:
@@ -81,9 +82,9 @@ def test_a_time_with_the_floats_noise_is_the_time_meant() -> None:
     assert hours != 29520
     stops = (Stop("a", x=3, y=4, service=60, earliest=hours, latest=hours),)
     numbers = whole(problem(stops, van(speed=0.05)))
-    # 12 minutes after eight, where the clock starts.
-    assert numbers.begins == 28_800
-    assert numbers.clock == 20 and numbers.windows == ((36, 36, 3),)
+    # The clock starts at 8:10, more than the leg of 100 s before.
+    assert numbers.begins == 29_400
+    assert numbers.clock == 20 and numbers.windows == ((6, 6, 3),)
 
 
 def test_a_limit_that_no_route_comes_to_is_left_out() -> None:

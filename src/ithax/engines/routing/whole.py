@@ -45,7 +45,7 @@ PENALTY_LEGS = 70
 DECIMALS = 9
 #: How far, as a part of itself, a number may be from its decimals (8.2 h is 29519.999999999996 s).
 NOISE = 1e-12
-HOUR = 3600
+MINUTE = 60
 Ints = NDArray[np.int64]
 #: When service may start, first and last, and how long it takes.
 Window = tuple[int, int | None, int]
@@ -154,10 +154,12 @@ Prices = tuple[int, int, int]
 @dataclass(frozen=True)
 class _Room:
     """How the limits can be passed: ``passed``, no less than what a plan can pass them by in
-    all, and ``counts``, the fewest units past one of them that count (``COUNTS``)."""
+    all, ``counts``, the fewest units past one of them that count (``COUNTS``), and ``firm``,
+    whether no limit can be passed by less."""
 
     passed: int
     counts: int
+    firm: bool
 
 
 def _prices(
@@ -217,6 +219,16 @@ def _cut(table: Table, limits: Iterable[float | None], size: float = 0.0) -> Tab
     return np.where(table > longest + 1e-9 * max(longest, size), 2 * longest, table)
 
 
+def _drivable(problem: Problem, tables: Sequence[Table]) -> tuple[Table, list[Table]]:
+    """The ways and the travel times without the legs that no vehicle may drive."""
+    vehicles = problem.vehicles
+    shifts = [None if v.latest is None else v.latest - v.earliest for v in vehicles]
+    outs = [s if v.max_time is None else v.max_time for v, s in zip(vehicles, shifts, strict=True)]
+    clock = max(v.latest or 0.0 for v in vehicles)
+    travel = [_cut(table, outs, clock) for table in tables]
+    return _cut(problem.ways, [v.max_distance for v in vehicles]), travel
+
+
 def _within(problem: Problem, ways: Table, travel: Sequence[Table]) -> Problem:
     """``problem`` without the limits that no route comes to, were it to make every stop, each
     leg the longest."""
@@ -245,39 +257,64 @@ def _within(problem: Problem, ways: Table, travel: Sequence[Table]) -> Problem:
     )
 
 
+def _since(moment: float, begins: float) -> float:
+    """``moment`` counted from ``begins``. The noise of the clock's reading would weigh more in
+    the smaller number, so it is taken out."""
+    past = max(moment - begins, 0.0)  # below 0 it is noise: nothing is before the start
+    for decimals in range(DECIMALS + 1):
+        near = round(past, decimals)
+        if abs(near - past) <= NOISE * moment:
+            return near
+    return past
+
+
+def _soonest(problem: Problem, travel: Sequence[Table]) -> float:
+    """When a vehicle with no start of its shift may as well leave: its longest leg before the
+    first stop opens, with room for what the legs and windows are rounded by, on the minute so
+    that windows of whole minutes stay whole numbers of them."""
+    opens = [stop.earliest for stop in problem.stops]
+    ends = [s.latest or 0.0 for s in problem.stops] + [v.latest or 0.0 for v in problem.vehicles]
+    longest = max(float(table.max()) for table in travel)
+    spans = [stop.service for stop in problem.stops] + [v.max_time or 0.0 for v in problem.vehicles]
+    largest = max(longest, max(opens + ends) - min(opens), *spans)
+    return (min(opens) - longest - largest / COUNTS) // MINUTE * MINUTE
+
+
 def _from_the_start(problem: Problem, travel: Sequence[Table]) -> tuple[Problem, float]:
     """``problem`` with its clock at 0 when the first vehicle may leave or the first window ends,
-    and that moment. No vehicle needs to leave more than its longest leg before a stop opens."""
-    longest = max(float(table.max()) for table in travel)
-    # On the hour, so that windows of whole minutes stay whole numbers of them.
-    soon = (min(stop.earliest for stop in problem.stops) - longest) // HOUR * HOUR
-    leaves = [
-        v.earliest if v.latest is not None and v.latest <= soon else max(v.earliest, soon)
+    and that moment."""
+    soon = _soonest(problem, travel)
+    vehicles = [
+        v
+        if v.latest is not None and v.latest <= soon
+        else replace(v, earliest=max(v.earliest, soon))
         for v in problem.vehicles
     ]
-    limits = [s.latest for s in problem.stops] + [v.latest for v in problem.vehicles]
-    moments = leaves + [limit for limit in limits if limit is not None]
-    begins = float(math.floor(min(moments)))
-    if begins <= 0 or any(0 < m - begins < SMALLEST for m in moments):
+    limits = [s.latest for s in problem.stops] + [v.latest for v in vehicles]
+    moments = [v.earliest for v in vehicles] + [limit for limit in limits if limit is not None]
+    begins = float(math.floor(min(moments) * (1 + NOISE)))
+
+    def since(moment: float | None) -> float | None:
+        return None if moment is None else _since(moment, begins)
+
+    stops = [
+        replace(s, earliest=_since(max(s.earliest, begins), begins), latest=since(s.latest))
+        for s in problem.stops
+    ]
+    vehicles = [
+        replace(v, earliest=_since(v.earliest, begins), latest=since(v.latest)) for v in vehicles
+    ]
+    after = [n for s in stops for n in (s.earliest, s.latest or 0.0)]
+    after += [n for v in vehicles for n in (v.earliest, v.latest or 0.0)]
+    # Moments closer than a problem may hold: they stay as they were given.
+    close = any(0 < n < SMALLEST for n in after)
+    if (
+        begins <= 0
+        or close
+        or any(v.latest is not None and v.latest <= v.earliest for v in vehicles)
+    ):
         return problem, 0.0
-
-    def ending(latest: float | None) -> float | None:
-        return None if latest is None else latest - begins
-
-    stops = tuple(
-        replace(stop, earliest=_opening(stop.earliest - begins), latest=ending(stop.latest))
-        for stop in problem.stops
-    )
-    vehicles = tuple(
-        replace(v, earliest=leave - begins, latest=ending(v.latest))
-        for v, leave in zip(problem.vehicles, leaves, strict=True)
-    )
-    return replace(problem, stops=stops, vehicles=vehicles), begins
-
-
-def _opening(moment: float) -> float:
-    """When a window opens: at once when it did before the clock starts."""
-    return moment if moment >= SMALLEST else 0.0
+    return replace(problem, stops=tuple(stops), vehicles=tuple(vehicles)), begins
 
 
 def _units(problem: Problem, ways: Table, travel: Sequence[Table]) -> tuple[_Unit, _Unit]:
@@ -295,16 +332,19 @@ def _room(problem: Problem, load: tuple[int, int], far: int, long: int) -> _Room
     """The room of the limits there are. ``load`` is all the demands, and the smallest load.
     There are at most two legs to a stop."""
     vehicles, legs = problem.vehicles, 2 * len(problem.stops)
-    each = []
-    if any(v.capacity is not None for v in vehicles):
-        each.append(load)
+    rounded = []
     if any(v.max_distance is not None for v in vehicles):
-        each.append((legs * far, max(1, far // COUNTS)))
+        rounded.append((legs * far, max(1, far // COUNTS)))
     if any(v.latest is not None or v.max_time is not None for v in vehicles) or any(
         stop.latest is not None for stop in problem.stops
     ):  # late by a leg and a service after the window before
-        each.append((3 * legs * long, max(1, long // COUNTS)))
-    return _Room(max((p for p, _ in each), default=1), min((c for _, c in each), default=1))
+        rounded.append((3 * legs * long, max(1, long // COUNTS)))
+    each = [*rounded, load] if any(v.capacity is not None for v in vehicles) else rounded
+    return _Room(
+        passed=max((p for p, _ in each), default=1),
+        counts=min((c for _, c in each), default=1),
+        firm=all(c == 1 for _, c in rounded),
+    )
 
 
 def _longest(
@@ -323,14 +363,7 @@ def whole(problem: Problem, *, firm: bool = False) -> Whole:
     # One table of travel times for each speed, or the one table given.
     speeds = [None if problem.times is not None else v.speed for v in problem.vehicles]
     tables = {speed: problem.travel(v) for speed, v in zip(speeds, problem.vehicles, strict=True)}
-    shifts = [None if v.latest is None else v.latest - v.earliest for v in problem.vehicles]
-    outs = [
-        v.max_time if v.max_time is not None else s
-        for v, s in zip(problem.vehicles, shifts, strict=True)
-    ]
-    clock = max(v.latest or 0.0 for v in problem.vehicles)
-    travel = [_cut(table, outs, clock) for table in tables.values()]
-    ways = _cut(problem.ways, [v.max_distance for v in problem.vehicles])
+    ways, travel = _drivable(problem, list(tables.values()))
     problem, begins = _from_the_start(problem, travel)
     problem = _within(problem, ways, travel)
     way, time = _units(problem, ways, travel)
@@ -348,7 +381,7 @@ def whole(problem: Problem, *, firm: bool = False) -> Whole:
     long = max(_longest(times, windows, problem.vehicles, time), 1)
     room = _room(problem, (max(sum(demands), 1), smallest), far, long)
     if firm:
-        room = replace(room, counts=1)
+        room = replace(room, counts=1, firm=True)
     prices, penalty = _prices([_money(v, way, time) for v in problem.vehicles], far, long, room)
 
     def down(unit: _Unit, limit: float | None) -> int | None:
@@ -380,5 +413,5 @@ def whole(problem: Problem, *, firm: bool = False) -> Whole:
         clock=time.size,
         begins=begins,
         penalty=penalty,
-        firm=room.counts == 1,
+        firm=room.firm,
     )
