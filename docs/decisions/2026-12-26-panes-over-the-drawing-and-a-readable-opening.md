@@ -22,7 +22,9 @@ becomes, 5 to 8 px on several templates, and does not fit again when the window 
   name in the top bar.
 - **The opening view stops at 11 px of text** and then shows the start of the flow, with a button that counts what
   lies outside. "Fit" and Ctrl+0 still show the whole model.
-- **A view the user has not moved is fitted again** when the canvas changes size or something new covers a block.
+- **A view the user has not moved is fitted again** when the canvas changes size, or when a notice, the answer card, the
+  problems list or the names of the block types come over a block. The side panel never zooms: the selected or focused
+  item is moved clear of it, and of every other pane, at the same zoom.
 - **Blocks grow to 212 × 96 px** without a change of any model file: the drawing spreads the stored places by 1.2 across
   and 1.5 down, as it already spreads them with the text size.
 - **The answer card says only what a finding or the key measure says.** It has a next step only where a finding names
@@ -38,8 +40,7 @@ It amends, for the Model screen only:
   dividers, and lie over the drawing in place of beside it.
 - `2026-12-25-the-drawing-grows-with-the-text.md`: the scale of the drawing has one factor across and one down.
 
-A side panel can cover blocks at the right of a full drawing while it is open; the selected item is always moved clear of
-it. `ui/e2e/model-screen.spec.ts` and `ui/e2e/canvas-fit.spec.ts` hold the rules.
+A side panel can cover other blocks at the right of a full drawing while it is open. `ui/e2e/model-screen.spec.ts` and `ui/e2e/canvas-fit.spec.ts` hold the rules.
 
 ## Dependencies added
 

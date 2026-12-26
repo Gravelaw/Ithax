@@ -271,12 +271,16 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 - **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
 
-The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). Until each part is built, the rows below marked *until M21c* hold.
+The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). Until each part is built, the rows below marked *until M21c* hold, and so do the rules on the palette, the side panel and the experiment selector in "Window" and "Panes". From then, on this screen:
+
+- **Below 64 rem** of the text size nothing changes place, since nothing docks. The side panel is as wide as its smallest size, or as the drawing less the strip where that is less; the answer card's buttons go under its text; the names of the block types close again once a type is chosen. "Show the panel" goes: the project's name opens the panel.
+- **What gives way.** The answer card stands above the problems list when both are shown. The problems list takes at most half the drawing's height, and the notices, the card and the list scroll in themselves before they cover more than two thirds of it.
+- **The side panel** opens with a selection and closes with it, so it is not collapsed.
 
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | Home, the steps of the open project (Model, Data, Study, Results), then Calculators and Settings, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
-| Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run; what comes and goes stands before Undo, so that no button moves |
+| Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector (from M21c "Run options" after Run), Run; what comes and goes stands before Undo, so that no button moves |
 | Drawing (from M21c) | All but the rail and the top bar: 1204 × 748 px, 88% of the window | The model; everything below lies over it, 16 px from its edges, at the *raised* level |
 | Block types (from M21c) | A strip 52 px wide; opened to names 208 px, resizable | One icon button a type, 40 px high, in three groups, with its name as accessible name and tooltip; opened, the palette below |
 | Answer card (from M21c) | Along the bottom, as high as its text | After a run: the headline, the run and its option, "Hide the run", "See all results"; an `accent` stripe at the left |
@@ -287,7 +291,7 @@ The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes
 
 ### Panes
 
-Places are fixed and sizes are the user's. No pane docks elsewhere or floats. The canvas, and the middle column of Data and Experiment where the window allows it, keeps at least 24 rem: the side panel gives way first, then the palette, each down to its smallest, and has its size again when there is room.
+Places are fixed and sizes are the user's. No pane docks elsewhere or floats; on the Model screen, from M21c, every pane lies over the drawing at its fixed place (#1064). Until then there, the canvas, and the middle column of Data and Experiment where the window allows it, keeps at least 24 rem: the side panel gives way first, then the palette, each down to its smallest, and has its size again when there is room.
 
 | Pane | Default | Smallest | Largest | Collapses |
 | --- | --- | --- | --- | --- |
