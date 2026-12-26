@@ -35,6 +35,25 @@ describe("two plans", () => {
     expect(planPair(one, planned({ a: 10 }, 7, "the least y")).sameGoal).toBe(false);
     expect(planPair(one, { ...one, findings: [] }).sameGoal).toBeNull();
   });
+
+  it("does not take a goal told in part for the same goal (review)", () => {
+    for (const words of [
+      "the most of the objective in the model",
+      "the least total of cost times ship",
+    ]) {
+      const [first, second] = [planned({ a: 1 }, 1, words), planned({ a: 1 }, 2, words)];
+      expect(planPair(first, second).sameGoal).toBeNull();
+    }
+  });
+
+  it("compares no decision with a run that found no plan (review)", () => {
+    const none = {
+      summary: { ...planSummary(), status: "infeasible", objective: null, variables: {} },
+      findings: [],
+    };
+    const pair = planPair(one, none);
+    expect([pair.found, pair.changed]).toEqual([[true, false], []]);
+  });
 });
 
 describe("two simulations", () => {
@@ -55,15 +74,15 @@ describe("two simulations", () => {
     return measurePairs([one, first], [two, second]);
   };
 
-  it("gives both a unit in common, the difference, and whether the ranges are apart", () => {
+  it("gives both in the unit of the page, the difference, and whether the ranges are apart", () => {
     const [wait] = pairs(
       run({ "a.wait.mean": measure(50, 5) }),
       run({ "a.wait.mean": measure(120, 12) }),
     );
-    expect(wait?.first).toMatchObject({ mean: "0.833 min", range: "± 0.0833 min" });
-    expect(wait?.second).toMatchObject({ mean: "2 min", range: "± 0.2 min" });
+    expect(wait?.first).toMatchObject({ mean: "50 s", range: "± 5 s" });
+    expect(wait?.second).toMatchObject({ mean: "120 s", range: "± 12 s" });
     expect(wait?.difference).toEqual({
-      mean: "+1.17 min",
+      mean: "+70 s",
       range: "",
       note: "the likely ranges are apart",
     });
@@ -102,12 +121,44 @@ describe("two simulations", () => {
     expect(rangesMeet(measure(1, 1), measure(3.1, 1))).toBe(false);
   });
 
-  it("gives both rates per day when one of the runs is longer than one", () => {
-    const [rate] = pairs(
-      run({ "a.throughput": measure(1 / 3600, 0, "1/s") }),
-      run({ "a.throughput": measure(2 / 3600, 0, "1/s") }, 200_000),
+  it("gives both rates as the page does, by the length of its run", () => {
+    const short = run({ "a.throughput": measure(1 / 3600, 0, "1/s") });
+    const long = run({ "a.throughput": measure(2 / 3600, 0, "1/s") }, 200_000);
+    const read = ([rate]: ReturnType<typeof pairs>) => [rate?.first.mean, rate?.second.mean];
+    expect(read(pairs(short, long))).toEqual(["1 per hour", "2 per hour"]);
+    expect(read(pairs(long, short))).toEqual(["48 per day", "24 per day"]);
+  });
+
+  it("takes a smaller unit where the other would read as nothing (review)", () => {
+    const [wait] = pairs(
+      run({ "a.wait.mean": measure(7200, 60) }),
+      run({ "a.wait.mean": measure(1, 0.1) }),
     );
-    expect([rate?.first.mean, rate?.second.mean]).toEqual(["24 per day", "48 per day"]);
+    expect([wait?.first.mean, wait?.second.mean]).toEqual(["120 min", "0.0167 min"]);
+  });
+
+  it("gives the difference of two shares in points, and of two counts in full (review)", () => {
+    const [share, count] = pairs(
+      run({
+        "a.utilization": measure(0.5, 0.01, "1"),
+        "a.count": measure(52_490, 0, "1"),
+      }),
+      run({
+        "a.utilization": measure(0.55, 0.01, "1"),
+        "a.count": measure(50_001, 0, "1"),
+      }),
+    );
+    expect(share?.difference.mean).toBe("+5 points");
+    expect(count?.difference.mean).toBe("-2,489");
+  });
+
+  it("judges no difference when a run hangs on its step (review)", () => {
+    const warned = {
+      ...run({ "a.wait.mean": measure(120, 1) }),
+      warnings: [{ code: "W212", severity: "warning", message: "", path: "" }],
+    };
+    const [wait] = pairs(run({ "a.wait.mean": measure(50, 1) }), warned);
+    expect(wait?.difference.note).toBe("not judged: see the warning");
   });
 
   it("says how the runs were set up unlike", () => {
@@ -116,6 +167,10 @@ describe("two simulations", () => {
     expect(setupText(side(one), side(one))).toBeNull();
     expect(setupText(side(one), side({ ...one, length: 7200 }))).toBe(
       "The runs differ in their run length (1 h and 2 h).",
+    );
+    const near = { ...one, length: 100_000, confidence: 0.95 };
+    expect(setupText(side(near), side({ ...near, length: 100_100, confidence: 0.9 }))).toBe(
+      "The runs differ in their run length (1.16 d, by a little), confidence level (95% and 90%).",
     );
   });
 });

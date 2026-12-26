@@ -15,6 +15,7 @@
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
 import {
   type ChainMember,
@@ -293,6 +294,7 @@ function Shown({
   const { run, body, models } = loaded;
   const rid = run.run_id;
   const [isComparing, setIsComparing] = useState(false);
+  const compare = useRef<HTMLButtonElement>(null);
   const { summary, findings, issues } = body;
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
@@ -365,7 +367,12 @@ function Shown({
             See the runs
           </button>
           {isComparing ? null : (
-            <button type="button" className="secondary" onClick={() => setIsComparing(true)}>
+            <button
+              type="button"
+              className="secondary"
+              ref={compare}
+              onClick={() => setIsComparing(true)}
+            >
               Compare with another run
             </button>
           )}
@@ -442,7 +449,11 @@ function Shown({
           project={project}
           run={run}
           body={body}
-          onClose={() => setIsComparing(false)}
+          onClose={() => {
+            // The button is there again before the focus goes to it.
+            flushSync(() => setIsComparing(false));
+            compare.current?.focus();
+          }}
         />
       ) : null}
 

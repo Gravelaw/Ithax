@@ -51,6 +51,20 @@ function unitsFor(likes: ReadonlyMap<string, number>, rate: RateUnit): Units {
   };
 }
 
+/** The units of a run's page for an option of another run beside it (issue 800), smaller only for
+ * a measure of which the other would read below 0.01. */
+export function unitsBeside(summary: Summary, other: Scenario): Units {
+  const likes = likesOf(summary);
+  const others = likesAmong(other.metrics);
+  for (const [metric, { mean }] of other.metrics) {
+    if (mean === null || mean === 0) continue;
+    const family = familyOf(metric);
+    const like = likes.get(family) ?? others.get(family) ?? Number.POSITIVE_INFINITY;
+    likes.set(family, Math.min(like, 100 * Math.abs(mean)));
+  }
+  return unitsFor(likes, rateUnitOf(summary));
+}
+
 export function unitsOf(summary: Summary): Units {
   return unitsFor(likesOf(summary), rateUnitOf(summary));
 }

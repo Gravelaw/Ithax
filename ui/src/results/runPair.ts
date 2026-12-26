@@ -5,13 +5,13 @@
  */
 import type { Estimate, Finding, Summary } from "../api/types";
 import { UNDEFINED } from "./display";
-import { type Units, unitsIn } from "./measureUnits";
+import { type Units, unitsBeside } from "./measureUnits";
 import { goalOf } from "./Plan";
 import type { Cell } from "./sideBySide";
 import {
+  dependsOnStep,
   keyNumbersOf,
   noiseOf,
-  rateUnitOf,
   type Scenario,
   type Solution,
   solutionOf,
@@ -34,15 +34,27 @@ export interface PlanPair {
   second: Solution;
   /** What each plan is the best at, where its run told it. */
   goals: [string | null, string | null];
-  /** Whether the two goals are the same words, so that their values can be set against each other;
-   * `null` where a run did not tell its goal. */
+  /** Whether the two goals are the same, so that their values can be set against each other;
+   * `null` where a run did not tell its goal, or not in full. */
   sameGoal: boolean | null;
-  /** The largest change first. */
+  /** Whether each run has a plan: one that is infeasible or unbounded has none. */
+  found: [boolean, boolean];
+  /** The largest change first; empty unless both runs have a plan. */
   changed: ChangedDecision[];
   /** How many decisions the two plans have alike. */
   same: number;
   /** The size up to which a decision, or a change of one, reads as 0. */
   noise: number;
+}
+
+/** Goals told by their size or a table's name (`_goal_text` in `findings/rules.py`): the same words
+ * can stand for other numbers. */
+const NOT_IN_FULL = / of the objective in the model$|\S times \S/;
+
+function sameGoal([one, two]: PlanPair["goals"]): boolean | null {
+  if (one === null || two === null) return null;
+  if (one !== two) return false;
+  return NOT_IN_FULL.test(one) ? null : true;
 }
 
 /** The plans of two runs, each its best for the main goal. */
@@ -51,7 +63,8 @@ export function planPair(one: Results, two: Results): PlanPair {
   const goals: PlanPair["goals"] = [goalOf(one.findings), goalOf(two.findings)];
   const noise = Math.max(noiseOf(first).decisions, noiseOf(second).decisions);
   const [before, after] = [new Map(first.variables), new Map(second.variables)];
-  const names = [...new Set([...before.keys(), ...after.keys()])];
+  const found: PlanPair["found"] = [hasPlan(first), hasPlan(second)];
+  const names = found.includes(false) ? [] : [...new Set([...before.keys(), ...after.keys()])];
   const all = names.map(
     (name): ChangedDecision => ({
       name,
@@ -67,12 +80,15 @@ export function planPair(one: Results, two: Results): PlanPair {
     first,
     second,
     goals,
-    sameGoal: goals.includes(null) ? null : goals[0] === goals[1],
+    sameGoal: sameGoal(goals),
+    found,
     changed: changed.sort((a, b) => size(b) - size(a)),
     same: all.length - changed.length,
     noise,
   };
 }
+
+const hasPlan = ({ objective, variables }: Solution) => objective !== null || variables.length > 0;
 
 /** What a decision changed by; `null` where one of the plans does not have it. */
 export function changeOf({ before, after }: ChangedDecision): number | null {
@@ -97,13 +113,13 @@ export function rangesMeet(one: Estimate, two: Estimate): boolean | null {
 }
 
 /** The measures of an option of each of two runs, in the first's order; one that only the second
- * has comes last. */
+ * has comes last. They are in the units of the first's page. */
 export function measurePairs(
   [one, first]: [Summary, Scenario],
   [two, second]: [Summary, Scenario],
 ): MeasurePair[] {
-  const isLong = [one, two].some((summary) => rateUnitOf(summary) === "1/d");
-  const units = unitsIn([first, second], isLong ? "1/d" : "1/h");
+  const units = unitsBeside(one, second);
+  const isJudged = !dependsOnStep(one) && !dependsOnStep(two);
   const sides = [first, second].map(
     (option) =>
       new Map(keyNumbersOf(option).map(([name, words, found]) => [name, { words, found }])),
@@ -116,7 +132,7 @@ export function measurePairs(
       words: before?.words ?? after?.words ?? metric,
       first: cellOf(metric, before?.found, units),
       second: cellOf(metric, after?.found, units),
-      difference: differenceOf(metric, before?.found, after?.found, units),
+      difference: differenceOf(metric, before?.found, after?.found, { units, isJudged }),
     };
   });
 }
@@ -134,19 +150,21 @@ function differenceOf(
   metric: string,
   one: Estimate | undefined,
   two: Estimate | undefined,
-  units: Units,
+  { units, isJudged }: { units: Units; isJudged: boolean },
 ): Cell {
   if (one === undefined || two === undefined) return NONE;
   if (one.mean === null || two.mean === null || one.unit !== two.unit) return NONE;
   const mean = two.mean - one.mean;
   const meet = rangesMeet(one, two);
   if (mean === 0 && one.half_width === two.half_width) return { ...NONE, mean: "the same" };
-  const note =
-    meet === null
+  const note = !isJudged
+    ? "not judged: see the warning"
+    : meet === null
       ? "no likely range to judge it by"
       : meet
         ? "the likely ranges overlap"
         : "the likely ranges are apart";
-  const text = units.mean(metric, { mean, half_width: null, unit: one.unit });
-  return { mean: `${mean > 0 ? "+" : ""}${text}`, range: "", note };
+  // Of two exact counts the difference is one too, so it is told in full (`meanText`).
+  const half_width = one.half_width === 0 && two.half_width === 0 ? 0 : null;
+  return { mean: units.difference(metric, { mean, half_width, unit: one.unit }), range: "", note };
 }

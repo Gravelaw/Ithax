@@ -9,7 +9,7 @@ import type { Finding, Project, Summary } from "../api/types";
 import type { Draw } from "../charts/theme";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService } from "../test/fakeModel";
-import { FakeService, SETTINGS } from "../test/fakes";
+import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { readPdf } from "../test/readPdf";
 import {
   aRun,
@@ -1215,6 +1215,7 @@ describe("another run beside the one shown (issue 800)", () => {
   const pick = async (fake: FakeService) => {
     const { user } = show(fake);
     await user.click(await screen.findByRole("button", { name: "Compare with another run" }));
+    expect(screen.getByRole("heading", { name: "Compare with another run" })).toHaveFocus();
     const picker = screen.getByRole("combobox", { name: "Other run" });
     await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(2));
     await user.selectOptions(picker, "before");
@@ -1256,6 +1257,35 @@ describe("another run beside the one shown (issue 800)", () => {
     expect(warnings).toHaveTextContent("The step is too long.");
   });
 
+  it("says that the other run found no plan (review)", async () => {
+    const fake = other(planSummary(), PLAN_FINDINGS, { experiment_id: null }).answer(
+      "GET /v1/runs/before/summary",
+      {
+        summary: { ...planSummary(), status: "infeasible", objective: null, variables: {} },
+        findings: [],
+        issues: [],
+      },
+    );
+    await pick(fake);
+    expect(await screen.findByText(/ found no plan, so there are no decisions/)).toBeVisible();
+    expect(screen.queryByRole("table", { name: /^The decisions that differ/ })).toBeNull();
+  });
+
+  it("says that the other run was stopped, and that projects cannot be read (review)", async () => {
+    const partial = { finished: 4, planned: 30 };
+    const fake = other(lineSummary(), LINE_FINDINGS, { state: "cancelled", partial })
+      .answer("GET /v1/runs/before/summary", {
+        summary: { ...lineSummary(), partial: { finished: { default: 4 }, planned: 30 } },
+        findings: [],
+        issues: [],
+      })
+      .answer("GET /v1/projects", errorBody("E189", "The projects cannot be read."), 500);
+    await pick(fake);
+    expect(screen.getByRole("option", { name: /stopped early$/ })).toBeInTheDocument();
+    expect(await screen.findByText(/4 of its 30 repeat runs/)).toBeVisible();
+    expect(screen.getByText(/The projects cannot be read/)).toBeVisible();
+  });
+
   it("sets two simulations side by side on the measures chosen", async () => {
     const before = lineSummary();
     const fake = other(lineSummary(), LINE_FINDINGS).answer("GET /v1/runs/before/summary", {
@@ -1283,6 +1313,7 @@ describe("another run beside the one shown (issue 800)", () => {
     await user.click(screen.getByRole("checkbox", { name: "weld: average wait" }));
     expect(within(table).queryByRole("row", { name: /^weld: average wait/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Close the comparison" }));
+    expect(screen.getByRole("button", { name: "Compare with another run" })).toHaveFocus();
     expect(screen.queryByRole("table", { name: /^The chosen measures/ })).toBeNull();
   });
 

@@ -100,6 +100,10 @@ test("two simulations of two projects are compared on chosen measures (issue 800
   await expect(wait).toContainText("the likely ranges are apart");
   await page.getByText(/^Choose the measures/).click();
   await page.screenshot({ path: info.outputPath("simulations.png"), fullPage: true });
+  // In a narrow window the table scrolls, by the keyboard too (review).
+  await page.setViewportSize({ width: 480, height: 800 });
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.setViewportSize({ width: 1280, height: 800 });
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   await page.getByRole("checkbox", { name: "weld: average wait" }).uncheck();
   await expect(wait).toHaveCount(0);

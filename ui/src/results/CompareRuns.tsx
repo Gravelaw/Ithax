@@ -2,15 +2,16 @@
  * Another run beside the one shown (spec 3 "Results", Compare with another run; issue 800): the
  * other run is picked from this project's or another's, two plans or two simulations.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, Run, SummaryBody } from "../api/types";
 import { counted, plural } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
+import { TableBox } from "../components/TableBox";
 import { Waiting } from "../components/Waiting";
 import { hasResults } from "../monitor/RunMonitor";
 import { runNames, sizeText } from "../monitor/runNames";
-import { planNumber, quantity, UNDEFINED } from "./display";
+import { confidenceText, planNumber, quantity, UNDEFINED } from "./display";
 import { Value } from "./KeyNumbers";
 import { type PagedColumn, PagedTable } from "./PagedTable";
 import { KEY_MEASURES } from "./report";
@@ -22,7 +23,7 @@ import {
   planPair,
   type Results,
 } from "./runPair";
-import { isPlan, noiseOf, type Scenario, scenariosOf, warningsOf } from "./summary";
+import { isPlan, noiseOf, partialText, type Scenario, scenariosOf, warningsOf } from "./summary";
 
 /** How many measures are shown before the user chooses. */
 const FIRST_MEASURES = 8;
@@ -48,17 +49,24 @@ export function CompareRuns({
   body: SummaryBody;
   onClose: () => void;
 }) {
-  const [projects, setProjects] = useState<Project[]>([project]);
+  const [read, setRead] = useState<ApiResult<Project[]> | null>(null);
   const [pid, setPid] = useState(project.id);
   const [listed, setListed] = useState<{ pid: string; result: ApiResult<Run[]> } | null>(null);
   const [rid, setRid] = useState("");
   const [other, setOther] = useState<{ rid: string; result: ApiResult<SummaryBody> } | null>(null);
   const plan = isPlan(body.summary);
+  const title = useRef<HTMLHeadingElement>(null);
+  const projects = useMemo(
+    () => (read?.kind === "ok" ? read.data.filter((each) => each.available) : [project]),
+    [read, project],
+  );
 
+  // The button that opened it is gone, so the keyboard goes on from here.
+  useEffect(() => title.current?.focus(), []);
   useEffect(() => {
     let open = true;
     void client.listProjects().then((result) => {
-      if (open && result.kind === "ok") setProjects(result.data.filter((each) => each.available));
+      if (open) setRead(result);
     });
     return () => {
       open = false;
@@ -98,7 +106,7 @@ export function CompareRuns({
   return (
     <section className="compare-runs" aria-labelledby="compare-heading">
       <div className="results-top">
-        <h2 className="heading" id="compare-heading">
+        <h2 className="heading" id="compare-heading" tabIndex={-1} ref={title}>
           Compare with another run
         </h2>
         <button type="button" className="link" onClick={onClose}>
@@ -131,12 +139,15 @@ export function CompareRuns({
             <option value="">Pick a run</option>
             {offered.map((each) => (
               <option key={each.run_id} value={each.run_id}>
-                {[nameOf(each), each.experiment_id, sizeText(each)].filter(Boolean).join(" · ")}
+                {[nameOf(each), each.experiment_id, sizeText(each), each.partial && "stopped early"]
+                  .filter(Boolean)
+                  .join(" · ")}
               </option>
             ))}
           </select>
         </label>
       </div>
+      {read !== null ? <ServiceProblem result={read} /> : null}
       {listed?.pid === pid ? <ServiceProblem result={listed.result} /> : null}
       {runs !== null && offered.length === 0 ? (
         <p>
@@ -169,8 +180,14 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
     return <p>One of the runs is a plan and the other a simulation, so they share no measure.</p>;
   }
   const warnings = warningsOf(other.summary);
+  const stopped = partialText(other.summary);
   return (
     <>
+      {stopped === null ? null : (
+        <p className="notice">
+          Of {names[1]}: {stopped}
+        </p>
+      )}
       {warnings.length > 0 ? (
         <section className="problem caution" aria-label="Warnings of the other run">
           <p>Of {names[1]}:</p>
@@ -185,6 +202,8 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
     </>
   );
 }
+
+const DIFFERENCE = "Difference: the other from this run";
 
 /** "+968.571", or "the same". */
 function changeText(change: number | null, noise: number): string {
@@ -205,12 +224,27 @@ function decisionColumns(names: Names, noise: number): PagedColumn<ChangedDecisi
       text: (row) => decisionText(row.before, noise),
     },
     { heading: names[1], value: (row) => row.after, text: (row) => decisionText(row.after, noise) },
-    { heading: "Difference", value: change, text: (row) => changeText(change(row), noise) },
+    { heading: DIFFERENCE, value: change, text: (row) => changeText(change(row), noise) },
   ];
 }
 
+/** How many decisions differ, or which run has none to compare. */
+function decisionsText({ found, changed, same }: PlanPair, names: Names): string {
+  const without = names.filter((_, side) => !found[side]);
+  if (without.length === 2)
+    return "Neither run found a plan, so there are no decisions to compare.";
+  if (without.length === 1) {
+    return `${without[0]} found no plan, so there are no decisions to compare.`;
+  }
+  if (changed.length === 0) return "No decision differs.";
+  const differ = `${plural(changed.length, "decision")} ${changed.length === 1 ? "differs" : "differ"}`;
+  return same === 0
+    ? `${differ}.`
+    : `${differ}, and ${counted(same)} ${same === 1 ? "is" : "are"} the same.`;
+}
+
 function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
-  const { first, second, goals, changed, same, noise } = pair;
+  const { first, second, goals, changed, noise } = pair;
   const columns = useMemo(() => decisionColumns(names, noise), [names, noise]);
   const goalText = ({ objective }: typeof first, floor: number) =>
     objective === null ? UNDEFINED : planNumber(objective, floor);
@@ -220,7 +254,7 @@ function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
   const change = canSubtract ? (second.objective ?? 0) - (first.objective ?? 0) : null;
   return (
     <>
-      <div className="table-wrap">
+      <TableBox label="The goal of the two plans">
         <table className="data-table key-numbers">
           <caption className="visually-hidden">The goal of the two plans</caption>
           <Heads first="Goal" names={names} />
@@ -239,18 +273,20 @@ function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
             </tr>
           </tbody>
         </table>
-      </div>
+      </TableBox>
       {pair.sameGoal === false ? (
         <p>
           The two plans have different goals, so their values cannot be set against each other. This
           run: {goals[0]}. The other: {goals[1]}.
         </p>
       ) : null}
-      <p>
-        {changed.length === 0
-          ? "No decision differs."
-          : `${plural(changed.length, "decision")} ${changed.length === 1 ? "differs" : "differ"}${same === 0 ? "" : `, and ${counted(same)} ${same === 1 ? "is" : "are"} the same`}.`}
-      </p>
+      {pair.sameGoal === null && change !== null ? (
+        <p>
+          The runs do not tell their goals in full, so the difference counts only if both models
+          have the same goal.
+        </p>
+      ) : null}
+      <p>{decisionsText(pair, names)}</p>
       {changed.length > 0 ? (
         <PagedTable
           caption="The decisions that differ, the largest change first"
@@ -273,7 +309,7 @@ function Heads({ first, names }: { first: string; names: Names }) {
             {name}
           </th>
         ))}
-        <th scope="col">Difference: the other from this run</th>
+        <th scope="col">{DIFFERENCE}</th>
       </tr>
     </thead>
   );
@@ -292,14 +328,18 @@ export function firstMeasures(metrics: readonly string[]): string[] {
 /** How the runs were set up, where they are not alike. */
 export function setupText({ summary: one }: Results, { summary: two }: Results): string | null {
   const time = (value: unknown) => (typeof value === "number" ? quantity(value, "s") : UNDEFINED);
+  const level = (value: unknown) => (typeof value === "number" ? confidenceText(value) : UNDEFINED);
   const parts = [
     ["length", "run length", time],
     ["warmup", "settling-in time", time],
-    ["confidence", "confidence level", String],
+    ["confidence", "confidence level", level],
   ] as const;
-  const unlike = parts.flatMap(([key, words, text]) =>
-    one[key] === two[key] ? [] : [`${words} (${text(one[key])} and ${text(two[key])})`],
-  );
+  const unlike = parts.flatMap(([key, words, text]) => {
+    if (one[key] === two[key]) return [];
+    const [first, second] = [text(one[key]), text(two[key])];
+    // Two that read alike, such as 100,000 s and 100,100 s, differ by less than is shown.
+    return [`${words} (${first}${first === second ? ", by a little" : ` and ${second}`})`];
+  });
   return unlike.length === 0 ? null : `The runs differ in their ${unlike.join(", ")}.`;
 }
 
@@ -352,7 +392,7 @@ function Measures({ shown, other, names }: { shown: Results; other: Results; nam
           ))}
         </fieldset>
       </details>
-      <div className="table-wrap">
+      <TableBox label="The chosen measures of the two runs">
         <table className="data-table key-numbers">
           <caption className="visually-hidden">The chosen measures of the two runs</caption>
           <Heads first="Measure" names={names} />
@@ -369,7 +409,7 @@ function Measures({ shown, other, names }: { shown: Results; other: Results; nam
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
       <p className="chart-caption">
         These are two runs, not two options of one. Likely ranges that are apart tell a difference
         that chance alone would hardly give; where they overlap it cannot be told. Two options of
