@@ -1,0 +1,7 @@
+{
+  "cost": 776.1,
+  "gap": 0.03,
+  "seconds": 30,
+  "source": "The optimum listed by CVRPLIB (https://vrp.galgos.inf.puc-rio.br) for distances cut off at one decimal, read on 2026-12-26",
+  "milestone": "M33"
+}

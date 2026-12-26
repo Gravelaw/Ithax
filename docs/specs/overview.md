@@ -18,6 +18,8 @@ Nine build specs, one per tab, plus a build guide for coding sessions. Each spec
 | 8 Blending, generic modules and industry packs | Modules for blending, a recipe sheet, rule sets a user owns, packs for metals and paint. First draft | After the beta (M26b, M26c) | Its design note, #856 |
 | 9 Add-ons | Optional engines installed from the app: catalogue, install, removal, a carried file. First draft | After release 1.0 (M51) | M35 |
 
+Each new domain from M33 on has a spec of its own in `domains/`: [routing](domains/routing.md), a first draft (M33).
+
 Phase 1 closes as Phase 1a, with release v0.1.0 (owner decisions F1 and F7, 2026-11-13). Phase 3a, between Phases 3 and 4, is the performance phase (C4). New items from specs 5 to 7 go to Phase 3, 3a or 4 (F3). Spec 0 "Scope and build order" holds the full phase table.
 
 ## Research rule
@@ -59,6 +61,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 
 ## Changes in this version
 
+- 2026-12-26 (#627): "What is here" names the folder of domain specs, with routing as its first.
 - 2026-12-25: spec 9, add-ons, is added as a first draft, and the physics row names the guide's milestones (`docs/decisions/2026-12-25-every-domain-planned.md`).
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the platform row says that Windows runs natively.
 - 2026-12-25: spec 8, blending, generic modules and industry packs, is added as a first draft (expert council, `docs/research/council-2026-12-25/README.md`).
