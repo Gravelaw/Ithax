@@ -1,11 +1,23 @@
 /**
  * The PDF writer, read back by an independent reader (Mozilla's pdf.js, a development
- * dependency): every page holds every footer item, the text wraps inside the page, and
- * characters outside WinAnsi are written as "?".
+ * dependency): every page holds every footer item, the text wraps inside the page, the fonts and
+ * pictures are in the file (issue 270), and a character the font lacks is written plainly.
  */
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { fetchFont } from "../test/faces";
 import { readPdf } from "../test/readPdf";
-import { type Block, makePdf, PAGE_WIDTH, textWidth, winAnsi, wrap } from "./pdf";
+import {
+  type Block,
+  columnWidths,
+  makePdf,
+  PAGE_WIDTH,
+  type Picture,
+  TEXT_WIDTH,
+  textWidth,
+  wrap,
+} from "./pdf";
+import { type Faces, readWoff } from "./pdfFont";
+import { reportFaces } from "./reportFonts";
 
 const FOOTER = [
   "Model: Coffee shop",
@@ -16,13 +28,29 @@ const FOOTER = [
   "Simulation results are estimates and carry no warranty.",
 ];
 
+let faces: Faces;
+beforeAll(async () => {
+  vi.stubGlobal("fetch", fetchFont);
+  faces = await reportFaces();
+  vi.unstubAllGlobals();
+});
+
+const pdf = async (blocks: readonly Block[], footer = FOOTER) =>
+  readPdf(await makePdf(blocks, footer, "Results", faces));
+
+/** A picture `lines` high for its 100 pixels of width, on the whole width of the text. */
+const picture = (lines: number, more: Partial<Picture> = {}): Picture => ({
+  ...{ pixels: new Uint8Array(300 * lines).fill(200), columns: 100, lines },
+  ...{ width: TEXT_WIDTH, ...more },
+});
+
 describe("the PDF writer", () => {
   it("puts every footer item on every page of a long report", async () => {
     const blocks: Block[] = Array.from({ length: 150 }, (_, index) => ({
       text: `Line ${index}: till.wait.mean is 4.46 min, likely range ± 0.163 min (a long line that has to wrap because it does not fit on one line of an A4 page at eleven points)`,
       size: 11,
     }));
-    const pages = await readPdf(makePdf(blocks, FOOTER, "Results"));
+    const pages = await pdf(blocks);
     expect(pages.length).toBeGreaterThan(2);
     pages.forEach((page, index) => {
       for (const item of FOOTER) expect(page.text).toContain(item);
@@ -33,22 +61,85 @@ describe("the PDF writer", () => {
     expect(pages.map((page) => page.text).join(" ")).toContain("Line 149:");
   });
 
-  it("writes WinAnsi characters and escapes, and '?' for the others", async () => {
-    const [page] = await readPdf(
-      makePdf([{ text: "A (b) \\ c ± 2 – é € − 漢", size: 11, bold: true }], ["F"], "T (1)"),
-    );
-    expect(page?.text).toContain("A (b) \\ c ± 2 – é € - ?");
-    expect(winAnsi("漢")).toBe(63);
-    expect(winAnsi("€")).toBe(0x80);
+  it("embeds the fonts it writes with, and no other", async () => {
+    const [plain] = await pdf([{ text: "Plain", size: 11 }]);
+    expect(plain?.fonts).toEqual([{ name: "AtkinsonHyperlegibleNext-Regular", isEmbedded: true }]);
+    const [mixed] = await pdf([{ text: "Łódź", size: 11, bold: true }]);
+    // The reader gives the letters of each font as a text of its own.
+    expect(mixed?.text.replaceAll(" ", "")).toContain("Łódź");
+    expect(mixed?.fonts.map(({ name }) => name).sort()).toEqual([
+      "AtkinsonHyperlegibleNext-Bold",
+      "AtkinsonHyperlegibleNext-BoldExt",
+      "AtkinsonHyperlegibleNext-Regular",
+    ]);
+    expect(mixed?.fonts.every(({ isEmbedded }) => isEmbedded)).toBe(true);
+  });
+
+  it("writes what the font has, and stands in for what it lacks", async () => {
+    const [page] = await pdf([{ text: "A (b) \\ c ± 2 – é € − a → b ≤ 漢 😀", size: 11 }]);
+    expect(page?.text).toContain("A (b) \\ c ± 2 – é € − a -> b <= ? ?");
   });
 
   it("wraps at spaces, cuts a word too long for a line, and keeps empty lines", () => {
-    expect(wrap("a b", 11, 1000)).toEqual(["a b"]);
+    const { regular, bold } = faces;
+    expect(wrap("a b", 11, 1000, regular)).toEqual(["a b"]);
     const long = "x".repeat(200);
-    const cut = wrap(long, 11, 100);
+    const cut = wrap(long, 11, 100, regular);
     expect(cut.join("")).toBe(long);
-    for (const line of cut) expect(textWidth(line, 11)).toBeLessThanOrEqual(100);
-    expect(wrap("one\n\ntwo", 11, 100)).toEqual(["one", "", "two"]);
-    expect(textWidth("a", 10, true)).toBeGreaterThan(textWidth("a", 10));
+    for (const line of cut) expect(textWidth(line, 11, regular)).toBeLessThanOrEqual(100);
+    expect(wrap("one\n\ntwo", 11, 100, regular)).toEqual(["one", "", "two"]);
+    expect(wrap("漢漢", 11, 1, regular)).toEqual(["漢", "漢"]);
+    expect(textWidth("a", 10, bold)).toBeGreaterThan(textWidth("a", 10, regular));
+  });
+
+  it("shares a table's width by what its columns hold", () => {
+    const measure = (text: string) => text.length;
+    expect(columnWidths([["ab", "abcd"], ["a"]], 100, measure)).toEqual([14, 16]);
+    const [name = 0, text = 0] = columnWidths([["ab", "word ".repeat(40)]], 60, measure);
+    expect(name).toBe(14);
+    expect(name + text).toBeCloseTo(60);
+    const words = columnWidths([["x".repeat(90), "y".repeat(90)]], 60, measure);
+    expect(words.reduce((sum, width) => sum + width)).toBeCloseTo(60);
+  });
+
+  it("repeats a table's head on each page, and holds it in the page", async () => {
+    const rows = Array.from({ length: 90 }, (_, at) => [`row ${at}`, "a value ".repeat(15), "end"]);
+    const pages = await pdf([{ head: ["Name", "What it is", "Last"], rows }]);
+    expect(pages.length).toBeGreaterThan(2);
+    for (const { text, items } of pages) {
+      expect(text).toContain("Name What it is Last");
+      for (const { x, width } of items) expect(x + width).toBeLessThanOrEqual(PAGE_WIDTH - 50);
+    }
+    expect(pages.at(-1)?.text).toContain("row 89");
+  });
+
+  it("holds a picture, smaller where that keeps it on the page", async () => {
+    const filled: Block = { text: "\n".repeat(25), size: 11 };
+    const [one, other] = await pdf([filled, picture(70, { canShrink: true }), picture(70)]);
+    const [first] = one?.pictures ?? [];
+    expect(first?.width).toBeLessThan(TEXT_WIDTH);
+    expect((first?.height ?? 0) / (first?.width ?? 1)).toBeCloseTo(0.7);
+    expect(other?.pictures[0]?.width).toBeCloseTo(TEXT_WIDTH);
+    // One taller than a page is made to fit it.
+    const [tall] = await pdf([picture(400)]);
+    expect(tall?.pictures[0]?.height).toBeLessThan(700);
+  });
+
+  it("keeps a heading with what it is of, and begins a page where asked", async () => {
+    const heading: Block = { text: "Heading", size: 14, bold: true, keep: true };
+    const pages = await pdf([
+      { text: "\n".repeat(30), size: 11 },
+      heading,
+      picture(60),
+      { text: "Apart", size: 11, page: true },
+    ]);
+    expect(pages).toHaveLength(3);
+    expect(pages[0]?.text).not.toContain("Heading");
+    expect(pages[1]?.text).toContain("Heading");
+    expect(pages[2]?.text).toContain("Apart");
+  });
+
+  it("refuses a file that is no WOFF", async () => {
+    await expect(readWoff(new Uint8Array(64), "This")).rejects.toThrow("This is not a WOFF file");
   });
 });

@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- The PDF of a run's results holds its fonts and charts. Its first page has the answer, the options
+  side by side and what was modelled, and its last pages list the inputs and where each comes
+  from (#270).
 - Runs can go to another computer from the interface: Settings has the remote host's fields and
   checks that it can run your models, and "Run on" beside Run chooses it (#591).
 - Results sets another run beside the one shown: two plans by their goal and the decisions that

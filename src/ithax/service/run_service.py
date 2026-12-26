@@ -800,6 +800,18 @@ class RunService:
             raise unreadable
         return built.model
 
+    def ran(self, rid: str) -> dict[str, Any]:
+        """``{model}`` of run ``rid``, in any state: the model as the run read it, which the
+        project's own may have moved on from; 404 with E185 when it cannot be read (#270)."""
+        folder, _ = self.find(rid)
+        try:
+            document = read_json(read_model_file(folder / MODEL_FILE), unique_keys=True)
+        except (OSError, ValueError):  # over the size limit, or the strict reader's refusal
+            document = None
+        if not isinstance(document, dict):
+            raise _not_found(f"The {MODEL_FILE} of the run '{rid}' cannot be read.")
+        return {"model": document}
+
     def _summary_file(self, rid: str, folder: Path) -> object:
         try:
             return read_json_file(folder / SUMMARY_FILE)

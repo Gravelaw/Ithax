@@ -434,6 +434,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
     "model beside a run's": {"servers in a line": (_servers, 40)},
     "model asked about": {"servers in a line": (_servers, 40)},
     "model that ran": {"servers in a line": (_servers, 40)},
+    "model shown of a run": {"servers in a line": (_servers, 40)},
     "template's model.json": {"servers in a line": (_servers, 40)},
     "projects.json": {"projects": (_projects, 100)},
     "project-notes.json": {"notes": (_notes, 100)},

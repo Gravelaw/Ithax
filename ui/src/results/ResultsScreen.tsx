@@ -46,10 +46,9 @@ import { KeyNumbers } from "./KeyNumbers";
 import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
 import { goalOf, Plans } from "./Plan";
-import { makePdf } from "./pdf";
 import { RepeatRuns } from "./RepeatRuns";
 import { RunNews } from "./RunNews";
-import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
+import { findingText, headline, NO_FINDINGS_YET, ruleName } from "./report";
 import { ShowAsTable } from "./ShowAsTable";
 import { SpreadTable } from "./SpreadTable";
 import { StationTime } from "./StationTime";
@@ -304,6 +303,7 @@ function Shown({
   const units = useMemo(() => unitsOf(summary), [summary]);
   const searches = searchesOf(summary);
   const footer = footerOf(summary, run);
+  const { settings } = useSettings();
   const exports = usePendingRequest();
   const [exportProblem, setExportProblem] = useState<ApiResult<unknown> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -340,10 +340,17 @@ function Shown({
     });
   const pdf = () =>
     exportWith(async () => {
-      const title = typeof summary.model === "string" ? summary.model : rid;
-      const bytes = makePdf(reportBlocks(summary, findings, issues), footer, `Results: ${title}`);
-      saveFile(new Blob([bytes as BlobPart], { type: "application/pdf" }), `${rid}.pdf`);
-      return null;
+      const { resultsPdf } = await import("./exportPdf");
+      const isColourBlindSafe = settings.interface.colour_blind_charts;
+      const result = await resultsPdf({
+        ...{ client, run, body, isColourBlindSafe },
+        repeats: replications,
+      });
+      if (result.kind === "ok") {
+        const file = new Blob([result.data as BlobPart], { type: "application/pdf" });
+        saveFile(file, `${fileName(project)} ${rid}.pdf`);
+      }
+      return result;
     });
   const zip = () =>
     exportWith(async () => {

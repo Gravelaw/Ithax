@@ -135,7 +135,7 @@ Contrast while dimmed: no block or text is ever dimmed by opacity. Learn mode hi
 - **Smallest text is 12 px** (block type line, port labels, results footer) at 100%. Body text is 14 px.
 - **Text-size setting:** 100%, 125%, 150%, 175%, 200% (Settings, "Appearance"). It scales the root font size; blocks grow with their text, so nothing is clipped. The room between blocks grows with them, so none overlap (`docs/decisions/2026-12-25-the-drawing-grows-with-the-text.md`). At 200% the canvas fits fewer blocks per screen; zoom compensates.
 - **The canvas zoom is separate from text size.** Zoom changes the drawing; text size changes the interface. Both apply to block text.
-- **Results PDF** uses 10 pt minimum for the footer and 11 pt for body text.
+- **Results PDF** uses 10 pt minimum for the footer, tables and notes, and 11 pt for body text; a chart's own text is about 9 pt, and its numbers are in the text too.
 
 ## Screen readers
 
