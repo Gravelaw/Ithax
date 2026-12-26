@@ -1,4 +1,4 @@
-/** Which experiment Run takes (spec 3 "Canvas behaviour", Run): the top bar's picker. */
+/** Which experiment Run takes (spec 3 "Canvas behaviour", Run): the picker of the run's options. */
 import type { Experiment } from "../api/types";
 
 /** The experiment shown: the one chosen, else `base`, else the first. */

@@ -87,7 +87,7 @@ test.describe("with a host in use", () => {
         window.location.hash = hash;
       }, `#/${screen}/${id}`);
     const start = async () => {
-      const button = page.getByRole("banner").getByRole("button", { name: "Run" });
+      const button = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
       await expect(button).not.toHaveAttribute("aria-disabled", "true");
       await button.click();
       await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
@@ -98,6 +98,7 @@ test.describe("with a host in use", () => {
     };
 
     await open("canvas");
+    await page.getByRole("button", { name: "Run options" }).click();
     const picker = page.getByRole("combobox", { name: "Run on" });
     await expect(picker).toHaveValue("local");
     await page.screenshot({ path: info.outputPath("canvas.png") });

@@ -358,3 +358,47 @@ test("a refit waits while a button is down, and for no release that never comes"
   await page.mouse.move(400, 500);
   await expect.poll(view).not.toBe(before);
 });
+
+for (const textSize of [100, 200]) {
+  test(`the run's options open over the drawing at ${textSize}% text`, async ({
+    page,
+    service,
+  }, info) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, service, { template: "clinic_patient_flow", textSize });
+    const button = page.getByRole("button", { name: "Run options" });
+    const places = () =>
+      page.locator(".canvas-tools button:not(#run-reason)").evaluateAll((all) =>
+        all.map((each) => {
+          const { left, top } = each.getBoundingClientRect();
+          return [left, top];
+        }),
+      );
+    const before = await places();
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const options = page.getByRole("group", { name: "Run options" });
+    await expect(options).toBeInViewport({ ratio: 1 });
+    await expect(options.getByRole("combobox", { name: "Experiment" })).toBeVisible();
+    await options.getByRole("combobox", { name: "Fidelity" }).selectOption("sketch");
+    await expect(page.getByText("Next run: Sketch")).toBeVisible();
+    await expect(page.locator("#run-reason")).toHaveCount(0);
+    // Nothing the user may press next has moved, where the bar has room for the words on its line.
+    if (textSize === 100) expect(await places()).toEqual(before);
+    // A press inside keeps it open: on a word, which focuses its field, and round the fields.
+    await options.locator("label > span").first().click();
+    await expect(options.getByRole("combobox", { name: "Experiment" })).toBeFocused();
+    await options.click({ position: { x: 60, y: 8 } });
+    await expect(options).toBeVisible();
+    await page.screenshot({ path: info.outputPath("options.png") });
+    const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+    expect(violations).toEqual([]);
+    // Escape belongs to the options first; a press on the drawing closes them too.
+    await page.keyboard.press("Escape");
+    await expect(options).toBeHidden();
+    await expect(button).toBeFocused();
+    await button.click();
+    await page.locator(".react-flow__pane").click({ position: { x: 500, y: 40 } });
+    await expect(options).toBeHidden();
+  });
+}

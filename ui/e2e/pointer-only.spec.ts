@@ -228,7 +228,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await rail(page, "Model").click();
   await settled(page);
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
-  const run = page.getByRole("banner").getByRole("button", { name: "Run" });
+  const run = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
   await expect(run).not.toHaveAttribute("aria-disabled", "true");
   await run.click();
   await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();

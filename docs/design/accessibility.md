@@ -69,7 +69,7 @@ Canvas shortcuts work only while the canvas has focus (WCAG 2.1.4). Every action
 | Pan (nothing selected, and no item reached with Tab) | Arrow keys | |
 | Open the context menu | Shift+F10 or the Menu key | |
 | Show the model's facts and parameters (#1064) | Tab to the project's name in the top bar, Enter; Escape closes them | |
-| Choose the experiment, the fidelity or where to run (M21c, #1064) | Tab to "Run options" beside Run, Enter; Escape closes it | Run |
+| Choose the experiment, the fidelity or where to run (#1064) | Tab to "Run options" beside Run, Enter; Escape closes it | Run |
 | Show the names of the block types (#1064) | F6 to the strip, Tab to "Show names", Enter | Add |
 | Resize a pane | Tab to its divider, then an arrow key (Shift with it for a larger step), Home or End; Enter collapses and restores | |
 | Go to the problems list | F6 to it, or activate the "N errors" link that starts the top bar | Validate, Run |
@@ -106,7 +106,7 @@ WCAG 2.5.7 asks that anything done by dragging can also be done with single poin
 Within the window, F6 and Shift+F6 cycle through the regions; Tab moves within a region. The order is the reading order of the layout (`design-system.md`, "Spacing and layout"):
 
 1. Navigation rail (arrow keys between screens; Enter opens one)
-2. Top bar: project name (a button that shows the model, #1064), the reason Run waits (a link to the errors), save state, Undo, Redo, experiment picker (until M21c), Run, Run options (from M21c). The reason is drawn and visited first, so that what follows it keeps its place as it comes and goes; Run names it as its description (#799)
+2. Top bar: project name (a button that shows the model, #1064), the reason Run waits (a link to the errors), save state, Undo, Redo, Run, Run options. The reason is drawn and visited first, so that what follows it keeps its place as it comes and goes; Run names it as its description (#799)
 3. Palette (Canvas screen; a strip: "Show names", then one button a block type, each with the type's name; opened to names it is as follows, #1064): filter box, the Kind picker, the Order picker, then block types by group (or in one list, in the A to Z and most-used orders)
 4. Canvas: blocks in model order (the order of `components`), then connections in model order. Model order, not position, so the order is stable while blocks move
 5. Side panel, when shown (only for a selection, a lesson, a review or the model, #1064): the selection's issues, then its fields from top to bottom

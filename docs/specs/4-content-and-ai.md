@@ -75,7 +75,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
   "Make the change" sends those edits as one batch, one undo step, under the Canvas's Save rule: the same change the template test makes.
   The change counts as made when the model shown holds every value the edits set (`set_parameter`, `set_setting` and `set_path` are compared by value; an edit of another kind counts once "Make the change" has been accepted), so a change made by hand counts and an undo takes it back.
   "What do you think will happen?" lists the choices of `### Prediction`, one to pick, in the file's order.
-  The card's Run is available once the change is made, a choice is picked and the Canvas's Run rule allows a run; it runs the template's `experiment` (none for an `optimization` model), whatever the top bar's picker shows, and opens the Run monitor.
+  The card's Run is available once the change is made, a choice is picked and the Canvas's Run rule allows a run; it runs the template's `experiment` (none for an `optimization` model), whatever "Run options" shows, and opens the Run monitor.
 - **After the run.** Results of that run show, above the headline card, the choice picked when the run was started ("You predicted: …"), whether it is the right one or which one is, and the `### Explanation` text, with "Try another lesson" (Home, ending the lesson) and "Back to the canvas".
   The right choice is shown only there, after the run.
 - **Run it** (planned for M21c; `docs/decisions/2026-12-17-ux-redesigns.md`).

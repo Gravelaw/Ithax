@@ -9,14 +9,15 @@ import type { ApiClient } from "../../api/client";
 import type { ComponentType, Model, Project } from "../../api/types";
 import type { Route } from "../../app/router";
 import { Pane } from "../../panes/Pane";
-import { ExperimentPicker, experimentShown } from "../ExperimentPicker";
+import { experimentShown } from "../ExperimentPicker";
 import { ModelFrame } from "../ModelFrame";
 import { experiments, issueComponent } from "../model";
 import { useModelKeys } from "../modelKeys";
 import { notationOf } from "../notations/registry";
 import { ProblemsList } from "../ProblemsList";
 import { MarkChip } from "../ReviewParts";
-import { RunTargetPicker, targetSent, useRunTarget } from "../RunTarget";
+import { NextRun, RunOptions } from "../RunOptions";
+import { targetSent, useRunTarget } from "../RunTarget";
 import { type Change, changeKind } from "../review";
 import { type CanvasSession, marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun } from "../Toolbar";
@@ -111,6 +112,8 @@ export function OutlineScreen({
   const shownRows = { chosen, asked, marks, onShow: show };
   const heading = useRef<HTMLHeadingElement>(null);
   useAsked(shownRows, HEADING, heading);
+  const hasOptions = notation.noExperiments === null;
+  const choice = { model, experiments: { listed, shown, onChoose: setExperiment }, where };
 
   return (
     <ModelFrame
@@ -120,20 +123,20 @@ export function OutlineScreen({
       toolbar={toolbar}
       heading="Model"
       reason={(now) => (
-        <RunReason
-          state={now}
-          onErrors={() => document.getElementById("problems-heading")?.closest("section")?.focus()}
-        />
+        <>
+          <RunReason
+            state={now}
+            onErrors={() =>
+              document.getElementById("problems-heading")?.closest("section")?.focus()
+            }
+          />
+          {hasOptions ? <NextRun {...choice} /> : null}
+        </>
       )}
       tools={({ state: now }) => (
         <>
-          {notation.noExperiments === null ? (
-            <>
-              <ExperimentPicker listed={listed} shown={shown} onChoose={setExperiment} />
-              <RunTargetPicker choice={where} model={model} />
-            </>
-          ) : null}
           <RunButton state={now} onRun={run} />
+          {hasOptions ? <RunOptions {...choice} /> : null}
         </>
       )}
       onShow={showChange}

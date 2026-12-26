@@ -48,7 +48,8 @@ function whole(value: unknown, low: number, fallback: number): number {
   return typeof value === "number" && Number.isInteger(value) && value >= low ? value : fallback;
 }
 
-function isSketch(model: Model): boolean {
+/** Whether a run of `model` is a sketch: a quick preview of an answer. */
+export function isSketch(model: Model): boolean {
   return fields(model.run)?.fidelity === "sketch";
 }
 

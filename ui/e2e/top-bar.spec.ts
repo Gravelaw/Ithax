@@ -50,17 +50,21 @@ for (const screen of ["canvas", "experiment"]) {
               ? 1
               : one.at.left - other.at.left,
         )
-        .map(({ each }) => each.id || each.textContent),
+        .map(({ each }) => each.id || each.textContent || each.getAttribute("aria-label")),
     );
     expect(drawn.length).toBeGreaterThan(2);
     expect(drawn[0]).toBe("run-reason");
-    expect(drawn.at(-1)).toBe("Run");
+    expect(drawn.at(-1)).toBe(screen === "canvas" ? "Run options" : "Run");
     await page.locator("#run-reason").focus();
     const visited: string[] = [];
     for (const _ of drawn) {
       visited.push(
         await page.evaluate(
-          () => document.activeElement?.id || document.activeElement?.textContent || "",
+          () =>
+            document.activeElement?.id ||
+            document.activeElement?.textContent ||
+            document.activeElement?.getAttribute("aria-label") ||
+            "",
         ),
       );
       await page.keyboard.press("Tab");

@@ -77,7 +77,7 @@ export async function isTemplate(page: Page, service: Service, id: string, templ
   const validated = await service.api("POST", `/v1/projects/${id}/validate`);
   expect((validated.body as { issues: unknown[] }).issues).toEqual([]);
 
-  await page.getByRole("banner").getByRole("button", { name: "Run" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toBeVisible();

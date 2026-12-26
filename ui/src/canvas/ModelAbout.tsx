@@ -1,6 +1,6 @@
 /**
  * What the side panel says of the model when nothing is selected (issue 845; spec 3 "Canvas
- * behaviour", The side panel): its name, its question, how long the experiment in the top bar
+ * behaviour", The side panel): its name, its question, how long the experiment chosen for Run
  * runs, the key measure and the answer of the last run that is done.
  *
  * The question is the model's description, of which the first sentence is shown and the rest on
@@ -144,7 +144,7 @@ export function ModelAbout({
   model: Model;
   /** The project's name, for a model that has none. */
   fallback: string;
-  /** The experiment chosen in the top bar. */
+  /** The experiment chosen for Run. */
   experiment: Experiment | undefined;
   answer: LastAnswer | "none" | null;
   projectId: string;

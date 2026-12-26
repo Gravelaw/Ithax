@@ -120,6 +120,8 @@ async function rejected(name: RegExp, sent: () => number): Promise<string | null
   // An outline makes no edit of its own.
   if (document.querySelector(".outline-screen") !== null) return null;
   const before = sent();
+  const options = screen.queryByRole("button", { name: /^Run options/ });
+  if (options?.getAttribute("aria-expanded") === "false") fireEvent.click(options);
   const fidelity = screen.queryByLabelText<HTMLSelectElement>("Fidelity");
   if (fidelity !== null) {
     const value = fidelity.value === "sketch" ? "standard" : "sketch";

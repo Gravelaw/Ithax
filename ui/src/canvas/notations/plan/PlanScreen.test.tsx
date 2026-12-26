@@ -2,7 +2,7 @@
  * The Canvas screen of an optimization model (spec 3 "Canvas behaviour", Optimization
  * models; `docs/design/wireframes/09-optimization.svg`), against the fake service.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Issue, Model, Project } from "../../../api/types";
@@ -92,6 +92,8 @@ describe("the Table view of a plan", () => {
     expect(box("Coefficient of tables in wood")).toHaveValue("20");
     expect(screen.getByText("Maximize 45 × chairs + 80 × tables")).toBeVisible();
     await settled(toolbar);
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Run options" }));
+    expect(within(toolbar).getByRole("group")).toHaveTextContent("Runs go on this computer.");
     expect(within(toolbar).queryByRole("combobox")).toBeNull();
     expect(within(toolbar).getByRole("button", { name: "Run" })).not.toHaveAttribute(
       "aria-disabled",
