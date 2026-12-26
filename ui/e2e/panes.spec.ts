@@ -179,7 +179,8 @@ for (const [name, textSize, size] of [
     // The check is answered only once the view is settled, so the list opens after it.
     const flow = page.locator(".canvas-flow");
     await page.route("**/validate", async (route) => {
-      await expect(flow).toHaveAttribute("data-fitted", "true");
+      await expect(flow).toHaveAttribute("data-fitted", "early");
+      await expect(page.locator(".react-flow__node").first()).toBeVisible();
       await route.continue();
     });
     const pid = await open(page, service, { problems: { size } }, textSize);

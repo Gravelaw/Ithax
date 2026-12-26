@@ -1119,7 +1119,8 @@ export function GraphCanvas({
             ref={area}
             className="canvas-flow"
             data-region="canvas"
-            data-fitted={fitted}
+            // "early" is shown too: the check has not come, and the view may be fitted again.
+            data-fitted={opened && guessed ? "early" : fitted}
             aria-label="Canvas"
             tabIndex={-1}
             onKeyDownCapture={onCanvasKey}
