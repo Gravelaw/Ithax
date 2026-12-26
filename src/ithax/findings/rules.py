@@ -67,6 +67,7 @@ from ithax.findings.display import (
     scaled,
     value_text,
 )
+from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.model import Component, JsonValue, Model, ParameterType, ParameterValue, ParamRef
 from ithax.model.units import Quantity
 from ithax.model.validation import load_issues, ran_case, unsure_servers
@@ -245,6 +246,8 @@ def _of_the_time(component: str, varying: set[str]) -> str:
 ALWAYS_BUSY = 0.95
 #: The share of the items lost from which a run says so (#1022).
 LOST_SHARE = 0.05
+#: The measures of items that leave without being served.
+LOSSES = ("discarded", "reneged")
 
 
 def _mean(metrics: Metrics, metric: str) -> float | None:
@@ -392,7 +395,9 @@ def _lost(metrics: Metrics, blocks: Sequence[Component]) -> list[tuple[str, str,
     """Each block that lost items: its id, the measure and how many a second."""
     found = []
     for item in blocks:
-        for measure in ("discarded", "reneged"):
+        for measure in LOSSES:
+            if measure not in PROCESS_TYPES[item.type].metrics:
+                continue
             rate = _mean(metrics, f"{item.id}.{measure}")
             if rate:
                 found.append((item.id, measure, rate))
