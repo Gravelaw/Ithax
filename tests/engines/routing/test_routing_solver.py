@@ -1,0 +1,287 @@
+"""The routing core against every plan there is (``docs/specs/domains/routing.md``; #627).
+
+``cheapest`` tries each way to share a few stops between the vehicles and each order, with the
+start of each route chosen for the least cost. It shares no code with the product: it drives a
+route from the problem's own numbers."""
+
+import math
+from collections.abc import Iterator
+from itertools import pairwise, permutations
+from random import Random
+
+import numpy as np
+import pytest
+
+from ithax.engines.routing.plan import PlanBroken, plan_of
+from ithax.engines.routing.problem import Depot, Problem, Stop, Table, Vehicle
+from ithax.engines.routing.solver import solve, solver_version
+
+
+def drive(problem: Problem, kind: int, order: tuple[int, ...], start: float) -> float | None:
+    """What the route costs from ``start``, or ``None`` when it breaks a limit."""
+    vehicle, base = problem.vehicles[kind], len(problem.depots)
+    names = [depot.id for depot in problem.depots]
+    path = [names.index(vehicle.start), *(base + k for k in order), names.index(vehicle.end)]
+    legs = list(pairwise(path))
+    times = problem.travel(vehicle)
+    clock, way = start, sum(problem.ways[a, b] for a, b in legs)
+    for (a, b), k in zip(legs, order, strict=False):
+        stop = problem.stops[k]
+        clock = max(clock + times[a, b], stop.earliest)
+        if clock > (math.inf if stop.latest is None else stop.latest) + 1e-9:
+            return None
+        clock += stop.service
+    clock += times[legs[-1]]
+    pairs = [
+        (sum(problem.stops[k].demand for k in order), vehicle.capacity),
+        (way, vehicle.max_distance),
+        (clock, vehicle.latest),
+        (clock - start, vehicle.max_time),
+        (vehicle.earliest, start),
+    ]
+    if any(limit is not None and value > limit + 1e-9 for value, limit in pairs):
+        return None
+    return float(
+        vehicle.fixed_cost + vehicle.distance_cost * way + vehicle.time_cost * (clock - start)
+    )
+
+
+def route_cost(problem: Problem, kind: int, order: tuple[int, ...]) -> float:
+    """The least the route costs. Its time out bends only where a stop is reached as its window
+    opens or closes, so those starts are enough."""
+    vehicle, base = problem.vehicles[kind], len(problem.depots)
+    times, starts, passed = problem.travel(vehicle), [vehicle.earliest], 0.0
+    here = [depot.id for depot in problem.depots].index(vehicle.start)
+    for k in order:
+        stop = problem.stops[k]
+        passed += times[here, base + k]
+        starts += [end - passed for end in (stop.earliest, stop.latest) if end is not None]
+        passed, here = passed + stop.service, base + k
+    costs = [drive(problem, kind, order, start) for start in starts]
+    return min((cost for cost in costs if cost is not None), default=math.inf)
+
+
+def shares(count: int, vehicles: int) -> Iterator[tuple[tuple[int, ...], ...]]:
+    """Every way to give ``count`` stops to ``vehicles``, in every order."""
+    for order in permutations(range(count + vehicles - 1)):
+        routes: list[list[int]] = [[]]
+        for item in order:
+            if item < count:
+                routes[-1].append(item)
+            else:
+                routes.append([])
+        yield tuple(map(tuple, routes))
+
+
+def cheapest(problem: Problem) -> float:
+    kinds = [k for k, vehicle in enumerate(problem.vehicles) for _ in range(vehicle.count)]
+    known: dict[tuple[int, tuple[int, ...]], float] = {}
+    best = math.inf
+    for routes in set(shares(len(problem.stops), len(kinds))):
+        total = 0.0
+        for kind, order in zip(kinds, routes, strict=True):
+            if order:
+                if (kind, order) not in known:
+                    known[kind, order] = route_cost(problem, kind, order)
+                total += known[kind, order]
+        best = min(best, total)
+    return best
+
+
+def table(rng: Random, size: int) -> Table:
+    ways = np.array([[rng.randint(1, 30) for _ in range(size)] for _ in range(size)], np.float64)
+    np.fill_diagonal(ways, 0)
+    return ways
+
+
+def random_problem(rng: Random) -> Problem:
+    """Four stops, two depots and two kinds of vehicle, some limits tight and some absent."""
+    straight = rng.random() < 0.5
+
+    def maybe(value: float, chance: float = 0.5) -> float | None:
+        return value if rng.random() < chance else None
+
+    stops = []
+    for k in range(4):
+        opens = rng.choice([0, 0, rng.randint(1, 60)])
+        stops.append(
+            Stop(
+                f"s{k}",
+                demand=rng.randint(0, 9) / 10,
+                x=rng.randint(-20, 20),
+                y=rng.randint(-20, 20),
+                service=rng.choice([0, 5, 2.5]),
+                earliest=opens,
+                latest=maybe(opens + rng.randint(0, 60)),
+            )
+        )
+    vehicles = tuple(
+        Vehicle(
+            f"v{k}",
+            start=rng.choice("ab"),
+            end=rng.choice("ab"),
+            count=2 - k,
+            capacity=maybe(rng.randint(8, 20) / 10, 0.7),
+            earliest=rng.choice([0, 10]),
+            latest=maybe(rng.randint(60, 200)),
+            max_distance=maybe(rng.randint(40, 120)),
+            max_time=maybe(rng.randint(40, 120)),
+            fixed_cost=rng.choice([0, 0, 25]),
+            distance_cost=rng.choice([1, 2]),
+            time_cost=rng.choice([0, 0, 1]),
+            speed=rng.choice([0.7, 1, 2]),
+        )
+        for k in range(2)
+    )
+    return Problem(
+        depots=(Depot("a", -5, 0), Depot("b", 5, 5)),
+        stops=tuple(stops),
+        vehicles=vehicles,
+        distances=None if straight else table(rng, 6),
+        times=None if straight else table(rng, 6),
+    )
+
+
+@pytest.mark.parametrize("number", range(60))
+def test_the_plan_is_the_cheapest_there_is(number: int) -> None:
+    problem = random_problem(Random(number))
+    best = cheapest(problem)
+    outcome = solve(problem, seed=number, patience=1_500)
+    if best == math.inf:
+        assert outcome.plan is None
+    else:
+        assert outcome.plan is not None
+        # Prices are searched to a thousandth of the largest.
+        assert best - 1e-6 <= outcome.plan.cost <= best * 1.002
+
+
+def test_the_random_problems_have_both_answers() -> None:
+    answers = [cheapest(random_problem(Random(number))) == math.inf for number in range(60)]
+    assert 5 <= sum(answers) <= 40
+
+
+def small(**vehicle: float) -> Problem:
+    """A square of three stops round a depot, 1 km a side."""
+    return Problem(
+        depots=(Depot("depot"),),
+        stops=(Stop("a", 2, 0, 1000), Stop("b", 3, 1000, 1000), Stop("c", 4, 1000, 0)),
+        vehicles=(Vehicle("van", "depot", "depot", count=3, **vehicle),),
+    )
+
+
+def test_one_round_when_nothing_limits_it() -> None:
+    outcome = solve(small(), patience=200)
+    assert outcome.plan is not None
+    assert outcome.plan.distance == outcome.plan.cost == 4000
+    (route,) = outcome.plan.routes
+    assert {visit.stop for visit in route.visits} == {"a", "b", "c"} and route.load == 9
+    assert outcome.stopped == "patience" and outcome.steps >= 200
+
+
+def test_two_rounds_when_the_load_needs_them() -> None:
+    outcome = solve(small(capacity=5), patience=200)
+    assert outcome.plan is not None
+    assert sorted(route.load for route in outcome.plan.routes) == [4, 5]
+    assert outcome.plan.distance == pytest.approx(2000 + 2000 + math.sqrt(2) * 1000)
+
+
+@pytest.mark.parametrize("size", [1e-6, 1, 1e6])
+def test_the_plan_does_not_depend_on_the_size_of_the_units(size: float) -> None:
+    rng = Random(5)
+    places = [(rng.random(), rng.random(), rng.random()) for _ in range(30)]
+    costs = []
+    for scale in (1.0, size):
+        problem = Problem(
+            depots=(Depot("depot"),),
+            stops=tuple(
+                Stop(f"s{k}", z * scale, x * scale, y * scale) for k, (x, y, z) in enumerate(places)
+            ),
+            vehicles=(Vehicle("van", "depot", "depot", count=9, capacity=2.5 * scale),),
+        )
+        outcome = solve(problem, patience=1_500)
+        assert outcome.plan is not None
+        costs.append(outcome.plan.cost / scale)
+    assert costs[1] == pytest.approx(costs[0], rel=0.02)
+
+
+def test_an_appointment_between_two_units_is_kept() -> None:
+    """A window of one moment, with travel times that are not whole numbers of anything."""
+    stops = (
+        Stop(
+            "a", x=1234.5, y=77.7, service=300, earliest=28_800.123456789, latest=28_800.123456789
+        ),
+        Stop("b", x=-999.9, y=1e5, service=300, earliest=0, latest=43_200),
+    )
+    van = Vehicle("van", "depot", "depot", latest=86_400, speed=13.9)
+    outcome = solve(Problem((Depot("depot"),), stops, (van,)), patience=200)
+    assert outcome.plan is not None
+    first = next(v for v in outcome.plan.routes[0].visits if v.stop == "a")
+    assert first.starts == pytest.approx(28_800.123456789, rel=1e-9)
+
+
+def test_a_limit_met_exactly_is_kept() -> None:
+    """Ten loads of 0.1 fill a vehicle of 1, and a round of 2,000 m passes a limit of 2,000."""
+    stops = tuple(Stop(f"s{k}", 0.1, 100 * k, 0) for k in range(1, 11))
+    van = Vehicle("van", "depot", "depot", capacity=1, max_distance=2000)
+    outcome = solve(Problem((Depot("depot"),), stops, (van,)), patience=300)
+    assert outcome.plan is not None and outcome.plan.distance == 2000
+
+
+def test_no_plan_when_a_stop_is_too_heavy() -> None:
+    outcome = solve(small(capacity=3), patience=3_000)
+    assert outcome.plan is None and outcome.stopped == "patience"
+
+
+def test_the_same_seed_gives_the_same_plan() -> None:
+    problem = small(capacity=5)
+    assert solve(problem, seed=7, patience=300) == solve(problem, seed=7, patience=300)
+
+
+def test_a_search_ends_when_it_is_cancelled_or_out_of_time() -> None:
+    asked: list[bool] = []
+
+    def cancelled() -> bool:
+        asked.append(True)
+        return len(asked) > 5
+
+    outcome = solve(small(), cancelled=cancelled)
+    assert outcome.stopped == "cancelled" and outcome.steps == 5
+    assert solve(small(), time_limit=0).stopped == "time_limit"
+
+
+def test_the_version_is_the_installed_one() -> None:
+    assert solver_version().startswith("0.14.")
+
+
+ONCE = [(0, 0.0, [0, 1, 2])]
+
+
+@pytest.mark.parametrize(
+    ("limits", "routes", "says"),
+    [
+        ({}, [(0, 0.0, [0, 1])], "left out"),
+        ({}, [(0, 0.0, [0, 1]), (0, 0.0, [1, 2])], "left out or visited twice"),
+        ({"capacity": 8}, ONCE, "the load of van is 9"),
+        ({"max_distance": 3999}, ONCE, "the distance of van is 4000"),
+        ({"max_time": 3999, "speed": 1}, ONCE, "the time of van is 4000"),
+        ({"latest": 3999, "speed": 1}, ONCE, "the return of van is 4000"),
+        ({"earliest": 10}, ONCE, "the shift of van is 10"),
+    ],
+)
+def test_a_plan_that_breaks_a_limit_is_refused(
+    limits: dict[str, float], routes: list[tuple[int, float, list[int]]], says: str
+) -> None:
+    with pytest.raises(PlanBroken, match=says):
+        plan_of(small(**limits), routes)
+
+
+def test_a_plan_with_too_many_vehicles_or_a_late_start_is_refused() -> None:
+    with pytest.raises(PlanBroken, match="4 vehicles of van"):
+        plan_of(small(), [(0, 0.0, [0]), (0, 0.0, [1]), (0, 0.0, [2]), (0, 0.0, [])])
+    late = Problem(
+        (Depot("depot"),),
+        (Stop("a", x=100, latest=99),),
+        (Vehicle("van", "depot", "depot", speed=1),),
+    )
+    with pytest.raises(PlanBroken, match="the start at a is 100"):
+        plan_of(late, [(0, 0.0, [0])])

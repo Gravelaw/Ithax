@@ -1,0 +1,93 @@
+# Routing: which vehicle visits which stops, and in what order
+
+> Version 0.1 · first draft, 2026-12-26 (M33, #627) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+
+The first question it answers: "Which van takes which stops tomorrow?"
+
+> **Warning: only the core is built.** `src/ithax/engines/routing/` solves a problem given in Python and passes the benchmarks below.
+> No model file, screen, API route or MCP tool reaches it yet: a `routing` domain needs M35 (#604, #605).
+> "The model file" and "In the app" are drafts, settled when that work starts.
+
+## Scope
+
+- **In:** depots, kinds of vehicle, stops with a demand and a time window, straight-line distances or a table the user gives, on a computer with no network.
+- **Out:** maps, road distances and traffic (the user gives a table); a split delivery; a stop left out for a price; several trips a day for one vehicle; pickups paired with deliveries. PyVRP has the last three, so each can follow when a user asks.
+
+## The problem
+
+Each stop is visited once, by one vehicle, on one route. A route starts at the vehicle's first depot and ends at its last.
+
+| Part | Setting | Meaning | Without it |
+| --- | --- | --- | --- |
+| Depot | place | Where vehicles start and end | |
+| Stop | place, demand | What the stop takes of a vehicle's capacity | Demand 0 |
+| | service | How long the vehicle stays | 0 |
+| | earliest, latest | When service may start. A vehicle that comes sooner waits | Any time |
+| Vehicle kind | count | How many there are. Each makes one route or none | 1 |
+| | start, end | Its depots, which may differ | |
+| | capacity, longest distance, longest time out | Limits of one route | No limit |
+| | shift | The earliest it leaves and the latest it returns | No limit |
+| | speed | Turns distances into times | Needed with any time limit or price on time, unless a table of times is given |
+| | fixed cost, cost of distance, cost of time | What a used vehicle costs. An unused one costs nothing | Distance costs 1 |
+
+- **Distances** are straight lines between coordinates, or a table from each place to each other. A table need not be the same both ways.
+- **Goal:** the least total cost. With the costs left alone, that is the least distance.
+- **Sizes:** up to 1,000 stops, the largest published problems the engine is judged by. A number is 0 or from 10⁻⁹ to 10¹² in base units.
+
+## Whole numbers
+
+PyVRP takes whole numbers only.
+
+- Distance, time and load each get a unit. Limits, windows, services and demands are whole multiples of it where they can be, so ten loads of 0.1 fill a vehicle of 1.
+- What does not fit a unit is rounded by less than a millionth of the largest number: a need up, a limit down. A plan that fits the rounded problem fits the real one. A plan that fits by less than that may be missed.
+- Prices are rounded to a thousandth of the largest, and only guide the search.
+
+## The search
+
+- PyVRP improves a plan step by step. It ends after 10,000 steps with no better plan, or after 30 seconds, whichever is first.
+- The same seed gives the same plan when it ends by steps. It may not when it ends by time, and the answer says which it was.
+- A cancel is seen between two steps, less than 0.2 s apart at 1,000 stops.
+
+## The answer
+
+- For each route: the vehicle, when it leaves and returns, its distance, load and cost, and for each stop when the vehicle comes, starts and leaves. Then the totals.
+- Every number is worked out again from the problem's own numbers, not read from the solver. A plan that breaks a limit by more than a billionth is refused, never shown.
+- **No claim of a proof.** The answer is "the best plan found", never "optimal". With no plan it says "no plan found", never "impossible", unless a check of its own proves it.
+
+## The model file (draft)
+
+`domain: "routing"`, with depots, stops and vehicle kinds as components and the tables in `data/`. M35 decides how a domain describes itself, so no key is fixed here.
+A stop list and a distance table are read from CSV or Excel through the existing data import.
+
+## In the app (draft)
+
+- On Home and the Canvas: stops from a table, and vehicle kinds as a short form.
+- Results: a route plot on plain coordinates, one line for each route, with a table that says the same. No map tiles.
+- With a table of distances and no coordinates, only the table of routes is shown.
+- One template: a day of deliveries for a small firm.
+
+## Benchmarks
+
+| Case | What it checks | Known answer | Allowed |
+| --- | --- | --- | --- |
+| `benchmarks/routing/x_n101_k25` | 100 stops, capacity | 27,591, the optimum CVRPLIB lists | 2% above, in 30 s |
+| `benchmarks/routing/rc208` | 100 stops, capacity and time windows | 776.1, the optimum CVRPLIB lists, distances cut off at one decimal | 3% above, in 30 s |
+
+Measured on 2026-12-26 with ten seeds each, four at once on 4 cores: X-n101-k25 0 to 0.74% above, in 5.0 to 11.5 s; RC208 0 to 1.88% above, in 5.6 to 7.6 s.
+
+## Acceptance tests
+
+- [ ] (M33) PyVRP is pinned, with a licence record, and the licences page lists it and what its wheel compiles in.
+- [ ] (M33) Depots, vehicles, stops, demands, time windows, and straight lines or a table: on random problems of four stops, two depots and two kinds of vehicle, the plan costs what the cheapest of all plans costs, and there is no plan when none exists.
+- [ ] (M33) Both benchmarks pass.
+- [ ] (M33) A plan never breaks a limit, whatever the sizes of the numbers.
+- [ ] (M33) The same seed gives the same plan when the search ends by steps; a cancel ends it.
+- [ ] (M33, needs M35) A `routing` model loads, checks, edits and runs, and every refused model gives an issue with its place.
+- [ ] (M33, needs M35) The API and the MCP tool give the same answer, by a parity test.
+- [ ] (M33, needs M35) Results show the route plot and its table; both work with a keyboard and a screen reader.
+- [ ] (M33, needs M35) One template with a lesson and an expected answer.
+- [ ] (M33, needs M35) Nothing is fetched: a run passes with the network off.
+
+## Changes in this version
+
+- 2026-12-26, version 0.1 (#627): first draft, with the core and its benchmarks built (`docs/decisions/2026-12-26-pyvrp-dependency.md`).

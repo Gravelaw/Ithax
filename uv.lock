@@ -1321,6 +1321,7 @@ dependencies = [
     { name = "pyscipopt" },
     { name = "pysd" },
     { name = "python-multipart" },
+    { name = "pyvrp" },
     { name = "scipy" },
     { name = "simpy" },
     { name = "statsmodels" },
@@ -1371,6 +1372,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.8.0" },
     { name = "python-multipart", specifier = ">=0.0.33" },
+    { name = "pyvrp", specifier = "==0.14.1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17.4" },
     { name = "scipy", specifier = ">=1.17.1" },
     { name = "simpy", specifier = ">=4.1.2" },
@@ -2785,6 +2787,47 @@ wheels = [
 ]
 
 [[package]]
+name = "pyvrp"
+version = "0.14.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib", marker = "sys_platform == 'never'" },
+    { name = "numpy" },
+    { name = "tqdm" },
+    { name = "vrplib" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c2/16/9fbd42abf1f4b0bc6134d1eaa9a76ab605be7fe306c4ada90aaaa17dd33a/pyvrp-0.14.1.tar.gz", hash = "sha256:3e4c4094d4720b0efe88fc73c22cdf732cd487d48e63ea4bfa52010c6a034e0c", size = 721837, upload-time = "2026-10-16T19:10:34.481Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bb/7d/66b01f517be19e96f73f61e3fe4740b2f2b0eff7fcd7396fdef0195887ea/pyvrp-0.14.1-cp312-cp312-macosx_13_0_arm64.whl", hash = "sha256:c6ba064740afbf6e33ef6ca870b7f0fd955f502e0e18fa0a67896c68daeaaf7f", size = 814545, upload-time = "2026-10-16T19:10:27.171Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/3a/3db83fd1472eedacd1dd0686d1c0eddaa96baeb76d81f464f327aba29061/pyvrp-0.14.1-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:037caabf10f420a912a465c2ed7a556fd6af42a9619c71cb6233623fb0c669d7", size = 1111845, upload-time = "2026-10-16T19:10:28.407Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/d3/da1ff5fb3fa9dca4b17700a30b959737281ed5d2e6b03bd5ea2c1d86cb8a/pyvrp-0.14.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:f533035aeb125cd06ff64f4c875210078d44716d8352bd398351be4feb9761c4", size = 1235211, upload-time = "2026-10-16T19:10:19.524Z" },
+    { url = "https://files.pythonhosted.org/packages/27/8f/2fd33f5ba0ae6af7c1e5e8f432f73b9b5a50b1fe389050958264fde2d674/pyvrp-0.14.1-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:bcc7d45a27e48cedec1f1a2a5fac8fde48e52175f3841a4a234f66999e504d44", size = 1934191, upload-time = "2026-10-16T19:10:13.661Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/61/cafb69b7802526c95cdad601be860d9907dd74a6c1167156883253724443/pyvrp-0.14.1-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:da6f213815054f2f196d8dde48076215066f1ebe7a746adb388e55bcf103988b", size = 2073517, upload-time = "2026-10-16T19:10:07.836Z" },
+    { url = "https://files.pythonhosted.org/packages/23/84/32ac6f4531719547fd301f66235f29c081f6278e7a0ca2d8d9d8beea15d9/pyvrp-0.14.1-cp312-cp312-win_amd64.whl", hash = "sha256:cb37c625834a420b37970da92638361ab34c9c63cecbf2ba08630b802fd72b61", size = 1805793, upload-time = "2026-10-16T19:10:03.234Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/3a/e32a38e4a6c77ee203bd177204860a0086e704b2f40e78990b1224a043e4/pyvrp-0.14.1-cp313-cp313-macosx_13_0_arm64.whl", hash = "sha256:98e00572e27301a052e7478d9dfe385374c2562be66b8e592aee54752024b082", size = 814611, upload-time = "2026-10-16T19:10:05.501Z" },
+    { url = "https://files.pythonhosted.org/packages/54/ce/99f48122c2a242837682ee57bc66ee6ec80452785872f55d7a8c72720aaf/pyvrp-0.14.1-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:aeddbc70806feac5aff8eee90bac10c9a63bf97e7e6638c1aa7f18bc18197293", size = 1112485, upload-time = "2026-10-16T19:10:18.388Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/af/61b6847651c36bcd1f2d4ddf32587dfb935f4abc4bd5463b03c076db5de2/pyvrp-0.14.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ab92b19550bb330cde302109b195ea9f411e82692e41fc3dca5c5af9138f18fe", size = 1235808, upload-time = "2026-10-16T19:10:10.091Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/a7/4d1f15e9c502124f6771bdc936519eca7c405b3c39b3892369775db52364/pyvrp-0.14.1-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:21eb6db17933da0a2840935fc2397b33c084f82b9d6750fa97b690c3821e4f52", size = 1934192, upload-time = "2026-10-16T19:10:17.244Z" },
+    { url = "https://files.pythonhosted.org/packages/02/cf/242e5330713ca53849925d9ca3b0cfb5cdeb1d3010ed53360c4719025c69/pyvrp-0.14.1-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:385da0eb8b1338cf9dceb344d9c45fb78c36b6510895b83150c64933ffe38f50", size = 2073521, upload-time = "2026-10-16T19:10:33.371Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/ac/ca5016ae2bbc620aad698a035cf08da251a0c83b376071901ca8686aeb5f/pyvrp-0.14.1-cp313-cp313-pyemscripten_2025_0_wasm32.whl", hash = "sha256:61c6c0420af324f45cac522a0f6d2a2e05563d4019c8fb04fd8d67c8c2ad39fe", size = 682256, upload-time = "2026-10-16T19:10:14.746Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/e1/50043f86b01d7a8ede0c42e44b7c45d2af2799a8e8c4ca62f8e5b69c4494/pyvrp-0.14.1-cp313-cp313-win_amd64.whl", hash = "sha256:3ce050ec12095ffa0d78e7d6fe24c22e0c07bc6fb091c909d9f10d10ba967866", size = 1805615, upload-time = "2026-10-16T19:10:11.235Z" },
+    { url = "https://files.pythonhosted.org/packages/51/ea/601379883763d1dccd5803cfdc27620e15cb6cfe5d8ea5c7ef3a692cc51b/pyvrp-0.14.1-cp314-cp314-macosx_13_0_arm64.whl", hash = "sha256:18aea39ebd5f5f8bd1d7acd678b4cf4ee6b187d940045e0e1623278793045a80", size = 816353, upload-time = "2026-10-16T19:10:20.635Z" },
+    { url = "https://files.pythonhosted.org/packages/23/4e/4705e64104dfb7eadb89aeb4e5196755d20d8d00efbc776b99b34daea0d9/pyvrp-0.14.1-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:d49fdd7e0a2b14ec8a1edf1566ceec24e055cfe57a5ec1125522e244181c5a11", size = 1113716, upload-time = "2026-10-16T19:10:04.407Z" },
+    { url = "https://files.pythonhosted.org/packages/96/4f/89e7f7aa12589d4c70c22dc2fd3539367f6da1711b0d7071d78926fc4fbd/pyvrp-0.14.1-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0b2743cd197a5de12cb8d4c5f44195dd9a8a0b546aacf708aa4d64829f17382e", size = 1236039, upload-time = "2026-10-16T19:10:00.782Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/a0/2822e8a2c4f1e6ce1612d71038784b929553217b710641a9502d5811c02b/pyvrp-0.14.1-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:ae81ab2b398aead6583903c32818297cc5fff137fd95268f4e76c923e9902377", size = 1935501, upload-time = "2026-10-16T19:10:24.399Z" },
+    { url = "https://files.pythonhosted.org/packages/10/8b/17faaf3c7cda32d54fb6e5c9b494de83ec768ca93463f35f63d84651c565/pyvrp-0.14.1-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:f65953ef3aa59c1510b05a8a89e22a963b88d81df8a6f80e607fe45d545dfeae", size = 2073831, upload-time = "2026-10-16T19:10:21.809Z" },
+    { url = "https://files.pythonhosted.org/packages/90/87/bccf6eb6f29d197127f2bf3ecf1eb4e190112fbdd6e8e204bdcc93afae99/pyvrp-0.14.1-cp314-cp314-pyemscripten_2026_0_wasm32.whl", hash = "sha256:b344d6e78dfa7c10ef20fea45c67c84967028a32c6472d0d144e8950865ac23a", size = 687407, upload-time = "2026-10-16T19:10:02.09Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/5c/82d86bcd583d55ba71db35a26f116b877dac737d5332adad646004493388/pyvrp-0.14.1-cp314-cp314-win_amd64.whl", hash = "sha256:8943de251841318da8fc58930d242f8b05e329ef6b57351408bfd7b8e4df04ca", size = 1875058, upload-time = "2026-10-16T19:10:30.935Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/a2/9c20fd8309df457a7b1afdacf7f950f7df6faa1c8cbee48dd2967d43f780/pyvrp-0.14.1-cp315-cp315-macosx_13_0_arm64.whl", hash = "sha256:223efd9979ccb661af348990b2bc4e7320c7de79c6167ee0b979159dd82ed65d", size = 816356, upload-time = "2026-10-16T19:10:06.603Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/98/14a1fe9dc38823c9321d051caad1b194670c1f4b4540873e281c15c3fc6f/pyvrp-0.14.1-cp315-cp315-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a4099b7681fd71a7259f3a34774e1dd544ac731e17a0015aad3376df19474e69", size = 1113716, upload-time = "2026-10-16T19:10:35.532Z" },
+    { url = "https://files.pythonhosted.org/packages/34/cc/9a98fbb6f97971df8f4afa9549480e51dc1ce8dd78c5ed13f56827bb6bc4/pyvrp-0.14.1-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:301ff2bbec3ed7a590a2bd67585c7ac2cd26f4c333f55564f6ea3a5be960217c", size = 1236030, upload-time = "2026-10-16T19:10:15.839Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/b6/6ddc22aab307a33f70e4e147f8692ffa5df7da126ecc66b065dc67206d1f/pyvrp-0.14.1-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:a671130c003ee731ef173aac3d615ee41bcf512e19e3ac41c2ebb0764a5aaf3f", size = 1935511, upload-time = "2026-10-16T19:10:25.707Z" },
+    { url = "https://files.pythonhosted.org/packages/73/70/43de8ff0483ef050853e77535ce2cd10e62f98e1f940e5d74fe5a183e62f/pyvrp-0.14.1-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:147c96cf04e82f329ca6b2c5c08aee116816c77a5d21c101d93dce1ae66ec032", size = 2073831, upload-time = "2026-10-16T19:09:55.087Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/f4/14332cd897bc35896d1c1fbd671fe7c0aa81d1e9088ac3afe5edb1b959fa/pyvrp-0.14.1-cp315-cp315-pyemscripten_2026_5_wasm32.whl", hash = "sha256:d6fd7095fbb38d477dca137211285723ff859977387b763314d3013a4d428d37", size = 686805, upload-time = "2026-10-16T19:10:32.209Z" },
+    { url = "https://files.pythonhosted.org/packages/58/a3/6cb906c38ef73ff4f45b8cf778d201ac2024bab6e2ba9227e4f981b4be3e/pyvrp-0.14.1-cp315-cp315-win_amd64.whl", hash = "sha256:9a9bbe746cbc00ddaa5c626094e24ea80831998657bf996f23ace542929c43e1", size = 1875068, upload-time = "2026-10-16T19:10:29.799Z" },
+]
+
+[[package]]
 name = "pywin32"
 version = "312"
 source = { registry = "https://pypi.org/simple" }
@@ -3813,6 +3856,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/2c/8f/89bff6f7703a2663a234374ee3ae9ec6b99815cb4cfbec2b9f78f781b749/uvicorn-0.58.0.tar.gz", hash = "sha256:fa388b2da85283ab6fe2d656cff2c5e067c510b10db907ef71b5903deca4c62f", size = 119380, upload-time = "2026-12-16T10:15:27.532Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/91/6f86d2781c752382f77f9b7f1dbbbaafd5172e9cc7b36a9804f99a0d9007/uvicorn-0.58.0-py3-none-any.whl", hash = "sha256:438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e", size = 89603, upload-time = "2026-12-16T10:15:26.102Z" },
+]
+
+[[package]]
+name = "vrplib"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/76/35/57055aaa3c42efb5e314ba81ab0274d5694d365dc7a97f7584d64923ed05/vrplib-2.2.0.tar.gz", hash = "sha256:806177ecb52ae63b126700135ad08c9c27054bf780525bcdcd7cea4b4848886f", size = 10756, upload-time = "2026-04-06T07:47:29.615Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/26/0d/377dd5a682ff62bb043ec08a8f70941d6e43ff71d4727942a34ab939f531/vrplib-2.2.0-py3-none-any.whl", hash = "sha256:5bed28c4ff8cfaf99da7af3081e5627bc4108f0056abc25be0285d0a8b9ad104", size = 15724, upload-time = "2026-04-06T07:47:28.507Z" },
 ]
 
 [[package]]
