@@ -38,6 +38,8 @@ of it.
 ## Consequences
 
 - Four more rows for each wait and time, in the summary and in the replications table.
+- A batch of batches counts by its `size` in batches, not in the items inside them, so a line with
+  trays on pallets may be told that its number still grows while a pallet fills.
 - Reopened by a wish for another percentile, or for the 5% as a setting.
 
 ## Dependencies added

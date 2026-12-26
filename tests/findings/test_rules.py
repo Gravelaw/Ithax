@@ -1512,8 +1512,10 @@ def one_desk(tmp_path: Path, length: str, service: str, *extra: dict[str, Any]) 
     }
     for item in extra:
         if item["type"] == "batch":  # before the desk
+            document["connections"].append(
+                {"from": f"{item['id']}.out", "to": document["connections"][0]["to"]}
+            )
             document["connections"][0]["to"] = f"{item['id']}.in"
-            document["connections"].append({"from": f"{item['id']}.out", "to": "a_s1.in"})
         if item["type"] == "branch":  # after the desk: half go back
             document["connections"][1]["to"] = f"{item['id']}.in"
             document["connections"] += [
@@ -1557,3 +1559,9 @@ def test_unfinished_does_not_count_a_batch_that_fills(tmp_path: Path) -> None:
     """Batches of 48, an item every 30 min: 46 or so are inside as the day ends (review)."""
     batch = {"id": "tray", "type": "batch", "params": {"size": 48}}
     assert one_desk(tmp_path / "a", "47 h", "10 min", batch) is None
+
+
+def test_unfinished_reads_batches_too_large_to_add_up(tmp_path: Path) -> None:
+    """Two sizes whose sum is past the largest number (review): no finding, and no error."""
+    batches = [{"id": i, "type": "batch", "params": {"size": 10**308}} for i in ("b", "c")]
+    assert one_desk(tmp_path / "a", "47 h", "10 min", *batches) is None

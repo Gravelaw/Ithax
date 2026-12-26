@@ -622,7 +622,7 @@ def _held_on_purpose(metrics: Metrics, model: Model, values: Mapping[str, Parame
         for item in model.components
         if item.type == "batch"
     )
-    return math.fsum((*serving, *batches))
+    return sum((*serving, *batches))  # not fsum, which raises where sizes add up to infinity
 
 
 def _left_inside(
