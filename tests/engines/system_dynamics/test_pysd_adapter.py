@@ -606,7 +606,17 @@ def test_a_value_at_one_time_is_told_to_last(rate: str, time: str, tmp_path: Pat
     if time == "1.3":
         assert "'fill' has a value of its own at 1.3 s" in warning["message"]
     assert f"'fill' gives a value at one time only, {time} s." in warning["hint"]
-    assert "Give it a start and an end" in warning["hint"] and "Divide" not in warning["hint"]
+    assert "If that is a pulse, give it a start and an end" in warning["hint"]
+
+
+def test_a_guard_at_one_time_does_not_hide_that_the_step_is_too_long(tmp_path: Path) -> None:
+    """The rate at 0 s keeps the rest from dividing by zero; what moves is the growth."""
+    rate = "if_then_else(time == 0, 1, (1 - exp(-time)) / time) + 2 * level"
+    [warning] = warnings_of(tank(rate, time_step="0.25 s"), tmp_path)
+    assert (
+        "If it only guards that time, as against dividing by zero, divide the exp"
+        in (warning["hint"])
+    )
 
 
 def test_a_short_pulse_s_ends_are_told_apart(tmp_path: Path) -> None:
