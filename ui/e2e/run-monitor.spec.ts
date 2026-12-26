@@ -103,7 +103,9 @@ test("a run tells the time taken and left, and the list is newest first (issue 5
   const { rid } = await running(page, service, model);
   const left = page.getByText(/^Running for .*\. About .* left\./);
   await expect(left).toBeVisible({ timeout: 60_000 });
-  // What it told, against what it then took.
+  // What it told at half way, against what it then took (spec 3 "Acceptance tests"): the first
+  // few repeat runs can go much slower or faster than the rest where other work shares the machine.
+  await expect(page.locator(".progress-text")).toHaveText(/^\s*[5-9]\d%/, { timeout: 120_000 });
   const told = await left.textContent();
   const at = Date.now();
   const [, count, unit] = /About (\d+) (s|min)(?: \d+ s)? left/.exec(told ?? "") ?? [];
