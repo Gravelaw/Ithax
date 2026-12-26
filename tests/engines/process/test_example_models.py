@@ -81,7 +81,7 @@ def test_each_example_runs_end_to_end(name: str, tmp_path: Path) -> None:
         f"{component.id}.{measure}"
         for component in model.components
         for measure in PROCESS_TYPES[component.type].metrics
-    ] + ["model.wip.mean"]
+    ] + ["model.wip.mean", "model.wip.start", "model.wip.end"]
     assert [row["metric"] for row in replications] == expected * 2
     assert all(math.isfinite(row["value"]) for row in replications)
     sinks = [row for row in replications if row["metric"].endswith(".count")]

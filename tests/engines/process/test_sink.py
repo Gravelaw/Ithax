@@ -38,6 +38,10 @@ def test_items_reaching_the_sink_after_warm_up_are_counted(make_context: Context
     assert block.metrics() == {
         "throughput": 2 / 40,
         "cycle_time.mean": 17.0,
+        "cycle_time.p50": 17.0,
+        "cycle_time.p90": pytest.approx(25.8),  # of 6 and 28 s
+        "cycle_time.p95": pytest.approx(26.9),
+        "cycle_time.max": 28.0,
         "count": 2.0,
         "items": 2.0,
     }

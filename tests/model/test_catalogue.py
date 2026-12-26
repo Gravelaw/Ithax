@@ -324,13 +324,18 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
 # --- metrics (spec 2 "Statistic definitions") ---------------------------------------------
 
 
+def spread(name: str) -> tuple[str, ...]:
+    """Spec 2 "Percentiles" (#819)."""
+    return (f"{name}.mean", f"{name}.p50", f"{name}.p90", f"{name}.p95", f"{name}.max")
+
+
 @pytest.mark.parametrize(
     ("type_name", "metrics"),
     [
         (
             "server",
             (
-                "wait.mean",
+                *spread("wait"),
                 "utilization",
                 "utilization.working",
                 "availability",
@@ -348,10 +353,10 @@ def test_shifts_are_a_list_of_start_end_capacity_objects() -> None:
         ),
         (
             "queue",
-            ("queue_length.mean", "queue_length.max", "wait.mean", "discarded", "reneged"),
+            ("queue_length.mean", "queue_length.max", *spread("wait"), "discarded", "reneged"),
         ),
-        ("sink", ("throughput", "cycle_time.mean", "count", "items")),
-        ("batch", ("wait.mean",)),
+        ("sink", ("throughput", *spread("cycle_time"), "count", "items")),
+        ("batch", spread("wait")),
         (
             "resource_pool",
             ("utilization", "state.working", "state.blocked", "state.off_shift", "state.idle"),
@@ -370,7 +375,7 @@ def test_metrics_per_type(type_name: str, metrics: tuple[str, ...]) -> None:
 
 
 def test_model_metrics() -> None:
-    assert MODEL_METRICS == ("wip.mean",)
+    assert MODEL_METRICS == ("wip.mean", "wip.start", "wip.end")
 
 
 def test_every_measure_has_a_kind() -> None:
@@ -383,7 +388,7 @@ def test_measure_kinds() -> None:
     # orders and discards are "divided by the period", so rates; the rest plain numbers.
     times = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.TIME}
     rates = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.RATE}
-    assert times == {"wait.mean", "cycle_time.mean"}
+    assert times == {*spread("wait"), *spread("cycle_time")}
     assert rates == {"throughput", "orders", "discarded", "reneged"}
 
 

@@ -229,7 +229,7 @@ def ui_statistics() -> dict[str, str]:
     """The interface's ``STATISTICS`` table, read from ``ui/src/results/display.ts``."""
     text = UI_DISPLAY.read_text("utf-8")
     block = text[text.index("const STATISTICS") : text.index("};", text.index("const STATISTICS"))]
-    pairs = re.findall(r'^\s*"?([a-z_.]+)"?: "([^"]+)",', block, re.MULTILINE)
+    pairs = re.findall(r'^\s*"?([a-z_.0-9]+)"?: "([^"]+)",', block, re.MULTILINE)
     return dict(pairs)
 
 

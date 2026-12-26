@@ -22,6 +22,9 @@ from ithax.engines.process.statistics import TimeWeighted, Window
 from ithax.engines.process.translate import engine_input
 from ithax.model.streams import generator_for
 
+#: The statistics of a wait and of a time in the system (spec 2 "Percentiles").
+SPREAD = ("mean", "p50", "p90", "p95", "max")
+
 
 def never() -> bool:
     return False
@@ -52,7 +55,7 @@ def test_rows_name_every_metric_in_order_with_its_unit(make_model: ModelMaker) -
     assert [(metric, unit) for metric, _, unit in rows] == [
         ("arrivals.created", "1"),
         ("arrivals.discarded", "1/s"),
-        ("till.wait.mean", "s"),
+        *((f"till.wait.{name}", "s") for name in SPREAD),
         ("till.utilization", "1"),
         ("till.utilization.working", "1"),
         ("till.availability", "1"),
@@ -67,10 +70,12 @@ def test_rows_name_every_metric_in_order_with_its_unit(make_model: ModelMaker) -
         ("till.state.off_shift", "1"),
         ("till.state.idle", "1"),
         ("exit.throughput", "1/s"),
-        ("exit.cycle_time.mean", "s"),
+        *((f"exit.cycle_time.{name}", "s") for name in SPREAD),
         ("exit.count", "1"),
         ("exit.items", "1"),
         ("model.wip.mean", "1"),
+        ("model.wip.start", "1"),
+        ("model.wip.end", "1"),
     ]
     assert all(isinstance(value, float) for _, value, _ in rows)
 
@@ -81,7 +86,7 @@ def test_a_server_half_busy_without_warm_up(make_model: ModelMaker) -> None:
     assert metrics == {
         "arrivals.created": 10.0,
         "arrivals.discarded": 0.0,
-        "till.wait.mean": 0.0,
+        **{f"till.wait.{name}": 0.0 for name in SPREAD},
         "till.utilization": 0.5,
         "till.utilization.working": 0.5,
         "till.availability": 1.0,
@@ -96,10 +101,12 @@ def test_a_server_half_busy_without_warm_up(make_model: ModelMaker) -> None:
         "till.state.off_shift": 0.0,
         "till.state.idle": 0.5,
         "exit.throughput": 10 / 1200,
-        "exit.cycle_time.mean": 60.0,
+        **{f"exit.cycle_time.{name}": 60.0 for name in SPREAD},
         "exit.count": 10.0,
         "exit.items": 10.0,
         "model.wip.mean": 0.5,
+        "model.wip.start": 0.0,
+        "model.wip.end": 0.0,
     }
 
 

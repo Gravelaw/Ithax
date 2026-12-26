@@ -68,7 +68,7 @@
   "objectives": [
     {
       "id": "wait",
-      "metric": "till.wait.max",
+      "metric": "till.wait.p80",
       "sense": "minimize"
     }
   ]
