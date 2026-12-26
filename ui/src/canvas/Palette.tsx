@@ -5,10 +5,14 @@
  * kind, A to Z, or the most used in this model first (issue 272; the M9 design review,
  * choice 12). A type is added by carrying it onto the canvas (`carry.ts`); by clicking it and
  * then the canvas (Escape cancels); or from the keyboard with Enter, at the centre of the view.
+ * It is a strip of icons over the drawing until the user opens it to the names (issue 1064).
  */
-import { useState } from "react";
+import { forwardRef, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { ComponentType } from "../api/types";
+import { useNarrow } from "../app/narrow";
 import { Pane } from "../panes/Pane";
+import { isCollapsed } from "../panes/sizes";
+import { useSettings } from "../settings/SettingsContext";
 import { lock, useBusy } from "./busy";
 import { type Carried, useCarry } from "./carry";
 import type { Parts } from "./graph/types";
@@ -94,21 +98,7 @@ export function paletteGroups(
 /** A domain with no more types than this shows them all, with nothing to filter or sort. */
 const FEW = 6;
 
-export function Palette({
-  types,
-  domain,
-  noun,
-  counts,
-  placing,
-  carrying,
-  readOnly,
-  onPlace,
-  onCarry,
-  onDrop,
-  onAdd,
-  part = null,
-  hint,
-}: {
+interface PaletteProps {
   types: Record<string, ComponentType>;
   domain: string;
   /** What an item is called: "block". */
@@ -130,29 +120,148 @@ export function Palette({
   part?: Pick<Parts, "noun" | "description" | "Icon"> | null;
   /** What to do next with the type chosen, when it is more than one click on the canvas. */
   hint: string | null;
-}) {
+}
+
+export const Palette = forwardRef<HTMLElement, PaletteProps>(function Palette(
+  {
+    types,
+    domain,
+    noun,
+    counts,
+    placing,
+    carrying,
+    readOnly,
+    onPlace,
+    onCarry,
+    onDrop,
+    onAdd,
+    part = null,
+    hint,
+  },
+  ref,
+) {
   const busy = useBusy();
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState<Category | "all">("all");
   const [order, setOrder] = useState<PaletteOrder>("kind");
-  const groups = paletteGroups(types, { domain, filter, kind, order, counts });
+  const { settings, setPane } = useSettings();
+  const isStrip = isCollapsed("palette", settings.panes?.palette ?? {});
+  const narrow = useNarrow();
+  // Where the window is narrow the names cover much of the drawing: they close once a type is
+  // chosen, and the focus stays on the type, whose button the strip draws anew.
+  const refocus = useRef(false);
+  const taken = () => {
+    if (narrow && !isStrip) setPane("palette", ({ collapsed: _, ...size }) => size);
+  };
+  useEffect(() => {
+    if (!isStrip || !refocus.current) return;
+    refocus.current = false;
+    document.querySelector<HTMLElement>('.palette-item[aria-pressed="true"]')?.focus();
+  }, [isStrip]);
 
   const isLong = Object.values(types).filter((type) => own(type, "domain") === domain).length > FEW;
 
-  const { carries, putBack, endsCarry } = useCarry(onCarry, onDrop);
+  const { carries, putBack, endsCarry } = useCarry(onCarry, (carried) => {
+    onDrop(carried);
+    taken();
+  });
+
+  /** Up and Down go through the types, as in any list of buttons that belong together. */
+  const onArrow = (event: KeyboardEvent<HTMLElement>) => {
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>(".palette-item")];
+    const at = items.indexOf(event.target as HTMLElement);
+    if (step === 0 || at < 0) return;
+    event.preventDefault();
+    items[(at + step + items.length) % items.length]?.focus();
+  };
+
+  const item = (type: string) => {
+    const isPart = type === part?.noun;
+    const Glyph = isPart ? part.Icon : iconOf(type);
+    const says = isPart ? part.description : own<{ description: string }>(types, type)?.description;
+    return (
+      <li key={type}>
+        <button
+          type="button"
+          className={`palette-item cat-${categoryOf(type)}${carrying === type ? " carried" : ""}`}
+          {...lock(readOnly, busy)}
+          {...(isStrip ? { "aria-label": typeName(type) } : {})}
+          aria-pressed={placing === type}
+          title={isStrip ? [typeName(type), says].filter(Boolean).join(": ") : says}
+          {...carries(type, readOnly || busy)}
+          onClick={(event) => {
+            if (endsCarry(event)) return;
+            onPlace(placing === type ? null : type);
+            if (placing === type) return;
+            refocus.current = narrow && !isStrip;
+            taken();
+          }}
+          onKeyDown={(event) => {
+            if (putBack(event)) return;
+            if (event.key === "Enter") {
+              event.preventDefault();
+              onAdd(type);
+              taken();
+            }
+          }}
+        >
+          <span className="palette-disc" aria-hidden="true">
+            <Glyph size={16} weight="duotone" />
+          </span>
+          {isStrip ? null : <span>{typeName(type)}</span>}
+        </button>
+      </li>
+    );
+  };
+  // The strip has every type, by kind: there is no field to see or to clear a filter in.
+  const groups = paletteGroups(
+    types,
+    isStrip
+      ? { domain, filter: "", kind: "all", order: "kind", counts }
+      : { domain, filter, kind, order, counts },
+  );
+  const lists = groups.map((group) => (
+    <section key={group.category} aria-labelledby={`palette-${group.category}`}>
+      <h3
+        className={isLong && !isStrip ? "palette-group small" : "visually-hidden"}
+        id={`palette-${group.category}`}
+      >
+        {group.label}
+      </h3>
+      <ul className="palette-list">
+        {[...group.types, ...(part === null ? [] : [part.noun])].map(item)}
+      </ul>
+    </section>
+  ));
+  const next =
+    placing === null ? null : (
+      <p className="hint palette-next" role="status">
+        {hint ?? `Click the canvas to place ${placing}. Escape cancels.`}
+      </p>
+    );
 
   return (
     <Pane
+      ref={ref}
       name="palette"
       side="left"
       called="the palette"
+      toggles={["Show names", "Hide names"]}
       as="aside"
       className="palette"
       data-region="palette"
       aria-labelledby="palette-heading"
       tabIndex={-1}
+      onKeyDown={onArrow}
+      strip={
+        <div className="palette-strip">
+          {next}
+          {lists}
+        </div>
+      }
       title={
-        <h2 className="heading" id="palette-heading">
+        <h2 className={isStrip ? "visually-hidden" : "heading"} id="palette-heading">
           {titled(noun)}s
         </h2>
       }
@@ -210,58 +319,8 @@ export function Palette({
           No block matches.
         </p>
       ) : null}
-      {placing !== null ? (
-        <p className="hint" role="status">
-          {hint ?? `Click the canvas to place ${placing}. Escape cancels.`}
-        </p>
-      ) : null}
-      {groups.map((group) => (
-        <section key={group.category} aria-labelledby={`palette-${group.category}`}>
-          <h3
-            className={isLong ? "palette-group small" : "visually-hidden"}
-            id={`palette-${group.category}`}
-          >
-            {group.label}
-          </h3>
-          <ul className="palette-list">
-            {[...group.types, ...(part === null ? [] : [part.noun])].map((type) => {
-              const isPart = type === part?.noun;
-              const Glyph = isPart ? part.Icon : iconOf(type);
-              return (
-                <li key={type}>
-                  <button
-                    type="button"
-                    className={`palette-item cat-${categoryOf(type)}${carrying === type ? " carried" : ""}`}
-                    {...lock(readOnly, busy)}
-                    aria-pressed={placing === type}
-                    title={
-                      isPart
-                        ? part.description
-                        : own<{ description: string }>(types, type)?.description
-                    }
-                    {...carries(type, readOnly || busy)}
-                    onClick={(event) => {
-                      if (!endsCarry(event)) onPlace(placing === type ? null : type);
-                    }}
-                    onKeyDown={(event) => {
-                      if (putBack(event)) return;
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        onAdd(type);
-                      }
-                    }}
-                  >
-                    <span className="palette-disc" aria-hidden="true">
-                      <Glyph size={16} weight="duotone" />
-                    </span>
-                    <span>{typeName(type)}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+      {isStrip ? null : next}
+      {isStrip ? null : lists}
     </Pane>
   );
-}
+});

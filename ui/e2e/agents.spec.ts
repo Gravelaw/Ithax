@@ -8,6 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test as base, expect } from "./fixtures";
 import { addParameter, isTemplate, openEmpty, setExperiment } from "./from-empty";
+import { typeNames } from "./palette";
 import { REPOSITORY_ROOT, type Service, startService } from "./service";
 
 const test = base.extend<{ service: Service }>({
@@ -136,7 +137,7 @@ test("the epidemic template is drawn as it is written", async ({ page, service }
   await node(page, "people").locator(".ag-title").click();
   await expect(node(page, "people")).toHaveClass(/selected/);
   expect(await isOnTop()).toBe(true);
-  await expect(page.locator(".palette-item")).toHaveText(["Population", "Transition", "State"]);
+  expect(await typeNames(page)).toEqual(["Population", "Transition", "State"]);
 });
 
 test("a component of a type the drawing has not is drawn, read and deleted", async ({
@@ -452,19 +453,23 @@ for (const text of [150, 200]) {
     const [x, y] = await parts();
     expect(Math.abs(x - 0.75)).toBeLessThan(0.02);
     expect(Math.abs(y - 0.8)).toBeLessThan(0.02);
-    // And a drag leaves it where it is let go, to a step of the grid. The view fits the canvas
-    // anew as the panel closes, so the drag is measured against the population.
-    await page.getByRole("button", { name: "Close the panel" }).click();
-    await expect(page.getByRole("button", { name: "Show the panel" })).toBeVisible();
-    let last = "";
-    await expect
-      .poll(async () => {
-        const now = JSON.stringify(await node(page, "people").boundingBox());
-        const isStill = now === last;
-        last = now;
-        return isStill;
-      })
-      .toBe(true);
+    // And a drag leaves it where it is let go, to a step of the grid. It is measured against the
+    // population, in a view of the whole: near an edge a drag moves the view.
+    await page.getByRole("button", { name: "Close the side panel" }).click();
+    await expect(page.locator(".side-sheet")).toBeHidden();
+    await page.getByRole("button", { name: "Fit the model in view" }).click();
+    const still = async () => {
+      let last = "";
+      await expect
+        .poll(async () => {
+          const now = JSON.stringify(await node(page, "people").boundingBox());
+          const isStill = now === last;
+          last = now;
+          return isStill;
+        })
+        .toBe(true);
+    };
+    await still();
     const width = (await node(page, "people").boundingBox())?.width ?? 0;
     const from = await middle(page, at("state_1"));
     // As a hand does it: the first small move is what begins the drag.
@@ -474,6 +479,7 @@ for (const text of [150, 200]) {
     await page.mouse.move(from[0] - width / 4, from[1], { steps: 8 });
     await page.mouse.up();
     await saved(page);
+    await still();
     const [left, down] = await parts();
     expect(Math.abs(left - (x - 0.25))).toBeLessThan(0.03);
     expect(Math.abs(down - y)).toBeLessThan(0.03);

@@ -206,7 +206,15 @@ test("in a narrow window the rows, the details and the problems stand one under 
   service,
 }) => {
   await page.setViewportSize({ width: 640, height: 800 });
-  await open(page, service, chain());
+  const model = chain();
+  const till = model.models?.[1]?.model.components[1];
+  if (till === undefined) throw new Error("the shop has no second component");
+  const id = await open(page, service, model);
+  // Without a problem there is no list to stand anywhere.
+  till.params.capacity = -1;
+  const put = await service.api("PUT", `/v1/projects/${id}/model`, model);
+  expect(put.status, JSON.stringify(put.body)).toBe(200);
+  await expect(page.locator(".problem-row").first()).toBeVisible();
   const boxes = await Promise.all(
     [".outline-main", ".outline-side", ".problems"].map((part) => page.locator(part).boundingBox()),
   );

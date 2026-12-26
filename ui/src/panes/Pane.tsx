@@ -18,6 +18,7 @@ import {
   CaretLeftIcon,
   CaretRightIcon,
   CaretUpIcon,
+  XIcon,
 } from "@phosphor-icons/react";
 import {
   type CSSProperties,
@@ -38,6 +39,7 @@ import { dragMove, startsDrag } from "../components/pointer";
 import { useSettings } from "../settings/SettingsContext";
 import {
   dragged,
+  isCollapsed,
   limitsOf,
   MAX_HEIGHT,
   type Range,
@@ -77,8 +79,14 @@ interface PaneProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
   collapses?: boolean;
   /** Nothing to show: only the bar is drawn, whatever the user chose. */
   empty?: boolean;
-  /** Where it lies over the main view, its size is not the user's and it has no bar. */
+  /** Where the window is narrow, its size is not the user's. */
   over?: boolean;
+  /** It is closed, not collapsed: what its X does. */
+  onClose?: () => void;
+  /** What it shows in place of its content while it is collapsed. */
+  strip?: ReactNode;
+  /** What its button says to expand and to collapse it, in place of those words. */
+  toggles?: readonly [expand: string, collapse: string];
   as?: "aside" | "section" | "div";
 }
 
@@ -91,6 +99,9 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
     collapses = true,
     empty = false,
     over = false,
+    onClose,
+    strip,
+    toggles = [`Expand ${called}`, `Collapse ${called}`],
     as: Root = "div",
     className = "",
     children,
@@ -111,7 +122,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
   const [moving, setMoving] = useState<PaneState | null>(null);
   const kept = settings.panes?.[name] ?? {};
   const now = moving ?? kept;
-  const collapsed = !over && (empty || (collapses && now.collapsed === true));
+  const collapsed = empty || (collapses && isCollapsed(name, now));
   const size = now.size ?? standard;
   const upright = side !== "bottom";
 
@@ -126,7 +137,10 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
     return ((upright ? box?.width : box?.height) || 0) / remPx() || null;
   };
   /** The size drawn, `by` rem larger, within the limits. */
-  const grown = (by: number): PaneState => ({ size: within((drawn() ?? size) + by, range()) });
+  const grown = (by: number): PaneState => ({
+    size: within((drawn() ?? size) + by, range()),
+    collapsed: false,
+  });
 
   // What the divider says to a screen reader, and the size menu shows, follows the room.
   const [seen, setSeen] = useState<{ size: number | null; max: number }>({
@@ -152,7 +166,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
     if (empty) setByHand(false);
   }, [empty]);
 
-  const keep = (next: PaneState) => setPane(name, () => stored(next, standard));
+  const keep = (next: PaneState) => setPane(name, () => stored(name, next));
   const toggle = () => {
     setByHand(true);
     keep({ ...kept, collapsed: !collapsed });
@@ -200,7 +214,11 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
       // The last move is drawn before it is measured: where there was no more room, the size
       // kept is the one the user saw.
       if (!last.collapsed) flushSync(() => setMoving(last));
-      keep(last.collapsed ? last : { size: within(drawn() ?? last.size ?? size, range()) });
+      keep(
+        last.collapsed
+          ? last
+          : { size: within(drawn() ?? last.size ?? size, range()), collapsed: false },
+      );
     }
     setMoving(null);
   };
@@ -217,9 +235,9 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
     const [grow, shrink] = ARROWS[side];
     if (event.key === "Escape" && drag.current !== null) endDrag(false);
     else if (event.key === "Enter" && collapses) toggle();
-    else if (event.key === "Home") keep({ size: limits.min });
-    else if (event.key === "End") keep({ size: range().max });
-    else if (event.key === grow) keep(collapsed ? { size } : grown(step));
+    else if (event.key === "Home") keep({ size: limits.min, collapsed: false });
+    else if (event.key === "End") keep({ size: range().max, collapsed: false });
+    else if (event.key === grow) keep(collapsed ? { size, collapsed: false } : grown(step));
     else if (event.key === shrink) {
       if (!collapsed) keep(grown(-step));
     } else return;
@@ -243,11 +261,11 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
       className={`pane pane-${side}${collapsed ? " pane-collapsed" : ""} ${className}`}
       style={style}
     >
-      <div className="pane-bar" hidden={over}>
+      <div className="pane-bar">
         {title}
         {empty ? null : (
           <div className="pane-controls">
-            {collapsed ? null : (
+            {collapsed || over ? null : (
               <span className="icon-button pane-sizes" title="Size">
                 <Sizes aria-hidden="true" size={16} />
                 <select
@@ -255,7 +273,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
                   value={chosen ?? ""}
                   onChange={(event) => {
                     const to = event.target.value as SizeName;
-                    keep({ size: to === "standard" ? standard : range()[to] });
+                    keep({ size: to === "standard" ? standard : range()[to], collapsed: false });
                   }}
                 >
                   {chosen === null ? <option value="">Your own size</option> : null}
@@ -273,18 +291,28 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
                 className="icon-button"
                 aria-expanded={!collapsed}
                 aria-controls={body}
-                title={collapsed ? "Expand" : "Collapse"}
+                title={toggles[collapsed ? 0 : 1]}
                 onClick={toggle}
               >
                 <Caret aria-hidden="true" size={16} />
-                <span className="visually-hidden">
-                  {collapsed ? "Expand" : "Collapse"} {called}
-                </span>
+                <span className="visually-hidden">{toggles[collapsed ? 0 : 1]}</span>
               </button>
             ) : null}
+            {onClose === undefined ? null : (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Close ${called}`}
+                title="Close"
+                onClick={onClose}
+              >
+                <XIcon aria-hidden="true" size={16} />
+              </button>
+            )}
           </div>
         )}
       </div>
+      {collapsed ? strip : null}
       <div
         id={body}
         className={`pane-body${byHand ? " opened" : ""}`}
@@ -312,7 +340,7 @@ export const Pane = forwardRef<HTMLElement, PaneProps>(function Pane(
           onLostPointerCapture={(event) => {
             if (event.pointerId === drag.current?.pointer) endDrag(false);
           }}
-          onDoubleClick={() => keep({})}
+          onDoubleClick={() => keep({ collapsed: false })}
           onKeyDown={onKeyDown}
         />
       )}

@@ -30,6 +30,7 @@ import type { ProjectActions, ProjectApi, RunProjects } from "./projectActions";
 import { RunChip } from "./RunChip";
 import { cycleRegion } from "./regions";
 import { HOME, SCREEN_WORDS, useRoute } from "./router";
+import { Title } from "./title";
 import { type KeepWrite, UnsavedWrites, useUnsaved } from "./unsaved";
 import { useProjectQueue } from "./useProjectQueue";
 import { WideNotice } from "./WideNotice";
@@ -62,6 +63,8 @@ export function App({ client }: { client: ApiClient }) {
   const [noticeOpen, setNoticeOpen] = useState(!settings.interface.first_start_seen);
   const [saveProblem, setSaveProblem] = useState<ApiResult<SettingsBody> | null>(null);
   const [project, setProject] = useState<Project | null>(null);
+  // The project the Build form has just made: its Canvas starts on the model's parameters.
+  const [built, setBuilt] = useState<string | null>(null);
   // The top bar's slot where a screen puts its own tools (the Canvas: save state, undo, Run).
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
 
@@ -126,6 +129,7 @@ export function App({ client }: { client: ApiClient }) {
     open: (api, opened) => {
       // An ordinary open shows the model without a lesson (spec 4).
       exitLesson();
+      setBuilt(null);
       return open(api, opened);
     },
     lesson: (api, made, template, lesson, step) => {
@@ -169,7 +173,7 @@ export function App({ client }: { client: ApiClient }) {
     <div className="frame">
       <NavRail route={route} projectId={project?.id ?? null} onGo={go} />
       <header className="topbar" data-region="top" tabIndex={-1}>
-        <p className="topbar-title">{title}</p>
+        <Title>{title}</Title>
         <div className="topbar-runs" ref={setRuns} />
         <div className="topbar-tools" ref={setTools} />
         <div className="topbar-notices">
@@ -220,13 +224,20 @@ export function App({ client }: { client: ApiClient }) {
                 onCreated={(api, made, data) => {
                   // A project the Build form made: the Data screen with data, else the Canvas.
                   exitLesson();
+                  setBuilt(made.id);
                   return open(api, made, data ? "data" : "canvas");
                 }}
                 onBack={() => go(HOME)}
               />
             ) : null}
             {route.screen === "canvas" ? (
-              <CanvasLoader client={client} project={shownProject} toolbar={tools} onGo={go} />
+              <CanvasLoader
+                client={client}
+                project={shownProject}
+                toolbar={tools}
+                onGo={go}
+                showsModel={shownProject !== null && shownProject.id === built}
+              />
             ) : null}
             {route.screen === "data" ? (
               <DataScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
