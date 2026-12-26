@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from ithax.service.run_feed import RunFeed, Snapshot
+from ithax.service.run_feed import MAX_CANDIDATES, RunFeed, Snapshot
 
 
 async def drain(listener: Any, until_final: bool = True) -> list[dict[str, Any]]:
@@ -47,6 +47,21 @@ def test_a_listener_gets_the_snapshot_then_every_later_change() -> None:
         {"type": "state", "state": "done"},
     ]
     assert listened(feed, "r") is None  # a final run is no longer live
+
+
+def test_a_stream_opened_later_gets_the_latest_numbers_and_the_last_candidates() -> None:
+    feed = RunFeed()
+    feed.begin("r")
+    for scenario, finished in (("a", 1), ("b", 1), ("a", 2)):
+        feed.live_event("r", {"type": "metrics", "scenario": scenario, "finished": finished})
+    for number in range(MAX_CANDIDATES + 2):
+        feed.live_event("r", {"type": "candidate", "candidate": number})
+    snapshot = listened(feed, "r")
+    assert snapshot is not None
+    assert [event["finished"] for event in snapshot.live[:2]] == [2, 1]
+    numbers = [event["candidate"] for event in snapshot.live[2:]]
+    assert numbers == list(range(2, MAX_CANDIDATES + 2))
+    feed.live_event("gone", {"type": "metrics", "scenario": "a"})
 
 
 def test_a_run_not_live_has_no_snapshot_and_changes_to_it_are_ignored() -> None:

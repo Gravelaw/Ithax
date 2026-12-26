@@ -9,13 +9,23 @@ shape. ``ithax.runs.channel`` carries them.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
+from ithax.engines.adapter import Progress
 from ithax.model.issues import Issue
+from ithax.runs.live import Live, live_of, read_live
 from ithax.strict_json import json_text, read_json, real_in
 
-__all__ = ["MAX_REPORT_BYTES", "Kind", "Report", "UnreadableReport", "decode", "encode"]
+__all__ = [
+    "MAX_REPORT_BYTES",
+    "Kind",
+    "Report",
+    "UnreadableReport",
+    "decode",
+    "encode",
+    "progress_report",
+]
 
 #: The most one message may hold; a longer traceback is cut to its end.
 MAX_REPORT_BYTES = 2**20
@@ -38,7 +48,8 @@ class UnreadableReport(ValueError):
 @dataclass(frozen=True)
 class Report:
     """One message: ``text`` is the progress message, the folder or the traceback, ``step``
-    the step that raised (``run``, ``collect``), and ``place`` the candidate it was for."""
+    the step that raised (``run``, ``collect``), ``place`` the candidate it was for, and ``live``
+    what a progress report tells beside how far the run is (#116)."""
 
     kind: Kind
     fraction: float = 0.0
@@ -46,10 +57,17 @@ class Report:
     step: str = ""
     issue: Issue | None = None
     place: str = ""
+    live: Live | None = None
+
+
+def progress_report(progress: Progress) -> Report:
+    """An adapter's or a search's progress as a report."""
+    return Report("progress", progress.fraction, progress.message, live=live_of(progress))
 
 
 def encode(report: Report) -> bytes:
-    """``report`` as a message; ``ValueError`` for a fraction JSON cannot hold."""
+    """``report`` as a message; ``ValueError`` for a fraction JSON cannot hold. Live numbers too
+    long for one (very long names) are left out: they only say how the run goes."""
     issue = None if report.issue is None else report.issue.as_dict()
     document = {
         "kind": report.kind,
@@ -58,8 +76,12 @@ def encode(report: Report) -> bytes:
         "step": report.step,
         "issue": issue,
         "place": report.place,
+        "live": None if report.live is None else report.live.as_dict(),
     }
-    return json_text(document, ascii_only=True).encode("ascii")
+    message = json_text(document, ascii_only=True).encode("ascii")
+    if len(message) > MAX_REPORT_BYTES and report.live is not None:
+        return encode(replace(report, live=None))
+    return message
 
 
 def decode(message: bytes) -> Report:
@@ -85,7 +107,10 @@ def _checked(found: object) -> Report:
     issue = None if found.get("issue") is None else _issue(found["issue"])
     if (kind == "issue") != (issue is not None):
         raise UnreadableReport("a report's issue does not fit its kind")
-    return Report(kind, fraction, text, step, issue, place)
+    # Live numbers only say how the run goes: ones that cannot be read are left out, as a remote
+    # run's are, and never end it (review of pull request 1045).
+    live = read_live(found.get("live")) if kind == "progress" else None
+    return Report(kind, fraction, text, step, issue, place, live)
 
 
 def _issue(found: object) -> Issue:

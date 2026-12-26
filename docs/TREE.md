@@ -118,12 +118,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 13 open, 6 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 12 open, 7 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (10 open, 2 closed)
-        - [ ] #116 Live key numbers on the Run monitor
+      - Features (9 open, 3 closed)
         - [ ] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
         - [ ] #270 M21: Embedded fonts and charts in the PDF report
         - [ ] #553 M21a: Run monitor, results and the remote target in the app (parent)
@@ -133,6 +132,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #679 Results show the key numbers before the tables have loaded
         - [ ] #819 Percentiles, service levels and what is left unfinished, beside every mean
         - [ ] #820 Show how a station spends its time: working, blocked, starved, down or off shift
+        - [x] #116 Live key numbers on the Run monitor
         - [x] #606 Read a run's tables by page, stream CSV, and downsample a time series for charts
         - [x] #821 A search keeps its workers: about four times faster with the same result
       - Fixes and bugs (2 open, 2 closed)
@@ -314,13 +314,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 2 open, 18 closed issues)
+    - **M23f Answers you can trust** (open; 1 open, 20 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #846 Check each engine's answer against its own model, and each pair of features that share capacity
-      - Features (1 open, 0 closed)
-        - [ ] #1033 Agent models as NumPy arrays: about 80 times faster with the same counts
-      - Fixes and bugs (1 open, 16 closed)
-        - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
+      - Features (0 open, 1 closed)
+        - [x] #1033 Agent models as NumPy arrays: about 80 times faster with the same counts
+      - Fixes and bugs (0 open, 17 closed)
         - [x] #803 A second machine changes nothing on a block with a shift, and the warning gives the wrong advice
         - [x] #804 Results say a station "cannot keep up" when no option that ran was overloaded
         - [x] #805 System dynamics answers can be wrong by a factor of 100 at the default step, with no warning
@@ -328,6 +327,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #807 No edit can change the step or the time unit of a system dynamics or agent model
         - [x] #808 Peaks and averages of a stepped model use only the recorded samples
         - [x] #811 Undo can silently erase a change made to model.json outside the app
+        - [x] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
         - [x] #1017 Results shows no warning that a run recorded, so a known wrong answer looks right
         - [x] #1018 "Goal change per unit more" is wrong when several limits meet at the best plan
         - [x] #1019 After an update, a chain reuses a part that the older build computed, and a remote host with an older build is accepted
@@ -337,7 +337,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #1023 The comparison headline praises a change that gains nothing or loses customers
         - [x] #1024 Stock and flow: a dose shorter than the step vanishes without a warning
         - [x] #1025 Stock and flow: clicking the next stock writes its name into the setting just finished
-      - Other (0 open, 1 closed)
+      - Other (1 open, 1 closed)
+        - [ ] #1047 M23f: Stabilisation (fix-only)
         - [x] #971 A finished run sometimes hangs until its time limit
     - **M23b Editing at scale: copy, find, sub-models, replay** (open; 4 open, 0 closed issues)
       - Features (2 open, 0 closed)

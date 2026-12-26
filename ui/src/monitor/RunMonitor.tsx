@@ -10,8 +10,7 @@
  * for another. The project's runs are read when the screen opens and again at each `run`
  * event of the project. A running run says how long it has run and the limit that stops it: a plan
  * reports no progress until it is solved (issue 799; the time left is issue 592's). One cancel at a time, its controls inert meanwhile; a refusal is
- * the service's issue. Live key numbers are not available (no Phase 1 adapter sends
- * `metrics` events), which the screen says.
+ * the service's issue. The key numbers so far and a search's trials are `LiveNumbers`.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
@@ -23,10 +22,7 @@ import { useRequestOrder } from "../components/useRequestOrder";
 import { TOLD_MS } from "../components/Waiting";
 import { clockText, quantity, whenText } from "../results/display";
 import "../results/results.css";
-
-/** Said in place of live key numbers (AKS-138, logged fallback). */
-export const NO_LIVE_NUMBERS =
-  "Live numbers are not available: this engine reports them only when the run is done.";
+import { type Live, LiveNumbers, NOTHING_YET, withEvent } from "./LiveNumbers";
 
 /** What is said of a run's key numbers, which only a run that is done has: averages with their
  * likely ranges, or a plan's or a deterministic run's own, so it names neither (issue 754). */
@@ -287,6 +283,7 @@ function RunView({
   onResults: () => void;
 }) {
   const [progress, setProgress] = useState<Progress>({ state: null, fraction: 0, message: "" });
+  const [live, setLive] = useState<Live>(NOTHING_YET);
   const [lost, setLost] = useState(false);
   const [missing, setMissing] = useState<ApiResult<Run> | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -307,6 +304,8 @@ function RunView({
             fraction: event.fraction,
             message: event.message,
           }));
+        } else {
+          setLive((before) => withEvent(before, event));
         }
       },
       onClose: (code) => {
@@ -402,7 +401,7 @@ function RunView({
       {missing === null ? (
         <>
           <h3 className="subheading">Key numbers</h3>
-          {progress.state === null || going ? <p className="live-note">{NO_LIVE_NUMBERS}</p> : null}
+          {progress.state === null || going ? <LiveNumbers live={live} run={run} /> : null}
           <p className="chart-caption">{keyNumbersText(progress.state, run?.partial)}</p>
         </>
       ) : null}

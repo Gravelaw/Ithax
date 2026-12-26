@@ -87,6 +87,8 @@ from ithax.model.streams import optimizer_generator
 from ithax.model.units import Dimension, Quantity
 from ithax.runs import pareto
 from ithax.runs.fidelity import is_sketch
+from ithax.runs.live import Candidate as LiveCandidate
+from ithax.runs.live import CandidateProgress, as_measured
 from ithax.runs.ranking import (
     MAX_COMPARED,
     Selection,
@@ -609,6 +611,11 @@ class _Progress:
 
         return on_progress
 
+    def finished(self, candidate: LiveCandidate) -> None:
+        """Reports a candidate's end, at the fraction it left."""
+        message = f"Search, candidate {candidate.number + 1}: finished"
+        self._report(CandidateProgress(self._last, message, candidate=candidate))
+
 
 class _Searcher:
     def __init__(
@@ -693,7 +700,25 @@ class _Searcher:
         # The search stage needs only the metrics: its tables are dropped at once.
         candidate = Candidate(index, values, self._drop_tables(found))
         self.candidates.append(candidate)
+        self.progress.finished(self._live(candidate))
         return candidate
+
+    def _live(self, candidate: Candidate) -> LiveCandidate:
+        """The candidate as the Run monitor lists it (#116)."""
+        found = candidate.search
+        return LiveCandidate(
+            candidate.index,
+            as_measured(
+                (name, _number(value), value.unit if isinstance(value, Quantity) else "1")
+                for name, value in zip(self.search.variables, candidate.values, strict=True)
+            ),
+            as_measured(
+                (goal.metric, item.estimate.mean, item.unit)
+                for goal in self.judge.goals
+                if (item := found.metrics.get(goal.metric)) is not None
+            ),
+            found.feasible,
+        )
 
     def baseline(self) -> tuple[ParameterValue, ...]:
         return tuple(parameter.value for parameter in self.parameters)

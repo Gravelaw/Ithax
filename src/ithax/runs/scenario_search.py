@@ -29,6 +29,7 @@ import pyarrow as pa
 from ithax.engines.adapter import Progress, Results, Table
 from ithax.model.issues import Issue
 from ithax.model.model import Model, Scenario
+from ithax.runs.live import CandidateProgress
 from ithax.runs.search import (
     SCENARIO,
     Evaluate,
@@ -70,7 +71,12 @@ def _share(
 
     def on_progress(progress: Progress) -> None:
         fraction = (index + progress.fraction) / count
-        report(Progress(fraction, f"Scenario {label}: {progress.message}"))
+        message = f"Scenario {label}: {progress.message}"
+        if isinstance(progress, CandidateProgress) and progress.candidate is not None:
+            candidate = replace(progress.candidate, scenario=label)
+            report(CandidateProgress(fraction, message, candidate=candidate))
+        else:
+            report(Progress(fraction, message))
 
     return on_progress
 
