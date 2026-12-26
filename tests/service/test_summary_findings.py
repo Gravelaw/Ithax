@@ -68,7 +68,7 @@ def summary(client: TestClient, rid: str) -> Json:
     response = client.get(f"/v1/runs/{rid}/summary")
     assert response.status_code == 200, response.text
     body: Json = response.json()
-    assert set(body) == {"summary", "findings", "issues"}
+    assert set(body) == {"summary", "findings", "issues", "model_changed"}
     return body
 
 
