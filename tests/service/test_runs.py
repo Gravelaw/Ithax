@@ -666,6 +666,51 @@ def test_another_table_format_is_400_with_e184(
     assert_error(response.json(), "E184")
 
 
+def test_a_part_of_a_table_is_what_the_query_names(client: TestClient, done_run: str) -> None:
+    """#606: filters, points and a page, in both forms."""
+    url = f"/v1/runs/{done_run}/tables"
+    second = client.get(f"{url}/replications?replication=1").json()
+    assert [row["replication"] for row in second] == [1]
+    assert client.get(f"{url}/replications?offset=1&limit=1").json() == second
+    text = client.get(f"{url}/replications?format=csv&offset=1&limit=1").text
+    assert text.splitlines()[1:] == ["default,1,till.wait.mean,,s"]
+    whole = client.get(f"{url}/timeseries").json()
+    named = {"scenario": whole[0]["scenario"], "metric": whole[0]["metric"], "points": 1}
+    [last] = client.get(f"{url}/timeseries", params={**named, "replication": 0}).json()
+    assert last == [row for row in whole if row["metric"] == named["metric"]][-1]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "offset=-1",
+        "offset=x",
+        "offset=",
+        "limit=0",
+        "limit=2000001",
+        "limit=1.0",
+        "points=0",
+        "points=10001",
+        "replication=%C2%B2",
+        "offset=99999999999999999",
+    ],
+)
+def test_a_part_that_cannot_be_read_is_400_with_e184(
+    client: TestClient, done_run: str, query: str
+) -> None:
+    response = client.get(f"/v1/runs/{done_run}/tables/timeseries?{query}")
+    assert response.status_code == 400
+    assert_error(response.json(), "E184")
+    assert query.split("=")[0] in response.json()["error"]["message"]
+
+
+def test_points_do_not_go_with_a_table_of_single_values(client: TestClient, done_run: str) -> None:
+    response = client.get(f"/v1/runs/{done_run}/tables/replications?points=5&limit=x")
+    assert response.status_code == 400
+    assert_error(response.json(), "E184")
+    assert len(response.json()["issues"]) == 2
+
+
 @pytest.mark.parametrize("name", ["summary", "Replications", "...", "replications.parquet"])
 def test_another_table_name_is_404(client: TestClient, done_run: str, name: str) -> None:
     response = client.get(f"/v1/runs/{done_run}/tables/{name}")
@@ -1285,11 +1330,13 @@ def test_a_table_of_another_layout_or_past_a_limit_is_404_and_the_run_stays_done
     long["replication"] = zeros
     long["value"] = zeros.cast(pa.float64())
     pq.write_table(pa.table(long), replications)
-    for query in ("", "?format=csv"):
-        response = client.get(f"/v1/runs/{done_run}/tables/replications{query}")
-        assert response.status_code == 404
-        assert_error(response.json(), "E185")
-        assert f"{MAX_TABLE_ROWS + 1:,} rows" in response.json()["error"]["message"]
+    response = client.get(f"/v1/runs/{done_run}/tables/replications")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+    assert f"{MAX_TABLE_ROWS + 1:,} rows" in response.json()["error"]["message"]
+    # A part of it, though, is read (#606).
+    response = client.get(f"/v1/runs/{done_run}/tables/replications?offset={MAX_TABLE_ROWS}")
+    assert response.status_code == 200 and len(response.json()) == 1
     assert get_run(client, done_run)["state"] == "done"
     assert client.get(f"/v1/runs/{done_run}/summary").status_code == 200
 
