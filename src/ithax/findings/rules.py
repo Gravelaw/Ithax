@@ -42,11 +42,12 @@ The rules, in spec 4's order (``RULES``):
   optimization") or a mathematical optimization's solution.
 
 - ``unfinished``: in each scenario, the items still inside at the end are more than the servers
-  had in service on average, and at least 5% of those inside after the warm-up or created then
-  (#819). It says that their number was still growing, a warning, when it grew by more than both,
-  by the lower end of its interval, and was above its average at the end by at least a quarter of
-  the growth (half of it where it grows evenly): averages then depend on the run's length.
-  With a ``schedule`` or an ``arrival_rate`` it says so only beside an ``unstable``.
+  had in service on average and the batches hold, and at least 5% of those inside after the
+  warm-up or created then (#819). It says that their number was still growing, a warning, when
+  it grew by more than both, by the lower end of its interval, and was above its average at the
+  end by at least a quarter of the growth (half of it where it grows evenly): averages then
+  depend on the run's length. With a ``schedule`` or an ``arrival_rate`` it says so only where
+  the number grew by more than arrive in one period, or beside an ``unstable``.
 
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
 ``unstable``, ``lost_items``, ``below_zero`` and ``unfinished`` for each scenario, then for
@@ -440,10 +441,19 @@ def _units(component: str | None, model: Model, values: Mapping[str, ParameterVa
     capacity: object = next(
         (item.settings.get("capacity") for item in model.components if item.id == component), 1
     )
-    if isinstance(capacity, ParamRef):
-        name = capacity.parameter
-        capacity = values.get(name, model.parameters[name].value)
-    return float(capacity) if is_number(capacity) else 1.0
+    return _ran(capacity, model, values, 1.0)
+
+
+def _ran(
+    setting: object, model: Model, values: Mapping[str, ParameterValue], otherwise: float
+) -> float:
+    """The number a setting had with the values that ran, a time in seconds."""
+    if isinstance(setting, ParamRef):
+        name = setting.parameter
+        setting = values.get(name, model.parameters[name].value)
+    if isinstance(setting, Quantity):
+        setting = setting.magnitude
+    return float(setting) if is_number(setting) else otherwise
 
 
 def _period(summary: Mapping[str, Any]) -> float | None:
@@ -588,12 +598,31 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
     return found
 
 
-def _comes_and_goes(model: Model) -> bool:
-    """Whether the load changes over the day: a ``schedule``, or an ``arrival_rate`` table."""
-    return any(
-        item.type == "schedule" or (item.type == "source" and "arrival_rate" in item.settings)
-        for item in model.components
+def _repeats(model: Model, values: Mapping[str, ParameterValue]) -> float:
+    """The seconds after which the load repeats: the longest period of a ``schedule`` or an
+    ``arrival_rate`` table, a day where none is written; 0 for a load that is always the same."""
+    periods = [0.0]
+    for item in model.components:
+        rates = item.settings.get("arrival_rate")
+        if item.type == "schedule" or isinstance(rates, Mapping):
+            settings = rates if isinstance(rates, Mapping) else item.settings
+            periods.append(_ran(settings.get("period"), model, values, 86400.0))
+    return max(periods)
+
+
+def _held_on_purpose(metrics: Metrics, model: Model, values: Mapping[str, ParameterValue]) -> float:
+    """The items that a line which keeps up may hold: in service on average, each server's
+    rounded up, and those that wait for their batch to be full."""
+    serving = (
+        math.ceil(_units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0))
+        for server in _servers(model)
     )
+    batches = (
+        _ran(item.settings.get("size"), model, values, 0.0)
+        for item in model.components
+        if item.type == "batch"
+    )
+    return math.fsum((*serving, *batches))
 
 
 def _left_inside(
@@ -603,10 +632,10 @@ def _left_inside(
     model: Model,
     is_overloaded: bool,
 ) -> list[Finding]:
-    """The items still inside at the end, where they are many: more than the servers had in
-    service on average, and 5% of all there were in the observed period (#819). Where the load
-    comes and goes, a run may end as a day's queue is long, so there only an overload tells
-    that the number grows from day to day."""
+    """The items still inside at the end, where they are many: more than a line that keeps up
+    may hold, and 5% of all there were in the observed period (#819). Where the load comes and
+    goes, a run may end as a day's queue is long: the number grows from day to day where more
+    are left than come in a day, or where a station is overloaded."""
     metrics: Metrics = results["metrics"]
     names = [f"{item.id}.created" for item in model.components if item.type == "source"]
     created = {name: _mean(metrics, name) or 0.0 for name in names}
@@ -614,19 +643,18 @@ def _left_inside(
     if start is None or mean is None or end is None or not any(created.values()):
         return []
     values = _values_ran(results, model)
-    in_service = math.fsum(
-        math.ceil(_units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0))
-        for server in _servers(model)
-    )
+    held = _held_on_purpose(metrics, model, values)
     there = start + math.fsum(created.values())
-    many = max(_MANY * there, in_service)
-    if end < _MANY * there or end <= in_service:
+    many = max(_MANY * there, held)
+    if end < _MANY * there or end <= held:
         return []
     # What the growth is at least, by the interval of its end; one replication has none.
     spread = metrics["model.wip.end"]["half_width"]
     growth = -math.inf if spread is None else end - start - float(spread)
     is_growing = growth >= many and end - mean >= (end - start) / 4
-    is_growing = is_growing and (is_overloaded or not _comes_and_goes(model))
+    period, observed = _repeats(model, values), _period(summary)
+    a_day = 0.0 if observed is None else math.fsum(created.values()) * period / observed
+    is_growing = is_growing and (is_overloaded or growth > a_day)
     verb = "was" if figures(end) == "1" else "were"
     warm_up = "were inside after the warm-up or " if summary.get("warmup") else ""
     text = (

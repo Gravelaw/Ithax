@@ -1499,29 +1499,61 @@ def test_unfinished_is_not_hidden_by_units_that_stand_idle(
     assert found.severity == "warning" and " of the 96 items that arrived were" in found.text
 
 
-@pytest.mark.parametrize(
-    ("service", "severity"),
-    [("7.5 min", "info"), ("20 min", "warning")],
-)
-def test_unfinished_does_not_take_a_nights_queue_for_growth(
-    tmp_path: Path, service: str, severity: str
-) -> None:
-    """An item every 30 min day and night to a desk on shift for 8 h a day (review): at 7.5 min
-    it clears the queue every day, and 32 are inside at every midnight; at 20 min it can't."""
+def one_desk(tmp_path: Path, length: str, service: str, *extra: dict[str, Any]) -> str | None:
+    """How ``unfinished`` is told of an item every 30 min to one desk."""
     each = line("a", "30 min", service)
-    shifts = [{"start": "0 h", "end": "8 h", "capacity": 1}]
-    shift = {"id": "shift", "type": "schedule", "params": {"target": "a_s1", "shifts": shifts}}
-    each["components"].append(shift)
+    each["components"] += extra
     document = {
         "format_version": "0.23",
-        "meta": {"name": "One shift"},
+        "meta": {"name": "One desk"},
         "domain": "process",
         **each,
-        "experiments": [{"id": "base", "length": "48 h", "replications": 2, "seed": 1}],
+        "experiments": [{"id": "base", "length": length, "replications": 2, "seed": 1}],
     }
-    model = load_document(document).model
-    assert model is not None
-    summary = run_experiment(ProcessAdapter(), model, "base", tmp_path).summary
+    for item in extra:
+        if item["type"] == "batch":  # before the desk
+            document["connections"][0]["to"] = f"{item['id']}.in"
+            document["connections"].append({"from": f"{item['id']}.out", "to": "a_s1.in"})
+        if item["type"] == "branch":  # after the desk: half go back
+            document["connections"][1]["to"] = f"{item['id']}.in"
+            document["connections"] += [
+                {"from": f"{item['id']}.good", "to": "a_out.in"},
+                {"from": f"{item['id']}.again", "to": "a_s1.in"},
+            ]
+    loaded = load_document(document)
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    summary = run_experiment(ProcessAdapter(), loaded.model, "base", tmp_path).summary
     assert summary is not None
-    [found] = [item for item in find(summary, model) if item.rule == "unfinished"]
-    assert found.severity == severity
+    found = [item for item in find(summary, loaded.model) if item.rule == "unfinished"]
+    return found[0].severity if found else None
+
+
+SHIFT = {
+    "id": "shift",
+    "type": "schedule",
+    "params": {"target": "a_s1", "shifts": [{"start": "0 h", "end": "8 h", "capacity": 1}]},
+}
+AGAIN = {
+    "id": "check",
+    "type": "branch",
+    "params": {
+        "routes": ["good", "again"],
+        "rule": "probability",
+        "weights": {"good": 1, "again": 1},
+    },
+}
+
+
+def test_unfinished_does_not_take_a_nights_queue_for_growth(tmp_path: Path) -> None:
+    """A desk on shift for 8 h a day, items day and night (reviews): at 7.5 min it clears the
+    queue every day, and 32 are inside at every midnight; at 20 min it can't. Nor can it at
+    9 min with half done again, which the check for overload does not see."""
+    assert one_desk(tmp_path / "a", "48 h", "7.5 min", SHIFT) == "info"
+    assert one_desk(tmp_path / "b", "48 h", "20 min", SHIFT) == "warning"
+    assert one_desk(tmp_path / "c", "480 h", "9 min", SHIFT, AGAIN) == "warning"
+
+
+def test_unfinished_does_not_count_a_batch_that_fills(tmp_path: Path) -> None:
+    """Batches of 48, an item every 30 min: 46 or so are inside as the day ends (review)."""
+    batch = {"id": "tray", "type": "batch", "params": {"size": 48}}
+    assert one_desk(tmp_path / "a", "47 h", "10 min", batch) is None
