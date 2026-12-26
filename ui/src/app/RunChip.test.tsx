@@ -92,6 +92,17 @@ describe("the chip", () => {
     expect(go).toHaveBeenLastCalledWith({ screen: "monitor", projectId: "p1", runId: RID });
   });
 
+  it("still tells a done run on Results that names no run, which may show another", async () => {
+    const older = aRun();
+    const fake = new FakeService().answer(PATH, [older, aRun({ run_id: NEXT, state: "running" })]);
+    const { go } = chip(fake, { screen: "results", projectId: "p1" });
+    await screen.findByRole("button", { name: "Running" });
+    fake.answer(PATH, [older, aRun({ run_id: NEXT })]);
+    await act(async () => fake.sockets[0]?.emit({ type: "run", run_id: NEXT, state: "done" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run done" }));
+    expect(go).toHaveBeenLastCalledWith({ screen: "results", projectId: "p1", runId: NEXT });
+  });
+
   it("still tells a failed run on Results, which shows the newest one that is done", async () => {
     const older = aRun();
     const fake = new FakeService().answer(PATH, [older, aRun({ run_id: NEXT, state: "running" })]);
