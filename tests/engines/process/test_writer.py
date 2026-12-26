@@ -112,9 +112,14 @@ def test_a_full_disk_leaves_no_file_and_does_not_hide_why_the_run_stopped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finishes: bool
 ) -> None:
     """Review of PR #1016: neither table, nor a temporary file, is left."""
-    monkeypatch.setattr(
-        Path, "open", lambda path, mode: io.BufferedWriter(FullDisk(path, mode), 100_000)
-    )
+    opened = Path.open
+
+    def full(path: Path, mode: str = "r", *others: Any, **named: Any) -> Any:
+        if mode != "wb":  # pytest reads its own files meanwhile
+            return opened(path, mode, *others, **named)
+        return io.BufferedWriter(FullDisk(path, mode), 100_000)
+
+    monkeypatch.setattr(Path, "open", full)
     expected = "No space left" if finishes else "the model stopped"
     with (
         pytest.raises((OSError, RuntimeError), match=expected),
