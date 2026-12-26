@@ -10,6 +10,7 @@ import type { Edit, Model } from "../api/types";
 import { own } from "../canvas/own";
 import type { RowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
+import { TableBox } from "../components/TableBox";
 import { figures, meanText, metricWords, quantity, rangeText, UNDEFINED } from "./display";
 import type { Search, Trial } from "./summary";
 
@@ -103,7 +104,14 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
         // Exact whole counts stay whole (issue 418).
         return found === null
           ? UNDEFINED
-          : meanText(search.metric, found.mean, found.unit, found.half_width);
+          : meanText(
+              search.metric,
+              found.mean,
+              found.unit,
+              found.half_width,
+              search.like,
+              search.rate,
+            );
       },
     },
     {
@@ -114,7 +122,13 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
         const found = objective(trial);
         return found === null
           ? UNDEFINED
-          : rangeText(search.metric, found.half_width, found.unit, found.mean);
+          : rangeText(
+              search.metric,
+              found.half_width,
+              found.unit,
+              search.like ?? found.mean,
+              search.rate,
+            );
       },
     },
     {
@@ -211,7 +225,7 @@ export function TrialsTable({
             : `, sorted by ${sorted?.heading ?? ""}, ${order.ascending ? "least" : "most"} first`}
         </span>
       </div>
-      <div className="table-wrap">
+      <TableBox label="All trials">
         <table className="data-table trials">
           <caption>All trials, in the order tried</caption>
           <thead>
@@ -271,7 +285,7 @@ export function TrialsTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
     </>
   );
 }

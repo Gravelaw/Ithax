@@ -62,7 +62,7 @@ The readings of spec 4 these rules make are proposed defaults, owner to confirm
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
@@ -73,11 +73,21 @@ from ithax.findings.display import (
     percent,
     plan_number,
     quantity,
+    rate_unit,
     scaled,
     value_text,
 )
 from ithax.model.catalogue import PROCESS_TYPES
-from ithax.model.model import Component, JsonValue, Model, ParameterType, ParameterValue, ParamRef
+from ithax.model.model import (
+    Component,
+    IndexedProgram,
+    JsonValue,
+    Model,
+    ParameterType,
+    ParameterValue,
+    ParamRef,
+    TableRef,
+)
 from ithax.model.units import Quantity
 from ithax.model.validation import load_issues, ran_case, unsure_servers
 from ithax.model.zero import goal_noise, noise_among
@@ -340,8 +350,68 @@ def _share_text(share: float) -> str:
 # --- the rules -----------------------------------------------------------------------------
 
 
+#: The least that an average may read in its unit; below it the unit is a smaller one.
+_READABLE = 0.01
+
+
+@dataclass(frozen=True)
+class _Units:
+    """How a run's averages are written (#593): those of one metric all in one unit, the largest
+    that any of them reaches and in which none reads below 0.01 (``likesOf`` of the interface)."""
+
+    likes: Mapping[str, float]
+    rate: str
+
+    @classmethod
+    def of(cls, summary: Mapping[str, Any]) -> _Units:
+        """From the averages of the scenarios, and of a search's settings in its objectives."""
+        ends: dict[str, tuple[float, float]] = {}
+        for metric, entry in _averages(summary):
+            if entry["mean"]:  # neither undefined nor 0
+                family, is_spread = _family(metric)
+                size = abs(entry["mean"])
+                least, most = ends.get(family, (size, 0.0))
+                ends[family] = (min(least, size), most if is_spread else max(most, size))
+        likes = {
+            family: min(most or least, least / _READABLE) for family, (least, most) in ends.items()
+        }
+        return cls(likes, rate_unit(summary.get("length")))
+
+    def text(self, metric: str, value: float | None, unit: str) -> str:
+        if value is None:
+            return "not defined"
+        return value_text(
+            metric, value, unit, like=self.likes.get(_family(metric)[0]), rate=self.rate
+        )
+
+
+def _family(metric: str) -> tuple[str, bool]:
+    """What has one unit: a wait's or a time in the system's average with its percentiles and
+    longest, else the metric alone; and whether ``metric`` is not the average (``familyOf``)."""
+    family, _, statistic = metric.rpartition(".")
+    if family.endswith((".wait", ".cycle_time")) and statistic in ("p50", "p90", "p95", "max"):
+        return f"{family}.mean", True
+    return metric, False
+
+
+def _averages(summary: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    for results in summary.get("scenarios", {}).values():
+        yield from results["metrics"].items()
+    for search in [summary.get("search"), *summary.get("searches", {}).values()]:
+        if search:
+            goals = [search["objective"], *search.get("objectives", ())]
+            names = dict.fromkeys(goal["metric"] for goal in goals)
+            for candidate in search["candidates"]:
+                metrics = candidate.get("metrics", {})
+                yield from ((name, metrics[name]) for name in names if name in metrics)
+
+
 def _bottleneck(
-    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
+    scenario: str,
+    metrics: Metrics,
+    model: Model,
+    thresholds: Thresholds,
+    units: _Units,
 ) -> list[Finding]:
     busiest = _busiest(metrics, model)
     if busiest is None or busiest[1] < thresholds.bottleneck_utilization:
@@ -353,7 +423,7 @@ def _bottleneck(
     if wait is None or server in _without_a_queue(model):
         text += "."
     else:
-        text += f", with an average wait of {quantity(wait, 's')}."
+        text += f", with an average wait of {units.text(f'{server}.wait.mean', wait, 's')}."
     evidence: dict[str, JsonValue] = {
         f"{server}.utilization": _mean(metrics, f"{server}.utilization"),
         f"{server}.wait.mean": wait,
@@ -728,7 +798,11 @@ def _pool_use(
 
 
 def _not_enough_runs(
-    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
+    scenario: str,
+    metrics: Metrics,
+    model: Model,
+    thresholds: Thresholds,
+    units: _Units,
 ) -> list[Finding]:
     share = thresholds.relative_half_width
     listed: list[str] = []
@@ -747,8 +821,8 @@ def _not_enough_runs(
         n_required(metrics[name]["n"], metrics[name]["half_width"], metrics[name]["mean"], share)
         for name in listed
     )
-    mean_text = value_text(widest, entry["mean"], entry["unit"])
-    half_text = value_text(widest, entry["half_width"], entry["unit"], like=entry["mean"])
+    mean_text = units.text(widest, entry["mean"], entry["unit"])
+    half_text = units.text(widest, entry["half_width"], entry["unit"])
     text = (
         f"The estimates for {_listed(listed)} are still uncertain: {widest} is {mean_text} plus "
         f"or minus {half_text}. About {required:,} replications would be needed for a "
@@ -814,21 +888,25 @@ def _search_sense(summary: Mapping[str, Any], model: Model) -> str:
     return next(item.sense for item in model.objectives if item.id == objective_id)
 
 
-def _search_results(summary: Mapping[str, Any], model: Model) -> list[Finding]:
+def _search_results(summary: Mapping[str, Any], model: Model, units: _Units) -> list[Finding]:
     """The search result: of the one search, or of each scenario's search (#254)."""
     if "search" in summary:
         return _search_result(
-            summary["search"], next(iter(summary["scenarios"]), None), summary, model
+            summary["search"], next(iter(summary["scenarios"]), None), summary, model, units
         )
     return [
         finding
         for scenario, search in summary.get("searches", {}).items()
-        for finding in _search_result(search, scenario, summary, model)
+        for finding in _search_result(search, scenario, summary, model, units)
     ]
 
 
 def _search_result(
-    search: Mapping[str, Any], scenario: str | None, summary: Mapping[str, Any], model: Model
+    search: Mapping[str, Any],
+    scenario: str | None,
+    summary: Mapping[str, Any],
+    model: Model,
+    units: _Units,
 ) -> list[Finding]:
     metric = search["objective"]["metric"]
     phrase = metric_phrase(metric)  # as Results names it (#419)
@@ -837,10 +915,7 @@ def _search_result(
     unit = candidates[0]["metrics"][metric]["unit"]
     best = search["best"]["set"]
     settings = _settings_text(best, model)
-
-    def shown(value: float | None) -> str:
-        return "not defined" if value is None else value_text(metric, value, unit)
-
+    start, end = (units.text(metric, value, unit) for value in (before, after))
     evidence: dict[str, JsonValue] = {
         "status": search["status"],
         "best": dict(best),
@@ -852,14 +927,14 @@ def _search_result(
     if search["status"] == "infeasible":
         text = (
             f"No setting tried meets every constraint. With the starting values, {settings}, "
-            f"{phrase} is {shown(before)}.{_sampled_text(search, infeasible=True)}"
+            f"{phrase} is {start}.{_sampled_text(search, infeasible=True)}"
         )
         return [Finding("optimization_result", "warning", None, scenario, text, evidence)]
     baseline = candidates[0]
     if best == baseline["set"]:
         text = (
             f"Best found: the starting values, {settings}. No setting tried improved {phrase}, "
-            f"which is {shown(before)}."
+            f"which is {start}."
         )
     else:
         sense = _search_sense(summary, model)
@@ -871,13 +946,13 @@ def _search_result(
         if not baseline["feasible"]:
             text = (
                 f"Best found: {settings}. The starting values break a constraint; {phrase} went "
-                f"from {shown(before)} to {shown(after)}."
+                f"from {start} to {end}."
             )
         else:
             verb = "improved" if better else "went"
             text = (
                 f"Best found: {settings}. {phrase[0].upper()}{phrase[1:]} {verb} from "
-                f"{shown(before)} to {shown(after)}."
+                f"{start} to {end}."
             )
     if "front" in search:
         text += _front_text(search, model)
@@ -989,6 +1064,37 @@ def _plan_text(status: str, objective: float, noise: float) -> str:
     return f"The best plan reaches a goal of {goal} (status: {status})."
 
 
+#: The most parts of a goal that its words name.
+PARTS = 4
+
+
+def _goal_text(program: IndexedProgram) -> str:
+    """What the plan is the best at (#593): "the most 45 chairs + 80 tables", "the least
+    total of cost times ship". A long or nonlinear goal is told by its number of parts."""
+    objective = program.objective
+    word = "most" if objective.sense == "maximize" else "least"
+    summed = {item.id for item in program.variables if item.over}
+    parts = [_part_text(name, value) for name, value in objective.linear.items() if value != 0]
+    for term in objective.terms:
+        factor = term.coefficient
+        if factor == 0:
+            continue
+        part = _part_text(term.variable, factor.table if isinstance(factor, TableRef) else factor)
+        parts.append(f"total of {part}" if term.variable in summed else part)
+    if objective.expression is not None or not 0 < len(parts) <= PARTS:
+        return f"the {word} of the objective in the model"
+    return f"the {word} {' + '.join(parts).replace('+ -', '- ')}"
+
+
+def _part_text(variable: str, factor: float | str) -> str:
+    """``factor`` times ``variable``; the factor 1 is not said."""
+    if isinstance(factor, str):
+        return f"{factor} times {variable}"
+    if factor == 1:
+        return variable
+    return f"-{variable}" if factor == -1 else f"{plan_number(factor)} {variable}"
+
+
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     status = summary["status"]
     if status == "infeasible":
@@ -997,7 +1103,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     if status == "unbounded":
         text = "The objective can be improved without limit: a bound or a constraint is missing."
         return [Finding("optimization_result", "warning", None, None, text, {"status": status})]
-    assert model.program is not None
+    assert model.program is not None and model.declared is not None
     variables = summary["variables"]
     ordered = {
         item.id: variables[item.id] for item in model.program.variables if item.id in variables
@@ -1021,6 +1127,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         "objective": summary["objective"],
         "variables": dict(variables),
         "tight": list(tight),
+        "goal": _goal_text(model.declared),
     }
     if status == "feasible":
         text += _stopped_text(summary.get("gap"))
@@ -1057,7 +1164,8 @@ def find(
     if model.program is not None:
         return _program_result(summary, model)
     found += _sketch_preview(summary)
-    found += _search_results(summary, model)
+    units = _Units.of(summary)
+    found += _search_results(summary, model, units)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
     for scenario, results in scenarios.items():
         unstable = _unstable(scenario, results, summary, model)
@@ -1067,10 +1175,10 @@ def find(
         found += _left_inside(scenario, results, summary, model, bool(unstable))
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
-        found += _bottleneck(scenario, metrics, model, thresholds)
+        found += _bottleneck(scenario, metrics, model, thresholds, units)
         found += _idle_capacity(scenario, metrics, model, thresholds)
         found += _pool_use(scenario, metrics, model, thresholds)
-        found += _not_enough_runs(scenario, metrics, model, thresholds)
+        found += _not_enough_runs(scenario, metrics, model, thresholds, units)
     for pair in summary["differences"]:
         found += _cannot_tell_apart(pair, scenarios, model, thresholds)
     return found

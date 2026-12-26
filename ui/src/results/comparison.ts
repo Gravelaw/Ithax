@@ -4,7 +4,8 @@
  */
 
 import type { Estimate, Finding, Summary } from "../api/types";
-import { figures, isDetail, meanText, metricPhrase } from "./display";
+import { figures, isDetail, metricPhrase } from "./display";
+import { type Units, unitsOf } from "./measureUnits";
 import {
   bestSettingOf,
   type Difference,
@@ -107,6 +108,7 @@ function changeText(
   { name, estimate }: Item,
   before: Estimate | undefined,
   after: Estimate | undefined,
+  units: Units,
 ): string | null {
   // Each option's own mean, as its key numbers show it; the paired difference only says
   // whether they are told apart and which way (review of pull request 199: with a
@@ -116,8 +118,8 @@ function changeText(
   if (after === undefined || after.mean === null) return null;
   return (
     `${subject} ${(estimate.mean ?? 0) < 0 ? "cuts" : "raises"} ` +
-    `${objectOf(name)} from ${meanText(name, before.mean, before.unit, before.half_width)} to ` +
-    `${meanText(name, after.mean, before.unit, after.half_width, before.mean)}`
+    `${objectOf(name)} from ${units.mean(name, before)} to ` +
+    `${units.mean(name, after)}`
   );
 }
 
@@ -203,13 +205,16 @@ export function comparison(summary: Summary, findings: readonly Finding[]): stri
   if (separate.length === 0) return alike(summary, pair);
   const before = estimatesOf(summary, pair.against);
   const after = estimatesOf(summary, pair.scenario);
+  const units = unitsOf(summary);
   const option = `Option ${pair.scenario}`;
-  const apart = separate.filter(({ name }) => shows(before.get(name), after.get(name), name));
+  const apart = separate.filter(({ name }) =>
+    shows(before.get(name), after.get(name), name, units),
+  );
   if (apart.length === 0) {
     return `${option} and option ${pair.against} differ by too little to matter: the numbers shown are the same.`;
   }
   const said = (item: Item, subject = option) => {
-    const text = changeText(subject, item, before.get(item.name), after.get(item.name));
+    const text = changeText(subject, item, before.get(item.name), after.get(item.name), units);
     return text === null ? null : `${text}${causeText(findings, pair.against, item.name)}`;
   };
   const { harm, more, little, elsewhere } = flow(apart, before, after);
@@ -240,9 +245,12 @@ export function comparison(summary: Summary, findings: readonly Finding[]): stri
 }
 
 /** Whether a measure's two averages read differently as the headline writes them. */
-function shows(before: Estimate | undefined, after: Estimate | undefined, name: string): boolean {
+function shows(
+  before: Estimate | undefined,
+  after: Estimate | undefined,
+  name: string,
+  units: Units,
+): boolean {
   if (typeof before?.mean !== "number" || typeof after?.mean !== "number") return true;
-  const { mean, unit, half_width } = before;
-  const later = meanText(name, after.mean, unit, after.half_width, mean);
-  return meanText(name, mean, unit, half_width) !== later;
+  return units.mean(name, before) !== units.mean(name, after);
 }

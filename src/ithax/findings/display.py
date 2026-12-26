@@ -4,7 +4,8 @@ units as in `summary.json`; the text uses display units"; research note
 
 - A time is shown in the largest Phase 1 unit it reaches (``s``, ``min``, ``h``, ``d``),
   and a half-width in the unit of its mean, so "15.7 min plus or minus 2.09 min".
-- A rate (``1/s``) is shown per hour, or per second when its hourly figure is beyond a
+- A rate (``1/s``) is shown per hour, per day in a run longer than one (``rate_unit``), or per
+  second when that figure is beyond a
   float (review of PR #165).
 - A fraction metric (``utilization``, ``availability``, ``scheduled_fraction`` and the shares
   of time, ``state.*``) is a percentage; any other plain number is shown as it is.
@@ -121,10 +122,16 @@ def _time_unit(seconds: float) -> str:
     return "s"
 
 
-def quantity(value: float, unit: str, *, like: float | None = None) -> str:
+def rate_unit(length: float | None) -> str:
+    """The unit of the rates of a run of ``length`` seconds, as the interface's ``rateUnitOf``
+    chooses it (#593): per hour up to a day, per day in a longer run."""
+    return "1/d" if length is not None and length > UNIT_SIZES["d"] else "1/h"
+
+
+def quantity(value: float, unit: str, *, like: float | None = None, rate: str = "1/h") -> str:
     """A value in SI units as the text shows it: a time (``s``) in the largest unit that
-    ``like`` (default: the value itself) reaches, a rate (``1/s``) per hour, anything else
-    as a plain number."""
+    ``like`` (default: the value itself) reaches, a rate (``1/s``) in ``rate`` (``rate_unit``),
+    anything else as a plain number."""
     if unit == "s":
         symbol = _time_unit(value if like is None else like)
         shown = in_unit(value, symbol)
@@ -132,19 +139,21 @@ def quantity(value: float, unit: str, *, like: float | None = None) -> str:
             return f"{figures(value)} s"
         return f"{figures(shown)} {symbol}"
     if unit == "1/s":
-        per_hour = in_unit(value, "1/h")
-        if per_hour is None:
+        shown = in_unit(value, rate)
+        if shown is None:
             return f"{figures(value)} per second"
-        return f"{figures(per_hour)} per hour"
+        return f"{figures(shown)} per {'day' if rate == '1/d' else 'hour'}"
     return figures(value)
 
 
-def value_text(metric: str, value: float, unit: str, *, like: float | None = None) -> str:
+def value_text(
+    metric: str, value: float, unit: str, *, like: float | None = None, rate: str = "1/h"
+) -> str:
     """A metric's value as the text shows it: a fraction metric as a percentage to three
     figures ("90.1%"), otherwise as ``quantity`` shows it."""
     if unit == "1" and metric.endswith(_FRACTIONS):
         return f"{scaled(value, 100)}%"
-    return quantity(value, unit, like=like)
+    return quantity(value, unit, like=like, rate=rate)
 
 
 #: A statistic in words, as the interface's Results name it (``ui/src/results/display.ts``

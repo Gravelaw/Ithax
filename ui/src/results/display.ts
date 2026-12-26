@@ -6,7 +6,7 @@
  *
  * - a time in the largest Phase 1 unit it reaches (`s`, `min`, `h`, `d`), a half-width in
  *   its mean's unit;
- * - a rate (`1/s`) per hour, or per second when its hourly figure is not a finite number;
+ * - a rate (`1/s`) per hour, or per day in a run longer than one, or per second when that figure is not a finite number;
  * - a share metric (`utilization`, `availability`, `scheduled_fraction` and the shares of time,
  *   `state.*`) as a percentage;
  * - three significant figures, never an exponent, a comma between thousands; a whole count
@@ -75,6 +75,9 @@ export function exactQuantity(value: unknown): string | null {
   const exponent = BigInt(power) - BigInt(part.length) + BigInt(all.length - digits.length);
   return `${kind} ${sign}${digits}e${exponent}`;
 }
+
+/** The unit that a run's rates are shown in (issue 593; `rateUnitOf`). */
+export type RateUnit = "1/h" | "1/d";
 
 /** The start of the shares of its time that a station spends in each state (issue 820). */
 export const STATE = "state.";
@@ -185,16 +188,21 @@ export function isShare(metric: string, unit: string): boolean {
 
 /**
  * A value in SI units as the interface shows it: a time in the largest unit `like` (by
- * default the value itself) reaches, a rate per hour, anything else as a plain number.
+ * default the value itself) reaches, a rate per hour or per day, anything else as a plain number.
  */
-export function quantity(value: number, unit: string, like?: number): string {
+export function quantity(
+  value: number,
+  unit: string,
+  like?: number,
+  rate: RateUnit = "1/h",
+): string {
   if (unit === "s") {
     const [symbol] = timeUnit(like ?? value);
     return `${figures(inUnit(value, symbol) ?? value)} ${symbol}`;
   }
   if (unit === "1/s") {
-    const perHour = inUnit(value, "1/h");
-    return perHour === null ? `${figures(value)} per second` : `${figures(perHour)} per hour`;
+    const shown = inUnit(value, rate);
+    return shown === null ? `${figures(value)} per second` : `${figures(shown)} ${unitWords(rate)}`;
   }
   return figures(value);
 }
@@ -205,10 +213,11 @@ export function valueText(
   value: number | null,
   unit: string,
   like?: number,
+  rate?: RateUnit,
 ): string {
   if (value === null) return UNDEFINED;
   if (isShare(metric, unit)) return `${figures(value * 100)}%`;
-  return quantity(value, unit, like);
+  return quantity(value, unit, like, rate);
 }
 
 /**
@@ -222,11 +231,12 @@ export function meanText(
   unit: string,
   halfWidth: number | null,
   like?: number,
+  rate?: RateUnit,
 ): string {
   if (mean !== null && halfWidth === 0 && unit === "1" && !isShare(metric, unit)) {
     if (Number.isSafeInteger(mean)) return mean.toLocaleString("en-US", { useGrouping: true });
   }
-  return valueText(metric, mean, unit, like);
+  return valueText(metric, mean, unit, like, rate);
 }
 
 /** A half-width as the likely range shows it, in its mean's unit: "± 2.09 min". */
@@ -235,9 +245,10 @@ export function rangeText(
   halfWidth: number | null,
   unit: string,
   mean: number | null,
+  rate?: RateUnit,
 ): string {
   if (halfWidth === null) return UNDEFINED;
-  return `± ${valueText(metric, halfWidth, unit, mean ?? halfWidth)}`;
+  return `± ${valueText(metric, halfWidth, unit, mean ?? halfWidth, rate)}`;
 }
 
 /** A confidence level as a percentage, without a trailing ".0": 0.975 is "97.5%". */

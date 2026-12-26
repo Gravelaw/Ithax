@@ -8,6 +8,7 @@ import { useId, useMemo, useState } from "react";
 import type { RowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
 import { PageButtons, placeText, usePages } from "../components/pages";
+import { TableBox } from "../components/TableBox";
 
 /** A table of no more rows than this is read whole: it has no filter. */
 const SHORT = 10;
@@ -153,7 +154,7 @@ export function PagedTable<Row extends { name: string }>({
         </div>
       ) : null}
       {shown.length > 0 ? (
-        <div className="table-wrap">
+        <TableBox label={caption}>
           <table className="data-table">
             <caption>{caption}</caption>
             <thead>
@@ -190,7 +191,7 @@ export function PagedTable<Row extends { name: string }>({
               })}
             </tbody>
           </table>
-        </div>
+        </TableBox>
       ) : null}
     </div>
   );

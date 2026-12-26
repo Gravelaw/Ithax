@@ -158,7 +158,8 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   for (const item of footerItems) await expect(footer).toContainText(item);
   const wait = page.getByRole("rowheader", { name: "till: average wait" }).locator("xpath=..");
   await expect(wait).toContainText("4.46 min");
-  await expect(page.getByRole("img", { name: /^Busy share by component/ })).toBeVisible();
+  // One station is one bar, which compares nothing (issue 593).
+  await expect(page.getByRole("img", { name: /^Busy share by component/ })).toHaveCount(0);
   const feedback = page.getByRole("link", { name: "Tell us what you built (opens your browser)" });
   await expect(feedback).toHaveAttribute("rel", "noopener noreferrer");
   await expect(feedback).toHaveAttribute("target", "_blank");
@@ -383,6 +384,73 @@ test("a run cancelled part way offers the results of its finished repeat runs (i
   await expect(page.getByRole("heading", { name: "Key numbers" })).toBeVisible();
 });
 
+test("two options share one table, below the chart, and the document stays put (issue 593)", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const model = example("examples", "coffee_shop.json") as {
+    experiments: Record<string, unknown>[];
+  };
+  const [experiment] = model.experiments;
+  if (experiment === undefined) throw new Error("The coffee shop has no experiment.");
+  delete experiment.search;
+  experiment.scenarios = [
+    { id: "today", set: { tills: 1 } },
+    { id: "two_tills", set: { tills: 2 } },
+  ];
+  await openProject(page, service, "Two options", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const chart = page.getByRole("img", { name: /^Busy share by component/ });
+  await expect(chart).toBeInViewport();
+  const table = page.getByRole("table", { name: /^The average of each measure/ });
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Measure",
+    /^today30 repeat runs$/,
+    /^two_tills30 repeat runs$/,
+    "Difference: two_tills from today",
+  ]);
+  await expect(table.getByRole("row", { name: /^till: average wait/ })).toContainText("told apart");
+  await expect(table.getByRole("row", { name: /availability/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Show all \d+ measures$/ }).click();
+  await expect(table.getByRole("row", { name: /availability/ })).toContainText("the same");
+  // Hidden words placed far down the page do not stretch the document below it.
+  const extra = await page.evaluate(
+    () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  );
+  expect(extra).toBe(0);
+});
+
+test("the arrow keys scroll a table of many options, its measures staying in sight (issue 593)", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const model = example("examples", "coffee_shop.json") as {
+    experiments: Record<string, unknown>[];
+  };
+  const [experiment] = model.experiments;
+  if (experiment === undefined) throw new Error("The coffee shop has no experiment.");
+  delete experiment.search;
+  experiment.scenarios = [1, 2, 3, 4, 5].map((tills) => ({
+    id: `a_long_option_name_${tills}`,
+    set: { tills },
+  }));
+  await openProject(page, service, "Five options", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const box = page.getByRole("region", { name: "Key numbers of each option" });
+  await box.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => box.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  const measure = box.getByRole("rowheader", { name: "till: average wait" });
+  const [inBox, inRow] = [await box.boundingBox(), await measure.boundingBox()];
+  expect(inRow?.x).toBeCloseTo(inBox?.x ?? -1, 0);
+});
+
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
   await openProject(
     page,
@@ -394,7 +462,9 @@ test("an optimization model's run shows the best plan", async ({ page, service }
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.getByRole("heading", { name: "The best plan" })).toBeVisible();
-  await expect(page.getByText(/Goal: 2,200/)).toBeVisible();
+  await expect(
+    page.getByText(/The goal is the most 45 chairs \+ 80 tables\. This plan reaches 2,200\./),
+  ).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "chairs" }).locator("xpath=..")).toContainText(
     "24",
   );

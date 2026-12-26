@@ -8,9 +8,8 @@
  * the view of one run is keyed by its id, so nothing outlives the run it came from.
  *
  * The order: the headline card (the first finding, which says why), the findings and the
- * thresholds' W220 issues, the key numbers with their likely range, the differences
- * between scenarios, the charts of the run's kind each with a table, the replications
- * table, the "Tell us what you built" link and the footer. Exports: each table as CSV,
+ * thresholds' W220 issues, the charts of the run's kind each with a table, the key
+ * numbers of the options side by side with their differences, the repeat runs' values, the "Tell us what you built" link and the footer. Exports: each table as CSV,
  * a PDF made here with the footer on every page, and the project zip.
  */
 
@@ -32,6 +31,7 @@ import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
+import { TableBox } from "../components/TableBox";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { Waiting } from "../components/Waiting";
 import { useLessonFor } from "../learn/LearnContext";
@@ -47,11 +47,14 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { figures, isDetail, meanText, metricWords, rangeText, UNDEFINED } from "./display";
+import { metricWords, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, unprovenText } from "./front";
+import { KeyNumbers } from "./KeyNumbers";
+import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
-import { Plan } from "./Plan";
+import { goalOf, Plan } from "./Plan";
 import { makePdf } from "./pdf";
+import { Repeats } from "./Repeats";
 import { RunNews } from "./RunNews";
 import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
 import { ShowAsTable } from "./ShowAsTable";
@@ -62,7 +65,6 @@ import {
   dependsOnStep,
   differencesOf,
   footerOf,
-  keyNumbersOf,
   kindOf,
   partialText,
   type Scenario,
@@ -279,8 +281,9 @@ function Shown({
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
   const kind = kindOf(summary);
-  const scenarios = scenariosOf(summary);
-  const differences = differencesOf(summary);
+  const scenarios = useMemo(() => scenariosOf(summary), [summary]);
+  const differences = useMemo(() => differencesOf(summary), [summary]);
+  const units = useMemo(() => unitsOf(summary), [summary]);
   const searches = searchesOf(summary);
   const tradeOff = tradeOffOf(summary);
   const footer = footerOf(summary, run);
@@ -426,54 +429,23 @@ function Shown({
         </div>
       ) : null}
 
-      {kind === "optimization" ? <Plan summary={summary} /> : null}
+      {kind === "optimization" ? (
+        <Plan
+          summary={summary}
+          goal={goalOf(findings)}
+          onModel={() => onGo({ screen: "canvas", projectId: project.id })}
+        />
+      ) : null}
       {tradeOff !== null ? <Front tradeOff={tradeOff} /> : null}
       {searches.length > 0 ? (
         <Searches client={client} project={project} searches={searches} />
       ) : null}
-      {scenarios.length > 0 ? <KeyNumbers scenarios={scenarios} /> : null}
-      <SpreadTable scenarios={scenarios} />
-      <StationTime scenarios={scenarios} />
-      {differences.length > 0 ? (
-        <>
-          <h2 className="heading">Differences between options</h2>
-          {differences.map((difference) => (
-            <div key={`${difference.scenario} ${difference.against}`} className="table-wrap">
-              <table className="data-table">
-                <caption>
-                  <span className="mono">{difference.scenario}</span> against{" "}
-                  <span className="mono">{difference.against}</span>
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Metric</th>
-                    <th scope="col">Difference</th>
-                    <th scope="col">Likely range of the difference</th>
-                    <th scope="col">Told apart?</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {difference.metrics
-                    .filter(({ name }) => !isDetail(name))
-                    .map(({ name, estimate, separated }) => (
-                      <tr key={name}>
-                        <th scope="row" title={name}>
-                          {metricWords(name)}
-                        </th>
-                        <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
-                        <td>
-                          {rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}
-                        </td>
-                        <td>{separated ? "Yes" : "Not yet"}</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          ))}
-        </>
+      <Bars scenarios={scenarios} units={units} />
+      {scenarios.length > 0 ? (
+        <KeyNumbers scenarios={scenarios} differences={differences} units={units} />
       ) : null}
-      {scenarios.length > 0 ? <Bars scenarios={scenarios} /> : null}
+      <SpreadTable scenarios={scenarios} units={units} />
+      <StationTime scenarios={scenarios} />
       {kind !== "optimization" ? (
         <OverTimeValues client={client} rid={rid} replications={replications} />
       ) : null}
@@ -482,7 +454,7 @@ function Shown({
         <>
           <h2 className="heading">Repeat runs</h2>
           <ServiceProblem result={loaded.replications} />
-          {replications !== null ? <Replications rows={replications} /> : null}
+          {replications !== null ? <Repeats rows={replications} units={units} /> : null}
         </>
       ) : null}
 
@@ -506,58 +478,8 @@ export function fileName(project: Project): string {
   return name === "" ? "project" : name;
 }
 
-function KeyNumbers({ scenarios }: { scenarios: readonly Scenario[] }) {
-  return (
-    <>
-      <h2 className="heading">Key numbers</h2>
-      {scenarios.map((scenario) => (
-        <div key={scenario.id} className="table-wrap">
-          <table className="data-table key-numbers">
-            <caption>
-              {scenarios.length > 1 ? (
-                <>
-                  Option <span className="mono">{scenario.id}</span>
-                </>
-              ) : (
-                <span className="visually-hidden">Key numbers</span>
-              )}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Metric</th>
-                <th scope="col">Average</th>
-                <th scope="col" title="The 95% confidence interval, as a half-width">
-                  Likely range of the average
-                </th>
-                <th scope="col" title="Replications">
-                  Repeat runs
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {keyNumbersOf(scenario).map(([name, words, estimate]) => (
-                <tr key={name}>
-                  <th scope="row" title={name}>
-                    {words}
-                  </th>
-                  <td>{meanText(name, estimate.mean, estimate.unit, estimate.half_width)}</td>
-                  <td>{rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}</td>
-                  <td>{counted(estimate.n)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-      <p className="chart-caption">
-        Display units are chosen here; the run's files and tables stay in SI units.
-      </p>
-    </>
-  );
-}
-
-function Bars({ scenarios }: { scenarios: readonly Scenario[] }) {
-  const groups = useMemo(() => barGroups(scenarios), [scenarios]);
+function Bars({ scenarios, units }: { scenarios: readonly Scenario[]; units: Units }) {
+  const groups = useMemo(() => barGroups(scenarios, units), [scenarios, units]);
   return groups.map((group) => <BarFigure key={group.family} group={group} />);
 }
 
@@ -585,7 +507,7 @@ function BarFigure({ group }: { group: BarGroup }) {
             <tr>
               <th scope="col">Component</th>
               <th scope="col">Option</th>
-              <th scope="col">{group.unit}</th>
+              <th scope="col">{group.heading}</th>
               <th scope="col">Likely range</th>
             </tr>
           </thead>
@@ -596,10 +518,8 @@ function BarFigure({ group }: { group: BarGroup }) {
                   {component}
                 </th>
                 <td className="mono">{scenario}</td>
-                <td>{value === null ? UNDEFINED : figures(value.mean)}</td>
-                <td>
-                  {value === null || value.half === null ? UNDEFINED : `± ${figures(value.half)}`}
-                </td>
+                <td>{value === null ? UNDEFINED : value.text}</td>
+                <td>{value === null ? UNDEFINED : value.range}</td>
               </tr>
             ))}
           </tbody>
@@ -791,7 +711,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
           />
         </figure>
       ) : null}
-      <div className="table-wrap">
+      <TableBox label="The trade-off">
         <table className="data-table">
           <caption>The {noun} of the front, from the worst first goal to the best</caption>
           <thead>
@@ -817,62 +737,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
     </>
-  );
-}
-
-/**
- * A repeat run's cell. `value` is in display units, by its row's metric and SI unit, as the
- * key numbers show it, so the `unit` column is not shown; the CSV keeps SI units (#96).
- */
-function cellText(row: TableRow, column: string): string {
-  const value = row[column];
-  if (value === null || value === undefined) return "";
-  if (column === "value" && typeof value === "number" && typeof row.unit === "string") {
-    // One repeat run's value is exact: a whole count in full (issue 418).
-    return meanText(String(row.metric), value, row.unit, 0);
-  }
-  if (column === "metric" && typeof value === "string") return metricWords(value);
-  if (typeof value === "number" && !Number.isInteger(value)) return figures(value);
-  return String(value);
-}
-
-function Replications({ rows }: { rows: readonly TableRow[] }) {
-  const columns = rows[0] === undefined ? [] : Object.keys(rows[0]).filter((key) => key !== "unit");
-  return (
-    <section
-      className="table-wrap replications"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
-      tabIndex={0}
-      aria-label="Every repeat run's values"
-    >
-      <table className="data-table">
-        <caption className="visually-hidden">
-          Every repeat run's value of every metric, in the units the key numbers use
-        </caption>
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th key={column} scope="col">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows are in the table's order
-            <tr key={index}>
-              {columns.map((column) => (
-                <td key={column} className={column === "scenario" ? "mono" : undefined}>
-                  {cellText(row, column)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
   );
 }

@@ -15,6 +15,7 @@ import {
 } from "../test/runs";
 import {
   type BarGroup,
+  type BarValue,
   barGroups,
   barRows,
   barsOption,
@@ -28,7 +29,15 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { type Solution, scenariosOf, searchOf, solutionOf, tradeOffOf } from "./summary";
+import { unitsIn, unitsOf } from "./measureUnits";
+import {
+  type Scenario,
+  type Solution,
+  scenariosOf,
+  searchOf,
+  solutionOf,
+  tradeOffOf,
+} from "./summary";
 
 type Axis = {
   name?: string;
@@ -54,46 +63,87 @@ function tip(draw: Draw, row: number): (string | null)[] {
 
 type Series = { id: string; type: string; name?: string; data: unknown[] };
 
+/** A bar of `mean` in the unit that its group's axis has too. */
+function bar(mean: number, half: number | null, unit = " min"): BarValue {
+  const said = (value: number) => `${value}${unit}`;
+  return {
+    mean,
+    half,
+    text: said(mean),
+    range: half === null ? "" : `± ${said(half)}`,
+    ends: half === null ? null : `${said(mean - half)} to ${said(mean + half)}`,
+  };
+}
+
+const groupsOf = (scenarios: Scenario[]) => barGroups(scenarios, unitsIn(scenarios));
+
 describe("the bars of a run", () => {
   it("groups utilization and waits by component, per scenario, in display units", () => {
-    const groups = barGroups(scenariosOf(optionsSummary()));
+    const groups = barGroups(scenariosOf(optionsSummary()), unitsOf(optionsSummary()));
     expect(groups.map(({ symbol, verb }) => [symbol, verb])).toEqual([
       ["%", "busy"],
       ["min", "average wait"],
     ]);
-    expect(groups.map((group) => [group.family, group.unit, group.components])).toEqual([
-      ["utilization", "Busy share (%)", ["cut", "weld"]],
-      ["wait.mean", "Average wait (min)", ["cut", "weld"]],
+    expect(groups.map((group) => [group.family, group.heading, group.components])).toEqual([
+      ["utilization", "Busy share", ["cut", "weld"]],
+      ["wait.mean", "Average wait", ["cut", "weld"]],
     ]);
     const waits = groups[1];
     expect(waits?.scenarios).toEqual(["default", "faster"]);
     expect(waits?.values[0]?.[1]?.mean).toBeCloseTo(15.69, 2);
     expect(waits?.values[0]?.[1]?.half).toBeCloseTo(2.09, 2);
-    expect(barGroups([{ id: "default", metrics: [] }])).toEqual([]);
-    const sparse = barGroups([
+    expect(waits?.values[0]?.[1]).toMatchObject({
+      text: "15.7 min",
+      range: "± 2.09 min",
+      ends: "13.6 min to 17.8 min",
+    });
+    const sparse = groupsOf([
       { id: "a", metrics: [["s.wait.mean", { mean: null, half_width: null, unit: "s", n: 0 }]] },
       { id: "b", metrics: [["s.wait.mean", { mean: 30, half_width: null, unit: "s", n: 2 }]] },
       { id: "c", metrics: [] },
     ]);
-    expect(sparse[0]?.values).toEqual([[null], [{ mean: 30, half: null }], [null]]);
+    expect(sparse[0]?.values).toEqual([
+      [null],
+      [{ mean: 30, half: null, text: "30 s", range: "", ends: null }],
+      [null],
+    ]);
   });
 
   const GROUP: BarGroup = {
     family: "wait.mean",
     title: "Average wait",
-    unit: "Average wait (min)",
+    heading: "Average wait",
     symbol: "min",
     verb: "average wait",
     components: ["a", "b"],
     scenarios: ["one", "two"],
     values: [
-      [
-        { mean: 10, half: 30 },
-        { mean: 5, half: 1 },
-      ],
-      [{ mean: 8, half: null }, null],
+      [bar(10, 30), bar(5, 1)],
+      [bar(8, null), null],
     ],
   };
+
+  it("draws no chart of one bar, nor of none (issue 593)", () => {
+    const wait = { mean: 30, half_width: 1, unit: "s", n: 30 };
+    expect(groupsOf([{ id: "a", metrics: [] }])).toEqual([]);
+    expect(groupsOf([{ id: "a", metrics: [["s.wait.mean", wait]] }])).toEqual([]);
+  });
+
+  it("says a short wait in its own unit beside a long one's (issue 593)", () => {
+    const wait = (mean: number) => ({ mean, half_width: 0.6, unit: "s", n: 30 });
+    const [group] = groupsOf([
+      {
+        id: "a",
+        metrics: [
+          ["till.wait.mean", wait(14.6)],
+          ["oven.wait.mean", wait(7200)],
+        ],
+      },
+    ]);
+    if (group === undefined) throw new Error("No group.");
+    expect(group.symbol).toBe("h");
+    expect(tip(barsOption(group), 0)).toEqual(["till: average wait 14.6 s, likely 14 s to 15.2 s"]);
+  });
 
   it("draws a row per component and scenario, in the table's order", () => {
     expect(barRows(GROUP).map(({ component, scenario }) => `${component} ${scenario}`)).toEqual([
@@ -131,7 +181,7 @@ describe("the bars of a run", () => {
       verb: "busy",
       components: ["till"],
       scenarios: ["base"],
-      values: [[{ mean: 90, half: 4 }]],
+      values: [[bar(90, 4, "%")]],
     };
     expect(tip(barsOption(share), 0)).toEqual(["till: busy 90%, likely 86% to 94%"]);
     expect(tip(barsOption(GROUP), 1)).toEqual(["a (two): average wait 8 min"]);
@@ -139,7 +189,7 @@ describe("the bars of a run", () => {
     expect(tip(barsOption(GROUP), 9)).toEqual([]);
     // A share's axis is the whole 0 to 100%, unless a range leaves it.
     expect(drawn(barsOption(share)).xAxis).toMatchObject({ min: 0, max: 100 });
-    const over = { ...share, values: [[{ mean: 98, half: 4 }]] };
+    const over = { ...share, values: [[bar(98, 4, "%")]] };
     expect(drawn(barsOption(over)).xAxis).toMatchObject({ min: 0, max: 125 });
   });
 
@@ -162,7 +212,7 @@ describe("the bars of a run", () => {
       const share = { ...GROUP, symbol: "%", components: ["till"], scenarios: ["base"] };
       const box = document.createElement("div");
       const chart = init(box, null, { renderer: "svg", width: 600, height: 80 });
-      chart.setOption(drawn(barsOption({ ...share, values: [[{ mean, half }]] })));
+      chart.setOption(drawn(barsOption({ ...share, values: [[bar(mean, half, "%")]] })));
       // The first is the row's value; the ticks follow.
       const written = [...box.querySelectorAll("text")].map((text) => text.textContent);
       expect(written.filter((text) => /%$/.test(text ?? "")).slice(1)).toEqual(ticks);
@@ -265,7 +315,7 @@ describe("a search's trials", () => {
     expect(option.yAxis.name).toBe("till: average wait");
     expect(tip(trialsOption(search, points), 1)).toEqual([
       "Trial 1 (best)",
-      "till: average wait 14.7 s",
+      "till: average wait 0.245 min",
       "meets every limit",
     ]);
     const none = drawn(trialsOption(search, { ...points, best: null, infeasible: [] }));

@@ -3,6 +3,7 @@
  * time"; issue 820): a bar that its states share, and each share in figures, so that the table
  * reads without the bar. A state that no station is ever in has no column.
  */
+import { TableBox } from "../components/TableBox";
 import { isShown, UNDEFINED, valueText } from "./display";
 import { type StationRow, stationRows } from "./stationShares";
 import type { Scenario } from "./summary";
@@ -14,7 +15,7 @@ export function StationTime({ scenarios }: { scenarios: readonly Scenario[] }) {
   return (
     <>
       <h2 className="heading">How stations spend their time</h2>
-      <div className="table-wrap">
+      <TableBox label="How stations spend their time">
         <table className="data-table station-time">
           <caption className="visually-hidden">
             The share of its time that each station and pool is in each state
@@ -49,7 +50,7 @@ export function StationTime({ scenarios }: { scenarios: readonly Scenario[] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
       <p className="chart-caption">
         Shares of all the time of all its units, the average of the repeat runs. Blocked: it holds a
         finished item that the next block has no room for.

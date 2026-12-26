@@ -8,7 +8,7 @@
 import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
-import { confidenceText, isDetail, metricWords, NOISE, noiseAmong } from "./display";
+import { confidenceText, isDetail, metricWords, NOISE, noiseAmong, type RateUnit } from "./display";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
@@ -120,6 +120,11 @@ export function keyNumbersOf(scenario: Scenario): KeyNumber[] {
   });
 }
 
+/** The unit of a run's rates (issue 593): per hour up to a day, per day in a longer run. */
+export function rateUnitOf(summary: Summary): RateUnit {
+  return isNumber(summary.length) && summary.length > 86_400 ? "1/d" : "1/h";
+}
+
 /** The scenarios in the summary's order, each with its metrics in the table's order. */
 export function scenariosOf(summary: Summary): Scenario[] {
   const scenarios = summary.scenarios;
@@ -128,6 +133,42 @@ export function scenariosOf(summary: Summary): Scenario[] {
     id,
     metrics: isRecord(scenario) ? metricsOf(scenario.metrics) : [],
   }));
+}
+
+/** The size that picks each measure's one unit (issue 593; `_Units` of the findings), from its
+ * averages in the options, and in the settings that a search tried for it. */
+export function likesOf(summary: Summary): Map<string, number> {
+  const { search, searches } = summary;
+  const all = [search, ...(isRecord(searches) ? Object.values(searches) : [])].filter(isRecord);
+  const tried = all.flatMap((each) => {
+    const goals = [each.objective, ...(Array.isArray(each.objectives) ? each.objectives : [])];
+    const names = goals.flatMap((goal) => (isRecord(goal) ? [goal.metric] : []));
+    return (Array.isArray(each.candidates) ? each.candidates : []).flatMap((item) =>
+      metricsOf(isRecord(item) ? item.metrics : {}).filter(([name]) => names.includes(name)),
+    );
+  });
+  return likesAmong([...scenariosOf(summary).flatMap(({ metrics }) => metrics), ...tried]);
+}
+
+/** What has one unit: a wait's or a time in the system's average with its percentiles and longest,
+ * by the average's name; any other measure alone. */
+export function familyOf(metric: string): string {
+  return metric.replace(/\.(wait|cycle_time)\.(p50|p90|p95|max)$/, ".$1.mean");
+}
+
+/** For each `familyOf`, a size in the largest unit that any of its averages reaches and in which
+ * nothing of it reads below 0.01: beside a wait of 0.111 s, one of 1.26 h is 4,540 s. */
+export function likesAmong(metrics: readonly [string, Estimate][]): Map<string, number> {
+  const ends = new Map<string, [least: number, most: number]>();
+  for (const [metric, { mean }] of metrics) {
+    if (mean === null || mean === 0) continue;
+    const [family, size] = [familyOf(metric), Math.abs(mean)];
+    const [least, most] = ends.get(family) ?? [size, 0];
+    ends.set(family, [Math.min(least, size), metric === family ? Math.max(most, size) : most]);
+  }
+  return new Map(
+    [...ends].map(([family, [least, most]]) => [family, Math.min(most || least, 100 * least)]),
+  );
 }
 
 /** How many repeat runs of each option had finished when the run was stopped, and how many each
@@ -216,6 +257,10 @@ export interface Search {
   selection: string | null;
   variables: string[];
   trials: Trial[];
+  /** The unit of its rates. */
+  rate: RateUnit;
+  /** The size that picks the unit of its metric (`likesOf`). */
+  like: number | undefined;
   /** A search with several objectives: its front (issue 350), or `null`. */
   front: TradeOff | null;
 }
@@ -237,7 +282,7 @@ export function sameSet(first: Record<string, number>, second: Record<string, nu
 
 /** A search run's `search` object, with every trial in the order evaluated. */
 export function searchOf(summary: Summary): Search | null {
-  return searchFrom(summary.search);
+  return searchFrom(summary.search, rateUnitOf(summary), likesOf(summary));
 }
 
 /** Each search of a run: the one search, or one per scenario (issue 254), named by scenario. */
@@ -246,13 +291,18 @@ export function searchesOf(summary: Summary): { scenario: string | null; search:
   if (one !== null) return [{ scenario: null, search: one }];
   const searches = summary.searches;
   if (!isRecord(searches)) return [];
+  const [rate, likes] = [rateUnitOf(summary), likesOf(summary)];
   return Object.entries(searches).flatMap(([scenario, raw]) => {
-    const search = searchFrom(raw);
+    const search = searchFrom(raw, rate, likes);
     return search === null ? [] : [{ scenario, search }];
   });
 }
 
-function searchFrom(search: unknown): Search | null {
+function searchFrom(
+  search: unknown,
+  rate: RateUnit,
+  likes: ReadonlyMap<string, number>,
+): Search | null {
   if (!isRecord(search) || !isRecord(search.objective)) return null;
   const metric = search.objective.metric;
   if (typeof metric !== "string") return null;
@@ -288,7 +338,9 @@ function searchFrom(search: unknown): Search | null {
         : null,
     variables,
     trials,
-    front: searchFrontOf(search),
+    rate,
+    like: likes.get(familyOf(metric)),
+    front: searchFrontOf(search, rate, likes),
   };
 }
 
@@ -298,7 +350,11 @@ function searchFrom(search: unknown): Search | null {
  * worst first objective to the best, with `front_basis` and `front_truncated`. `null` for a
  * search with one objective; a point missing a mean is left out.
  */
-function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
+function searchFrontOf(
+  search: Record<string, unknown>,
+  rate: RateUnit,
+  likes: ReadonlyMap<string, number>,
+): TradeOff | null {
   if (!Array.isArray(search.objectives) || !Array.isArray(search.front)) return null;
   const objectives = search.objectives.flatMap((item): string[] =>
     isRecord(item) && typeof item.metric === "string" ? [item.metric] : [],
@@ -329,6 +385,8 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
     points,
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
+    rate,
+    likes: objectives.map((metric) => likes.get(familyOf(metric))),
     stopped: 0,
   };
 }
@@ -401,6 +459,11 @@ export interface TradeOff {
   basis: string | null;
   /** Whether a search left out candidates of its front from confirmation. */
   truncated: boolean;
+  /** The unit of its rates. */
+  rate: RateUnit;
+  /** The size that picks the unit of each of a search's objectives (`likesOf`); empty for a
+   * plan. */
+  likes: (number | undefined)[];
   /** How many of a plan's solves reached a limit before they found any plan (issue 814). */
   stopped: number;
 }
@@ -433,6 +496,8 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
     points,
     basis: null,
     truncated: false,
+    rate: rateUnitOf(summary),
+    likes: [],
     stopped: numberOrNull(raw.stopped) ?? 0,
   };
 }

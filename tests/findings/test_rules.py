@@ -30,7 +30,7 @@ from ithax.findings import (
     find,
     n_required,
 )
-from ithax.findings.rules import key_metrics
+from ithax.findings.rules import _Units, key_metrics
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.validation import load_issues
@@ -903,8 +903,8 @@ def test_optimization_result_of_a_search() -> None:
         "severity": "info",
         "component": None,
         "scenario": "default",
-        "text": "Best found: tills = 2. The average wait at till improved from 4.36 min to 14.6 s. "
-        "It is clearly better than the next best setting tried.",
+        "text": "Best found: tills = 2. The average wait at till improved from 262 s to "
+        "14.6 s. It is clearly better than the next best setting tried.",
         "evidence": {
             "status": "feasible",
             "best": {"tills": 2},
@@ -930,7 +930,7 @@ def test_a_search_with_no_runner_up_says_nothing_of_one() -> None:
     run[0]["search"]["separated"] = False
     assert search_finding(run[0], run).text == (
         "Best found: tills = 2. The starting values break a constraint; the average wait at till "
-        "went from 4.36 min to 14.6 s."
+        "went from 262 s to 14.6 s."
     )
 
 
@@ -943,7 +943,7 @@ def test_a_search_whose_starting_values_are_best() -> None:
     search["separated"] = False
     assert search_finding(run[0], run).text == (
         "Best found: the starting values, tills = 1. No setting tried improved the average wait "
-        "at till, which is 4.36 min."
+        "at till, which is 262 s."
     )
 
 
@@ -956,7 +956,7 @@ def test_an_infeasible_search() -> None:
     assert found.severity == "warning"
     assert found.text == (
         "No setting tried meets every constraint. With the starting values, tills = 1, "
-        "the average wait at till is 4.36 min."
+        "the average wait at till is 262 s."
     )
 
 
@@ -993,7 +993,7 @@ def test_the_sense_is_the_searched_objectives_not_another_on_the_same_metric() -
 
     run = read_run("optimization_result_fires", rival)
     assert (
-        "The average wait at till improved from 4.36 min to 14.6 s."
+        "The average wait at till improved from 262 s to 14.6 s."
         in search_finding(run[0], run).text
     )
 
@@ -1023,9 +1023,9 @@ def test_a_sampled_search_says_its_best_is_of_the_settings_tried_not_proven(meth
     run = read_run("optimization_result_fires")
     run[0]["search"].update({"method": method, "tried": 12})
     assert search_finding(run[0], run).text == (
-        "Best found: tills = 2. The average wait at till improved from 4.36 min to 14.6 s. It is "
-        "clearly better than the next best setting tried. It is the best of 12 settings "
-        "tried, not a proven optimum."
+        "Best found: tills = 2. The average wait at till improved from 262 s to "
+        "14.6 s. It is clearly better than the next best setting tried. It is the best of 12 "
+        "settings tried, not a proven optimum."
     )
 
 
@@ -1036,7 +1036,7 @@ def test_an_infeasible_optuna_search_says_how_many_were_tried() -> None:
     search["best"]["set"] = dict(search["candidates"][0]["set"])
     assert search_finding(run[0], run).text == (
         "No setting tried meets every constraint. With the starting values, tills = 1, "
-        "the average wait at till is 4.36 min. 12 settings were tried, not every one."
+        "the average wait at till is 262 s. 12 settings were tried, not every one."
     )
 
 
@@ -1068,8 +1068,57 @@ def test_optimization_result_of_a_mathematical_optimization() -> None:
             "objective": 2200.0,
             "variables": summary["variables"],
             "tight": ["wood", "labour"],
+            "goal": "the most 45 chairs + 80 tables",
         },
     }
+
+
+TOTAL = {"variable": "ship", "coefficient": {"$table": "cost"}}
+
+
+@pytest.mark.parametrize(
+    ("objective", "words"),
+    [
+        ({"sense": "minimize", "linear": {"chairs": 1}}, "the least chairs"),
+        (
+            {"sense": "minimize", "linear": {"chairs": -1, "tables": -2.5}},
+            "the least -chairs - 2.5 tables",
+        ),
+        ({"sense": "minimize", "terms": [TOTAL]}, "the least total of cost times ship"),
+        (
+            {"sense": "maximize", "linear": {"chairs": 1}, "terms": [{"variable": "ship"}]},
+            "the most chairs + total of ship",
+        ),
+        ({"sense": "maximize", "linear": {}}, "the most of the objective in the model"),
+        (
+            {"sense": "maximize", "expression": {"power": [{"variable": "chairs"}, 2]}},
+            "the most of the objective in the model",
+        ),
+    ],
+)
+def test_a_goal_is_told_in_words(objective: dict[str, Any], words: str) -> None:
+    """#593: a plan's number says what it is the most or the least of."""
+
+    def change(document: dict[str, Any]) -> None:
+        document["format_version"] = "0.5"
+        document["sets"] = {"towns": ["a", "b"]}
+        document["tables"] = {"cost": {"over": ["towns"], "values": {"a": 1, "b": 2}}}
+        document["variables"].append(
+            {"id": "ship", "type": "continuous", "lower": 0, "over": ["towns"]}
+        )
+        document["objective"] = objective
+
+    run = read_run("optimization_result_program", change)
+    assert program_finding(run[0], run).evidence["goal"] == words
+
+
+def test_a_long_goal_is_not_written_out() -> None:
+    def change(document: dict[str, Any]) -> None:
+        document["variables"] += [{"id": f"v{n}", "type": "continuous"} for n in range(3)]
+        document["objective"]["linear"].update({f"v{n}": 1 for n in range(3)})
+
+    run = read_run("optimization_result_program", change)
+    assert program_finding(run[0], run).evidence["goal"] == "the most of the objective in the model"
 
 
 def test_a_mathematical_optimization_with_alternate_optima_says_so() -> None:
@@ -1565,3 +1614,25 @@ def test_unfinished_reads_batches_too_large_to_add_up(tmp_path: Path) -> None:
     """Two sizes whose sum is past the largest number (review): no finding, and no error."""
     batches = [{"id": i, "type": "batch", "params": {"size": 10**308}} for i in ("b", "c")]
     assert one_desk(tmp_path / "a", "47 h", "10 min", *batches) is None
+
+
+def test_the_findings_give_a_measure_one_unit_across_the_options() -> None:
+    """As the table of the options does (#593): no option's wait is in minutes beside hours, and
+    none is too small to read in the unit."""
+    metric = "till.wait.mean"
+
+    def texts(*means: float) -> list[str]:
+        held = {str(at): {"metrics": {metric: {"mean": mean}}} for at, mean in enumerate(means)}
+        units = _Units.of({"scenarios": held})
+        return [units.text(metric, mean, "s") for mean in means]
+
+    assert texts(3000, 4200) == ["0.833 h", "1.17 h"]
+    assert texts(4540, 0, 40) == ["1.26 h", "0 h", "0.0111 h"]
+    assert texts(4540, 0.111) == ["4,540 s", "0.111 s"]
+    assert _Units.of({}).text(metric, None, "s") == "not defined"
+    # A wait's percentiles go with its average (review).
+    spread = {"till.wait.mean": 2400.0, "till.wait.p50": 0.0, "till.wait.max": 260_000.0}
+    held = {"today": {"metrics": {name: {"mean": mean} for name, mean in spread.items()}}}
+    units = _Units.of({"scenarios": held})
+    shown = [units.text(name, mean, "s") for name, mean in spread.items()]
+    assert shown == ["40 min", "0 min", "4,330 min"]

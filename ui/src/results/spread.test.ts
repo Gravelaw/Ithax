@@ -1,6 +1,7 @@
 /** How far waits and times in the system spread, from the run's percentiles (issue 819). */
 import { describe, expect, it } from "vitest";
 import type { Estimate } from "../api/types";
+import { unitsIn } from "./measureUnits";
 import { spreadOf } from "./spread";
 import type { Scenario } from "./summary";
 
@@ -22,9 +23,11 @@ const option = (id: string, longest: Estimate): Scenario => ({
   ],
 });
 
+const spreads = (scenarios: Scenario[]) => spreadOf(scenarios, unitsIn(scenarios));
+
 describe("how far waits and times spread", () => {
   it("has a row for each measure and option, each value with its range", () => {
-    const { rows, columns } = spreadOf([
+    const { rows, columns } = spreads([
       option("today", seconds(1800, null)),
       option("more", seconds(600)),
     ]);
@@ -48,13 +51,13 @@ describe("how far waits and times spread", () => {
   it("has the share within a target where a measure has one", () => {
     const today = option("today", seconds(600));
     today.metrics.push(["till.wait.within_target", { ...seconds(0.8, 0.02), unit: "1" }]);
-    const { rows, columns } = spreadOf([today]);
+    const { rows, columns } = spreads([today]);
     expect(columns.at(-1)?.title).toBe("Within the target");
     expect(rows.map(({ cells }) => cells.at(-1))).toEqual(["80% ± 2%", "–"]);
   });
 
   it("is empty for a run from before the percentiles were kept", () => {
     const metrics: Scenario["metrics"] = [["till.wait.mean", seconds(270)]];
-    expect(spreadOf([{ id: "default", metrics }]).rows).toEqual([]);
+    expect(spreads([{ id: "default", metrics }]).rows).toEqual([]);
   });
 });

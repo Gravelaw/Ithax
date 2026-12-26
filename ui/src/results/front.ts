@@ -13,12 +13,14 @@ import {
   planNumber,
   rangeText,
   timeUnit,
+  unitWords,
 } from "./display";
 import type { FrontPoint, TradeOff } from "./summary";
 
-/** The largest absolute value in a column, which picks the column's time unit. */
-function reach(tradeOff: TradeOff, column: number): number {
-  return Math.max(0, ...tradeOff.points.map((point) => Math.abs(point.values[column] ?? 0)));
+/** The size that picks a column's time unit: its measure's in the run, or its largest value. */
+function sizeOf(tradeOff: TradeOff, column: number): number {
+  const values = tradeOff.points.map((point) => Math.abs(point.values[column] ?? 0));
+  return tradeOff.likes[column] ?? Math.max(0, ...values);
 }
 
 /** An objective's name: a metric in words, `main goal` for a plan's objective. */
@@ -36,11 +38,11 @@ export function frontCell(tradeOff: TradeOff, point: FrontPoint, column: number)
   const unit = tradeOff.units[column];
   if (unit === null || unit === undefined) return planNumber(value);
   const metric = tradeOff.objectives[column] ?? "";
-  const like = reach(tradeOff, column);
+  const like = sizeOf(tradeOff, column);
   const half = point.halfWidths[column] ?? null;
   // A whole count with a range of ± 0 in full, as Key numbers show it (issue 418).
-  const shown = meanText(metric, value, unit, half, like);
-  return half === null ? shown : `${shown} ${rangeText(metric, half, unit, like)}`;
+  const shown = meanText(metric, value, unit, half, like, tradeOff.rate);
+  return half === null ? shown : `${shown} ${rangeText(metric, half, unit, like, tradeOff.rate)}`;
 }
 
 /** How much of a plan's front is not proven, in words; `null` when all of it is (issue 814). */
@@ -75,7 +77,7 @@ export function pointName(tradeOff: TradeOff, row: number): string {
 
 /**
  * A chart axis for a column: its name, the display unit its ticks carry (`""` for none, or
- * for a rate, whose name says "per hour"), and a value in that unit.
+ * for a rate, whose name says "per hour" or "per day"), and a value in that unit.
  */
 export function frontAxis(
   tradeOff: TradeOff,
@@ -85,15 +87,17 @@ export function frontAxis(
   const unit = tradeOff.units[column];
   const metric = tradeOff.objectives[column] ?? "";
   if (unit === "s") {
-    const [symbol] = timeUnit(reach(tradeOff, column));
+    const [symbol] = timeUnit(sizeOf(tradeOff, column));
     return { name, unit: symbol, shown: (value) => inUnit(value, symbol) ?? value };
   }
   if (unit === "1/s") {
-    const hourly = tradeOff.points.every(
-      (point) => inUnit(point.values[column] ?? 0, "1/h") !== null,
-    );
-    return hourly
-      ? { name: `${name} (per hour)`, unit: "", shown: (value) => inUnit(value, "1/h") ?? value }
+    const { points, rate } = tradeOff;
+    return points.every((point) => inUnit(point.values[column] ?? 0, rate) !== null)
+      ? {
+          name: `${name} (${unitWords(rate)})`,
+          unit: "",
+          shown: (value) => inUnit(value, rate) ?? value,
+        }
       : { name: `${name} (per second)`, unit: "", shown: (value) => value };
   }
   if (unit !== null && unit !== undefined && isShare(metric, unit)) {

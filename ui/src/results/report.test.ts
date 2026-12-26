@@ -1,6 +1,6 @@
 /** The PDF report's content (AKS-138). */
 import { describe, expect, it } from "vitest";
-import type { Summary } from "../api/types";
+import type { Finding, Summary } from "../api/types";
 import {
   frontSummary,
   LINE_FINDINGS,
@@ -47,9 +47,7 @@ describe("the report", () => {
     expect(lines).toContain(
       "weld: average wait: 15.7 min, likely range ± 2.09 min, 30 repeat runs",
     );
-    expect(lines).toContain(
-      "whole model: average items in the system: 12.4, likely range not defined, 30 repeat runs",
-    );
+    expect(lines).toContain("whole model: average items in the system: 12.4, 30 repeat runs");
   });
 
   it("gives the run's warnings first, and no verdict for a step that is too long (#1017)", () => {
@@ -77,7 +75,7 @@ describe("the report", () => {
     expect(lines).toContain("None.");
     expect(lines).toContain("faster against default");
     expect(lines).toContain("weld: average wait: -5 min ± 0.833 min, told apart");
-    expect(lines).toContain("weld: busy share: 0% ± 1%, cannot be told apart yet");
+    expect(lines).toContain("weld: busy share: 0 points ± 1 point, not told apart yet");
   });
 
   it("lists every trial of a search", () => {
@@ -87,10 +85,10 @@ describe("the report", () => {
       "Selection: No correct-selection guarantee: the search gives no indifference zone.",
     );
     expect(lines).toContain(
-      "1 (best): tills 2; till: average wait 14.7 s ± 1.47 s; meets every limit; checked with all repeat runs",
+      "1 (best): tills 2; till: average wait 0.245 min ± 0.0245 min; meets every limit; checked with all repeat runs",
     );
     expect(lines).toContain(
-      "2: tills 3; till: average wait 1.5 s ± 0.15 s; breaks a limit; not checked",
+      "2: tills 3; till: average wait 0.025 min ± 0.0025 min; breaks a limit; not checked",
     );
     const odd = searchSummary();
     const search = odd.search as { candidates: Record<string, unknown>[] };
@@ -104,7 +102,7 @@ describe("the report", () => {
     const lines = texts(reportBlocks(planSummary(), [], []));
     expect(lines).toEqual(
       expect.arrayContaining([
-        "Best plan",
+        "The best plan",
         "Status: optimal",
         "Goal: 2,200",
         "chairs: 24",
@@ -115,9 +113,19 @@ describe("the report", () => {
     const bare = texts(reportBlocks({ constraints: { a: { tight: false, slack: null } } }, [], []));
     expect(bare).toEqual(
       expect.arrayContaining([
-        "Goal: not defined",
         "a: not fully used, slack not defined, goal change per unit more, at best not given",
       ]),
+    );
+  });
+
+  it("says of a run with no plan that there is none, and gives a goal in words (review)", () => {
+    const none = texts(reportBlocks({ status: "infeasible", objective: null }, [], []));
+    expect(none).toContain("There is no plan");
+    expect(none.filter((line) => line.startsWith("Goal"))).toEqual([]);
+    const [finding] = PLAN_FINDINGS;
+    const told = { ...finding, evidence: { goal: "the most 45 chairs" } } as Finding;
+    expect(texts(reportBlocks(planSummary(), [told], []))).toContain(
+      "Goal: the most 45 chairs, 2,200",
     );
   });
 
