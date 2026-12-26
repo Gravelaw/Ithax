@@ -16,7 +16,7 @@ import { useModelKeys } from "../modelKeys";
 import { notationOf } from "../notations/registry";
 import { ProblemsList } from "../ProblemsList";
 import { MarkChip } from "../ReviewParts";
-import { RunOptions } from "../RunOptions";
+import { NextRun, RunOptions } from "../RunOptions";
 import { targetSent, useRunTarget } from "../RunTarget";
 import { type Change, changeKind } from "../review";
 import { type CanvasSession, marksOf, type SessionState } from "../session";
@@ -112,6 +112,8 @@ export function OutlineScreen({
   const shownRows = { chosen, asked, marks, onShow: show };
   const heading = useRef<HTMLHeadingElement>(null);
   useAsked(shownRows, HEADING, heading);
+  const hasOptions = notation.noExperiments === null;
+  const choice = { model, experiments: { listed, shown, onChoose: setExperiment }, where };
 
   return (
     <ModelFrame
@@ -121,21 +123,20 @@ export function OutlineScreen({
       toolbar={toolbar}
       heading="Model"
       reason={(now) => (
-        <RunReason
-          state={now}
-          onErrors={() => document.getElementById("problems-heading")?.closest("section")?.focus()}
-        />
+        <>
+          <RunReason
+            state={now}
+            onErrors={() =>
+              document.getElementById("problems-heading")?.closest("section")?.focus()
+            }
+          />
+          {hasOptions ? <NextRun {...choice} /> : null}
+        </>
       )}
       tools={({ state: now }) => (
         <>
           <RunButton state={now} onRun={run} />
-          {notation.noExperiments === null ? (
-            <RunOptions
-              model={model}
-              experiments={{ listed, shown, onChoose: setExperiment }}
-              where={where}
-            />
-          ) : null}
+          {hasOptions ? <RunOptions {...choice} /> : null}
         </>
       )}
       onShow={showChange}

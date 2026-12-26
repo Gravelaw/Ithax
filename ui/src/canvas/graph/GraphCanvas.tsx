@@ -92,7 +92,7 @@ import { Palette } from "../Palette";
 import { type AskedParameter, issueField } from "../Parameters";
 import { ProblemsList } from "../ProblemsList";
 import { type EditPlan, editsWrite } from "../plans";
-import { RunOptions } from "../RunOptions";
+import { NextRun, RunOptions } from "../RunOptions";
 import { targetSent, useRunTarget } from "../RunTarget";
 import type { Change } from "../review";
 import { type Box, lineRoom } from "../room";
@@ -1148,17 +1148,25 @@ export function GraphCanvas({
   const connectingBlock =
     connecting === null ? undefined : components(model).find((item) => item.id === connecting);
 
+  const choice = {
+    model,
+    experiments: { listed: choices, shown: chosen?.id, onChoose: setExperiment },
+    where,
+  };
   const tools = (
     <ModelTools
       state={state}
       reason={
-        <RunReason
-          state={state}
-          onErrors={() => {
-            setPane("problems", expanded);
-            problems.current?.focus();
-          }}
-        />
+        <>
+          <RunReason
+            state={state}
+            onErrors={() => {
+              setPane("problems", expanded);
+              problems.current?.focus();
+            }}
+          />
+          <NextRun {...choice} />
+        </>
       }
       changes={marks.length}
       onReview={() => {
@@ -1174,11 +1182,7 @@ export function GraphCanvas({
         {...(chosen === undefined ? {} : { what: runsText(model, chosen) })}
         onRun={run}
       />
-      <RunOptions
-        model={model}
-        experiments={{ listed: choices, shown: chosen?.id, onChoose: setExperiment }}
-        where={where}
-      >
+      <RunOptions {...choice}>
         {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
       </RunOptions>
     </ModelTools>

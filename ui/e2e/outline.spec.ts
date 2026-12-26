@@ -110,7 +110,7 @@ test("a chain opens as an outline, read-only, and runs", async ({ page, service 
   // The panes' size menus are the only pickers.
   await expect(canvas.locator("select:not(.pane-sizes select)")).toHaveCount(0);
   await expect(page.locator(".palette, .react-flow")).toHaveCount(0);
-  await expect(page.locator(".canvas-tools .experiment-picker")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Run options/ })).toHaveCount(0);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     const { violations } = await new AxeBuilder({ page })

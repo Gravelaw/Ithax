@@ -367,13 +367,26 @@ for (const textSize of [100, 200]) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, service, { template: "clinic_patient_flow", textSize });
     const button = page.getByRole("button", { name: "Run options" });
+    const places = () =>
+      page
+        .locator(".canvas-tools button:not(#run-reason)")
+        .evaluateAll((all) => all.map((each) => each.getBoundingClientRect().left));
+    const before = await places();
     await button.focus();
     await page.keyboard.press("Enter");
     const options = page.getByRole("group", { name: "Run options" });
     await expect(options).toBeInViewport({ ratio: 1 });
     await expect(options.getByRole("combobox", { name: "Experiment" })).toBeVisible();
     await options.getByRole("combobox", { name: "Fidelity" }).selectOption("sketch");
-    await expect(button).toHaveText("Sketch");
+    await expect(page.getByText("Next run: Sketch")).toBeVisible();
+    await expect(page.locator("#run-reason")).toHaveCount(0);
+    // Nothing the user may press next has moved.
+    expect(await places()).toEqual(before);
+    // A press inside keeps it open: on a word, which focuses its field, and round the fields.
+    await options.locator("label > span").first().click();
+    await expect(options.getByRole("combobox", { name: "Experiment" })).toBeFocused();
+    await options.click({ position: { x: 60, y: 8 } });
+    await expect(options).toBeVisible();
     await page.screenshot({ path: info.outputPath("options.png") });
     const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
     expect(violations).toEqual([]);

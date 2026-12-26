@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { coffeeShop } from "../test/fakeModel";
-import { RunOptions } from "./RunOptions";
+import { NextRun, RunOptions } from "./RunOptions";
 import type { TargetChoice } from "./RunTarget";
 
 const here: TargetChoice = { host: null, picked: null, choose: vi.fn() };
@@ -48,20 +48,32 @@ it("opens the options, and closes them by its button, Escape, a press outside an
   expect(list()).toBeNull();
 });
 
-it("says on its button what is not as usual", async () => {
+it("says beside Run what is not as usual", async () => {
   const model = { ...coffeeShop(), run: { target: "remote", fidelity: "sketch" } };
+  const choices = {
+    model,
+    experiments: { listed: LISTED, shown: "rush", onChoose: vi.fn() },
+    where: { ...here, host: "me@build-1" },
+  };
   render(
-    <RunOptions
-      model={model}
-      experiments={{ listed: LISTED, shown: "rush", onChoose: vi.fn() }}
-      where={{ ...here, host: "me@build-1" }}
-    />,
+    <>
+      <NextRun {...choices} />
+      <RunOptions {...choices} />
+    </>,
   );
   expect(options()).toHaveAccessibleName("Run options: rush, Sketch, me@build-1");
-  expect(options()).toHaveTextContent("rush, Sketch, me@build-1");
+  expect(options()).toHaveTextContent("");
+  expect(screen.getByText("Next run: rush, Sketch, me@build-1")).toBeVisible();
 });
 
-it("is not there with nothing to choose, as for a plan with no remote host", () => {
-  const { container } = render(<RunOptions model={coffeeShop()} where={here} />);
-  expect(container).toBeEmptyDOMElement();
+it("says where a plan runs while there is no remote host, and nothing of a usual run", async () => {
+  render(
+    <>
+      <NextRun model={coffeeShop()} where={here} />
+      <RunOptions model={coffeeShop()} where={here} />
+    </>,
+  );
+  expect(screen.queryByText(/^Next run/)).toBeNull();
+  await userEvent.click(options());
+  expect(screen.getByRole("group")).toHaveTextContent("Runs go on this computer.");
 });

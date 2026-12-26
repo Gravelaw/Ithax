@@ -25,10 +25,10 @@ import { useModelKeys } from "../../modelKeys";
 import { ProblemsList } from "../../ProblemsList";
 import { editsWrite } from "../../plans";
 import { ReviewList } from "../../ReviewParts";
-import { RunOptions } from "../../RunOptions";
+import { NextRun, RunOptions } from "../../RunOptions";
 import { targetSent, useRunTarget } from "../../RunTarget";
 import { type CanvasSession, marksOf, type SessionState } from "../../session";
-import { RunButton, useRun, WAIT } from "../../Toolbar";
+import { RunButton, RunReason, useRun, WAIT } from "../../Toolbar";
 import { planCommit } from "../../waiting";
 import { Diagram } from "./Diagram";
 import { constraintsOf, isIndexed, variablesOf } from "./plan";
@@ -160,6 +160,12 @@ export function PlanScreen({
   const tools = (
     <ModelTools
       state={state}
+      reason={
+        <>
+          <RunReason state={state} />
+          <NextRun model={model} where={where} />
+        </>
+      }
       changes={marks.length}
       onReview={() => {
         requestAnimationFrame(() => document.getElementById("review-heading")?.focus());
