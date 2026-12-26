@@ -28,6 +28,7 @@ from ithax.runs.live import (
 )
 from ithax.runs.targets import LocalRun, LocalTarget
 from ithax.strict_json import json_text, read_json, read_json_object_file
+from platforms import posix_only
 
 
 def one(value: float | None, scenario: str = "default") -> Replication:
@@ -232,7 +233,13 @@ def told(target: LocalTarget) -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "remote"])
+@pytest.mark.parametrize(
+    "remote",
+    [
+        pytest.param(False, id="local"),
+        pytest.param(True, id="remote", marks=posix_only("the stand-in ssh is a shell script")),
+    ],
+)
 def test_the_last_numbers_of_each_scenario_are_the_summarys(
     tmp_path: Path, remote: bool, workers: int
 ) -> None:
