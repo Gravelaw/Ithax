@@ -60,6 +60,7 @@ from ithax.model.validation import InstalledEngine
 from ithax.runs import remote_host
 from ithax.runs.chain import ChainRun
 from ithax.runs.host_folders import recorded_folder
+from ithax.runs.live import Candidate, Replication
 from ithax.runs.manager import run_experiment
 from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest
 from ithax.runs.remote import RemoteHost, RemoteRun, _compare
@@ -663,8 +664,11 @@ def _report(raw: bytes) -> bool:
 
 def _reports() -> tuple[bytes, ...]:
     issue = Issue("E196", "loop", "/components/1", "Items circle.", "Give a block a time.")
+    candidate = Candidate(1, {"n": (2, "1")}, {"m": (None, "s")}, True)
     return (
         encode(Report("progress", 0.5, "half")),
+        encode(Report("progress", 0.5, live=Replication("a", {"m": (1.5, "s")}, 2))),
+        encode(Report("progress", 0.5, live=candidate)),
         encode(Report("issue", text="Traceback", step="run", issue=issue)),
     )
 
@@ -750,7 +754,7 @@ def _hosts_line(raw: bytes) -> bool:
     """A line a remote run writes, and the outcome its issue gives."""
     told: list[float] = []
     run = SimpleNamespace(
-        _report_progress=lambda fraction, message: told.append(fraction),
+        _report_progress=lambda fraction, message, live: told.append(fraction),
         _adapter=SimpleNamespace(name="simpy"),
         _driver_failure=None,
         _cancel=SimpleNamespace(is_set=lambda: False),
@@ -765,6 +769,24 @@ def _hosts_line(raw: bytes) -> bool:
 
 HOSTS_LINES = (
     {"type": "progress", "fraction": 0.5, "message": "half"},
+    {
+        "type": "progress",
+        "fraction": 0.5,
+        "message": "half",
+        "live": {"scenario": "a", "metrics": {"m": [1.5, "s"], "n": [None, "1"]}, "measures": 2},
+    },
+    {
+        "type": "progress",
+        "fraction": 0.5,
+        "message": "half",
+        "live": {
+            "scenario": None,
+            "candidate": 1,
+            "values": {"n": [2, "1"]},
+            "objectives": {"m": [None, "s"]},
+            "feasible": True,
+        },
+    },
     {
         "type": "issue",
         "issue": {"code": "E409", "component": None, "path": "", "message": "m", "hint": "h"},

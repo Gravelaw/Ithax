@@ -8,7 +8,8 @@ interface are defined here:
   domains, its component types with their settings and ports, its hardware needs, its
   parallel modes, the engine's licence identifier and how the engine is invoked (spec 1
   "Engine licence rule");
-- ``Progress``: ``fraction`` from 0 to 1, a ``message``, and optional live ``metrics``;
+- ``Progress``: ``fraction`` from 0 to 1, a ``message``, and optionally the ``metrics`` of a
+  replication that finished (``FinishedReplication``);
 - ``Results``: the tables an adapter collects, its warnings, and an optimization
   adapter's ``solution`` (spec 1 "Division of labour").
 
@@ -28,7 +29,7 @@ the same description the ``process`` catalogue uses, so that an adapter's
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -130,9 +131,19 @@ class Capabilities:
 
 
 @dataclass(frozen=True)
+class FinishedReplication:
+    """The ``replications`` rows of one finished replication of ``scenario``: each metric's name,
+    its value (NaN where not defined) and its unit."""
+
+    scenario: str
+    rows: Sequence[tuple[str, float, str]]
+
+
+@dataclass(frozen=True)
 class Progress:
     """A progress report from ``run``: ``fraction`` from 0 to 1, a ``message`` such as
-    "Scenario 1 of 2, replication 12 of 30", and optional live ``metrics``.
+    "Scenario 1 of 2, replication 12 of 30", and, with the report of a replication that
+    finished, its ``metrics``, from which the runs layer shows key numbers so far (#116).
 
     ``run`` reports 0 when an experiment's first replication starts and 1 when the last one
     ends, so that the run's start is timed apart from its replications (#739).
@@ -142,7 +153,7 @@ class Progress:
 
     fraction: float
     message: str
-    metrics: Mapping[str, float] | None = None
+    metrics: FinishedReplication | None = None
 
     def __post_init__(self) -> None:
         if not 0 <= self.fraction <= 1 or math.isnan(self.fraction):

@@ -86,7 +86,7 @@ A run is a state of the project, not a place: the Run monitor is part of Results
    That run must have the experiment's run length and warm-up, as its summary's `length` and `warmup` record them (spec 1); otherwise, or with no such run, it says "Run once to see how long a run takes here."
    (when that run's summary records a length and warm-up that differ, "The run length or warm-up has changed since the last run: run once to see how long a run takes now.").
    Without a `search`, an estimate above the run time limit (`run_time_limit_s`, default 10 minutes) says "That is more than the run time limit of 10 min:", and more than 20 scenarios "That is more than 20 scenarios:", each followed by "a search finds the best setting with fewer runs."; nothing caps the count.
-5. **Run monitor** (headed "Runs", part of Results)**:** progress and cancel, with the time a run has taken and the time left (planned for M21a); live key numbers from finished replications (planned for M21a; owner decision D4, 2026-11-13; #116, decided on #545).
+5. **Run monitor** (headed "Runs", part of Results)**:** progress and cancel, with the time a run has taken and the time left (planned for M21a); live key numbers from finished replications (owner decision D4, 2026-11-13; #116, decided on #545).
 6. **Results:** the answer first, a sentence that states the model's key measure (planned for M21c, "The answer first"); then what to watch out for, plain-language findings, charts and tables; export to CSV and PDF.
    Every results page and exported PDF carries a footer: model name, run id, fidelity label, replications and confidence, engine name and version, and "Simulation results are estimates and carry no warranty."
    ("Results are the solver's answer to the model as written and carry no warranty." for an optimization; #426)
@@ -664,7 +664,8 @@ For E184 `issues` holds one issue per problem, its `path` a JSON Pointer into th
 
 ```json
 {"type": "progress", "fraction": 0.4, "message": "Scenario 1 of 2, replication 12 of 30"}
-{"type": "metrics", "scenario": "default", "values": {"till.wait.mean": 268.1}}
+{"type": "metrics", "scenario": "default", "values": {"till.wait.mean": {"mean": 268.1, "half_width": 31.2, "unit": "s", "n": 12}}, "measures": 13, "finished": 12, "planned": 30}
+{"type": "candidate", "scenario": null, "candidate": 3, "values": {"tills": {"value": 4, "unit": "1"}}, "objectives": {"till.wait.mean": {"value": 41.5, "unit": "s"}}, "feasible": true}
 {"type": "state", "state": "done"}
 ```
 
@@ -676,8 +677,11 @@ The first two events are the run's state and progress at one instant, so no chan
 `progress` is `{"type": "progress", "fraction", "message"}` with the manifest's `fraction` and `message` as "A run as the run endpoints show it" defines it; live `progress` events follow every report of the adapter (for a search, the weighted fraction and the "Search, candidate n" or "Confirmation, candidate n" message of spec 2).
 After the final state the server closes with 1000; a run already final sends its state and progress and closes.
 A final state is made visible (the run endpoints, this stream, the project's `run` events) only once the run has finished on disk and freed its queue place (spec 1 "Finishing order"); until then the run endpoints show the run as last published, so a stream opened while the manifest is already final starts from `running` and then sends the final state, once (CI on PR #36, owner to confirm).
-`metrics` events are sent only for an adapter that reports live metrics, and no Phase 1 adapter does, so none is sent yet.
-From M21a the process adapter does (#116; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): one event for each scenario at most every 2 s, and one after its last replication, computed from its finished replications as the summary is; a stream opened during a run gets the latest of each scenario after the state and the progress.
+`metrics` events give a scenario's key numbers from its finished replications (#116; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): `{"type": "metrics", "scenario", "values", "measures", "finished", "planned"}`, where `values` holds each metric as `summary.json` does (`{mean, half_width, unit, n}`), worked out by the summary's code, so that the last ones equal the summary's; `finished` of `planned` replications have finished; and `measures` is how many metrics the scenario has, of which `values` holds the first 300.
+One is sent for each scenario at most every 2 s, less often where the sums take long, and one at once after its last replication; a run that is being stopped sends no more.
+The process adapter gives them, on this machine or a remote host; an `optimization` run has no replications, and the other adapters send none yet.
+`candidate` events give a search's candidates as their search stage ends, each once and in order: `{"type": "candidate", "scenario", "candidate", "values", "objectives", "feasible"}`, with `candidate` from 0 (the baseline), `values` and `objectives` by name as `{value, unit}` in SI units, `feasible` whether every limit is met, and `scenario` `null` unless the search is made in each scenario; a search sends no `metrics` events.
+A stream opened during a run gets, after the state and the progress, the latest `metrics` event of each scenario and the last 1,000 `candidate` events.
 What the client sends after the token is ignored.
 
 ### Project folder
@@ -1044,7 +1048,9 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   A `202` opens the Run monitor at the new run (`#/monitor/<pid>/<run id>`); a refusal (the 422 of a model with errors, E172, a 400) shows the service's issues on the Canvas and starts nothing.
 - **Run monitor.** It shows the run its address names, or else the project's most recently accepted run that is `queued` or `running`, or else its most recent run, so a page opened or reloaded while a run goes on finds that run.
   It shows the run's state, progress fraction and the service's message from `GET /v1/runs/{rid}/events`, which starts with the state and the latest progress ("Progress events"); a stream that closes before a final state says contact was lost and offers to connect again.
-  Live key numbers are not shown: no Phase 1 adapter sends `metrics` events, and the screen says so while the run goes on; with nothing else updating, it has no "Pause updates".
+  While the run goes on it shows the key numbers so far, one table with a row for each measure and a column for each option, each average with its likely range once two repeat runs have finished, and "from n of N repeat runs"; or, for a search, its trials as they finish, numbered as on Results (#116).
+  Twelve rows are listed until "Show all" is pressed, and "Pause updates" holds what is shown still until it is pressed again.
+  A run that has none says why: its first repeat run has not finished, it is a plan, it is a chain, or its engine gives numbers only at the end.
   That the key numbers come to Results is said only of a run that can still end `done`, in words that hold for a plan and a deterministic run too, which have no averages or likely ranges; a run that was cancelled or failed is said to have none (M23i, #754), unless it kept its finished repeat runs, when their number is told and Results is offered (#813).
   While the run is `running` it tells the time since `started`, and the run's `time_limit_s`, after which it is stopped; where that is `null` or absent, as for a chain, it names no limit (M23i, #799; `docs/decisions/2026-12-25-which-limit-the-run-monitor-names.md`).
   From M21a it shows the time a run has taken in every state, and the time left: the time taken divided by the progress fraction, less the time taken, shown once the fraction is at least 0.05 and 5 s have passed, rounded to 5 s below a minute and to the minute above, with "about"; a search or a chain, whose fraction does not move evenly, shows the time taken only.
@@ -1243,7 +1249,7 @@ If a finding contradicts this spec, update the spec first.
 | A new plan with two decisions, a goal to maximize and one limit runs to a finite answer with no bound typed: each decision's lower bound is 0 | M23f | agent; `ui/e2e/plan.spec.ts` | |
 | The Build form ends on "Your numbers": every input of the template is changed there, Run starts a run, and the saved model differs from the template's only at the places the inputs name | M21c | agent; `ui/e2e/build.spec.ts` | |
 | The Run monitor shows the time taken and, for a run of replications, the time left, which is within a factor of two of the truth at half way on a 60 s run | M21a | agent; `ui/e2e/run-monitor.spec.ts` (new), and a unit test of the estimate, `ui/src/monitor/timeLeft.test.ts` (new) | |
-| While a process run goes on, the Run monitor shows each scenario's key numbers from its finished repeat runs with "from n of N"; the last ones equal the summary's averages and ranges, none of one scenario comes within 2 s of the one before but the last, a reload shows them again, a cancelled run stops sending them and a remote run sends them too; a search lists each candidate once, in order (#116) | M21a | agent; `ui/e2e/run-monitor.spec.ts` (new) and tests under `tests/runs/` and `tests/service/` | |
+| While a process run goes on, the Run monitor shows each scenario's key numbers from its finished repeat runs with "from n of N"; the last ones equal the summary's averages and ranges, none of one scenario comes within 2 s of the one before but the last, a reload shows them again, a cancelled run stops sending them and a remote run sends them too; a search lists each candidate once, in order (#116) | M21a | agent; `ui/e2e/run-monitor.spec.ts` and tests under `tests/runs/` and `tests/service/` | `tests/runs/test_live_numbers.py`, `tests/service/test_run_feed.py`, `ui/src/monitor/LiveNumbers.test.tsx`; `a run shows each option's numbers so far, and a reload shows them again` and `a search lists its trials as they finish` |
 | Results says when the model has changed since the run shown and when a newer run goes on, with a way to it; runs are listed newest first by time, experiment and repeat runs (#592) | M21a | agent; `ui/e2e/run-monitor.spec.ts` (new) | |
 | `GET /v1/runs/{rid}/tables/{name}` takes `offset` and `limit` and a thinned `timeseries`; a run whose table is past the limit of a whole read shows its chart over time, and its CSV is streamed in bounded memory (#606) | M21a | agent; tests under `tests/service/`, `ui/e2e/results.spec.ts` | `tests/service/test_run_table_part.py`, `test_run_table_child.py`, `test_run_table.py`, `test_runs.py`, `ui/src/results/ResultsScreen.test.tsx`, `ui/e2e/results.spec.ts` |
 | A model of 1,000 blocks run 30 times over 24 h finishes within the budget that "Performance targets" gives it; a process run stopped by a limit or a cancel offers its finished repeat runs, marked as partial (#813) | M21a | agent; the nightly performance run, tests under `tests/runs/`, `ui/e2e/results.spec.ts` | `tests/perf/test_large_runs.py`, `tests/runs/test_partial_results.py`; `a run cancelled part way offers the results of its finished repeat runs` |
@@ -1267,6 +1273,7 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
+- 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-26-what-a-live-numbers-event-holds.md`): "Progress events" gives the `metrics` event's fields, which had not been sent before, and the new `candidate` event; "Run monitor" shows them, with "Pause updates".
 - 2026-12-26, a table by parts (#606, M21a; `docs/decisions/2026-12-26-a-table-by-parts-and-its-csv-from-a-file.md`): "Endpoints" (`GET .../tables/{name}`) adds `scenario`, `replication`, `metric`, `points`, `offset` and `limit`, and CSV without a limit on its rows, "Service rules" how that CSV is handed over; Results reads its chart over time one value at a time.
 - 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
   "Screens" 4 (Experiment) and "Endpoints" add `at_most`.

@@ -86,6 +86,7 @@ from ithax.runs.fidelity import sketched
 from ithax.runs.groups import adopt_group, end_group
 from ithax.runs.ids import new_run_id
 from ithax.runs.limits import Limits, descendant_ids, limit_exceeded, process_tree_memory
+from ithax.runs.live import Candidate, Live, LiveNumbers, Replication
 from ithax.runs.lock import LOCK_FILE, RunLock, is_held, take_lock
 from ithax.runs.manager import check_experiment
 from ithax.runs.manifest import (
@@ -122,6 +123,7 @@ __all__ = [
     "LIMIT_GRACE_S",
     "MODEL_FILE",
     "SAVING_GRACE_S",
+    "LiveHook",
     "LocalRun",
     "LocalRunArguments",
     "LocalTarget",
@@ -163,6 +165,8 @@ _KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 StateHook = Callable[["LocalRun", JobState], None]
 #: Told of every progress report of a run: its fraction and message (AKS-112).
 ProgressHook = Callable[["LocalRun", float, str], None]
+#: Told of a run's key numbers so far and of a search's candidates, as events (#116).
+LiveHook = Callable[["LocalRun", Mapping[str, Any]], None]
 #: What a child of the service is called in ``log.txt``.
 Role = Literal["worker", "driver"]
 #: What a worker runs, given its cancel event and its end of the pipe: a function a
@@ -296,12 +300,12 @@ class LocalTarget:
     ``workers`` is passed to the adapter's ``run`` (spec 3: the cores of the active tier).
     ``client`` (``ui``, ``mcp`` or ``script``) and ``project_id`` go into the manifest; the
     service sets them from M6. ``adapters`` defaults to the installed adapters.
-    ``on_state`` and ``on_progress`` are told of each run's state changes and progress
-    reports (AKS-112); they are called while the run's lock is held, so they must be quick
-    and must not call back into the run. ``data`` is the column index of the project's
-    ``data/`` folder (AKS-113; default: nothing imported, so every ``data`` reference is
-    E162). ``reads``, for a caller that creates runs in a hold, holds the data columns read for
-    this run: one not there is ``ColumnsUnread``, raised by every method that checks a run
+    ``on_state``, ``on_progress`` and ``on_live`` are told of each run's state changes, progress
+    reports (AKS-112) and live numbers (``ithax.runs.live``); they are called while the run's
+    lock is held, so they must be quick and must not call back into the run. ``data`` is the column
+    index of the project's ``data/`` folder (AKS-113; default: nothing imported, so every ``data``
+    reference is E162). ``reads``, for a caller that creates runs in a hold, holds the data columns
+    read for this run: one not there is ``ColumnsUnread``, raised by every method that checks a run
     before anything is created, for the caller to have read outside the hold (#655).
     """
 
@@ -320,6 +324,7 @@ class LocalTarget:
         kill_grace_s: float = KILL_GRACE_S,
         on_state: StateHook | None = None,
         on_progress: ProgressHook | None = None,
+        on_live: LiveHook | None = None,
         data: DataIndex = EMPTY_DATA_INDEX,
         remote: RemoteTarget | None = None,
         reads: ColumnReads | None = None,
@@ -339,6 +344,7 @@ class LocalTarget:
         self.kill_grace_s = kill_grace_s
         self.on_state = on_state
         self.on_progress = on_progress
+        self.on_live = on_live
 
     def remote_adapter(
         self, model_file: bytes, experiment_id: str | None = None, target: str | None = None
@@ -562,6 +568,8 @@ class LocalRun:
         self._next_driver_look = 0.0
         experiment = next((item for item in model.experiments if item.id == experiment_id), None)
         self._search = experiment is not None and experiment.search is not None
+        ran = next((item for item in self._model.experiments if item.id == experiment_id), None)
+        self._live = LiveNumbers(ran.replications, ran.confidence) if ran else LiveNumbers(0, 0.95)
         # A remote run has a driver (``ithax.runs.drive_child``), and why the last ``run`` it
         # asked for failed.
         self._driven = not self._runs_here
@@ -814,17 +822,36 @@ class LocalRun:
         self.log(f"kept {partial['finished']:,} of {partial['planned']:,} replications")
         return {"partial": partial}
 
-    def _report_progress(self, fraction: float, message: str) -> None:
-        """A ``run``'s own progress: recorded, or passed to the driver that asked for it."""
+    def _report_progress(self, fraction: float, message: str, live: Live | None) -> None:
+        """A ``run``'s own progress: recorded, or passed to the driver that asked for it, which
+        needs only how far it is: ``live`` is of a run's own replications, not a candidate's."""
+        if isinstance(live, Replication) and not self._search:
+            self._live.add(live)
         if self._relay is None:
             self._record_progress(fraction, message)
+            if isinstance(live, Candidate):
+                self._tell(live.event())
         else:
             self._relay.forward(fraction, message)
             self._read_relay()
 
+    def _each_round(self) -> None:
+        """What whatever follows a ``run`` does each time round, so that nothing waits for the
+        next report: the driver's reports, and ``on_live`` told the numbers so far that are due
+        (#116)."""
+        self._read_relay()
+        for event in self._live.due():
+            self._tell(event)
+
+    def _tell(self, event: Mapping[str, Any]) -> None:
+        """Tells ``on_live``, unless the run is being stopped."""
+        with self._mutex:
+            if self._target.on_live is not None and not self._cancel.is_set():
+                self._target.on_live(self, event)
+
     def _read_relay(self) -> None:
-        """Records what the driver made of the progress passed to it. Whatever follows a
-        ``run`` calls this each time round, so no report waits for the next one."""
+        """Records what the driver made of the progress passed to it. ``_each_round``
+        calls this, so no report waits for the next one."""
         if self._relay is None:
             return
         try:
@@ -1035,7 +1062,7 @@ class LocalRun:
                     continue
                 if message is not None and not self._answered(message, link):
                     report = message
-            self._read_relay()
+            self._each_round()
             clock = time.monotonic()
             if clock >= next_memory:
                 next_memory = clock + MEMORY_POLL_S
@@ -1065,7 +1092,7 @@ class LocalRun:
     def _answered(self, message: Report, link: ChildLink) -> bool:
         """Acts on a report that a worker sends as it goes on; ``False`` for its last."""
         if message.kind == "progress":
-            self._report_progress(message.fraction, message.text)
+            self._report_progress(message.fraction, message.text, message.live)
         elif message.kind == "run":
             self._serve(message.text, link)
         elif message.kind == "evaluation":

@@ -171,7 +171,7 @@ The `cluster` column of the table above is the contract for Phase 4.
 The worker entry point (AKS-103, proposed default, owner to confirm): `python -m ithax.runs.worker <workdir> [--workers N]` (`N` defaults to 1).
 `<workdir>` is `runs/<run_id>/engine/`, into which `translate` has already written the engine's input.
 The worker reads the adapter's name from `engine.name` in `<workdir>/../manifest.json`, creates that installed adapter with no arguments and calls `run(workdir, on_progress, cancel, N)`, with `cancel` reading as set once a file named `CANCEL` exists in `<workdir>`.
-It prints one line per progress report to standard output, `{"type": "progress", "fraction": ..., "message": ...}` as spec 3 "Progress events" shows it, and ends with exit status 0 when `run` returned, 3 when it was cancelled, 1 when the adapter raised (the traceback on standard error), 2 when its arguments or the manifest cannot be used, and 4 when the model stopped the run with a `RunIssue` (#74): it then prints the issue as one more line, `{"type": "issue", "issue": {...}}` with the issue object of "Validation issues", the traceback on standard error, so the model's own issue crosses SSH rather than becoming E190 (M22, #432).
+It prints one line per progress report to standard output, `{"type": "progress", "fraction": ..., "message": ..., "live": ...}`, whose `live` is there only when a replication has just finished: `{"scenario", "metrics", "measures"}`, its first 300 metrics as `{<metric>: [value, unit]}`, a value that is not defined `null`, and how many it has (#116; spec 3 "Progress events"); and ends with exit status 0 when `run` returned, 3 when it was cancelled, 1 when the adapter raised (the traceback on standard error), 2 when its arguments or the manifest cannot be used, and 4 when the model stopped the run with a `RunIssue` (#74): it then prints the issue as one more line, `{"type": "issue", "issue": {...}}` with the issue object of "Validation issues", the traceback on standard error, so the model's own issue crosses SSH rather than becoming E190 (M22, #432).
 It writes nothing itself; time and memory limits are enforced by the side that started it.
 
 The remote host's side (M22, #433; `docs/decisions/2026-12-06-remote-target-readings.md`, a reading): the service reaches the host with the system's `ssh` and runs `python -m ithax.runs.remote_host <command>` there.
@@ -625,7 +625,7 @@ class EngineAdapter(Protocol):
   The process adapter reports `domains` `process`, the twelve types of the `process` catalogue, no hardware, `replications`, `MIT`, `in-process` and `simpy`.
   The optimization adapter `highs` reports `domains` `optimization`, no component types, no hardware, no parallel modes (one solve per run), `MIT` (HiGHS's licence; Pyomo's BSD-3-Clause is recorded in `docs/DECISIONS.md`), `in-process` (AKS-108, owner to confirm) and `highspy` (#89).
 - `translate` is given the id of the experiment to run for a `process` model, and `None` for an `optimization` model, which has no experiments (spec 3 `POST .../runs`); a process adapter given `None`, or an optimization adapter given an id, raises `ValueError` (AKS-108, owner to confirm).
-- `Progress` has `fraction` (0 to 1), `message`, and optional live `metrics`.
+- `Progress` has `fraction` (0 to 1), `message`, and `metrics`: with the report of a replication that finished, its `scenario` and its rows of the `replications` table (`FinishedReplication`), from which the runs layer makes the key numbers so far (#116); an adapter that gives none has none shown.
   An adapter reports 0 when an experiment's first replication starts, its engine loaded, its workers started and its input read, and 1 when the last one ends: the two reports time the replications apart from the run's start and end ("Manifest values", `replicating`; #739).
   An adapter that never reports 0 still runs; its runs then have no such times.
 - `run` checks `cancel` at least once a second and stops cleanly when it is set.
@@ -896,6 +896,7 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
+- 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
 - 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
   "Manifest values" adds `at_most` to `replicating`.
 - 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".

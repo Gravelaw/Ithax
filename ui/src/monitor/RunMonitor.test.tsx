@@ -10,7 +10,8 @@ import { LOST_CONTACT } from "../components/ServiceProblem";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, type FakeSocket, SETTINGS } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
-import { CANCEL_WAIT, chooseRun, NO_LIVE_NUMBERS, RunMonitor } from "./RunMonitor";
+import { noNumbersText } from "./LiveNumbers";
+import { CANCEL_WAIT, chooseRun, RunMonitor } from "./RunMonitor";
 
 const PROJECT: Project = {
   id: "p1",
@@ -136,7 +137,8 @@ describe("which run the monitor shows", () => {
     expect(
       screen.getByText("Scenario 1 of 1, replication 12 of 30", { exact: false }),
     ).toBeVisible();
-    expect(screen.getByText(NO_LIVE_NUMBERS)).toBeVisible();
+    expect(screen.getByText(noNumbersText(aRun()))).toBeVisible();
+    expect(noNumbersText(aRun())).toMatch(/first repeat run finishes/);
     expect(screen.getByText(/Experiment base · accepted/)).toBeVisible();
     // A readable moment, not the ISO text (#96).
     expect(screen.queryByText(/accepted 2026-/)).toBeNull();

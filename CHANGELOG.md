@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- While a run goes on, its screen shows each option's key numbers so far, from the repeat runs
+  that finished, and a search's trials as they finish; "Pause updates" holds them still (#116).
 - A long run shows its values over time and exports them as CSV, however many rows its table has:
   Results reads one value at a time, and the service can answer a part of a table (#606).
 - A stocks-and-flows run warns when a short pulse falls between two steps and is left out (#1024).

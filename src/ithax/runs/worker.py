@@ -11,7 +11,8 @@ Platform-neutral (spec 3 "Architecture": no fork-only process code), as is the o
   ``run(workdir, on_progress, cancel, N)``, ``N`` defaulting to 1; ``cancel`` is set once
   a file named ``CANCEL`` exists in ``<workdir>`` (spec 1 "Engine adapter interface"),
   looked at no more than every 0.05 s. It prints one JSON line per progress report,
-  ``{"type": "progress", "fraction": ..., "message": ...}`` (spec 3 "Progress events"),
+  ``{"type": "progress", "fraction": ..., "message": ..., "live": ...}`` (spec 3 "Progress
+  events"; ``live`` is a finished replication's metrics, ``ithax.runs.live``, when one finished),
   and exits with ``EXIT_DONE`` (0), ``EXIT_ERROR`` (1, the traceback on standard error),
   ``EXIT_USAGE`` (2: arguments, manifest or adapter unusable), ``EXIT_CANCELLED`` (3) or
   ``EXIT_ISSUE`` (4): the model stopped the run with a ``RunIssue`` (#74), printed as the
@@ -43,6 +44,7 @@ from ithax.runs.exit_codes import (
     EXIT_ISSUE,
     EXIT_USAGE,
 )
+from ithax.runs.live import live_of
 from ithax.strict_json import json_text, read_json_object_file
 
 __all__ = [
@@ -178,7 +180,13 @@ def main(
         return EXIT_USAGE
 
     def report(progress: Progress) -> None:
-        line = {"type": "progress", "fraction": progress.fraction, "message": progress.message}
+        live = live_of(progress)
+        line = {
+            "type": "progress",
+            "fraction": progress.fraction,
+            "message": progress.message,
+            **({} if live is None else {"live": live.as_dict()}),
+        }
         print(json_text(line, ascii_only=True), file=out, flush=True)
 
     token = FileCancelToken(workdir / CANCEL_FILE)

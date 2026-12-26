@@ -992,6 +992,20 @@ def test_project_events_carry_every_run_state_change(client: TestClient) -> None
 # --- Search and optimization runs -------------------------------------------------------
 
 
+def test_a_run_s_numbers_so_far_reach_the_stream_and_the_last_are_the_summary_s(
+    client: TestClient,
+) -> None:
+    pid = project(client, shop("simpy"))
+    rid = start(client, pid)
+    with events_of(client, rid) as socket:
+        socket.send_text(json.dumps({"token": TOKEN}))
+        events, _code = read_until_closed(socket)
+    numbers = [event for event in events if event["type"] == "metrics"]
+    summary = client.get(f"/v1/runs/{rid}/summary").json()["summary"]
+    assert numbers[-1]["values"] == summary["scenarios"]["default"]["metrics"]
+    assert numbers[-1]["finished"] == numbers[-1]["planned"] == summary["replications"]
+
+
 def test_a_search_runs_through_the_api_and_its_progress_messages_reach_the_stream(
     client: TestClient,
 ) -> None:
@@ -1005,6 +1019,9 @@ def test_a_search_runs_through_the_api_and_its_progress_messages_reach_the_strea
     messages = [event["message"] for event in events if event["type"] == "progress"]
     assert any(message.startswith("Search, candidate ") for message in messages)
     assert any(message.startswith("Confirmation, candidate ") for message in messages)
+    # Each candidate once, in order, and no numbers of the replications inside one (#116).
+    assert [event["candidate"] for event in events if event["type"] == "candidate"] == [0, 1]
+    assert not [event for event in events if event["type"] == "metrics"]
     fractions = [event["fraction"] for event in events if event["type"] == "progress"]
     assert fractions == sorted(fractions)
     summary = client.get(f"/v1/runs/{rid}/summary").json()["summary"]

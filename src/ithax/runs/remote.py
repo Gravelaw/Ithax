@@ -48,6 +48,7 @@ from ithax.files import move, remove, remove_tree
 from ithax.model.issues import Issue
 from ithax.runs.host_folders import HostFolders
 from ithax.runs.limits import limit_exceeded
+from ithax.runs.live import read_live
 from ithax.runs.remote_host import ARCHIVE_LIMIT, MAX_WORKERS, pack, unpack
 from ithax.runs.run_child import RECEIVED_ARCHIVE, RECEIVED_FOLDER
 from ithax.runs.states import JobState
@@ -700,7 +701,7 @@ class RemoteRun(LocalRun):
             if line is None:
                 return issue, exceeded
             issue = self._read_line(line) or issue
-            self._read_relay()
+            self._each_round()
             clock = time.monotonic()
             if exceeded is None and stopped_at is None:
                 elapsed = clock - self._started_at
@@ -729,7 +730,7 @@ class RemoteRun(LocalRun):
         if data.get("type") == "progress":
             fraction, message = real_in(data.get("fraction"), 0.0, 1.0), data.get("message")
             if fraction is not None and isinstance(message, str):  # the review of #481
-                self._report_progress(fraction, message)
+                self._report_progress(fraction, message, read_live(data.get("live")))
             return None
         return Issue.from_found(data.get("issue")) if data.get("type") == "issue" else None
 
