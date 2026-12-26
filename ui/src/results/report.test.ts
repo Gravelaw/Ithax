@@ -81,15 +81,15 @@ describe("the report", () => {
         "Status: optimal",
         "Goal: 2,200",
         "chairs: 24",
-        "wood: fully used, slack 0, goal change per unit more 1",
-        "labour: fully used, slack 0, goal change per unit more 4",
+        "wood: fully used, slack 0, goal change per unit more, at best 1",
+        "labour: fully used, slack 0, goal change per unit more, at best 4",
       ]),
     );
     const bare = texts(reportBlocks({ constraints: { a: { tight: false, slack: null } } }, [], []));
     expect(bare).toEqual(
       expect.arrayContaining([
         "Goal: not defined",
-        "a: not fully used, slack not defined, goal change per unit more not given",
+        "a: not fully used, slack not defined, goal change per unit more, at best not given",
       ]),
     );
   });
@@ -117,7 +117,9 @@ describe("the report", () => {
     expect(lines).toContain("Goal: 0.00000048");
     expect(lines).toContain("x: 0.0000001");
     expect(lines).toContain("1 decision at 0");
-    expect(lines).toContain("need: fully used, slack 0, goal change per unit more 0.0000008");
+    expect(lines).toContain(
+      "need: fully used, slack 0, goal change per unit more, at best 0.0000008",
+    );
   });
 
   it("keeps a finding whole when it is one sentence, or a search's", () => {

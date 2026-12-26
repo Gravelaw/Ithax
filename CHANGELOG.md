@@ -63,6 +63,10 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- A trade-off over whole numbers no longer lists a plan that another plan beats at the same cost.
+  Run such models again (#1021).
+- Results words what one more unit of a limit is worth as a bound: "Goal change per unit more, at
+  best". It can be less, or nothing, when several limits meet at the best plan (#1018).
 - At text sizes above 100% the Canvas moves its blocks apart as they grow, so they no longer lie
   over each other (#586).
 - **Wrong results in earlier versions: a system dynamics model whose time step is too long.** At

@@ -203,7 +203,7 @@ export function reportBlocks(
       const dual = limit.dual === null ? NO_DUAL : planNumber(limit.dual, noise.duals);
       line(
         `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
-          `goal change per unit more ${dual}`,
+          `goal change per unit more, at best ${dual}`,
       );
     }
     const tradeOff = tradeOffOf(summary);

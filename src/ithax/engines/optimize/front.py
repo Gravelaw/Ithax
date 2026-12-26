@@ -1,4 +1,4 @@
-"""A trade-off front by weighted sum or ε-constraint, one HiGHS solve per point (#349; B1;
+"""A trade-off front by weighted sum or ε-constraint, on HiGHS (#349; B1;
 spec 2 "Several objectives").
 
 Nothing here optimizes: each point is a linear program built from the model's and solved by
@@ -17,6 +17,11 @@ f_k, each turned to a minimization by its sign s_i:
 - **ε-constraint** (Haimes, Lasdon and Wismer 1971). For each grid of ``points`` values of
   each other objective from its ideal to its nadir, minimize s_0 f_0 / range_0, plus the
   same small sum, with s_i f_i <= s_i e_i.
+
+- **Whole numbers.** ``AUGMENT`` is below HiGHS's tolerances, so with ``integer`` or
+  ``binary`` variables a tie may still go to a plan that another beats. There each point with
+  a goal of weight 0 is solved again: the best sum of those goals' scaled values, with what
+  the first solve minimized held at the value it found (#1021).
 
 A solve that a limit stops gives the best plan it had found, and none starts once the run's
 time for them has passed (#814). The points found are kept when no
@@ -132,15 +137,17 @@ def _solve(
     linear: Mapping[str, float] | None,
     extra: Sequence[LinearConstraint],
     solves: _Solves,
+    needed: bool = True,
 ) -> Outcome | None:
     """One solve's outcome with a plan, or ``None``: for an objective a float cannot hold, a
     solve whose plans all break one of the model's limits (#787), one that finds none, and
-    when ``stop`` ends it before another."""
+    when ``stop`` ends it before another. The front is told that it is short of a ``needed``
+    solve that a limit ended."""
     options = solves.next_options()
     if linear is None:
         return None
     if solves.late():
-        solves.on_stopped(1)
+        solves.on_stopped(int(needed))
         return None
     built = LinearProgram(
         variables=program.variables,
@@ -156,7 +163,7 @@ def _solve(
             return None
         if not stopped.at_a_limit:
             raise
-        solves.on_stopped(1)
+        solves.on_stopped(int(needed))
         return None
     return found if found.status in ("optimal", "feasible") else None
 
@@ -228,6 +235,47 @@ def _count(method: str, goals: int, steps: int) -> int:
     return int((steps + 1) ** (goals - 1))
 
 
+@dataclass(frozen=True)
+class _Asked:
+    """One solve of the grid: each goal's weight, and the limits on the other goals."""
+
+    weights: tuple[float, ...]
+    extra: list[LinearConstraint]
+
+
+def _whole(program: LinearProgram) -> bool:
+    return any(variable.type != "continuous" for variable in program.variables)
+
+
+def _settled(
+    program: LinearProgram,
+    goals: Sequence[Goal],
+    ranges: Mapping[str, Fraction],
+    asked: _Asked,
+    outcome: Outcome,
+    solves: _Solves,
+) -> Point:
+    """The point of ``outcome``, or of a plan as good in the goals it weighed and better in
+    those it did not (#1021). Without a proof that no plan is, the point is not proven."""
+    weighed = [(w, g) for w, g in zip(asked.weights, goals, strict=True) if w]
+    rest = [(1 / ranges[g.id], g) for w, g in zip(asked.weights, goals, strict=True) if not w]
+    if len(weighed) == 1:
+        held = weighed[0][1]
+    else:
+        # A part of the first solve's objective, which a float could hold.
+        linear = _combined([(Fraction(w) / ranges[g.id], g) for w, g in weighed])
+        assert linear is not None
+        held = Goal("weighed", "minimize", MappingProxyType(linear))
+    hold = _limit("trade_off_hold", held, _value(held.linear, outcome.values))
+    second = _solve(program, _combined(rest), (*asked.extra, hold), solves, needed=False)
+    found = _point(goals, outcome, proven=False)
+    if second is None:
+        return found
+    better = _point(goals, second, proven=outcome.status == "optimal")
+    # A second solve stopped early may hold a plan worse than the first one's.
+    return better if better.proven or _dominates(goals, better, found) else found
+
+
 def _candidates(
     program: LinearProgram,
     goals: Sequence[Goal],
@@ -241,30 +289,36 @@ def _candidates(
     ranges = {g.id: _range(best[g.id], worst[g.id]) for g in goals}
     steps = trade_off.points - 1
     if trade_off.method == "weighted_sum":
-        plans: Iterator[tuple[list[tuple[Fraction, Goal]], list[LinearConstraint]]] = (
-            (_scaled(goals, ranges, weights), []) for weights in _weights(len(goals), steps)
-        )
+        grid = [_Asked(weights, []) for weights in _weights(len(goals), steps)]
     else:
-        grids = [
+        values = [
             [best[g.id] + (worst[g.id] - best[g.id]) * i / steps for i in range(steps + 1)]
             for g in goals[1:]
         ]
-        plans = (
-            (
-                _scaled(goals, ranges, (1.0,) + (0.0,) * (len(goals) - 1)),
+        first = (1.0,) + (0.0,) * (len(goals) - 1)
+        grid = [
+            _Asked(
+                first,
                 [_limit(f"trade_off_{g.id}", g, e) for g, e in zip(goals[1:], bounds, strict=True)],
             )
-            for bounds in itertools.product(*grids)
-        )
-    solves.left = _count(trade_off.method, len(goals), steps)
-    for parts, extra in plans:
+            for bounds in itertools.product(*values)
+        ]
+    again = _whole(program)
+    solves.left = len(grid) + sum(again and 0.0 in asked.weights for asked in grid)
+    for done, asked in enumerate(grid):
         if solves.stop():
             return
         if solves.late():
-            solves.on_stopped(solves.left)
+            solves.on_stopped(len(grid) - done)
             return
-        outcome = _solve(program, _combined(parts), extra, solves)
-        if outcome is not None:
+        outcome = _solve(
+            program, _combined(_scaled(goals, ranges, asked.weights)), asked.extra, solves
+        )
+        if outcome is None:
+            solves.left -= int(again and 0.0 in asked.weights)
+        elif again and 0.0 in asked.weights:
+            yield _settled(program, goals, ranges, asked, outcome, solves)
+        else:
             yield _point(goals, outcome)
 
 
@@ -300,7 +354,8 @@ def front(
     assert program.trade_off is not None
     goals = _goals(program)
     grid = _count(program.trade_off.method, len(goals), program.trade_off.points - 1)
-    solves = _Solves(dict(options or {}), stop, on_stopped, 2 * len(goals) + grid)
+    each = 2 if _whole(program) else 1  # the time shares of the payoff table's solves
+    solves = _Solves(dict(options or {}), stop, on_stopped, 2 * len(goals) + each * grid)
     rows = _payoff(program, goals, solves)
     if not rows:
         if solves.late():

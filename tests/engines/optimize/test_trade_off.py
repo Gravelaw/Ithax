@@ -7,8 +7,11 @@ front is the broken line through (3, 0), (1.5, 0.5) and (0, 2) (``benchmarks/tra
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import math
+import operator
+import random
 import threading
 from pathlib import Path
 from typing import Any
@@ -103,6 +106,58 @@ def test_a_model_without_trade_off_has_none(tmp_path: Path) -> None:
     HighsAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
     solution = HighsAdapter().collect(tmp_path).solution
     assert solution is not None and "trade_off" not in solution
+
+
+def whole_plans(seed: int, method: str) -> tuple[dict[str, Any], list[tuple[int, ...]]]:
+    """Four whole-number decisions from 0 to 3 with two limits, a cost, a benefit and (for a
+    weighted sum, whose two-goal corners the payoff table settles) a third goal; and the goals
+    of every plan that keeps the limits, each as an amount to minimize."""
+    draw = random.Random(seed)
+    names = [f"x{index}" for index in range(4)]
+    cost, benefit, waste = ([draw.randint(1, 20) for _ in names] for _ in range(3))
+    size = [draw.randint(1, 6) for _ in names]
+    goals = [
+        {"id": "benefit", "sense": "maximize", "linear": dict(zip(names, benefit, strict=True))}
+    ]
+    if method == "weighted_sum":
+        goals.append(
+            {"id": "waste", "sense": "minimize", "linear": dict(zip(names, waste, strict=True))}
+        )
+    document = two_goals(
+        method=method, points=9 if method == "epsilon_constraint" else 4, objectives=goals
+    )
+    document["variables"] = [
+        {"id": name, "type": "integer", "lower": 0, "upper": 3} for name in names
+    ]
+    document["objective"] = {"sense": "minimize", "linear": dict(zip(names, cost, strict=True))}
+    document["constraints"] = [
+        {"id": "room", "linear": dict(zip(names, size, strict=True)), "op": "<=", "rhs": 19},
+        {"id": "need", "linear": dict.fromkeys(names, 1), "op": ">=", "rhs": 3},
+    ]
+    signed = [cost, [-gain for gain in benefit], waste][: len(goals) + 1]
+    plans = [
+        tuple(sum(map(operator.mul, line, plan)) for line in signed)
+        for plan in itertools.product(range(4), repeat=4)
+        if sum(map(operator.mul, size, plan)) <= 19 and sum(plan) >= 3
+    ]
+    return document, plans
+
+
+@pytest.mark.parametrize("method", ["epsilon_constraint", "weighted_sum"])
+def test_no_plan_beats_a_point_over_whole_numbers(method: str, tmp_path: Path) -> None:
+    """#1021: with the tie-break weight alone, 5 of 402 such points were beaten."""
+    for seed in range(15 if method == "epsilon_constraint" else 5):
+        document, plans = whole_plans(seed, method)
+        found = front(document, tmp_path / str(seed))
+        assert found["front"] and all(found["proven"])
+        for point in found["front"]:
+            mine = (point["objective"], -point["benefit"], point.get("waste"))
+            here = mine[: len(plans[0])]
+            assert here in plans
+            assert not any(plan != here and all(map(operator.le, plan, here)) for plan in plans), (
+                seed,
+                here,
+            )
 
 
 # --- loading ---------------------------------------------------------------------------------
