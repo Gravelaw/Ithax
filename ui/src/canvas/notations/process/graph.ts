@@ -41,7 +41,7 @@ import { ConnectionLine } from "./ConnectionLine";
 import { addEdits, canLink, deleteEdits, linkEdits, planDelete } from "./edits";
 import { BlankCanvas, BlockLanding, Fidelity, LinkDialog } from "./parts";
 import { processBoxes } from "./places";
-import { ReferenceEdge } from "./ReferenceEdge";
+import { REFERENCE_STYLE, ReferenceEdge } from "./ReferenceEdge";
 import { type PortAt, roundOf, turnsOf } from "./routes";
 
 type CanvasNode = BlockNodeType | GhostNodeType;
@@ -237,6 +237,7 @@ function buildEdges(
       target: reference.to,
       targetHandle: "ref-in",
       type: "reference",
+      ariaLabel: `${reference.from} ${REFERENCE_STYLE[reference.kind].word} ${reference.to}`,
       data: {
         kind: reference.kind,
         round: round.has(`${reference.from}>${reference.to}`),

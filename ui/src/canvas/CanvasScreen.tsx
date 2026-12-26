@@ -26,7 +26,7 @@ type CanvasProps = {
 };
 
 /** The graphs, by the registry's kinds that are drawn as one. */
-const GRAPHS = { blocks: processGraph, "stock-flow": stockFlowGraph, agents: agentsGraph };
+export const GRAPHS = { blocks: processGraph, "stock-flow": stockFlowGraph, agents: agentsGraph };
 
 export function CanvasScreen(props: CanvasProps) {
   if (props.project === null) {

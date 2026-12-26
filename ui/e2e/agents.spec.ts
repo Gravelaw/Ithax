@@ -7,6 +7,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test as base, expect } from "./fixtures";
+import { addParameter, isTemplate, openEmpty, setExperiment } from "./from-empty";
 import { REPOSITORY_ROOT, type Service, startService } from "./service";
 
 const test = base.extend<{ service: Service }>({
@@ -179,8 +180,24 @@ test("a state is moved under its own name, and joins no transition to itself", a
 });
 
 test("the template is built by pointer, and runs", async ({ page, service }) => {
-  const { components, ...rest } = epidemic();
-  const id = await open(page, service, { ...rest, components: [] });
+  const id = await openEmpty(page, service, epidemic());
+  const unit = "Unit (optional)";
+  await addParameter(page, { Id: "beta", Type: "quantity", Value: "0.5 1/d" });
+  await addParameter(page, { Id: "gamma", Type: "quantity", Value: "0.25 1/d", [unit]: "1/d" });
+  // A parameter's unit is set, cleared and set again in its own field.
+  const beta = page.getByRole("group", { name: "beta" }).getByRole("textbox", { name: unit });
+  const saysUnit = async (expected: string | undefined) => {
+    await beta.fill(expected ?? "");
+    await page.getByRole("heading", { name: "Parameters" }).click();
+    await saved(page);
+    const { parameters } = (await held(service, id)) as unknown as {
+      parameters: Record<string, { unit?: string }>;
+    };
+    expect(parameters.beta?.unit).toBe(expected);
+  };
+  await saysUnit("1/d");
+  await saysUnit(undefined);
+  await saysUnit("1/d");
   const area = await page.locator(".canvas-flow").boundingBox();
   if (area === null) throw new Error("no canvas");
   const panel = page.locator(".side-panel");
@@ -241,12 +258,14 @@ test("the template is built by pointer, and runs", async ({ page, service }) => 
   await drag(page, await grip("infected"), await middle(page, "infection"));
   await expect(page.locator(".ag-contact")).toHaveCount(1);
   await saved(page);
-  await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
-  const model = await held(service, id);
-  const plain = (parts: Part[]) => parts.map(({ ui: _, ...part }) => part);
-  expect(plain(model.components)).toEqual(components);
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(page).toHaveURL(/#\/(run|monitor|results)/);
+  // The new project's step of a day is long for these rates (W207), until it is set.
+  await expect(page.locator(".problems [role=status]")).toHaveText("1 warning");
+  await setExperiment(page, [
+    ["Run length", "150"],
+    ["Time step", "0.1"],
+    ["Seed", "12345"],
+  ]);
+  await isTemplate(page, service, id, epidemic());
 });
 
 test("a state is renamed and removed, each in one step", async ({ page, service }) => {
