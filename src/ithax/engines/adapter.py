@@ -101,8 +101,9 @@ class Capabilities:
     ``distribution`` names the installed Python distribution that provides the engine, whose
     authors the licences page names (#89); empty when the engine is not one.
 
-    ``component_types`` is kept as a read-only copy. A word outside its list, or an empty
-    licence, raises ``ValueError``: the adapter is wrong, not the user's model.
+    ``component_types`` is kept as a read-only copy. A field of another kind, a word outside
+    its list, or an empty licence, raises ``ValueError``: the adapter is wrong, not the user's
+    model.
     """
 
     domains: tuple[str, ...]
@@ -116,6 +117,7 @@ class Capabilities:
     fidelities: tuple[str, ...] = ("standard",)
 
     def __post_init__(self) -> None:
+        self._read_kinds()
         unknown = [mode for mode in self.parallel_modes if mode not in PARALLEL_MODES]
         if unknown:
             raise ValueError(
@@ -128,6 +130,20 @@ class Capabilities:
         if not self.licence:
             raise ValueError("an engine's capabilities need its licence identifier")
         object.__setattr__(self, "component_types", MappingProxyType(dict(self.component_types)))
+
+    def _read_kinds(self) -> None:
+        """An extension is not type checked: ``("process")`` is one text, which reads as the
+        domains "p", "r", "o" and so on (#816). A list is taken as a tuple."""
+        for name in ("domains", "hardware", "parallel_modes", "fidelities"):
+            given: object = getattr(self, name)
+            if not (
+                isinstance(given, tuple | list) and all(isinstance(item, str) for item in given)
+            ):
+                raise ValueError(f"an engine's {name} are a tuple of texts, not {given!r}")
+            object.__setattr__(self, name, tuple(given))
+        for name in ("licence", "distribution"):
+            if not isinstance(getattr(self, name), str):
+                raise ValueError(f"an engine's {name} is a text, not {getattr(self, name)!r}")
 
 
 @dataclass(frozen=True)

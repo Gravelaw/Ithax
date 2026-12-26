@@ -31,3 +31,6 @@ tests. Two milestones that each added a setting always collided
 ## Dependencies added
 
 None.
+
+Added 2026-12-26: this supersedes, in `2026-12-04-m19-format-shapes.md`, the line that every
+addition takes the next free minor.

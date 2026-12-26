@@ -2,7 +2,9 @@
 (spec 3 "Endpoints"; spec 1 "Engine adapter interface"; AKS-110)."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -53,6 +55,12 @@ def test_engines_lists_the_installed_adapters(client: TestClient) -> None:
     assert engines[0]["domains"] == ["optimization"]
     assert engines[0]["component_types"] == []
     assert engines[0] == describe_engine(installed_adapters()["highs"])
+
+
+def test_the_engines_of_this_version_have_no_problem(client: TestClient) -> None:
+    """``tests/engines/test_extensions.py`` asks a service with a broken extension (#816)."""
+    response = client.get("/v1/engines/problems")
+    assert (response.status_code, response.json()) == (200, [])
 
 
 def test_the_schema_is_spec_1s_with_the_component_types(client: TestClient) -> None:
@@ -199,12 +207,18 @@ def test_describe_component_names_its_engine_and_domain() -> None:
     assert described["metrics_if"] == {"time_target": "cycle_time.within_target"}
 
 
-def test_a_type_two_adapters_declare_is_described_once_by_the_first() -> None:
+def test_an_extension_does_not_take_the_types_of_a_default_engine() -> None:
     adapters = installed_adapters()
-    doubled = {"another": adapters["simpy"], "simpy": adapters["simpy"]}
-    schema = composed_schema(doubled)
-    assert list(schema[COMPONENT_TYPES_KEY]) == list(PROCESS_TYPES)
-    assert {entry["engine"] for entry in schema[COMPONENT_TYPES_KEY].values()} == {"another"}
+    both = replace(
+        adapters["simpy"].capabilities(),
+        domains=("process", "agent"),
+        component_types={**PROCESS_TYPES, **AGENT_TYPES},
+    )
+    another = SimpleNamespace(capabilities=lambda: both)
+    types = composed_schema({"another": another, **adapters})[COMPONENT_TYPES_KEY]
+    assert types == composed_schema(adapters)[COMPONENT_TYPES_KEY]
+    alone = composed_schema({"another": another})[COMPONENT_TYPES_KEY]
+    assert (alone["population"]["domain"], alone["population"]["engine"]) == ("agent", "another")
 
 
 def test_a_population_names_the_setting_its_measures_come_from(client: TestClient) -> None:

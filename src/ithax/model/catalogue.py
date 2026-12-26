@@ -826,6 +826,10 @@ ALL_TYPES: Mapping[str, BlockType] = MappingProxyType(
     {name: block for types in COMPONENT_TYPES.values() for name, block in types.items()}
 )
 assert len(ALL_TYPES) == sum(map(len, COMPONENT_TYPES.values())), "a type name is shared"
+#: The domain of each component type.
+TYPE_DOMAINS: Mapping[str, str] = MappingProxyType(
+    {name: domain for domain, types in COMPONENT_TYPES.items() for name in types}
+)
 
 # Spec 2 "Statistic definitions": metrics of the whole model, named `model.<metric>`.
 MODEL_METRICS: tuple[str, ...] = ("wip.mean", "wip.start", "wip.end")

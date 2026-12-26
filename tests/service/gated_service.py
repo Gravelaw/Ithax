@@ -20,7 +20,7 @@ from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from ithax.engines.registry import installed_adapters
+    from ithax.engines.registry import Discovery, installed_adapters
     from ithax.service import app
     from ithax.service.main import main
     from ithax.service.run_service import RunService
@@ -50,5 +50,5 @@ if __name__ == "__main__":
         RunService.start = refuse_to_start  # type: ignore[method-assign]
     stop_points.install()
     # Replace the name create_app calls (a module attribute, so not a typed assignment).
-    vars(app)["installed_adapters"] = lambda: adapters
+    vars(app)["installed"] = lambda: Discovery(adapters, ())
     raise SystemExit(main(sys.argv[1:]))

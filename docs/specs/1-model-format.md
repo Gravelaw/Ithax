@@ -124,9 +124,10 @@ Adapters are discovered as plugins, so a new engine needs no change to the core.
 
 Discovery mechanism, confirmed by the M2 research note (`docs/research/spec-1-plugin-mechanisms.md`): Python entry points in group `ithax.engines`, each naming a class that implements `EngineAdapter`; the product's own adapters are registered the same way in its `pyproject.toml`.
 The entry-point name is the adapter name that `run.engine` refers to and equals the class's `name`.
-Entry points are listed without importing them; each is then loaded inside a guard, and one that fails to import is left out and logged, never fatal.
-Two installed entry points with the same name are both left out and logged, without importing either; if that leaves no single engine for the model's `domain`, the issue is E102.
-A component type's name belongs to one domain, since `GET /v1/schema` describes the types by name alone: two adapters with no domain in common whose `Capabilities` give one type name are a load error of the registry (#580; `docs/decisions/2026-12-17-canvas-notations.md`), both left out and logged as two entry points of one name are, where the first adapter's description was kept and the second's lost without a word; a test fails when two of the product's own domains share a type name.
+Entry points are listed without importing them; each is then loaded inside a guard, and one that is refused is left out and logged, never fatal, with an E103 issue that names its package and says why, which Settings > Engines shows (#816, `GET /v1/engines/problems`).
+The names of the product's engines (`highs`, `mesa`, `pysd`, `scip`, `simpy`) are reserved: an entry point of another package that takes one is refused without importing it, and the product's engine stays.
+Two other entry points with the same name are both left out, without importing either.
+An adapter that gives a domain Ithax does not have, a component type that none of its domains has, or a type described otherwise than Ithax's catalogue describes it is refused: a model of it would fail while it loads, and `GET /v1/schema` describes the types by name alone (#580, #816).
 Two engines of one domain describe the same types, and both stay, so that `run.engine` can choose between them.
 The guard covers the whole load: importing the entry point, creating the class with no arguments, and calling `capabilities()`.
 One of the product's adapters imports its engine only where it runs, so the service does not load the engines (#658): an engine that is not installed is found at discovery, by its missing package metadata, and one that is installed but does not import fails its run with E190 and is reported by the package's installation check.
@@ -291,7 +292,7 @@ A key that belongs to the other domain is an E100 error.
 When `domain` is not one of the Phase 1 values, the schema pass checks every key as above but requires and forbids no domain-specific key; the meaning pass reports E102.
 Phase 1 process and optimization engines accept only `fidelity: standard`; the fidelity ladder of spec 6 applies to physics domains.
 Another value is E173.
-The service selects the one installed adapter whose capabilities include the model's `domain`; if there are several and `run.engine` is absent, the domain's default adapter runs it (`highs` for `optimization`; #348, M20; `process` has none), and if there is none, or several and no default among them, the issue is E102.
+The service selects the one installed adapter whose capabilities include the model's `domain`; if there are several and `run.engine` is absent, the domain's default adapter runs it (`simpy` for `process`, `highs` for `optimization`, `pysd` for `system_dynamics`, `mesa` for `agent`; #348, #816), and if there is none, or several and no default among them, the issue is E102.
 When `run.engine` is present, the adapter of that name is chosen, and E102 is raised if no installed adapter of that name handles the `domain`.
 The E102 `path` is `/domain` when no adapter handles the domain, and `/run/engine` otherwise.
 The loader checks this before building, since a model of a domain no engine runs cannot be built.
@@ -517,6 +518,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E100 | schema | File does not match the schema: wrong JSON type, missing required key, or an unknown key at top level or in a component, connection, parameter or experiment, including a key that belongs to the other `domain`; also an `optimization` constraint or objective with neither `linear` nor `terms`, and a key added in format 0.2 in a file of an older minor ("Versioning"), or a constraint `value` with a rate unit (format 0.3, #77) in a file of a minor below 0.3; a key inside an experiment that its domain does not allow (`time_step` in `process`, `replications`, `warmup` or `search` in `system_dynamics`, `search` in `agent`), and the domain `system_dynamics` or `agent` in a file of a minor below 0.17 (spec 5; #437), or `chain` below 0.18 (#443) |
 | E101 | schema | Unsupported `format_version` |
 | E102 | meaning | No single engine for this `domain` |
+| E103 | service | An installed engine extension is refused when it is found ("Engine contract"); `path` is `""`, since it is about the installation and not a model |
 | E110 | meaning | Duplicate identifier |
 | E111 | meaning | Identifier does not match the pattern |
 | E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id; in `system_dynamics` also `time` and the expression functions `min`, `max`, `exp`, `ln`, `abs` and `if_then_else`, spec 5) |
