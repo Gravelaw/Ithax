@@ -5,11 +5,13 @@
  */
 import type { Estimate, Summary } from "../api/types";
 import { isShare, meanText, type RateUnit, rangeText, valueText } from "./display";
-import { likesAmong, likesOf, rateUnitOf, type Scenario } from "./summary";
+import { familyOf, likesAmong, likesOf, rateUnitOf, type Scenario } from "./summary";
 
 type Average = Pick<Estimate, "mean" | "half_width" | "unit">;
 
 export interface Units {
+  /** The size that picks a measure's unit, or the value's own where the run has none. */
+  like: (metric: string, value: number | null) => number | undefined;
   /** An average: "15.7 min". */
   mean: (metric: string, estimate: Average) => string;
   /** Its likely range: "± 2.09 min". */
@@ -27,7 +29,8 @@ export function unitsIn(scenarios: readonly Scenario[], rate: RateUnit = "1/h"):
 }
 
 function unitsFor(likes: ReadonlyMap<string, number>, rate: RateUnit): Units {
-  const like = (metric: string, value: number | null) => likes.get(metric) ?? value ?? undefined;
+  const like = (metric: string, value: number | null) =>
+    likes.get(familyOf(metric)) ?? value ?? undefined;
   const mean: Units["mean"] = (metric, { mean, half_width, unit }) =>
     meanText(metric, mean, unit, half_width, like(metric, mean), rate);
   const range: Units["range"] = (metric, { mean, half_width, unit }) =>
@@ -38,6 +41,7 @@ function unitsFor(likes: ReadonlyMap<string, number>, rate: RateUnit): Units {
       ? text.replace(/%$/, " points").replace(/^(\D*1) points$/, "$1 point")
       : text;
   return {
+    like,
     mean,
     range,
     difference: (metric, item) =>

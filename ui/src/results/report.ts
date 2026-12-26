@@ -25,6 +25,7 @@ import {
 } from "./display";
 import { frontCell, frontName, unprovenText } from "./front";
 import { unitsOf } from "./measureUnits";
+import { goalOf, planHeading } from "./Plan";
 import type { Block } from "./pdf";
 import { verdict } from "./sideBySide";
 import { spreadOf } from "./spread";
@@ -155,11 +156,13 @@ export function reportBlocks(
   if (kind === "optimization") {
     const solution = solutionOf(summary);
     const noise = noiseOf(solution);
-    heading("Best plan");
+    heading(planHeading(solution.status));
     line(`Status: ${solution.status}`);
-    line(
-      `Goal: ${solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}`,
-    );
+    const goal = goalOf(findings);
+    if (solution.objective !== null) {
+      const reached = planNumber(solution.objective, noise.goal);
+      line(`Goal: ${goal === null ? "" : `${goal}, `}${reached}`);
+    }
     const used = solution.variables.filter(([, value]) => Math.abs(value) > noise.decisions);
     for (const [name, value] of used) line(`${name}: ${planNumber(value)}`);
     const zero = solution.variables.length - used.length;

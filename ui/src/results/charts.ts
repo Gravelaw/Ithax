@@ -89,7 +89,11 @@ export function barGroups(scenarios: readonly Scenario[], units: Units): BarGrou
       components.map((component) => found(scenario, component)?.mean ?? 0),
     );
     const share = family === "utilization";
-    const [symbol, size] = share ? ["%", 0.01] : timeUnit(Math.max(...means.map(Math.abs)));
+    // One axis for all the stations; that of one alone is in its measure's own unit.
+    const most = Math.max(...means.map(Math.abs));
+    const [only] = components;
+    const like = components.length === 1 ? units.like(`${only}${ending}`, most) : most;
+    const [symbol, size] = share ? ["%", 0.01] : timeUnit(like ?? most);
     groups.push({
       family,
       title,
@@ -111,7 +115,7 @@ export function barGroups(scenarios: readonly Scenario[], units: Units): BarGrou
             mean,
             half: half === null ? null : inSize(half, size),
             text: units.mean(metric, estimate),
-            range: units.range(metric, estimate),
+            range: half === null ? "" : units.range(metric, estimate),
             ends: half === null ? null : `${end(average - half)} to ${end(average + half)}`,
           };
         }),

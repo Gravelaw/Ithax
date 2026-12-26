@@ -1,6 +1,8 @@
 /** The key numbers of a run (spec 3 "Results"; issue 593): one table, the options side by side. */
+
 import { useMemo, useState } from "react";
 import { counted, plural } from "../components/counts";
+import { TableBox } from "../components/TableBox";
 import type { Units } from "./measureUnits";
 import { type Cell, comparisonOf, differencesFrom, repeatsOf } from "./sideBySide";
 import type { Difference, Scenario } from "./summary";
@@ -37,12 +39,7 @@ export function KeyNumbers({
           </select>
         </label>
       ) : null}
-      <section
-        className="table-wrap"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
-        tabIndex={0}
-        aria-label="Key numbers of each option"
-      >
+      <TableBox label="Key numbers of each option">
         <table className="data-table key-numbers">
           <caption className="visually-hidden">
             The average of each measure, with its likely range
@@ -80,7 +77,7 @@ export function KeyNumbers({
             ))}
           </tbody>
         </table>
-      </section>
+      </TableBox>
       {hidden > 0 ? (
         <button
           type="button"

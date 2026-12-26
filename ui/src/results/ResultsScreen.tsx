@@ -31,6 +31,7 @@ import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
+import { TableBox } from "../components/TableBox";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { Waiting } from "../components/Waiting";
 import { useLessonFor } from "../learn/LearnContext";
@@ -710,7 +711,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
           />
         </figure>
       ) : null}
-      <div className="table-wrap">
+      <TableBox label="The trade-off">
         <table className="data-table">
           <caption>The {noun} of the front, from the worst first goal to the best</caption>
           <thead>
@@ -736,7 +737,7 @@ function Front({ tradeOff, scenario = null }: { tradeOff: TradeOff; scenario?: s
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
     </>
   );
 }

@@ -1,6 +1,6 @@
 /** The PDF report's content (AKS-138). */
 import { describe, expect, it } from "vitest";
-import type { Summary } from "../api/types";
+import type { Finding, Summary } from "../api/types";
 import {
   frontSummary,
   LINE_FINDINGS,
@@ -102,7 +102,7 @@ describe("the report", () => {
     const lines = texts(reportBlocks(planSummary(), [], []));
     expect(lines).toEqual(
       expect.arrayContaining([
-        "Best plan",
+        "The best plan",
         "Status: optimal",
         "Goal: 2,200",
         "chairs: 24",
@@ -113,9 +113,19 @@ describe("the report", () => {
     const bare = texts(reportBlocks({ constraints: { a: { tight: false, slack: null } } }, [], []));
     expect(bare).toEqual(
       expect.arrayContaining([
-        "Goal: not defined",
         "a: not fully used, slack not defined, goal change per unit more, at best not given",
       ]),
+    );
+  });
+
+  it("says of a run with no plan that there is none, and gives a goal in words (review)", () => {
+    const none = texts(reportBlocks({ status: "infeasible", objective: null }, [], []));
+    expect(none).toContain("There is no plan");
+    expect(none.filter((line) => line.startsWith("Goal"))).toEqual([]);
+    const [finding] = PLAN_FINDINGS;
+    const told = { ...finding, evidence: { goal: "the most 45 chairs" } } as Finding;
+    expect(texts(reportBlocks(planSummary(), [told], []))).toContain(
+      "Goal: the most 45 chairs, 2,200",
     );
   });
 

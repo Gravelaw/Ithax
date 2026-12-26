@@ -184,6 +184,24 @@ describe("the unit of a time", () => {
   });
 });
 
+describe("the unit of a wait and its percentiles", () => {
+  it("is the average's, or a smaller one in which each can be read (review)", () => {
+    const shown = (...waits: number[]) => {
+      const names = ["mean", "p50", "p95", "max"].map((name) => `till.wait.${name}`);
+      const units = unitsIn([
+        option(
+          "today",
+          Object.fromEntries(names.map((name, at) => [name, estimate(waits[at] ?? 0, 1, "s")])),
+        ),
+      ]);
+      return names.map((name, at) => units.mean(name, estimate(waits[at] ?? 0, 1, "s")));
+    };
+    expect(shown(4240, 3920, 9120, 11_100)).toEqual(["1.18 h", "1.09 h", "2.53 h", "3.08 h"]);
+    expect(shown(2400, 0, 90_000, 260_000)).toEqual(["40 min", "0 min", "1,500 min", "4,330 min"]);
+    expect(shown(4240, 12, 9120, 11_100)).toEqual(["70.7 min", "0.2 min", "152 min", "185 min"]);
+  });
+});
+
 describe("the unit of a rate", () => {
   it.each([
     [undefined, "30 per hour", "± 1.2 per hour"],

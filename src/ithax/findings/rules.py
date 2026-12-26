@@ -368,16 +368,30 @@ class _Units:
         ends: dict[str, tuple[float, float]] = {}
         for metric, entry in _averages(summary):
             if entry["mean"]:  # neither undefined nor 0
+                family, is_spread = _family(metric)
                 size = abs(entry["mean"])
-                least, most = ends.get(metric, (size, size))
-                ends[metric] = (min(least, size), max(most, size))
-        likes = {metric: min(most, least / _READABLE) for metric, (least, most) in ends.items()}
+                least, most = ends.get(family, (size, 0.0))
+                ends[family] = (min(least, size), most if is_spread else max(most, size))
+        likes = {
+            family: min(most or least, least / _READABLE) for family, (least, most) in ends.items()
+        }
         return cls(likes, rate_unit(summary.get("length")))
 
     def text(self, metric: str, value: float | None, unit: str) -> str:
         if value is None:
             return "not defined"
-        return value_text(metric, value, unit, like=self.likes.get(metric), rate=self.rate)
+        return value_text(
+            metric, value, unit, like=self.likes.get(_family(metric)[0]), rate=self.rate
+        )
+
+
+def _family(metric: str) -> tuple[str, bool]:
+    """What has one unit: a wait's or a time in the system's average with its percentiles and
+    longest, else the metric alone; and whether ``metric`` is not the average (``familyOf``)."""
+    family, _, statistic = metric.rpartition(".")
+    if family.endswith((".wait", ".cycle_time")) and statistic in ("p50", "p90", "p95", "max"):
+        return f"{family}.mean", True
+    return metric, False
 
 
 def _averages(summary: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
@@ -386,7 +400,7 @@ def _averages(summary: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, An
     for search in [summary.get("search"), *summary.get("searches", {}).values()]:
         if search:
             goals = [search["objective"], *search.get("objectives", ())]
-            names = {goal["metric"] for goal in goals}
+            names = dict.fromkeys(goal["metric"] for goal in goals)
             for candidate in search["candidates"]:
                 metrics = candidate.get("metrics", {})
                 yield from ((name, metrics[name]) for name in names if name in metrics)
@@ -1060,9 +1074,11 @@ def _goal_text(program: IndexedProgram) -> str:
     objective = program.objective
     word = "most" if objective.sense == "maximize" else "least"
     summed = {item.id for item in program.variables if item.over}
-    parts = [_part_text(name, value) for name, value in objective.linear.items()]
+    parts = [_part_text(name, value) for name, value in objective.linear.items() if value != 0]
     for term in objective.terms:
         factor = term.coefficient
+        if factor == 0:
+            continue
         part = _part_text(term.variable, factor.table if isinstance(factor, TableRef) else factor)
         parts.append(f"total of {part}" if term.variable in summed else part)
     if objective.expression is not None or not 0 < len(parts) <= PARTS:

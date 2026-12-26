@@ -22,9 +22,10 @@ with no meaning.
    that the user picks. The run holds every pair, so picking another only turns pairs round.
 3. **A measure has one unit on the page**, in the findings too: the largest that any option's
    average reaches, or that of any setting a search tried for it, and in which none of them reads
-   below 0.01. Beside a wait of 0.111 s, one of 1.26 h is 4,540 s. A chart's axis has one unit for
-   all its stations, and the value written at a row's end and in its table is in the measure's own,
-   so that 14.6 s is not 0.00406 h beside a wait of 2 h.
+   below 0.01. Beside a wait of 0.111 s, one of 1.26 h is 4,540 s. A wait's percentiles and its
+   longest go with its average. A chart's axis has one unit for all its stations, and the value
+   written at a row's end and in its table is in the measure's own, so that 14.6 s is not 0.00406 h
+   beside a wait of 2 h.
 4. **Rates** are per hour in a run of up to a day and per day in a longer one, in the findings too.
 5. **What did not happen is folded**: an average wait, a queue length, or items that left a queue or
    were discarded of exactly 0, or an availability or scheduled share of exactly 100%, in every

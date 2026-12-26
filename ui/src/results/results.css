@@ -389,6 +389,10 @@
     left: 0;
     background: var(--color-canvas);
   }
+
+  .key-numbers thead > tr > :first-child {
+    background: var(--color-surface-alt);
+  }
 }
 
 .cell-range,

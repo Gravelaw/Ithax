@@ -29,7 +29,6 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { UNDEFINED } from "./display";
 import { unitsIn, unitsOf } from "./measureUnits";
 import {
   type Scenario,
@@ -71,7 +70,7 @@ function bar(mean: number, half: number | null, unit = " min"): BarValue {
     mean,
     half,
     text: said(mean),
-    range: half === null ? UNDEFINED : `± ${said(half)}`,
+    range: half === null ? "" : `± ${said(half)}`,
     ends: half === null ? null : `${said(mean - half)} to ${said(mean + half)}`,
   };
 }
@@ -105,7 +104,7 @@ describe("the bars of a run", () => {
     ]);
     expect(sparse[0]?.values).toEqual([
       [null],
-      [{ mean: 30, half: null, text: "30 s", range: UNDEFINED, ends: null }],
+      [{ mean: 30, half: null, text: "30 s", range: "", ends: null }],
       [null],
     ]);
   });

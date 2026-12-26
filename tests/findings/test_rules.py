@@ -1630,3 +1630,9 @@ def test_the_findings_give_a_measure_one_unit_across_the_options() -> None:
     assert texts(4540, 0, 40) == ["1.26 h", "0 h", "0.0111 h"]
     assert texts(4540, 0.111) == ["4,540 s", "0.111 s"]
     assert _Units.of({}).text(metric, None, "s") == "not defined"
+    # A wait's percentiles go with its average (review).
+    spread = {"till.wait.mean": 2400.0, "till.wait.p50": 0.0, "till.wait.max": 260_000.0}
+    held = {"today": {"metrics": {name: {"mean": mean} for name, mean in spread.items()}}}
+    units = _Units.of({"scenarios": held})
+    shown = [units.text(name, mean, "s") for name, mean in spread.items()]
+    assert shown == ["40 min", "0 min", "4,330 min"]

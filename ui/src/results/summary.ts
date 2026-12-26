@@ -150,17 +150,25 @@ export function likesOf(summary: Summary): Map<string, number> {
   return likesAmong([...scenariosOf(summary).flatMap(({ metrics }) => metrics), ...tried]);
 }
 
-/** A size in the largest unit that any of a measure's averages reaches and in which none reads
- * below 0.01: beside a wait of 0.111 s, one of 1.26 h is 4,540 s. */
+/** What has one unit: a wait's or a time in the system's average with its percentiles and longest,
+ * by the average's name; any other measure alone. */
+export function familyOf(metric: string): string {
+  return metric.replace(/\.(wait|cycle_time)\.(p50|p90|p95|max)$/, ".$1.mean");
+}
+
+/** For each `familyOf`, a size in the largest unit that any of its averages reaches and in which
+ * nothing of it reads below 0.01: beside a wait of 0.111 s, one of 1.26 h is 4,540 s. */
 export function likesAmong(metrics: readonly [string, Estimate][]): Map<string, number> {
   const ends = new Map<string, [least: number, most: number]>();
   for (const [metric, { mean }] of metrics) {
     if (mean === null || mean === 0) continue;
-    const size = Math.abs(mean);
-    const [least, most] = ends.get(metric) ?? [size, size];
-    ends.set(metric, [Math.min(least, size), Math.max(most, size)]);
+    const [family, size] = [familyOf(metric), Math.abs(mean)];
+    const [least, most] = ends.get(family) ?? [size, 0];
+    ends.set(family, [Math.min(least, size), metric === family ? Math.max(most, size) : most]);
   }
-  return new Map([...ends].map(([metric, [least, most]]) => [metric, Math.min(most, 100 * least)]));
+  return new Map(
+    [...ends].map(([family, [least, most]]) => [family, Math.min(most || least, 100 * least)]),
+  );
 }
 
 /** How many repeat runs of each option had finished when the run was stopped, and how many each
@@ -331,7 +339,7 @@ function searchFrom(
     variables,
     trials,
     rate,
-    like: likes.get(metric),
+    like: likes.get(familyOf(metric)),
     front: searchFrontOf(search, rate, likes),
   };
 }
@@ -378,7 +386,7 @@ function searchFrontOf(
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
     rate,
-    likes: objectives.map((metric) => likes.get(metric)),
+    likes: objectives.map((metric) => likes.get(familyOf(metric))),
     stopped: 0,
   };
 }

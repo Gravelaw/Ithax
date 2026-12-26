@@ -10,6 +10,7 @@ import type { Edit, Model } from "../api/types";
 import { own } from "../canvas/own";
 import type { RowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
+import { TableBox } from "../components/TableBox";
 import { figures, meanText, metricWords, quantity, rangeText, UNDEFINED } from "./display";
 import type { Search, Trial } from "./summary";
 
@@ -224,7 +225,7 @@ export function TrialsTable({
             : `, sorted by ${sorted?.heading ?? ""}, ${order.ascending ? "least" : "most"} first`}
         </span>
       </div>
-      <div className="table-wrap">
+      <TableBox label="All trials">
         <table className="data-table trials">
           <caption>All trials, in the order tried</caption>
           <thead>
@@ -284,7 +285,7 @@ export function TrialsTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
     </>
   );
 }

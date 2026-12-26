@@ -1,7 +1,9 @@
 /** The repeat runs' values on Results (spec 3 "Results"), folded away until they are asked for. */
+
 import { useState } from "react";
 import type { TableRow } from "../api/types";
 import { counted } from "../components/counts";
+import { TableBox } from "../components/TableBox";
 import { figures, metricWords } from "./display";
 import type { Units } from "./measureUnits";
 
@@ -42,12 +44,7 @@ export function Repeats({ rows, units }: { rows: readonly TableRow[]; units: Uni
 function Replications({ rows, units }: { rows: readonly TableRow[]; units: Units }) {
   const columns = rows[0] === undefined ? [] : Object.keys(rows[0]).filter((key) => key !== "unit");
   return (
-    <section
-      className="table-wrap replications"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
-      tabIndex={0}
-      aria-label="Every repeat run's values"
-    >
+    <TableBox className="replications" label="Every repeat run's values">
       <table className="data-table">
         <caption className="visually-hidden">
           Every repeat run's value of every metric, in the units the key numbers use
@@ -74,6 +71,6 @@ function Replications({ rows, units }: { rows: readonly TableRow[]; units: Units
           ))}
         </tbody>
       </table>
-    </section>
+    </TableBox>
   );
 }

@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { TableBox } from "../components/TableBox";
 
 /** A button that shows a chart's numbers, or whatever else `children` is, under it. While they are
  * not ready nothing is shown, and whether they were open is kept. */
@@ -24,7 +25,7 @@ export function ShowAsTable({
       >
         {open ? "Hide the table" : "Show as table"}
       </button>
-      {open ? <div className="table-wrap">{children}</div> : null}
+      {open ? <TableBox label={label}>{children}</TableBox> : null}
     </>
   );
 }
