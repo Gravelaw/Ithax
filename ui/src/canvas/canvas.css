@@ -959,6 +959,22 @@
   margin: 0 0 var(--space-2);
 }
 
+.model-warning {
+  display: flex;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.model-warning svg {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--color-warning);
+}
+
+.model-about dd .model-warning {
+  margin-bottom: var(--space-2);
+}
+
 .add-parameter form {
   display: flex;
   flex-direction: column;

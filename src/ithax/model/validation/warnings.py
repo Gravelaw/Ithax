@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -321,7 +321,8 @@ def _outputs(
     ``patience``, a batch
     with a ``timeout``, and a loss point (a discarding ``queue``, a source feeding a block
     that can refuse an item) give a flow that cannot be propagated (``None``). A server
-    passes its flow on, with a schedule or failure too (#73), as it does when overloaded.
+    passes its flow on, with a schedule or failure too (#73), as it does when overloaded; in
+    the case of a run that ended, no more than it can serve (``_served``, #1022).
     """
     ports = component.output_ports
     settings = component.settings
@@ -342,6 +343,8 @@ def _outputs(
     )
     if stops:
         return {port: None for port in ports}
+    if component.type == "server" and case.length is not None:
+        inflow = _served(model, graph, component, inflow, case)
     if component.type == "batch":
         size = _exact(model, _scalar(settings["size"]), "integer", case, None)
         if size is None or size < 1:
@@ -367,7 +370,57 @@ def _horizon(model: Model, period: Fraction, case: _Case) -> Fraction:
     return min(period, longest)
 
 
+def _served(model: Model, graph: _Graph, server: Component, inflow: _Flow, case: _Case) -> _Flow:
+    """What of ``inflow`` a server can pass on: at most its mean capacity over its mean service
+    time, so a station behind a slower one is not judged by items that never reach it."""
+    capacity = _mean_capacity(model, graph, server, case)
+    mean = _service_mean(model, server, case)
+    rate = _total(inflow)
+    if capacity is None or not mean or not rate or rate * mean <= capacity[0]:
+        return inflow
+    share = capacity[0] / (rate * mean)
+    return {held: part * share for held, part in inflow.items()}
+
+
+def unsure_servers(model: Model, case: _Case) -> set[str]:
+    """The servers whose own pace cannot be worked out, so what they pass on is not known: one
+    that shares its pool or learns, or whose mean service time or capacity cannot be known."""
+    graph = _graph(model)
+    servers = [component for _, component in graph.nodes if component.type == "server"]
+    pools = Counter(server.settings.get("pool") for server in servers)
+    return {
+        server.id
+        for server in servers
+        if (pools[server.settings.get("pool")] > 1 and "pool" in server.settings)
+        or not _service_mean(model, server, case)
+        or _mean_capacity(model, graph, server, case) is None
+    }
+
+
+def _overloaded(load: Fraction, capacity: Fraction, case: _Case) -> bool:
+    """Whether ``load`` is at least ``capacity``; for a run that ended, above it: a station that
+    gets just what it can serve, as behind one of the same speed, does not fall behind."""
+    if case.length is not None and capacity > 0:
+        return load > capacity
+    return load >= capacity
+
+
 def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
+    """A source's mean arrival rate per second (``_arrival_rate``), and 0 when the case is a run
+    that ended after the source had created its ``max_items``: no queue it fed still grows."""
+    rate = _arrival_rate(model, source, case)
+    most = source.settings.get("max_items")
+    if not rate or most is None or case.length is None:
+        return rate
+    items = _exact(model, _scalar(most), "integer", case, None)
+    first = _scalar(source.settings.get("first_arrival", Quantity(0.0, Dimension.TIME)))
+    start = _exact(model, first, "quantity", case, Dimension.TIME)
+    if items is None or start is None:
+        return rate
+    return Fraction(0) if items <= rate * (case.length - start) else rate
+
+
+def _arrival_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
     """A source's mean arrival rate per second: 1 over the mean interarrival time, or with an
     ``arrival_rate`` the expected arrivals of a period over the period (judge decision on #359),
     or of the run over the run when that is shorter (``_horizon``), 0 when every rate is 0;
@@ -992,7 +1045,7 @@ def _load_issue(
         return None
     capacity = _mean_capacity(model, graph, component, case)
     mean = _service_mean(model, component, case)
-    if capacity is None or mean is None or rate * mean < capacity[0]:
+    if capacity is None or mean is None or not _overloaded(rate * mean, capacity[0], case):
         return None
     name = _quote(component.id)
     learnt = ", counted as 0 since it learns" if _learns(model, component, case) else ""
@@ -1040,7 +1093,7 @@ def _pool_load_issue(
         load += rate * mean
         arrivals += rate
     capacity = _mean_capacity(model, graph, pool, case)
-    if capacity is None or arrivals == 0 or load < capacity[0]:
+    if capacity is None or arrivals == 0 or not _overloaded(load, capacity[0], case):
         # No item reaches the pool's servers: no queue (review of #159).
         return None
     name = _quote(pool.id)

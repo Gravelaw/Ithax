@@ -5,7 +5,7 @@
  * defensively: a part of another shape is not shown, never guessed.
  */
 
-import type { Estimate, Run, Summary } from "../api/types";
+import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
 import { confidenceText, NOISE, noiseAmong } from "./display";
@@ -30,6 +30,37 @@ function isNumber(value: unknown): value is number {
 function numberOrNull(value: unknown): number | null | undefined {
   if (value === null) return null;
   return isNumber(value) ? value : undefined;
+}
+
+/**
+ * The run's warnings that Results, the side panel of the model and the report show before the
+ * answer (issue 1017), in the summary's order. Two are left to a finding: W211, that other plans
+ * reach the same goal, to the plan's; and W201, that a queue will grow, to "Cannot keep up", since
+ * W201 is about the file as it is written and the finding about what this run showed.
+ */
+export function warningsOf(summary: Summary): Issue[] {
+  if (!Array.isArray(summary.warnings)) return [];
+  return summary.warnings.flatMap((item: unknown) => {
+    if (!isRecord(item) || typeof item.code !== "string" || typeof item.message !== "string") {
+      return [];
+    }
+    if (item.code === "W211" || item.code === "W201") return [];
+    return [
+      {
+        code: item.code,
+        severity: item.severity === "error" ? "error" : "warning",
+        component: typeof item.component === "string" ? item.component : null,
+        path: typeof item.path === "string" ? item.path : "",
+        message: item.message,
+        hint: typeof item.hint === "string" ? item.hint : null,
+      } satisfies Issue,
+    ];
+  });
+}
+
+/** Whether the numbers depend on the length of the step (W212), so they are no answer. */
+export function dependsOnStep(summary: Summary): boolean {
+  return warningsOf(summary).some(({ code }) => code === "W212");
 }
 
 /** A metric's estimate, when it has the shape spec 1 gives it. */

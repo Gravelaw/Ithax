@@ -12,6 +12,7 @@ says.
 
 import json
 import threading
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ import pytest
 from findings_support import Run, read_run
 
 from ithax.engines.optimize.adapter import ALTERNATE_OPTIMA, HighsAdapter
+from ithax.engines.process.adapter import ProcessAdapter
 from ithax.findings import (
     DEFAULT_THRESHOLDS,
     RULES,
@@ -31,6 +33,7 @@ from ithax.findings.rules import key_metrics
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.validation import load_issues
+from ithax.runs.manager import run_experiment
 
 LINE_WAIT = (
     "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is 15.7 min plus or "
@@ -61,10 +64,11 @@ def test_each_rule_is_silent_on_its_silent_fixture(rule: str) -> None:
     assert rule not in rules_of(find(summary, model))
 
 
-def test_the_rules_are_the_eight_of_spec_4() -> None:
+def test_the_rules_are_those_of_spec_4() -> None:
     assert RULES == (
         "bottleneck",
         "unstable",
+        "lost_items",
         "below_zero",
         "idle_capacity",
         "pool_use",
@@ -353,6 +357,7 @@ def test_unstable_reads_a_time_an_option_set() -> None:
     slower = summary["scenarios"]["slower"]
     assert unstable(summary, model) == []
     slower["set"]["service_mean"] = 150.0  # s, against a customer every 120 s
+    slower["metrics"]["till.utilization"]["mean"] = 0.99
     assert unstable(summary, model) == [("slower", "till")]
 
 
@@ -381,6 +386,245 @@ def test_unstable_passes_over_a_set_it_cannot_read() -> None:
     summary, model = tills_run(2, 2)
     summary["scenarios"]["t2"]["set"] = {"gone": 1, "tills": "many"}
     assert unstable(summary, model) == []
+
+
+def finished(summary: dict[str, Any], unfinished: float) -> None:
+    """The run ends with ``unfinished`` of the items it created still inside."""
+    metrics = summary["scenarios"]["default"]["metrics"]
+    [sink] = [name for name in metrics if name.endswith(".count")]
+    [source] = [name for name in metrics if name.endswith(".created")]
+    metrics[sink]["mean"] = metrics[source]["mean"] - unfinished
+
+
+def test_unstable_is_silent_when_the_run_finished_its_work() -> None:
+    """#1022: 20 orders and then none, or a job of 10 h finished after an 8 h shift: the check
+    before the run finds an overload, and no queue grows."""
+    summary, model = read_run("unstable_fires")
+    finished(summary, 0)
+    assert unstable(summary, model) == []
+    finished(summary, 1)  # the one in service when the run ended
+    assert unstable(summary, model) == []
+    finished(summary, 2)
+    assert unstable(summary, model) == [("default", "till")]
+
+
+def test_unstable_counts_what_was_lost_as_gone() -> None:
+    summary, model = read_run("unstable_fires")
+    finished(summary, 500)
+    entry = {"mean": 500 / 100, "half_width": 0.0, "unit": "1/s", "n": 30}
+    summary["scenarios"]["default"]["metrics"]["till.reneged"] = entry
+    # A run of an older version gives no length: what the check says stands.
+    assert unstable(summary, model) == [("default", "till")]
+    summary |= {"length": 756_100, "warmup": 756_000}
+    assert unstable(summary, model) == []
+
+
+def test_unstable_holds_as_many_as_the_station_has_units() -> None:
+    """The units of the option that ran, not those written in the file."""
+    summary, model = tills_run(2, 1)
+    summary["scenarios"] = {"default": summary["scenarios"]["t1"]}
+    finished(summary, 1.5)
+    assert unstable(summary, model) == [("default", "till")]
+
+
+def line(prefix: str, every: str, *service: str, **source: Any) -> dict[str, Any]:
+    """A source with an item each ``every``, a server for each time in ``service``, and a sink,
+    with nothing left to chance."""
+
+    def fixed(time: str) -> dict[str, str]:
+        return {"dist": "constant", "value": time}
+
+    blocks = [("in", "source", {"interarrival": fixed(every), **source})]
+    blocks += [
+        (f"s{number}", "server", {"capacity": 1, "service": fixed(time)})
+        for number, time in enumerate(service, 1)
+    ]
+    blocks.append(("out", "sink", {}))
+    names = [f"{prefix}_{name}" for name, *_ in blocks]
+    return {
+        "components": [
+            {"id": name, "type": kind, "params": params}
+            for name, (_, kind, params) in zip(names, blocks, strict=True)
+        ],
+        "connections": [
+            {"from": f"{first}.out", "to": f"{second}.in"} for first, second in pairwise(names)
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("lines", "length", "overloaded"),
+    [
+        pytest.param([line("a", "1 min", "2 min")], "90 min", ["a_s1"], id="a queue that grows"),
+        pytest.param(
+            # The second line is done with its 20 items; what is unfinished is in the first.
+            [line("a", "1 min", "2 min"), line("b", "10 min", "12 min", max_items=20)],
+            "10 h",
+            ["a_s1"],
+            id="two lines apart",
+        ),
+        pytest.param(
+            # The second line has only the item in service left.
+            [line("a", "1 min", "2 min"), line("b", "60 min", "61 min")],
+            "62 min",
+            ["a_s1"],
+            id="unfinished in the other line",
+        ),
+        pytest.param(
+            [line("a", "1 min", "2 min", "90 s")], "90 min", ["a_s1"], id="behind a slower one"
+        ),
+        pytest.param(
+            # All three are busy nearly all the time, and only the first has a queue.
+            [line("a", "1 min", "2 min", "2 min", "117 s")],
+            "10 h",
+            ["a_s1"],
+            id="a line of equal stations",
+        ),
+        pytest.param(
+            [line("a", "1 min", "2 min", first_arrival="1 h")], "8 h", ["a_s1"], id="a late start"
+        ),
+        pytest.param(
+            [line("a", "1 min", "2 min", first_arrival="2 h", max_items=400)],
+            "8 h",
+            ["a_s1"],
+            id="a late start, and more to come",
+        ),
+        pytest.param(
+            [line("a", "1 min", "2 min", max_items=60)], "90 min", [], id="arrivals have ended"
+        ),
+        pytest.param(
+            [line("a", "1 min", "2 min", max_items=60)], "50 min", ["a_s1"], id="not ended yet"
+        ),
+    ],
+)
+def test_unstable_reads_the_station_s_own_part_of_the_run(
+    lines: list[dict[str, Any]], length: str, overloaded: list[str], tmp_path: Path
+) -> None:
+    """Second review of #1022: each of these was called overloaded for another station's work,
+    or for a queue that was already emptying."""
+    document = {
+        "format_version": "0.17",
+        "meta": {"name": "Lines"},
+        "domain": "process",
+        "components": [block for each in lines for block in each["components"]],
+        "connections": [link for each in lines for link in each["connections"]],
+        "experiments": [{"id": "base", "length": length, "replications": 2, "seed": 1}],
+    }
+    loaded = load_document(document)
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    outcome = run_experiment(ProcessAdapter(), loaded.model, "base", tmp_path)
+    assert outcome.summary is not None, outcome
+    assert [name for _, name in unstable(outcome.summary, loaded.model)] == overloaded
+
+
+def random(mean: str) -> dict[str, str]:
+    return {"dist": "exponential", "mean": mean}
+
+
+@pytest.mark.parametrize(
+    ("change", "overloaded"),
+    [
+        pytest.param({}, ["a_s1"], id="equal stations"),
+        pytest.param({"a_s2": {"service": random("90 s")}}, ["a_s1"], id="a faster one behind"),
+        pytest.param(
+            # How long two repairs that stop the line last is not worked out before the run.
+            {"a_s2": {"service": random("90 s")}, "broken": {}},
+            [],
+            id="behind one whose capacity is not known",
+        ),
+    ],
+)
+def test_unstable_with_times_left_to_chance(
+    change: dict[str, dict[str, Any]], overloaded: list[str], tmp_path: Path
+) -> None:
+    """Third review of #1022: the second of two stations has a queue, and keeps up."""
+    each = line("a", "1 min", "2 min", "2 min")
+    for block in each["components"][1:3]:
+        block["params"]["service"] = random("2 min")
+        block["params"] |= change.get(block["id"], {})
+    if "broken" in change:
+        params = {
+            "target": "a_s1",
+            "time_to_failure": random("10 h"),
+            "time_to_repair": random("5 min"),
+            "stop_at_failed": 1,
+        }
+        each["components"].append({"id": "broken", "type": "failure", "params": params})
+    document = {
+        "format_version": "0.21",
+        "meta": {"name": "Chance"},
+        "domain": "process",
+        **each,
+        "experiments": [{"id": "base", "length": "40 h", "replications": 3, "seed": 1}],
+    }
+    loaded = load_document(document)
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    outcome = run_experiment(ProcessAdapter(), loaded.model, "base", tmp_path)
+    assert outcome.summary is not None, outcome
+    assert [name for _, name in unstable(outcome.summary, loaded.model)] == overloaded
+
+
+def test_unstable_stands_where_items_are_packed_together() -> None:
+    """Two make one, so created and finished cannot be compared."""
+
+    def packed(document: dict[str, Any]) -> None:
+        document["components"].append({"id": "pair", "type": "batch", "params": {"size": 2}})
+        document["connections"][-1]["to"] = "pair.in"
+        document["connections"].append({"from": "pair.out", "to": "exit.in"})
+
+    summary, model = read_run("unstable_fires", packed)
+    finished(summary, 0)
+    assert unstable(summary, model) == [("default", "till")]
+
+
+# --- lost_items ----------------------------------------------------------------------------
+
+
+def test_lost_items_says_the_share_where_and_whom_the_wait_counts() -> None:
+    summary, model = read_run("lost_items_fires")
+    [found] = [item for item in find(summary, model) if item.rule == "lost_items"]
+    assert (found.severity, found.component, found.scenario) == ("warning", "arrivals", "default")
+    assert found.text == (
+        "15% of the items were lost: turned away at arrivals. An average wait counts only the "
+        "items that were served."
+    )
+    assert found.evidence["share"] == pytest.approx(0.1543, abs=0.01)
+
+
+def test_lost_items_comes_before_the_bottleneck_and_names_each_way() -> None:
+    summary, model = read_run("lost_items_fires")
+    metrics = summary["scenarios"]["default"]["metrics"]
+    metrics["till.utilization"]["mean"] = 0.95
+    metrics["till.reneged"]["mean"] = metrics["arrivals.created"]["mean"] / (
+        summary["length"] - summary["warmup"]
+    )
+    found = find(summary, model)
+    assert rules_of(found)[:2] == ["lost_items", "bottleneck"]
+    assert found[0].text.startswith(
+        "58% of the items were lost: turned away at arrivals or gave up waiting at till."
+    )
+
+
+def test_lost_items_is_a_share_of_what_left_after_a_warm_up(tmp_path: Path) -> None:
+    """Few arrive after the warm-up and the queue it left empties: 19 give up and 71 are served,
+    which was called 100%."""
+    document = line("a", "1 min", "3 min", max_items=130)
+    document["components"][1]["params"]["patience"] = {"dist": "constant", "value": "200 min"}
+    experiment = {"id": "base", "length": "8 h", "warmup": "2 h", "replications": 2, "seed": 1}
+    head = {"format_version": "0.17", "meta": {"name": "Late"}, "domain": "process"}
+    loaded = load_document({**head, **document, "experiments": [experiment]})
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    outcome = run_experiment(ProcessAdapter(), loaded.model, "base", tmp_path)
+    assert outcome.summary is not None, outcome
+    [found] = [item for item in find(outcome.summary, loaded.model) if item.rule == "lost_items"]
+    assert found.text.startswith("22% of the items were lost: gave up waiting at a_s1.")
+
+
+def test_lost_items_says_nothing_without_counts() -> None:
+    summary, model = read_run("lost_items_fires")
+    metrics = summary["scenarios"]["default"]["metrics"]
+    del metrics["arrivals.created"]
+    assert "lost_items" not in rules_of(find(summary, model))
 
 
 # --- idle_capacity -------------------------------------------------------------------------

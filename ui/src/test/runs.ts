@@ -249,3 +249,13 @@ export function planSummary(): Summary {
     warnings: [],
   };
 }
+
+/** The warning of a run whose step is too long, as `summary.json` holds it. */
+export const STEP_WARNING = {
+  code: "W212",
+  severity: "warning",
+  component: null,
+  path: "/experiments/0/time_step",
+  message: "The results depend on the step (Euler, step 1/4 d).",
+  hint: "Divide the experiment's 'time_step' by 40.",
+};

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import ithax
+from ithax.code_digest import code_sha256
 from ithax.model.streams import generator_info
 from ithax.runs.manifest import (
     MANIFEST_FILE,
@@ -61,6 +62,7 @@ def test_a_new_manifest_has_every_spec_1_field_in_order() -> None:
         "engine",
         "generator",
         "product_version",
+        "code_sha256",
         "format_version",
         "seed",
         "fraction",
@@ -82,6 +84,7 @@ def test_a_new_manifest_has_every_spec_1_field_in_order() -> None:
         "engine": {"name": "simpy", "version": "0.0.0"},
         "generator": {"name": info.name, "numpy_version": info.numpy_version},
         "product_version": ithax.__version__,
+        "code_sha256": code_sha256(),
         "format_version": "0.1",
         "seed": 12345,
         "fraction": 0.0,

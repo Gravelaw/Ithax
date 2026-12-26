@@ -75,6 +75,14 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- After an update, a chain no longer reuses a part that an older build computed, and a remote host
+  with another build of the same version is refused (#1019).
+- The headline of a comparison leads with fewer items finished or more lost, then the time in the
+  system, and says when a change gains nothing overall or makes no difference at all (#1023, #887).
+- "Cannot keep up" is no longer said of a run that finished its work, and a run that lost at least
+  5% of its items says so (#1022).
+- Results, the model's side panel and the PDF show a run's warnings before its answer; no screen
+  showed them. Numbers that depend on the step are no longer given as an answer (#1017).
 - A model that takes a moment to check no longer opens smaller than it needs to on the Canvas.
 - With an expression in focus, a click on an item after a finished value selects the item; its
   name used to be added to the number (#1025).

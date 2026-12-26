@@ -237,16 +237,16 @@ def test_an_upstream_without_a_finite_mean_fails_the_chain_with_e422(
     assert again.manifest["chain"]["members"][1]["run_id"] is None
 
 
-def test_an_upstream_whose_summary_cannot_be_read_fails_the_chain(tmp_path: Path) -> None:
+def test_an_upstream_whose_summary_cannot_be_read_is_run_again(tmp_path: Path) -> None:
     raw = chain_file()
     first = chain_run(tmp_path, raw)
     assert first.execute() == "done"
     upstream = tmp_path / first.manifest["chain"]["members"][0]["run_id"]
     (upstream / "summary.json").write_bytes(b'{"scenarios": NaN}')
     again = chain_run(tmp_path, raw)
-    assert again.execute() == "failed"
-    assert again.manifest["error"]["code"] == "E422"
-    assert "its results cannot be read" in again.manifest["error"]["message"]
+    assert again.execute() == "done"
+    member = again.manifest["chain"]["members"][0]
+    assert member["reused"] is False and member["run_id"] != upstream.name
 
 
 def test_a_chain_file_sent_to_a_target_directly_is_e102(tmp_path: Path) -> None:

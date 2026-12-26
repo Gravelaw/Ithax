@@ -12,9 +12,9 @@ const COUNT = new RegExp(`(?<!=)\\$?\\{([^{}]*)\\} (?:${NOUNS})\\b`, "g");
 /**
  * What may stand before a noun: `counted`, `plural` and `figures` separate the thousands, a
  * constant in capitals is a limit below 1,000, `repeats` is the text the model file holds, and a
- * `noun` is a word: "Block settings".
+ * `noun` is a word: "Block settings"; an `option` is one by its name: "Option b changes little".
  */
-const SHOWN = /^(counted|plural|figures)\(|^[A-Z_]+$|^repeats$|\bnoun\)?$/;
+const SHOWN = /^(counted|plural|figures)\(|^[A-Z_]+$|^repeats$|^option$|\bnoun\)?$/;
 
 /** The values `source` puts before a counted noun without separating their thousands. */
 function bareCounts(source: string): string[] {

@@ -22,6 +22,7 @@ from test_worker import coffee_shop, prepared_engine_folder
 
 import ithax
 from failing_threads import NO_THREAD, fail_thread_start
+from ithax.code_digest import code_sha256
 from ithax.engines.process.adapter import REPLICATIONS_FILE
 from ithax.runs import remote_host
 from ithax.runs.remote_host import (
@@ -85,6 +86,7 @@ def test_check_reports_the_version_engines_and_cores() -> None:
     line = json.loads(check_line({"dummy": DummyAdapter()}))
     assert line == {
         "product_version": ithax.__version__,
+        "code_sha256": code_sha256(),
         "engines": {"dummy": DummyAdapter().version},
         "cores": os.cpu_count() or 1,
     }

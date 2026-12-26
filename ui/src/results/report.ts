@@ -8,10 +8,10 @@
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { counted, plural } from "../components/counts";
+import { comparison } from "./comparison";
 import {
   figures,
   meanText,
-  metricPhrase,
   metricWords,
   NO_DUAL,
   planNumber,
@@ -22,23 +22,23 @@ import {
 import { frontCell, frontName, unprovenText } from "./front";
 import type { Block } from "./pdf";
 import {
-  bestSettingOf,
+  dependsOnStep,
   differencesOf,
   kindOf,
   noiseOf,
   partialText,
-  sameScenarioSet,
-  sameSet,
   scenariosOf,
   searchesOf,
   solutionOf,
   tradeOffOf,
+  warningsOf,
 } from "./summary";
 
 /** The rules' names in plain words (spec 4 "Findings in plain language"). */
 export const RULE_NAMES: Readonly<Record<string, string>> = {
   bottleneck: "Bottleneck",
   unstable: "Cannot keep up",
+  lost_items: "Lost items",
   below_zero: "Below zero",
   idle_capacity: "Idle capacity",
   pool_use: "Pool use",
@@ -55,15 +55,24 @@ export function ruleName(rule: string): string {
 /** The headline: the first finding, in the rules' order; or that none fired. */
 export const NO_FINDING = "No finding rule fired at the thresholds in Settings.";
 
-/** The measures a comparison headline names first, by the end of their name. */
-const HEADLINE_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
+/** The headline of a run whose numbers change with its step (W212; issue 1017). */
+export const STEP_TOO_LONG =
+  "The numbers depend on the length of the step, so this run gives no answer yet. The warning above says what to change.";
+
+/** What stands in place of the findings of such a run, which read the same numbers. */
+export const NO_FINDINGS_YET = "None are made from numbers that depend on the length of the step.";
+
+/** The measures the side panel names first, by the end of their name. */
+const KEY_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
 
 /** The measure a model is about, with its value in the run's first option: the first of the
- * headline's measures it has, else its first; `null` for a plan, whose goal is the headline. */
+ * headline's measures it has, else its first; `null` for a plan, whose goal is the headline, and
+ * for a run whose numbers depend on its step. */
 export function keyMeasure(summary: Summary): { name: string; text: string } | null {
+  if (dependsOnStep(summary)) return null;
   const metrics = scenariosOf(summary)[0]?.metrics ?? [];
   const [name, estimate] =
-    HEADLINE_MEASURES.map((end) => metrics.find(([each]) => each.endsWith(end))).find(
+    KEY_MEASURES.map((end) => metrics.find(([each]) => each.endsWith(end))).find(
       (found) => found !== undefined,
     ) ??
     metrics[0] ??
@@ -72,19 +81,13 @@ export function keyMeasure(summary: Summary): { name: string; text: string } | n
   return { name, text: meanText(name, estimate.mean, estimate.unit, estimate.half_width) };
 }
 
-/** The findings that name a cause (spec 4 "Finding rules"). */
-const CAUSES = ["bottleneck", "idle_capacity", "pool_use"];
-
 /**
- * The headline (canvas-interactions.md "Results say why"; #94). With two options or more
- * it names the change between the first pair the summary compares, on the measure it tells
- * apart first (a wait, then a time in the system, a throughput, a queue, else the first
- * told apart), and the cause a finding of the earlier option points to: "Option faster
- * cuts the average wait at weld from 15.7 min to 10.7 min, because weld is the
- * bottleneck: …". With no cause it gives the change only; when nothing is told apart it
- * says so. With one option it is the first finding, or that none fired.
+ * The headline (canvas-interactions.md "Results say why"; #94). With two options or more it is
+ * what the change does (`comparison`); with one option the first finding, or that none fired. A
+ * run whose numbers depend on its step gets no other verdict (W212).
  */
 export function headline(findings: readonly Finding[], summary?: Summary): string {
+  if (summary !== undefined && dependsOnStep(summary)) return STEP_TOO_LONG;
   const compared = summary === undefined ? null : comparison(summary, findings);
   const [first] = findings;
   return compared ?? (first === undefined ? NO_FINDING : (planSentences(first)?.[0] ?? first.text));
@@ -106,60 +109,6 @@ export function findingText(finding: Finding): string {
   return planSentences(finding)?.[1] ?? finding.text;
 }
 
-function comparison(summary: Summary, findings: readonly Finding[]): string | null {
-  const [pair] = differencesOf(summary);
-  if (pair === undefined) return null;
-  const apart = pair.metrics.filter((item) => item.separated && item.estimate.mean !== 0);
-  const chosen =
-    HEADLINE_MEASURES.map((end) => apart.find((item) => item.name.endsWith(end))).find(
-      (item) => item !== undefined,
-    ) ?? apart[0];
-  if (chosen === undefined || chosen.estimate.mean === null) {
-    // Searches that picked the same setting are not told apart by more repeat runs
-    // (issue 420).
-    const best = bestSettingOf(summary, pair.scenario);
-    const other = bestSettingOf(summary, pair.against);
-    if (
-      best !== null &&
-      other !== null &&
-      Object.keys(best).length > 0 &&
-      sameSet(best, other) &&
-      sameScenarioSet(summary, pair.scenario, pair.against)
-    ) {
-      const setting = Object.entries(best)
-        .map(([name, value]) => `${name} ${figures(value, 4)}`)
-        .join(", ");
-      return `The searches in option ${pair.scenario} and option ${pair.against} picked the same setting, ${setting}, so the two cannot be told apart on any measure.`;
-    }
-    return `Option ${pair.scenario} and option ${pair.against} cannot be told apart yet on any measure; more repeat runs would tell.`;
-  }
-  // Each option's own mean, as its key numbers show it; the paired difference only says
-  // whether they are told apart and which way (review of pull request 199: with a
-  // replication undefined on one side, the baseline plus the difference is not the option's
-  // mean).
-  const meanOf = (id: string) =>
-    scenariosOf(summary)
-      .find((scenario) => scenario.id === id)
-      ?.metrics.find(([name]) => name === chosen.name)?.[1];
-  const before = meanOf(pair.against);
-  const later = meanOf(pair.scenario);
-  const after = later?.mean;
-  if (before === undefined || before.mean === null || after === undefined || after === null) {
-    return null;
-  }
-  const name = chosen.name;
-  const change =
-    `Option ${pair.scenario} ${chosen.estimate.mean < 0 ? "cuts" : "raises"} ` +
-    `${metricPhrase(name)} from ${meanText(name, before.mean, before.unit, before.half_width)} to ` +
-    `${meanText(name, after, before.unit, later?.half_width ?? null, before.mean)}`;
-  const cause = findings.find(
-    (finding) => finding.scenario === pair.against && CAUSES.includes(finding.rule),
-  );
-  if (cause === undefined) return `${change}.`;
-  const text = cause.text.replace(/\.$/, "");
-  return `${change}, because ${text.charAt(0).toLowerCase()}${text.slice(1)}.`;
-}
-
 const H1 = 18;
 const H2 = 14;
 const BODY = 11;
@@ -174,15 +123,19 @@ export function reportBlocks(
   const line = (text: string, before = 2) => blocks.push({ text, size: BODY, before });
   const model = typeof summary.model === "string" ? summary.model : "";
   blocks.push({ text: `Results${model === "" ? "" : `: ${model}`}`, size: H1, bold: true });
+  for (const { code, message, hint } of warningsOf(summary)) {
+    line(`Warning ${code}: ${message}${hint === null ? "" : ` ${hint}`}`, 6);
+  }
   blocks.push({ text: headline(findings, summary), size: H2, bold: true, before: 10 });
 
   const stopped = partialText(summary);
   if (stopped !== null) line(stopped, 4);
 
   heading("Findings");
-  if (findings.length === 0) line("None.");
+  const made = dependsOnStep(summary) ? [] : findings;
+  if (made.length === 0) line(dependsOnStep(summary) ? NO_FINDINGS_YET : "None.");
   const options = scenariosOf(summary).length > 1;
-  for (const finding of findings) {
+  for (const finding of made) {
     const option = options && finding.scenario !== null ? ` (option ${finding.scenario})` : "";
     line(`${ruleName(finding.rule)}${option}: ${findingText(finding)}`, 4);
   }

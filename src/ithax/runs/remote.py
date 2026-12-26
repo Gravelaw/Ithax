@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
 
 import ithax
+from ithax.code_digest import code_sha256
 from ithax.engines.adapter import EngineAdapter
 from ithax.files import move, remove, remove_tree
 from ithax.model.issues import Issue
@@ -228,6 +229,11 @@ def _compare(
         return _unreachable("Ithax did not answer there", requested=requested), 1
     if answer.get("product_version") != ithax.__version__:
         why = f"it has Ithax {answer.get('product_version')!s}, not {ithax.__version__}"
+        return _unreachable(why, requested=requested), 1
+    if answer.get("code_sha256") != code_sha256():
+        # Every build between two releases has one version (#1019).
+        build = "an older build" if "code_sha256" not in answer else "another build"
+        why = f"it has {build} of Ithax {ithax.__version__}; install the same one on both"
         return _unreachable(why, requested=requested), 1
     found = answer["engines"].get(adapter.name)
     if found != adapter.version:

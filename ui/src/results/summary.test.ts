@@ -8,6 +8,7 @@ import {
   paretoSummary,
   planSummary,
   RID,
+  STEP_WARNING,
   searchSummary,
 } from "../test/runs";
 import {
@@ -23,7 +24,26 @@ import {
   searchOf,
   solutionOf,
   tradeOffOf,
+  warningsOf,
 } from "./summary";
+
+describe("the run's warnings (issue 1017)", () => {
+  it("are read defensively, and W211 and W201 are left to the findings", () => {
+    expect(warningsOf({})).toEqual([]);
+    const { hint: _, ...bare } = STEP_WARNING;
+    const odd = [null, { code: 1, message: "x" }, { code: "W1" }];
+    const found = warningsOf({
+      warnings: [
+        ...odd,
+        STEP_WARNING,
+        { ...STEP_WARNING, code: "W211" },
+        { ...STEP_WARNING, code: "W201" },
+        { ...bare, path: 1 },
+      ],
+    });
+    expect(found).toEqual([STEP_WARNING, { ...bare, path: "", hint: null }]);
+  });
+});
 
 describe("summary.json", () => {
   it("tells the run kinds apart", () => {

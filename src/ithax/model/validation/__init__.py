@@ -113,6 +113,7 @@ from ithax.model.validation.warnings import (
     stop_issues,
     unknown_attribute_issues,
     unreachable_issues,
+    unsure_servers,
 )
 
 __all__ = [
@@ -154,6 +155,7 @@ __all__ = [
     "system_dynamics_issues",
     "unknown_attribute_issues",
     "unreachable_issues",
+    "unsure_servers",
 ]
 
 from ithax.model.validation.warnings import empty_model_issues
