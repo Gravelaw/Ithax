@@ -627,7 +627,7 @@ function TryChange({
     event.preventDefault();
     if (experiment === null) {
       actions.say(
-        "Add an experiment on the Experiment screen first: the option is one of its scenarios.",
+        "Add an experiment on the Study screen first: the option is one of its scenarios.",
       );
       return;
     }
@@ -646,7 +646,7 @@ function TryChange({
       .then((result) => {
         if (result?.kind === "ok") {
           actions.say(
-            `Added an option to experiment ${experiment}. Compare it on the Experiment screen.`,
+            `Added an option to experiment ${experiment}. Compare it on the Study screen.`,
           );
         }
       });

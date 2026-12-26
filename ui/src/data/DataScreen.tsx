@@ -76,8 +76,8 @@ import { counted, plural } from "../components/counts";
 import { Dialog } from "../components/Dialog";
 import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
-import { useMounted } from "../components/useMounted";
-import { usePendingRequest } from "../components/usePendingRequest";
+import { useCurrent } from "../components/useCurrent";
+import { useRequestOrder } from "../components/useRequestOrder";
 import { Pane } from "../panes/Pane";
 import { unitWords } from "../results/display";
 import { dropRefusal, FILE_TYPES } from "./dropped";
@@ -232,7 +232,7 @@ function DataParts({
   types: Record<string, ComponentType>;
   onCanvas: () => void;
 }) {
-  const pending = usePendingRequest();
+  const { busy: acting, act, read } = useRequestOrder();
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [listProblem, setListProblem] = useState<ApiResult<unknown> | null>(null);
   const [problem, setProblem] = useState<FileProblem | null>(null);
@@ -273,70 +273,42 @@ function DataParts({
   }, [unread, problem, inputId]);
 
   // The listing, read again on every `data` event (issue 266): an import, removal or unit
-  // change in another window shows here without a reload. No answer is applied against a state a
-  // newer action changed (AGENTS.md "Interface"; review of pull request 496): the listing is
-  // asked for only once this window's request is answered, and one that answers after an
-  // import, removal or unit change started is set aside and asked for again. `listedAt` is
-  // the data event count the listing shown answers; `started` counts this window's actions.
-  const started = useRef(0);
-  const act = <T,>(request: () => Promise<T>, done: (result: T) => void) => {
-    started.current += 1;
-    return pending.run(request, done);
+  // change in another window shows here without a reload. It is a read of `useRequestOrder`, so
+  // none that an action of this window overtook is shown.
+  const listed = (result: ApiResult<DataFile[]>) => {
+    if (result.kind !== "ok") {
+      setListProblem(result);
+      return;
+    }
+    setListProblem(null);
+    // A listing equal to the one shown is kept as it is: a fit belongs to its listing,
+    // and a data event for this window's own import must not drop it (issue 266).
+    setFiles((before) => (sameListing(before, result.data) ? before : result.data));
+    // A unit's Undo stays while its file is listed as the change left it: another
+    // window's import or unit change of the file takes it away (issue 266).
+    undoUnit.relisted((name, change) =>
+      sameListing(
+        [change.entry],
+        result.data.filter((item) => item.name === name),
+      ),
+    );
+    // Another window's import of the file (other bytes, or the same imported again) or
+    // its removal ends what this window's import gave.
+    ownImports.relisted((name, own) =>
+      result.data.some(
+        (item) =>
+          item.name === name && item.sha256 === own.sha256 && item.imported === own.imported,
+      ),
+    );
   };
-  const [listedAt, setListedAt] = useState(-1);
-  const [setAside, setSetAside] = useState(0);
-  const listing = useRef(false);
-  // Set up again under StrictMode, which sets up, cleans up and sets up (review of PR 496).
-  const mounted = useMounted();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: setAside asks again
+  const applied = useCurrent(listed);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a data event asks again
   useEffect(() => {
-    if (listedAt === dataChanges || pending.busy || listing.current) return;
-    const asked = dataChanges;
-    const at = started.current;
-    listing.current = true;
-    void client.listData(pid).then((result) => {
-      listing.current = false;
-      if (!mounted.current) return;
-      if (started.current !== at) {
-        setSetAside((count) => count + 1);
-        return;
-      }
-      setListedAt(asked);
-      if (result.kind !== "ok") {
-        setListProblem(result);
-        return;
-      }
-      setListProblem(null);
-      // A listing equal to the one shown is kept as it is: a fit belongs to its listing,
-      // and a data event for this window's own import must not drop it (issue 266).
-      setFiles((before) => (sameListing(before, result.data) ? before : result.data));
-      // A unit's Undo stays while its file is listed as the change left it: another
-      // window's import or unit change of the file takes it away (issue 266).
-      undoUnit.relisted((name, change) =>
-        sameListing(
-          [change.entry],
-          result.data.filter((item) => item.name === name),
-        ),
-      );
-      // Another window's import of the file (other bytes, or the same imported again) or
-      // its removal ends what this window's import gave.
-      ownImports.relisted((name, own) =>
-        result.data.some(
-          (item) =>
-            item.name === name && item.sha256 === own.sha256 && item.imported === own.imported,
-        ),
-      );
-    });
-  }, [
-    client,
-    pid,
-    dataChanges,
-    listedAt,
-    pending.busy,
-    setAside,
-    undoUnit.relisted,
-    ownImports.relisted,
-  ]);
+    read(
+      () => client.listData(pid),
+      (result) => applied()(result),
+    );
+  }, [read, client, pid, dataChanges, applied]);
 
   const file = files?.find((item) => item.name === selected) ?? files?.[0] ?? null;
 
@@ -415,7 +387,7 @@ function DataParts({
     if (refusal !== null) writes.say(refusal);
     else if (dropped[0] !== undefined) importFile(dropped[0]);
   };
-  const { over, area, input } = useFileDrop<HTMLDivElement>(pending.busy ? null : importDropped);
+  const { over, area, input } = useFileDrop<HTMLDivElement>(acting ? null : importDropped);
 
   // A unit is changed in the column index alone (issue 261): the file is not imported
   // again, so it need not be picked in this window. The change can be undone.
@@ -593,18 +565,18 @@ function DataParts({
           type="file"
           className="file-input"
           accept={`${FILE_TYPES.join(",")},text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`}
-          disabled={pending.busy}
+          disabled={acting}
           onChange={importPicked}
         />
         <label
           htmlFor={inputId}
           className="primary import-button"
-          aria-disabled={pending.busy || undefined}
+          aria-disabled={acting || undefined}
         >
           <UploadSimpleIcon aria-hidden="true" size={16} />
           Import CSV, Excel or Parquet
         </label>
-        {pending.busy ? (
+        {acting ? (
           sending === null ? (
             <p className="hint" role="status">
               Waiting for the service…
@@ -638,9 +610,9 @@ function DataParts({
           <button
             type="button"
             className="secondary small-button"
-            aria-disabled={pending.busy || undefined}
+            aria-disabled={acting || undefined}
             onClick={() => {
-              if (!pending.busy) setRemoving(file.name);
+              if (!acting) setRemoving(file.name);
             }}
           >
             <TrashIcon aria-hidden="true" size={14} />
@@ -656,7 +628,7 @@ function DataParts({
             legend={`Read ${unread.file} from`}
             sheets={unread.value.sheets}
             value={unread.value.readAs.sheet}
-            busy={pending.busy}
+            busy={acting}
             onChange={chooseUnreadAs}
           />
         ) : (
@@ -664,7 +636,7 @@ function DataParts({
             hint="Reading the file another way imports it again; choose its units after."
             legend={`Read ${unread.file} as`}
             value={unread.value.readAs}
-            busy={pending.busy}
+            busy={acting}
             onChange={chooseUnreadAs}
           />
         )}
@@ -678,7 +650,7 @@ function DataParts({
             <Columns
               file={file}
               chosen={chosenColumn}
-              busy={pending.busy}
+              busy={acting}
               onChoose={setColumn}
               onUnit={(name, unit) => changeUnit(file, name, unit)}
             />
@@ -689,9 +661,9 @@ function DataParts({
                 <button
                   type="button"
                   className="secondary small-button"
-                  aria-disabled={pending.busy || undefined}
+                  aria-disabled={acting || undefined}
                   onClick={() => {
-                    if (!pending.busy) changeUnit(file, unitChange.column, unitChange.from);
+                    if (!acting) changeUnit(file, unitChange.column, unitChange.from);
                   }}
                 >
                   Undo
@@ -704,7 +676,7 @@ function DataParts({
                 legend="Read as"
                 encodingRef={readAsEncoding}
                 value={readAsOf(file)}
-                busy={pending.busy}
+                busy={acting}
                 onChange={(change) => chooseReadAs(file, change)}
               />
             ) : file.format === "xlsx" ? (
@@ -712,7 +684,7 @@ function DataParts({
                 file={file}
                 sheets={ownImports.get(file.name)?.sheets ?? undefined}
                 selectRef={readAsEncoding}
-                busy={pending.busy}
+                busy={acting}
                 onChange={(change) => chooseReadAs(file, change)}
               />
             ) : null}
@@ -773,9 +745,9 @@ function DataParts({
         <button
           type="button"
           className="secondary"
-          aria-disabled={pending.busy || file === null || chosenColumn === null || undefined}
+          aria-disabled={acting || file === null || chosenColumn === null || undefined}
           onClick={() => {
-            if (!pending.busy && file !== null && chosenColumn !== null) runFit(file, chosenColumn);
+            if (!acting && file !== null && chosenColumn !== null) runFit(file, chosenColumn);
           }}
         >
           Fit a distribution
@@ -798,12 +770,12 @@ function DataParts({
             readOnly={readOnly}
             writes={writes}
             types={types}
-            fitting={pending.busy}
+            fitting={acting}
             onUnit={(unit) => refitIn(file, shownFit.column, unit)}
           />
         ) : null}
         <button type="button" className="link" onClick={onCanvas}>
-          Go to the canvas
+          Go to the model
         </button>
       </Pane>
       <Presence>

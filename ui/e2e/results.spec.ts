@@ -58,7 +58,7 @@ async function run(page: Page): Promise<string> {
   const button = page.getByRole("banner").getByRole("button", { name: "Run" });
   await expect(button).not.toHaveAttribute("aria-disabled", "true");
   await button.click();
-  await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
   const rid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
   await expect(page.getByRole("heading", { name: `Run ${rid}` })).toBeVisible();
   return rid;
@@ -105,7 +105,7 @@ test("a chart that fails shows the Results screen's message; the other screens s
 
   // The rest of the interface works: the Canvas shows the model, saved.
   const rail = page.getByRole("navigation", { name: "Screens" });
-  await rail.getByRole("button", { name: "Canvas" }).click();
+  await rail.getByRole("button", { name: "Model" }).click();
   await expect(page.locator(".save-state")).toHaveText("Saved");
   await expect(page.locator('.react-flow__node[data-id="till"]')).toBeVisible();
   // Back on Results, Reload this screen draws it afresh, and the chart fails again.

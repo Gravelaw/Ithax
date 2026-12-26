@@ -13,12 +13,12 @@
  * the service's issue. Live key numbers are not available (no Phase 1 adapter sends
  * `metrics` events), which the screen says.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import { FINAL_STATES, type Project, type Run, type RunState } from "../api/types";
 import type { Route } from "../app/router";
 import { IssueList, LOST_CONTACT, ServiceProblem } from "../components/ServiceProblem";
-import { usePendingRequest } from "../components/usePendingRequest";
+import { useRequestOrder } from "../components/useRequestOrder";
 import { TOLD_MS } from "../components/Waiting";
 import { clockText, quantity, whenText } from "../results/display";
 import "../results/results.css";
@@ -88,18 +88,15 @@ function Monitor({
   onGo: (route: Route) => void;
 }) {
   const [listed, setListed] = useState<ApiResult<Run[]> | null>(null);
-  const asked = useRef(0);
-  const cancel = usePendingRequest();
+  const cancel = useRequestOrder();
+  const { read } = cancel;
   const [refused, setRefused] = useState<ApiResult<Run> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // The latest answer wins: an earlier request answered late is not shown.
-  const reload = useCallback(() => {
-    const ask = ++asked.current;
-    void client.listRuns(project.id).then((result) => {
-      if (ask === asked.current) setListed(result);
-    });
-  }, [client, project.id]);
+  const reload = useCallback(
+    () => read(() => client.listRuns(project.id), setListed),
+    [read, client, project.id],
+  );
 
   useEffect(() => {
     reload();
@@ -108,10 +105,7 @@ function Monitor({
         if (event.type === "run") reload();
       },
     });
-    return () => {
-      asked.current += 1;
-      socket.close();
-    };
+    return () => socket.close();
   }, [client, project.id, reload]);
 
   const runs = listed?.kind === "ok" ? listed.data : [];
@@ -123,7 +117,7 @@ function Monitor({
       return;
     }
     setNotice(null);
-    void cancel.run(
+    void cancel.act(
       () => client.cancelRun(rid),
       (result) => setRefused(result.kind === "ok" ? null : result),
     );
@@ -132,7 +126,7 @@ function Monitor({
   return (
     <section className="results-screen" aria-labelledby="monitor-heading">
       <h1 id="monitor-heading" className="title">
-        Run monitor
+        Runs
       </h1>
       <div className="screen-notices" aria-live="polite">
         {notice !== null ? <p className="notice">{notice}</p> : null}
@@ -156,13 +150,13 @@ function Monitor({
         />
       ) : listed?.kind === "ok" ? (
         <p>
-          No run of this project yet. Start one with Run on the{" "}
+          No run of this project yet. Start one with Run on{" "}
           <button
             type="button"
             className="link"
             onClick={() => onGo({ screen: "canvas", projectId: project.id })}
           >
-            Canvas
+            Model
           </button>
           .
         </p>

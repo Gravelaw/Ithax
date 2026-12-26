@@ -9,7 +9,7 @@
  */
 
 import { TrashIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Component, ComponentType, Connection, Issue, Model } from "../api/types";
 import { counted } from "../components/counts";
@@ -452,6 +452,7 @@ export function SidePanel({
   marks = [],
   onShowChange,
   parameter = null,
+  about = null,
 }: DrawnBy & {
   client: ApiClient;
   model: Model;
@@ -467,10 +468,12 @@ export function SidePanel({
   onShowChange?: (item: Change) => void;
   /** The parameter to turn to, once for each object (`Parameters`). */
   parameter?: AskedParameter | null;
+  /** What is said of the model itself, with nothing selected (`ModelAbout`). */
+  about?: ReactNode;
 }) {
   const busy = useBusy();
   const count = selection.blocks.length + selection.connections.length;
-  let body: React.ReactNode;
+  let body: ReactNode;
   if (count === 0) {
     body = (
       <>
@@ -482,6 +485,7 @@ export function SidePanel({
             item.ref.kind === "list" && item.ref.key === "components" && item.after !== undefined
           }
         />
+        {about}
         <Parameters
           model={model}
           issues={issues}

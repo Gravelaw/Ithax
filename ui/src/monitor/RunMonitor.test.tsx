@@ -173,7 +173,7 @@ describe("which run the monitor shows", () => {
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", []);
     const { go, user, view } = monitor(fake);
     expect(await screen.findByText(/No run of this project yet/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Canvas" }));
+    await user.click(screen.getByRole("button", { name: "Model" }));
     expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: "p1" });
     view.unmount();
     render(<RunMonitor client={fake.client()} project={null} runId={undefined} onGo={go} />);
@@ -226,6 +226,34 @@ describe("following the run", () => {
     expect(await screen.findByText("The engine simpy failed.")).toBeVisible();
     expect(answers).toBe(2);
     expect(within(screen.getByRole("table")).getByText("Failed")).toBeVisible();
+  });
+
+  it("shows the newest list of runs, whichever is answered last (issue 589)", async () => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ state: "running" })]);
+    const client = fake.client();
+    vi.spyOn(fake, "client").mockReturnValue(client);
+    monitor(fake);
+    const table = await screen.findByRole("table");
+    type Listed = Awaited<ReturnType<typeof client.listRuns>>;
+    const waiting: ((listed: Listed) => void)[] = [];
+    vi.spyOn(client, "listRuns").mockImplementation(
+      () => new Promise((resolve) => waiting.push(resolve)),
+    );
+    const answer = (state: "running" | "done") =>
+      ({ kind: "ok", data: [aRun({ state })] }) as Listed;
+    act(() => projectSocket(fake).emit({ type: "run", run_id: RID, state: "running" }));
+    act(() => projectSocket(fake).emit({ type: "run", run_id: RID, state: "done" }));
+    const first = waiting.shift();
+    // The later ones first, then the one asked for before the run ended.
+    await act(async () => {
+      for (const go of waiting.splice(0)) go(answer("done"));
+    });
+    await act(async () => first?.(answer("running")));
+    await act(async () => {
+      for (const go of waiting.splice(0)) go(answer("done"));
+    });
+    expect(within(table).getByText("Done")).toBeVisible();
+    expect(within(table).queryByText("Running")).toBeNull();
   });
 
   it("says contact was lost when the stream closes early, and connects again", async () => {

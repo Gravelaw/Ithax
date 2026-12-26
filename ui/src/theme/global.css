@@ -199,6 +199,17 @@ a {
   font-weight: 700;
 }
 
+.topbar-runs {
+  margin-right: auto;
+}
+
+.run-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: 999px;
+}
+
 .topbar-tools {
   margin-left: auto;
   max-width: 100%;

@@ -118,8 +118,8 @@ test("a plan's Experiment screen keeps its heading and its button on one line", 
   await open(page, service, { domain: "optimization" }, "experiment");
   const screen = page.locator(".plan-experiment");
   for (const part of [
-    screen.getByRole("heading", { name: "Experiment" }),
-    screen.getByRole("button", { name: "Go to the canvas" }),
+    screen.getByRole("heading", { name: "Study" }),
+    screen.getByRole("button", { name: "Go to the model" }),
   ]) {
     const lines = await part.evaluate((each) => {
       const range = document.createRange();

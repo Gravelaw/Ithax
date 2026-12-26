@@ -1,6 +1,6 @@
 # Ithax project tree
 
-Generated on 2026-12-25 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
+Generated on 2026-12-26 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
 do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-guide.md`.
 
 - **Ithax**
@@ -92,18 +92,17 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 8 open, 11 closed issues)
+    - **M23a Canvas for every model domain** (open; 7 open, 12 closed issues)
       - Chores (1 open, 2 closed)
         - [ ] #589 One request-ordering primitive for the interface's screens
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
         - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (5 open, 7 closed)
+      - Features (4 open, 8 closed)
         - [ ] #538 The interface cannot draw system dynamics or agent models
         - [ ] #588 Canvas step 9: a read-only drawing of a chain
         - [ ] #636 Show the run count beside the Canvas toolbar's Run button
-        - [ ] #817 Every model opens as a tidy drawing: automatic layout, a Tidy command and placed templates
         - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
         - [x] #580 Canvas step 1: the notation registry and its contract test
         - [x] #581 Canvas step 2: the read-only Outline for a domain with no notation
@@ -111,6 +110,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #585 Canvas step 6: the stock-and-flow notation
         - [x] #586 Canvas step 7: the agents notation
         - [x] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
+        - [x] #817 Every model opens as a tidy drawing: automatic layout, a Tidy command and placed templates
         - [x] #818 Say when a stock falls below zero
       - Fixes and bugs (0 open, 1 closed)
         - [x] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
@@ -317,9 +317,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #811 Undo can silently erase a change made to model.json outside the app
       - Other (0 open, 1 closed)
         - [x] #971 A finished run sometimes hangs until its time limit
-    - **M23b Editing at scale: copy, find, sub-models, replay** (open; 1 open, 0 closed issues)
+    - **M23b Editing at scale: copy, find, sub-models, replay** (open; 3 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)
+      - Other (2 open, 0 closed)
+        - [ ] #999 An edit of a model with 2,000 components takes more than half a second
+        - [ ] #1001 A line of 800 blocks takes most of a minute to open on the Canvas
     - **M24a Process models for real projects** (open; 6 open, 1 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #809 Owner decision: are failed machines taken from the crew on shift?
@@ -391,15 +394,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #951 Calculators take their data from a file, and draw their control chart
       - Research (0 open, 1 closed)
         - [x] #947 M36 research note: a published worked example for each calculator, and the acceptance rows
-    - **M37 Machine parts and rolling** (open; 6 open, 1 closed issues)
+    - **M37 Machine parts and rolling** (open; 5 open, 2 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #992 M37: stabilise and close
-      - Features (5 open, 0 closed)
+      - Features (4 open, 1 closed)
         - [ ] #906 M37: Machine parts and rolling (parent)
-        - [ ] #988 M37: a calculator that says whether a shaft lasts
         - [ ] #989 M37: a calculator for a preloaded bolted joint
         - [ ] #990 M37: calculators for the strength and the life of spur gears
         - [ ] #991 M37: a calculator for one cold rolling pass
+        - [x] #988 M37: a calculator that says whether a shaft lasts
       - Research (0 open, 1 closed)
         - [x] #987 M37: name each machine calculator's source and worked example, and its acceptance rows
     - **M38 Alloys and gases** (open; 1 open, 0 closed issues)

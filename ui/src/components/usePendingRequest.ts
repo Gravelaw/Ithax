@@ -7,40 +7,15 @@
  * the dismiss controls. `done` receives the result only while the component is still
  * mounted, so a dialog that is gone never navigates or sets state.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRequestOrder } from "./useRequestOrder";
 
 export interface PendingRequest {
   busy: boolean;
   run<T>(request: () => Promise<T>, done: (result: T) => void): Promise<void>;
 }
 
+/** The actions of a `useRequestOrder`, for a form that reads nothing (issue 589). */
 export function usePendingRequest(): PendingRequest {
-  const pending = useRef(false);
-  const mounted = useRef(true);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const run = useCallback(
-    async <T>(request: () => Promise<T>, done: (result: T) => void): Promise<void> => {
-      if (pending.current) return;
-      pending.current = true;
-      setBusy(true);
-      try {
-        const result = await request();
-        if (mounted.current) done(result);
-      } finally {
-        pending.current = false;
-        if (mounted.current) setBusy(false);
-      }
-    },
-    [],
-  );
-
-  return { busy, run };
+  const { busy, act } = useRequestOrder();
+  return { busy, run: act };
 }

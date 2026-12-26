@@ -205,7 +205,7 @@ export function PlanScreen({
     <ModelContexts state={state} session={session} review={frame.review}>
       <div className={`plan-screen${learning ? " plan-learning" : ""}`} aria-busy={busy}>
         {toolbar ? createPortal(tools, toolbar) : tools}
-        <h1 className="visually-hidden">Canvas</h1>
+        <h1 className="visually-hidden">Model</h1>
         <div className="plan-centre">
           <div className="canvas-notices" aria-live="polite">
             <ModelNotices {...{ state, session, frame }} />

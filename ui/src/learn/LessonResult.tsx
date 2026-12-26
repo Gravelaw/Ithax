@@ -55,7 +55,7 @@ export function LessonResult({
           className="secondary"
           onClick={() => onGo({ screen: "canvas", projectId: learning.projectId })}
         >
-          Back to the canvas
+          Back to the model
         </button>
       </div>
     </section>

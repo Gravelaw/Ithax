@@ -88,6 +88,41 @@ export function ProjectSession({
   return createElement(SharedSession.Provider, { value }, children);
 }
 
+/**
+ * What the project's events say of its runs: a number that grows at each `run` event, and whether
+ * the events were lost, after which nothing more is heard of a run. From the shell's session where it holds
+ * one for `pid`, else from a socket of its own (Home, Settings), so a project has one socket.
+ */
+export function useRunFeed(client: ApiClient, pid: string): { changes: number; isLost: boolean } {
+  const shared = useContext(SharedSession);
+  const held = shared?.client === client && shared.pid === pid;
+  const session = held ? shared.session : null;
+  const seen = useSyncExternalStore(
+    session?.subscribe ?? nothing,
+    () => session?.getState().runChanges ?? 0,
+  );
+  const isClosed = useSyncExternalStore(
+    session?.subscribe ?? nothing,
+    () => (session?.getState().eventsClosed ?? null) !== null,
+  );
+  const [own, setOwn] = useState(0);
+  const [isOwnClosed, setIsOwnClosed] = useState(false);
+  useEffect(() => {
+    setIsOwnClosed(false);
+    if (held) return;
+    const socket = client.projectEvents(pid, {
+      onEvent: (event) => {
+        if (event.type === "run") setOwn((count) => count + 1);
+      },
+      onClose: (code) => {
+        if (code !== 1000) setIsOwnClosed(true);
+      },
+    });
+    return () => socket.close();
+  }, [held, client, pid]);
+  return { changes: seen + own, isLost: isClosed || isOwnClosed };
+}
+
 export function useSession(
   client: ApiClient,
   pid: string,
