@@ -36,7 +36,7 @@ capacities, time windows, several depots and several kinds of vehicle.
 | PyVRP | 0.14.1 | MIT | `LICENSE.md` in the wheel; PyPI metadata |
 | pybind11 (compiled in) | 3.0.0 | BSD-3-Clause | the version in the source's `subprojects/pybind11.wrap`; `LICENSE` at that tag |
 | spdlog (compiled in) | 1.17.0 | MIT | the version in the source's `subprojects/spdlog.wrap`; `LICENSE` at that tag |
-| vrplib | 2.2.0 | MIT | `LICENSE` in the wheel; PyPI metadata |
+| vrplib | 2.2.0 | MIT | `LICENSE.md` in the wheel; PyPI metadata |
 
 Data: `benchmarks/routing/x_n101_k25` holds CVRPLIB's X-n101-k25 as `PyVRP/Instances` (MIT) publishes it, and
 `benchmarks/routing/rc208` holds Solomon's RC208 as PyVRP's source (MIT) does. Neither ships in the app.

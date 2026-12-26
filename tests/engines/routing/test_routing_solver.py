@@ -16,7 +16,8 @@ from hypothesis import strategies as st
 
 from ithax.engines.routing.plan import PlanBroken, plan_of
 from ithax.engines.routing.problem import LARGEST, SMALLEST, Depot, Problem, Stop, Table, Vehicle
-from ithax.engines.routing.solver import Outcome, solve, solver_version
+from ithax.engines.routing.solver import UNLIMITED, Outcome, _Until, solve, solver_version
+from ithax.engines.routing.whole import whole
 
 
 def drive(problem: Problem, kind: int, order: tuple[int, ...], start: float) -> float | None:
@@ -312,6 +313,90 @@ def test_a_leg_that_fills_the_whole_shift_is_driven(
     van = Vehicle("van", "a", "b", earliest=earliest, latest=latest)
     problem = Problem((Depot("a"), Depot("b")), (Stop("s"),), (van,), ways, ways)
     assert solve(problem, patience=200).plan is not None
+
+
+def jobs(day: int, fixed: float, distance_cost: float) -> Problem:
+    """30 jobs of 4 h, minutes apart, and 40 vans on an 8 h shift: a van each is always a plan."""
+    rng = Random(0)
+    times = np.array([[60.0 * rng.randint(1, 3) * (i != j) for j in range(31)] for i in range(31)])
+    opens = 86_400.0 * day + 28_800
+    van = Vehicle(
+        "van",
+        "d",
+        "d",
+        count=40,
+        earliest=opens,
+        latest=opens + 28_800,
+        fixed_cost=fixed,
+        distance_cost=distance_cost,
+    )
+    stops = tuple(Stop(f"s{k}", service=14_400) for k in range(30))
+    return Problem((Depot("d"),), stops, (van,), distances=times * 10, times=times)
+
+
+@pytest.mark.parametrize("prices", [(150, 0.0005), (1000 / 7, 1 / 3000)])
+@pytest.mark.parametrize("day", [0, 9])
+def test_two_jobs_that_just_miss_one_shift_get_a_van_each(
+    day: int, prices: tuple[float, float]
+) -> None:
+    plan = solve(jobs(day, *prices), patience=1000).plan
+    assert plan is not None and len(plan.routes) == 30
+
+
+def test_a_plan_is_found_when_a_van_costs_far_more_than_a_moment_late() -> None:
+    """Two jobs of 14,395 s and three legs of 5 s pass the shift by 5 s: too little to count at
+    first, so the search with firm limits finds the plan."""
+    times = 5.0 * (1 - np.eye(31))
+    van = Vehicle("van", "d", "d", count=40, latest=28_800, fixed_cost=150, distance_cost=0.0005)
+    stops = tuple(Stop(f"s{k}", service=14_395) for k in range(30))
+    problem = Problem((Depot("d"),), stops, (van,), distances=times * 10, times=times)
+    assert not whole(problem).firm and whole(problem, firm=True).firm
+    outcome = solve(problem, patience=500)
+    assert outcome.plan is not None and len(outcome.plan.routes) == 30
+    assert outcome.steps > 500 and outcome.stopped == "patience"
+
+
+def test_a_search_with_no_plan_yet_leaves_half_the_time_to_the_next() -> None:
+    until = _Until(patience=10**9, time_limit=0.0, cancelled=lambda: False)
+    until._half, until._ends = 0.0, math.inf
+    until.start(last=False)
+    assert until(float(UNLIMITED)) and until.reason == "time_limit"
+    until.start(last=False)
+    assert not until(5.0)
+    until.start(last=True)
+    assert not until(float(UNLIMITED))
+
+
+@pytest.mark.parametrize("earliest", [0.0, 28_800.0])
+def test_the_plan_does_not_depend_on_the_day(earliest: float) -> None:
+    """The same windows on day 0 and on day 27, with vans that may leave from any time or from
+    the start of the shift."""
+    costs = []
+    for day in (0, 27 * 86_400):
+        rng = Random(0)
+        stops = []
+        for k in range(20):
+            opens = day + 28_800 + rng.randrange(0, 21_600, 900)
+            x, y = rng.uniform(0, 2e4), rng.uniform(0, 2e4)
+            stops.append(Stop(f"s{k}", 1, x, y, 300, float(opens), opens + 3600.0))
+        van = Vehicle(
+            "van",
+            "d",
+            "d",
+            count=20,
+            earliest=earliest and day + earliest,
+            latest=day + 57_600.0,
+            fixed_cost=150,
+            distance_cost=0.0005,
+            time_cost=0.005,
+            speed=10,
+        )
+        problem = Problem((Depot("d", 1e4, 1e4),), tuple(stops), (van,))
+        assert whole(problem).clock < 4
+        plan = solve(problem, patience=500).plan
+        assert plan is not None
+        costs.append(plan.cost)
+    assert costs[1] == pytest.approx(costs[0], rel=1e-9)
 
 
 def test_the_cheaper_of_two_very_dear_vehicles_is_used() -> None:

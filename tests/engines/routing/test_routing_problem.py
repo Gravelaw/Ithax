@@ -81,7 +81,9 @@ def test_a_time_with_the_floats_noise_is_the_time_meant() -> None:
     assert hours != 29520
     stops = (Stop("a", x=3, y=4, service=60, earliest=hours, latest=hours),)
     numbers = whole(problem(stops, van(speed=0.05)))
-    assert numbers.clock == 20 and numbers.windows == ((1476, 1476, 3),)
+    # 12 minutes after eight, where the clock starts.
+    assert numbers.begins == 28_800
+    assert numbers.clock == 20 and numbers.windows == ((36, 36, 3),)
 
 
 def test_a_limit_that_no_route_comes_to_is_left_out() -> None:
@@ -181,5 +183,6 @@ def test_prices_of_ways_that_are_all_nothing_still_fit() -> None:
 
 def test_numbers_too_far_apart_for_one_unit_are_rounded() -> None:
     """A third of a second beside the largest number there is."""
-    numbers = whole(problem((Stop("a", service=1 / 3, earliest=1e12),), van(speed=1)))
-    assert numbers.windows == ((ROUNDED_STEPS, None, 1),)
+    stops = (Stop("a", service=1 / 3, earliest=1e12), Stop("b", latest=0.0))
+    numbers = whole(problem(stops, van(speed=1)))
+    assert numbers.windows == ((ROUNDED_STEPS, None, 1), (0, 0, 0))

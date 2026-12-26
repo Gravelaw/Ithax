@@ -13,7 +13,16 @@ from dataclasses import dataclass
 from importlib import metadata
 from typing import Literal
 
-from pyvrp import Client, Depot, Location, PenaltyParams, ProblemData, SolveParams, VehicleType
+from pyvrp import (
+    Client,
+    Depot,
+    Location,
+    PenaltyParams,
+    ProblemData,
+    Result,
+    SolveParams,
+    VehicleType,
+)
 from pyvrp import solve as search
 from pyvrp.exceptions import PenaltyBoundWarning
 
@@ -50,18 +59,24 @@ class _Until:
     def __init__(self, patience: int, time_limit: float, cancelled: Callable[[], bool]) -> None:
         self.reason: Stopped | None = None
         self._patience, self._cancelled = patience, cancelled
-        self._ends = time.monotonic() + time_limit
-        self._best = float("inf")
-        self._idle = 0
+        now = time.monotonic()
+        self._half, self._ends = now + time_limit / 2, now + time_limit
+        self.start(last=True)
+
+    def start(self, *, last: bool) -> None:
+        """A search begins. One that is not the ``last`` has half of the time to find a plan."""
+        self.reason, self._last = None, last
+        self._best, self._idle = float("inf"), 0
 
     def __call__(self, best_cost: float) -> bool:
         if best_cost < self._best:
             self._best, self._idle = best_cost, 0
+        ends = self._half if best_cost >= UNLIMITED and not self._last else self._ends
         if self._cancelled():
             self.reason = "cancelled"
         elif self._idle >= self._patience:
             self.reason = "patience"
-        elif time.monotonic() >= self._ends:
+        elif time.monotonic() >= ends:
             self.reason = "time_limit"
         self._idle += 1
         return self.reason is not None
@@ -118,6 +133,30 @@ def _data(problem: Problem, numbers: Whole) -> ProblemData:
     )
 
 
+def _search(problem: Problem, numbers: Whole, until: _Until, seed: int) -> Result:
+    with warnings.catch_warnings():
+        # It has met its greatest penalty with no plan yet, which the outcome says.
+        warnings.simplefilter("ignore", PenaltyBoundWarning)
+        return search(
+            _data(problem, numbers),
+            until,
+            seed=seed,
+            collect_stats=False,
+            display=False,
+            params=SolveParams(penalty=PenaltyParams(max_penalty=float(numbers.penalty))),
+        )
+
+
+def _plan(problem: Problem, numbers: Whole, result: Result) -> Plan:
+    routes = []
+    for route in result.best.routes():
+        kind = numbers.vehicles[route.vehicle_type()].kind
+        leaves = numbers.begins + float(route.start_time() * numbers.clock)
+        stops = [a.idx for a in route if a.is_client()]
+        routes.append((kind, max(leaves, problem.vehicles[kind].earliest), stops))
+    return plan_of(problem, routes)
+
+
 def solve(
     problem: Problem,
     *,
@@ -128,8 +167,8 @@ def solve(
 ) -> Outcome:
     """The best plan PyVRP finds for ``problem``. The same ``seed`` gives the same plan when the
     search ends by ``patience``. ``cancelled`` is asked at the start and before every step; at
-    1,000 stops the first step comes within about half a second, the others about 0.2 s
-    apart at most.
+    1,000 stops the first step comes within about a second, the others about 0.2 s apart at most.
+    A search that finds no plan is followed by one with firm limits (``whole``), in the same time.
     ``PlanBroken`` when the plan breaks the problem's own limits."""
     until = _Until(patience, time_limit, cancelled)
     if cancelled():
@@ -138,24 +177,14 @@ def solve(
     if not numbers.vehicles:  # no shift is long enough to plan with: there is nothing to try
         return Outcome(None, "patience", 0)
     drawn = int(optimizer_generator(seed).integers(0, 2**32))
-    with warnings.catch_warnings():
-        # It has met its greatest penalty with no plan yet, which the outcome says.
-        warnings.simplefilter("ignore", PenaltyBoundWarning)
-        result = search(
-            _data(problem, numbers),
-            until,
-            seed=drawn,
-            collect_stats=False,
-            display=False,
-            params=SolveParams(penalty=PenaltyParams(max_penalty=float(numbers.penalty))),
-        )
+    until.start(last=numbers.firm)
+    result = _search(problem, numbers, until, drawn)
+    steps = result.num_iterations
+    if not (result.is_feasible() or numbers.firm or until.reason == "cancelled"):
+        numbers = whole(problem, firm=True)
+        until.start(last=True)
+        result = _search(problem, numbers, until, drawn)
+        steps += result.num_iterations
     assert until.reason is not None  # only ``until`` ends the search
-    plan = None
-    if result.is_feasible():
-        routes = []
-        for route in result.best.routes():
-            kind = numbers.vehicles[route.vehicle_type()].kind
-            leaves = max(float(route.start_time() * numbers.clock), problem.vehicles[kind].earliest)
-            routes.append((kind, leaves, [a.idx for a in route if a.is_client()]))
-        plan = plan_of(problem, routes)
-    return Outcome(plan, until.reason, result.num_iterations)
+    plan = _plan(problem, numbers, result) if result.is_feasible() else None
+    return Outcome(plan, until.reason, steps)

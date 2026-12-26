@@ -597,7 +597,7 @@
     "vrplib": {
       "version": "2.2.0",
       "licence": "MIT",
-      "note": "License-Expression; LICENSE in .dist-info; pyvrp imports it (#627)"
+      "note": "License-Expression; LICENSE.md in .dist-info; pyvrp imports it (#627)"
     },
     "websockets": {
       "version": "17.4",

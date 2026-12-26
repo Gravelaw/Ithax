@@ -5,9 +5,11 @@ Distance, time and load each get a unit, with the largest number at most ``STEPS
 windows, services and demands are whole multiples of it where they can be, and so are the
 distances and travel times of most tables. What is not is rounded, by less than a unit: a
 need (a distance, a time, a demand) up and a limit down, so that a plan that fits the
-whole numbers fits the problem. Prices are kept exactly where they can be, and otherwise as
-finely as leaves a broken limit dearer than anything it saves; they only guide the search:
-the cost shown is worked out from the problem (``ithax.engines.routing.plan``)."""
+whole numbers fits the problem. The clock starts when the first vehicle can, so that the date
+does not coarsen it. Prices are kept exactly where they can be, and otherwise as finely as
+leaves a limit broken by a thousandth of the largest number dearer than anything it saves, or
+by a single unit when asked for (``firm``); they only guide the search: the cost shown is worked
+out from the problem (``ithax.engines.routing.plan``)."""
 
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from fractions import Fraction
 import numpy as np
 from numpy.typing import NDArray
 
-from ithax.engines.routing.problem import Problem, Stop, Table, Vehicle
+from ithax.engines.routing.problem import SMALLEST, Problem, Stop, Table, Vehicle
 
 __all__ = ["Whole", "WholeVehicle", "whole"]
 
@@ -43,6 +45,7 @@ PENALTY_LEGS = 70
 DECIMALS = 9
 #: How far, as a part of itself, a number may be from its decimals (8.2 h is 29519.999999999996 s).
 NOISE = 1e-12
+HOUR = 3600
 Ints = NDArray[np.int64]
 #: When service may start, first and last, and how long it takes.
 Window = tuple[int, int | None, int]
@@ -120,7 +123,8 @@ class WholeVehicle:
 @dataclass(frozen=True, eq=False)
 class Whole:
     """The problem in whole numbers; stops in the problem's order, and the kinds of vehicle whose
-    shift holds a whole unit of time. ``clock`` is how many seconds one unit is."""
+    shift holds a whole unit of time. ``clock`` is how many seconds one unit is, and ``begins``
+    the second at which the units start."""
 
     distances: Ints
     times: tuple[Ints, ...]
@@ -128,8 +132,11 @@ class Whole:
     windows: tuple[Window, ...]
     vehicles: tuple[WholeVehicle, ...]
     clock: Fraction
+    begins: float
     #: The greatest penalty for one unit past a limit.
     penalty: int
+    #: Whether that outweighs what passing a limit by a single unit saves.
+    firm: bool
 
 
 def _money(vehicle: Vehicle, way: _Unit, time: _Unit) -> tuple[Fraction, Fraction, Fraction]:
@@ -158,7 +165,7 @@ def _prices(
 ) -> tuple[list[Prices], int]:
     """``money`` in whole numbers of one unit, and the greatest penalty for one unit past a limit.
     ``far`` and ``long`` are the longest leg and time. The penalty outweighs what passing a limit
-    saves, and still fits 64 bits."""
+    by ``room.counts`` saves, and still fits 64 bits."""
     dearest = max(max(fixed, distance * far + time * long) for fixed, distance, time in money)
     unit = functools.reduce(_shared, (price for prices in money for price in prices))
     greatest = MOST_PENALTY // room.passed
@@ -238,6 +245,41 @@ def _within(problem: Problem, ways: Table, travel: Sequence[Table]) -> Problem:
     )
 
 
+def _from_the_start(problem: Problem, travel: Sequence[Table]) -> tuple[Problem, float]:
+    """``problem`` with its clock at 0 when the first vehicle may leave or the first window ends,
+    and that moment. No vehicle needs to leave more than its longest leg before a stop opens."""
+    longest = max(float(table.max()) for table in travel)
+    # On the hour, so that windows of whole minutes stay whole numbers of them.
+    soon = (min(stop.earliest for stop in problem.stops) - longest) // HOUR * HOUR
+    leaves = [
+        v.earliest if v.latest is not None and v.latest <= soon else max(v.earliest, soon)
+        for v in problem.vehicles
+    ]
+    limits = [s.latest for s in problem.stops] + [v.latest for v in problem.vehicles]
+    moments = leaves + [limit for limit in limits if limit is not None]
+    begins = float(math.floor(min(moments)))
+    if begins <= 0 or any(0 < m - begins < SMALLEST for m in moments):
+        return problem, 0.0
+
+    def ending(latest: float | None) -> float | None:
+        return None if latest is None else latest - begins
+
+    stops = tuple(
+        replace(stop, earliest=_opening(stop.earliest - begins), latest=ending(stop.latest))
+        for stop in problem.stops
+    )
+    vehicles = tuple(
+        replace(v, earliest=leave - begins, latest=ending(v.latest))
+        for v, leave in zip(problem.vehicles, leaves, strict=True)
+    )
+    return replace(problem, stops=stops, vehicles=vehicles), begins
+
+
+def _opening(moment: float) -> float:
+    """When a window opens: at once when it did before the clock starts."""
+    return moment if moment >= SMALLEST else 0.0
+
+
 def _units(problem: Problem, ways: Table, travel: Sequence[Table]) -> tuple[_Unit, _Unit]:
     """The units of distance and time."""
     stops, vehicles = problem.stops, problem.vehicles
@@ -274,8 +316,10 @@ def _longest(
     return max(*(int(table.max()) for table in tables), *ends, *(int(unit.up(n)) for n in limits))
 
 
-def whole(problem: Problem) -> Whole:
-    """``problem`` in whole numbers."""
+def whole(problem: Problem, *, firm: bool = False) -> Whole:
+    """``problem`` in whole numbers. ``firm`` prices each single unit past a limit above what it
+    saves, for a problem that otherwise ends with plans a little late; the other prices may
+    then be coarser."""
     # One table of travel times for each speed, or the one table given.
     speeds = [None if problem.times is not None else v.speed for v in problem.vehicles]
     tables = {speed: problem.travel(v) for speed, v in zip(speeds, problem.vehicles, strict=True)}
@@ -287,6 +331,7 @@ def whole(problem: Problem) -> Whole:
     clock = max(v.latest or 0.0 for v in problem.vehicles)
     travel = [_cut(table, outs, clock) for table in tables.values()]
     ways = _cut(problem.ways, [v.max_distance for v in problem.vehicles])
+    problem, begins = _from_the_start(problem, travel)
     problem = _within(problem, ways, travel)
     way, time = _units(problem, ways, travel)
     loads = [
@@ -301,12 +346,10 @@ def whole(problem: Problem) -> Whole:
     # At least 1, so that a price of nothing here, all places being one, is still of its size.
     far = max(int(distances.max()), 1)
     long = max(_longest(times, windows, problem.vehicles, time), 1)
-    prices, penalty = _prices(
-        [_money(v, way, time) for v in problem.vehicles],
-        far,
-        long,
-        _room(problem, (max(sum(demands), 1), smallest), far, long),
-    )
+    room = _room(problem, (max(sum(demands), 1), smallest), far, long)
+    if firm:
+        room = replace(room, counts=1)
+    prices, penalty = _prices([_money(v, way, time) for v in problem.vehicles], far, long, room)
 
     def down(unit: _Unit, limit: float | None) -> int | None:
         return None if limit is None else unit.down(limit)
@@ -335,5 +378,7 @@ def whole(problem: Problem) -> Whole:
         windows=windows,
         vehicles=tuple(v for v in vehicles if v.latest is None or v.earliest <= v.latest),
         clock=time.size,
+        begins=begins,
         penalty=penalty,
+        firm=room.counts == 1,
     )
