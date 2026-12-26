@@ -118,11 +118,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 15 open, 4 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 14 open, 5 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (12 open, 0 closed)
+      - Features (11 open, 1 closed)
         - [ ] #116 Live key numbers on the Run monitor
         - [ ] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
         - [ ] #270 M21: Embedded fonts and charts in the PDF report
@@ -134,7 +134,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #679 Results show the key numbers before the tables have loaded
         - [ ] #819 Percentiles, service levels and what is left unfinished, beside every mean
         - [ ] #820 Show how a station spends its time: working, blocked, starved, down or off shift
-        - [ ] #821 A search keeps its workers: about four times faster with the same result
+        - [x] #821 A search keeps its workers: about four times faster with the same result
       - Fixes and bugs (2 open, 2 closed)
         - [ ] #1026 A trade-off never shows the decisions behind its plans
         - [ ] #1027 A finished chain opens an error page instead of results

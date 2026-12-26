@@ -69,7 +69,7 @@ from ithax.findings.display import (
 )
 from ithax.model.model import Component, JsonValue, Model, ParameterType, ParameterValue, ParamRef
 from ithax.model.units import Quantity
-from ithax.model.validation import load_issues, ran_case
+from ithax.model.validation import load_issues, ran_case, unsure_servers
 from ithax.model.zero import goal_noise, noise_among
 from ithax.strict_json import is_finite_real, is_number
 
@@ -438,7 +438,7 @@ def _lost_items(
     metrics: Metrics = results["metrics"]
     counts = _arrived_and_finished(metrics, model.components)
     lost = _lost(metrics, model.components)
-    if counts is None or not lost or counts[0] <= 0:
+    if counts is None or not lost:
         return []
     gone = math.fsum(rate for *_, rate in lost) * period
     # After a warm-up more can leave than arrive: what was lost is a share of all that left.
@@ -461,11 +461,21 @@ def _lost_items(
     return [Finding("lost_items", "warning", block, scenario, text, evidence)]
 
 
-def _guessed(blocks: Sequence[Component]) -> bool:
-    """Whether what a station passes on is not known in ``blocks``: a pool's units go to several
-    servers, or a server's work gets faster as it learns."""
-    pools = [item.settings["pool"] for item in blocks if "pool" in item.settings]
-    return len(set(pools)) < len(pools) or any("learning_rate" in item.settings for item in blocks)
+def _guessed(component: str | None, model: Model, unsure: set[str]) -> bool:
+    """Whether what reaches a server, or a server of a pool, is not known, since one of
+    ``unsure`` stands before it."""
+    before: dict[str, set[str]] = {item.id: set() for item in model.components}
+    for link in model.connections:
+        before[link.destination.component].add(link.origin.component)
+    left = [
+        item.id for item in model.components if component in (item.id, item.settings.get("pool"))
+    ]
+    found: set[str] = set()
+    while left:  # bound: each block is added once
+        new = before[left.pop()] - found
+        found |= new
+        left += new
+    return not found.isdisjoint(unsure)
 
 
 def _kept_up(
@@ -474,13 +484,14 @@ def _kept_up(
     period: float | None,
     model: Model,
     values: Mapping[str, ParameterValue],
+    unsure: set[str],
 ) -> bool:
     """Whether the run shows that a server or pool kept up, whatever its load says (#1022). No
     more ever waited at it than it holds in service, as behind a slower station; or no more was
     left unfinished in its part of the model, as when a job ends after its shift."""
     blocks, units = _part_of(component, model), _units(component, model, values)
     utilization = _mean(metrics, f"{component}.utilization")
-    if utilization is not None and utilization < ALWAYS_BUSY and _guessed(blocks):
+    if utilization is not None and utilization < ALWAYS_BUSY and _guessed(component, model, unsure):
         return True
     waited = _mean(metrics, f"{component}.queue_length.max")
     unfinished = _unfinished(metrics, blocks, period)
@@ -499,8 +510,10 @@ def _unstable(
     length = summary.get("length")
     seconds = Fraction(length) if is_number(length) and length > 0 else None
     values = _values_ran(results, model)
-    for issue in load_issues(model, ran_case(values, seconds)):
-        if _kept_up(issue.component, results["metrics"], _period(summary), model, values):
+    case = ran_case(values, seconds)
+    unsure = unsure_servers(model, case)
+    for issue in load_issues(model, case):
+        if _kept_up(issue.component, results["metrics"], _period(summary), model, values, unsure):
             continue
         text = (
             f"{issue.component} cannot keep up. Work arrives faster than it can be done, so "

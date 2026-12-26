@@ -184,7 +184,9 @@ describe("the headline of a comparison", () => {
       "scrap.throughput": [2 / 3600, 5 / 3600],
       "s.wait.mean": [300, 250],
     });
-    expect(comparison(summary, [])).toMatch(/^Option new shows no gain overall yet: /);
+    expect(comparison(summary, [])).toMatch(
+      /^Option new shows no gain overall that can be told yet\. It cuts /,
+    );
   });
 
   it("says what more items lost brought", () => {

@@ -19,8 +19,8 @@ done, and after 60 of 60 jobs of 10 h were done in overtime. A model that lost 5
 - **A station behind a slower one gets only what that one can serve,** and more items than it has units must have
   waited at it. How busy it was does not tell: three equal stations in a line are all busy, and only the first has a
   queue; and a station whose work arrives an hour late has idle time and a queue that grows. The share of time, from
-  95%, is asked only beside a pool that several servers share or a server that learns, where what is passed on is not
-  known.
+  95%, is asked only behind a server whose pace is not known: one that shares its pool, learns, or takes its times from
+  data. A load of just the capacity, as behind an equal station, is not above it.
 - **A source that has created its `max_items` counts as a rate of 0** at the run's end: the queue it left is emptying.
 - **The new rule `lost_items`** fires from 5% of the items created, before `bottleneck`, so it is the headline of a run
   with one option. Below that the counts are in the key numbers. A sixth setting for the 5% would change the settings'

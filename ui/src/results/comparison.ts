@@ -70,6 +70,14 @@ function flow(apart: readonly Item[], before: Map<string, Estimate>, after: Map<
   const moved = [rises, falls].every(
     (item) => item !== undefined && large(Math.abs(item.estimate.mean ?? 0)),
   );
+  // A large change at an exit that is not told apart.
+  const told = new Set(apart.map(({ name }) => name));
+  const unsure = [...before].some(
+    ([name, { mean }]) =>
+      endsWith(name, FINISHED) &&
+      !told.has(name) &&
+      large(Math.abs((after.get(name)?.mean ?? 0) - (mean ?? 0))),
+  );
   return {
     /** The largest fall in items finished, or else rise in items lost, that a gain elsewhere
      * would hide. */
@@ -77,8 +85,8 @@ function flow(apart: readonly Item[], before: Map<string, Estimate>, after: Map<
       (large(-gained) && large(-passed) ? falls : undefined) ??
       (large(lost) && large(wasted) ? furthest(apart, LOSSES, 1) : undefined),
     more: large(gained) && large(passed) ? rises : undefined,
-    /** Whether the items finished differ by too little to count. */
-    little: !large(Math.abs(gained)),
+    /** Whether the items finished are known to differ by too little to count. */
+    little: !large(Math.abs(gained)) && !unsure,
     /** As many finished, at other exits: neither a gain nor a loss that can be told. */
     elsewhere: moved && !large(Math.abs(gained)) ? rises : undefined,
   };
@@ -171,7 +179,9 @@ function wholeText(
   if (main.every(({ estimate }) => same(estimate))) {
     return `${option} gains nothing overall: the time in the system and the items finished are the same.`;
   }
-  return little && main.some((item) => apart.includes(item))
+  const some = main.some((item) => apart.includes(item));
+  if (some && !little) return `${option} shows no gain overall that can be told yet.`;
+  return some
     ? `${option} changes little overall: the items finished differ by less than 1%.`
     : `${option} shows no gain overall yet: the time in the system and the items finished cannot be told apart.`;
 }

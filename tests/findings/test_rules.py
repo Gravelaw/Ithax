@@ -517,6 +517,53 @@ def test_unstable_reads_the_station_s_own_part_of_the_run(
     assert [name for _, name in unstable(outcome.summary, loaded.model)] == overloaded
 
 
+def random(mean: str) -> dict[str, str]:
+    return {"dist": "exponential", "mean": mean}
+
+
+@pytest.mark.parametrize(
+    ("change", "overloaded"),
+    [
+        pytest.param({}, ["a_s1"], id="equal stations"),
+        pytest.param({"a_s2": {"service": random("90 s")}}, ["a_s1"], id="a faster one behind"),
+        pytest.param(
+            # How long two repairs that stop the line last is not worked out before the run.
+            {"a_s2": {"service": random("90 s")}, "broken": {}},
+            [],
+            id="behind one whose capacity is not known",
+        ),
+    ],
+)
+def test_unstable_with_times_left_to_chance(
+    change: dict[str, dict[str, Any]], overloaded: list[str], tmp_path: Path
+) -> None:
+    """Third review of #1022: the second of two stations has a queue, and keeps up."""
+    each = line("a", "1 min", "2 min", "2 min")
+    for block in each["components"][1:3]:
+        block["params"]["service"] = random("2 min")
+        block["params"] |= change.get(block["id"], {})
+    if "broken" in change:
+        params = {
+            "target": "a_s1",
+            "time_to_failure": random("10 h"),
+            "time_to_repair": random("5 min"),
+            "stop_at_failed": 1,
+        }
+        each["components"].append({"id": "broken", "type": "failure", "params": params})
+    document = {
+        "format_version": "0.21",
+        "meta": {"name": "Chance"},
+        "domain": "process",
+        **each,
+        "experiments": [{"id": "base", "length": "40 h", "replications": 3, "seed": 1}],
+    }
+    loaded = load_document(document)
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    outcome = run_experiment(ProcessAdapter(), loaded.model, "base", tmp_path)
+    assert outcome.summary is not None, outcome
+    assert [name for _, name in unstable(outcome.summary, loaded.model)] == overloaded
+
+
 def test_unstable_stands_where_items_are_packed_together() -> None:
     """Two make one, so created and finished cannot be compared."""
 

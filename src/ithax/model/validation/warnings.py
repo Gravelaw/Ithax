@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -380,6 +380,29 @@ def _served(model: Model, graph: _Graph, server: Component, inflow: _Flow, case:
         return inflow
     share = capacity[0] / (rate * mean)
     return {held: part * share for held, part in inflow.items()}
+
+
+def unsure_servers(model: Model, case: _Case) -> set[str]:
+    """The servers whose own pace cannot be worked out, so what they pass on is not known: one
+    that shares its pool or learns, or whose mean service time or capacity cannot be known."""
+    graph = _graph(model)
+    servers = [component for _, component in graph.nodes if component.type == "server"]
+    pools = Counter(server.settings.get("pool") for server in servers)
+    return {
+        server.id
+        for server in servers
+        if (pools[server.settings.get("pool")] > 1 and "pool" in server.settings)
+        or not _service_mean(model, server, case)
+        or _mean_capacity(model, graph, server, case) is None
+    }
+
+
+def _overloaded(load: Fraction, capacity: Fraction, case: _Case) -> bool:
+    """Whether ``load`` is at least ``capacity``; for a run that ended, above it: a station that
+    gets just what it can serve, as behind one of the same speed, does not fall behind."""
+    if case.length is not None and capacity > 0:
+        return load > capacity
+    return load >= capacity
 
 
 def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
@@ -1022,7 +1045,7 @@ def _load_issue(
         return None
     capacity = _mean_capacity(model, graph, component, case)
     mean = _service_mean(model, component, case)
-    if capacity is None or mean is None or rate * mean < capacity[0]:
+    if capacity is None or mean is None or not _overloaded(rate * mean, capacity[0], case):
         return None
     name = _quote(component.id)
     learnt = ", counted as 0 since it learns" if _learns(model, component, case) else ""
@@ -1070,7 +1093,7 @@ def _pool_load_issue(
         load += rate * mean
         arrivals += rate
     capacity = _mean_capacity(model, graph, pool, case)
-    if capacity is None or arrivals == 0 or load < capacity[0]:
+    if capacity is None or arrivals == 0 or not _overloaded(load, capacity[0], case):
         # No item reaches the pool's servers: no queue (review of #159).
         return None
     name = _quote(pool.id)
