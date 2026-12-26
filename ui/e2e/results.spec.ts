@@ -494,6 +494,44 @@ test("each repeat run is a dot, and the range narrows to the key number's (issue
   }
 });
 
+test("the canvas shows the last run on its blocks, and says when the model has changed (issue 269)", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const model = example("examples", "three_machine_line.json");
+  const pid = await openProject(page, service, "Marks of a run", model);
+  await expect(page.locator(".after-run")).toHaveCount(0);
+  await run(page);
+  await done(page);
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, `#/canvas/${pid}`);
+  const weld = page.locator('.react-flow__node[data-id="weld"]');
+  await expect(weld.locator(".block-ran")).toHaveText(/^90.1%wait 15.7 minBottleneck$/);
+  await expect(weld).toHaveAccessibleName(
+    /in the last run, busy 90.1%, average wait 15.7 min, the bottleneck$/,
+  );
+  const bar = page.locator(".after-run");
+  await expect(bar).toContainText("Showing the run of");
+  await page.screenshot({ path: test.info().outputPath("after-run.png") });
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  const changed = structuredClone(model) as { components: Record<string, unknown>[] };
+  const target = changed.components.find(({ id }) => id === "weld");
+  if (target === undefined) throw new Error("The line has no weld station.");
+  target.params = { ...(target.params as object), capacity: 2 };
+  expect((await service.api("PUT", `/v1/projects/${pid}/model`, changed)).status).toBe(200);
+  await expect(bar).toContainText("The model has changed since the run of");
+  await expect(weld).toHaveAccessibleName(/in the last run, before the model changed, busy 90.1%/);
+  await page.screenshot({ path: test.info().outputPath("after-run-old.png") });
+
+  await page.getByRole("button", { name: "Hide the run" }).click();
+  await expect(page.locator(".block-ran")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show the last run" }).click();
+  await expect(weld.locator(".block-ran")).toBeVisible();
+});
+
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
   await openProject(
     page,

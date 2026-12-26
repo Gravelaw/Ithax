@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- The Canvas shows the last run on its blocks: how busy each is, the average wait and the
+  bottleneck, and says when the model has changed since. Results draws each repeat run as a dot,
+  and how the likely range of an average narrows as repeat runs are added (#269).
 - Any plan of a trade-off is shown with its decisions and limits, chosen by its row or its point
   (#1026), and Results shows the headline and key numbers without waiting for the tables (#679).
 - Results shows a run's options side by side in one table, with their differences, below the charts;

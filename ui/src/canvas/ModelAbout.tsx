@@ -8,7 +8,7 @@
  * its own (`key_measure`, spec 4).
  */
 import { WarningIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, Run, SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
@@ -42,8 +42,12 @@ export interface LastDone {
   ended: string | null;
 }
 
-/** The project's `done` runs in short, read again when a run of it changes. */
-export function useLastDone(client: ApiClient, pid: string): LastDone {
+/** How long the model rests before it is asked whether it is still the one that ran. */
+const RESTS_MS = 1000;
+
+/** The project's `done` runs in short, read again when a run of it changes; and whether the
+ * model is still the one that ran, after each change of its `revision` (issue 269). */
+export function useLastDone(client: ApiClient, pid: string, revision = 0): LastDone {
   const { changes } = useRunFeed(client, pid);
   const [answer, setAnswer] = useState<LastAnswer | "none" | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
@@ -69,6 +73,28 @@ export function useLastDone(client: ApiClient, pid: string): LastDone {
       open = false;
     };
   }, [client, pid, changes, held]);
+  // An undo can bring back the model that ran, so every change asks again.
+  const asked = useRef({ run: "", revision });
+  useEffect(() => {
+    const run = held ?? "";
+    const isKnown = asked.current.run !== run || asked.current.revision === revision;
+    asked.current = { run, revision };
+    if (isKnown || run === "") return;
+    let open = true;
+    const timer = window.setTimeout(async () => {
+      const summary = await client.getSummary(run);
+      if (!open || summary.kind !== "ok") return;
+      setAnswer((before) =>
+        before === null || before === "none" || before.run.run_id !== run
+          ? before
+          : { ...before, body: { ...before.body, model_changed: summary.data.model_changed } },
+      );
+    }, RESTS_MS);
+    return () => {
+      open = false;
+      window.clearTimeout(timer);
+    };
+  }, [client, held, revision]);
   return { answer, ended };
 }
 

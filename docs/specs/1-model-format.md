@@ -851,7 +851,11 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
   Proposed default (AKS-99; the queue's series AKS-105, the store's AKS-106, the pool's AKS-107), owner to confirm.
 
 Units are a column, not Parquet metadata; `summary.json` repeats them per metric.
-`GET .../tables/{name}` accepts only these names; from M21a also `convergence`, which is computed from `replications` when asked and never stored (#269).
+`GET .../tables/{name}` accepts only these names and `convergence`, which is computed from `replications` when asked and never stored (#269; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`).
+
+- `convergence`: columns `scenario`, `metric`, `replications` (int64: how many of the scenario's first replications the row is over, from 2 to all of them), `n` (int64: those of them whose value is defined), `mean`, `half_width` (float64, at the run's confidence level) and `unit`.
+  Rows follow the order of scenarios and metrics in `replications`, then `replications`.
+  The last row of a metric is its estimate in `summary.json`.
 
 A run folder may be outside input (M23h; `docs/decisions/2026-12-17-input-bounds-and-decode-worker.md`): one that came with a project folder from someone else, or back from a remote host.
 So no reader takes a table's size on trust.
@@ -899,6 +903,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, how an estimate narrows (#269, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`): "Tables for the `process` domain" gives the columns of `convergence`, now built.
 - 2026-12-26, more metrics (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`): format 0.23; "Versioning" names `wait_target` and `time_target`; "Metric names" and the order of the replications table name `model.wip.start` and `model.wip.end`.
 - 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
 - 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.

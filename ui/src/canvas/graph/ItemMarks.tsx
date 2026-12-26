@@ -4,6 +4,7 @@
  */
 import type { Component, Issue } from "../../api/types";
 import { plural } from "../../components/counts";
+import type { RanMark } from "../AfterRun";
 import { MarkButtons, MarkChip } from "../ReviewParts";
 import { type Change, type ChangeKind, changeKind } from "../review";
 
@@ -17,6 +18,8 @@ export interface ItemData extends Record<string, unknown> {
   review?: Change;
   /** The lesson's tag ("Step 2 of 4") while a Learn step highlights it (AKS-124). */
   learn?: string;
+  /** What the last run says of it, while the canvas shows that run (issue 269). */
+  ran?: RanMark;
 }
 
 /** What an item carries, from its issues, the review's marks and the lesson. */

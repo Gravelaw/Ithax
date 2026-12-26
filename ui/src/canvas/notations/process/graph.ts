@@ -255,6 +255,7 @@ const BLOCK = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
 export const processGraph: GraphNotation = {
   noun: "block",
   hasNames: false,
+  hasRunMarks: true,
   places: (model, marks) => processBoxes(marks === undefined ? model : reviewed(model, marks)),
   moves: movesIn,
   placesOf: ({ id }) => [{ id, words: "Position" }],

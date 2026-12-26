@@ -242,6 +242,8 @@ export interface GraphNotation {
   }>;
   /** Lines a user draws from one item to another; without this the domain has none. */
   links?: Links;
+  /** Whether its blocks show what the last run says of them (`AfterRun.tsx`). */
+  hasRunMarks?: boolean;
   /** The guide on an empty canvas. */
   Blank: ReactComponent;
   /** What the domain adds to the top bar, before Run. */

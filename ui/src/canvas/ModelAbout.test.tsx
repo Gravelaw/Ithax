@@ -1,5 +1,5 @@
 /** What the side panel says of the model with nothing selected (issue 845). */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Model } from "../api/types";
@@ -102,5 +102,26 @@ describe("the model in the side panel", () => {
   it("reads a file whose name and description are no text", () => {
     render(<About client={answered().client()} model={{ meta: { name: 3, description: [] } }} />);
     expect(screen.getByRole("heading", { name: "Line" })).toBeVisible();
+  });
+
+  it("asks after each change whether the model is still the one that ran (issue 269)", async () => {
+    const summary = { summary: lineSummary(), findings: LINE_FINDINGS, issues: [] };
+    const path = `/v1/runs/${RID}/summary`;
+    const fake = answered().answer(`GET ${path}`, { ...summary, model_changed: false });
+    const client = fake.client();
+    const { result, rerender } = renderHook(({ at }) => useLastDone(client, "p1", at), {
+      initialProps: { at: 1 },
+    });
+    const changed = () => {
+      const { answer } = result.current;
+      return answer === null || answer === "none" ? null : answer.body.model_changed;
+    };
+    await waitFor(() => expect(changed()).toBe(false));
+    fake.answer(`GET ${path}`, { ...summary, model_changed: true });
+    rerender({ at: 2 });
+    rerender({ at: 3 });
+    await waitFor(() => expect(changed()).toBe(true), { timeout: 3000 });
+    // The two changes, close together, asked once.
+    expect(fake.requested("GET", path)).toHaveLength(2);
   });
 });
