@@ -374,6 +374,7 @@ function searchFrontOf(
         values: values as number[],
         halfWidths: estimates.map((found) => found?.half_width ?? null),
         variables: Object.entries(numbersOf(point.set)),
+        limits: null,
         proven: true,
       },
     ];
@@ -391,34 +392,45 @@ function searchFrontOf(
   };
 }
 
+/** A limit of a plan; `dual` is the goal's change per unit more of its limit, `null` when the
+ * solve gives none (an integer or nonlinear program; spec 2 "Duals"). */
+export interface PlanLimit {
+  name: string;
+  tight: boolean;
+  slack: number | null;
+  dual: number | null;
+}
+
 export interface Solution {
   status: string;
   objective: number | null;
   variables: [string, number][];
-  /** Each limit; `dual` is the goal's change per unit more of its limit, `null` when the
-   * solve gives none (an integer or nonlinear program; spec 2 "Duals"). */
-  limits: { name: string; tight: boolean; slack: number | null; dual: number | null }[];
+  limits: PlanLimit[];
+}
+
+function limitsOf(constraints: unknown): PlanLimit[] {
+  if (!isRecord(constraints)) return [];
+  return Object.entries(constraints).flatMap(([name, value]) =>
+    isRecord(value)
+      ? [
+          {
+            name,
+            tight: value.tight === true,
+            slack: numberOrNull(value.slack) ?? null,
+            dual: numberOrNull(value.dual) ?? null,
+          },
+        ]
+      : [],
+  );
 }
 
 /** An optimization run's solution (spec 2: `status`, `objective`, `variables`, `constraints`). */
 export function solutionOf(summary: Summary): Solution {
-  const constraints = isRecord(summary.constraints) ? summary.constraints : {};
   return {
     status: typeof summary.status === "string" ? summary.status : "",
     objective: numberOrNull(summary.objective) ?? null,
     variables: Object.entries(numbersOf(summary.variables)),
-    limits: Object.entries(constraints).flatMap(([name, value]) =>
-      isRecord(value)
-        ? [
-            {
-              name,
-              tight: value.tight === true,
-              slack: numberOrNull(value.slack) ?? null,
-              dual: numberOrNull(value.dual) ?? null,
-            },
-          ]
-        : [],
-    ),
+    limits: limitsOf(summary.constraints),
   };
 }
 
@@ -443,6 +455,8 @@ export interface FrontPoint {
   /** Each value's half-width: a search's confirmed estimate; `null` for a plan's value. */
   halfWidths: (number | null)[];
   variables: [string, number][];
+  /** A plan's limits; `null` where the run did not keep them (issue 1026), and for a search. */
+  limits: PlanLimit[] | null;
   /** Whether the solve that gave a plan proved it; one stopped at a limit is kept (issue 814). */
   proven: boolean;
 }
@@ -485,6 +499,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
         values: values as number[],
         halfWidths: values.map(() => null),
         variables: Object.entries(numbersOf(point.variables)),
+        limits: Array.isArray(raw.constraints) ? limitsOf(raw.constraints[index]) : null,
         proven: provenAt(raw.proven, index),
       },
     ];

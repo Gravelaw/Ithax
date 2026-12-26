@@ -114,13 +114,14 @@ describe("pointing at a chart", () => {
     light.listen((row) => {
       lit.row = row;
     });
+    const picked: number[] = [];
     const { getByRole } = render(
       <SettingsProvider
         client={new FakeService().client()}
         initial={SETTINGS}
         root={document.createElement("div")}
       >
-        <Chart draw={noted} label="Chart" light={light} />
+        <Chart draw={noted} label="Chart" light={light} onPick={(row) => picked.push(row)} />
       </SettingsProvider>,
     );
     const element = getByRole("img");
@@ -151,6 +152,16 @@ describe("pointing at a chart", () => {
       }
     }
     expect(wrong).toEqual([]);
+    // A press picks the row that is lit, and one off the chart picks none (issue 1026).
+    const press = (zrX: number, zrY: number) => {
+      for (const name of ["mousemove", "mousedown", "mouseup", "click"])
+        pointer.dispatch(name, { zrX, zrY });
+    };
+    press(WIDTH / 2, HEIGHT / 2);
+    expect(picked).toEqual([lit.row]);
+    light.set(null, "chart");
+    press(1, 1);
+    expect(picked).toHaveLength(1);
     expect(rows.size).toBeGreaterThan(1);
   });
 });

@@ -534,6 +534,61 @@ test("a plan of 800 decisions is read on a short page (issue 693)", async ({ pag
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
+test("a plan of a trade-off is chosen by its point or its row (issue 1026)", async ({
+  page,
+  service,
+}) => {
+  const model = example("examples", "walkthrough", "trade-off", "model.json");
+  await openProject(page, service, "Two goals", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const plan = page.getByRole("heading", { name: /for the main goal$|of the trade-off$/ });
+  await expect(plan).toHaveText("The best plan for the main goal");
+  // The front's worst main goal comes first: 3 of x and no y.
+  await page.getByRole("button", { name: "Plan 1", exact: true }).click();
+  await expect(plan).toHaveText("Plan 1 of the trade-off");
+  await expect(page.getByRole("row", { name: /^x 3$/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^second Yes 0/ })).toBeVisible();
+  // Its last point is at the chart's top left: no x and 2 of y.
+  const chart = page.getByRole("img", { name: /^The plans of the front/ });
+  await chart.hover({ position: { x: 60, y: 40 } });
+  await chart.click({ position: { x: 60, y: 40 } });
+  await expect(plan).toHaveText("Plan 5 of the trade-off");
+  await expect(page.getByRole("row", { name: /^y 2$/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^first Yes 0/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^second No 3/ })).toBeVisible();
+  const axe = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test("the headline is there while the tables are still read (issue 679)", async ({
+  page,
+  service,
+}) => {
+  let letGo = (): void => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route("**/tables/**", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openProject(page, service, "Shop", example("examples", "coffee_shop.json"));
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.locator(".headline-card")).toBeVisible();
+  const wait = page.getByRole("rowheader", { name: "till: average wait" });
+  await expect(wait).toBeVisible();
+  await expect(page.getByText("Reading the repeat runs…")).toBeVisible();
+  const before = await wait.boundingBox();
+  letGo();
+  await expect(page.getByRole("button", { name: /^Show all [\d,]+ values$/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Over time/ })).toBeVisible();
+  expect(await wait.boundingBox()).toEqual(before);
+});
+
 test("a Pareto search's run shows its front, every till on it (issue 400)", async ({
   page,
   service,

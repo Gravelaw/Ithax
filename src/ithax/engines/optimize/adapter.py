@@ -207,8 +207,9 @@ class HighsAdapter:
     def _trade_off(
         self, program: LinearProgram, options: Mapping[str, object], cancel: CancelToken
     ) -> dict[str, Any]:
-        """The front of ``program``'s trade-off (#349), for ``summary.json``: ``proven`` for
-        each point of ``front``, and how many solves it is short of (#814)."""
+        """The front of ``program``'s trade-off (#349), for ``summary.json``: ``proven`` and
+        the limits (#1026) of each point of ``front``, and how many solves it is short of
+        (#814)."""
         from ithax.engines.optimize.front import front
 
         assert program.trade_off is not None
@@ -223,6 +224,14 @@ class HighsAdapter:
                 for point in points
             ],
             "proven": [point.proven for point in points],
+            "constraints": [
+                {
+                    item.id: {"tight": is_tight(slack), "slack": slack}
+                    for item in program.constraints
+                    if (slack := point.slacks.get(item.id)) is not None
+                }
+                for point in points
+            ],
             "stopped": sum(stopped),
         }
 

@@ -39,10 +39,13 @@ export function OverTimeValues({
   client,
   rid,
   replications,
+  isReady,
 }: {
   client: ApiClient;
   rid: string;
   replications: readonly TableRow[] | null;
+  /** Whether `replications` were read, or refused: they tell which values to ask for. */
+  isReady: boolean;
 }) {
   const [names, setNames] = useState<ApiResult<TableRow[]> | null>(null);
   const [picked, setPicked] = useState("");
@@ -54,7 +57,7 @@ export function OverTimeValues({
   const missing = metric !== "" && read[metric] === undefined && refused === null;
 
   useEffect(() => {
-    if (names !== null) return;
+    if (names !== null || !isReady) return;
     let open = true;
     void client.getTable(rid, "timeseries", namesPart(replications)).then((result) => {
       if (open) setNames(result);
@@ -62,7 +65,7 @@ export function OverTimeValues({
     return () => {
       open = false;
     };
-  }, [client, rid, replications, names]);
+  }, [client, rid, replications, names, isReady]);
   useEffect(() => {
     if (!missing) return;
     let open = true;
@@ -81,21 +84,24 @@ export function OverTimeValues({
     };
   }, [client, rid, metric, points, missing, picked]);
 
-  // The button that asks again goes away, so the list of values takes its focus.
+  // The button that asks again goes away, so the list of values takes its focus, and a button
+  // that comes back in the list's place takes it again.
   const list = useRef<HTMLSelectElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   const isAsked = useRef(false);
+  const isRefused = names !== null && names.kind !== "ok";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each is a time that one goes away
   useEffect(() => {
-    if (!isAsked.current || list.current === null) return;
-    isAsked.current = false;
-    list.current.focus();
-  });
+    if (!isAsked.current || document.activeElement !== document.body) return;
+    (list.current ?? again.current)?.focus();
+  }, [isRefused, refused]);
 
   if (names !== null && names.kind !== "ok") {
     const onAgain = () => {
       isAsked.current = true;
       setNames(null);
     };
-    return <Refused result={names} onAgain={onAgain} />;
+    return <Refused result={names} onAgain={onAgain} again={again} />;
   }
   if (names !== null && metrics.length === 0) return null;
   return (
@@ -123,11 +129,19 @@ function dataOf(result: ApiResult<TableRow[]> | null): TableRow[] | null {
 }
 
 /** Why nothing was read, which may pass, as when other files are being read. */
-function Refused({ result, onAgain }: { result: ApiResult<TableRow[]>; onAgain: () => void }) {
+function Refused({
+  result,
+  onAgain,
+  again,
+}: {
+  result: ApiResult<TableRow[]>;
+  onAgain: () => void;
+  again?: RefObject<HTMLButtonElement | null>;
+}) {
   return (
     <>
       <ServiceProblem result={result} />
-      <button type="button" className="secondary" onClick={onAgain}>
+      <button ref={again} type="button" className="secondary" onClick={onAgain}>
         Read the values again
       </button>
     </>

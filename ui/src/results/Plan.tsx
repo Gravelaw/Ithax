@@ -4,7 +4,7 @@
  * each in a table that is read a page at a time.
  */
 
-import { useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Finding, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { Chart } from "../charts/Chart";
@@ -12,20 +12,29 @@ import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
 import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
+import { frontCell, frontName, pointName } from "./front";
 import { type PagedColumn, PagedTable } from "./PagedTable";
-import { noiseOf, type Solution, solutionOf, tradeOffOf } from "./summary";
+import {
+  type FrontPoint,
+  noiseOf,
+  type PlanLimit,
+  type Solution,
+  solutionOf,
+  type TradeOff,
+  tradeOffOf,
+} from "./summary";
+import { Front } from "./TradeOffFront";
 
 interface Decision {
   name: string;
   value: number;
 }
-type Limit = Solution["limits"][number];
 
 const decisionColumns = (noise: number): PagedColumn<Decision>[] => [
   { heading: "Value", value: ({ value }) => value, text: ({ value }) => planNumber(value, noise) },
 ];
 
-const limitColumns = (noise: number): PagedColumn<Limit>[] => [
+const limitColumns = (noise: number): PagedColumn<PlanLimit>[] => [
   {
     heading: "Fully used?",
     value: ({ tight }) => (tight ? 1 : 0),
@@ -65,7 +74,15 @@ export function goalOf(findings: readonly Finding[]): string | null {
   return typeof goal === "string" ? goal : null;
 }
 
-export function Plan({
+/** A point of the front as the solution that its plan is; its solve gives no duals. */
+function solutionAt({ proven, values, variables, limits }: FrontPoint): Solution {
+  const status = proven ? "optimal" : "feasible";
+  return { status, objective: values[0] ?? null, variables, limits: limits ?? [] };
+}
+
+/** An optimization's plan, and with several goals the trade-off that others are picked from
+ * (issue 1026). */
+export function Plans({
   summary,
   goal,
   onModel,
@@ -74,8 +91,98 @@ export function Plan({
   goal: string | null;
   onModel: () => void;
 }) {
+  const tradeOff = useMemo(() => tradeOffOf(summary), [summary]);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const point = chosen === null ? undefined : tradeOff?.points[chosen];
+  const solution = useMemo(
+    () => (point === undefined ? solutionOf(summary) : solutionAt(point)),
+    [summary, point],
+  );
+  if (tradeOff === null || tradeOff.points.length === 0) {
+    return (
+      <Plan heading={planHeading(solution.status)} solution={solution}>
+        <PlanGoal solution={solution} goal={goal} onModel={onModel} />
+      </Plan>
+    );
+  }
+  const main = `${planHeading(solution.status)} for the main goal`;
+  return (
+    <>
+      <Front tradeOff={tradeOff} choice={{ chosen, onChoose: setChosen }} />
+      {chosen === null || point === undefined ? (
+        <Plan heading={main} solution={solution}>
+          <PlanGoal isOneOfMany solution={solution} goal={goal} onModel={onModel} />
+        </Plan>
+      ) : (
+        <Plan heading={`${pointName(tradeOff, chosen)} of the trade-off`} solution={solution}>
+          <p>{pointText(tradeOff, point)}</p>
+          <button type="button" className="secondary" onClick={() => setChosen(null)}>
+            Show the best plan for the main goal
+          </button>
+        </Plan>
+      )}
+    </>
+  );
+}
+
+function pointText(tradeOff: TradeOff, point: FrontPoint): string {
+  const values = tradeOff.objectives.map(
+    (_, column) => `${frontName(tradeOff, column)} ${frontCell(tradeOff, point, column)}`,
+  );
+  const kept = point.limits === null ? " This run did not keep the limits of each plan." : "";
+  return `It reaches ${values.join(", ")}.${point.proven ? "" : " It is not proven the best."}${kept}`;
+}
+
+/** What the plan reaches, or why there is none. */
+function PlanGoal({
+  solution,
+  goal,
+  isOneOfMany = false,
+  onModel,
+}: {
+  solution: Solution;
+  goal: string | null;
+  /** Whether the plan is one of a trade-off, so that the goal is not its only one. */
+  isOneOfMany?: boolean;
+  onModel: () => void;
+}) {
+  const noise = noiseOf(solution);
+  const why = own<string>(NO_PLAN, solution.status);
+  return (
+    <>
+      {why === undefined ? null : (
+        <>
+          <p>{why}</p>
+          <button type="button" className="secondary" onClick={onModel}>
+            Go to the model
+          </button>
+        </>
+      )}
+      <p>
+        {why === undefined ? (
+          <>
+            {goal === null
+              ? "Goal:"
+              : `The ${isOneOfMany ? "main goal" : "goal"} is ${goal}. This plan reaches`}{" "}
+            {solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}.{" "}
+          </>
+        ) : null}
+        Status: <span className="mono">{solution.status}</span>.
+      </p>
+    </>
+  );
+}
+
+function Plan({
+  heading,
+  solution,
+  children,
+}: {
+  heading: string;
+  solution: Solution;
+  children: ReactNode;
+}) {
   const light = useRowLight();
-  const solution = useMemo(() => solutionOf(summary), [summary]);
   const decisions = useMemo(
     () => solution.variables.map(([name, value]): Decision => ({ name, value })),
     [solution],
@@ -92,30 +199,12 @@ export function Plan({
   const drawn = useMemo(() => drawnDecisions(solution), [solution]);
   const draw = useMemo(() => decisionsOption(solution, drawn), [solution, drawn]);
   const leftOut = leftOutText(drawn);
-  const hasOthers = tradeOffOf(summary) !== null;
-  const why = own<string>(NO_PLAN, solution.status);
   return (
     <>
-      <h2 className="heading">{planHeading(solution.status)}</h2>
-      {why === undefined ? null : (
-        <>
-          <p>{why}</p>
-          <button type="button" className="secondary" onClick={onModel}>
-            Go to the model
-          </button>
-        </>
-      )}
-      <p>
-        {why === undefined ? (
-          <>
-            {goal === null
-              ? "Goal:"
-              : `The ${hasOthers ? "main goal" : "goal"} is ${goal}. This plan reaches`}{" "}
-            {solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}.{" "}
-          </>
-        ) : null}
-        Status: <span className="mono">{solution.status}</span>.
-      </p>
+      <h2 className="heading" aria-live="polite">
+        {heading}
+      </h2>
+      {children}
       {drawn.rows.length > 1 ? (
         <figure className="result-chart">
           <figcaption className="subheading">Decisions</figcaption>

@@ -191,6 +191,11 @@ export function frontSummary(): Summary {
     trade_off: {
       method: "epsilon_constraint",
       objectives: ["objective", "y_goal"],
+      constraints: [
+        { reach: { tight: true, slack: 0 }, room: { tight: false, slack: 4 } },
+        { reach: { tight: true, slack: 0 }, room: { tight: false, slack: 2.5 } },
+        { reach: { tight: false, slack: 2 }, room: { tight: true, slack: 0 } },
+      ],
       front: [
         { objective: 3, y_goal: 0, variables: { x: 3, y: 0 } },
         { objective: 1.5, y_goal: 0.5, variables: { x: 1.5, y: 0.5 } },

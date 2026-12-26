@@ -35,7 +35,7 @@ import itertools
 import math
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
 
@@ -69,6 +69,8 @@ class Point:
     variables: Mapping[str, float]
     #: Whether HiGHS proved the solves that gave it; one stopped at a limit is kept (#814).
     proven: bool = True
+    #: Each of the model's limits' room left at the plan (#1026).
+    slacks: Mapping[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -173,7 +175,8 @@ def _point(goals: Sequence[Goal], outcome: Outcome, proven: bool = True) -> Poin
     found = outcome.values
     values = {g.id: clean(_value(g.linear, found), size(g.linear, found)) for g in goals}
     plan = MappingProxyType(dict(outcome.values))
-    return Point(MappingProxyType(values), plan, proven=proven and outcome.status == "optimal")
+    proven = proven and outcome.status == "optimal"
+    return Point(MappingProxyType(values), plan, proven, MappingProxyType(outcome.slacks))
 
 
 def _payoff(
