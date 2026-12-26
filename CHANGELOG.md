@@ -37,6 +37,10 @@ Python package (owner decision F7, 2026-11-13).
   words what its answer does not show (#948, #949, #950).
 - A calculator's lists are filled from the columns of a CSV, Excel or Parquet file, and a control
   chart is drawn above its table (#951).
+- Calculators for **machine parts and rolling**: whether a shaft outlasts its load and the smallest
+  diameter that does, whether a bolted joint stays closed and its bolt holds, whether the teeth of
+  spur gears hold and how long they last, and the force, torque and power of a cold rolling pass
+  against what the mill can give (#988, #989, #990, #991).
 - A server can learn: with a `learning_rate`, each doubling of the items it has started
   multiplies its service time by that rate (format 0.19) (#781).
 - Results name a stock that falls below zero, and when, unless it is marked with

@@ -1,10 +1,10 @@
 # Spec 6: Physics Platform
 
-> Version 0.3 · detailed from the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.4 · detailed from the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 3 builds the shared services every physics solver needs once, then adds solver families one annex at a time. The shared services are the larger half of the work.
 
-> **Warning: proposed, not yet specified.** Version 0.3 is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
+> **Warning: proposed, not yet specified.** Version 0.4 is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts. No section of this version is Specified.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on the owner decision it names ("Owner decisions" below). A default that applies unanswered makes a section Specified only once its Phase 3 milestone exists and the session starting that milestone has checked it against the code.
 > - **Open:** not yet detailed, because an engine has not run, a source has not been read, or an annex spec must define it.
@@ -499,7 +499,7 @@ Ten blocking questions, each filed as an "Owner decision" GitHub issue on 2026-1
 
 The milestones are the build guide's, approved by the owner (#942). M37 was P3-1, M45 holds P3-2 and the first of annex A's benchmarks from P3-3 (M47 and M48 hold the rest), M46 holds the STEP import and the viewer of P3-4, and P3-5 waits on #941 with the profiles and spectra of P3-4 (`docs/decisions/2026-12-25-every-domain-planned.md`).
 
-- [ ] (M37) Each rolling calculator reproduces a published worked example. An implicit one names its unknown and its bracket, and reports no sign change as an issue (rule 7).
+- [x] (M37) Each rolling calculator reproduces a published worked example. An implicit one names its unknown and its bracket, and reports no sign change as an issue (rule 7). Evidence, in `tests/calculators/test_rolling.py`: `test_the_cold_pass_of_the_course`, `test_the_flattened_rolls_of_the_paper` and `test_the_neutral_point_of_the_lecture`. None is implicit: the flattened radius is a closed form.
 - [ ] (#993, after M26) The Sketch rolling template runs a single-stand cold flat pass, its what-ifs and a pass-schedule optimisation, and states its scope: cold flat rolling, Coulomb friction, one stand, no coil winding. It ships no third-party flow-stress table until #312 is decided; the user enters the values.
 
 - [ ] (M46) A STEP part is imported, regions named, meshed and viewed without leaving the app.
@@ -538,11 +538,15 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 Unreleased:
 
-- 2026-12-25, M37 (#987; `docs/decisions/2026-12-25-m37-calculators.md`): the first form of the rolling case has the flattened roll and not the inlet film; the Sketch rolling template's row is #993's, after M26.
 - 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): the guide's milestones replace #315's placeholders, and M51 may start before the Phase 2 release.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
+
+2026-12-26, version 0.4, M37 closed (#992):
+
+- 2026-12-26, M37 closed (#992): the acceptance row of the rolling calculators names its tests.
+- 2026-12-25, M37 (#987; `docs/decisions/2026-12-25-m37-calculators.md`): the first form of the rolling case has the flattened roll and not the inlet film; the Sketch rolling template's row is #993's, after M26.
 
 2026-12-04, review of #319, a reading (not an owner decision): "Generated names" gives each name built from a spec 1 identifier (`r_<id>`, `region_<id>`) its own grammar and limit, at most 66 and 71 characters. The array route accepts exactly those grammars, an engine with a shorter limit gets a hashed name derived from the id, and two acceptance rows use a 64-character region id.
 

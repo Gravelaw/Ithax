@@ -1,6 +1,6 @@
 # Spec 7: Physics and Forces Catalogue
 
-> Version 0.3 · engine assignments checked by the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.4 · engine assignments checked by the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 This is the master list of physical effects the product will offer, the standard model for each, and the engine that provides it. Each entry becomes a selectable physics option in the model file (spec 6 "Model file for physics domains").
 
@@ -257,10 +257,10 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 ## Acceptance tests
 
-- [ ] (M37) Each calculator of machine parts and rolling reproduces its published worked example ("Calculators of machine parts and rolling").
-- [ ] (M37) The smallest diameter that `shaft_fatigue` gives has the safety asked for, and one a little smaller has not.
-- [ ] (M37) Every answer of an M37 calculator says in plain words what it does not show, and none says that a standard is met.
-- [ ] (M37) A user fills in, runs and reads each M37 calculator in the interface, and an assistant gets the same answer through MCP.
+- [x] (M37) Each calculator of machine parts and rolling reproduces its published worked example ("Calculators of machine parts and rolling"). Evidence, in `tests/calculators/`: `test_the_shaft_of_the_nasa_report` (`test_shafts.py`); `test_the_stiffness_of_the_nasa_joint`, `test_the_loads_of_the_nasa_joint` and `test_the_preload_of_a_torque` (`test_bolts.py`); `test_the_gears_of_the_lecture_in_bending`, `test_the_gears_of_the_lecture_in_contact` and `test_the_gear_tooth_of_the_nasa_report` (`test_gears.py`); `test_the_cold_pass_of_the_course`, `test_the_flattened_rolls_of_the_paper` and `test_the_neutral_point_of_the_lecture` (`test_rolling.py`).
+- [x] (M37) The smallest diameter that `shaft_fatigue` gives has the safety asked for, and one a little smaller has not. Evidence: `test_the_smallest_diameter_has_the_safety_and_a_smaller_one_has_not` in `tests/calculators/test_shafts.py`.
+- [x] (M37) Every answer of an M37 calculator says in plain words what it does not show, and none says that a standard is met. Evidence: `test_an_answer_says_what_it_does_not_show` in `tests/calculators/test_calculators.py`; `test_no_standard_is_claimed_and_a_long_life_is_qualified` in `test_shafts.py` for the shaft, and for the other four their words, read at the close (#992).
+- [x] (M37) A user fills in, runs and reads each M37 calculator in the interface, and an assistant gets the same answer through MCP. Evidence: `every calculator answers its published worked example` in `ui/e2e/calculators.spec.ts`, and `test_each_calculator_answers_the_same_through_the_route_and_through_mcp` in `tests/mcp/test_mcp_write_tools.py`.
 - [ ] Each entry whose status is `adapter built` or `verified` maps to its id as a schema option, the adapter or calculator that provides it, and at least one benchmark. A test checks this over the catalogue data file (`src/ithax/physics/catalogue.json`, checked against this spec's tables as `tests/test_phase_2_milestones.py` checks the milestone table).
 - [ ] An entry id never changes once a model file can name it (`tests/compat/`).
 - [ ] Selecting an entry in the app prompts for its required material properties and nothing else.
@@ -272,11 +272,15 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 
 Unreleased:
 
+- 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`): the Rolling group is M37, and M38 builds the first calculators for alloys and gases.
+
+2026-12-26, version 0.4, M37 closed (#992):
+
+- 2026-12-26, M37 closed (#992): the acceptance rows of M37 name their tests.
 - 2026-12-25, `shaft_fatigue` (#988) and `bolted_joint` (#989) built.
 - 2026-12-26, `cold_rolling` (#991) built: its verdict names what is not enough, the mill's force or power where given, or friction; a contact longer than half the roll's radius is refused.
 - 2026-12-26, `gear_strength` and `gear_life` (#990) built: what decides `gear_strength` is what limits the power, and `gear_life` refuses teeth that interfere or come to a point.
 - 2026-12-25, M37's calculators named with their examples (#987; `docs/research/m37-machine-parts.md`, `docs/decisions/2026-12-25-m37-calculators.md`): "Calculators of machine parts and rolling" is added, with ten benchmarks and four acceptance rows; the rows of machine elements and rolling that it builds name their models.
-- 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`): the Rolling group is M37, and M38 builds the first calculators for alloys and gases.
 
 2026-12-04, owner decisions by the owner's delegated judge (#121):
 
