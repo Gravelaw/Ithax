@@ -54,3 +54,4 @@ planned all of them, and studied AnyLogic, FlexSim, Simul8 and Modelica tools fo
 None. Each package is recorded when its milestone adds it (`2026-12-25-base-packages-and-add-ons.md`).
 
 - 2026-12-25: the owner approved the plan and its start beside release 1.0 (#942): `2026-12-25-new-domains-start-now.md`.
+- 2026-12-26: M35 starts once M21a closes, before the beta: `2026-12-26-m35-before-the-beta.md`.
