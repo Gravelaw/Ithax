@@ -33,16 +33,19 @@ export function useNaming(isOn: boolean, model: Model, selected: readonly string
     press: (event: MouseEvent): boolean => {
       named.current = false;
       const field = document.activeElement?.closest(".expression");
-      if (!isOn || !field || event.button !== 0 || !takesName(field)) return false;
+      if (!isOn || !field || event.button !== 0) return false;
       const node = (event.target as Element).closest<HTMLElement>(".react-flow__node");
       const id = node?.dataset.id;
       if (id === undefined || !components(model).some((item) => item.id === id)) return false;
+      // An expression cannot use the item it belongs to, the one the side panel shows: a press on
+      // that one leaves the field as it is.
+      const own = selected.includes(id);
+      if (!own && !takesName(field)) return false;
       // The focus stays in the field, and the item is neither dragged nor selected.
       event.preventDefault();
       event.stopPropagation();
       named.current = true;
-      // An expression cannot use the item it belongs to, the one the side panel shows.
-      if (!selected.includes(id)) field.dispatchEvent(new CustomEvent(NAME_EVENT, { detail: id }));
+      if (!own) field.dispatchEvent(new CustomEvent(NAME_EVENT, { detail: id }));
       return true;
     },
     click: (event: MouseEvent) => {
