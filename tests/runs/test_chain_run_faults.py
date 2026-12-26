@@ -78,6 +78,8 @@ def test_an_unchanged_upstream_is_reused_and_a_changed_record_is_not(tmp_path: P
         {"state": "cancelled"},
         {"experiment_id": "other"},
         {"product_version": "0.0.0"},
+        {"code_sha256": "0" * 64},
+        {"code_sha256": None},
         {"generator": {"name": "PCG64DXSM", "numpy_version": "0.0.0"}},
         {"optimizer": {"name": "optuna", "version": "0.0.0"}},
     ],
@@ -86,6 +88,8 @@ def test_an_unchanged_upstream_is_reused_and_a_changed_record_is_not(tmp_path: P
         "cancelled",
         "another experiment",
         "another Ithax",
+        "another build of Ithax",
+        "a build that recorded no digest",
         "another numpy",
         "another optimizer",
     ],
@@ -400,6 +404,19 @@ def test_unreadable_results_of_a_member_nothing_feeds_from_are_not_needed(
 
     target, made = wrapping(tmp_path, then_lose_results)
     assert chain_run(tmp_path, chain_file(), target).execute() == "done"
+
+
+def test_unreadable_results_of_a_member_that_feeds_another_fail_the_chain(tmp_path: Path) -> None:
+    def then_lose_results(member: LocalRun) -> JobState:
+        state = member.execute()
+        (member.folder / "summary.json").write_bytes(b'{"scenarios": NaN}')
+        return state
+
+    target, _ = wrapping(tmp_path, then_lose_results)
+    chain = chain_run(tmp_path, chain_file(), target)
+    assert chain.execute() == "failed"
+    assert chain.manifest["error"]["code"] == "E422"
+    assert "its results cannot be read" in chain.manifest["error"]["message"]
 
 
 @pytest.mark.parametrize(

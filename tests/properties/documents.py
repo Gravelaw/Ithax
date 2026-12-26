@@ -723,10 +723,12 @@ def _hosts_check(raw: bytes) -> bool:
 
 def _hosts_checks() -> tuple[bytes, ...]:
     import ithax
+    from ithax.code_digest import code_sha256
 
     adapter = installed_adapters()["simpy"]
     answer = {
         "product_version": ithax.__version__,
+        "code_sha256": code_sha256(),
         "engines": {adapter.name: adapter.version},
         "cores": HOST_CORES,
     }
