@@ -72,10 +72,10 @@ class Estimate:
 ROUNDING = 1e-12
 
 
-def estimate(values: Iterable[float], confidence: float, size: float = 0.0) -> Estimate:
+def estimate(values: Iterable[float], confidence: float) -> Estimate:
     """The mean of ``values`` and its half-width at ``confidence``, NaN values left out. A
-    half-width that is only a rounding, of the mean or of numbers as large as ``size`` that the
-    values were made of, is 0 (#1056)."""
+    half-width that is only a rounding of the mean is 0 (#1056): no larger one, so that what is
+    not separated never becomes so."""
     kept = [value for value in values if not math.isnan(value)]
     n = len(kept)
     if n == 0:
@@ -84,15 +84,13 @@ def estimate(values: Iterable[float], confidence: float, size: float = 0.0) -> E
     if n == 1:
         return Estimate(mean, None, 1)
     half_width = t_quantile(confidence, n) * statistics.stdev(kept) / math.sqrt(n)
-    is_rounding = half_width <= ROUNDING * max(abs(mean), size)
-    return Estimate(mean, 0.0 if is_rounding else half_width, n)
+    return Estimate(mean, 0.0 if half_width <= ROUNDING * abs(mean) else half_width, n)
 
 
 def paired(after: Mapping[int, float], before: Mapping[int, float], confidence: float) -> Estimate:
     """The mean of ``after`` minus ``before`` over the replications where both hold a number
     (spec 2 "Between scenarios"). Two that differ by a rounding only are equal (#1056)."""
     differences: list[float] = []
-    size = 0.0
     for rep in sorted(after.keys() & before.keys()):
         one, two = after[rep], before[rep]
         if math.isnan(one) or math.isnan(two):
@@ -100,8 +98,7 @@ def paired(after: Mapping[int, float], before: Mapping[int, float], confidence: 
         larger = max(abs(one), abs(two))
         is_equal = math.isfinite(larger) and abs(one - two) <= ROUNDING * larger
         differences.append(0.0 if is_equal else one - two)
-        size = max(size, larger)
-    return estimate(differences, confidence, size if math.isfinite(size) else 0.0)
+    return estimate(differences, confidence)
 
 
 @dataclass(frozen=True)

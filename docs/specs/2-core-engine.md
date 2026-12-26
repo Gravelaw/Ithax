@@ -357,7 +357,7 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
   The half-width is t(1 − (1 − confidence)/2, n − 1) times the sample standard deviation of the replication means (n − 1 denominator), divided by √n.
   The t quantile comes from `scipy.stats.t.ppf`; no table is hard-coded.
   A half-width of at most 10⁻¹² of the mean is the rounding of the numbers and not a spread, so it is 0.
-  Between scenarios and between the settings of a search, two values that differ by at most 10⁻¹² of the larger are equal, and a half-width of at most 10⁻¹² of the largest value is 0 (#1056).
+  Between scenarios and between the settings of a search, two values that differ by at most 10⁻¹² of the larger are equal (#1056).
   Per-replication statistics are the adapter's; this across-replication line is computed by the experiment manager for every adapter.
 - A replication value that is NaN (a mean over no items, above) is left out: the mean and half-width are over the n values that remain, with t at n − 1 degrees of freedom, and `summary.json` reports n with each metric (spec 1 "Run folder and results").
   With n = 1 the half-width is undefined, and with n = 0 the mean too; an undefined value is written `null`.
@@ -995,7 +995,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-26, a rounding is no spread (#1056, M21a): "Statistic definitions", a half-width of at most 10⁻¹² of the mean, or of the values that are compared, is 0, and so is such a difference.
+- 2026-12-26, a rounding is no spread (#1056, M21a): "Statistic definitions", a half-width of at most 10⁻¹² of the mean is 0, and two values that differ by at most 10⁻¹² are equal.
 - 2026-12-26, the limits of each plan of a trade-off (#1026, M21a; `docs/decisions/2026-12-26-a-plan-of-the-trade-off.md`): "Several objectives" adds `constraints` to `trade_off`.
 - 2026-12-26, percentiles and the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): the new section "Percentiles" defines `.p50`, `.p90`, `.p95` and `.max` for waits and times in the system; "Block reference" gives `server` and `queue` a `wait_target` and `sink` a `time_target` (format 0.23), whose shares are `.within_target`; "Statistic definitions" adds them, `model.wip.start` and `model.wip.end`; "Benchmark definitions" adds the overloaded day and the M/M/1 percentiles.
 - 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them, `<server>.utilization.working` and `<sink>.items`; "Benchmark definitions" adds the blocked line.
