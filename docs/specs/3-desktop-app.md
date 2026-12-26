@@ -712,7 +712,7 @@ One row per `domain` the service takes (`POST /v1/projects`), with how the Canva
 | `optimization` | A Table view and a Diagram view | In the Table view | Built (M9) |
 | `system_dynamics` | A stock-and-flow diagram | On the canvas and in the side panel | Built (#585) |
 | `agent` | Populations with their states and transitions | On the canvas and in the side panel | Built (#586) |
-| `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is built last there and does not gate its close (#588) |
+| `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is planned in M23b (#588) |
 | `physical` (M25), `multibody` (M25a) | The read-only outline, until each has a notation | Not in the interface until then | Not built, and the service does not take them yet; each notation is written with its domain's milestone (spec 5 "New engine adapters") |
 | Any other domain | The read-only outline | Not in the interface | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
 
@@ -1658,4 +1658,5 @@ Unreleased:
   The top bar has no room for its text beside Run at 1,280 px, so Run names the number when the pointer is on it (reading).
   Version 1.49.
 - 2026-12-26, M23a's stabilisation (#1004): the M23a rows of "Acceptance tests" name their tests; "Canvas behaviour", Positions, says what a screen reader hears of a reference line.
+- 2026-12-26, M23a's close (#538): "Domains the interface opens" says that the drawing of a chain (#588) is planned in M23b.
   Version 1.49.
