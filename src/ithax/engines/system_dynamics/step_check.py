@@ -68,6 +68,9 @@ Terms = tuple[Mapping[str, float], float]
 MOST = 100
 #: The step a rate of change is followed closely at: a tenth of the time it works in.
 CLOSE = 0.1
+#: Two times closer than this share of the later one are one time written in two ways, such as
+#: ``$start + $duration`` beside 0.8.
+SAME_TIME = 1e-9
 _SHOWN = 3
 
 
@@ -137,14 +140,14 @@ def unseen(
 ) -> tuple[float, float] | None:
     """The first stretch of the run, from and to, between two times at which ``expression``
     changes, that no step of length ``half`` falls in: neither run then computes the value it
-    has there. ``None`` when each stretch has one."""
+    has there; or the one time of an ``==`` or ``!=``, given twice. ``None`` when each has one."""
     edges = sorted(_edges(expression, parameter), key=lambda edge: edge.time)
     inside = [edge for edge in edges if 0 <= edge.time <= length]
     for edge in inside:
         if edge.only and not _seen(edge.time, True, edge.time, True, half):
             return edge.time, edge.time
-    for start, end in pairwise(inside):
-        if start.time < end.time and not _seen(
+    for start, end in pairwise(edge for edge in inside if not edge.only):
+        if end.time - start.time > SAME_TIME * end.time and not _seen(
             start.time, start.with_later, end.time, not end.with_later, half
         ):
             return start.time, end.time
@@ -205,26 +208,45 @@ def _edge(node: Comparison, parameter: Callable[[str], float]) -> _Edge | None:
 
 def _line(expression: Expr, parameter: Callable[[str], float]) -> tuple[Fraction, Fraction] | None:
     """``expression`` as (slope, value at 0) in ``time``; ``None`` when it is no straight line
-    or names a component."""
-    if isinstance(expression, Time):
-        return Fraction(1), Fraction(0)
-    if isinstance(expression, Number | Param):
-        value = expression.value if isinstance(expression, Number) else parameter(expression.id)
-        return Fraction(0), Fraction(value)
-    if isinstance(expression, Negate):
-        line = _line(expression.operand, parameter)
-        return None if line is None else (-line[0], -line[1])
-    if not isinstance(expression, Binary):
-        return None
-    left, right = _line(expression.left, parameter), _line(expression.right, parameter)
-    if left is None or right is None:
-        return None
-    if expression.op in ("+", "-"):
-        sign = 1 if expression.op == "+" else -1
+    or names a component. Its parts are put in order with a stack and worked out from the last,
+    since a long sum is a deep tree."""
+    ordered: list[Expr] = []
+    stack = [expression]
+    while stack:  # bound: each node is taken once
+        node = stack.pop()
+        ordered.append(node)
+        if isinstance(node, Negate):
+            stack.append(node.operand)
+        elif isinstance(node, Binary):
+            stack += [node.left, node.right]
+    lines: list[tuple[Fraction, Fraction]] = []
+    for node in reversed(ordered):
+        if isinstance(node, Binary):
+            right, left = lines.pop(), lines.pop()
+            line = _joined(node.op, left, right)
+        elif isinstance(node, Negate):
+            slope, start = lines.pop()
+            line = -slope, -start
+        elif isinstance(node, Time):
+            line = Fraction(1), Fraction(0)
+        else:
+            constant = _constant(node, parameter)
+            line = None if constant is None else (Fraction(0), Fraction(constant))
+        if line is None:
+            return None
+        lines.append(line)
+    return lines[0]
+
+
+def _joined(
+    op: str, left: tuple[Fraction, Fraction], right: tuple[Fraction, Fraction]
+) -> tuple[Fraction, Fraction] | None:
+    if op in ("+", "-"):
+        sign = 1 if op == "+" else -1
         return left[0] + sign * right[0], left[1] + sign * right[1]
-    if expression.op == "*" and 0 in (left[0], right[0]):
+    if op == "*" and 0 in (left[0], right[0]):
         return left[0] * right[1] + left[1] * right[0], left[1] * right[1]
-    if expression.op == "/" and right[0] == 0 and right[1] != 0:
+    if op == "/" and right[0] == 0 and right[1] != 0:
         return left[0] / right[1], left[1] / right[1]
     return None
 
@@ -305,7 +327,7 @@ def step_issue(record: Mapping[str, Any], step: Fraction, unit: str, method: str
         parts.append(f"halving the step moves key numbers by more than 1%: {shown}{more}")
     if passed is not None:
         start, end = passed["start"], passed["end"]
-        when = f"at {start:.6g}" if start == end else f"between {start:.6g} and {end:.6g}"
+        when = _when(start, end)
         parts.append(
             f"the expression of '{passed['component']}' has a value of its own {when} {unit} in "
             f"scenario '{passed['scenario']}', and no step falls there, so it is left out"
@@ -321,13 +343,33 @@ def step_issue(record: Mapping[str, Any], step: Fraction, unit: str, method: str
             + "; and ".join(parts)
             + ("" if stopped else ".")
         ),
-        hint=(
-            "See whether the expression named has a value at every time; if it does, "
-            "the step is too long."
-            if record["share"] is None
-            else in_steps(step, unit, record["share"]) + ", and run again; the numbers can be "
-            "trusted once halving the step no longer moves them."
-        ),
+        hint=_hint(record, step, unit),
+    )
+
+
+def _when(start: float, end: float) -> str:
+    """The time or the stretch, with the fewest digits that tell its two ends apart."""
+    if start == end:
+        return f"at {start:.6g}"
+    digits = next(count for count in (6, 9, 12, 17) if f"{start:.{count}g}" != f"{end:.{count}g}")
+    return f"between {start:.{digits}g} and {end:.{digits}g}"
+
+
+def _hint(record: Mapping[str, Any], step: Fraction, unit: str) -> str:
+    passed, share = record["unseen"], record["share"]
+    if share is not None:
+        # A pulse that no step sees moves nothing when the step is halved, so that is no sign.
+        sign = "halving the step no longer moves them" if passed is None else "this warning is gone"
+        again = f"and run again; the numbers can be trusted once {sign}."
+        return f"{in_steps(step, unit, share)}, {again}"
+    if passed is not None:
+        return (
+            "A value at a single time lasts one step, however short the step is. Give it a "
+            "start and an end, as in 'if_then_else(time < 1, 0, if_then_else(time < 2, 5, 0))'."
+        )
+    return (
+        "See whether the expression named has a value at every time; if it does, "
+        "the step is too long."
     )
 
 
@@ -340,7 +382,8 @@ def as_record(
 ) -> dict[str, Any]:
     """What the run writes for ``step_issue``: the measures that moved furthest, how many
     moved, why a half-step run stopped, the stretch no step saw (``unseen``) with the share of
-    the step that would see it, and the share of the step to suggest."""
+    the step that would see it (``None`` for a single time), and the share of the step to
+    suggest."""
     ordered = sorted(found, key=lambda item: -item.share)
     shown: dict[tuple[str, str], Moved] = {}  # each measure's furthest
     for item in ordered:
@@ -348,7 +391,7 @@ def as_record(
     # A half-step run that stopped where nothing had moved or swung gives no size to go by.
     known = bool(ordered) or growth is not None
     share = share_for(growth, ordered[0].share if ordered else 0.0) if known else None
-    if passed is not None:
+    if passed is not None and passed["share"] is not None:
         share = max(share or 0, passed["share"])
     return {
         "experiment": experiment,

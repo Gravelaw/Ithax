@@ -921,7 +921,7 @@ Each notation has its own rule below.
   - *Information links* are read from the expressions each time the model changes, by whole names, and never stored (owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
     The interface does not judge an expression (it parses one only to rename inside it, as the review below does, #642): an unknown name, a syntax error and a loop are the service's issues (E403, E404, E405), shown on the field and the item.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.
-    Choosing an item while an expression field has the focus puts the item's id into that field at the caret as a draft; nothing is sent until the field is committed, which sends `set_setting`, and the draft does not outlive a change to the model shown.
+    Choosing an item while an expression field has the focus, with the caret where a name can stand (in an empty field, or after an operator, a bracket or a comma, and before another or the end), puts the item's id into that field at the caret as a draft; elsewhere, as after a finished number, it selects the item (#1025); nothing is sent until the field is committed, which sends `set_setting`, and the draft does not outlive a change to the model shown.
     Dragging from an item to another for the same is not built.
   - *Deleting a stock* sends `remove_component`.
     The confirmation lists the flows that name it and offers "Detach these flows", ticked at first, which adds `set_setting` to `null` for each end, in the same batch; left attached, each such flow shows E124 and its pipe ends broken.
@@ -997,7 +997,8 @@ None is built yet: each says its milestone, and until then the screens do as the
   A required setting that is absent is shown as "To fill in", not as an error, until the first Run attempt.
 - **An empty plan** (planned for M21c) shows a short guide to the first decision, as the blank process canvas does to the first block, and no error; its issues are listed only once the first decision exists or Run is tried.
 - **Starting values** (the first built in M23f, #1020; the rest planned for M21c).
-  A new decision of a plan is added with a lower bound of 0. An empty bound reads "no limit".
+  A new decision of a plan is added with a lower bound of 0.
+  An empty bound reads "no limit".
   A time field with no value yet offers minutes, or the unit last chosen in this model; it no longer starts at seconds.
   When a plan's result is that the goal can be improved without limit, Results name each decision that has no lower or no upper bound, read from the model.
 - **A form saves only when it is complete** (planned for M21c; the product review's "nothing invalid is saved by a single click (Search, Add objective)").
@@ -1260,6 +1261,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, a click after a finished value (#1025, M23f): "Information links", an item's id goes into an expression only where a name can stand.
 - 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Acceptance tests": a new decision's lower bound of 0 is gated by M23f (#1020), not M21c.
 - 2026-12-26, a large process run (#813, M21a): "Performance targets" gives 1,000 blocks run 30 times a time and a memory budget.
 - 2026-12-26, a new decision's lower bound (#1020, M23f): "Starting values", 0 is built and an empty bound reads "no limit".

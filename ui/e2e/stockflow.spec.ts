@@ -149,6 +149,10 @@ test("the template is built by pointer, and runs", async ({ page, service }) => 
   await expect(node(page, "elimination_flow")).toHaveClass(/selected/);
   await rate.press("Enter");
   await saved(page);
+  // After a finished value a click only selects (issue 1025).
+  await expect(rate).toBeFocused();
+  await node(page, "bag").click();
+  await expect(node(page, "bag")).toHaveClass(/selected/);
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
   await setExperiment(page, [
     ["Time unit of the model", "h"],

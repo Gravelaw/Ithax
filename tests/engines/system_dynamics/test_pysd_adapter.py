@@ -577,6 +577,35 @@ def test_a_pulse_no_step_falls_in_warns(tmp_path: Path) -> None:
     assert warnings_of(document, tmp_path / "short") == []
 
 
+@pytest.mark.parametrize(
+    "rate",
+    [
+        # 0.7 + 0.1 is a hair below 0.8, and 0.1 + 0.2 a hair above 0.3.
+        "if_then_else(time < 0.7 + 0.1, 1, 0) + if_then_else(time >= 0.8, 1, 0)",
+        "if_then_else(time <= 0.1 + 0.2, 1, 0) + if_then_else(time > 0.3, 1, 0)",
+        # A sum 1,000 levels deep on one side of a comparison.
+        "if_then_else(time < 0" + " + 0.001" * 1000 + ", 1, 1)",
+    ],
+)
+def test_one_time_written_in_two_ways_is_no_pulse(rate: str, tmp_path: Path) -> None:
+    assert warnings_of(tank(rate, time_step="0.05 s", length="2 s"), tmp_path) == []
+
+
+def test_a_value_at_one_time_is_told_to_last(tmp_path: Path) -> None:
+    """No step mends it: the value lasts one step, so its worth falls with the step."""
+    document = tank("if_then_else(time == 1.3, 5, 0)", time_step="0.25 s")
+    [warning] = warnings_of(document, tmp_path)
+    assert "'fill' has a value of its own at 1.3 s" in warning["message"]
+    assert "Give it a start and an end" in warning["hint"] and "Divide" not in warning["hint"]
+
+
+def test_a_short_pulse_s_ends_are_told_apart(tmp_path: Path) -> None:
+    rate = "if_then_else(time < 1.3, 0, if_then_else(time < 1.300001, 5, 0))"
+    [warning] = warnings_of(tank(rate, time_step="0.25 s"), tmp_path)
+    assert "between 1.3 and 1.300001 s" in warning["message"]
+    assert warning["hint"].endswith("can be trusted once this warning is gone.")
+
+
 def test_a_difference_that_is_only_rounding_does_not_warn(tmp_path: Path) -> None:
     """A flow that balances to 0 is 1e-17 at one step and 0 at the other."""
     rate = "1000 * (0.1 + 0.2 - 0.3) + if_then_else(level > 1.05, 1e-16, 0)"

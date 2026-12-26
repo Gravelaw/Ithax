@@ -15,8 +15,13 @@ describe("nameFits", () => {
     ["bag |", false],
     ["max(a, b)|", false],
     ["|990", false],
-    // A field reached with Tab has all its text chosen, and a click replaces none of it.
+    ["2 * |990", false],
+    ["max(|a, b)", false],
+    ["99[00] + x", false],
+    ["| + bag", true],
+    // A field reached with Tab has all its text chosen, and the name goes after it.
     ["[990]", false],
+    ["[2 * ]", true],
   ])("%s: %s", (shown, fits) => {
     const start = shown.search(/[[|]/);
     const text = shown.replace(/[[\]|]/g, "");

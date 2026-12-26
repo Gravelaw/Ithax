@@ -242,8 +242,7 @@ def _unseen(
     model: Model, scenario: str, value: Callable[[str], float], step: Fraction, steps: int
 ) -> dict[str, Any] | None:
     """The first stretch of time in an expression that no step falls in (#1024), and how many
-    times shorter a step puts ten in it; at a single time, one that falls on it is not promised
-    and the step is halved."""
+    times shorter a step puts ten in it: ``None`` at a single time, which no step mends."""
     trees = expressions_of(model)
     for item in model.components:
         if item.type == "stock" or item.id not in trees:
@@ -252,7 +251,7 @@ def _unseen(
         if found is not None:
             start, end = found
             width = Fraction(end) - Fraction(start)
-            share = step_share(step / width / Fraction(CLOSE)) if width else 2
+            share = step_share(step / width / Fraction(CLOSE)) if width else None
             return {
                 "component": item.id,
                 "scenario": scenario,

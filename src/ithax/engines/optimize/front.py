@@ -262,9 +262,10 @@ def _settled(
     if len(weighed) == 1:
         held = weighed[0][1]
     else:
-        # A part of the first solve's objective, which a float could hold.
+        # Part of the first solve's objective: a term may be too large that cancelled in it.
         linear = _combined([(Fraction(w) / ranges[g.id], g) for w, g in weighed])
-        assert linear is not None
+        if linear is None:
+            return _point(goals, outcome, proven=False)
         held = Goal("weighed", "minimize", MappingProxyType(linear))
     hold = _limit("trade_off_hold", held, _value(held.linear, outcome.values))
     second = _solve(program, _combined(rest), (*asked.extra, hold), solves, needed=False)

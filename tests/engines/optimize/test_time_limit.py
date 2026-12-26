@@ -307,6 +307,61 @@ def test_a_point_whose_second_solve_stops_is_kept_and_not_proven(
     assert len(whole) == 2
 
 
+@pytest.mark.parametrize("second", ["none", "worse"])
+def test_a_point_without_its_second_proof_keeps_the_first_plan(
+    second: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1021: a second solve that stops, with no plan or with one worse than the first solve's,
+    leaves the first plan, not proven. The third of five grid points is no payoff row."""
+    HighsAdapter().translate(loaded(two_goals(points=4)), None, tmp_path)
+    program = read_input(tmp_path)
+    real = solver.solve
+    asked: list[int] = []
+
+    def attempt(*given: Any, **more: Any) -> Any:
+        asked.append(1)
+        found = real(*given, **more)
+        if len(asked) <= 4 or len(asked) % 2:  # the payoff rows, and each point's first solve
+            return found
+        if second == "none":
+            raise SolverStopped("maxTimeLimit")
+        return replace(found, status="feasible", values={"x": 9.0, "y": 9.0})
+
+    monkeypatch.setattr("ithax.engines.optimize.front.solve", attempt)
+    points = front(program)
+    inner = [(point.values, point.proven) for point in points[1:-1]]
+    assert inner == [
+        ({"objective": 7.0, "other": 4.0}, False),
+        ({"objective": 5.0, "other": 5.0}, False),
+    ]
+
+
+def test_a_part_no_float_holds_leaves_the_point_not_proven(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = two_goals(points=3)
+    document["trade_off"]["method"] = "weighted_sum"
+    document["trade_off"]["objectives"].append(
+        {"id": "third", "sense": "minimize", "linear": {"x": 1}}
+    )
+    HighsAdapter().translate(loaded(document), None, tmp_path)
+    program = read_input(tmp_path)
+    settled = optimize_front._settled
+    given_back: list[bool] = []
+
+    def too_large(*given: Any) -> Any:
+        with monkeypatch.context() as patched:
+            patched.setattr(optimize_front, "_combined", lambda _: None)
+            point = settled(*given)
+        if sum(weight > 0 for weight in given[3].weights) == 2:
+            given_back.append(point.proven)
+        return point
+
+    monkeypatch.setattr(optimize_front, "_settled", too_large)
+    assert front(program)
+    assert given_back and not any(given_back)
+
+
 def test_a_payoff_row_is_proven_only_when_both_its_solves_are(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -338,8 +393,7 @@ def test_a_trade_off_starts_no_solve_after_the_run_s_time(
     kind: str, reached: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Review of PR #1015: a thousand solves of 0 s, each built first, outlasted the run.
-    Over whole numbers the second point has only the first of its two solves (#1021), so it is
-    kept and not proven."""
+    Over whole numbers the second point has only the first of its two solves (#1021)."""
     HighsAdapter().translate(loaded(two_goals(points=30, kind=kind)), None, tmp_path)
     program = read_input(tmp_path)
     clock = [0.0]
