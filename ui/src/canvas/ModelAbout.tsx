@@ -44,6 +44,8 @@ export interface LastDone {
 
 /** How long the model rests before it is asked whether it is still the one that ran. */
 const RESTS_MS = 1000;
+/** How long after an answer that failed it is asked again, twice at most. */
+const ASK_AGAIN_MS = 5000;
 
 /** The project's `done` runs in short, read again when a run of it changes; and whether the
  * model is still the one that ran, after each change of its `revision` (issue 269). */
@@ -90,15 +92,21 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
     asked.current = { run, revision };
     if (isKnown || run === "") return;
     let open = true;
-    const timer = window.setTimeout(async () => {
+    let timer = 0;
+    const ask = async (triesLeft: number) => {
       const summary = await client.getSummary(run);
-      if (!open || summary.kind !== "ok") return;
+      if (!open) return;
+      if (summary.kind !== "ok") {
+        if (triesLeft > 0) timer = window.setTimeout(ask, ASK_AGAIN_MS, triesLeft - 1);
+        return;
+      }
       setAnswer((before) =>
         before === null || before === "none" || before.run.run_id !== run
           ? before
           : { ...before, body: { ...before.body, model_changed: summary.data.model_changed } },
       );
-    }, RESTS_MS);
+    };
+    timer = window.setTimeout(ask, RESTS_MS, 2);
     return () => {
       open = false;
       window.clearTimeout(timer);

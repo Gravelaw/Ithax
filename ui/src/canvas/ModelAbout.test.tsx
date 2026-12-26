@@ -125,6 +125,30 @@ describe("the model in the side panel", () => {
     expect(fake.requested("GET", path)).toHaveLength(2);
   });
 
+  it("asks again when the question whether the model has changed fails (review)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const summary = { summary: lineSummary(), findings: LINE_FINDINGS, issues: [] };
+      const path = `/v1/runs/${RID}/summary`;
+      const fake = answered().answer(`GET ${path}`, { ...summary, model_changed: false });
+      const client = fake.client();
+      const { result, rerender } = renderHook(({ at }) => useLastDone(client, "p1", at), {
+        initialProps: { at: 1 },
+      });
+      await waitFor(() => expect(result.current.answer).not.toBeNull());
+      fake.on(`GET ${path}`, () => "unreachable");
+      rerender({ at: 2 });
+      await vi.advanceTimersByTimeAsync(1500);
+      fake.answer(`GET ${path}`, { ...summary, model_changed: true });
+      await vi.advanceTimersByTimeAsync(5500);
+      await waitFor(() =>
+        expect(result.current.answer).toMatchObject({ body: { model_changed: true } }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks again after an edit saved while the run's summary was read (review)", async () => {
     const summary = { summary: lineSummary(), findings: LINE_FINDINGS, issues: [] };
     const path = `/v1/runs/${RID}/summary`;

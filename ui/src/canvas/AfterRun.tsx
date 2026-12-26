@@ -119,24 +119,17 @@ export function AfterRunBar({
   onOption: (option: string) => void;
   onShow: (isShown: boolean) => void;
 }) {
-  if (!isShown) {
-    return (
-      <Panel position="bottom-right" className="after-run">
-        <button type="button" className="link" onClick={() => onShow(true)}>
-          Show the last run
-        </button>
-      </Panel>
-    );
-  }
   return (
-    <Panel position="bottom-right" className="after-run small">
-      <span>
-        {answer.body.model_changed === true
-          ? "The model has changed since the run of"
-          : "Showing the run of"}{" "}
-        {whenText(answer.run.created)}
-      </span>
-      {options.length > 1 ? (
+    <Panel position="bottom-right" className={isShown ? "after-run small" : "after-run"}>
+      {isShown ? (
+        <span>
+          {answer.body.model_changed === true
+            ? "The model has changed since the run of"
+            : "Showing the run of"}{" "}
+          {whenText(answer.run.created)}
+        </span>
+      ) : null}
+      {isShown && options.length > 1 ? (
         <label className="inline-field">
           <span>Option</span>
           <select value={option} onChange={(event) => onOption(event.target.value)}>
@@ -146,8 +139,9 @@ export function AfterRunBar({
           </select>
         </label>
       ) : null}
-      <button type="button" className="link" onClick={() => onShow(false)}>
-        Hide the run
+      {/* One button for both, so that it keeps the focus when it is pressed. */}
+      <button type="button" className="link" onClick={() => onShow(!isShown)}>
+        {isShown ? "Hide the run" : "Show the last run"}
       </button>
     </Panel>
   );

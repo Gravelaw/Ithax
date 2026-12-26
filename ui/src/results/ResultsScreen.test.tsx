@@ -858,6 +858,11 @@ describe("the repeat runs (issue 269)", () => {
       "about 1,600 repeat runs for default",
     );
     expect(neededText([finding], "cut.wait.mean", false)).toBe("");
+    // The number is for all the measures that the finding names (review).
+    const more = { ...finding, evidence: { ...finding.evidence, "cut.wait.mean": {} } };
+    expect(neededText([more], "cut.wait.mean", false)).toBe(
+      " To be sure enough of every measure that needs more takes about 1,600 repeat runs (see Findings).",
+    );
   });
 
   it("asks for no ranges of two repeat runs", async () => {

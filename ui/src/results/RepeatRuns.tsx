@@ -28,7 +28,7 @@ import {
   stripOption,
 } from "./runCharts";
 import { ShowAsTable } from "./ShowAsTable";
-import { keyNumbersOf, rateUnitOf, scenariosOf } from "./summary";
+import { dependsOnStep, keyNumbersOf, rateUnitOf, scenariosOf } from "./summary";
 
 /** How long a choice rests before its ranges are read, as the arrow keys pass many. */
 const SETTLED_MS = 200;
@@ -81,7 +81,7 @@ export function RepeatRuns({
           words={words}
           units={units}
           rate={rate}
-          needed={neededText(findings, metric, scenarios.length > 1)}
+          needed={dependsOnStep(summary) ? "" : neededText(findings, metric, scenarios.length > 1)}
         />
       ) : null}
       <Repeats rows={rows} units={units} />
@@ -106,9 +106,10 @@ function StripFigure({
   const draw = useMemo(() => stripOption(strip, units, rate), [strip, units, rate]);
   const title = `Each repeat run: ${words}`;
   const numbers = useMemo(
-    () => [
-      ...new Set(strip.rows.flatMap(({ runs }) => runs.map(({ replication }) => replication))),
-    ],
+    () =>
+      [
+        ...new Set(strip.rows.flatMap(({ runs }) => runs.map(({ replication }) => replication))),
+      ].sort((one, other) => one - other),
     [strip],
   );
   const values = strip.rows.map(
@@ -298,19 +299,23 @@ function Narrowed({
   );
 }
 
-/** How many repeat runs the "Not enough runs" finding asks for, where it is of this measure. */
+/** How many repeat runs the "Not enough runs" finding asks for, where it names this measure: a
+ * number for all that it names, so it says so where there are others. */
 export function neededText(
   findings: readonly Finding[],
   metric: string,
   hasOptions: boolean,
 ): string {
+  let isForMore = false;
   const wanted = findings.flatMap(({ rule, scenario, evidence }) => {
     const required = evidence.n_required;
     if (rule !== "not_enough_runs" || typeof required !== "number" || !(metric in evidence)) {
       return [];
     }
+    isForMore ||= Object.keys(evidence).length > 2;
     return [`about ${plural(required, "repeat run")}${hasOptions ? ` for ${scenario}` : ""}`];
   });
   if (wanted.length === 0) return "";
-  return ` To be sure enough takes ${wanted.join(", ")} (see Findings).`;
+  const what = isForMore ? " of every measure that needs more" : "";
+  return ` To be sure enough${what} takes ${wanted.join(", ")} (see Findings).`;
 }

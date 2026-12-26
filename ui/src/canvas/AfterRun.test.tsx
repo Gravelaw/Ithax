@@ -78,6 +78,22 @@ describe("the bar of the last run", () => {
     expect(onShow).toHaveBeenCalledWith(false);
   });
 
+  it("keeps the keyboard on the button that hides and shows (review)", async () => {
+    const shown = { answer: answer(), options: ["default"], option: "default", onOption: vi.fn() };
+    const bars = (isShown: boolean) => (
+      <ReactFlowProvider>
+        <AfterRunBar {...shown} isShown={isShown} onShow={vi.fn()} />
+      </ReactFlowProvider>
+    );
+    const { rerender } = render(bars(true));
+    await userEvent.click(screen.getByRole("button", { name: "Hide the run" }));
+    rerender(bars(false));
+    expect(screen.getByRole("button", { name: "Show the last run" })).toHaveFocus();
+    expect(screen.queryByText(/^Showing the run of/)).toBeNull();
+    rerender(bars(true));
+    expect(screen.getByRole("button", { name: "Hide the run" })).toHaveFocus();
+  });
+
   it("says that the model has changed since", () => {
     bar(["default"], { model_changed: true });
     expect(screen.getByText(/^The model has changed since the run of/)).toBeVisible();
