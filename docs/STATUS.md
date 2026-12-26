@@ -55,7 +55,7 @@ table above in its closing PR.
 | Milestone | State |
 | --- | --- |
 | M35 A new domain is a folder | Next (#901), now that M21a has closed (`docs/decisions/2026-12-26-m35-before-the-beta.md`). #816, #902 and #903 may start at once. Routing (M33) goes on after it; its core is built (#1037). |
-| M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
+| M21c First use: the answer, the words and the starting state | Started beside M21a (#1067). The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c and M21b: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603, #844, #1028, #1029, the native Windows preview (#833) and the owner's #102. |
 | M24a, M24b, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), movement, split from it (#904), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
