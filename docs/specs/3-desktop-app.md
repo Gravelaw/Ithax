@@ -1266,7 +1266,8 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 - 2026-12-26, a table by parts (#606, M21a; `docs/decisions/2026-12-26-a-table-by-parts-and-its-csv-from-a-file.md`): "Endpoints" (`GET .../tables/{name}`) adds `scenario`, `replication`, `metric`, `points`, `offset` and `limit`, and CSV without a limit on its rows, "Service rules" how that CSV is handed over; Results reads its chart over time one value at a time.
-- 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time. "Screens" 4 (Experiment) and "Endpoints" add `at_most`.
+- 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
+  "Screens" 4 (Experiment) and "Endpoints" add `at_most`.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Endpoints" adds `partial` to a run and gives such a run's summary and tables; "Run monitor" and "Results" say how they are shown.
 
 - 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Acceptance tests": a new decision's lower bound of 0 is gated by M23f (#1020), not M21c.
