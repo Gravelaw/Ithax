@@ -12,6 +12,7 @@ from ithax.calculators.comparing import COMPARE_GROUPS
 from ithax.calculators.decisions import DECISION_TREE
 from ithax.calculators.ergonomics import NIOSH_LIFTING
 from ithax.calculators.fault_trees import FAULT_TREE
+from ithax.calculators.gears import GEAR_LIFE, GEAR_STRENGTH
 from ithax.calculators.human_reliability import SPAR_H
 from ithax.calculators.inventory import NEWSVENDOR, ORDER_QUANTITY, SAFETY_STOCK
 from ithax.calculators.life_data import LIFE_DATA
@@ -56,5 +57,7 @@ _LISTED = (
     DECISION_TREE,
     SHAFT_FATIGUE,
     BOLTED_JOINT,
+    GEAR_STRENGTH,
+    GEAR_LIFE,
 )
 CALCULATORS: dict[str, Calculator] = {item.kind: item for item in _LISTED}
