@@ -875,12 +875,14 @@ GET_RUN_STATUS = ToolSpec(
     summary=(
         "Read a run's state and progress (GET /v1/runs/{run_id}). Returns {run_id, "
         "project_id, experiment_id, engine, target, state, fraction, message, created, "
-        "started, ended, replicating, error, chain, time_limit_s}: engine is {name, version} "
-        "of the engine that ran ('chain' for a chain run, whose chain lists its members in "
-        "order, each {id, experiment_id, run_id, reused}, each member an ordinary run; chain is "
-        "null for any other run); target is local (this machine) or remote; "
+        "started, ended, replicating, partial, error, chain, time_limit_s}: engine is "
+        "{name, version} of the engine that ran ('chain' for a chain run, whose chain lists its "
+        "members in order, each {id, experiment_id, run_id, reused}, each member an ordinary run; "
+        "chain is null for any other run); target is local (this machine) or remote; "
         "replicating is {started, ended, at_once}, when the first replication started, when the "
         "last ended and how many can run at once (null: one after another), or null; "
+        "partial is {finished, planned}, the replications a run that was stopped had finished "
+        "and kept the results of, or null; "
         "time_limit_s is the seconds after which a queued or running run is stopped, or null "
         "(an ended run, or a chain, whose members each have it); state is "
         "queued, running, done, failed or cancelled; fraction goes from 0 to 1; error is "
@@ -889,7 +891,7 @@ GET_RUN_STATUS = ToolSpec(
         "memory limit, E196 items circle blocks that take no time, E524 no plan meets the "
         "model's own limits). Poll every few "
         "seconds until the state is done, failed or "
-        "cancelled; results exist only for done."
+        "cancelled; results exist for done, and for a stopped run with partial."
     ),
     inputs=(_RUN_ID,),
     example_arguments={"run_id": _EXAMPLE_RID},
@@ -899,7 +901,7 @@ GET_RUN_STATUS = ToolSpec(
         '"state": "running", "fraction": 0.4, "message": "", "created": '
         '"2026-11-08T09:30:12.418Z", "started": "2026-11-08T09:30:12.420Z", "ended": null, '
         '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4}, '
-        '"error": null, "chain": null, "time_limit_s": 600.0}'
+        '"partial": null, "error": null, "chain": null, "time_limit_s": 600.0}'
     ),
     calls=_get_run_status,
 )
@@ -925,10 +927,9 @@ GET_RESULTS = ToolSpec(
         "optimization_result finding's evidence holds the first 50 variables that are not "
         "at 0), and summary.cut_short gives the "
         "totals: GET /v1/runs/{run_id}/summary holds every value. findings are short "
-        "statements in plain language made from the summary by fixed rules, so the same run "
-        "always gives the same findings; read them first and pass them on. Each is {rule, "
-        "severity, component, scenario, text, evidence}: rule is bottleneck (the busiest "
-        "server, when busy at least 85% of the time), unstable (a server that cannot keep "
+        "statements made from the summary by fixed rules; read them first and pass them on. "
+        "Each is {rule, severity, component, scenario, text, evidence}: rule is bottleneck (the "
+        "busiest server, when busy at least 85% of the time), unstable (a server that cannot keep "
         "up), below_zero (a stock that fell below zero, unmarked), "
         "idle_capacity (a server busy under 30% of the time), pool_use (a resource "
         "pool busy at least 85% or, unscheduled, under 30% of the time), not_enough_runs (an "
@@ -939,12 +940,13 @@ GET_RESULTS = ToolSpec(
         "the finding is not about one; text is in display units, ready to show the user; "
         "evidence holds the summary values it rests on, in SI units. An empty findings list "
         "means no rule fired. 85%, 30% and 10% are default thresholds, which the user can "
-        "change in the service's settings; issues lists a W220 warning for each one that "
-        "could not be used (its default was used instead), and is usually empty. tables "
+        "change in the settings; issues lists a W220 warning for each one that "
+        "could not be used (its default was). tables "
         "is optional and long: 'replications' gives one row per scenario, replication and "
         "metric, 'timeseries' the sampled values over time; ask for one only when the "
-        "summary is not enough. A run that is "
-        "not done is refused with E188, an unknown table with E185."
+        "summary is not enough. A stopped run with partial (get_run_status) has "
+        "results of its finished replications only: say so. Any other run that is not done is "
+        "refused with E188, an unknown table with E185."
     ),
     inputs=(
         _RUN_ID,

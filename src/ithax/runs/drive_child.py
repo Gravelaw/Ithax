@@ -24,7 +24,7 @@ from ithax.engines.adapter import CancelToken, Progress, Results
 from ithax.model.model import Model
 from ithax.runs.channel import ChildLink, receive_task, send
 from ithax.runs.reports import Report, UnreadableReport
-from ithax.runs.run_child import RunTask, child_steps, hold_results
+from ithax.runs.run_child import HELD_RESULTS, RunTask, child_steps, hold_results
 from ithax.runs.scenario_search import run_experiment_search
 from ithax.runs.summary import build_summary
 
@@ -131,7 +131,7 @@ class _Driver:
             summary = build_summary(task.model, task.experiment_id, results, task.warnings)
             step = "writing the results"
             if not self.token.is_set():
-                hold_results(task.folder, results, summary)
+                hold_results(task.folder / HELD_RESULTS, results, summary)
         except _Stopped:
             pass
         except Exception:
@@ -154,7 +154,7 @@ class _Driver:
             )
             step = "writing the results"
             if found is not None and not self.token.is_set():
-                hold_results(task.folder, found.results, found.summary)
+                hold_results(task.folder / HELD_RESULTS, found.results, found.summary)
         except _Stopped:
             pass
         except _StepFailed as failed:

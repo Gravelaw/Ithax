@@ -17,7 +17,13 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Project, Run, SummaryBody, TableRow } from "../api/types";
+import {
+  FINAL_STATES,
+  type Project,
+  type Run,
+  type SummaryBody,
+  type TableRow,
+} from "../api/types";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
 import { undoSteps, useSession } from "../canvas/useSession";
@@ -30,6 +36,7 @@ import { usePendingRequest } from "../components/usePendingRequest";
 import { Waiting } from "../components/Waiting";
 import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
+import { hasResults } from "../monitor/RunMonitor";
 import { useSettings } from "../settings/SettingsContext";
 import {
   type BarGroup,
@@ -53,6 +60,7 @@ import {
   differencesOf,
   footerOf,
   kindOf,
+  partialText,
   type Scenario,
   type Search,
   scenariosOf,
@@ -176,7 +184,7 @@ function RunResults({
         setProblem(run);
         return;
       }
-      if (run.data.state !== "done") {
+      if (!hasResults(run.data)) {
         setNotDone(run.data);
         return;
       }
@@ -217,8 +225,10 @@ function RunResults({
           Results
         </h1>
         <p>
-          The run <span className="mono">{rid}</span> is {notDone.state}; its results are written
-          when it is done.
+          The run <span className="mono">{rid}</span> is {notDone.state}
+          {FINAL_STATES.includes(notDone.state)
+            ? " and has no results."
+            : "; its results are written when it is done."}
         </p>
         <button
           type="button"
@@ -257,6 +267,7 @@ function Shown({
   const { learning, exit } = useLessonFor(project.id);
   const { run, body } = loaded;
   const { summary, findings, issues } = body;
+  const stopped = partialText(summary);
   const kind = kindOf(summary);
   const scenarios = scenariosOf(summary);
   const differences = differencesOf(summary);
@@ -362,6 +373,7 @@ function Shown({
       {learning !== null && learning.runId === rid ? (
         <LessonResult learning={learning} onGo={onGo} onExit={exit} />
       ) : null}
+      {stopped !== null ? <p className="notice">{stopped}</p> : null}
       <p className="headline-card">{headline(findings, summary)}</p>
 
       <h2 className="heading" id="findings-heading">

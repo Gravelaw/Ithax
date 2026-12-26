@@ -662,6 +662,22 @@ describe("which run", () => {
     expect(fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(0);
   });
 
+  it("shows a stopped run's results as partial, and says when it has none (issue 813)", async () => {
+    const summary = { ...lineSummary(), partial: { finished: { default: 12 } } };
+    const kept = aRun({ state: "cancelled", partial: { finished: 12, planned: 30 } });
+    const { view } = show(
+      service()
+        .answer(`GET /v1/runs/${RID}`, kept)
+        .answer(`GET /v1/runs/${RID}/summary`, { summary, findings: LINE_FINDINGS, issues: [] }),
+    );
+    expect(
+      await screen.findByText(/These results are from 12 of its 30 repeat runs/),
+    ).toBeVisible();
+    view.unmount();
+    show(service().answer(`GET /v1/runs/${RID}`, aRun({ state: "cancelled" })));
+    expect(await screen.findByText(/is cancelled and has no results/)).toBeVisible();
+  });
+
   it("shows the service's refusal of the summary", async () => {
     show(
       service().answer(

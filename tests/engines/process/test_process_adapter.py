@@ -20,7 +20,12 @@ import simpy
 
 import ithax
 from ithax.engines.adapter import Progress
-from ithax.engines.process.adapter import REPLICATIONS_FILE, TIMESERIES_FILE, ProcessAdapter
+from ithax.engines.process.adapter import (
+    FINISHED_FOLDER,
+    REPLICATIONS_FILE,
+    TIMESERIES_FILE,
+    ProcessAdapter,
+)
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 
@@ -151,6 +156,35 @@ def test_a_cancelled_run_leaves_no_table(tmp_path: Path) -> None:
     assert not (workdir / TIMESERIES_FILE).exists()
     with pytest.raises(FileNotFoundError):
         adapter.collect(workdir)
+
+
+def test_a_cancelled_run_keeps_the_replications_that_had_finished(tmp_path: Path) -> None:
+    """#813: in tables of their own, equal to the first rows of the whole run's."""
+    adapter, workdir = short_run(tmp_path)
+    adapter.run(workdir, lambda progress: None, threading.Event(), 1)
+    whole = dict(adapter.collect(workdir).tables)
+    after_all = adapter.collect_finished(workdir)
+    assert after_all is not None  # a cancel that came once every one had finished
+    assert after_all.tables["replications"].equals(whole["replications"])
+
+    cancel = threading.Event()
+
+    def after_two(progress: Progress) -> None:
+        if progress.fraction > 0.5:
+            cancel.set()
+
+    adapter.run(workdir, after_two, cancel, 1)
+    with pytest.raises(FileNotFoundError):
+        adapter.collect(workdir)
+    kept = adapter.collect_finished(workdir)
+    assert kept is not None
+    for name, table in kept.tables.items():
+        assert set(table.column("replication").to_pylist()) == {0, 1}
+        assert table.equals(whole[name].slice(0, table.num_rows))
+
+    adapter.run(workdir, lambda progress: None, cancel, 1)  # none finishes, none is left
+    assert adapter.collect_finished(workdir) is None
+    assert not (workdir / FINISHED_FOLDER).exists()
 
 
 def test_translate_needs_an_experiment_id(tmp_path: Path) -> None:

@@ -170,6 +170,16 @@ class Results:
 
 
 @runtime_checkable
+class KeepsFinished(Protocol):
+    """What an adapter adds whose ``run`` keeps the replications that had finished when
+    ``cancel`` was set (spec 1 "Cancel"; #813)."""
+
+    def collect_finished(self, workdir: Path) -> Results | None:
+        """Those replications, in the tables of ``collect``; ``None`` when there is none."""
+        ...
+
+
+@runtime_checkable
 class EngineAdapter(Protocol):
     """One engine's adapter (spec 1 "Engine contract").
 

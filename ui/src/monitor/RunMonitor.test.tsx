@@ -304,6 +304,26 @@ describe("following the run", () => {
   });
 });
 
+describe("a stopped run that kept its finished repeat runs (issue 813)", () => {
+  it.each(["cancelled", "failed"] as const)("offers the results of a %s run", async (state) => {
+    const kept = aRun({ state, partial: { finished: 12, planned: 30 } });
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      kept,
+      aRun({ run_id: NEXT, state }),
+    ]);
+    const { go, user } = monitor(fake, RID);
+    const socket = await runSocket(fake);
+    act(() => socket.emit({ type: "state", state }));
+    expect(
+      screen.getByText(/The key numbers of the 12 of 30 repeat runs that had finished/),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: `Results of ${NEXT}` })).toBeNull();
+    expect(screen.getByRole("button", { name: `Results of ${RID}` })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "See the results" }));
+    expect(go).toHaveBeenCalledWith({ screen: "results", projectId: "p1", runId: RID });
+  });
+});
+
 describe("cancel", () => {
   const plan = { experiment_id: null, engine: { name: "highs", version: null } };
   const dynamics = { engine: { name: "pysd", version: null } };

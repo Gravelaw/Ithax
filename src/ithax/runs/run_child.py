@@ -23,7 +23,14 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results, RunIssue
+from ithax.engines.adapter import (
+    CancelToken,
+    EngineAdapter,
+    KeepsFinished,
+    Progress,
+    Results,
+    RunIssue,
+)
 from ithax.engines.time_limit import write_time_limit
 from ithax.files import move, remove, remove_tree, sync_folder
 from ithax.model.issues import Issue
@@ -36,6 +43,7 @@ from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER, write_summary, write_
 from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
 
 __all__ = [
+    "HELD_PARTIAL",
     "HELD_RESULTS",
     "RECEIVED_ARCHIVE",
     "RECEIVED_FOLDER",
@@ -52,6 +60,10 @@ __all__ = [
 ENDING_S = 1.0
 #: The folder in the run folder where the worker leaves its results.
 HELD_RESULTS = ".results"
+#: The folder where it leaves those of a run that was stopped, of the replications that had
+#: finished (#813); it is there from the end of the engine's run, when the results are worked
+#: out: the finished replications' when it was stopped, else all of them.
+HELD_PARTIAL = ".partial"
 #: The archive a remote host sends back, and the folder it is unpacked into, both in the run
 #: folder until the results are in the workdir (``ithax.runs.remote``).
 RECEIVED_ARCHIVE = "received.tar"
@@ -123,18 +135,21 @@ def child_steps(steps: Steps, cancel: CancelToken, connection: Connection) -> No
 
 def _run_task(steps: Steps, task: RunTask, token: CancelToken, connection: Connection) -> None:
     """The run, and its end reported. Results nobody will put in place are removed: after a
-    cancel, or when the service has ended, which the token and a failed ``send`` both say."""
+    cancel, or when the service has ended, which the token and a failed ``send`` both say. What
+    a cancelled run keeps of its finished replications is the service's to place or remove."""
     try:
         send(connection, steps(task, token, connection))
     except OSError:
         discard_results(task.folder)
         raise
     if token.is_set():
-        discard_results(task.folder)
+        discard_held(task.folder, HELD_RESULTS)
+        if not parent_alive():
+            discard_held(task.folder, HELD_PARTIAL)
 
 
 def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
-    """Every step in turn, none after a cancel; how it ended."""
+    """Every step in turn, none after a cancel but keeping what had finished; how it ended."""
 
     def report(progress: Progress) -> None:
         send(connection, Report("progress", progress.fraction, progress.message))
@@ -146,30 +161,55 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
         if not token.is_set():
             step = "run"
             adapter.run(task.workdir, report, token, task.workers)
+            if isinstance(adapter, KeepsFinished):
+                # From here on a stop leaves the worker the time to keep them
+                # (``targets.SAVING_GRACE_S``).
+                (task.folder / HELD_PARTIAL).mkdir(exist_ok=True)
         if not token.is_set():
             step = "collect"
             results = adapter.collect(task.workdir)
             summary = build_summary(task.model, task.experiment_id, results, task.warnings)
             step = "writing the results"
             if not token.is_set():
-                hold_results(task.folder, results, summary)
+                hold_results(task.folder / HELD_RESULTS, results, summary)
     except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
         return Report("issue", text=traceback.format_exc(), step=step, issue=stopped.issue)
     except Exception:
         return Report("error", text=traceback.format_exc(), step=step)
-    return Report("finished")
+    return Report("finished", text=_keep_finished(task, adapter) if token.is_set() else "")
 
 
-def hold_results(folder: Path, results: Results, summary: Mapping[str, Any]) -> None:
-    """Writes a run's results into ``HELD_RESULTS``, for the service to put in place."""
-    write_tables(results.tables, folder / HELD_RESULTS)
-    write_summary(summary, folder / HELD_RESULTS)
+def _keep_finished(task: RunTask, adapter: EngineAdapter) -> str:
+    """Leaves the results of the replications that had finished in ``HELD_PARTIAL``, when the
+    adapter keeps any (#813). A fault here is returned as text for ``log.txt``: the run
+    was stopped as asked, whatever could be kept of it."""
+    if not isinstance(adapter, KeepsFinished):
+        return ""
+    held = task.folder / HELD_PARTIAL
+    try:
+        results = adapter.collect_finished(task.workdir)
+        if results is not None:
+            held.mkdir(exist_ok=True)
+            summary = build_summary(
+                task.model, task.experiment_id, results, task.warnings, stopped_early=True
+            )
+            hold_results(held, results, summary)
+    except Exception:
+        return "keeping what had finished raised:\n" + traceback.format_exc()
+    return ""
 
 
-def place_results(folder: Path) -> None:
-    """Moves what the worker left in ``HELD_RESULTS`` into the run folder: ``tables/`` in one
+def hold_results(held: Path, results: Results, summary: Mapping[str, Any]) -> None:
+    """Writes a run's results into ``held``, for the service to put in place; the summary
+    last, so that results with one are whole."""
+    write_tables(results.tables, held)
+    write_summary(summary, held)
+
+
+def place_results(folder: Path, name: str = HELD_RESULTS) -> None:
+    """Moves what the worker left in ``name`` into the run folder: ``tables/`` in one
     rename (a run without tables has none), then ``summary.json``, both flushed to disk."""
-    held = folder / HELD_RESULTS
+    held = folder / name
     if (held / TABLES_FOLDER).is_dir():
         # Moves of files already written and flushed, not writes.
         move(held / TABLES_FOLDER, folder / TABLES_FOLDER)
@@ -180,8 +220,15 @@ def place_results(folder: Path) -> None:
 
 
 def discard_results(folder: Path) -> None:
-    """Removes ``HELD_RESULTS``, if there is one; what cannot be removed is left there."""
-    remove_tree(folder / HELD_RESULTS)
+    """Removes what the worker left for the service, if anything; what cannot be removed is
+    left there."""
+    discard_held(folder, HELD_RESULTS)
+    discard_held(folder, HELD_PARTIAL)
+
+
+def discard_held(folder: Path, name: str) -> None:
+    """Removes one of the two."""
+    remove_tree(folder / name)
 
 
 def discard_leftovers(folder: Path) -> None:

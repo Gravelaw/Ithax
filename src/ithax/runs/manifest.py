@@ -6,8 +6,9 @@ The fields, in spec 1 order: ``run_id``, ``project_id``, ``experiment_id``,
 ``ithax.model.streams.generator_info()``), ``product_version``, ``format_version``,
 ``seed``, ``fraction``, ``data_files``, then ``optimizer`` ``{name, version}`` on a search
 run only (the search method and the Optuna version; AKS-109), ``replicating``
-``{started, ended, at_once}`` once a plain experiment's first replication starts (#739) and
-``error`` on a failed run only.
+``{started, ended, at_once}`` once a plain experiment's first replication starts (#739),
+``partial`` ``{finished, planned}`` on a stopped run that kept its finished replications
+(#813) and ``error`` on a failed run only.
 
 Times are ISO 8601 UTC to the millisecond, ending in ``Z``. ``fraction`` is the run's
 progress: 0 when queued, then each progress fraction, 1 at ``done``. ``data_files`` has one
@@ -83,7 +84,15 @@ MANIFEST_KEYS = (
     "fraction",
     "data_files",
 )
-_OPTIONAL_KEYS = ("optimizer", "replicating", "error", "fidelity", "chain", "chain_inputs")
+_OPTIONAL_KEYS = (
+    "optimizer",
+    "replicating",
+    "error",
+    "fidelity",
+    "chain",
+    "chain_inputs",
+    "partial",
+)
 
 #: The shortest time between two progress writes (spec 1: at most once a second).
 PROGRESS_INTERVAL_S = 1.0
