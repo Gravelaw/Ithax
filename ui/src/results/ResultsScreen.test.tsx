@@ -706,6 +706,7 @@ describe("the values over time", () => {
     isBusy = false;
     await user.click(screen.getByRole("button", { name: "Read the values again" }));
     expect(await queue()).toBeVisible();
+    expect(value).toHaveFocus();
   });
 
   it("keeps the table open when a value not yet read is picked", async () => {

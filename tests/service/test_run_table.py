@@ -106,6 +106,18 @@ def test_no_file_for_the_csv_is_said_with_its_cause(
     assert words in str(caught.value)
 
 
+def test_no_folder_for_the_csv_names_both_causes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second review of PR #1041: when each folder is full, Python says ``ENOENT``."""
+    table = written(tmp_path, replications(1))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setattr(tempfile, "_candidate_tempdir_list", lambda: [str(tmp_path / "none")])
+    with pytest.raises(UnreadableTable, match="has room, or Ithax may not write") as caught:
+        write_run_csv(table, NAME)
+    assert "No usable" not in str(caught.value)
+
+
 def test_a_child_that_could_not_write_a_word_says_the_disk_is_full(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

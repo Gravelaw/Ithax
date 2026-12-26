@@ -98,6 +98,8 @@ BUSY = "Ithax is still reading other files. Try again when they are done."
 NO_ROOM = (
     "There is not enough room on the disk for the table's CSV file. Free some room and try again."
 )
+#: Why there is no folder for a temporary file.
+NO_FOLDER = "no folder for temporary files has room, or Ithax may not write to any of them"
 #: What the child ends with when the disk has no room even to say so.
 NO_ROOM_STATUS = 3
 #: The longest first line of an answer: a refusal is one or two sentences.
@@ -162,7 +164,9 @@ def write_run_csv(
     try:
         written = tempfile.TemporaryFile()
     except OSError as failed:
-        why = f"Ithax could not make a temporary file for the table's CSV: {failed.strerror}."
+        # Python tries every folder for temporary files itself, and does not say what each lacks.
+        cause = failed.strerror if failed.errno != errno.ENOENT else NO_FOLDER
+        why = f"Ithax could not make a temporary file for the table's CSV: {cause}."
         raise UnreadableTable(NO_ROOM if is_full(failed) else why) from failed
     try:
         _asked_of_child(path, name, "csv", part, limits, written)

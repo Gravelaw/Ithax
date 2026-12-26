@@ -1,7 +1,7 @@
 /**
  * A run's values over time, averaged over its repeat runs (Results; spec 3 "Screens" 6).
  */
-import { useEffect, useMemo, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { TablePart, TableRow } from "../api/types";
 import { Chart } from "../charts/Chart";
@@ -81,8 +81,21 @@ export function OverTimeValues({
     };
   }, [client, rid, metric, points, missing, picked]);
 
+  // The button that asks again goes away, so the list of values takes its focus.
+  const list = useRef<HTMLSelectElement>(null);
+  const isAsked = useRef(false);
+  useEffect(() => {
+    if (!isAsked.current || list.current === null) return;
+    isAsked.current = false;
+    list.current.focus();
+  });
+
   if (names !== null && names.kind !== "ok") {
-    return <Refused result={names} onAgain={() => setNames(null)} />;
+    const onAgain = () => {
+      isAsked.current = true;
+      setNames(null);
+    };
+    return <Refused result={names} onAgain={onAgain} />;
   }
   if (names !== null && metrics.length === 0) return null;
   return (
@@ -95,7 +108,11 @@ export function OverTimeValues({
       }}
       rows={read[metric] ?? null}
       refused={refused}
-      onAgain={() => setRefused(null)}
+      onAgain={() => {
+        isAsked.current = true;
+        setRefused(null);
+      }}
+      list={list}
       points={points}
     />
   );
@@ -125,6 +142,7 @@ function OverTimeChart({
   refused,
   onAgain,
   points,
+  list,
 }: {
   metrics: readonly string[];
   metric: string;
@@ -133,6 +151,7 @@ function OverTimeChart({
   refused: ApiResult<TableRow[]> | null;
   onAgain: () => void;
   points: number;
+  list: RefObject<HTMLSelectElement | null>;
 }) {
   const light = useRowLight();
   const data = useMemo(() => overTime(rows ?? [], metric), [rows, metric]);
@@ -143,7 +162,7 @@ function OverTimeChart({
       <figcaption className="subheading">Over time, average of the repeat runs</figcaption>
       <label className="inline-field">
         <span>Value</span>
-        <select value={metric} onChange={(event) => onPick(event.target.value)}>
+        <select ref={list} value={metric} onChange={(event) => onPick(event.target.value)}>
           {metrics.map((name) => (
             <option key={name} value={name}>
               {metricWords(name)}
@@ -164,7 +183,9 @@ function OverTimeChart({
       ) : refused !== null ? (
         <Refused result={refused} onAgain={onAgain} />
       ) : (
-        <Waiting why="A long run records many values.">Reading the values over time…</Waiting>
+        <Waiting key={metric} why="A long run records many values.">
+          Reading the values over time…
+        </Waiting>
       )}
       <ShowAsTable label={title} isReady={rows !== null}>
         <table className="data-table">
