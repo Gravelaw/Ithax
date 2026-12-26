@@ -1093,7 +1093,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   The repeat runs (#269) are shown for one measure at a time, picked under "Measure" from the key numbers; the headline's comes first.
   "Each repeat run" is a strip with a dot for each repeat run of each option, at most 500 of them evenly spread, the average with its likely range in a row under them, and in the tooltip the least and the most of all of them.
   "How the likely range narrows" is a line for each option of the half-width after its first 2 to n repeat runs, from `convergence` with at most 200 points, the last being the key number's; with more than ten repeat runs the axis ends at the widest range from the fifth on, and the caption says so when an earlier one is wider.
-  The caption adds how many repeat runs the finding `not_enough_runs` asks for, where it is of this measure.
+  The caption adds how many repeat runs the finding `not_enough_runs` asks for, where it names this measure, and says when that number is for other measures too; with W212 it adds nothing.
   It is left out where no option has more than two repeat runs, or no range is above 0.
   Both have "Show as table", and "Show all n values" under them lists every value.
   "Waits and times in the system" follows the key numbers of a `process` run (#819): a row for each wait and time in the system, and each option, with its average, what half, 90% and 95% of the items are within, the longest and, where one has a target, the share within it (spec 2 "Percentiles"), each with its likely range; the report lists them too, and the percentiles are left out of the key numbers and the differences.

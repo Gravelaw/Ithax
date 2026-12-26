@@ -865,6 +865,28 @@ describe("the repeat runs (issue 269)", () => {
     );
   });
 
+  it("lists the repeat runs in order, and asks for no more of a run that hangs on its step", async () => {
+    const finding = {
+      ...(LINE_FINDINGS[1] as (typeof LINE_FINDINGS)[number]),
+      evidence: { "weld.wait.mean": {}, n_required: 1600 },
+    };
+    const warned = { code: "W212", severity: "warning", message: "Too long.", path: "" };
+    const rows = [...three("weld.wait.mean", "s")].reverse();
+    for (const warnings of [[], [warned]]) {
+      const fake = service({ ...lineSummary(), warnings }, [finding])
+        .answer(`GET /v1/runs/${RID}/tables/replications`, rows)
+        .on(`GET ${TABLE}`, convergence);
+      const { user } = show(fake);
+      await screen.findByRole("img", { name: /^How the likely range narrows/ });
+      expect(screen.queryAllByText(/about 1,600 repeat runs/)).toHaveLength(1 - warnings.length);
+      await user.click(screen.getByRole("button", { name: /^Show as table: Each repeat run/ }));
+      const strip = within(screen.getByRole("table", { name: /^Each repeat run/ }));
+      const numbers = strip.getAllByRole("rowheader").map((cell) => cell.textContent);
+      expect(numbers).toEqual([...numbers].sort((a, b) => Number(a) - Number(b)));
+      cleanup();
+    }
+  });
+
   it("asks for no ranges of two repeat runs", async () => {
     const fake = service();
     show(fake);
