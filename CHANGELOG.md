@@ -56,6 +56,8 @@ Python package (owner decision F7, 2026-11-13).
 
 - A large process run uses far less memory: 1,000 machines run 30 times now finish with their
   results, where the run used to end at the memory limit after its last repeat run (#813).
+- A new decision of a plan starts with a lower bound of 0, and an empty bound reads "no limit"
+  (#1020).
 - **Results change for a server with a shift and a failure.** When units fail, the crew on shift
   now moves to units that work: ten machines with a crew for two go on at full rate while two are
   down, where they almost stopped before. Set the failure's `crew` to `stays` for the old rule

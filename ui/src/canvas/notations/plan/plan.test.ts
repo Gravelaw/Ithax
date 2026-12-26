@@ -77,7 +77,11 @@ describe("reading the plan", () => {
 describe("the edits of each change", () => {
   it("adds a decision and a limit with the next free names", () => {
     expect(addDecision(mix())).toEqual([
-      { edit: "set_path", path: "/variables/-", value: { id: "decision_1", type: "continuous" } },
+      {
+        edit: "set_path",
+        path: "/variables/-",
+        value: { id: "decision_1", type: "continuous", lower: 0 },
+      },
     ]);
     const model = mix();
     (model.variables as unknown[]).push({ id: "decision_4", type: "integer" });

@@ -122,7 +122,11 @@ describe("the Table view of a plan", () => {
     await user.click(screen.getByRole("button", { name: "Add decision" }));
     await settled(toolbar);
     expect(lastEdits(fake)).toEqual([
-      { edit: "set_path", path: "/variables/-", value: { id: "decision_1", type: "continuous" } },
+      {
+        edit: "set_path",
+        path: "/variables/-",
+        value: { id: "decision_1", type: "continuous", lower: 0 },
+      },
     ]);
     // The new row's name takes the focus.
     await waitFor(() => expect(box("Name of decision 1")).toHaveFocus());
@@ -137,9 +141,12 @@ describe("the Table view of a plan", () => {
     expect(lastEdits(fake)).toEqual([
       { edit: "set_path", path: "/variables/0/type", value: "integer" },
     ]);
-    await user.type(box("Lower bound of chairs"), "0{Enter}");
+    expect(box("Lower bound of chairs")).toHaveValue("0");
+    expect(box("Upper bound of chairs")).toHaveAttribute("placeholder", "no limit");
+    await user.clear(box("Lower bound of chairs"));
+    await user.type(box("Lower bound of chairs"), "5{Enter}");
     await settled(toolbar);
-    expect(lastEdits(fake)).toEqual([{ edit: "set_path", path: "/variables/0/lower", value: 0 }]);
+    expect(lastEdits(fake)).toEqual([{ edit: "set_path", path: "/variables/0/lower", value: 5 }]);
     await user.type(box("Coefficient of chairs in the goal"), "45{Enter}");
     await settled(toolbar);
     expect(lastEdits(fake)).toEqual([

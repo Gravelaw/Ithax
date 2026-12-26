@@ -996,8 +996,8 @@ None is built yet: each says its milestone, and until then the screens do as the
 - **To fill in** (planned for M21c): "Canvas behaviour" holds the rule (owner decision #600).
   A required setting that is absent is shown as "To fill in", not as an error, until the first Run attempt.
 - **An empty plan** (planned for M21c) shows a short guide to the first decision, as the blank process canvas does to the first block, and no error; its issues are listed only once the first decision exists or Run is tried.
-- **Starting values** (planned for M21c).
-  A new decision of a plan is added with a lower bound of 0.
+- **Starting values** (the first built in M23f, #1020; the rest planned for M21c).
+  A new decision of a plan is added with a lower bound of 0. An empty bound reads "no limit".
   A time field with no value yet offers minutes, or the unit last chosen in this model; it no longer starts at seconds.
   When a plan's result is that the goal can be improved without limit, Results name each decision that has no lower or no upper bound, read from the model.
 - **A form saves only when it is complete** (planned for M21c; the product review's "nothing invalid is saved by a single click (Search, Add objective)").
@@ -1262,6 +1262,7 @@ Unreleased:
 
 - 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Acceptance tests": a new decision's lower bound of 0 is gated by M23f (#1020), not M21c.
 - 2026-12-26, a large process run (#813, M21a): "Performance targets" gives 1,000 blocks run 30 times a time and a memory budget.
+- 2026-12-26, a new decision's lower bound (#1020, M23f): "Starting values", 0 is built and an empty bound reads "no limit".
 - 2026-12-26, what one more unit of a limit is worth (#1018, M23f; `docs/decisions/2026-12-26-a-bound-and-a-second-solve.md`): "Screens" 6 (Results) words `dual` as a bound.
 - 2026-12-26, a trade-off that ran out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Results" says which of its plans are not proven.
 - 2026-12-26, M21a's acceptance rows (#553; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`, `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes): "Acceptance tests" gains a row for each feature of M21a, and "Endpoints" and "Progress events" say what M21a adds.
