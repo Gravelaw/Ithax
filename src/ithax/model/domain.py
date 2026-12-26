@@ -20,7 +20,7 @@ from importlib.metadata import entry_points
 from types import MappingProxyType
 from typing import Any
 
-from ithax.model.catalogue import BlockType
+from ithax.model.catalogue import AGENT_TYPES, PROCESS_TYPES, SYSTEM_DYNAMICS_TYPES, BlockType
 from ithax.model.extensions import Found, Refused, find
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -171,8 +171,9 @@ def _experiment_branch(kind: Experiments) -> dict[str, Any]:
     return {**required, "properties": rules}
 
 
-def _domain(name: str, given: object) -> Domain:
-    """The ``Domain`` that the entry point ``name`` names, or ``Refused``."""
+def _domain(taken: dict[str, str], name: str, given: object) -> Domain:
+    """The ``Domain`` that the entry point ``name`` names, or ``Refused``. ``taken`` holds the
+    domain of each component type so far: a type's name alone finds its description."""
     if not isinstance(given, Domain):
         raise Refused("it does not name a Domain")
     if given.name != name:
@@ -188,6 +189,8 @@ def _domain(name: str, given: object) -> Domain:
     for type_name, block in given.component_types.items():
         if not isinstance(block, BlockType) or block.name != type_name:
             raise Refused(f"its component type {type_name!r} is not described as one")
+        if taken.setdefault(type_name, name) != name:
+            raise Refused(f"the domain {taken[type_name]!r} has a component type {type_name!r}")
     return given
 
 
@@ -195,7 +198,9 @@ def discover() -> Found[Domain]:
     """Every installed domain that can be used, and why each other one is left out. Reads the
     entry points afresh on each call."""
     points = entry_points(group=ENTRY_POINT_GROUP)
-    found = find(points, "domain", PRODUCT_DOMAINS, _domain)
+    own = (("process", PROCESS_TYPES), ("system_dynamics", SYSTEM_DYNAMICS_TYPES))
+    taken = {name: domain for domain, types in (*own, ("agent", AGENT_TYPES)) for name in types}
+    found = find(points, "domain", PRODUCT_DOMAINS, functools.partial(_domain, taken))
     order = {name: place for place, name in enumerate(PRODUCT_DOMAINS)}
     names = sorted(found.items, key=lambda name: (order.get(name, len(order)), name))
     return Found(MappingProxyType({name: found.items[name] for name in names}), found.issues)
