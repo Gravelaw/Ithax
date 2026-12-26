@@ -106,6 +106,7 @@ test("a coffee shop built by pointer equals the example except ui", async ({
 
   // The parameter, from the side panel with nothing selected.
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+  await page.getByText("Add a parameter", { exact: true }).click();
   const form = page.getByRole("form", { name: "Add parameter" });
   await form.getByRole("textbox", { name: "Id" }).fill("tills");
   await form.getByRole("combobox", { name: "Type" }).selectOption("integer");
@@ -155,6 +156,8 @@ test("a coffee shop built by pointer equals the example except ui", async ({
       "GET /v1/schema",
       "GET /v1/schema/components/{type}",
       "GET /v1/projects/{pid}/model",
+      // The last answer beside the model (issue 845).
+      "GET /v1/projects/{pid}/runs",
       "POST /v1/projects/{pid}/model/edits",
       "POST /v1/projects/{pid}/validate",
     ]),

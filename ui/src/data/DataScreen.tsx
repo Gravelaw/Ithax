@@ -803,7 +803,7 @@ function DataParts({
           />
         ) : null}
         <button type="button" className="link" onClick={onCanvas}>
-          Go to the canvas
+          Go to the model
         </button>
       </Pane>
       <Presence>

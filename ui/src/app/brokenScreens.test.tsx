@@ -89,7 +89,7 @@ const SCREENS: Readonly<Record<string, Tried>> = {
   },
   Experiment: {
     draw: (props) => <ExperimentScreen {...props} />,
-    drawn: () => void screen.getByText(/^Experiments?$/, { selector: "h2" }),
+    drawn: () => void screen.getByText(/^(Study|Experiments)$/, { selector: "h2" }),
     use: () => {
       for (const item of document.querySelectorAll(".experiment-list li button")) {
         fireEvent.click(item);

@@ -249,7 +249,8 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 
 | Where | Item | Icon |
 | --- | --- | --- |
-| Navigation rail | Home, Canvas, Data, Experiment, Run monitor, Results, Calculators, Settings | `House`, `FlowArrow`, `Table`, `Flask`, `Pulse`, `ChartBar`, `Calculator`, `GearSix` |
+| Navigation rail | Home, Model, Data, Study, Results, Calculators, Settings | `House`, `FlowArrow`, `Table`, `Flask`, `ChartBar`, `Calculator`, `GearSix` |
+| Run chip | A run going on, done, failed | `Pulse`, `CheckCircle`, `WarningCircle` |
 | Canvas buttons | Zoom in, Zoom out, Fit, Undo, Redo, Run, Delete, Connect, Find | `MagnifyingGlassPlus`, `MagnifyingGlassMinus`, `CornersOut`, `ArrowUUpLeft`, `ArrowUUpRight`, `Play`, `Trash`, `PlugsConnected`, `MagnifyingGlass` |
 | Flow blocks | `source`, `sink`, `delay`, `branch` | `SignIn`, `SignOut`, `Timer`, `ArrowsSplit` |
 | Work blocks | `server`, `queue`, `batch`, `unbatch`, `store` | `UserGear`, `Rows`, `BoxArrowDown`, `BoxArrowUp`, `Warehouse` |
@@ -266,16 +267,16 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Radius:** 8 px for controls, 14 px for work blocks and cards, full (pill) for primary buttons, chips and flow blocks.
 - **Elevation:** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, the side panel when it lies over the canvas, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
 - **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on the scrim in `tokens.json` under `elevation`.
-- **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
+- **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 - **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
 
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
-| Navigation rail | 76 px wide, left | The eight screens of spec 3, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
-| Top bar | 52 px high | Project name, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run; what comes and goes stands before Undo, so that no button moves |
+| Navigation rail | 76 px wide, left | Home, the steps of the open project (Model, Data, Study, Results), then Calculators and Settings, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
+| Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run; what comes and goes stands before Undo, so that no button moves |
 | Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |
-| Side panel | 320 px wide, right, resizable (Canvas screen only) | The selection's settings, or the model's parameters when nothing is selected, or "Changes to review" |
+| Side panel | 320 px wide, right, resizable (Canvas screen only) | The selection's settings; or, when nothing is selected, the model's name, question, run length, key measure and last answer, then its parameters; or "Changes to review" |
 | Problems list | 160 px high, under the canvas, resizable; one line while there are none | Issues from the last validation |
 
 ### Panes

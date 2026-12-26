@@ -391,7 +391,7 @@ describe("the frame", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Shop");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("heading", { name: "Canvas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Model" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/canvas/p1");
     expect(screen.getByRole("banner")).toHaveTextContent("Shop");
     // The Canvas's tools sit in the top bar.
@@ -406,8 +406,9 @@ describe("the frame", () => {
     expect(await screen.findByRole("heading", { name: "Files" })).toBeVisible();
     expect(fake.requested("GET", "/v1/projects/p1/data")).toHaveLength(1);
     fake.answer("GET /v1/projects/p1/runs", []);
-    await userEvent.click(screen.getByRole("button", { name: "Run monitor" }));
-    expect(screen.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Results" }));
+    await userEvent.click(await screen.findByRole("button", { name: "See the runs" }));
+    expect(screen.getByRole("heading", { name: "Runs" })).toBeVisible();
     expect(await screen.findByText(/No run of this project yet/)).toBeVisible();
     fake.answer("GET /v1/system", {
       cores: 4,
@@ -443,8 +444,8 @@ describe("the frame", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Shop");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("heading", { name: "Canvas" })).toBeInTheDocument();
-    for (const name of ["Data", "Experiment", "Canvas"]) {
+    expect(await screen.findByRole("heading", { name: "Model" })).toBeInTheDocument();
+    for (const name of ["Data", "Study", "Model"]) {
       await userEvent.click(screen.getByRole("button", { name }));
       expect(await screen.findByRole("heading", { name })).toBeInTheDocument();
     }
@@ -469,7 +470,7 @@ describe("the frame", () => {
     const { fake } = boot(seen);
     new ModelService(fake, { pid: "p2" });
     fake.answer("GET /v1/projects", [listed]);
-    expect(await screen.findByRole("heading", { name: "Canvas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Model" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Line"));
     window.location.hash = "#/results/gone";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -517,7 +518,7 @@ describe("the frame", () => {
     );
     await userEvent.click(screen.getByRole("radio", { name: /No, I will estimate/ }));
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "Canvas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Model" })).toBeInTheDocument();
     expect(window.location.hash).toBe("#/canvas/p1");
     await userEvent.click(screen.getByRole("button", { name: "Home" }));
     await userEvent.click(await screen.findByRole("button", { name: /^Build/ }));
@@ -556,7 +557,7 @@ describe("the frame", () => {
     fake.answer("GET /v1/projects", [made]);
     await userEvent.click(screen.getByRole("button", { name: "Home" }));
     await userEvent.click(await screen.findByText("/p1"));
-    expect(await screen.findByRole("heading", { name: "Canvas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Model" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Saved"));
     expect(screen.queryByRole("region", { name: "Arrive" })).toBeNull();
     expect(document.querySelector(".step-card")).toBeNull();
@@ -643,13 +644,13 @@ describe("the frame", () => {
     );
     expect(await screen.findByRole("region", { name: "Arrive" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Home" }));
-    expect(screen.getByRole("button", { name: "Canvas" })).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByRole("button", { name: "Model" })).not.toHaveAttribute("aria-disabled");
     await userEvent.click(
       await screen.findByRole("button", { name: "Remove Coffee shop queue from the list" }),
     );
     // The project screens wait for a project again, and no lesson is left.
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Canvas" })).toHaveAttribute(
+      expect(screen.getByRole("button", { name: "Model" })).toHaveAttribute(
         "aria-disabled",
         "true",
       ),
@@ -658,7 +659,7 @@ describe("the frame", () => {
       .requested("PATCH", "/v1/projects/p1")
       .filter((request) => (request.body as Record<string, unknown>).lesson_step === null);
     expect(cleared).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Model" }));
     expect(screen.getByRole("heading", { name: "What would you like to do?" })).toBeVisible();
     expect(document.querySelector(".step-card")).toBeNull();
   });
@@ -687,14 +688,14 @@ describe("the frame", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Shop");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("heading", { name: "Canvas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Model" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Home" }));
     await userEvent.click(await screen.findByRole("button", { name: "Rename Shop" }));
     const field = screen.getByRole("textbox", { name: "New name for Shop" });
     await userEvent.clear(field);
     await userEvent.type(field, "Corner shop{Enter}");
     expect(await screen.findByRole("button", { name: "Rename Corner shop" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Model" }));
     await waitFor(() => expect(screen.getByRole("banner")).toHaveTextContent("Corner shop"));
   });
 

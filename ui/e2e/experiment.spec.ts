@@ -51,7 +51,7 @@ test("the coffee shop's base experiment set by pointer equals the example's", as
 
   await page
     .getByRole("navigation", { name: "Screens" })
-    .getByRole("button", { name: "Experiment" })
+    .getByRole("button", { name: "Study" })
     .click();
   await expect(page.getByRole("heading", { name: "base", exact: true })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Run length" })).toHaveValue("8");

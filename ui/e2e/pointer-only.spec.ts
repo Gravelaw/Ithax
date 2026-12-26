@@ -175,7 +175,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await dialog.getByRole("textbox", { name: "Name" }).fill("Coffee shop");
   await dialog.getByRole("radio", { name: /Process/ }).check();
   await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(page.getByRole("heading", { name: "Canvas" })).toBeAttached();
+  await expect(page.getByRole("heading", { name: "Model" })).toBeAttached();
   await settled(page);
   const pid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
 
@@ -186,6 +186,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await rename(page, "source_1", "arrivals");
   await exponential(page, "Interarrival", "2");
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+  await page.getByText("Add a parameter", { exact: true }).click();
   const parameter = page.getByRole("form", { name: "Add parameter" });
   await parameter.getByRole("textbox", { name: "Id" }).fill("tills");
   await parameter.getByRole("combobox", { name: "Type" }).selectOption("integer");
@@ -205,7 +206,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
 
   // The Experiment screen: the base experiment of 30 repeat runs of 210 h at seed 12345.
-  await rail(page, "Experiment").click();
+  await rail(page, "Study").click();
   await expect(page.getByRole("heading", { name: "base", exact: true })).toBeVisible();
   await enter(page, "Run length", "210");
   await page.getByRole("combobox", { name: "Unit of Settling-in time" }).selectOption("h");
@@ -223,13 +224,13 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   expect(withoutUi({ ...stored.model, format_version: "0.1" })).toEqual(withoutUi(example));
 
   // Run from the Canvas, follow it on the Run monitor, then Results.
-  await rail(page, "Canvas").click();
+  await rail(page, "Model").click();
   await settled(page);
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
   const run = page.getByRole("banner").getByRole("button", { name: "Run" });
   await expect(run).not.toHaveAttribute("aria-disabled", "true");
   await run.click();
-  await expect(page.getByRole("heading", { name: "Run monitor" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
   const rid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
   await expect(page.getByRole("heading", { name: `Run ${rid}` })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: `Progress of run ${rid}` })).toBeVisible();

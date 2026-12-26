@@ -113,7 +113,7 @@ export function OutlineScreen({
       model={model}
       session={session}
       toolbar={toolbar}
-      heading="Canvas"
+      heading="Model"
       reason={(now) => (
         <RunReason
           state={now}

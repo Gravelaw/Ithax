@@ -946,7 +946,20 @@
   align-items: center;
 }
 
-.add-parameter {
+.model-about p,
+.model-about dl {
+  margin: 0;
+}
+
+.model-about dt {
+  color: var(--color-text-muted);
+}
+
+.model-about dd {
+  margin: 0 0 var(--space-2);
+}
+
+.add-parameter form {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

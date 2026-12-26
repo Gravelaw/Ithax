@@ -79,7 +79,7 @@ export const NOTATIONS: readonly Notation[] = [
     nouns: nouns({ variables: "decision", constraints: "limit", objective: "the goal" }),
     noExperiments:
       "A plan has no experiments: it is solved once, so it has no run length, repeat runs or " +
-      "scenarios. Its goal and limits are set on the Canvas.",
+      "scenarios. Its goal and limits are set on the Model screen.",
   },
   {
     ...shared,

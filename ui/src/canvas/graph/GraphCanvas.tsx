@@ -67,6 +67,7 @@ import { useFitOnce } from "../fitOnce";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../frame";
 import { type Glide, useGlide } from "../glide";
 import { Landing, type LandingPlace, lineAt, onCanvas, stillOver } from "../Landing";
+import { ModelAbout, useLastAnswer } from "../ModelAbout";
 import {
   BLOCK_HEIGHT,
   BLOCK_WIDTH,
@@ -388,6 +389,7 @@ export function GraphCanvas({
     [nodes, edges, state.renamed],
   );
   const narrow = useNarrow();
+  const answer = useLastAnswer(client, project.id);
   const sheet = useSheet(
     learning !== null,
     selection.blocks.length + selection.connections.length === 0
@@ -1038,6 +1040,16 @@ export function GraphCanvas({
       marks={marks}
       onShowChange={showChange}
       parameter={asked}
+      about={
+        <ModelAbout
+          model={model}
+          fallback={project.name ?? project.id}
+          experiment={experimentShown(choices, chosenExperiment)}
+          answer={answer}
+          projectId={project.id}
+          onGo={onGo}
+        />
+      }
     />
   );
 
@@ -1048,7 +1060,7 @@ export function GraphCanvas({
         aria-busy={busy}
       >
         {toolbar ? createPortal(tools, toolbar) : tools}
-        <h1 className="visually-hidden">Canvas</h1>
+        <h1 className="visually-hidden">Model</h1>
         <Palette
           types={types}
           domain={notationOf(model.domain).domain}
