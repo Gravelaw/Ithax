@@ -22,6 +22,8 @@ export interface StripRow {
   runs: { replication: number; value: number | null }[];
   /** How many repeat runs the option has. */
   count: number;
+  /** The least and the most of all of them, drawn or not; `null` where none has a value. */
+  ends: { least: number; most: number } | null;
   estimate: Estimate | null;
 }
 
@@ -38,6 +40,16 @@ function spread<Item>(items: readonly Item[], most: number): Item[] {
     { length: most },
     (_, at) => items[Math.floor((at * (items.length - 1)) / (most - 1))] as Item,
   );
+}
+
+function endsOf(runs: StripRow["runs"]): StripRow["ends"] {
+  const values = runs.flatMap(({ value }) => value ?? []);
+  const [first] = values;
+  if (first === undefined) return null;
+  return {
+    least: values.reduce((one, other) => Math.min(one, other), first),
+    most: values.reduce((one, other) => Math.max(one, other), first),
+  };
 }
 
 export function stripOf(
@@ -59,7 +71,8 @@ export function stripOf(
       const found = runs.get(id) ?? [];
       if (found.length === 0) return [];
       const estimate = metrics.find(([name]) => name === metric)?.[1] ?? null;
-      return [{ scenario: id, runs: spread(found, MOST_DOTS), count: found.length, estimate }];
+      const drawn = spread(found, MOST_DOTS);
+      return [{ scenario: id, runs: drawn, count: found.length, ends: endsOf(found), estimate }];
     }),
   };
 }
@@ -75,12 +88,11 @@ function averageText(metric: string, { mean, half_width, unit }: Estimate, units
 
 /** What an option's row says: its average, and from what to what its repeat runs go. */
 export function stripLines(strip: Strip, row: StripRow, units: Units): string[] {
-  const values = row.runs.flatMap(({ value }) => (value === null ? [] : [value]));
   const text = (value: number) => units.value(strip.metric, value, strip.unit);
   const average =
     row.estimate === null ? UNDEFINED : averageText(strip.metric, row.estimate, units);
-  if (values.length === 0) return [`Average ${average}`];
-  const [least, most] = [Math.min(...values), Math.max(...values)];
+  if (row.ends === null) return [`Average ${average}`];
+  const { least, most } = row.ends;
   return [
     `Average ${average}`,
     `${plural(row.count, "repeat run")}, from ${text(least)} to ${text(most)}`,
@@ -262,9 +274,10 @@ export function estimateText(metric: string, estimate: Estimate, units: Units): 
 /** What the chart leaves out at its top, if anything. */
 export function clippedText({ counts, lines }: Narrowing): string {
   const isLong = (counts.at(-1) ?? 0) > LONG;
-  const first = (count: number) =>
+  const widest = (count: number) =>
     Math.max(0, ...lines.map(({ estimates }) => estimates.get(count)?.half_width ?? 0));
   const settled = counts.find((count) => count >= SETTLED);
-  if (!isLong || settled === undefined || first(counts[0] ?? 0) <= first(settled)) return "";
+  const early = Math.max(0, ...counts.filter((count) => count < SETTLED).map(widest));
+  if (!isLong || settled === undefined || early <= widest(settled)) return "";
   return " The ranges of the first few can be wider than the chart; the table has them.";
 }

@@ -52,6 +52,12 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
   const [answer, setAnswer] = useState<LastAnswer | "none" | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
   const held = answer === "none" ? undefined : answer?.run.run_id;
+  // The run and the revision that the answer shown was asked at.
+  const asked = useRef({ run: "", revision });
+  const latest = useRef(revision);
+  useEffect(() => {
+    latest.current = revision;
+  }, [revision]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run event asks for the runs again
   useEffect(() => {
     let open = true;
@@ -64,17 +70,20 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
       const run = done.at(-1);
       if (run === undefined) setAnswer("none");
       if (run === undefined || run.run_id === held) return;
+      const before = latest.current;
       const summary = await client.getSummary(run.run_id);
       if (!open) return;
-      if (summary.kind === "ok") setAnswer({ run, body: summary.data });
-      else setAnswer((before) => (before === "none" ? null : before));
+      // An edit saved meanwhile is asked about below.
+      if (summary.kind === "ok") {
+        asked.current = { run: run.run_id, revision: before };
+        setAnswer({ run, body: summary.data });
+      } else setAnswer((before) => (before === "none" ? null : before));
     })();
     return () => {
       open = false;
     };
   }, [client, pid, changes, held]);
   // An undo can bring back the model that ran, so every change asks again.
-  const asked = useRef({ run: "", revision });
   useEffect(() => {
     const run = held ?? "";
     const isKnown = asked.current.run !== run || asked.current.revision === revision;

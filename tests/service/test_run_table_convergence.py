@@ -12,6 +12,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from ithax.engines.process.writer import REPLICATIONS_SCHEMA
+from ithax.runs.statistics import Estimate, estimate
 from ithax.service.run_table import CONVERGENCE, CONVERGENCE_COLUMNS, Part, UnreadableTable
 from ithax.service.run_table_child import table_text
 
@@ -143,3 +144,20 @@ def test_odd_values_are_answered_or_refused(tmp_path: Path, rows: list[Any]) -> 
         assert len(rows_of(table(tmp_path, rows))) <= len(rows)
     except UnreadableTable as refused:
         assert str(refused)
+
+
+def test_a_page_works_out_only_its_own_estimates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first rows of a long run do not wait for the rest of it (review)."""
+    path = table(tmp_path, runs(*map(float, range(400))))
+    every = rows_of(path)
+    asked: list[int] = []
+
+    def counted(values: list[float], confidence: float) -> Estimate:
+        asked.append(len(values))
+        return estimate(values, confidence)
+
+    monkeypatch.setattr("ithax.service.run_table_convergence.estimate", counted)
+    assert rows_of(path, offset=3, limit=2) == every[3:5]
+    assert asked == [5, 6]

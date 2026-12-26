@@ -578,7 +578,7 @@ Notes on the rows:
   A value that is not a whole number in its range, `points` for `replications` or `replication` for `convergence`, is 400 with E184, one issue for each; a page past the last row, or a name no row has, is an empty table.
   CSV has no limit on its rows and one of 4 GiB on what its columns hold: the worker writes it to a temporary file of the service's, a batch of rows at a time, and the service sends that file once it is whole, so a refusal is still 404 with E185, as is a disk without room for it, and neither process holds the text.
   `convergence` is computed from `replications` when asked, in the decode worker, and never stored: the average and half-width of each metric over a scenario's first 2 to N replications (#269; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`).
-  The limits above count the rows of `replications` it reads; a run without that table, or whose summary has no confidence level, is 404 with E185.
+  The limits above count the rows of `replications` it reads, and only the estimates of the page asked for are worked out: the whole table of a metric takes a time that grows with the square of its repeat runs, so the interface asks for 200 `points`; a run without that table, or whose summary has no confidence level, is 404 with E185.
 
 `tests/service/test_routes.py` lists the application's routes and asserts the set equals this table, both ways; each row also has at least one request test.
 How it is checked (AKS-114, owner to confirm): the test reads this table from this file when it runs; the application's routes are listed with a WebSocket route as `GET`, as the table writes it.
@@ -759,7 +759,7 @@ Each notation has its own rule below.
 - **After a run** (#269; `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`).
   The Canvas of a `process` model marks its blocks with the project's newest `done` run, from the summary the side panel already reads: a ring with the busy share, the average wait, and "Bottleneck" with an icon on the block that finding names.
   The same is said in words after the block's name, for a screen reader.
-  A bar names the run by when it was started, picks the option of a run with several, and hides the marks until the Canvas is opened again.
+  A bar names the run by when it was asked for (`created`), picks the option of a run with several, and hides the marks until the Canvas is opened again.
   When the model has changed since (`model_changed`, asked again after each change), the marks are dashed and the bar and each block say so.
   Nothing of it is in the model file.
 - **Add.** Dragging an item from the palette adds it with a generated id, such as `server_2`, and default settings.
@@ -1087,6 +1087,12 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   An average wait, a queue length, `reneged` or `discarded` that is exactly 0 in every repeat run of every option, or an availability or scheduled share that is exactly 100%, is behind "Show all n measures"; any other 0 is an answer and stays.
   Display units are chosen by the interface by the display rules of spec 4 "Finding rules" (fractions as percentages, three significant figures, an undefined value as "not defined"), a whole count whose likely range is ± 0, such as a deterministic model's, in full (#418), while `summary.json`, the tables and their CSV stay in SI units.
   A metric keeps one unit on the page and in the report: a time the largest Phase 1 unit that any option's average, or that of any setting a search tried for it, reaches and in which none of them is below 0.01 (a wait's or a time's percentiles and longest in the unit of its average, which is then one in which they too can be read), a rate per hour in a run of up to a day and per day in a longer one.
+  The repeat runs (#269) are shown for one measure at a time, picked under "Measure" from the key numbers; the headline's comes first.
+  "Each repeat run" is a strip with a dot for each repeat run of each option, at most 500 of them evenly spread, the average with its likely range in a row under them, and in the tooltip the least and the most of all of them.
+  "How the likely range narrows" is a line for each option of the half-width after its first 2 to n repeat runs, from `convergence` with at most 200 points, the last being the key number's; with more than ten repeat runs the axis ends at the widest range from the fifth on, and the caption says so when an earlier one is wider.
+  The caption adds how many repeat runs the finding `not_enough_runs` asks for, where it is of this measure.
+  It is left out where no option has more than two repeat runs, or no range is above 0.
+  Both have "Show as table", and "Show all n values" under them lists every value.
   "Waits and times in the system" follows the key numbers of a `process` run (#819): a row for each wait and time in the system, and each option, with its average, what half, 90% and 95% of the items are within, the longest and, where one has a target, the share within it (spec 2 "Percentiles"), each with its likely range; the report lists them too, and the percentiles are left out of the key numbers and the differences.
   "How stations spend their time" comes next (#820): a row for each server and pool, and each option, with a bar that its states share and each share in figures, for the states that any of them is in (spec 2 "How a station spends its time"); these shares are left out of the key numbers and the differences, and the report lists them for each station.
   `<server>.utilization.working` is not shown: the finding of a bottleneck, which is judged by it, says it, and it differs from the busy share only where a station was blocked.

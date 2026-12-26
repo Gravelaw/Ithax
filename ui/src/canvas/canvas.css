@@ -1821,6 +1821,8 @@ li[data-held] {
 
 .block-ran > span {
   display: inline-flex;
+  /* What a mark says stands in its tooltip. */
+  pointer-events: auto;
   align-items: center;
   gap: var(--space-1);
   padding: 0 var(--space-2);

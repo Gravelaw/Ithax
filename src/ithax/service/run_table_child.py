@@ -86,16 +86,17 @@ def write_table(
         with _opened(path) as file:
             footer = pq.ParquetFile(file)
             _check_layout(footer, layout)
-            if part == WHOLE:
+            # The rows of ``replications`` that a table made from them needs.
+            needed = Part(part.scenario, metric=part.metric) if name == CONVERGENCE else part
+            if needed == WHOLE:
                 room.check(footer)
             # Text is read as a dictionary, so a repeated value is held once until it is
             # counted. Only now: pyarrow raises KeyError for a column the file lacks.
             parquet = pq.ParquetFile(file, metadata=footer.metadata, read_dictionary=texts)
             size = _json_size if form == "json" else _csv_size
             if name == CONVERGENCE:
-                named = Part(scenario=part.scenario, metric=part.metric)
                 columns = list(CONVERGENCE_COLUMNS)
-                batches = _converging(_rows(chosen(parquet, named), size, room), part)
+                batches = _converging(_rows(chosen(parquet, needed), size, room), part)
             else:
                 columns = list(layout)
                 batches = _rows(chosen(parquet, part), size, room)
@@ -212,11 +213,8 @@ def _converging(
     from ithax.service.run_table_convergence import convergence
 
     assert part.confidence is not None
-    rows = chain.from_iterable(
-        convergence(chain.from_iterable(batches), part.confidence, part.points)
-    )
-    end = None if part.limit is None else part.offset + part.limit
-    page = islice(rows, part.offset, end)
+    rows = chain.from_iterable(batches)
+    page = convergence(rows, part.confidence, part.points, part.offset, part.limit)
     while some := list(islice(page, _JSON_ROWS)):
         yield [{name: _cell(value) for name, value in row.items()} for row in some]
 

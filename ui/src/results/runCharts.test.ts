@@ -86,6 +86,17 @@ describe("the strip of repeat runs", () => {
     expect([row?.runs[0]?.value, row?.runs.at(-1)?.value, row?.count]).toEqual([0, 20_000, 20_001]);
   });
 
+  it("tells the least and the most of all the repeat runs, drawn or not (review)", () => {
+    const many = Array.from({ length: 1000 }, (_, at) =>
+      at === 501 ? 6000 : at === 503 ? 60 : 600,
+    );
+    const long = stripOf(runs("default", many), SCENARIOS, WAIT);
+    const [row] = long.rows;
+    if (row === undefined) throw new Error("no row");
+    expect(row.runs.every(({ value }) => value === 600)).toBe(true);
+    expect(stripLines(long, row, UNITS)[1]).toBe("1,000 repeat runs, from 1 min to 100 min");
+  });
+
   it("is drawn by ECharts", () => {
     const chart = init(null, undefined, { renderer: "svg", ssr: true, width: 600, height: 200 });
     chart.setOption(drawn(stripOption(strip, UNITS, "1/h")));
@@ -121,6 +132,9 @@ describe("how the likely range narrows", () => {
     const long = narrowingOf(ranges("default", halves), WAIT);
     expect(drawn(narrowingOption(long, UNITS, "1/h")).yAxis.max).toBe(10);
     expect(clippedText(long)).toMatch(/table has them/);
+    // The first two were nearly equal, the third was not (review).
+    const late = narrowingOf(ranges("default", [60, 9000, ...halves.slice(2)]), WAIT);
+    expect(clippedText(late)).toMatch(/table has them/);
     const short = narrowingOf(ranges("default", halves.slice(0, 5)), WAIT);
     expect(drawn(narrowingOption(short, UNITS, "1/h")).yAxis.max).toBeUndefined();
     expect(clippedText(short)).toBe("");
