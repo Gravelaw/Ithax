@@ -1097,10 +1097,13 @@ describe("the run count (issue 111)", () => {
     await user.click(screen.getByRole("button", { name: "long" }));
     const shown = screen.getByRole("region", { name: "Runs" });
     expect(within(shown).queryByText(/^About/)).toBeNull();
-    expect(within(shown).getByText("Run once to see how long a run takes here.")).toBeVisible();
+    // Nor is it said that there is none, before that is known (issue 636).
+    expect(within(shown).queryByText(/^Run once/)).toBeNull();
     release();
-    await waitFor(() => expect(fake.requested("GET", `/v1/projects/${PID}/runs`)).toHaveLength(2));
-    expect(within(shown).getByText("Run once to see how long a run takes here.")).toBeVisible();
+    expect(
+      await within(shown).findByText("Run once to see how long a run takes here."),
+    ).toBeVisible();
+    expect(fake.requested("GET", `/v1/projects/${PID}/runs`)).toHaveLength(2);
   });
 
   it("says a search's plan, what can change it, and its time", async () => {

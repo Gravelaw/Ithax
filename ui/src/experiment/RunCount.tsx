@@ -36,7 +36,7 @@ import {
   timingOf,
 } from "./runCount";
 
-interface Pace {
+export interface Pace {
   /** How many runs go at a time where the next one goes, or `null` when it is not known. */
   atOnce: number | null;
   /** The pace of the last finished run where the next one goes, or `null` with none to read. */
@@ -47,24 +47,31 @@ interface Pace {
 
 const NO_PACE: Pace = { atOnce: null, last: null, changed: false };
 
+const NO_TIMING: Timing = { length: null, warmup: null };
+
 /**
- * How many runs go at a time where a run with `target` goes, and the pace there: that of the
- * last finished run of `experimentId` that was not a search, read again when the experiment
- * shown, its length or warm-up, the target or the model's domain changes.
+ * How many runs go at a time where a run of `experiment` goes, and the pace there: that of its
+ * last finished run that was not a search; `null` until it is known. It is read again when the
+ * experiment shown, its length or warm-up, the target or the model's domain changes, and for
+ * another `last` run, until when what was known stays.
  */
-function usePace(
+export function useRunPace(
   client: ApiClient,
   projectId: string | null,
-  experimentId: string,
-  timing: Timing,
-  target: unknown,
-  domain: unknown,
-): Pace {
-  const [pace, setPace] = useState<Pace>(NO_PACE);
-  const { length, warmup } = timing;
+  model: Model,
+  experiment: Experiment | undefined,
+  last?: string,
+): Pace | null {
+  const { length, warmup } = experiment === undefined ? NO_TIMING : timingOf(experiment);
+  const experimentId = experiment?.id;
+  const target = targetOf(model);
+  const { domain } = model;
+  const asked = JSON.stringify([projectId, experimentId, length, warmup, target, domain]);
+  const [known, setKnown] = useState<{ asked: string; pace: Pace } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` holds what is read for, and another `last` run asks for it again
   useEffect(() => {
+    if (experimentId === undefined) return;
     let open = true;
-    setPace(NO_PACE);
     const read = async (): Promise<Pace> => {
       const [system, engines] = await Promise.all([client.getSystem(), client.getEngines()]);
       const workers = system.kind === "ok" ? system.data.workers : null;
@@ -85,13 +92,13 @@ function usePace(
       return none;
     };
     void read().then((found) => {
-      if (open) setPace(found);
+      if (open) setKnown({ asked, pace: found });
     });
     return () => {
       open = false;
     };
-  }, [client, projectId, experimentId, length, warmup, target, domain]);
-  return pace;
+  }, [client, asked, last]);
+  return known?.asked === asked ? known.pace : null;
 }
 
 /** What the estimate says, for a plain experiment, a search's plan or a front's most, or
@@ -112,26 +119,33 @@ function estimateText(
     : "Run once to see how long a run takes here.";
 }
 
+/** The section with its own reading of the pace, for a screen that shows it all the time. */
 export function RunCount({
   client,
   projectId,
-  model,
-  experiment,
+  ...shown
 }: {
   client: ApiClient;
   projectId: string | null;
   model: Model;
   experiment: Experiment;
 }) {
+  const pace = useRunPace(client, projectId, shown.model, shown.experiment);
+  return <RunCountText {...shown} pace={pace} />;
+}
+
+/** How many runs Run starts, and once the pace is known how long they take. */
+export function RunCountText({
+  model,
+  experiment,
+  pace,
+}: {
+  model: Model;
+  experiment: Experiment;
+  pace: Pace | null;
+}) {
   const { settings } = useSettings();
-  const { atOnce, last, changed } = usePace(
-    client,
-    projectId,
-    experiment.id,
-    timingOf(experiment),
-    targetOf(model),
-    model.domain,
-  );
+  const { atOnce, last, changed } = pace ?? NO_PACE;
   const count = runCountOf(model, experiment);
   const plan = searchPlanOf(model, experiment);
   const estimate = last === null ? null : estimateSeconds(last, batchesOf(count, plan));
@@ -153,9 +167,11 @@ export function RunCount({
           ) : null}
         </>
       )}
-      <p className="muted">
-        {estimateText(estimate, changed, plan === null ? null : searchQualifier(plan))}
-      </p>
+      {pace === null ? null : (
+        <p className="muted">
+          {estimateText(estimate, changed, plan === null ? null : searchQualifier(plan))}
+        </p>
+      )}
       {hint ? (
         <p className="hint">
           {estimate !== null && estimate > limit

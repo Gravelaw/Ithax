@@ -54,7 +54,7 @@ import { useNarrow } from "../../app/narrow";
 import type { Route } from "../../app/router";
 import { plural } from "../../components/counts";
 import { Presence } from "../../components/Presence";
-import { RunCount } from "../../experiment/RunCount";
+import { RunCountText, useRunPace } from "../../experiment/RunCount";
 import { runsText } from "../../experiment/runCount";
 import { useLessonFor } from "../../learn/LearnContext";
 import { StepCard } from "../../learn/StepCard";
@@ -393,6 +393,8 @@ export function GraphCanvas({
   );
   const narrow = useNarrow();
   const answer = useLastAnswer(client, project.id);
+  const doneRun = answer === null || answer === "none" ? undefined : answer.run.run_id;
+  const pace = useRunPace(client, project.id, model, chosen, doneRun);
   const sheet = useSheet(
     learning !== null,
     selection.blocks.length + selection.connections.length === 0
@@ -1058,7 +1060,9 @@ export function GraphCanvas({
             onGo={onGo}
           />
           {chosen === undefined ? null : (
-            <RunCount client={client} projectId={project.id} model={model} experiment={chosen} />
+            <div className="panel-section">
+              <RunCountText model={model} experiment={chosen} pace={pace} />
+            </div>
           )}
         </>
       }

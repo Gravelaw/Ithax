@@ -13,6 +13,7 @@ import { SettingsProvider } from "../settings/SettingsContext";
 import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
+import { aRun, lineSummary } from "../test/runs";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
 import { NO_ROWS } from "./rows";
 import type { SessionState } from "./session";
@@ -600,6 +601,40 @@ describe("how many runs Run starts (issue 636)", () => {
         "1 scenario × 12 repeat runs = 12 runs",
       ),
     );
+  });
+});
+
+describe("the runs of a search and the pace (issue 636)", () => {
+  it("names a search's planned runs on Run", async () => {
+    const model = coffeeShop();
+    model.experiments = [
+      { id: "base", length: "8 h", replications: 12, search: { budget: 20, replications: 10 } },
+    ];
+    renderCanvas({ model });
+    const run = await screen.findByRole("button", { name: "Run" });
+    await waitFor(() => expect(run.title).toMatch(/^Planned: \d+ runs$/));
+  });
+
+  it("tells how long the runs take once a run is done, with no other screen between", async () => {
+    const model = coffeeShop();
+    model.experiments = [{ id: "base", length: "8 h", replications: 12 }];
+    const { fake } = renderCanvas({ model });
+    const runs = within(await screen.findByRole("region", { name: "Runs" }));
+    expect(await runs.findByText(/^Run once to see/)).toBeVisible();
+    const done = aRun();
+    fake.answer("GET /v1/projects/p1/runs", [done]);
+    fake.answer(`GET /v1/runs/${done.run_id}/summary`, {
+      summary: { ...lineSummary(), length: 28800, warmup: 0 },
+      findings: [],
+      issues: [],
+    });
+    // The screen and the feed of runs each have a socket.
+    await act(async () => {
+      for (const socket of fake.sockets) {
+        socket.emit({ type: "run", run_id: done.run_id, state: "done" });
+      }
+    });
+    expect(await runs.findByText(/at the pace of the last run\.$/)).toBeVisible();
   });
 });
 
