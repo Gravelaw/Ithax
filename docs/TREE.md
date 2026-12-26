@@ -92,11 +92,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 6 open, 13 closed issues)
-      - Chores (1 open, 2 closed)
-        - [ ] #589 One request-ordering primitive for the interface's screens
+    - **M23a Canvas for every model domain** (open; 5 open, 14 closed issues)
+      - Chores (0 open, 3 closed)
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
         - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
+        - [x] #589 One request-ordering primitive for the interface's screens
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
       - Features (3 open, 9 closed)
@@ -372,11 +372,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
   - **Later phases**
-    - **M35 A new domain is a folder** (open; 7 open, 1 closed issues)
-      - Chores (5 open, 0 closed)
+    - **M35 A new domain is a folder** (open; 6 open, 1 closed issues)
+      - Chores (4 open, 0 closed)
         - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
         - [ ] #605 A SteppedAdapter base for the stepped engines
-        - [ ] #902 Change notes in files, so spec changes stop conflicting
         - [ ] #902 Change notes in files, so spec changes stop conflicting
         - [ ] #903 One format number for each pre-release, not one for each setting
       - Decisions and change requests (0 open, 1 closed)
