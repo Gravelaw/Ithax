@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from ithax.model.catalogue import ALL_TYPES, COMPONENT_TYPES, SYSTEM_DYNAMICS_TYPES
+from ithax.model.catalogue import PROCESS_TYPES, SYSTEM_DYNAMICS_TYPES
+from ithax.model.domain import component_types, domains
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document
 from ithax.model.model import Model
@@ -83,7 +84,7 @@ def model(found: dict[str, Any]) -> Model:
 
 def test_the_catalogue_has_the_three_types_and_their_measures() -> None:
     assert list(SYSTEM_DYNAMICS_TYPES) == ["stock", "flow", "auxiliary"]
-    assert COMPONENT_TYPES["system_dynamics"] is SYSTEM_DYNAMICS_TYPES
+    assert domains()["system_dynamics"].component_types == SYSTEM_DYNAMICS_TYPES
     for block in SYSTEM_DYNAMICS_TYPES.values():
         assert block.metrics == (
             "value.final",
@@ -93,8 +94,8 @@ def test_the_catalogue_has_the_three_types_and_their_measures() -> None:
             "value.mean",
         )
         assert block.inputs == block.outputs == ()
-    assert ALL_TYPES["flow"] is SYSTEM_DYNAMICS_TYPES["flow"]
-    assert ALL_TYPES["server"] is COMPONENT_TYPES["process"]["server"]
+    assert component_types()["flow"] == ("system_dynamics", SYSTEM_DYNAMICS_TYPES["flow"])
+    assert component_types()["server"] == ("process", PROCESS_TYPES["server"])
 
 
 def test_the_sir_model_loads_with_its_expressions() -> None:

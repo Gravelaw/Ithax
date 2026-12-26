@@ -169,8 +169,6 @@ class LeavingRates:
 
 def agent_step_issues(model: Model) -> list[Issue]:
     """W207 for each experiment of an ``agent`` model whose step is long for its rates."""
-    if model.domain != "agent":
-        return []
     rates = LeavingRates(model)
     issues: list[Issue] = []
     for index, experiment in enumerate(model.experiments):

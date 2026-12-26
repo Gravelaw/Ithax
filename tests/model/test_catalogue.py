@@ -11,7 +11,6 @@ import pytest
 from ithax.model.catalogue import (
     DATA_FIELDS,
     DISTRIBUTIONS,
-    DOMAINS,
     MEASURE_KINDS,
     MODEL_METRICS,
     PROCESS_TYPES,
@@ -22,6 +21,7 @@ from ithax.model.catalogue import (
     SettingSpec,
     output_ports,
 )
+from ithax.model.domain import PRODUCT_DOMAINS, domains
 from ithax.model.units import Dimension, Quantity
 
 TIME = Dimension.TIME
@@ -53,7 +53,11 @@ def spec(type_name: str, setting: str) -> SettingSpec:
 def test_domains_are_the_phase_1_values_and_spec_5_s_stepped_ones() -> None:
     # Spec 1 "Top-level keys": `domain`, Phase 1 values `process` and `optimization`;
     # spec 5 adds `system_dynamics` and `agent` (#437).
-    assert DOMAINS == ("process", "optimization", "system_dynamics", "agent")
+    assert (
+        PRODUCT_DOMAINS
+        == tuple(domains())
+        == ("process", "optimization", "system_dynamics", "agent")
+    )
 
 
 def test_the_catalogue_holds_the_block_types_in_spec_order() -> None:

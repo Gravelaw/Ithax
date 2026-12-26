@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ithax.model.edits import NEW_EXPERIMENT
+from ithax.model.domain import domains
 from ithax.model.loading import build_document
 from ithax.model.validation import InstalledEngine
 from ithax.model.validation.agent_steps import LeavingRates
@@ -54,8 +54,10 @@ def fit_new_step(before: Mapping[str, Any], after: dict[str, Any], edits: Sequen
         return  # a value another check refuses
     chosen = _chosen(before, after, edits)
     rates = LeavingRates(built)
+    kind = domains()["agent"].experiments
+    assert kind is not None  # an agent model has experiments
     for experiment, raw in zip(built.experiments, after.get("experiments", ()), strict=True):
-        if raw.get("time_step") == NEW_EXPERIMENT["agent"]["time_step"] and raw["id"] not in chosen:
+        if raw.get("time_step") == kind.new["time_step"] and raw["id"] not in chosen:
             found = rates.long_step(experiment)
             if found is not None and found.share <= MOST_SHARE:
                 raw["time_step"] = found.shorter

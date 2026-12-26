@@ -17,6 +17,7 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
+from ithax.model.domain import domains
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue
 from ithax.model.model import (
@@ -1240,7 +1241,7 @@ def stop_issues(model: Model) -> list[Issue]:
 def unused_parameter_issues(model: Model) -> list[Issue]:
     """W209 (#887) for each parameter that a scenario or a search changes and no component uses:
     every option is then the same model."""
-    if model.domain not in _READS_PARAMETERS:
+    if domains()[model.domain].program:
         return []
     used = {item.target for item in model_references(model) if item.kind == "parameter"}
     changed: dict[str, str] = {}
@@ -1262,10 +1263,6 @@ def unused_parameter_issues(model: Model) -> list[Issue]:
         for name in model.parameters
         if name in changed and name not in used
     ]
-
-
-#: The domains whose parameters are used by components alone.
-_READS_PARAMETERS = ("process", "system_dynamics", "agent")
 
 
 def _stop_issue(

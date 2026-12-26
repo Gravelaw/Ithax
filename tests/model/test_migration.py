@@ -18,7 +18,7 @@ import pytest
 from versions import ABOVE_READER, READER_VERSIONS
 
 from ithax.model import migration as migration_module
-from ithax.model.catalogue import ALL_TYPES
+from ithax.model.domain import component_types
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document, load_text
 from ithax.model.migration import (
@@ -573,8 +573,9 @@ def test_a_pre_release_adds_at_most_one_minor() -> None:
 
 def test_a_setting_names_a_minor_the_reader_has() -> None:
     reader = int(FORMAT_VERSION.removeprefix("0."))
-    since = {block.since for block in ALL_TYPES.values()}
-    since |= {spec.since for block in ALL_TYPES.values() for spec in block.settings}
+    blocks = [block for _, block in component_types().values()]
+    since = {block.since for block in blocks}
+    since |= {spec.since for block in blocks for spec in block.settings}
     minors = {int(minor) for minor in since if minor is not None}
     assert minors and all(3 < minor <= reader for minor in minors)
 

@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 
 from ithax.model.catalogue import AGENT_TYPES, PROCESS_TYPES, BlockType, SettingKind, SettingSpec
+from ithax.model.domain import domains
 from ithax.model.edits import (
     EDIT_KINDS,
-    NEW_EXPERIMENT,
     EditOutcome,
     apply_edits,
     check_edits,
@@ -20,6 +20,13 @@ from ithax.model.edits import (
 from ithax.model.loading import load_document
 from ithax.model.new_step import fit_new_step
 from ithax.service.projects_store import default_model
+
+
+def new_experiment(domain: str) -> dict[str, Any]:
+    kind = domains()[domain].experiments
+    assert kind is not None
+    return dict(kind.new)
+
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "edits"
 
@@ -675,7 +682,7 @@ def test_a_new_stepped_experiment_takes_the_length_and_step_of_the_first(
         **rest,
     }
     empty = {**stepped(domain), "experiments": []}
-    assert applied(empty, new)["experiments"] == [{"id": "second", **NEW_EXPERIMENT[domain]}]
+    assert applied(empty, new)["experiments"] == [{"id": "second", **new_experiment(domain)}]
     assert load_document(applied(empty, new)).model is not None
 
 
@@ -707,7 +714,7 @@ def test_a_new_stepped_experiment_never_copies_one_the_batch_removed(
     times = (
         ("50 d", "0.5 d")
         if kept
-        else tuple(NEW_EXPERIMENT[domain][name] for name in ("length", "time_step"))
+        else tuple(new_experiment(domain)[name] for name in ("length", "time_step"))
     )
     assert (made["length"], made["time_step"]) == times
 

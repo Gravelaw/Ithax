@@ -51,8 +51,6 @@ def expressions_of(model: Model) -> dict[str, Expr]:
 
 def system_dynamics_issues(model: Model) -> list[Issue]:
     """E403, E150, E152 and E405 for a ``system_dynamics`` model."""
-    if model.domain != "system_dynamics":
-        return []
     trees = expressions_of(model)
     places = {component.id: (index, component) for index, component in enumerate(model.components)}
     # What each expression names, read by the one reference walker (#485).

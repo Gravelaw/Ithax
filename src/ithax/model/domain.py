@@ -1,0 +1,224 @@
+"""``Domain``: everything Ithax needs to know of one kind of model, in one object (#604).
+
+A domain is a Python entry point in group ``ithax.domains`` that names a ``Domain``, found as
+engines are (``ithax.model.extensions``; spec 1 "Domains"). The product's own are in
+``ithax.model.domains``, one module each; another package adds one the same way, beside the
+engine that runs it. The loader, the checks, the edits, the run summary and the service ask
+the object, and none compares a model's ``domain`` with a name.
+
+``domains`` gives the installed ones. What a model file of a domain may hold is derived from
+the object too (``schema_branch``), so its JSON Schema is never written twice.
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from importlib.metadata import entry_points
+from types import MappingProxyType
+from typing import Any
+
+from ithax.model.catalogue import BlockType
+from ithax.model.extensions import Found, Refused, find
+from ithax.model.issues import Issue
+from ithax.model.model import Model
+
+__all__ = [
+    "ENTRY_POINT_GROUP",
+    "PRODUCT_DOMAINS",
+    "TOP_LEVEL_KEYS",
+    "Check",
+    "Domain",
+    "Experiments",
+    "component_types",
+    "discover",
+    "domains",
+    "installed",
+    "schema_branch",
+]
+
+ENTRY_POINT_GROUP = "ithax.domains"
+#: The product's own domains, in the order the interface and the messages list them. An
+#: extension takes none of these names, nor ``chain``, a file of several models.
+PRODUCT_DOMAINS: tuple[str, ...] = ("process", "optimization", "system_dynamics", "agent")
+_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+#: The keys of a model file beside the ones every domain has, each allowed in some domains.
+TOP_LEVEL_KEYS: tuple[str, ...] = (
+    "parameters",
+    "components",
+    "connections",
+    "experiments",
+    "objectives",
+    "constraints",
+    "variables",
+    "objective",
+    "sets",
+    "tables",
+    "trade_off",
+    "solver",
+    "time_unit",
+    "models",
+    "links",
+)
+
+#: One group of checks of the meaning pass (``ithax.model.validation.passes``).
+Check = Callable[[Model], list[Issue]]
+
+
+def _frozen(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    return MappingProxyType(dict(value))
+
+
+@dataclass(frozen=True)
+class Experiments:
+    """How a domain's experiments run."""
+
+    #: What a new experiment starts with, beside its ``id`` (spec 3 `set_experiment`).
+    new: Mapping[str, Any]
+    #: Whether it advances in fixed steps of ``time_step`` (spec 5 "Experiments").
+    stepped: bool = False
+    #: Whether every run gives the same numbers: one replication, numbered 0, no warm-up.
+    deterministic: bool = False
+    #: Whether an experiment may hold a ``search`` (spec 2 "Search").
+    search: bool = False
+    #: Whether a measure still drifting after the warm-up is a warning in the summary.
+    settles: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "new", _frozen(self.new))
+
+
+@dataclass(frozen=True)
+class Domain:
+    """One kind of model."""
+
+    #: The model file's ``domain``.
+    name: str
+    #: The domain in words, as in "a system dynamics model".
+    words: str
+    #: The engine that runs it when a model names none (spec 1 "Top-level keys").
+    default_engine: str
+    #: Its component types, by name; empty for a domain without components. What a setting
+    #: may refer to is its ``refers_to``.
+    component_types: Mapping[str, BlockType]
+    #: The keys of ``TOP_LEVEL_KEYS`` its model file must have, and those it may have too.
+    required: tuple[str, ...]
+    allowed: tuple[str, ...]
+    #: How its experiments run; ``None`` when a model is solved once, without any.
+    experiments: Experiments | None
+    #: The top-level keys a new model starts with, beside those every model has.
+    new_model: Mapping[str, Any]
+    #: Whether it is written as a program of variables and limits (spec 2 "Optimization").
+    program: bool = False
+    #: Whether every group of checks runs, those for process blocks and programs too; a
+    #: domain without it runs the groups marked ``APPLIED`` and its own.
+    every_check: bool = False
+    #: Its own checks: errors, and warnings after every error of the model.
+    checks: tuple[Check, ...] = ()
+    warnings: tuple[Check, ...] = ()
+    #: Ids no component may have, each with the reason in words.
+    reserved: Mapping[str, str] = field(default_factory=dict)
+    #: The measures of the whole model, named ``model.<measure>``.
+    model_measures: tuple[str, ...] = ()
+    #: The top-level keys that ``set_path`` and ``remove_path`` reach in it (spec 3).
+    editable: tuple[str, ...] = ()
+    #: The format minor that added it, as a setting's ``since``.
+    since: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("component_types", "new_model", "reserved"):
+            object.__setattr__(self, name, _frozen(getattr(self, name)))
+
+    @property
+    def stepped(self) -> bool:
+        """Whether its experiments advance in fixed steps of ``time_step``."""
+        return self.experiments is not None and self.experiments.stepped
+
+    @property
+    def deterministic(self) -> bool:
+        """Whether every run of an experiment gives the same numbers."""
+        return self.experiments is not None and self.experiments.deterministic
+
+
+def schema_branch(domain: Domain) -> dict[str, Any]:
+    """What the model file's JSON Schema asks of a file of ``domain``: the keys it must have
+    and those of another domain, which it may not (``{"not": {}}``)."""
+    keys = (*domain.required, *domain.allowed)
+    properties: dict[str, Any] = {key: {"not": {}} for key in TOP_LEVEL_KEYS if key not in keys}
+    if "constraints" in keys:
+        limit = "linear_constraint" if domain.program else "metric_constraint"
+        properties["constraints"] = {"items": {"$ref": f"#/$defs/{limit}"}}
+    if domain.experiments is not None:
+        properties["experiments"] = {"items": _experiment_branch(domain.experiments)}
+    return {
+        "if": {"required": ["domain"], "properties": {"domain": {"const": domain.name}}},
+        "then": {"required": list(domain.required), "properties": properties},
+    }
+
+
+def _experiment_branch(kind: Experiments) -> dict[str, Any]:
+    forbidden = {
+        "time_step": not kind.stepped,
+        "replications": kind.deterministic,
+        "warmup": kind.deterministic,
+        "search": not kind.search,
+    }
+    rules: dict[str, Any] = {key: {"not": {}} for key, out in forbidden.items() if out}
+    required = {"required": ["time_step"]} if kind.stepped else {}
+    return {**required, "properties": rules}
+
+
+def _domain(name: str, given: object) -> Domain:
+    """The ``Domain`` that the entry point ``name`` names, or ``Refused``."""
+    if not isinstance(given, Domain):
+        raise Refused("it does not name a Domain")
+    if given.name != name:
+        raise Refused(f"its domain is named {given.name!r}")
+    if _NAME.fullmatch(name) is None or name == "chain":
+        raise Refused(f"a domain cannot be named {name!r}")
+    keys = [*given.required, *given.allowed]
+    unknown = [key for key in keys if key not in TOP_LEVEL_KEYS]
+    if unknown:
+        raise Refused(f"a model file has no key {unknown[0]!r}")
+    if ("experiments" in given.required) != (given.experiments is not None):
+        raise Refused("it requires 'experiments' and says how they run, or neither")
+    for type_name, block in given.component_types.items():
+        if not isinstance(block, BlockType) or block.name != type_name:
+            raise Refused(f"its component type {type_name!r} is not described as one")
+    return given
+
+
+def discover() -> Found[Domain]:
+    """Every installed domain that can be used, and why each other one is left out. Reads the
+    entry points afresh on each call."""
+    points = entry_points(group=ENTRY_POINT_GROUP)
+    found = find(points, "domain", PRODUCT_DOMAINS, _domain)
+    order = {name: place for place, name in enumerate(PRODUCT_DOMAINS)}
+    names = sorted(found.items, key=lambda name: (order.get(name, len(order)), name))
+    return Found(MappingProxyType({name: found.items[name] for name in names}), found.issues)
+
+
+@functools.cache
+def installed() -> Found[Domain]:
+    """What discovery found on the first call, kept for the process."""
+    return discover()
+
+
+def domains() -> Mapping[str, Domain]:
+    """The installed domains by name: the product's own in their order, then the others."""
+    return installed().items
+
+
+@functools.cache
+def component_types() -> Mapping[str, tuple[str, BlockType]]:
+    """Every component type by name, with its domain."""
+    return MappingProxyType(
+        {
+            name: (domain.name, block)
+            for domain in domains().values()
+            for name, block in domain.component_types.items()
+        }
+    )

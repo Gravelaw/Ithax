@@ -12,11 +12,8 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from ithax.model.catalogue import (
-    COMPONENT_TYPES,
     DATA_FIELDS,
-    DETERMINISTIC_DOMAINS,
     DISTRIBUTIONS,
-    STEPPED_DOMAINS,
     TIME_UNITS,
     BlockType,
     FieldKind,
@@ -24,6 +21,7 @@ from ithax.model.catalogue import (
     SettingKind,
     SettingSpec,
 )
+from ithax.model.domain import domains
 from ithax.model.indexed import CoefficientTooLarge, expand, repeats_a_long_name
 from ithax.model.issues import Issue, quoted
 from ithax.model.loading._common import (
@@ -284,6 +282,7 @@ class _Builder:
             # A model of a domain no engine runs cannot be built: its keys are not known.
             self.issues += engine_problems
             return None
+        kind = domains()[domain]
         meta = document["meta"]
         self.load_parameters()
         components: tuple[Component, ...] = ()
@@ -294,7 +293,7 @@ class _Builder:
         program: LinearProgram | None = None
         declared: IndexedProgram | None = None
         kept: dict[str, tuple[int, ...]] = {}
-        if domain != "optimization":
+        if not kind.program:
             components, kept["components"] = _built(
                 [self.component(index, raw) for index, raw in enumerate(document["components"])]
             )
@@ -338,7 +337,7 @@ class _Builder:
             time_unit=self.time_unit(),
         )
         if self.issues:
-            if domain == "process":
+            if kind.every_check:
                 self.partial = _Partial(model, kept)
             return None
         return model
@@ -428,7 +427,7 @@ class _Builder:
         type_name: str = raw["type"]
         params: Mapping[str, Any] = raw["params"]
         at = ("components", index)
-        types = COMPONENT_TYPES[self.document["domain"]]
+        types = domains()[self.document["domain"]].component_types
         block = types.get(type_name)
         if block is None:
             self.issue(
@@ -857,7 +856,7 @@ class _Builder:
         warmup: Quantity | None = Quantity(0.0, Dimension.TIME)
         if "warmup" in raw:
             warmup = self.quantity(raw["warmup"], Dimension.TIME, where("warmup"), (*at, "warmup"))
-        deterministic = self.document["domain"] in DETERMINISTIC_DOMAINS
+        deterministic = domains()[self.document["domain"]].deterministic
         replications: int | float | None = 1 if deterministic else _REPLICATIONS
         if "replications" in raw:
             replications = self.number(
@@ -1833,7 +1832,7 @@ class _Builder:
             )
         elif length is not None:
             record_interval = _default_interval(length)
-        if self.document["domain"] not in STEPPED_DOMAINS:
+        if not domains()[self.document["domain"]].stepped:
             return record_interval, None, None
         time_step, grid = self.stepped(raw, at, where, length)
         if grid is not None and "record_interval" not in raw:

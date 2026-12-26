@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from engine_names import ENGINE_NAMES
-from ithax.model.catalogue import DOMAINS
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.loading import (
     ModelLoadError,
@@ -165,7 +165,7 @@ def test_every_phase_1_domain_has_an_installed_adapter() -> None:
     assert by_name["scip"] == InstalledEngine("scip", ("optimization",))
     assert by_name["pysd"] == InstalledEngine("pysd", ("system_dynamics",))  # spec 5, #440
     assert by_name["mesa"] == InstalledEngine("mesa", ("agent",))  # spec 5, #441
-    assert set(DOMAINS) == {"process", "optimization", "system_dynamics", "agent"}
+    assert set(domains()) == {"process", "optimization", "system_dynamics", "agent"}
 
 
 @pytest.mark.parametrize("domain", ["process", "optimization"])

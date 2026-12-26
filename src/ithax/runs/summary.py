@@ -23,7 +23,7 @@ from typing import Any
 
 from ithax.engines.adapter import Results, Table
 from ithax.engines.run_tables import table_parts
-from ithax.model.catalogue import DETERMINISTIC_DOMAINS
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.model import Experiment, Model, ParameterValue
 from ithax.model.units import Quantity, in_unit
@@ -153,9 +153,11 @@ def build_summary(
         else []
     )
     issues = [*warnings, *results.warnings]
-    # The warm-up check is for process runs: an agent population is meant to change, and a
-    # system dynamics run has no warm-up (spec 5 "Experiments").
-    if "timeseries" in results.tables and experiment.search is None and model.domain == "process":
+    # An agent population is meant to change, and a system dynamics run has no warm-up
+    # (spec 5 "Experiments").
+    domain = domains()[model.domain]
+    settles = domain.experiments is not None and domain.experiments.settles
+    if "timeseries" in results.tables and experiment.search is None and settles:
         parts = table_parts(results.tables, "timeseries")
         drifts = warmup_check(parts, experiment.warmup.magnitude, scenario_ids)
         warning = warmup_warning(drifts, index)
@@ -171,7 +173,7 @@ def build_summary(
             experiment.length.magnitude,
             confidence,
             method=results.method,
-            deterministic=model.domain in DETERMINISTIC_DOMAINS,
+            deterministic=domain.deterministic,
             finished=None if finished is None else list(finished.values()),
         ),
         "replications": experiment.replications,

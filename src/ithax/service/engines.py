@@ -24,11 +24,11 @@ from fastapi import APIRouter, Depends
 from fastapi import Path as PathParameter
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.model.catalogue import TYPE_DOMAINS, BlockType, SettingKind, SettingSpec
+from ithax.model.catalogue import BlockType, SettingKind, SettingSpec
+from ithax.model.domain import component_types, domains
 from ithax.model.schema import published_schema
 from ithax.model.sd_expressions import HELP
 from ithax.model.units import Quantity
-from ithax.model.validation.engines import DEFAULT_ENGINES
 from ithax.service.errors import NOT_FOUND, ServiceError
 from ithax.service.state import ServiceState, service_state
 
@@ -122,12 +122,12 @@ def _component_types(
     """Each component type once: (type, block, adapter name, domain), adapters by name. A
     domain's default engine comes first, so an extension does not take its types (#816)."""
     seen: set[str] = set()
-    defaults = DEFAULT_ENGINES.values()
+    defaults = {domain.default_engine for domain in domains().values()}
     for name in sorted(adapters, key=lambda name: (name not in defaults, name)):
         for type_name, block in adapters[name].capabilities().component_types.items():
             if type_name not in seen:
                 seen.add(type_name)
-                yield type_name, block, name, TYPE_DOMAINS[type_name]
+                yield type_name, block, name, component_types()[type_name][0]
 
 
 def composed_schema(adapters: Mapping[str, EngineAdapter]) -> dict[str, Any]:

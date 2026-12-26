@@ -10,14 +10,14 @@ and for an applied row that a stepped model does not run.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from ithax.model.data import DataIndex
+from ithax.model.domain import PRODUCT_DOMAINS, Check, domains
+from ithax.model.extensions import in_words
 from ithax.model.issues import Issue
 from ithax.model.model import Model
-from ithax.model.validation.agent_steps import agent_step_issues
-from ithax.model.validation.agents import agent_issues
 from ithax.model.validation.experiments import experiment_issues, metric_issues
 from ithax.model.validation.program import (
     bound_issues,
@@ -31,7 +31,6 @@ from ithax.model.validation.structure import (
     identifier_issues,
     setting_issues,
 )
-from ithax.model.validation.system_dynamics import system_dynamics_issues
 from ithax.model.validation.values import (
     data_issues,
     distribution_issues,
@@ -83,6 +82,37 @@ def _row(check: Callable[[Model], list[Issue]], stepped: str) -> Pass:
     return Pass(check.__name__, lambda model, _data: check(model), stepped)
 
 
+def domain_issues(model: Model) -> list[Issue]:
+    """The domain's own checks (``Domain.checks``)."""
+    return _own(model, domains()[model.domain].checks)
+
+
+def domain_warnings(model: Model) -> list[Issue]:
+    """The domain's own warnings (``Domain.warnings``)."""
+    return _own(model, domains()[model.domain].warnings)
+
+
+def _own(model: Model, checks: Sequence[Check]) -> list[Issue]:
+    """What ``checks`` find. One of an extension that raises stops the model, not Ithax."""
+    issues: list[Issue] = []
+    for check in checks:
+        try:
+            issues += check(model)
+        except Exception as error:
+            if model.domain in PRODUCT_DOMAINS:
+                raise
+            issues.append(
+                Issue(
+                    "E104",
+                    None,
+                    "/domain",
+                    f"A check of the domain '{model.domain}' failed: {in_words(error)}.",
+                    "Update the package that brings the domain, and tell its author.",
+                )
+            )
+    return issues
+
+
 PASSES: tuple[Pass, ...] = (
     _row(identifier_issues, APPLIED),
     _row(setting_issues, APPLIED),
@@ -94,8 +124,7 @@ PASSES: tuple[Pass, ...] = (
     ),
     _row(parameter_issues, APPLIED),
     _row(reference_issues, APPLIED),
-    _row(system_dynamics_issues, APPLIED),
-    _row(agent_issues, APPLIED),
+    _row(domain_issues, APPLIED),
     _row(range_issues, APPLIED),
     _row(distribution_issues, _NO_DISTRIBUTIONS),
     Pass("data_issues", data_issues, _NO_DISTRIBUTIONS + " ('empirical' 'data')", reads_data=True),
@@ -116,7 +145,7 @@ PASSES: tuple[Pass, ...] = (
         "W204 is for a process model with no blocks (spec 1's W204 row; owner decision "
         "#188, option A)",
     ),
-    _row(agent_step_issues, APPLIED),
+    _row(domain_warnings, APPLIED),
     _row(unused_parameter_issues, APPLIED),
     _row(silent_source_issues, _NO_BLOCKS + "; W500 reads sources"),
     _row(unknown_attribute_issues, _NO_BLOCKS + "; W501 reads item attributes"),

@@ -22,7 +22,8 @@ from typing import Any
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters
-from ithax.model.catalogue import BlockType, component_metrics, whole_model_metrics
+from ithax.model.catalogue import BlockType, component_metrics
+from ithax.model.domain import domains
 from ithax.model.edits import apply_edits
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
@@ -150,7 +151,7 @@ def model_metrics(model: Model, experiment: str | None) -> frozenset[str]:
         for component in model.components
         if component.type in types
         for measure in component_metrics(types[component.type], component.settings)
-    } | {f"model.{measure}" for measure in whole_model_metrics(model.domain)}
+    } | {f"model.{measure}" for measure in domains()[model.domain].model_measures}
     search = next((item.search for item in model.experiments if item.id == experiment), None)
     if search is not None:
         metrics |= {f"search.best.{name}" for name in search.variables}

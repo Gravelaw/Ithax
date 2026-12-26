@@ -40,16 +40,11 @@ from ithax.model.units import Dimension, Quantity
 
 __all__ = [
     "AGENT_TYPES",
-    "ALL_TYPES",
-    "COMPONENT_TYPES",
     "DATA_FIELDS",
-    "DETERMINISTIC_DOMAINS",
     "DISTRIBUTIONS",
-    "DOMAINS",
     "MEASURE_KINDS",
     "MODEL_METRICS",
     "PROCESS_TYPES",
-    "STEPPED_DOMAINS",
     "STEPPED_STATISTICS",
     "SYSTEM_DYNAMICS_TYPES",
     "TIME_UNITS",
@@ -62,15 +57,8 @@ __all__ = [
     "SettingSpec",
     "component_metrics",
     "output_ports",
-    "whole_model_metrics",
 ]
 
-# Spec 1 "Top-level keys": the values of `domain`; spec 5 adds the stepped domains (#437).
-DOMAINS: tuple[str, ...] = ("process", "optimization", "system_dynamics", "agent")
-#: Spec 5: domains whose experiments advance in fixed steps of `time_step`.
-STEPPED_DOMAINS: tuple[str, ...] = ("system_dynamics", "agent")
-#: Spec 5: domains whose runs are deterministic, with one replication numbered 0.
-DETERMINISTIC_DOMAINS: tuple[str, ...] = ("system_dynamics",)
 #: Spec 5: the words of `time_unit` (`system_dynamics`).
 TIME_UNITS: tuple[str, ...] = ("s", "min", "h", "d")
 
@@ -811,34 +799,8 @@ AGENT_TYPES: Mapping[str, BlockType] = MappingProxyType(
     }
 )
 
-#: The component types of each domain that has components (spec 5 "New engine adapters":
-#: catalogues per domain, #437). `agent` gains its types with #439.
-COMPONENT_TYPES: Mapping[str, Mapping[str, BlockType]] = MappingProxyType(
-    {
-        "process": PROCESS_TYPES,
-        "system_dynamics": SYSTEM_DYNAMICS_TYPES,
-        "agent": AGENT_TYPES,
-    }
-)
-#: Every component type by name: no two domains share a type name (checked here), so a
-#: component's type alone finds its description.
-ALL_TYPES: Mapping[str, BlockType] = MappingProxyType(
-    {name: block for types in COMPONENT_TYPES.values() for name, block in types.items()}
-)
-assert len(ALL_TYPES) == sum(map(len, COMPONENT_TYPES.values())), "a type name is shared"
-#: The domain of each component type.
-TYPE_DOMAINS: Mapping[str, str] = MappingProxyType(
-    {name: domain for domain, types in COMPONENT_TYPES.items() for name in types}
-)
-
 # Spec 2 "Statistic definitions": metrics of the whole model, named `model.<metric>`.
 MODEL_METRICS: tuple[str, ...] = ("wip.mean", "wip.start", "wip.end")
-
-
-def whole_model_metrics(domain: object) -> tuple[str, ...]:
-    """The `model.<metric>` measures a model of ``domain`` reports: spec 2's, so a
-    ``process`` model's only; no other engine reports one (review of PRs #456, #518)."""
-    return MODEL_METRICS if domain == "process" else ()
 
 
 class MeasureKind(Enum):

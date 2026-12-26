@@ -85,6 +85,12 @@ ithax-mcp = "ithax.mcp.server:main"
 
 # Spec 1 "Engine contract": adapters are discovered through this group; the entry-point name
 # is the adapter's name, which run.engine refers to.
+[project.entry-points."ithax.domains"]
+agent = "ithax.model.domains.agent:DOMAIN"
+optimization = "ithax.model.domains.optimization:DOMAIN"
+process = "ithax.model.domains.process:DOMAIN"
+system_dynamics = "ithax.model.domains.system_dynamics:DOMAIN"
+
 [project.entry-points."ithax.engines"]
 highs = "ithax.engines.optimize.adapter:HighsAdapter"
 mesa = "ithax.engines.agent.adapter:MesaAdapter"
