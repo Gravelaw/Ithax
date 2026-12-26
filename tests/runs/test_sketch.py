@@ -67,6 +67,22 @@ def test_a_sketch_of_few_replications_runs_them_all_and_still_says_preview(
     assert preview.text.startswith("A sketch preview: 3 replications of the 3 asked for")
 
 
+def test_a_sketch_stopped_early_says_how_many_finished() -> None:
+    """Review of #1036: it named the planned count as the count it ran."""
+    document = shop("sketch")
+    summary = {
+        "fidelity": "sketch",
+        "replications": 5,
+        "replications_requested": 30,
+        "partial": {"finished": {"default": 2}},
+        "scenarios": {},
+        "differences": [],
+        "warnings": [],
+    }
+    first = find(summary, load(document))[0]
+    assert first.text.startswith("A sketch preview: 2 replications of the 30 asked for")
+
+
 def test_every_scenario_runs_the_same_replication_numbers(tmp_path: Path) -> None:
     document = shop("sketch")
     document["experiments"][0]["scenarios"] = [
