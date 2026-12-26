@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- An agent model whose step is too long is told so after a run, with a step that is short enough;
+  before, only a guess was made from its rates (#1033).
 - A stocks-and-flows run warns when a short pulse falls between two steps and is left out (#1024).
 - A plan that runs out of time shows the best one found and how far from the best it may be; it
   used to be lost. A trade-off keeps and marks the plans whose solve stopped early (#814).
@@ -55,6 +57,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Changed
 
+- Agent models of 1,000 agents and more run many times faster, a run of 10,000 agents about 30
+  times, with the same results for a seed (#1033).
 - A search starts its worker processes once instead of once for every setting, so a short one takes
   about a third of the time, with the same answer; the repeat runs of a population model now use
   every core allowed (#821).

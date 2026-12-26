@@ -1,12 +1,9 @@
 """The well-mixed Mesa model and the ``agent`` adapter (spec 5 "Agent-based models"; #441)."""
 
-import gc
 import itertools
 import math
 import threading
 import time
-import weakref
-from collections.abc import Iterator
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
@@ -19,47 +16,25 @@ from ithax.engines.adapter import Progress
 from ithax.engines.agent import adapter as mesa_adapter
 from ithax.engines.agent import wellmixed
 from ithax.engines.agent.adapter import MesaAdapter
+from ithax.engines.agent.step_check import checked
 from ithax.engines.agent.wellmixed import (
-    CHECK_INTERVAL_S,
-    CLOCK_AGENTS,
     Cancelled,
-    Gate,
+    Crowd,
     Population,
     Transition,
     WellMixed,
     _pick,
     recorded,
 )
-from ithax.files import atomic_write
+from ithax.engines.system_dynamics.step_check import Moved
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.streams import agent_generator
 from ithax.model.validation import InstalledEngine
 from ithax.runs.manager import run_experiment
-from ithax.strict_json import encode_json, read_json_object_file
+from ithax.strict_json import read_json_object_file
 
 ENGINES = (InstalledEngine("mesa", ("agent",)),)
-
-
-@pytest.fixture(autouse=True)
-def _collector_restored() -> Iterator[None]:
-    """A model a test never releases leaves the collector frozen; each test starts and ends
-    with it unfrozen, whatever ran before on the same worker."""
-    gc.unfreeze()
-    yield
-    gc.unfreeze()
-
-
-def assert_not_frozen() -> None:
-    """Nothing is frozen beyond what the interpreter keeps itself. Python 3.12 moves some
-    of its own objects (375 here) into the permanent generation at every collection, which
-    ``gc.get_freeze_count`` counts, so a count of 0 would fail there (CI, review of PR
-    #509); the gate's freeze would leave every object alive, tens of thousands. The baseline
-    is the count once the collector is unfrozen and has collected."""
-    left = gc.get_freeze_count()
-    gc.unfreeze()
-    gc.collect()
-    assert left <= gc.get_freeze_count(), left
 
 
 PEOPLE = Population("people", 100, ("s", "i", "r"), {"s": 90, "i": 10})
@@ -71,10 +46,14 @@ def well_mixed(*transitions: Transition, seed: int = 1, step: float = 0.1) -> We
     return WellMixed([PEOPLE], list(transitions), step, agent_generator(seed, 0))
 
 
+def states_of(model: WellMixed) -> list[str]:
+    return [model.keys[number][1] for number in model.people]
+
+
 def test_the_agents_are_created_in_state_order_with_the_initial_counts() -> None:
     model = well_mixed(RECOVERY)
-    assert [person.state for person in model.people] == ["s"] * 90 + ["i"] * 10
-    assert model.counts() == {("people", "s"): 90, ("people", "i"): 10}
+    assert states_of(model) == ["s"] * 90 + ["i"] * 10
+    assert model.counts() == {("people", "s"): 90, ("people", "i"): 10, ("people", "r"): 0}
 
 
 def test_a_step_conserves_the_population_and_moves_only_along_transitions() -> None:
@@ -116,10 +95,79 @@ def test_leaving_takes_the_exact_step_probability() -> None:
 
 
 def test_pick_follows_the_cumulative_shares_and_falls_back_to_the_last() -> None:
-    shares = [(0.25, "a"), (0.75, "b")]
-    assert _pick(shares, 0.1) == "a"
-    assert _pick(shares, 0.5) == "b"
-    assert _pick([(0.5, "a"), (0.4999999, "b")], 0.99999995) == "b"
+    assert _pick([(0.25, 3), (0.75, 5)], np.array([0.1, 0.25, 0.5])).tolist() == [3, 5, 5]
+    assert _pick([(0.5, 3), (0.4999999, 5)], np.array([0.99999995])).tolist() == [5]
+
+
+def one_at_a_time(
+    populations: list[Population], transitions: list[Transition], seed: int, steps: int
+) -> list[list[int]]:
+    """The counts after each step of 0.1, worked out agent by agent as before #1033."""
+    rng = agent_generator(seed, 0)
+    rng.integers(np.iinfo(np.int32).max)  # mesa.Model's own draw
+    keys = [(item.id, state) for item in populations for state in item.states]
+    sizes = {item.id: item.count for item in populations}
+    people = [
+        (item.id, state)
+        for item in populations
+        for state in item.states
+        for _ in range(item.initial.get(state, 0))
+    ]
+    found = []
+    for _ in range(steps):
+        counts = {key: people.count(key) for key in keys}
+        after = list(people)
+        for agent, key in enumerate(people):
+            out = [
+                (
+                    move.rate_per_s
+                    * (counts[key[0], move.contact] / sizes[key[0]] if move.contact else 1),
+                    move.destination,
+                )
+                for move in transitions
+                if (move.population, move.origin) == key
+            ]
+            if not out:
+                continue
+            total = sum(rate for rate, _ in out)
+            leave, which = rng.random(), rng.random()
+            if leave < -math.expm1(-total * 0.1):
+                reached = list(itertools.accumulate(rate / total for rate, _ in out))
+                place = next((n for n, share in enumerate(reached) if which < share), -1)
+                after[agent] = (key[0], out[place][1])
+        people = after
+        found.append([people.count(key) for key in keys])
+    return found
+
+
+@pytest.mark.parametrize("chunk", [1_000_000, 7])
+def test_whole_arrays_give_the_counts_of_one_agent_at_a_time(
+    chunk: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1033: the same draws in the same order, so every count of a seed stays as it was, over
+    populations with other states and several ways out, and wherever a chunk ends."""
+    monkeypatch.setattr(wellmixed, "CHUNK", chunk)
+    populations = [
+        Population("a", 9, ("s", "i", "r"), {"s": 5, "i": 2, "r": 2}),
+        Population("b", 60, ("x", "s", "i", "r"), {"s": 40, "i": 15, "x": 5}),
+    ]
+    transitions = [
+        Transition("a", "s", "i", 1.5, "i"),
+        Transition("a", "i", "r", 0.4, None),
+        Transition("b", "s", "i", 2.5, "i"),
+        Transition("b", "i", "r", 0.6, None),
+        Transition("b", "i", "s", 0.3, None),
+        Transition("b", "i", "x", 0.5, "x"),
+        Transition("b", "x", "s", 0.2, None),
+    ]
+    model = WellMixed(populations, transitions, 0.1, agent_generator(5, 0))
+    found = []
+    for _ in range(80):
+        model.step()
+        found.append(model.totals.tolist())
+        assert found[-1] == np.bincount(model.people, minlength=7).tolist()
+    assert found == one_at_a_time(populations, transitions, 5, 80)
+    assert len({tuple(row) for row in found}) > 40
 
 
 def test_recorded_samples_at_zero_and_every_interval() -> None:
@@ -146,161 +194,41 @@ def test_the_statistics_read_every_step_and_the_curve_only_the_records(
     assert thin.statistics(1)["time_of_max"] == 8640.0 * (20 + int(np.argmax(curve[20:])))
 
 
-class FakeClock:
-    """A clock that moves on by ``per_read`` each time it is read."""
-
-    def __init__(self, per_read: float) -> None:
-        self.now = 0.0
-        self.per_read = per_read
-
-    def __call__(self) -> float:
-        self.now += self.per_read
-        return self.now
-
-
 def test_cancel_is_asked_before_building_and_before_each_step() -> None:
-    """With a clock that never moves, the only asks are the ones before building, before
-    each step and before a step's moves are applied; a run asked to stop stops at once."""
+    """Before building, before each step and before a step's moves are applied; a run asked to
+    stop stops at once."""
     asked: list[int] = []
 
     def cancelled() -> bool:
         asked.append(1)
         return len(asked) > 3
 
-    model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0), cancelled, lambda: 0.0)
+    model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0), cancelled)
     assert len(asked) == 1
     assert recorded(model, Fraction(8640), 10, 300) is None
     assert len(asked) == 4  # building; step one, its moves; step two
 
 
-def test_cancel_is_asked_at_least_every_interval_by_the_clock() -> None:
-    """Review of PR #509: a fixed number of agents is not a fixed time. Within a build and
-    within a step, ``cancelled`` is asked whenever ``CHECK_INTERVAL_S`` has passed on the
-    clock, which is read every ``CLOCK_AGENTS`` agents: with a clock moving 0.05 s per read,
-    no two asks are more than one reading past the interval apart."""
-    clock = FakeClock(0.05)
-    times: list[float] = []
+def test_a_cancel_within_a_step_applies_none_of_its_moves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It is asked after each chunk of agents, and the step is whole or not made at all."""
+    monkeypatch.setattr(wellmixed, "CHUNK", 10)
+    asked: list[int] = []
 
     def cancelled() -> bool:
-        times.append(clock.now)
-        return False
+        asked.append(1)
+        return len(asked) == 6
 
-    people = Population("people", 50_000, ("s", "i"), {"s": 50_000})
-    model = WellMixed(
-        [people],
-        [Transition("people", "s", "i", 0.1, None)],
-        1.0,
-        agent_generator(1, 0),
-        cancelled,
-        clock,
-    )
-    model.step()
-    gaps = [later - earlier for earlier, later in itertools.pairwise(times)]
-    assert len(times) > 10
-    assert max(gaps) <= CHECK_INTERVAL_S + clock.per_read + 1e-9
-
-
-class RecordingGate(Gate):
-    """A ``Gate`` that notes how many agents it had been ticked by at each ask the clock
-    brought about (``tick`` passes the time it read; the asks before a walk do not)."""
-
-    places: ClassVar[list[int]] = []
-
-    def ask(self, now: float | None = None) -> None:
-        if now is not None:
-            RecordingGate.places.append(self.calls)
-        super().ask(now)
-
-
-def test_every_walk_over_the_agents_asks_by_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review of PR #509: a clock that moves only when read cannot tell a walk with no tick
-    from a quick one, so the test above passed with a tick removed. Here each of the three
-    walks over 50,000 agents (creating them, counting them, drawing their moves) holds at
-    least one ask brought about by the clock."""
-    monkeypatch.setattr(wellmixed, "Gate", RecordingGate)
-    monkeypatch.setattr(RecordingGate, "places", [])
-    size = 50_000
-    people = Population("people", size, ("s", "i"), {"s": size})
-    model = WellMixed(
-        [people],
-        [Transition("people", "s", "i", 0.1, None)],
-        1.0,
-        agent_generator(1, 0),
-        lambda: False,
-        FakeClock(0.05),
-    )
-    model.step()
-    walks = {"creating": (0, size), "counting": (size, 2 * size), "drawing": (2 * size, 3 * size)}
-    for walk, (start, end) in walks.items():
-        assert any(start < place <= end for place in RecordingGate.places), walk
-
-
-def test_the_agents_are_out_of_the_collectors_reach_inside_a_walk(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Review of PR #509, the third finding of the cancel-latency class: a collection of
-    the cyclic garbage collector scans every tracked object and no check can interrupt it,
-    so at 1e7 agents one took 3.3 s inside a walk. At each clock reading the gate freezes
-    what is alive (``gc.freeze``), so at every ask the clock brings about, all but the last
-    ``CLOCK_AGENTS`` agents created are out of the collector's reach; ``release`` ends it."""
-    frozen: list[tuple[int, int]] = []
-
-    class Noting(Gate):
-        def ask(self, now: float | None = None) -> None:
-            if now is not None:
-                frozen.append((self.calls, gc.get_freeze_count()))
-            super().ask(now)
-
-    monkeypatch.setattr(wellmixed, "Gate", Noting)
-    size = 50_000
-    people = Population("people", size, ("s", "i"), {"s": size})
-    model = WellMixed(
-        [people],
-        [Transition("people", "s", "i", 0.1, None)],
-        1.0,
-        agent_generator(1, 0),
-        lambda: False,
-        FakeClock(0.05),
-    )
-    model.step()
-    assert frozen
-    for calls, count in frozen:
-        assert count >= min(calls, size) - CLOCK_AGENTS, (calls, count)
-    assert model.release()
-    assert_not_frozen()
-
-
-def test_release_frees_the_agents_without_a_collection() -> None:
-    """Review of PR #509: freeing a replication's model of 1e7 agents was one collection
-    of 4.5 s. ``release`` removes the agents a chunk at a time, under the gate, so each is
-    freed as soon as it is let go, with the collector off."""
-    model = WellMixed([PEOPLE], [RECOVERY], 0.1, agent_generator(1, 0))
-    first = weakref.ref(model.people[0])
-    gc.disable()
-    try:
-        assert model.release()
-        assert first() is None
-    finally:
-        gc.enable()
-    assert model.people == []
-
-
-def test_a_cancel_part_way_through_release_leaves_the_rest_to_the_collector() -> None:
-    """A cancel stops ``release`` at its next ask by the clock; the agents left are then
-    the collector's, which sees them again (``gc.unfreeze``)."""
-    stop = threading.Event()
-    people = Population("people", 5000, ("s", "i"), {"s": 5000})
-    model = WellMixed([people], [], 1.0, agent_generator(1, 0), stop.is_set, FakeClock(1.0))
-    stop.set()
-    assert not model.release()
-    assert 0 < len(model.people) < 5000
-    assert_not_frozen()
+    model = WellMixed([PEOPLE], [RECOVERY], 100.0, agent_generator(1, 0), cancelled)
+    before = model.counts()
+    with pytest.raises(Cancelled):
+        model.step()
+    assert len(asked) == 6 and model.counts() == before
 
 
 def test_a_large_population_stops_within_a_second() -> None:
     """Review of PR #509, on the real clock: a cancel during a step of 1,000,000 agents
-    stops it within ``CHECK_INTERVAL_S`` plus a margin of one second for a slow runner
-    under coverage (``cancel`` was once asked every 100 steps, and took 27.6 s)."""
+    stops it within a second, also on a slow runner under coverage (``cancel`` was once asked
+    every 100 steps, and took 27.6 s)."""
     people = Population("people", 1_000_000, ("s", "i"), {"s": 1_000_000})
     flag = threading.Event()
     model = WellMixed(
@@ -320,7 +248,7 @@ def test_a_large_population_stops_within_a_second() -> None:
         stopped = time.monotonic() - started
     finally:
         timer.cancel()
-    assert stopped < CHECK_INTERVAL_S + 1.0
+    assert stopped < 1.0
 
 
 def test_one_step_follows_spec_5_draw_by_draw() -> None:
@@ -343,7 +271,7 @@ def test_one_step_follows_spec_5_draw_by_draw() -> None:
     model = WellMixed([people], moves, 1.0, agent_generator(12, 0))
     model.step()
     expected = _by_hand(12, "spec")
-    assert [person.state for person in model.people] == expected
+    assert states_of(model) == expected
     assert expected == ["r", "s", "i", "i", "s", "r", "s"]
     for other in ("swapped", "one draw", "reversed", "blocked", "at once", "every agent"):
         assert _by_hand(12, other) != expected, other
@@ -492,6 +420,167 @@ def test_the_label_says_that_the_range_covers_chance_not_the_step(tmp_path: Path
     )
 
 
+def crowd_check(
+    initial: dict[str, int],
+    transitions: list[Transition],
+    days: int,
+    warmup: int = 0,
+    step: Fraction = Fraction(1, 10),
+    seed: int = 12345,
+) -> list[Moved]:
+    """The check of a population ``p``."""
+    people = Population("p", sum(initial.values()), tuple(initial), initial)
+    found = checked(
+        "s",
+        [people],
+        transitions,
+        step,
+        int(days / step),
+        int(warmup / step),
+        agent_generator(seed, 0),
+        threading.Event(),
+    )
+    assert found is not None
+    return found
+
+
+def test_less_than_half_an_agent_is_no_answer_to_protect() -> None:
+    """Review of #1033: after the outbreak 0.0017 agents were infected, and 0.0018 at half the
+    step, so a sound run was called no answer."""
+    sir = [Transition("p", "s", "i", 0.5, "i"), Transition("p", "i", "r", 0.25, None)]
+    assert crowd_check({"s": 990, "i": 10, "r": 0}, sir, 150, warmup=100) == []
+
+
+def test_each_population_has_its_own_least_move() -> None:
+    """A tenth of an agent in a million is no answer, whatever small population is beside it."""
+    many = Population("p", 1_000_000, ("s", "i", "r"), {"s": 5, "r": 999_995})
+    few = Population("q", 2, ("a", "b"), {"a": 2})
+    moves = [Transition("p", "s", "i", 0.8, None), Transition("p", "i", "r", 0.8, None)]
+    rng = agent_generator(1, 0)
+    stop = threading.Event()
+    assert checked("s", [many, few], moves, Fraction(1, 4), 40, 0, rng, stop) == []
+
+
+def test_what_chance_decides_is_not_blamed_on_the_step() -> None:
+    """Review of #1033: two equal opinions, of which either wins, at any step."""
+    moves = [
+        Transition("p", "a", "u", 1.0, "b"),
+        Transition("p", "b", "u", 1.0, "a"),
+        Transition("p", "u", "a", 1.0, "a"),
+        Transition("p", "u", "b", 1.0, "b"),
+    ]
+    split = {"a": 500, "b": 500, "u": 0}
+    assert crowd_check(split, moves, 60) == []
+    # While the split is breaking, two runs of one step can agree by luck: 14 of 60 seeds warned.
+    assert [seed for seed in range(12) if crowd_check(split, moves, 40, seed=seed)] == []
+
+
+@pytest.mark.parametrize("count", [20, 100, 1_000])
+def test_a_long_step_is_found_in_a_small_population_too(count: int) -> None:
+    """The peak moves by 10%, which is less than half an agent of 20."""
+    sir = [Transition("p", "s", "i", 0.5, "i"), Transition("p", "i", "r", 0.25, None)]
+    start = {"s": count * 19 // 20, "i": count // 20, "r": 0}
+    moved = {item.metric: item.share for item in crowd_check(start, sir, 40, step=Fraction(1))}
+    assert moved["p.i.max"] == pytest.approx(0.101, abs=0.005)
+
+
+@pytest.mark.parametrize("asked", [1, 2, 3])
+def test_a_cancel_before_each_run_of_the_check_ends_it(asked: int) -> None:
+    class Later:
+        """Set from the question that comes before the ``asked``-th run."""
+
+        def __init__(self) -> None:
+            self.left = (asked - 1) * 3
+
+        def is_set(self) -> bool:
+            self.left -= 1
+            return self.left < 0
+
+    # Each run asks once when it is made and once before each of its 2 steps.
+    people = Population("p", 1, ("s", "i"), {"s": 1})
+    stop = Later()
+    found = checked("s", [people], [], Fraction(1), 2, 0, agent_generator(1, 0), stop)
+    assert found is None and stop.left == -1
+
+
+def test_a_run_cancelled_after_a_replication_writes_nothing(tmp_path: Path) -> None:
+    stop = threading.Event()
+    adapter = MesaAdapter()
+    adapter.translate(loaded(), "base", tmp_path)
+
+    def progress(found: Progress) -> None:
+        if "replication 1" in found.message:
+            stop.set()
+
+    adapter.run(tmp_path, progress, stop, 1)
+    assert stop.is_set() and not (tmp_path / "output").exists()
+
+
+def test_a_new_project_with_no_population_runs(tmp_path: Path) -> None:
+    empty = document()
+    empty |= {"components": [], "parameters": {}}
+    empty["experiments"][0]["scenarios"] = []
+    result = load_document(empty, engines=ENGINES)
+    assert result.model is not None, [issue.as_dict() for issue in result.issues]
+    outcome = run_experiment(MesaAdapter(), result.model, "base", tmp_path)
+    assert outcome.state == "done"
+
+
+def test_a_crowd_leaves_no_chance_and_keeps_the_rules() -> None:
+    """Out of 's', 1 - exp(-0.8 of a day) leave in a step, a quarter of them to 'r'."""
+    people = Population("people", 8, ("s", "i", "r"), {"s": 6, "i": 2})
+    moves = [
+        Transition("people", "s", "i", 1.2, "i"),  # at two in eight, 0.3
+        Transition("people", "s", "r", 0.1, None),
+    ]
+    model = Crowd([people], moves, 2.0, agent_generator(1, 0))
+    model.step()
+    left = 6 * math.exp(-0.8)
+    shown = (model.totals / model.scales).tolist()
+    assert shown == pytest.approx([left, 2 + 0.75 * (6 - left), 0.25 * (6 - left)], abs=1e-4)
+    assert model.totals.sum() == wellmixed.CROWD
+
+
+def test_a_step_that_moves_the_epidemic_warns(tmp_path: Path) -> None:
+    """#1033: chance hides it. At half a day the peak is 4% above that at a quarter, which the
+    range of 2 replications of 500 agents cannot tell; the step suggested brings no warning."""
+
+    def warnings(step: str, folder: str) -> list[dict[str, Any]]:
+        written = document(length="60 d", time_step=step, scenarios=[{"id": "slow", "set": {}}])
+        written["components"][0]["params"] |= {
+            "count": 500,
+            "initial": {"susceptible": 450, "infected": 50},
+        }
+        result = load_document(written, engines=ENGINES)
+        assert result.model is not None, [issue.as_dict() for issue in result.issues]
+        outcome = run_experiment(MesaAdapter(), result.model, "base", tmp_path / folder)
+        assert outcome.summary is not None, outcome
+        found = [item for item in outcome.summary["warnings"] if item["code"] == "W212"]
+        return found
+
+    [warning] = warnings("0.5 d", "long")
+    assert warning["path"] == "/experiments/0/time_step"
+    assert "(step 1/2 d, with chance left out)" in warning["message"]
+    assert "by more than 3%: 'people.infected.max' in scenario 'slow'" in warning["message"]
+    assert "Divide the experiment's 'time_step' by 2, to 0.25 d" in warning["hint"]
+    assert warnings("0.25 d", "short") == []
+
+
+def test_a_cancel_in_the_step_check_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stop = threading.Event()
+    made = Crowd._create
+
+    def stopping(self: Crowd) -> None:
+        stop.set()
+        made(self)
+
+    monkeypatch.setattr(Crowd, "_create", stopping)
+    run(tmp_path, loaded(), stop)
+    assert not (tmp_path / "output").exists()
+
+
 def test_the_scenario_value_reaches_the_engine_in_si(tmp_path: Path) -> None:
     adapter = MesaAdapter()
     adapter.translate(loaded(), "base", tmp_path)
@@ -593,100 +682,48 @@ def test_hazards_near_the_largest_float_split_by_their_shares(contact: str | Non
     assert counts[("people", "i")] + counts[("people", "r")] == 1000
 
 
-# --- the third review of PR #509: the adapter always releases ---------------------------
+# --- the adapter lets go of each replication's agents -----------------------------------
 
 
 class Kept(WellMixed):
-    """``WellMixed`` that keeps a weak reference to each model built."""
+    """``WellMixed`` that keeps each model built."""
 
-    built: ClassVar[list[weakref.ref[WellMixed]]] = []
+    built: ClassVar[list[WellMixed]] = []
 
     def __init__(self, *arguments: Any) -> None:
-        Kept.built.append(weakref.ref(self))
+        Kept.built.append(self)
         super().__init__(*arguments)
 
 
 @pytest.fixture
-def kept(monkeypatch: pytest.MonkeyPatch) -> list[weakref.ref[WellMixed]]:
+def kept(monkeypatch: pytest.MonkeyPatch) -> list[WellMixed]:
     monkeypatch.setattr(wellmixed, "WellMixed", Kept)
     monkeypatch.setattr(Kept, "built", [])
     return Kept.built
 
 
-def test_a_run_frees_each_replication_s_model(
-    tmp_path: Path, kept: list[weakref.ref[WellMixed]]
+def test_a_run_lets_go_of_each_replication_s_agents(
+    tmp_path: Path, kept: list[WellMixed], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Freezing stopped every full collection, so each replication's emptied model, in a
-    cycle with Mesa's agent dict, was kept: 171 MB a replication at 2,000,000 agents. After
-    a run the collector is not frozen and no model is left."""
+    """Mesa keeps a model in a reference cycle, so it is freed late (review of PR #509: 171 MB a
+    replication at 2,000,000 agents were kept); its agents go at once, also after an error."""
     run(tmp_path, loaded())
-    assert len(kept) == 2
-    assert all(model() is None for model in kept)
-    assert_not_frozen()
+    assert len(kept) == 2 and not any(hasattr(model, "people") for model in kept)
 
-
-def test_an_error_in_a_run_leaves_the_collector_unfrozen(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
     def broken(*_: Any) -> None:
-        gc.freeze()  # as the gate does at its first clock reading
         raise RuntimeError("a failure in a step")
 
     monkeypatch.setattr(wellmixed, "recorded", broken)
     with pytest.raises(RuntimeError, match="a failure in a step"):
         run(tmp_path, loaded())
-    assert_not_frozen()
+    assert len(kept) == 3 and not hasattr(kept[-1], "people")
 
 
-class AfterFirst:
-    """A cancel token that is set from its second question on."""
-
-    def __init__(self) -> None:
-        self.asked = 0
-
-    def is_set(self) -> bool:
-        self.asked += 1
-        return self.asked > 1
-
-
-def test_a_run_cancelled_while_building_leaves_the_collector_unfrozen(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The cancel comes at the first clock reading inside the build, after the gate has
-    frozen what is alive; the partly built model is released."""
-    monkeypatch.setattr(wellmixed, "CHECK_INTERVAL_S", 0.0)
-    model = loaded()
+def test_a_run_cancelled_while_building_writes_nothing(tmp_path: Path) -> None:
     adapter = MesaAdapter()
-    adapter.translate(model, "base", tmp_path)
-    input_file = tmp_path / "input.json"
-    engine_input = read_json_object_file(input_file)
-    engine_input["scenarios"][0]["populations"][0]["count"] = 5000
-    engine_input["scenarios"][0]["populations"][0]["initial"] = {"susceptible": 5000}
-    atomic_write(input_file, encode_json(engine_input))
-    adapter.run(tmp_path, lambda _: None, AfterFirst(), 1)
-    assert_not_frozen()
+    adapter.translate(loaded(), "base", tmp_path)
+    stop = threading.Event()
+    stop.set()
+    adapter.run(tmp_path, lambda _: None, stop, 1)
     with pytest.raises(FileNotFoundError):
         adapter.collect(tmp_path)
-
-
-def test_an_error_while_building_leaves_the_collector_unfrozen(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Review of PR #509: any error while the agents are created, not only a cancel,
-    releases what was built; a ``MemoryError`` there left 82,437 objects frozen when the
-    handler caught ``Cancelled`` alone. It comes after the gate has frozen what is alive."""
-    created: list[int] = []
-
-    class Failing(wellmixed.Person):
-        def __init__(self, *arguments: Any) -> None:
-            created.append(1)
-            if len(created) == 2500:
-                raise MemoryError
-            super().__init__(*arguments)
-
-    monkeypatch.setattr(wellmixed, "Person", Failing)
-    people = Population("people", 3000, ("s", "i"), {"s": 3000})
-    with pytest.raises(MemoryError):
-        WellMixed([people], [], 1.0, agent_generator(1, 0))
-    assert len(created) == 2500
-    assert_not_frozen()

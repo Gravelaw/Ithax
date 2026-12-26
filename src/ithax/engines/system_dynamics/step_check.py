@@ -265,9 +265,11 @@ def moved(
     run: Recorder,
     half: Recorder,
     added: Sequence[Terms] = (),
+    tolerance: float = TOLERANCE,
 ) -> list[Moved]:
-    """The key numbers that moved by more than ``TOLERANCE``, the furthest first. ``added``
-    gives what each measure adds up (``terms``), by the positions' component ids."""
+    """The key numbers that moved by more than ``tolerance``, the
+    furthest first. ``added`` gives what each measure adds up (``terms``), by the positions'
+    component ids."""
     found: list[Moved] = []
     pairs = [(run.statistics(index), half.statistics(index)) for index in range(len(measures))]
     sizes = {
@@ -282,7 +284,7 @@ def moved(
         for statistic in COMPARED:
             # Halved first: two floats of opposite signs can differ by more than a float holds.
             apart = abs(coarse[statistic] / 2 - fine[statistic] / 2)
-            if apart > TOLERANCE * (size / 2) and apart > rounding / 2:
+            if apart > tolerance * (size / 2) and apart > rounding / 2:
                 share = min(apart / (size / 2), 1e300)
                 metric = f"{measure}.{statistic}"
                 found.append(Moved(scenario, metric, coarse[statistic], fine[statistic], share))
@@ -304,11 +306,11 @@ def overshoot(values: np.ndarray) -> float | None:
     return float(np.min(-ratios)) if np.all(ratios < -1) else None
 
 
-def share_for(growth: float | None, moved_by: float = 0.0) -> int:
+def share_for(growth: float | None, moved_by: float = 0.0, tolerance: float = TOLERANCE) -> int:
     """How many times shorter a step to suggest. A stock whose changes grow ``growth`` times
     with alternating sign changes at ``1 + growth`` of itself per step, which should be
     ``CLOSE``; otherwise Euler's error falls as the step does, so the largest move says it."""
-    needed = (1 + growth) / CLOSE if growth is not None else MARGIN * moved_by / TOLERANCE
+    needed = (1 + growth) / CLOSE if growth is not None else MARGIN * moved_by / tolerance
     return step_share(min(needed, MOST))
 
 
@@ -332,7 +334,10 @@ def step_issue(record: Mapping[str, Any], step: Fraction, unit: str, method: str
         )
         rest = record["count"] - len(items)
         more = f"; so do {rest:,} more" if rest > 0 else ""
-        parts.append(f"halving the step moves key numbers by more than 1%: {shown}{more}")
+        parts.append(
+            f"halving the step moves key numbers by more than {record['tolerance']:.0%}: "
+            f"{shown}{more}"
+        )
     if passed is not None:
         start, end = passed["start"], passed["end"]
         when = _when(start, end)
@@ -397,6 +402,7 @@ def as_record(
     growth: float | None,
     passed: Mapping[str, Any] | None = None,
     single: Mapping[str, Any] | None = None,
+    tolerance: float = TOLERANCE,
 ) -> dict[str, Any]:
     """What the run writes for ``step_issue``: the measures that moved furthest, how many
     moved, why a half-step run stopped, the stretch no step saw (``unseen``) with the share of
@@ -409,12 +415,13 @@ def as_record(
         shown.setdefault((item.scenario, item.metric.rpartition(".")[0]), item)
     # A half-step run that stopped where nothing had moved or swung gives no size to go by.
     known = bool(ordered) or growth is not None
-    share = share_for(growth, ordered[0].share if ordered else 0.0) if known else None
+    share = share_for(growth, ordered[0].share if ordered else 0.0, tolerance) if known else None
     if passed is not None and passed["share"] is not None:
         share = max(share or 0, passed["share"])
     return {
         "experiment": experiment,
         "count": len(ordered),
+        "tolerance": tolerance,
         "moved": [asdict(item) for item in list(shown.values())[:_SHOWN]],
         "stopped": stopped,
         "unseen": None if passed is None else dict(passed),
