@@ -655,7 +655,8 @@ An optimization adapter has no replications: it returns `Results.solution`, a di
 `Results(tables: Mapping[str, Table], warnings: list[Issue], solution: dict | None = None)`; `solution` is set by optimization adapters only.
 `tables` may leave each table in the file `run` wrote and read it when it is asked for (`RunTables`); the manager then copies the file into `tables/` and reads it a part at a time, so a table larger than the run's memory limit is never held whole (#813).
 The manager writes `tables/*.parquet`, `summary.json` (adding the fidelity label and warnings to `solution` for an optimization run) and `manifest.json`.
-`Capabilities.parallel_modes` is drawn from `replications`, `threads`, `processes`, `gpu`; an adapter listing `replications` runs them in parallel up to `workers`.
+`Capabilities.parallel_modes` is drawn from `replications`, `threads`, `processes`, `gpu`; an adapter listing `replications` runs them in parallel up to `workers`, with the same results for any number (the process and, since M21a, the agent adapter).
+The processes of an agent run hold at most a million agents together, about 300 MB beside the 150 MB each process takes, so a larger population runs in fewer of them (#821).
 
 The process adapter (AKS-98): `translate` writes `engine/input.json`, holding the experiment's `id`, `length`, `warmup`, `replications`, `seed` and `record_interval` (times as SI floats), the connections, and for each scenario every component's `id`, `type` and settings, with parameters resolved for that scenario, quantities as SI floats and the catalogue's defaults filled in.
 It leaves out `ui`, `label` and `meta`, so changing them leaves the file byte-equal.
@@ -757,16 +758,17 @@ How the `local` target runs a run (AKS-103, proposed default, owner to confirm):
   A seed the file leaves out is chosen at load and recorded in the manifest's `seed` only.
 - **Where the methods run.** `validate` runs in the process that drives the run (the service's worker from M6; the caller before then).
   `translate`, `run` and `collect` run in one worker process, which also computes the summary and writes the tables.
-  A search, and a run on the `remote` target, has one more process, its driver: it does the search itself, every `translate` and `collect`, the summary and the tables, and asks the driving process for each `run`, which that process starts in a worker of its own or on the host, so `ssh` stays with it.
-  The run's time limit covers both; the memory limit applies to each with what it started, and the driver's memory and its end are watched while a `run` it asked for goes on too: a driver over the limit (E192), or one that ends (E190), is ended with that `run` at once.
+  So does a search on this machine, for every candidate: the processes its replications run in are started once and kept from one candidate to the next (#821; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`).
+  A run on the `remote` target has a driver in place of that worker: it does the search itself, if there is one, every `translate` and `collect`, the summary and the tables, and asks the driving process for each `run`, which that process starts on the host, so `ssh` stays with it.
+  The run's time limit covers all of it; the memory limit applies to the worker, or the driver, with what it started, and the driver's memory and its end are watched while a `run` it asked for goes on too: a driver over the limit (E192), or one that ends (E190), is ended with that `run` at once.
   The worker is started with the `spawn` method, never `fork`; the worker creates the adapter's class with no arguments, and is not a daemon, so an adapter may start its own processes.
   The worker stops by itself, its token reading as set, if the process driving it ends.
 - **Manifest values.** `project_id` is `null` and `client` is `script` when a run is started outside the service; the service sets `project_id` to the project's id and `client` to the request's `X-Client` (`script` when absent) (AKS-112); `target` is `local`, the file's `run.target` or the `target` of `POST .../runs`, which overrides it (spec 3; a `target` there that cannot run, as `run.target` cannot, is E172 at `/target`, the request field, AKS-112, owner to confirm); `host` is the machine's host name; `started` and `ended` are `null` until reached; times are ISO 8601 UTC to the millisecond, ending in `Z`.
   An optimization run has no experiment and draws no random numbers, so its `experiment_id` and `seed` are `null` and its `scenario_ids` is empty; it writes no tables, so its run folder has no `tables/` (AKS-108, owner to confirm).
   `fraction` is the run's progress from 0 to 1: 0 when queued, then each `Progress.fraction` the adapter reports, 1 at `done`; a cancelled or failed run keeps its last value.
   The progress `message` is not written to the manifest.
-  `replicating` is written for an experiment's run that is not a search, at the adapter's first report of 0: `started` is that time, `ended` the time of its first report of 1 after it (`null` until then), and `at_once` how many replications can run at once where the run goes, however few it has: the service's workers, or a remote host's cores; `null` for an engine whose `Capabilities.parallel_modes` does not name `replications`, which runs them one after another.
-  A search starts a worker for each candidate evaluation and an optimization has no replications, so neither has it (#739).
+  `replicating` is written for an experiment's run that is not a search, at the adapter's first report of 0: `started` is that time, `ended` the time of its first report of 1 after it (`null` until then), and `at_once` how many replications can run at once where the run goes, however few it has: the service's workers, or a remote host's cores, or `at_most` when that is fewer; `null` for an engine whose `Capabilities.parallel_modes` does not name `replications`, which runs them one after another; and `at_most` the most its engine runs at once of this model however many workers there are, written only by an engine that has such a limit (`FewerAtOnce`: an agent run of a large population, #821).
+  A search has many candidate evaluations and an optimization has no replications, so neither has it (#739).
   `error` is present only on a failed run.
   The manifest is written through a temporary file in the run folder and `os.replace`.
 - **Cancel** sets the `multiprocessing.Event`.
@@ -794,10 +796,10 @@ How the `local` target runs a run (AKS-103, proposed default, owner to confirm):
   Terminating is `Process.terminate()` (SIGTERM on Linux and macOS, which a worker can ignore), then `Process.kill()` if the worker has not ended 2 s later.
   A worker that is terminated is ended together with every process it started, found through `/proc` before it is terminated; while a process cannot be read there for any reason but its having ended (no descriptor left), it is looked for again for up to 2 s, and `log.txt` then says that some may be left (third review of #686); on Windows the worker and what it started are in one job object, which ends them together (#833); on macOS only the worker itself is ended, and its own processes must notice that it has gone.
   The process driving the run blocks SIGINT in its thread while it starts the worker, and the worker gives SIGINT the system's default action and unblocks it first thing, so a SIGINT, even one that arrives while the worker is still starting, ends it as SIGTERM does, never as a `KeyboardInterrupt` that code could swallow (#459; POSIX only).
-- **Search.** A search run (AKS-109, owner to confirm) runs every candidate evaluation with `translate` and `collect` in the search's driver ("Where the methods run") and `run` in a spawned worker of its own, each in its subfolder of `engine/` ("Division of labour").
+- **Search.** A search run (AKS-109, owner to confirm) runs every candidate evaluation where "Where the methods run" says, each in its subfolder of `engine/` ("Division of labour").
   Progress is each evaluation's fraction weighted by its replications against the planned total (`ithax.runs.search.planned_replications`, the plan the Experiment screen shows, spec 3 "Screens" 4; #111), never falling, and below 1 until `done`.
   A cancel stops the evaluation that is running and starts no other; the time limit counts from `started` over the whole search.
-  An exception or a failed worker in any evaluation fails the run with E190 (or E192), and `log.txt` names the evaluation's folder.
+  An exception or a failed worker in any evaluation fails the run with E190 (or E192), and `log.txt` names the evaluation's folder: the one that raised, or the last one started when the worker ended or passed a limit.
 - **Finishing order** (CI on PR #36, owner to confirm).
   A run finishes on disk in one order: `tables/`, whole, in one rename, and then `summary.json` (for `done`, and for a stopped run that keeps results), then the manifest with the final state, then `worker.lock` removed; E191 depends on the manifest turning final before the lock goes.
   The service makes a final state visible (spec 3: the run endpoints, the run's events, the project's events) only after that and after the run's place in the run queue is free; until then its run endpoints show the run as it last published it, though the manifest already says final.
@@ -894,6 +896,7 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
+- 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
 - 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".
 
 - 2026-12-26, a large process run (#813, M21a; `docs/decisions/2026-12-26-tables-written-as-replications-finish.md`): "Division of labour" says that `Results.tables` may stay in files, and that the process adapter writes each replication as it finishes.

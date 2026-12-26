@@ -2,6 +2,7 @@
 real loader, and a block that records what reaches it."""
 
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,7 @@ import pytest
 import simpy
 
 from ithax.engines.adapter import CancelToken, Progress
+from ithax.engines.pool import ReplicationWorkers
 from ithax.engines.process.blocks import Block, Context, Item
 from ithax.engines.process.replication import Outcome, Task, run_replication
 from ithax.engines.process.runner import run_all
@@ -23,6 +25,12 @@ from ithax.engines.run_tables import RunTables
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.streams import generator_for
+
+
+def processes(workers: int, tasks: int) -> ReplicationWorkers:
+    """What ``ProcessAdapter`` gives a run of ``tasks`` pairs."""
+    return ReplicationWorkers(min(workers, tasks))
+
 
 ModelMaker = Callable[..., Model]
 ContextMaker = Callable[[float, float], Context]
@@ -170,7 +178,9 @@ def outcomes(
 ) -> dict[Task, Outcome] | None:
     """The outcome of every pair ``run_all`` runs, or ``None`` when ``cancel`` was set."""
     done: dict[Task, Outcome] = {}
-    whole = run_all(workdir, engine, done.__setitem__, on_progress, cancel, workers)
+    whole = run_all(
+        workdir, engine, done.__setitem__, on_progress, cancel, workers, partial(processes, workers)
+    )
     return done if whole else None
 
 

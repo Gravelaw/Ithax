@@ -39,7 +39,6 @@ from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.runs import groups, targets
-from ithax.runs.drive_child import drive_main
 from ithax.runs.lock import LOCK_FILE
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.run_child import place_results
@@ -170,7 +169,7 @@ def test_a_signal_while_the_worker_starts_ends_it_by_the_signal(
     tmp_path: Path, number: int
 ) -> None:
     """#459: a signal that reaches the worker while it is still starting (importing its
-    adapter, before ``child_main``) ends it by the signal. A SIGINT used to arrive there as
+    adapter) ends it by the signal. A SIGINT used to arrive there as
     ``KeyboardInterrupt``, which ended the worker with status 1, or, where Python swallows
     it (a weakref callback during an import), let the worker go on and fail later with an
     unrelated error."""
@@ -201,9 +200,8 @@ def test_a_worker_sent_sigterm_twice_fails_the_run_once(tmp_path: Path) -> None:
 def test_a_candidate_stopped_by_a_signal_fails_the_search(tmp_path: Path, number: int) -> None:
     run = created(tmp_path, SearchSlowAdapter(), search=True)
     thread = in_thread(run)
-    # Whether the candidate has reached its adapter or is still starting, every signal ends
-    # it by the signal: SIGINT is held from its start (#459).
-    os.kill(running_worker(run, after="evaluation search-001"), number)
+    wait_for(lambda: (run.engine_folder / "search-001").exists())
+    os.kill(running_worker(run), number)
     manifest = ended(run, thread)
     e190(run, manifest, exit_status(number))
     assert not (run.engine_folder / "confirm-000").exists()
@@ -241,20 +239,12 @@ def test_a_candidate_that_ignores_sigterm_is_killed_on_cancel(tmp_path: Path) ->
 # --- starting the worker -------------------------------------------------------------------
 
 
-def runs_an_adapter(process: Any) -> bool:
-    """Whether a process about to start is a worker, not the driver of a search."""
-    return process._target is not drive_main
-
-
 def killed_as_it_starts(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every worker is killed as soon as it has started, before it is adopted."""
     start = multiprocessing.context.SpawnProcess.start
 
     def start_then_kill(self: multiprocessing.context.SpawnProcess) -> None:
-        worker = runs_an_adapter(self)  # asked first: start() drops the target
         start(self)
-        if not worker:
-            return
         assert self.pid is not None
         os.kill(self.pid, signal.SIGKILL)
 
@@ -269,29 +259,12 @@ def test_a_worker_killed_as_it_starts_fails_the_run(
     e190(run, ended(run, in_thread(run)), exit_status(signal.SIGKILL))
 
 
-def test_a_candidate_killed_as_it_starts_fails_the_search(
+def test_a_search_s_worker_killed_as_it_starts_fails_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     killed_as_it_starts(monkeypatch)
     run = created(tmp_path, SearchSlowAdapter(), search=True)
     e190(run, ended(run, in_thread(run)), exit_status(signal.SIGKILL))
-
-
-def test_a_candidate_that_cannot_start_fails_the_search(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # For a single run: test_local_target.py,
-    # test_a_worker_that_cannot_start_is_e190_and_the_run_ends.
-    start = multiprocessing.context.SpawnProcess.start
-
-    def refuse(self: multiprocessing.context.SpawnProcess) -> None:
-        if not runs_an_adapter(self):
-            return start(self)
-        raise OSError(11, "Resource temporarily unavailable 4242")
-
-    monkeypatch.setattr(multiprocessing.context.SpawnProcess, "start", refuse)
-    run = created(tmp_path, SearchSlowAdapter(), search=True)
-    e190(run, ended(run, in_thread(run)), "4242")
 
 
 # --- writing the results and cleaning up ---------------------------------------------------

@@ -115,7 +115,7 @@ def run_main(cancel: CancelToken, connection: Connection) -> None:
 
 
 def child_steps(steps: Steps, cancel: CancelToken, connection: Connection) -> None:
-    """The body of a child that is given a ``RunTask``; as ``ithax.runs.worker.child_main``, it
+    """The body of a child that is given a ``RunTask``; it
     leads a process group (#316), a SIGINT ends it (#459), and it closes ``connection``. The
     task comes through ``connection``: starting a process waits until the process has read its
     arguments, which are therefore few and small, and reading the task imports the adapter's

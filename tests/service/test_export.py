@@ -323,13 +323,16 @@ def test_the_engine_is_shown_only_in_its_declared_shape(value: object, shown: ob
         ({"at_once": True}, False),
         ({"at_once": "4"}, False),
         ({"at_once": None}, True),
+        ({"at_most": 2}, True),
+        ({"at_most": 0}, False),
+        ({"at_most": "4"}, False),
     ],
 )
 def test_the_replications_times_are_shown_only_in_their_declared_shape(
     change: dict[str, object], shown: bool
 ) -> None:
     value = {"started": "2026-12-24T10:00:01.000Z", "ended": "2026-12-24T10:00:02.000Z"}
-    record = {**value, "at_once": 4, **change}
+    record = {**value, "at_once": 4, "at_most": None, **change}
     assert _replicating({**record, "other": 1}) == (record if shown else None)
 
 

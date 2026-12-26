@@ -188,16 +188,17 @@ def _engine(value: object) -> dict[str, Any] | None:
 
 def _replicating(value: object) -> dict[str, Any] | None:
     """The manifest's ``replicating`` as the run endpoints show it, ``{started, ended,
-    at_once}``; ``None`` for a run without it (one from before #739, a search, an optimization)
-    or for a record changed outside the product."""
+    at_once, at_most}``; ``None`` for a run without it (one from before #739, a search, an
+    optimization) or for a record changed outside the product."""
     if not isinstance(value, dict):
         return None
     started, ended, at_once = value.get("started"), value.get("ended"), value.get("at_once", 0)
     if not isinstance(started, str) or not (ended is None or isinstance(ended, str)):
         return None
-    if at_once is not None and whole_in(at_once, 1, MAX_WHOLE) is None:
+    at_most = value.get("at_most")
+    if any(n is not None and whole_in(n, 1, MAX_WHOLE) is None for n in (at_once, at_most)):
         return None
-    return {"started": started, "ended": ended, "at_once": at_once}
+    return {"started": started, "ended": ended, "at_once": at_once, "at_most": at_most}
 
 
 def _partial(value: object) -> dict[str, int] | None:

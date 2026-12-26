@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from ithax.engines.adapter import Progress
+from ithax.engines.agent import adapter as mesa_adapter
 from ithax.engines.agent import wellmixed
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
@@ -449,11 +450,13 @@ def loaded(**experiment: Any) -> Model:
     return replace(result.model, experiments=(replace(base, first_replication=4),))
 
 
-def run(tmp_path: Path, model: Model, cancel: threading.Event | None = None) -> list[Progress]:
+def run(
+    tmp_path: Path, model: Model, cancel: threading.Event | None = None, workers: int = 1
+) -> list[Progress]:
     adapter = MesaAdapter()
     adapter.translate(model, "base", tmp_path)
     progress: list[Progress] = []
-    adapter.run(tmp_path, progress.append, cancel or threading.Event(), 1)
+    adapter.run(tmp_path, progress.append, cancel or threading.Event(), workers)
     return progress
 
 
@@ -463,6 +466,7 @@ def test_capabilities_name_the_agent_domain_and_mesa() -> None:
     assert set(capabilities.component_types) == {"population", "transition"}
     assert capabilities.licence == "Apache-2.0"
     assert capabilities.invocation == "in-process"
+    assert capabilities.parallel_modes == ("replications",)
 
 
 def test_a_run_writes_both_tables_for_each_replication(tmp_path: Path) -> None:
@@ -502,6 +506,58 @@ def test_the_same_model_gives_the_same_tables(tmp_path: Path) -> None:
     first = MesaAdapter().collect(tmp_path / "a").tables["replications"]
     second = MesaAdapter().collect(tmp_path / "b").tables["replications"]
     assert first.equals(second)
+
+
+def test_several_workers_give_the_same_tables(tmp_path: Path) -> None:
+    """#821: replications ran one after another whatever the workers."""
+    run(tmp_path / "one", loaded(replications=4))
+    progress = run(tmp_path / "three", loaded(replications=4), workers=3)
+    assert [report.fraction for report in progress] == [0.0, 0.25, 0.5, 0.75, 1.0]
+    one = MesaAdapter().collect(tmp_path / "one").tables
+    three = MesaAdapter().collect(tmp_path / "three").tables
+    assert one.keys() == three.keys()
+    assert all(one[name].equals(three[name]) for name in one)
+
+
+def test_a_large_population_runs_in_fewer_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #1038: four processes of a million agents each took four times the memory of
+    one, over a limit that the run used to keep."""
+    held: list[int] = []
+
+    def one_after_another(self: MesaAdapter, workers: int, *_: object) -> None:
+        held.append(workers)
+        raise RuntimeError("no processes in this test")
+
+    monkeypatch.setattr(MesaAdapter, "replication_workers", one_after_another)
+    MesaAdapter().translate(loaded(), "base", tmp_path / "input")
+    [scenario] = read_json_object_file(tmp_path / "input" / "input.json")["scenarios"]
+    agents = sum(population["count"] for population in scenario["populations"])
+    for room, processes in ((3 * agents, 3), (2 * agents + 1, 2)):
+        monkeypatch.setattr(mesa_adapter, "MAX_AGENTS_AT_ONCE", room)
+        with pytest.raises(RuntimeError, match="no processes"):
+            run(tmp_path / str(room), loaded(replications=4), workers=4)
+        assert held.pop() == processes == MesaAdapter().at_most(loaded())
+    monkeypatch.setattr(mesa_adapter, "MAX_AGENTS_AT_ONCE", agents - 1)
+    assert run(tmp_path / "one", loaded(replications=4), workers=4)[-1].fraction == 1
+    assert MesaAdapter().at_most(loaded()) == 1
+
+
+def test_several_workers_stop_on_a_cancel(tmp_path: Path) -> None:
+    """A cancel while the replications run in processes: nothing is written."""
+    cancel = threading.Event()
+    adapter = MesaAdapter()
+    adapter.translate(loaded(length="4000 d", replications=8), "base", tmp_path)
+
+    def after_the_first(report: Progress) -> None:
+        if report.fraction > 0:
+            cancel.set()
+
+    adapter.run(tmp_path, after_the_first, cancel, 2)
+    assert cancel.is_set()
+    with pytest.raises(FileNotFoundError):
+        adapter.collect(tmp_path)
 
 
 def test_a_cancelled_run_writes_nothing(tmp_path: Path) -> None:

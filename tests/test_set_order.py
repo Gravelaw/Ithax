@@ -12,8 +12,7 @@ import set_order
 SRC = Path(ithax.__file__).resolve().parent
 #: (file, function): why the order cannot be seen.
 ALLOWED = {
-    ("engines/process/runner.py", "_stop_all"): "cancels every one",
-    ("engines/process/runner.py", "_submitted"): "ends every one",
+    ("engines/pool.py", "_submitted"): "ends every one",
     ("model/bounded_child.py", "end_children"): "stops every one",
     ("runs/index.py", "update"): "deletes every row",
     ("runs/targets.py", "_stop"): "kills every one",

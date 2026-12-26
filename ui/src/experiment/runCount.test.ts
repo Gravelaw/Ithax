@@ -308,6 +308,19 @@ describe("the pace of the last run", () => {
     expect(atOnceAt(there, 4, [], true)).toBeNull();
   });
 
+  it("keeps to the most that the engine runs at once (issue 821)", () => {
+    // One process of a large population, with 4 workers: 30 repeat runs took 40 s in 30 rounds.
+    const run = replicating(1);
+    const large = aRun({
+      ...run,
+      replicating: run.replicating && { ...run.replicating, at_most: 1 },
+    });
+    expect(atOnceAt(HERE, 4, [large], true)).toBe(1);
+    const pace = paceOf(large, timed(), 4, HUNDRED_HOURS);
+    expect(pace).toEqual({ start: 20, perRun: 40 / 30, atOnce: 1 });
+    expect(pace && estimateSeconds(pace, [{ starts: 1, runs: 60 }])).toBeCloseTo(100);
+  });
+
   it("gives no number for an engine that runs its replications one after another", () => {
     // Issue 748: what the newest run recorded, here as on the host, and with none the engine.
     const there = { target: "remote", host: "me@big" };

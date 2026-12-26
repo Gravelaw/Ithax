@@ -7,32 +7,27 @@ scenario's finished replications (#421).
 """
 
 import copy
-import gc
 import multiprocessing
 import re
 import threading
 import time
 import weakref
-from concurrent.futures import Future
 from concurrent.futures.process import (
     _ExecutorManagerThread as _ManagerThread,
 )
-from multiprocessing.synchronize import Event as ProcessEvent
+from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
-from conftest import ModelMaker, line, outcomes, written
+from conftest import ModelMaker, line, outcomes, processes, written
 
 from failing_threads import NO_THREAD, fail_thread_start
 from ithax.engines.adapter import Progress, RunIssue
+from ithax.engines.pool import ReplicationWorkers
 from ithax.engines.process import runner
 from ithax.engines.process.replication import Outcome, Task
-from ithax.engines.process.runner import (
-    init_worker,
-    run_all,
-    run_task,
-)
+from ithax.engines.process.runner import run_all, run_task
 from ithax.engines.process.translate import read_input, write_input
 from ithax.engines.process.writer import REPLICATIONS_SCHEMA
 
@@ -104,13 +99,19 @@ def test_progress_counts_replications_finished_out_of_order(
     assert outcome is not None
 
     def backwards(
-        workdir: Path, tasks: Any, begin: Any, record: Any, cancel: Any, workers: int
+        pool: ReplicationWorkers,
+        call: Any,
+        workdir: Path,
+        tasks: Any,
+        begin: Any,
+        record: Any,
+        cancel: Any,
     ) -> bool:
         for task in reversed(tasks):
             record(task, outcome[task])
         return True
 
-    monkeypatch.setattr(runner, "_run_in_workers", backwards)
+    monkeypatch.setattr(ReplicationWorkers, "run", backwards)
     reports: list[Progress] = []
     assert outcomes(tmp_path, engine, reports.append, threading.Event(), 2) is not None
     assert [report.message for report in reports] == [
@@ -137,7 +138,15 @@ def test_a_recorded_outcome_is_let_go_of(
         given.append(weakref.ref(outcome.series))
         alive.append(sum(series() is not None for series in given))
 
-    run_all(tmp_path, engine, keep, lambda progress: None, threading.Event(), workers)
+    run_all(
+        tmp_path,
+        engine,
+        keep,
+        lambda progress: None,
+        threading.Event(),
+        workers,
+        partial(processes, workers),
+    )
     assert len(alive) == 20 and max(alive) <= 2  # this one, and the one recorded before it
 
 
@@ -291,22 +300,6 @@ def test_replications_are_numbered_from_the_first_replication(
     ]
 
 
-class NeverReady:
-    """A pool's ``ready`` event whose workers never start."""
-
-    def wait(self, timeout: float) -> bool:
-        return False
-
-
-def test_the_wait_for_a_first_worker_ends_with_the_pool_or_a_cancel() -> None:
-    broken: Future[Any] = Future()
-    broken.set_exception(RuntimeError("no worker could start"))
-    cancelled, ready = threading.Event(), cast(ProcessEvent, NeverReady())
-    assert runner._first_ready(ready, {broken}, cancelled) is False
-    cancelled.set()
-    assert runner._first_ready(ready, {Future()}, cancelled) is False
-
-
 def test_workers_below_one_are_refused(make_model: ModelMaker, tmp_path: Path) -> None:
     engine = two_scenarios(make_model, tmp_path)
     with pytest.raises(ValueError, match="workers 0"):
@@ -316,27 +309,16 @@ def test_workers_below_one_are_refused(make_model: ModelMaker, tmp_path: Path) -
 def test_a_worker_reads_the_input_once_and_runs_pairs(
     make_model: ModelMaker, tmp_path: Path
 ) -> None:
-    """The functions a worker process runs, called here so that they are measured."""
+    """The function a worker process runs, called here so that it is measured."""
     engine = two_scenarios(make_model, tmp_path, length="30 min")
-    context = multiprocessing.get_context("spawn")
-    stop, ready = context.Event(), context.Event()
-    init_worker(str(tmp_path), stop, ready)
-    try:
-        assert ready.is_set()
-        serial = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
-        assert serial is not None
-        assert run_task(1, 2) == serial[(1, 2)]
-        stop.set()
-        assert run_task(0, 0) is None
-    finally:
-        # This process is not a worker: it lets go of both events, and collects the
-        # SimPy graphs that still hold one here, rather than leave it to a later
-        # collection, which on Python 3.12 can run inside the multiprocessing resource
-        # tracker and raise ReentrantCallError (#298).
-        runner._worker_input.clear()
-        runner._worker_stop.clear()
-        del stop, ready
-        gc.collect()
+    serial = outcomes(tmp_path, engine, lambda progress: None, threading.Event(), 1)
+    assert serial is not None
+    runner._input.cache_clear()
+    assert run_task(tmp_path, (1, 2), lambda: False) == serial[(1, 2)]
+    (tmp_path / "input.json").unlink()
+    assert run_task(tmp_path, (0, 0), lambda: False) == serial[(0, 0)]
+    assert run_task(tmp_path, (0, 0), lambda: True) is None
+    runner._input.cache_clear()
 
 
 def test_the_table_has_the_spec_columns_in_scenario_and_replication_order(

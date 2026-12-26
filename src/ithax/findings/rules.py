@@ -912,6 +912,8 @@ def _sketch_preview(summary: Mapping[str, Any]) -> list[Finding]:
         return []
     ran = summary["replications"]
     asked = summary.get("replications_requested", ran)
+    if "partial" in summary:  # stopped early (#813): what the furthest option finished
+        ran = max(summary["partial"]["finished"].values())
     text = (
         f"A sketch preview: {ran:,} replications of the {asked:,} asked for, so these numbers "
         "are rough. Run at Standard fidelity for the answer."

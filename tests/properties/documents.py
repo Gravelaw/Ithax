@@ -1039,11 +1039,11 @@ def check(kind: str, content: bytes) -> bool:
 
 _WORKER = (
     "a file this run's own steps wrote, read in the run's worker, which makes any exception a "
-    "failed run (ithax.runs.run_child._run, ithax.runs.worker.child_main and main)"
+    "failed run (ithax.runs.run_child._run, ithax.runs.drive_child and ithax.runs.worker.main)"
 )
 _COLLECT = (
     "what an engine wrote. Every run reads it in a child process: a plain local run in its "
-    "worker (ithax.runs.run_child._run), a search and a remote run in their driver "
+    "worker (ithax.runs.run_child._run), a search too, and a remote run in its driver "
     "(ithax.runs.drive_child). An exception there is E190, and so is a decoder that ends the child"
 )
 _REQUEST = "the parent's request line; the child's exit is the refusal"
@@ -1052,6 +1052,7 @@ _REQUEST = "the parent's request line; the child's exit is the refusal"
 EXEMPT: dict[str, str] = {
     **dict.fromkeys(
         (
+            "ithax.engines.agent.adapter:_input",
             "ithax.engines.agent.adapter:MesaAdapter.run",
             "ithax.engines.nonlinear.adapter:ScipAdapter._solved",
             "ithax.engines.nonlinear.adapter:ScipAdapter.run",
