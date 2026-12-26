@@ -123,6 +123,11 @@ test("a chain opens as an outline, read-only, and runs", async ({ page, service 
   await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
   expect((await held(service, id)).revision).toBe(revision);
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(
+    page.getByText(/^These are the results of .* the last model of the chain/),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Key numbers" })).toBeVisible();
 
   await page.close();
   const checked = spawnSync(

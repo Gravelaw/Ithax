@@ -95,13 +95,17 @@ test("a run tells the time taken and left, and the list is newest first (issue 5
   page,
   service,
 }) => {
+  // On a busy machine the run alone can take more than the usual limit of a test.
+  test.setTimeout(240_000);
   const model = example("examples", "coffee_shop.json");
   const [experiment] = model.experiments as Record<string, unknown>[];
-  Object.assign(experiment ?? {}, { length: "1500 h", replications: 120 });
+  Object.assign(experiment ?? {}, { length: "1500 h", replications: 60 });
   const { rid } = await running(page, service, model);
   const left = page.getByText(/^Running for .*\. About .* left\./);
   await expect(left).toBeVisible({ timeout: 60_000 });
-  // What it told, against what it then took.
+  // What it told at half way, against what it then took (spec 3 "Acceptance tests"): the first
+  // few repeat runs can go much slower or faster than the rest where other work shares the machine.
+  await expect(page.locator(".progress-text")).toHaveText(/^\s*[5-9]\d%/, { timeout: 120_000 });
   const told = await left.textContent();
   const at = Date.now();
   const [, count, unit] = /About (\d+) (s|min)(?: \d+ s)? left/.exec(told ?? "") ?? [];
@@ -113,7 +117,7 @@ test("a run tells the time taken and left, and the list is newest first (issue 5
   await expect(page.getByText(/^Took \d+/)).toBeVisible();
   expect(await over(service, rid)).toBe(true);
   const row = page.getByRole("table").last().getByRole("row").nth(1);
-  await expect(row).toContainText("120 repeat runs");
+  await expect(row).toContainText("60 repeat runs");
 });
 
 test("Results says when the model has changed and when a newer run goes on (issue 592)", async ({

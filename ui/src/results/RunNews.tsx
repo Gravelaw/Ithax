@@ -13,7 +13,8 @@ import type { Route } from "../app/router";
 export function newerRun(runs: readonly Run[], rid: string): Run | null {
   const at = runs.findIndex(({ run_id }) => run_id === rid);
   // A chain's member is not a run its user started, but the chain that holds it is.
-  const later = at < 0 ? [] : startedRuns(runs.slice(at + 1));
+  const started = new Set(startedRuns(runs));
+  const later = at < 0 ? [] : runs.slice(at + 1).filter((run) => started.has(run));
   const going = later.filter(({ state }) => !FINAL_STATES.includes(state)).at(-1);
   return going ?? later.filter(({ state }) => state === "done").at(-1) ?? null;
 }
@@ -91,8 +92,7 @@ export function RunNews({
       latest = false;
     };
   }, [client, pid, rid, changes]);
-  // A finished chain has no results of its own yet, so it is opened where its models are listed.
-  const isDone = newer?.state === "done" && !newer.chain;
+  const isDone = newer?.state === "done";
   return (
     <div role="status">
       {hasChanged ? (
@@ -109,7 +109,7 @@ export function RunNews({
       ) : null}
       {newer !== null ? (
         <p className="notice">
-          {newer.state === "done" ? "A newer run is done." : "A newer run is in progress."}{" "}
+          {isDone ? "A newer run is done." : "A newer run is in progress."}{" "}
           <button
             type="button"
             className="link"

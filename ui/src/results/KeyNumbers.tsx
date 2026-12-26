@@ -103,7 +103,7 @@ export function KeyNumbers({
   );
 }
 
-function Value({ cell }: { cell: Cell | undefined }) {
+export function Value({ cell }: { cell: Cell | undefined }) {
   if (cell === undefined) return <td />;
   return (
     <td>

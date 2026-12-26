@@ -73,7 +73,7 @@ export const STEP_TOO_LONG =
 export const NO_FINDINGS_YET = "None are made from numbers that depend on the length of the step.";
 
 /** The measures the side panel names first, by the end of their name. */
-const KEY_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
+export const KEY_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
 
 /** The measure a model is about, with its value in the run's first option: the first of the
  * headline's measures it has, else its first; `null` for a plan, whose goal is the headline, and
