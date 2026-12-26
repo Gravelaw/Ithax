@@ -23,6 +23,8 @@ const TOKEN = process.env.ITHAX_PERF_TOKEN ?? "";
 const OUT = process.env.ITHAX_PERF_OUT ?? "";
 const DOMAIN = process.env.ITHAX_PERF_DOMAIN ?? "process";
 const SELECTIONS = 12;
+const DRAGS = 6;
+const EDGE = 80;
 
 async function api(method: string, path: string, body?: unknown): Promise<unknown> {
   const response = await fetch(ORIGIN + path, {
@@ -151,7 +153,60 @@ test("selecting an item on a 200-component canvas paints within 100 ms", async (
     await expect(page.locator("#block-heading")).toContainText(id.split(":").at(-1) ?? id);
   }
 
+  // A drag is one edit, sent when the item is let go (issue 590): from there to "Saved".
+  const saves: number[] = [];
+  // Not a transition's bar, which stands between its states and has no place of its own, nor an
+  // item near the canvas's edge, where a drag moves the view and other items out of it.
+  const movable = await page.locator(".react-flow__node.draggable").evaluateAll(
+    (elements, [top, bottom]) =>
+      elements
+        .filter((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          const at = document.elementFromPoint(x + width / 2, y + height / 2);
+          return y > (top ?? 0) && y + height < (bottom ?? 0) && element.contains(at);
+        })
+        .map((element) => element.getAttribute("data-id") ?? ""),
+    [canvas.y + EDGE, canvas.y + canvas.height - EDGE],
+  );
+  for (let index = 0; index < DRAGS; index++) {
+    const id = movable[Math.floor((index * movable.length) / DRAGS)] ?? "";
+    const box = await page.locator(`.react-flow__node[data-id="${id}"]`).boundingBox();
+    if (box === null) continue;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 2, y);
+    await page.mouse.move(x + 24, y + 16, { steps: 4 });
+    const answered = page.waitForResponse((response) => response.url().endsWith("/model/edits"));
+    await page.evaluate(() => {
+      const state = window as unknown as { saved: Promise<number>; released: number };
+      state.saved = new Promise((resolve) => {
+        document.addEventListener("pointerup", (event) => (state.released = event.timeStamp), {
+          capture: true,
+          once: true,
+        });
+        let saving = false;
+        const watch = new MutationObserver(() => {
+          const text = document.querySelector(".save-state")?.textContent ?? "";
+          if (text.startsWith("Saving")) saving = true;
+          else if (saving && text.startsWith("Saved")) {
+            watch.disconnect();
+            resolve(performance.now() - state.released);
+          }
+        });
+        watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+    });
+    await page.mouse.up();
+    await answered;
+    saves.push(await page.evaluate(() => (window as unknown as { saved: Promise<number> }).saved));
+  }
+
+  expect(saves.length).toBe(DRAGS);
+
   const result = {
+    drag_to_saved_ms: saves.map((time) => Math.round(time * 10) / 10),
+    drag_to_saved_median_ms: Math.round(median(saves) * 10) / 10,
     domain: DOMAIN,
     components: (model.components as unknown[]).length,
     drawn: drawn.length,

@@ -24,6 +24,7 @@ from ithax.engines.process.adapter import ProcessAdapter
 from ithax.model.edits import EDIT_KINDS
 from ithax.model.issues import MAX_ISSUE_TEXT, MORE_ERRORS, Issue
 from ithax.model.model import Model
+from ithax.model.schema import schema_pass
 from ithax.service import model_store, projects_store
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
@@ -900,6 +901,34 @@ def test_a_malformed_edit_request_is_400_with_e184(
     assert_error(answer, "E184")
     assert [issue["path"] for issue in answer["issues"]] == [path]
     assert on_disk(client, pid) == (shop(), 1)
+
+
+def test_a_model_this_service_saved_is_not_checked_again_before_an_edit(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model an edit starts from passed the schema pass when it was saved (#590); one that
+    another program wrote has not."""
+    checked: list[object] = []
+
+    def counted(document: object) -> list[Issue]:
+        checked.append(document)
+        return schema_pass(document)
+
+    monkeypatch.setattr(model_store, "schema_pass", counted)
+    pid = new_project(client)
+    put(client, pid, plain_shop())
+    move = {"edit": "set_ui", "id": "till", "ui": {"x": 8, "y": 16}}
+    for x in (8, 16):
+        move["ui"] = {"x": x, "y": 16}
+        assert edit(client, pid, move).status_code == 200
+    assert checked == []
+
+    path = folder(client, pid) / MODEL_FILE
+    written = json.loads(path.read_text(encoding="utf-8"))
+    written["meta"]["name"] = "Another"
+    path.write_text(json.dumps(written), encoding="utf-8")
+    assert edit(client, pid, move).status_code == 200
+    assert checked == [written]
 
 
 def test_edits_on_a_model_json_that_fails_the_schema_are_e186(client: TestClient) -> None:

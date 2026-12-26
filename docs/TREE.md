@@ -92,18 +92,17 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (open; 7 open, 12 closed issues)
+    - **M23a Canvas for every model domain** (open; 6 open, 13 closed issues)
       - Chores (1 open, 2 closed)
         - [ ] #589 One request-ordering primitive for the interface's screens
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
         - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
-      - Features (4 open, 8 closed)
+      - Features (3 open, 9 closed)
         - [ ] #538 The interface cannot draw system dynamics or agent models
         - [ ] #588 Canvas step 9: a read-only drawing of a chain
         - [ ] #636 Show the run count beside the Canvas toolbar's Run button
-        - [ ] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
         - [x] #580 Canvas step 1: the notation registry and its contract test
         - [x] #581 Canvas step 2: the read-only Outline for a domain with no notation
         - [x] #584 Canvas step 5: expression fields, "Outside the model", and the stepped experiment fields
@@ -112,6 +111,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #587 Canvas step 8: the gallery, the two lessons, and the performance and accessibility records
         - [x] #817 Every model opens as a tidy drawing: automatic layout, a Tidy command and placed templates
         - [x] #818 Say when a stock falls below zero
+        - [x] #845 The frame of the app: a Model, Data, Study and Results rail, and a useful panel when nothing is selected
       - Fixes and bugs (0 open, 1 closed)
         - [x] #886 Canvas: a focused block looks the same as the selected one, so arrows and Delete act on another block
       - Research (1 open, 1 closed)

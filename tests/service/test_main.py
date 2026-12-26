@@ -226,6 +226,29 @@ def test_bind_local_binds_127_0_0_1_on_a_chosen_port() -> None:
     assert port > 0
 
 
+def test_an_accepted_connection_sends_an_answers_body_at_once() -> None:
+    """asyncio turns Nagle's algorithm off only on a socket named as TCP, which on Windows an
+    accepted one never is; with it on, each answer's body waited about 40 ms for its head to be
+    acknowledged (#590)."""
+    with bind_local() as sock:
+        assert sock.proto == socket.IPPROTO_TCP
+
+        async def nodelay() -> int:
+            option: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+
+            def connected(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                accepted = writer.get_extra_info("socket")
+                option.set_result(accepted.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+                writer.close()
+
+            async with await asyncio.start_server(connected, sock=sock):
+                _reader, writer = await asyncio.open_connection(*sock.getsockname())
+                writer.close()
+                return await asyncio.wait_for(option, 10)
+
+        assert asyncio.run(nodelay()) != 0
+
+
 def test_bind_local_closes_its_socket_when_binding_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     import socket
 
