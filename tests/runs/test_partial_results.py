@@ -166,6 +166,22 @@ def test_a_run_the_service_stops_keeps_nothing(tmp_path: Path) -> None:
     assert without_results(run) and held_nothing(run)
 
 
+def test_a_time_limit_that_passes_while_the_service_stops_a_run_does_not_name_the_limit(
+    tmp_path: Path,
+) -> None:
+    """Review of #1036: it ended E192 where the service had stopped it."""
+    run = created(
+        tmp_path,
+        SlowResultsAdapter(),
+        limits=Limits(time_s=4),
+        cancel_grace_s=5,
+        on_progress=once_past(1, LocalRun.interrupt),
+    )
+    assert run.execute() == "failed"
+    assert read_manifest(run.folder)["error"]["code"] == "E191"
+    assert without_results(run) and held_nothing(run)
+
+
 @pytest.mark.parametrize(
     ("options", "state"),
     [

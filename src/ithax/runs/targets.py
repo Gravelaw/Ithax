@@ -1038,8 +1038,10 @@ class LocalRun:
             if clock >= next_memory:
                 next_memory = clock + MEMORY_POLL_S
                 memory = self._read_memory(worker)
-            # A cancelled run that is keeping its results has the saving grace, not the run's time.
-            keeping = self._cancelled_at is not None and self._saving()
+            # A stopped run that is keeping its results has the saving grace, not the run's time;
+            # one the service stops has a grace of its own, and ends E191 whatever its time.
+            held = (self.folder / HELD_PARTIAL).is_dir()
+            keeping = self._cancelled_at is not None and held
             elapsed = 0.0 if keeping else clock - self._started_at
             exceeded = limit_exceeded(limits, elapsed_s=elapsed, memory_bytes=memory)
             if exceeded is not None or self._driver_lost():
