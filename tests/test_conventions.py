@@ -1725,7 +1725,7 @@ _RUN = "a run's worker or driver"
 DECODER_USERS = {
     ("model/data_files.py", "read_parquet_here"): "the data child",
     ("model/data_files.py", "_open_workbook"): "the data child",
-    ("engines/process/writer.py", "_File"): _RUN,
+    ("engines/process/writer.py", "<module>"): _RUN,
     ("engines/agent/adapter.py", "_write_parquet"): _RUN,
     ("engines/run_tables.py", "read_run_table"): _RUN,
     ("engines/run_tables.py", "parts"): _RUN,
