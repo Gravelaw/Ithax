@@ -227,8 +227,9 @@ def test_bind_local_binds_127_0_0_1_on_a_chosen_port() -> None:
 
 
 def test_an_accepted_connection_sends_an_answers_body_at_once() -> None:
-    """asyncio turns Nagle's algorithm off only on a socket named as TCP; with it on, each
-    answer's body waited about 40 ms for its head to be acknowledged (#590)."""
+    """asyncio turns Nagle's algorithm off only on a socket named as TCP, which on Windows an
+    accepted one never is; with it on, each answer's body waited about 40 ms for its head to be
+    acknowledged (#590)."""
     with bind_local() as sock:
         assert sock.proto == socket.IPPROTO_TCP
 
