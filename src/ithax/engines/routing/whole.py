@@ -268,12 +268,23 @@ def _since(moment: float, begins: float) -> float:
     return past
 
 
+def _soonest(problem: Problem, longest: float) -> float:
+    """When a vehicle may as well leave, if it could leave sooner: the ``longest`` leg before the
+    first stop opens, or, with stops that are always open, as long before the first moment there
+    is as it takes to make every stop. What a route does sooner it can do then instead."""
+    stops, vehicles = problem.stops, problem.vehicles
+    moments = [n for s in stops for n in (s.earliest or None, s.latest)]
+    moments += [n for v in vehicles for n in (v.earliest or None, v.latest)]
+    first = min((moment for moment in moments if moment is not None), default=0.0)
+    busy = (len(stops) + 1) * longest + math.fsum(stop.service for stop in stops)
+    return max(min(stop.earliest for stop in stops) - longest, first - busy)
+
+
 def _from_the_start(problem: Problem, longest: float, spare: float) -> tuple[Problem, float]:
-    """``problem`` with its clock at 0 when the first vehicle may leave or the first window ends,
-    and that moment. A vehicle with no start of its shift leaves the ``longest`` leg and
-    ``spare`` before the first stop opens, on the minute, so that windows of whole minutes stay
-    whole numbers of them."""
-    soon = (min(s.earliest for s in problem.stops) - longest - spare) // MINUTE * MINUTE
+    """``problem`` with its clock at 0 when the first vehicle leaves or the first window ends, and
+    that moment. A vehicle leaves ``spare`` before ``_soonest`` at the soonest, on the minute, so
+    that windows of whole minutes stay whole numbers of them."""
+    soon = (_soonest(problem, longest) - spare) // MINUTE * MINUTE
     vehicles = [
         v
         if v.latest is not None and v.latest <= soon

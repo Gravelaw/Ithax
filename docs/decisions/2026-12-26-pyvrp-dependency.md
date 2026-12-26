@@ -2,9 +2,11 @@
 
 ## Status
 
-Accepted, 2026-12-26, M33 (#627). Applies the owner's decisions `2026-12-17-planning-workbench.md`, which
-names PyVRP for routing, and `2026-12-25-new-domains-start-now.md`, and
-`2026-12-25-base-packages-and-add-ons.md`, which puts it in the base package.
+Accepted, 2026-12-26, M33 (#627). It applies three decisions of the owner:
+
+- `2026-12-17-planning-workbench.md`, which names PyVRP for routing;
+- `2026-12-25-new-domains-start-now.md`;
+- `2026-12-25-base-packages-and-add-ons.md`, which puts it in the base package.
 
 ## Context
 

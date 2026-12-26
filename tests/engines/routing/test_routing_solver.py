@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 from ithax.engines.routing.plan import PlanBroken, plan_of
 from ithax.engines.routing.problem import LARGEST, SMALLEST, Depot, Problem, Stop, Table, Vehicle
 from ithax.engines.routing.solver import UNLIMITED, Outcome, _Until, solve, solver_version
-from ithax.engines.routing.whole import whole
+from ithax.engines.routing.whole import _since, whole
 
 
 def drive(problem: Problem, kind: int, order: tuple[int, ...], start: float) -> float | None:
@@ -452,6 +452,40 @@ def test_a_large_number_for_no_limit_does_not_coarsen_the_clock(
     problem = Problem((Depot("d"),), stops, (van,), distances=ways, times=ways)
     assert whole(problem).clock < 1
     assert solve(problem, patience=200).plan is not None
+
+
+@pytest.mark.parametrize("day", [0.0, 30 * 86_400.0, 20_813 * 86_400.0])
+@pytest.mark.parametrize("limits", [{}, {"max_time": 36_000.0}, {"latest": 64_800.0}])
+def test_a_stop_that_is_always_open_does_not_count_the_clock_from_1970(
+    limits: dict[str, float], day: float
+) -> None:
+    rng = Random(0)
+    stops = [Stop("free", 1, 5000, 5000, 300)]
+    for k in range(19):
+        opens = day + 28_800 + 900 * rng.randrange(28)
+        x, y = rng.uniform(0, 2e4), rng.uniform(0, 2e4)
+        stops.append(Stop(f"s{k}", 1, x, y, 300, opens, opens + 3600))
+    van = Vehicle(
+        "van",
+        "d",
+        "d",
+        count=20,
+        capacity=10,
+        latest=day + limits["latest"] if "latest" in limits else None,
+        max_time=limits.get("max_time"),
+        fixed_cost=150,
+        distance_cost=0.001,
+        speed=15,
+    )
+    problem = Problem((Depot("d", 1e4, 1e4),), tuple(stops), (van,))
+    assert whole(problem).clock < 10
+    plan = solve(problem, patience=300).plan
+    assert plan is not None and len(plan.routes) == 2
+
+
+def test_a_third_of_a_second_stays_one_when_the_clock_starts_later() -> None:
+    assert _since(100 + 1 / 3, 100) == pytest.approx(1 / 3, abs=1e-12)
+    assert _since(8.2 * 3600, 29_460) == 60
 
 
 def test_a_shift_too_short_to_count_from_its_start_stays_as_given() -> None:
