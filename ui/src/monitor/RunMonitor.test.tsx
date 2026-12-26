@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Project } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
+import { whenText } from "../results/display";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, type FakeSocket, SETTINGS } from "../test/fakes";
 import { aRun, RID } from "../test/runs";
@@ -26,6 +27,8 @@ const PROJECT: Project = {
   lesson_step: null,
   edited: null,
 };
+const OLD_AT = "2026-11-08T09:00:00.000Z";
+const NEXT_AT = "2026-11-08T11:00:00.000Z";
 const OLD = "20261108T090000-AAAAAA";
 const NEXT = "20261108T110000-BBBBBB";
 
@@ -99,6 +102,111 @@ describe("how long a run has run (issue 799)", () => {
   });
 });
 
+describe("the time a run takes and the list of runs (issue 592)", () => {
+  const size = { scenarios: 2, replications: 30, search: false };
+
+  it("tells about how long it takes yet, and once it ended how long it took", async () => {
+    const started = new Date(Date.now() - 30_000).toISOString();
+    const ended = new Date(Date.now()).toISOString();
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({
+        state: "running",
+        started,
+        ended: null,
+        size,
+        replicating: { started, ended: null, at_once: null },
+      }),
+    ]);
+    monitor(fake);
+    const socket = await runSocket(fake);
+    act(() => {
+      socket.emit({ type: "state", state: "running" });
+      socket.emit({ type: "progress", fraction: 0.5, message: "" });
+    });
+    expect(await screen.findByText(/About 30 s left\./)).toBeVisible();
+    fake.answer("GET /v1/projects/p1/runs", [aRun({ started, ended, size })]);
+    act(() => {
+      socket.emit({ type: "state", state: "done" });
+      projectSocket(fake).emit({ type: "run", run_id: RID, state: "done" });
+    });
+    expect(await screen.findByText("Took 30 s.")).toBeVisible();
+    expect(screen.queryByText(/left\./)).toBeNull();
+  });
+
+  it("tells the time left from when the share came, on a page opened later", async () => {
+    const started = new Date(Date.now() - 1140_000).toISOString();
+    const four = { scenarios: 1, replications: 4, search: false };
+    const run = aRun({ state: "running", started, ended: null, size: four });
+    // The list was read before the first repeat run started; the run is asked for it.
+    const fake = new FakeService()
+      .answer("GET /v1/projects/p1/runs", [run])
+      .answer(`GET /v1/runs/${RID}`, {
+        ...run,
+        replicating: { started, ended: null, at_once: 1, at_most: null },
+      });
+    monitor(fake);
+    const socket = await runSocket(fake);
+    act(() => {
+      socket.emit({ type: "state", state: "running" });
+      socket.emit({ type: "progress", fraction: 0.25, message: "", age_s: 540 });
+    });
+    expect(await screen.findByText(/About 21 min left\./)).toBeVisible();
+    // The same share told again, with another message, came no later.
+    act(() => socket.emit({ type: "progress", fraction: 0.25, message: "Going on" }));
+    expect(screen.getByText(/About 21 min left\./)).toBeVisible();
+    expect(fake.requested("GET", `/v1/runs/${RID}`)).toHaveLength(1);
+  });
+
+  it("asks again for how many repeat runs go on at once after the service was not reached", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const started = new Date(Date.now() - 400_000).toISOString();
+      const four = { scenarios: 1, replications: 4, search: false };
+      const run = aRun({ state: "running", started, ended: null, size: four });
+      let asked = 0;
+      const replicating = { started, ended: null, at_once: 1, at_most: null };
+      const fake = new FakeService()
+        .answer("GET /v1/projects/p1/runs", [run])
+        .on(`GET /v1/runs/${RID}`, () => {
+          asked += 1;
+          return asked === 1 ? "unreachable" : { status: 200, body: { ...run, replicating } };
+        });
+      monitor(fake);
+      const socket = await runSocket(fake);
+      act(() => {
+        socket.emit({ type: "state", state: "running" });
+        socket.emit({ type: "progress", fraction: 0.5, message: "" });
+      });
+      await waitFor(() => expect(asked).toBe(1));
+      expect(screen.queryByText(/ left\./)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(await screen.findByText(/About .* left\./)).toBeVisible();
+      expect(asked).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lists the newest first, by when it started, its experiment and how much it is", async () => {
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ run_id: OLD, created: OLD_AT, size: { ...size, scenarios: 1 } }),
+      aRun({ size, ended: null, state: "running" }),
+      aRun({ run_id: NEXT, created: NEXT_AT, experiment_id: null, started: null, ended: null }),
+    ]);
+    monitor(fake, OLD);
+    const [, ...rows] = await screen.findAllByRole("row");
+    expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([
+      whenText(NEXT_AT),
+      whenText(aRun().created),
+      whenText(OLD_AT),
+    ]);
+    const texts = rows.map((row) => row.textContent);
+    expect(texts[0]).toContain("one plan");
+    expect(texts[1]).toContain("2 options, 30 repeat runs each");
+    expect(texts[2]).toMatch(/base30 repeat runs2 s/);
+  });
+});
+
 describe("which run the monitor shows", () => {
   it("takes the most recent unfinished run, else the most recent", () => {
     expect(chooseRun([])).toBeNull();
@@ -156,7 +264,9 @@ describe("which run the monitor shows", () => {
   });
 
   it("shows the run its address names, and opens its results once done", async () => {
-    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ run_id: OLD })]);
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ run_id: OLD, created: OLD_AT }),
+    ]);
     const { go, user } = monitor(fake, RID);
     const socket = await runSocket(fake);
     act(() => {
@@ -165,9 +275,11 @@ describe("which run the monitor shows", () => {
     });
     await user.click(screen.getByRole("button", { name: "See the results" }));
     expect(go).toHaveBeenCalledWith({ screen: "results", projectId: "p1", runId: RID });
-    await user.click(screen.getByRole("button", { name: `Watch ${OLD}` }));
+    await user.click(screen.getByRole("button", { name: `Watch the run of ${whenText(OLD_AT)}` }));
     expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: "p1", runId: OLD });
-    await user.click(screen.getByRole("button", { name: `Results of ${OLD}` }));
+    await user.click(
+      screen.getByRole("button", { name: `Results of the run of ${whenText(OLD_AT)}` }),
+    );
     expect(go).toHaveBeenCalledWith({ screen: "results", projectId: "p1", runId: OLD });
   });
 
@@ -311,7 +423,7 @@ describe("a stopped run that kept its finished repeat runs (issue 813)", () => {
     const kept = aRun({ state, partial: { finished: 12, planned: 30 } });
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
       kept,
-      aRun({ run_id: NEXT, state }),
+      aRun({ run_id: NEXT, created: NEXT_AT, state }),
     ]);
     const { go, user } = monitor(fake, RID);
     const socket = await runSocket(fake);
@@ -319,8 +431,12 @@ describe("a stopped run that kept its finished repeat runs (issue 813)", () => {
     expect(
       screen.getByText(/The key numbers of the 12 of 30 repeat runs that had finished/),
     ).toBeVisible();
-    expect(screen.queryByRole("button", { name: `Results of ${NEXT}` })).toBeNull();
-    expect(screen.getByRole("button", { name: `Results of ${RID}` })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: `Results of the run of ${whenText(NEXT_AT)}` }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: `Results of the run of ${whenText(kept.created)}` }),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "See the results" }));
     expect(go).toHaveBeenCalledWith({ screen: "results", projectId: "p1", runId: RID });
   });
@@ -354,7 +470,7 @@ describe("cancel", () => {
     const fake = new FakeService()
       .answer("GET /v1/projects/p1/runs", [
         aRun({ state: "running" }),
-        aRun({ run_id: NEXT, state: "queued" }),
+        aRun({ run_id: NEXT, created: NEXT_AT, state: "queued" }),
       ])
       .answer(`POST /v1/runs/${NEXT}/cancel`, aRun({ run_id: NEXT, state: "cancelled" }))
       .answer(
@@ -376,18 +492,21 @@ describe("cancel", () => {
     await user.click(cancel);
     await waitFor(() => expect(fake.held).toBe(1));
     expect(cancel).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("button", { name: `Cancel ${NEXT}` })).toHaveAttribute(
-      "aria-disabled",
-      "true",
+    expect(
+      screen.getByRole("button", { name: `Cancel the run of ${whenText(NEXT_AT)}` }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(
+      screen.getByRole("button", { name: `Cancel the run of ${whenText(NEXT_AT)}` }),
     );
-    await user.click(screen.getByRole("button", { name: `Cancel ${NEXT}` }));
     expect(screen.getByText(CANCEL_WAIT)).toBeVisible();
     release();
     expect(
       await screen.findByText(`The run '${RID}' has ended, so it cannot be cancelled.`),
     ).toBeVisible();
     expect(fake.requested("POST", `/v1/runs/${NEXT}/cancel`)).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: `Cancel ${NEXT}` }));
+    await user.click(
+      screen.getByRole("button", { name: `Cancel the run of ${whenText(NEXT_AT)}` }),
+    );
     await waitFor(() => expect(fake.requested("POST", `/v1/runs/${NEXT}/cancel`)).toHaveLength(1));
     await waitFor(() =>
       expect(

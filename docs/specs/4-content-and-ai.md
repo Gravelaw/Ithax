@@ -414,8 +414,8 @@ Inputs and outputs are JSON.
 | `edit_model` | `project_id`, `edits` as in spec 3, optional `base_revision` | `{model, revision, issues}`; E181 is returned as data | `POST /v1/projects/{pid}/model/edits` |
 | `validate_model` | `project_id` | `{revision, issues}` | `POST /v1/projects/{pid}/validate` |
 | `run_model` | `project_id`, optional `experiment_id` (required for a process model, absent for an optimization model or a chain, as spec 3 defines), optional `target` (local or remote, replacing the model's run.target for this run; M22) | `{run_id}` | `POST /v1/projects/{pid}/runs` |
-| `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, partial, error, chain, time_limit_s}`, `replicating` saying when its replications ran and how many can run at once and at most (#739, #821), `partial` how many replications a stopped run had finished and keeps the results of (#813), `chain` listing a chain run's members (#444), `time_limit_s` the time limit of a run that has not ended (#799) | `GET /v1/runs/{rid}` |
-| `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, tables}`: `summary`, `findings` and `issues` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
+| `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, partial, size, error, chain, time_limit_s}`, `replicating` saying when its replications ran and how many can run at once and at most (#739, #821), `partial` how many replications a stopped run had finished and keeps the results of (#813), `size` how many scenarios and replications it has (#592), `chain` listing a chain run's members (#444), `time_limit_s` the time limit of a run that has not ended (#799) | `GET /v1/runs/{rid}` |
+| `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, model_changed, tables}`: `summary`, `findings`, `issues` and `model_changed` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
 | `list_engines` | none | Installed adapters and capabilities | `GET /v1/engines` |
 | `list_calculators` | none | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`; `inputs` is the JSON Schema `calculate` takes for that kind, `rows` as in spec 3 | `GET /v1/calculators` |
 | `calculate` | `kind`, `inputs` | `{kind, answer, citation, issues}`; `answer` is `null` when the inputs cannot be answered, and the result is then marked as an error | `POST /v1/calculators/{kind}` |
@@ -561,6 +561,7 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
+- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "MCP tools": `get_run_status` gives `size` and `get_results` gives `model_changed`.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 
 2026-11-05, version 0.3, spec review council:

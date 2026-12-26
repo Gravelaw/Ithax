@@ -427,6 +427,9 @@ export interface Run {
   /** The repeat runs, over every option, that a stopped run had finished and kept the results of
    * (issue 813); `null` or absent for any other run. */
   partial?: { finished: number; planned: number } | null;
+  /** How much the run is: its options, the repeat runs each is to have, and whether it is a
+   * search (issue 592); `null` or absent for a run with no experiment and for an older one. */
+  size?: { scenarios: number; replications: number | null; search: boolean } | null;
   error: Issue | null;
   /** A chain run's members in order (spec 5 "Combining engines"), `null` for any other run. */
   chain?: { members: ChainMember[] } | null;
@@ -452,7 +455,13 @@ export interface StartedRun {
 /** An event of `GET /v1/runs/{rid}/events` (spec 3 "Progress events"). */
 export type RunEvent =
   | { type: "state"; state: RunState }
-  | { type: "progress"; fraction: number; message: string }
+  | {
+      type: "progress";
+      fraction: number;
+      message: string;
+      /** In the first of a stream opened during a run, how long ago the fraction came. */
+      age_s?: number;
+    }
   | {
       /** An option's key numbers so far, from its `finished` repeat runs (issue 116). */
       type: "metrics";
@@ -508,6 +517,9 @@ export interface SummaryBody {
   summary: Summary;
   findings: Finding[];
   issues: Issue[];
+  /** Whether the project's model is no longer the one that ran (issue 592); `null` where it cannot
+   * be told, absent from an older service. */
+  model_changed?: boolean | null;
 }
 
 /**

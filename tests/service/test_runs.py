@@ -30,6 +30,7 @@ from starlette.websockets import WebSocketDisconnect
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
+from ithax.engines.system_dynamics.adapter import PysdAdapter
 from ithax.model import bounded_child
 from ithax.model import issues as issues_module
 from ithax.model.bounded_child import ChildrenEnded, allow_children, end_children
@@ -44,6 +45,7 @@ from ithax.service.hardware import SETTINGS_FILE, tier_workers
 from ithax.service.projects_store import PROJECT_FILE
 from ithax.service.run_table import BUSY, MAX_TABLE_ROWS, NO_TABLE
 from ithax.service.state import ServiceState
+from properties.documents import SYSTEM_DYNAMICS
 from run_threads import refuse_run_threads
 from service.run_adapters import GO_FILE, RUN_RECORD, WAITING, GatedAdapter
 from service.service_support import AUTH, BASE_URL, TOKEN, WS_URL, assert_error
@@ -84,6 +86,7 @@ def run_config(config: ServiceConfig) -> ServiceConfig:
         "gated": GatedAdapter(),
         "simpy": ProcessAdapter(),
         "highs": HighsAdapter(),
+        "pysd": PysdAdapter(),
     }
     return dataclasses.replace(config, adapters=adapters, websocket_auth_timeout_s=1.0)
 
@@ -404,12 +407,14 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "ended",
             "replicating",
             "partial",
+            "size",
             "error",
             "chain",
             "time_limit_s",
         }
         assert run["project_id"] == pid and run["chain"] is None
         assert run["engine"] == {"name": "gated", "version": "1.0.0"}
+        assert run["size"] == {"scenarios": 1, "replications": 2, "search": False}
     assert runs[1]["state"] == "queued"
     assert runs[1]["fraction"] == 0
     assert runs[1]["message"] == ""
@@ -611,11 +616,35 @@ def test_the_summary_is_summary_json_with_its_findings_and_issues(
     response = client.get(f"/v1/runs/{done_run}/summary")
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"summary", "findings", "issues"}
+    assert set(body) == {"summary", "findings", "issues", "model_changed"}
     assert body["findings"] == []
     assert body["issues"] == []
     assert body["summary"]["experiment"] == "base"
     assert body["summary"]["scenarios"]["default"]["metrics"]["till.wait.mean"]["n"] == 1
+
+
+def test_a_deterministic_run_has_no_repeat_runs(client: TestClient) -> None:
+    pid = project(client, SYSTEM_DYNAMICS, "system_dynamics")
+    assert wait_state(client, start(client, pid), *FINAL)["size"] == {
+        "scenarios": 1,
+        "replications": None,
+        "search": False,
+    }
+
+
+def test_the_summary_says_when_the_model_has_changed_since(client: TestClient) -> None:
+    pid = project(client, search_model())
+    rid = start(client, pid)
+    assert wait_state(client, rid, *FINAL)["size"] == {
+        "scenarios": 1,
+        "replications": 2,
+        "search": True,
+    }
+    assert client.get(f"/v1/runs/{rid}/summary").json()["model_changed"] is False
+    model = search_model()
+    model["parameters"]["tills"]["max"] = 3
+    assert client.put(f"/v1/projects/{pid}/model", json=model).status_code == 200
+    assert client.get(f"/v1/runs/{rid}/summary").json()["model_changed"] is True
 
 
 def test_a_table_as_json_is_one_object_per_row_with_nan_as_null(
@@ -904,7 +933,9 @@ def test_events_mid_run_start_with_state_and_progress_then_follow_to_done(
     with events_of(client, rid) as socket:
         socket.send_text(json.dumps({"token": TOKEN}))
         assert socket.receive_json() == {"type": "state", "state": "running"}
-        assert socket.receive_json() == {"type": "progress", "fraction": 0.5, "message": WAITING}
+        first = socket.receive_json()
+        assert first.pop("age_s") >= 0
+        assert first == {"type": "progress", "fraction": 0.5, "message": WAITING}
         release(client, pid, rid)
         events, code = read_until_closed(socket)
     assert code == 1000
@@ -933,7 +964,9 @@ def test_events_of_a_queued_run_follow_it_through_cancel(client: TestClient) -> 
     with events_of(client, second) as socket:
         socket.send_text(json.dumps({"token": TOKEN}))
         assert socket.receive_json() == {"type": "state", "state": "queued"}
-        assert socket.receive_json() == {"type": "progress", "fraction": 0.0, "message": ""}
+        progress = socket.receive_json()
+        assert progress.pop("age_s") >= 0
+        assert progress == {"type": "progress", "fraction": 0.0, "message": ""}
         client.post(f"/v1/runs/{second}/cancel")
         events, code = read_until_closed(socket)
     assert events == [{"type": "state", "state": "cancelled"}]

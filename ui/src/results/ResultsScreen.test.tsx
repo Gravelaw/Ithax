@@ -379,7 +379,11 @@ describe("a run's results", () => {
     model.outsideWrite((current) => {
       current.meta = { name: "Elsewhere" };
     });
-    act(() => fake.sockets[0]?.emit({ type: "model", revision: model.revision, client: "mcp" }));
+    act(() => {
+      for (const socket of fake.sockets) {
+        socket.emit({ type: "model", revision: model.revision, client: "mcp" });
+      }
+    });
     await waitFor(() => expect(within(notice).queryByRole("button", { name: "Undo" })).toBeNull());
     expect(notice).toHaveTextContent("Other changes came after it, so it cannot be undone here.");
   });

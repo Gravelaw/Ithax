@@ -875,7 +875,7 @@ GET_RUN_STATUS = ToolSpec(
     summary=(
         "Read a run's state and progress (GET /v1/runs/{run_id}). Returns {run_id, "
         "project_id, experiment_id, engine, target, state, fraction, message, created, "
-        "started, ended, replicating, partial, error, chain, time_limit_s}: engine is "
+        "started, ended, replicating, partial, size, error, chain, time_limit_s}: engine is "
         "{name, version} of the engine that ran ('chain' for a chain run, whose chain lists its "
         "members in order, each {id, experiment_id, run_id, reused}, each member an ordinary run; "
         "chain is null for any other run); target is local (this machine) or remote; "
@@ -884,6 +884,8 @@ GET_RUN_STATUS = ToolSpec(
         "(null: no limit), or null; "
         "partial is {finished, planned}, the replications a run that was stopped had finished "
         "and kept the results of, or null; "
+        "size is {scenarios, replications, search}, the replications each scenario is to have "
+        "(null: deterministic) and whether it is a search, or null for a run with no experiment; "
         "time_limit_s is the seconds after which a queued or running run is stopped, or null "
         "(an ended run, or a chain, whose members each have it); state is "
         "queued, running, done, failed or cancelled; fraction goes from 0 to 1; error is "
@@ -903,7 +905,8 @@ GET_RUN_STATUS = ToolSpec(
         '"2026-11-08T09:30:12.418Z", "started": "2026-11-08T09:30:12.420Z", "ended": null, '
         '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4, '
         '"at_most": null}, '
-        '"partial": null, "error": null, "chain": null, "time_limit_s": 600.0}'
+        '"partial": null, "size": {"scenarios": 1, "replications": 30, "search": false}, '
+        '"error": null, "chain": null, "time_limit_s": 600.0}'
     ),
     calls=_get_run_status,
 )
@@ -913,7 +916,8 @@ GET_RESULTS = ToolSpec(
     summary=(
         "Read a finished run's results (GET /v1/runs/{run_id}/summary, plus GET "
         "/v1/runs/{run_id}/tables/{name}?format=json for each name in tables). Returns "
-        "{summary, findings, issues, tables}. In summary, scenarios.<scenario>.metrics maps "
+        "{summary, findings, issues, model_changed, tables}. In summary, "
+        "scenarios.<scenario>.metrics maps "
         "each metric, such as 'weld.wait.mean' or 'weld.utilization', to {mean, half_width, "
         "unit, n}, in SI units (times in seconds, rates per second): mean plus or minus "
         "half_width is the confidence interval at summary.confidence over n replications, "
@@ -929,7 +933,7 @@ GET_RESULTS = ToolSpec(
         "optimization_result finding's evidence holds the first 50 variables that are not "
         "at 0), and summary.cut_short gives the "
         "totals: GET /v1/runs/{run_id}/summary holds every value. findings are short "
-        "statements made from the summary by fixed rules; read them first and pass them on. "
+        "statements made by fixed rules; read them first and pass them on. "
         "Each is {rule, severity, component, scenario, text, evidence}: rule is bottleneck (the "
         "busiest server, when busy at least 85% of the time), unstable (a server that cannot keep "
         "up), lost_items (at least 5% of the items), below_zero (a stock that fell "
@@ -940,11 +944,12 @@ GET_RESULTS = ToolSpec(
         "says about how many replications would be needed) or optimization_result (a "
         "search's best values, or the goal a plan reaches and its status, the plan's values "
         "being in evidence); severity is info or warning; component and scenario are null when "
-        "the finding is not about one; text is in display units, ready to show the user; "
-        "evidence holds the summary values it rests on, in SI units. An empty findings list "
-        "means no rule fired. 85%, 30% and 10% are defaults, which the user can "
+        "the finding is not about one; text is ready to show the user; "
+        "evidence holds its summary values, in SI units. No findings: "
+        "no rule fired. 85%, 30% and 10% are defaults, which the user can "
         "change in the settings; issues lists a W220 warning for each one that "
-        "could not be used (its default was). tables "
+        "could not be used (its default was). model_changed: the model differs now from the one "
+        "that ran (null: not known). tables "
         "is optional and long: 'replications' gives one row per scenario, replication and "
         "metric, 'timeseries' the sampled values over time; ask for one only when the "
         "summary is not enough. A stopped run with partial (get_run_status) has "

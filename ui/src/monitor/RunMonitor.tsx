@@ -8,8 +8,8 @@
  * message come from `GET /v1/runs/{rid}/events`, which starts with the state and the
  * latest progress; the view of one run is keyed by its id, so nothing of one run is shown
  * for another. The project's runs are read when the screen opens and again at each `run`
- * event of the project. A running run says how long it has run and the limit that stops it: a plan
- * reports no progress until it is solved (issue 799; the time left is issue 592's). One cancel at a time, its controls inert meanwhile; a refusal is
+ * event of the project, and listed newest first (issue 592). A running run says how long it has
+ * run, about how long it takes yet and the limit that stops it (issues 799 and 592). One cancel at a time, its controls inert meanwhile; a refusal is
  * the service's issue. The key numbers so far and a search's trials are `LiveNumbers`.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -23,6 +23,16 @@ import { TOLD_MS } from "../components/Waiting";
 import { clockText, quantity, whenText } from "../results/display";
 import "../results/results.css";
 import { type Live, LiveNumbers, NOTHING_YET, withEvent } from "./LiveNumbers";
+import { runNames, sizeText } from "./runNames";
+import {
+  isEven,
+  LEAST_SHARE,
+  leftText,
+  type Pace,
+  paceOf,
+  secondsLeft,
+  tookSeconds,
+} from "./timeLeft";
 
 /** What is said of a run's key numbers, which only a run that is done has: averages with their
  * likely ranges, or a plan's or a deterministic run's own, so it names neither (issue 754). */
@@ -54,6 +64,9 @@ export const STATE_WORDS: Readonly<Record<RunState, string>> = {
 export function hasResults(run: Run): boolean {
   return run.state === "done" || Boolean(run.partial);
 }
+
+/** How long after a run could not be read it is asked for again. */
+const ASK_AGAIN_MS = 5000;
 
 const UNFINISHED: readonly RunState[] = ["queued", "running"];
 
@@ -114,6 +127,8 @@ function Monitor({
   }, [client, project.id, reload]);
 
   const runs = listed?.kind === "ok" ? listed.data : [];
+  const names = runNames(runs);
+  const nameOf = ({ run_id }: Run) => names.get(run_id) ?? run_id;
   const shown = runId ?? (listed?.kind === "ok" ? chooseRun(runs) : null);
 
   const cancelRun = (rid: string) => {
@@ -171,33 +186,35 @@ function Monitor({
           <h2 className="heading">Runs of this project</h2>
           <div className="table-wrap">
             <table className="data-table">
-              <caption className="visually-hidden">Runs of this project, oldest first</caption>
+              <caption className="visually-hidden">Runs of this project, newest first</caption>
               <thead>
                 <tr>
-                  <th scope="col">Run</th>
+                  <th scope="col">Accepted</th>
                   <th scope="col">State</th>
                   <th scope="col">Experiment</th>
-                  <th scope="col">Accepted</th>
+                  <th scope="col">Size</th>
+                  <th scope="col">Took</th>
                   <th scope="col">
                     <span className="visually-hidden">Actions</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {runs.map((run) => (
+                {[...runs].reverse().map((run) => (
                   <tr key={run.run_id} data-selected={run.run_id === shown || undefined}>
-                    <th scope="row" className="mono">
-                      {run.run_id}
+                    <th scope="row" title={`Run ${run.run_id}`}>
+                      {nameOf(run)}
                     </th>
                     <td>{STATE_WORDS[run.state] ?? run.state}</td>
                     <td className="mono">{run.experiment_id ?? "none"}</td>
-                    <td>{whenText(run.created)}</td>
+                    <td>{sizeText(run)}</td>
+                    <td>{tookText(run)}</td>
                     <td className="row-actions">
                       {run.run_id !== shown ? (
                         <button
                           type="button"
                           className="link"
-                          aria-label={`Watch ${run.run_id}`}
+                          aria-label={`Watch the run of ${nameOf(run)}`}
                           onClick={() =>
                             onGo({ screen: "monitor", projectId: project.id, runId: run.run_id })
                           }
@@ -209,7 +226,7 @@ function Monitor({
                         <button
                           type="button"
                           className="link"
-                          aria-label={`Cancel ${run.run_id}`}
+                          aria-label={`Cancel the run of ${nameOf(run)}`}
                           aria-disabled={cancel.busy || undefined}
                           onClick={() => cancelRun(run.run_id)}
                         >
@@ -220,7 +237,7 @@ function Monitor({
                         <button
                           type="button"
                           className="link"
-                          aria-label={`Results of ${run.run_id}`}
+                          aria-label={`Results of the run of ${nameOf(run)}`}
                           onClick={() =>
                             onGo({ screen: "results", projectId: project.id, runId: run.run_id })
                           }
@@ -248,20 +265,46 @@ interface Progress {
   state: RunState | null;
   fraction: number;
   message: string;
+  /** When the fraction came. */
+  at: number;
 }
 
-/** The time since `since`, a time the service gave, told second by second. A screen reader reads
- * it when it comes to it, and is not told each second. */
-function Elapsed({ since }: { since: string }) {
+/** How long a run that ended took, "" for one that has not or never started. */
+function tookText(run: Run): string {
+  const took = tookSeconds(run);
+  if (took === null) return "";
+  return took < 1 ? "under 1 s" : clockText(took);
+}
+
+/** The time since `since`, a time the service gave, told second by second, and the time left by
+ * its `progress` where its `pace` is known. A screen reader reads
+ * them when it comes to them, and is not told each second. */
+function Elapsed({
+  since,
+  progress,
+  pace,
+}: {
+  since: string;
+  progress: Progress;
+  pace: Pace | null;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TOLD_MS);
     return () => clearInterval(timer);
   }, []);
+  const seconds = (now - Date.parse(since)) / 1000;
+  const left =
+    pace === null
+      ? null
+      : secondsLeft(seconds, progress.fraction, Math.max(0, now - progress.at) / 1000, pace);
   return (
-    <span role="timer" className="elapsed">
-      {clockText((now - Date.parse(since)) / 1000)}
-    </span>
+    <>
+      <span role="timer" className="elapsed">
+        {clockText(seconds)}
+      </span>
+      .{left === null ? "" : ` ${leftText(left)}.`}
+    </>
   );
 }
 
@@ -282,7 +325,12 @@ function RunView({
   onCancel: () => void;
   onResults: () => void;
 }) {
-  const [progress, setProgress] = useState<Progress>({ state: null, fraction: 0, message: "" });
+  const [progress, setProgress] = useState<Progress>({
+    state: null,
+    fraction: 0,
+    message: "",
+    at: 0,
+  });
   const [live, setLive] = useState<Live>(NOTHING_YET);
   const [lost, setLost] = useState(false);
   const [missing, setMissing] = useState<ApiResult<Run> | null>(null);
@@ -303,6 +351,10 @@ function RunView({
             ...before,
             fraction: event.fraction,
             message: event.message,
+            at:
+              event.fraction === before.fraction && event.age_s === undefined
+                ? before.at
+                : Date.now() - (event.age_s ?? 0) * 1000,
           }));
         } else {
           setLive((before) => withEvent(before, event));
@@ -325,6 +377,33 @@ function RunView({
       socket.close();
     };
   }, [client, rid, attempt]);
+
+  // The list was read when the run started, before its first repeat run did, so how many go on at
+  // once is read once there is a share done to tell the time left from.
+  const [read, setRead] = useState<Run | null>(null);
+  const isAsking =
+    progress.state === "running" &&
+    progress.fraction >= LEAST_SHARE &&
+    run !== null &&
+    isEven(run) &&
+    !run.replicating;
+  useEffect(() => {
+    if (!isAsking) return;
+    let open = true;
+    let again: number | undefined;
+    const ask = async () => {
+      const result = await client.getRun(rid);
+      if (!open) return;
+      if (result.kind === "ok") setRead(result.data);
+      else again = window.setTimeout(ask, ASK_AGAIN_MS);
+    };
+    void ask();
+    return () => {
+      open = false;
+      window.clearTimeout(again);
+    };
+  }, [client, rid, isAsking]);
+  const pace = run !== null && isEven(run) ? (paceOf(run) ?? (read && paceOf(read))) : null;
 
   const limit = run?.time_limit_s ?? null;
   const percent = Math.round(progress.fraction * 100);
@@ -376,9 +455,12 @@ function RunView({
       </p>
       {progress.state === "running" && run?.started ? (
         <p className="muted">
-          Running for <Elapsed since={run.started} />.
+          Running for <Elapsed since={run.started} progress={progress} pace={pace} />
           {limit === null ? "" : ` It is stopped after ${quantity(limit, "s")}.`}
         </p>
+      ) : null}
+      {run !== null && !going && tookText(run) !== "" ? (
+        <p className="muted">Took {tookText(run)}.</p>
       ) : null}
       <div className="button-row">
         {going ? (

@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from ithax.service.run_feed import MAX_CANDIDATES, RunFeed, Snapshot
+from ithax.service import run_feed
+from ithax.service.run_feed import MAX_CANDIDATES, MAX_SCENARIOS, RunFeed, Snapshot
 
 
 async def drain(listener: Any, until_final: bool = True) -> list[dict[str, Any]]:
@@ -49,6 +50,21 @@ def test_a_listener_gets_the_snapshot_then_every_later_change() -> None:
     assert listened(feed, "r") is None  # a final run is no longer live
 
 
+def test_a_stream_opened_later_is_told_how_old_the_share_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [100.0]
+    monkeypatch.setattr("ithax.service.run_feed.time.monotonic", lambda: now[0])
+    feed = RunFeed()
+    feed.begin("r")
+    feed.progress("r", 0.25, "One of four")
+    now[0] = 640.0
+    feed.progress("r", 0.25, "Going on")  # the share is as old as before
+    snapshot = feed.snapshot("r")
+    assert snapshot is not None and snapshot.age_s == 540.0
+    assert run_feed.progress_event(0.25, "", snapshot.age_s)["age_s"] == 540.0
+
+
 def test_a_stream_opened_later_gets_the_latest_numbers_and_the_last_candidates() -> None:
     feed = RunFeed()
     feed.begin("r")
@@ -62,6 +78,17 @@ def test_a_stream_opened_later_gets_the_latest_numbers_and_the_last_candidates()
     numbers = [event["candidate"] for event in snapshot.live[2:]]
     assert numbers == list(range(2, MAX_CANDIDATES + 2))
     feed.live_event("gone", {"type": "metrics", "scenario": "a"})
+
+
+def test_the_numbers_of_the_last_scenarios_to_begin_are_kept() -> None:
+    feed = RunFeed()
+    feed.begin("r")
+    for number in range(MAX_SCENARIOS + 2):
+        feed.live_event("r", {"type": "metrics", "scenario": str(number)})
+    snapshot = listened(feed, "r")
+    assert snapshot is not None
+    kept = [event["scenario"] for event in snapshot.live]
+    assert kept == [str(number) for number in range(2, MAX_SCENARIOS + 2)]
 
 
 def test_a_run_not_live_has_no_snapshot_and_changes_to_it_are_ignored() -> None:

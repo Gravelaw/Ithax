@@ -74,6 +74,7 @@ from ithax.service.data_store import parse_units
 from ithax.service.errors import ServiceError
 from ithax.service.hardware import SETTINGS_FILE, TIERS, Hardware, active_tier
 from ithax.service.licences import licence_record
+from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import (
     NOTES_FILE,
@@ -309,6 +310,15 @@ def _stored_model(folder: Path, raw: bytes) -> bool:
     except ServiceError as error:
         return _refused(error, "E186")
     return True
+
+
+def _model_beside(folder: Path, raw: bytes) -> bool:
+    """The project's model, compared with that of a run of the coffee shop."""
+    (folder / "run").mkdir()
+    (folder / "run" / MODEL_FILE).write_bytes(_file("examples", "coffee_shop.json"))
+    (folder / MODEL_FILE).write_bytes(raw)
+    changed = model_changed(folder / "run", folder, "base")
+    return changed is not None or _is_chain(raw)  # a chain's member has a model of its own
 
 
 def _asked_for_a_chain(raw: bytes) -> bool:
@@ -909,6 +919,9 @@ KINDS: dict[str, DocumentKind] = {
     "indexed model": DocumentKind(lambda raw: model_or_issue(load_text(raw)), _always(INDEXED)),
     "stored model": DocumentKind(
         _in_folder(_stored_model), _models, (f"{_SERVICE}.model_store:ModelStore._parse",)
+    ),
+    "model beside a run's": DocumentKind(
+        _in_folder(_model_beside), _models, (f"{_SERVICE}.model_changed:_document",)
     ),
     "model asked about": DocumentKind(
         _asked_for_a_chain, _models, (f"{_SERVICE}.run_service:_is_chain",)

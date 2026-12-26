@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
+import time
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -25,10 +26,19 @@ from dataclasses import dataclass, field
 from ithax.runs.states import FINAL_STATES
 from ithax.service.events import Event, Listener
 
-__all__ = ["MAX_CANDIDATES", "RunFeed", "Snapshot", "progress_event", "state_event"]
+__all__ = [
+    "MAX_CANDIDATES",
+    "MAX_SCENARIOS",
+    "RunFeed",
+    "Snapshot",
+    "progress_event",
+    "state_event",
+]
 
 #: How many of a search's candidates a stream opened during it gets: the last ones.
 MAX_CANDIDATES = 1000
+#: Of how many scenarios it gets the latest key numbers: the last ones to begin.
+MAX_SCENARIOS = 100
 
 
 @dataclass(frozen=True)
@@ -38,6 +48,8 @@ class Snapshot:
     state: str
     fraction: float
     message: str
+    #: How long ago the fraction came, in seconds; ``None`` for a run that is not live.
+    age_s: float | None = field(default=None, compare=False)
     #: Each scenario's latest key numbers, then the search's candidates, in order (#116).
     live: tuple[Event, ...] = ()
 
@@ -47,9 +59,10 @@ def state_event(state: str) -> Event:
     return {"type": "state", "state": state}
 
 
-def progress_event(fraction: float, message: str) -> Event:
-    """``{"type": "progress", "fraction": ..., "message": ...}``."""
-    return {"type": "progress", "fraction": fraction, "message": message}
+def progress_event(fraction: float, message: str, age_s: float | None = None) -> Event:
+    """``{"type": "progress", "fraction": ..., "message": ...}``, with ``age_s`` where given."""
+    event = {"type": "progress", "fraction": fraction, "message": message}
+    return event if age_s is None else {**event, "age_s": round(age_s, 3)}
 
 
 @dataclass
@@ -57,13 +70,16 @@ class _Live:
     state: str
     fraction: float = 0.0
     message: str = ""
+    #: When the fraction last changed, by ``time.monotonic``.
+    changed: float = field(default_factory=time.monotonic)
     numbers: dict[str, Event] = field(default_factory=dict)
     candidates: deque[Event] = field(default_factory=lambda: deque(maxlen=MAX_CANDIDATES))
     listeners: list[Listener] = field(default_factory=list)
 
     def snapshot(self) -> Snapshot:
         live = (*self.numbers.values(), *self.candidates)
-        return Snapshot(self.state, self.fraction, self.message, live)
+        age_s = max(0.0, time.monotonic() - self.changed)
+        return Snapshot(self.state, self.fraction, self.message, age_s, live)
 
 
 class RunFeed:
@@ -95,6 +111,8 @@ class RunFeed:
             live = self._runs.get(run_id)
             if live is None:
                 return
+            if fraction != live.fraction:
+                live.changed = time.monotonic()
             live.fraction, live.message = fraction, message
             for listener in live.listeners:
                 listener.deliver(progress_event(fraction, message))
@@ -107,6 +125,8 @@ class RunFeed:
                 return
             if event["type"] == "metrics":
                 live.numbers[event["scenario"]] = event
+                if len(live.numbers) > MAX_SCENARIOS:
+                    del live.numbers[next(iter(live.numbers))]
             else:
                 live.candidates.append(event)
             for listener in live.listeners:

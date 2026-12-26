@@ -92,6 +92,7 @@ from ithax.service.errors import (
 from ithax.service.events import Event, ProjectEvents
 from ithax.service.finding_settings import read_finding_settings
 from ithax.service.lifetime import Lifetime
+from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
@@ -188,6 +189,22 @@ def _replicating(value: object) -> dict[str, Any] | None:
     if any(n is not None and whole_in(n, 1, MAX_WHOLE) is None for n in (at_once, at_most)):
         return None
     return {"started": started, "ended": ended, "at_once": at_once, "at_most": at_most}
+
+
+def _size(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
+    """How much a run of an experiment is, as the run endpoints show it (#592): ``{scenarios,
+    replications, search}``, the replications each scenario is to have, ``None`` for a
+    deterministic run; ``None`` for a run without an experiment, one from before #592, or a
+    record changed outside the product."""
+    told = manifest.get("replications", 0)
+    replications = whole_in(told, 1, MAX_WHOLE)
+    scenarios = manifest.get("scenario_ids")
+    if (told is not None and replications is None) or not isinstance(scenarios, list):
+        return None
+    if not scenarios:
+        return None
+    search = manifest.get("optimizer") is not None
+    return {"scenarios": len(scenarios), "replications": replications, "search": search}
 
 
 def _partial(value: object) -> dict[str, int] | None:
@@ -660,6 +677,7 @@ class RunService:
             "ended": manifest.get("ended"),
             "replicating": _replicating(manifest.get("replicating")),
             "partial": _partial(manifest.get("partial")),
+            "size": _size(manifest),
             "error": manifest.get("error"),
             "chain": _chain(manifest.get("chain")),
             "time_limit_s": None,
@@ -777,9 +795,10 @@ class RunService:
         return built.model
 
     def summary(self, rid: str) -> dict[str, Any]:
-        """``{summary, findings, issues}`` of run ``rid``: ``summary.json``, the findings of
-        ``ithax.findings`` for it and the model that ran, at the thresholds of
-        ``settings.json`` read now, and the W220 issues of reading them (AKS-135)."""
+        """``{summary, findings, issues, model_changed}`` of run ``rid``: ``summary.json``, the
+        findings of ``ithax.findings`` for it and the model that ran, at the thresholds of
+        ``settings.json`` read now, the W220 issues of reading them (AKS-135), and whether the
+        project's model has changed since (``ithax.service.model_changed``; #592)."""
         folder, manifest = self._done(rid)
         try:
             summary = read_json_file(folder / SUMMARY_FILE)
@@ -805,6 +824,9 @@ class RunService:
             "summary": summary,
             "findings": [finding.as_dict() for finding in findings],
             "issues": [issue.as_dict() for issue in settings.issues],
+            "model_changed": model_changed(
+                folder, folder.parent.parent, manifest.get("experiment_id")
+            ),
         }
 
     def table(self, rid: str, name: str, query: Mapping[str, str]) -> bytes | IO[bytes]:

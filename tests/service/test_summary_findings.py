@@ -68,7 +68,7 @@ def summary(client: TestClient, rid: str) -> Json:
     response = client.get(f"/v1/runs/{rid}/summary")
     assert response.status_code == 200, response.text
     body: Json = response.json()
-    assert set(body) == {"summary", "findings", "issues"}
+    assert set(body) == {"summary", "findings", "issues", "model_changed"}
     return body
 
 
@@ -188,7 +188,7 @@ def test_the_coffee_shop_fires_neither_and_its_findings_read_the_run_s_model(
     set_thresholds(config, {"bottleneck_utilization": 0.7})
     put = client.put(f"/v1/projects/{pid}/model", content=json.dumps(example("three_machine_line")))
     assert put.status_code == 200, put.text
-    assert summary(client, rid) == fired
+    assert summary(client, rid) == {**fired, "model_changed": True}
 
     # A threshold that cannot be used is W220 in issues, and its default is used.
     set_thresholds(config, {"bottleneck_utilization": 7, "relative_half_width": 0.03})
