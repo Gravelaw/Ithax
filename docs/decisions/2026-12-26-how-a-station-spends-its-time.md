@@ -16,9 +16,11 @@ name it. After a batch, "1,440 created, 100 finished" reads as a loss.
   of time are new metrics beside it, `<server>.state.*` and `<pool>.state.*`.
 - The shares are of all the units and the whole observed period, so they add up to 1 and a table of
   them can be read across. `utilization` stays relative to the available capacity.
-- A free unit that is both off shift and failed is off shift: nobody expected it to work.
+- As many free units are idle as could take an item now. Of the others, those that are not scheduled
+  are off shift, failed or not: nobody expected them to work. The rest are down. A failed unit that
+  holds an item is down, on shift or not.
 - The bottleneck is the server that works most of its available time: the blocked time is taken from
-  its busy time. The wording stays "busy". A run made before these metrics is judged by its
+  its busy time, and work after a shift does not raise its share. The wording stays "busy". A run made before these metrics is judged by its
   `utilization`, as it was.
 - `<sink>.count` and `<sink>.throughput` still count a batch once. `<sink>.items` counts the items
   inside, and Results names the unit only where the two differ.

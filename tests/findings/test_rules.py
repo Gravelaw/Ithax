@@ -1398,3 +1398,7 @@ def test_the_bottleneck_is_the_station_that_works_most_not_a_blocked_one() -> No
     assert found.component == "cut" and found.text.startswith("cut is the bottleneck: busy 92%")
     assert found.evidence["cut.utilization"] == 1.0
     assert found.evidence["cut.state.blocked"] == 0.04
+    # Work after the shift, 0.5 of all time, can't make it busier than its utilization.
+    spent("cut", 0.4, working=0.5, blocked=0.01, off_shift=0.4)
+    [found] = bottlenecks()
+    assert found.component == "weld"

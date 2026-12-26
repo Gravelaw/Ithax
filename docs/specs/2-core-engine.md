@@ -405,11 +405,13 @@ At every instant each of a server's `capacity` units, or a pool's, is in one sta
 | `blocked` | it holds an item that cannot go on: a server's unit, a finished item that the next block refused ("Blocking"); a pool's, such an item or one whose server unit has failed |
 | `waiting` (servers only) | it holds an item that waits for a pool unit ("Pool") |
 | `down` (servers only) | it has failed, whatever item it holds, or `stop_at_failed` stops it while it is free ("Failure") |
-| `off_shift` | it is free and not scheduled ("Schedule") or, of a pool, absent ("Absenteeism") |
+| `off_shift` | it is free, could not take an item, and is not scheduled ("Schedule") or, of a pool, absent ("Absenteeism") |
 | `idle` | none of these: it could work and has no item |
 
 - A unit that finishes its item after its shift ended is working until then, though `utilization` leaves that time out.
-- A free unit that is both off shift and failed counts as off shift.
+- Which free units are off shift isn't told by the model, only how many are.
+  As many are idle as could take an item now, by the available capacity of "Failure"; of the rest, as many are off shift as are not scheduled, and the others are down.
+  So a failed unit costs nothing while the units that work suffice for the shift (`crew` `moves`).
 - A unit slowed by a failure with `speed` works while it serves.
 
 ### Benchmark definitions

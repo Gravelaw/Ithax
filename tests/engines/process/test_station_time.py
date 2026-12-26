@@ -110,6 +110,52 @@ def test_a_station_stopped_by_its_failed_units_is_down(make_model: ModelMaker) -
     assert till == {"working": 80 / 800, "idle": 100 / 800, "down": 620 / 800}
 
 
+@pytest.mark.parametrize(
+    ("crew", "till"),
+    [
+        ("moves", {"working": 200 / 800, "off_shift": 0.5, "idle": 200 / 800}),
+        # The crew stays at its machine, which fails with an item at 1 s.
+        ("stays", {"working": 1 / 800, "off_shift": 0.5, "down": 399 / 800}),
+    ],
+)
+def test_a_unit_that_fails_beside_a_shift(
+    make_model: ModelMaker, crew: str, till: dict[str, float]
+) -> None:
+    """2 machines, 1 on shift, one failed from 1 s; an item of 50 s every 100 s. Where the crew
+    moves, the failed machine is the spare one and costs nothing."""
+    model = make_model(
+        [
+            source(interarrival="100 s"),
+            server(capacity=2, service="50 s"),
+            shift("till", "0 s", "400 s", 1),
+            failure("1 s", "10 h", crew=crew),
+            sink(),
+        ],
+        LINE,
+        length="400 s",
+        format_version=FORMAT_VERSION,
+    )
+    assert states(metrics_of_model(model), "till") == till
+
+
+def test_a_failed_unit_with_an_item_is_down_after_its_shift(make_model: ModelMaker) -> None:
+    """On shift until 100 s; the machine fails with an item at 50 s, is repaired at 300 s and
+    fails again at 350 s."""
+    model = make_model(
+        [
+            source(interarrival="1000 s"),
+            server(capacity=1, service="200 s"),
+            shift("till", "0 s", "100 s", 1),
+            failure("50 s", "250 s"),
+            sink(),
+        ],
+        LINE,
+        length="400 s",
+    )
+    till = states(metrics_of_model(model), "till")
+    assert till == {"working": 100 / 400, "down": 300 / 400}
+
+
 @pytest.mark.parametrize("case", ["shared_capacity", "crew_and_breakdowns", "failure_speed"])
 def test_the_shares_of_every_station_add_up_to_one(case: str) -> None:
     """With failures, shifts, pools and blocking together."""

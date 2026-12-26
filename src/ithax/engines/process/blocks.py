@@ -642,10 +642,16 @@ class Units(Block):
         self.scheduled_units.set(now, min(self.scheduled, self.capacity))
         self.up.set(now, 1.0 if self._down() < self.capacity and not self.stopped else 0.0)
         self.counted_busy.set(now, min(self.busy, available))
-        free = self.capacity - self.in_use()
-        off = min(self.capacity - min(self.scheduled, self.capacity), free)
+        in_use, held_up = self.in_use(), self.held_up()
+        idle = max(0, available - in_use)
+        spare = self.capacity - in_use - held_up - idle
+        off = min(self.capacity - min(self.scheduled, self.capacity), spare)
         self.off_units.set(now, off)
-        self.down_units.set(now, free - off if self.stopped else min(self.failed, free - off))
+        self.down_units.set(now, held_up + spare - off)
+
+    def held_up(self) -> int:
+        """The failed units that still hold an item; none on a pool, which has no failures."""
+        return 0
 
     def in_use(self) -> int:
         """The units that hold an item and have not failed."""
@@ -836,6 +842,9 @@ class Server(Units):
 
     def in_use(self) -> int:
         return self.held
+
+    def held_up(self) -> int:
+        return len(self._broken)
 
     def _note_waiting_units(self) -> None:
         """Records the good units whose item waits for a pool unit."""

@@ -274,7 +274,8 @@ def _working(metrics: Metrics, server: str) -> float | None:
     if not shares["blocked"]:
         return utilization
     available = 1 - shares["down"] - shares["off_shift"]
-    return min(1.0, shares["working"] / available) if available > 0 else utilization
+    # Work after the shift is in no available time, so it can't raise the share.
+    return min(utilization, shares["working"] / available) if available > 0 else utilization
 
 
 def _busiest(metrics: Metrics, model: Model) -> tuple[str, float] | None:
