@@ -372,10 +372,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
   - **Later phases**
-    - **M35 A new domain is a folder** (open; 6 open, 1 closed issues)
-      - Chores (4 open, 0 closed)
+    - **M35 A new domain is a folder** (open; 7 open, 1 closed issues)
+      - Chores (5 open, 0 closed)
         - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
         - [ ] #605 A SteppedAdapter base for the stepped engines
+        - [ ] #902 Change notes in files, so spec changes stop conflicting
         - [ ] #902 Change notes in files, so spec changes stop conflicting
         - [ ] #903 One format number for each pre-release, not one for each setting
       - Decisions and change requests (0 open, 1 closed)
