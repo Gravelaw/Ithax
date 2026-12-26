@@ -371,7 +371,7 @@ Sizes are in pull requests of the guide's size (one purpose, under about 400 cha
 | 9 | A read-only drawing of a chain | 1 PR, about 300 lines | No |
 | 10 | Later, each with its own milestone: `physical` and `multibody` notations (M25); block diagrams and fault trees (M24, once #234 item 6 says where they live); grouping; the Outline as a second view everywhere | Not sized | No |
 
-As milestones (decision 1): steps 0 to 2 are built now, as the start of milestone M23a, and stop the misdrawing at once. Steps 3 to 8 are the rest of M23a, about 13 pull requests. It closes before M25, whose two templates would otherwise be hidden the same way. Step 9 is in no milestone yet.
+As milestones (decision 1): steps 0 to 2 are built now, as the start of milestone M23a, and stop the misdrawing at once. Steps 3 to 8 are the rest of M23a, about 13 pull requests. It closes before M25, whose two templates would otherwise be hidden the same way. Step 9 (#588) is in M23b.
 
 Acceptance checks, in the guide's style. Each is a row for spec 3's "Acceptance tests".
 

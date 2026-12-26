@@ -1658,5 +1658,6 @@ Unreleased:
   The top bar has no room for its text beside Run at 1,280 px, so Run names the number when the pointer is on it (reading).
   Version 1.49.
 - 2026-12-26, M23a's stabilisation (#1004): the M23a rows of "Acceptance tests" name their tests; "Canvas behaviour", Positions, says what a screen reader hears of a reference line.
+  Version 1.49.
 - 2026-12-26, M23a's close (#538): "Domains the interface opens" says that the drawing of a chain (#588) is planned in M23b.
   Version 1.49.

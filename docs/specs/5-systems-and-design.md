@@ -407,6 +407,12 @@ Unreleased:
 - 2026-12-25, the step of an agent model (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Agent-based models" adds "Steps that are too long", with W207 and the step of a new model; the label states an agent run's step; "Benchmarks" adds the fast SIR peak.
 - 2026-12-25, a step that is too long, and statistics over every step (#805, #808, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Statistic definitions" takes `max`, `min`, `time_of_max` and `mean` over every step, not over the records; "System dynamics" repeats a run at half its step, with W212 when a key number moves, and E409 names the step when the values swung further each step; "Benchmarks" adds the two-stock cycle and the stock that empties.
 
+2026-12-26, version 0.18, M23a closed (#1004):
+
+- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): `stock` gains `can_be_negative`, and a run says when a stock without it first fell below zero.
+- 2026-12-25, the stock-and-flow diagram and the drawing of agent models (#585, #586, M23a): the "Canvas style" note says they are built.
+- 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
+
 2026-12-25, version 0.17, M36 closed (#952):
 
 - 2026-12-25, M36 closed (#952): the acceptance rows of M36 name their tests.
@@ -495,9 +501,3 @@ Unreleased:
 2026-11-05, version 0.2, spec review council:
 
 - C28 (PHY-7, PHY-10, PHY-13, PHY-16): version line; people, workforce, reliability and maintenance in scope as structure only; multibody preview on the spec 6 viewer basis; SIR and pendulum benchmark answers corrected; reliability block diagram benchmark; research items for people and reliability.
-- 2026-12-25, the stock-and-flow diagram (#585, M23a): the "Canvas style" note says it is built.
-  Version 0.18.
-- 2026-12-25, the stock-and-flow diagram and the drawing of agent models (#585, #586, M23a): the "Canvas style" note says they are built.
-  Version 0.18.
-- 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): `stock` gains `can_be_negative`, and a run says when a stock without it first fell below zero.
-  Version 0.18.
