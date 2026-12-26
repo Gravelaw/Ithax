@@ -408,7 +408,7 @@ Inputs and outputs are JSON.
 | `edit_model` | `project_id`, `edits` as in spec 3, optional `base_revision` | `{model, revision, issues}`; E181 is returned as data | `POST /v1/projects/{pid}/model/edits` |
 | `validate_model` | `project_id` | `{revision, issues}` | `POST /v1/projects/{pid}/validate` |
 | `run_model` | `project_id`, optional `experiment_id` (required for a process model, absent for an optimization model or a chain, as spec 3 defines), optional `target` (local or remote, replacing the model's run.target for this run; M22) | `{run_id}` | `POST /v1/projects/{pid}/runs` |
-| `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, error, chain, time_limit_s}`, `replicating` saying when its replications ran and how many can run at once (#739), `chain` listing a chain run's members (#444), `time_limit_s` the time limit of a run that has not ended (#799) | `GET /v1/runs/{rid}` |
+| `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, partial, error, chain, time_limit_s}`, `replicating` saying when its replications ran and how many can run at once (#739), `partial` how many replications a stopped run had finished and keeps the results of (#813), `chain` listing a chain run's members (#444), `time_limit_s` the time limit of a run that has not ended (#799) | `GET /v1/runs/{rid}` |
 | `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, tables}`: `summary`, `findings` and `issues` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
 | `list_engines` | none | Installed adapters and capabilities | `GET /v1/engines` |
 | `list_calculators` | none | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`; `inputs` is the JSON Schema `calculate` takes for that kind, `rows` as in spec 3 | `GET /v1/calculators` |
@@ -455,7 +455,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
   Whatever else an input must be (a known `domain`, edits of the right shape, a revision that is current) is the service's to check, and its refusal is the result.
 - **Requests made** (AKS-134, owner to confirm).
   `create_model` sends `{name, template?, domain?}` (`template_id` as `template`) and no `path`, so a new project's folder is under the user data folder (spec 3); `edit_model` sends `{edits, base_revision?}`; `run_model` sends `experiment_id` and `target` when given, so a run uses the file's `run.target` unless `target` names another (M22, #435: an assistant can choose the remote target; an unavailable or unconfigured target is refused with E172, 422, as for any client).
-  `get_results` asks for the summary first, then each requested table once, in the order first named, and returns the first answer with a status of 400 or above unchanged, as any tool returns a refusal (409 with E188 for a run that is not `done`, 404 with E185 for an unknown table); otherwise it returns the summary's answer with `tables` added.
+  `get_results` asks for the summary first, then each requested table once, in the order first named, and returns the first answer with a status of 400 or above unchanged, as any tool returns a refusal (409 with E188 for a run that is not `done` and has no `partial`, 404 with E185 for an unknown table); otherwise it returns the summary's answer with `tables` added.
   No tool repeats a request that may have reached a route, so a write is never applied twice.
 - **No service.** When the service cannot be started, does not answer, or sends an answer the strict reader refuses, the result is marked `isError` and holds `{error: {code: "E193", message}, issues}` with one E193 issue (spec 1).
 - **What the first real-assistant trial changed** (AKS-116, owner to confirm; transcript and findings in `docs/research/spec-4-mcp-trial-2026-11-08.md`).
@@ -554,6 +554,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 - 2026-12-25, the step by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "MCP tools": `edit_model`'s description names `time_step` and `/time_unit`, and `get_schema` gives a stock, flow or auxiliary the grammar, functions and an example of its expressions.
 

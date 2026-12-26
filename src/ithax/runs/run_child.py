@@ -61,7 +61,8 @@ ENDING_S = 1.0
 #: The folder in the run folder where the worker leaves its results.
 HELD_RESULTS = ".results"
 #: The folder where it leaves those of a run that was stopped, of the replications that had
-#: finished (#813); it is there from when the worker starts on them.
+#: finished (#813); it is there from the end of the engine's run, when the results are worked
+#: out: the finished replications' when it was stopped, else all of them.
 HELD_PARTIAL = ".partial"
 #: The archive a remote host sends back, and the folder it is unpacked into, both in the run
 #: folder until the results are in the workdir (``ithax.runs.remote``).
@@ -160,6 +161,10 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
         if not token.is_set():
             step = "run"
             adapter.run(task.workdir, report, token, task.workers)
+            if isinstance(adapter, KeepsFinished):
+                # From here on a stop leaves the worker the time to keep them
+                # (``targets.SAVING_GRACE_S``).
+                (task.folder / HELD_PARTIAL).mkdir(exist_ok=True)
         if not token.is_set():
             step = "collect"
             results = adapter.collect(task.workdir)
@@ -176,8 +181,7 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
 
 def _keep_finished(task: RunTask, adapter: EngineAdapter) -> str:
     """Leaves the results of the replications that had finished in ``HELD_PARTIAL``, when the
-    adapter keeps any (#813). The folder says that the worker is at it, so that it is given the
-    time (``targets.SAVING_GRACE_S``). A fault here is returned as text for ``log.txt``: the run
+    adapter keeps any (#813). A fault here is returned as text for ``log.txt``: the run
     was stopped as asked, whatever could be kept of it."""
     if not isinstance(adapter, KeepsFinished):
         return ""

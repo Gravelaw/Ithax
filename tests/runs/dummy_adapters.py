@@ -173,6 +173,31 @@ class SlowKeepingAdapter(KeepingAdapter):
         return Results(tables=SlowTables(kept.tables), warnings=[])
 
 
+class SlowResultsAdapter(KeepingAdapter):
+    """Finishes both replications, and takes 4 s to work out its results."""
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        DummyAdapter.work(self, workdir, on_progress, cancel)
+
+    def collect(self, workdir: Path) -> Results:
+        return Results(tables=SlowTables(super().collect(workdir).tables), warnings=[])
+
+    def collect_finished(self, workdir: Path) -> Results | None:
+        return self.collect(workdir)
+
+
+class LargeKeepingAdapter(KeepingAdapter):
+    """Takes 300 MB and 5 s to keep it."""
+
+    def collect_finished(self, workdir: Path) -> Results | None:
+        held = bytearray(b"x") * 300_000_000
+        time.sleep(5)  # sleep: while it holds the memory
+        assert held
+        return super().collect_finished(workdir)
+
+
 class KeepingNothingAdapter(KeepingAdapter):
     """Had finished none."""
 

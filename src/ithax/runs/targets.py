@@ -1051,7 +1051,7 @@ class LocalRun:
                 if exceeded == "time":
                     self._let_save(worker)
                 self._stop(worker, pid, 0.0)
-                return report, exceeded
+                return self._last_report(link) or report, exceeded
             if (
                 self._cancelled_at is not None
                 and clock - self._cancelled_at > self._cancel_grace_s()
@@ -1060,7 +1060,7 @@ class LocalRun:
         return report, None
 
     def _saving(self) -> bool:
-        """Whether the worker is keeping the replications that had finished (#813)."""
+        """Whether the worker is working out results of which it may keep some (#813)."""
         return not self._interrupted and (self.folder / HELD_PARTIAL).is_dir()
 
     def _cancel_grace_s(self) -> float:
@@ -1069,10 +1069,25 @@ class LocalRun:
         return self._target.cancel_grace_s + saving
 
     def _let_save(self, worker: BaseProcess) -> None:
-        """Waits for a worker that is keeping what had finished, for the saving grace."""
+        """Waits for a worker that is keeping what had finished, for the saving grace, while it
+        is within the memory limit."""
+        limits = self._target.limits
         ends = time.monotonic() + self._target.saving_grace_s
         while worker.is_alive() and self._saving() and time.monotonic() < ends:
-            worker.join(POLL_S)
+            if limit_exceeded(limits, elapsed_s=0.0, memory_bytes=self._read_memory(worker)):
+                self.log("memory limit exceeded while keeping the finished replications")
+                return
+            worker.join(MEMORY_POLL_S)
+
+    @staticmethod
+    def _last_report(link: ChildLink) -> Report | None:
+        """What a worker that has ended reported last, of what was not read yet: how keeping
+        its finished replications went, for ``log.txt``."""
+        report = None
+        with contextlib.suppress(EOFError, OSError, UnreadableReport):
+            while (message := link.take(POLL_S)) is not None:
+                report = message
+        return report
 
     def _read_memory(self, process: BaseProcess) -> int | None:
         if self._target.limits.memory_bytes is None:
