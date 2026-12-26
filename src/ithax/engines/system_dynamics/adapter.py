@@ -13,10 +13,10 @@ Registered in ``pyproject.toml`` as entry point ``pysd`` in group ``ithax.engine
   taken in chunks of at most ``CHUNK_STEPS`` steps, continued with
   ``initial_condition="current"``, so ``cancel`` is checked between chunks; the trial gave
   results equal to an unbroken run, bit for bit. PySD gives every step, and
-  ``ithax.engines.stepped`` thins the curve (#808). Then it writes the ``replications`` and
-  ``timeseries`` tables, and what the run at half the step moved (``step_check``, #805);
-  nothing when cancelled.
-- ``collect`` reads them, with the method for the label: "Euler, step 1/64 d".
+  ``ithax.engines.stepped`` thins the curve (#808). ``step_check`` says what the run at half
+  the step moved (#805).
+- The files, the tables and ``collect`` are ``ithax.engines.stepped_adapter``'s, with the
+  method for the label: "Euler, step 1/64 d".
 
 PySD 3.15.0 raises a chardet ``DeprecationWarning`` on import; ``_known_warnings`` filters
 exactly this one, by message and module (spec 5, #278, #706).
@@ -38,17 +38,9 @@ from typing import Any
 import numpy as np
 
 import ithax
-from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results, RunIssue, Table
-from ithax.engines.run_tables import read_run_table
-from ithax.engines.stepped import (
-    REPLICATIONS_SCHEMA,
-    TAIL,
-    TIMESERIES_SCHEMA,
-    Recorder,
-    Series,
-    replications_table,
-    timeseries_table,
-)
+from ithax.engines.adapter import CancelToken, Capabilities, Progress, RunIssue
+from ithax.engines.stepped import TAIL, Recorder, Series
+from ithax.engines.stepped_adapter import INPUT_FILE, Simulated, SteppedAdapter, as_float
 from ithax.engines.system_dynamics.checked import (
     TOO_DEEP,
     NotFinite,
@@ -65,30 +57,20 @@ from ithax.engines.system_dynamics.step_check import (
     moved,
     overshoot,
     share_for,
-    step_issue,
     terms,
     unseen,
 )
 from ithax.engines.system_dynamics.xmile import engine_name, initial_name, step_name, xmile_text
-from ithax.files import atomic_write, atomic_write_with, remove
+from ithax.files import atomic_write
 from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
-from ithax.model.exact import to_float
 from ithax.model.issues import Issue, pointer
-from ithax.model.model import Model, Scenario
+from ithax.model.model import Experiment, Model, Scenario
 from ithax.model.steps import step_in_words, step_share
 from ithax.model.units import UNIT_SIZES, Quantity
 from ithax.model.validation.system_dynamics import expressions_of
-from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["CHUNK_STEPS", "INPUT_FILE", "PysdAdapter"]
 
-INPUT_FILE = "input.json"
-REPLICATIONS_FILE = Path("output") / "replications.parquet"
-TIMESERIES_FILE = Path("output") / "timeseries.parquet"
-#: What the run at half the step showed (``step_check.as_record``).
-STEP_FILE = Path("output") / "step_check.json"
-#: When each stock that is not allowed to fell below zero, by scenario (#818).
-BELOW_FILE = Path("output") / "below_zero.json"
 #: The most steps PySD takes between two checks of ``cancel``: about 0.5 s in the trial,
 #: where 150,000 steps of four flows took 1.7 s.
 CHUNK_STEPS = 40_000
@@ -108,7 +90,7 @@ def _known_warnings() -> Iterator[None]:
         yield
 
 
-class PysdAdapter:
+class PysdAdapter(SteppedAdapter):
     """The PySD adapter for the ``system_dynamics`` domain."""
 
     name: str = "pysd"
@@ -127,23 +109,18 @@ class PysdAdapter:
             distribution="pysd",
         )
 
-    def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones (codes E300 to E399): none."""
-        return []
+    def method(self, step: str) -> str:
+        return f"Euler, step {step}"
 
-    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
-        """Writes one XMILE file per scenario of experiment ``experiment_id`` and
-        ``input.json``."""
-        index, experiment = next(
-            (at, item) for at, item in enumerate(model.experiments) if item.id == experiment_id
-        )
-        grid, unit = experiment.grid, model.time_unit
-        if grid is None or unit is None:
-            raise ValueError("a system_dynamics experiment needs its time grid and time unit")
+    def prepare(
+        self, model: Model, experiment: Experiment, unit: str, workdir: Path
+    ) -> dict[str, Any]:
+        """Writes the XMILE files of each scenario."""
+        assert experiment.grid is not None  # translate checked it
+        grid = experiment.grid
         size = UNIT_SIZES[unit]
         steps = int(grid.length / grid.time_step)
         step = grid.time_step / size
-        workdir.mkdir(parents=True, exist_ok=True)
         files = []
         for number, scenario in enumerate(experiment.scenarios):
             names = f"scenario-{number}.xmile", f"scenario-{number}-half.xmile"
@@ -156,19 +133,12 @@ class PysdAdapter:
                     "id": scenario.id,
                     "file": names[0],
                     "half": names[1],
-                    "terms": _added(model, value, _float(step)),
+                    "terms": _added(model, value, as_float(step)),
                     "unseen": _unseen(model, scenario.id, value, step, steps),
                     "instant": _instant(model, value, step * steps),
                 }
             )
-        engine_input = {
-            "experiment": index,
-            "steps": steps,
-            "step_s": _pair(grid.time_step),
-            "steps_per_record": int(grid.record_interval / grid.time_step),
-            "method": f"Euler, step {step_in_words(grid.time_step / size, unit)}",
-            "step_exact": _pair(grid.time_step / size),
-            "unit": unit,
+        return {
             "scenarios": files,
             "measures": [
                 {
@@ -181,20 +151,16 @@ class PysdAdapter:
                 for item in model.components
             ],
         }
-        atomic_write(workdir / INPUT_FILE, encode_json(engine_input))
 
-    def run(
+    def simulate(
         self,
         workdir: Path,
+        engine_input: Mapping[str, Any],
         on_progress: Callable[[Progress], None],
         cancel: CancelToken,
         workers: int,
-    ) -> None:
-        """Runs every scenario, each again at half the step, then writes the two tables and
-        what halving the step moved; nothing when cancelled."""
-        engine_input = read_json_object_file(workdir / INPUT_FILE)
-        for output in (REPLICATIONS_FILE, TIMESERIES_FILE, STEP_FILE, BELOW_FILE):
-            remove(workdir / output)
+    ) -> Simulated | None:
+        """Runs every scenario, each again at half the step."""
         series: list[Series] = []
         checks: list[_Check] = []
         below: dict[str, dict[str, float]] = {}
@@ -202,42 +168,14 @@ class PysdAdapter:
             whole, half = _passes(engine_input, scenario, index)
             found = _run_scenario(workdir, engine_input, whole, cancel, on_progress)
             if found is None:
-                return
+                return None
             check = _checked(workdir, engine_input, scenario, half, found, cancel, on_progress)
             if check is None:
-                return
+                return None
             checks.append(check)
             below[scenario["id"]] = _below_zero(engine_input, found)
             series += _series(engine_input, scenario["id"], found)
-        for table, path in (
-            (timeseries_table(series), TIMESERIES_FILE),
-            (replications_table(series), REPLICATIONS_FILE),
-        ):
-            (workdir / path).parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_with(workdir / path, partial(_write_parquet, table))
-        atomic_write(workdir / STEP_FILE, encode_json(_step_record(engine_input, checks)))
-        atomic_write(workdir / BELOW_FILE, encode_json(below))
-
-    def collect(self, workdir: Path) -> Results:
-        """The two tables ``run`` wrote, W212 when halving the step moved a key number, and
-        the method; ``FileNotFoundError`` when ``run``
-        did not finish."""
-        engine_input = read_json_object_file(workdir / INPUT_FILE)
-        replications = read_run_table(workdir / REPLICATIONS_FILE, REPLICATIONS_SCHEMA)
-        timeseries = read_run_table(workdir / TIMESERIES_FILE, TIMESERIES_SCHEMA)
-        method = str(engine_input["method"])
-        issue = step_issue(
-            read_json_object_file(workdir / STEP_FILE),
-            Fraction(*engine_input["step_exact"]),
-            engine_input["unit"],
-            method,
-        )
-        return Results(
-            tables={"replications": replications, "timeseries": timeseries},
-            warnings=[] if issue is None else [issue],
-            method=method,
-            below_zero=read_json_object_file(workdir / BELOW_FILE),
-        )
+        return Simulated(series, _step_record(engine_input, checks), below)
 
 
 def _unseen(
@@ -443,7 +381,7 @@ def _run_scenario(
             done = upto
             before, share = pass_.span
             # Exact, so the last is 1 and none is above it (review of #805).
-            fraction = _float(before + share * Fraction(done, steps))
+            fraction = as_float(before + share * Fraction(done, steps))
             on_progress(Progress(fraction, f"{pass_.words}, {done:,} of {steps:,} steps"))
         return recorder
 
@@ -577,7 +515,7 @@ def not_finite_issue(
     }
     component = ids.get(name) if name is not None else None
     unit = engine_input["unit"]
-    when = f"{_float(pass_.step * step):g} {unit}"
+    when = f"{as_float(pass_.step * step):g} {unit}"
     where = f"{component!r}" if component else "a value"
     stop = f"The run of scenario {pass_.scenario!r} was stopped: "
     if growth is not None:
@@ -655,22 +593,4 @@ def _value(model: Model, scenario: Scenario, parameter_id: str) -> float:
     value = scenario.set.get(parameter_id, model.parameters[parameter_id].value)
     if isinstance(value, Quantity):
         raise ValueError(f"parameter {parameter_id!r} is a quantity; E152 refuses it")
-    return _float(value)
-
-
-def _write_parquet(table: Table, target: Path) -> None:
-    import pyarrow.parquet as pq
-
-    pq.write_table(table, target)
-
-
-def _pair(value: Fraction) -> list[int]:
-    """A fraction as ``input.json`` holds it, exactly: ``[numerator, denominator]``."""
-    return [value.numerator, value.denominator]
-
-
-def _float(value: int | float | Fraction) -> float:
-    converted = to_float(value)
-    if converted is None:
-        raise ValueError(f"{value} is beyond the largest float")
-    return converted
+    return as_float(value)
