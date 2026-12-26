@@ -57,7 +57,7 @@ The build guide's "Milestones" is the single place where the order of Phase 3 is
 - **What it will not match, and says so:** the largest optimisation models, 3D scale, certified use, and property data that is sold.
 - **Two facts are shown for each domain, never one word:** *checked*, and *used by N people*, with 0 shown as 0. A domain is checked when it has an engine or calculator with its licence record, two known answers in CI with one of them published, use in the app by pointer, a template with a lesson, the assistant with a parity test, and a guide page. No domain has all six on 2026-12-25.
 
-**Releases.** Versions are semantic, with a changelog (`CHANGELOG.md`). v0.1.0 follows Phase 1a's correctness and data safety. Within 0.x, the model format and the `/v1` API change only additively (owner decision F7, 2026-11-13). Each milestone's close from M23 on is an unannounced pre-release, `v0.2.0-alpha.<n>`, and `v0.2.0-beta.1` is the beta checkpoint after M21c; the compatibility promise binds released versions only, and a pre-release is not one (owner decision, 2026-12-17, `docs/decisions/2026-12-17-replan-releases.md`; the build guide's "Milestones" says who prepares and who publishes them).
+**Releases.** Versions are semantic, with a changelog (`CHANGELOG.md`). v0.1.0 follows Phase 1a's correctness and data safety. Within 0.x, the model format and the `/v1` API change only additively (owner decision F7, 2026-11-13). Each milestone's close from M23 on is an unannounced pre-release, `v0.2.0-alpha.<n>`, and `v0.2.0-beta.1` is the beta checkpoint after M21c and M21b; the compatibility promise binds released versions only, and a pre-release is not one (owner decision, 2026-12-17, `docs/decisions/2026-12-17-replan-releases.md`; the build guide's "Milestones" says who prepares and who publishes them).
 
 One correction to the plan as stated. The governing equations are indeed published, but the equations are the small part. Turning them into solvers that are stable, accurate and fast is where the decades of effort in existing engines went. The product wraps those engines and does not re-derive them.
 
@@ -202,6 +202,7 @@ The background for this brief is in the research brief, "Low-Code Simulation, Mo
 
 Unreleased:
 
+- 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Releases" says that the beta comes after M21c and M21b, whose order changed.
 - 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): new domains start beside release 1.0.
 - 2026-12-25, the expert council's second round (owner request; `docs/decisions/2026-12-25-every-domain-planned.md`): "Scope and build order" says that every domain has a place, what Ithax can and cannot be better at, and which two facts are shown for each domain.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Scope and build order", "Platform and hardware" and "Risks and open items" say that Windows runs natively, a preview before the beta and an installer in M27, with WSL 2 as the fallback.

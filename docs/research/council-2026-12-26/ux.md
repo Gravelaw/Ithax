@@ -5,7 +5,7 @@ Commit 840411f. Run each script as `node /tmp/council/ux/<ID>.cjs`. Each starts 
 ## Verdict
 The base is sound: automated accessibility checks are clean in both themes, a small model can be laid out by keyboard, and long tables and imported data are handled well.
 The Model screen is the weak point. At the size it was designed for, a 6-block model is drawn with 8 px text, on a canvas that takes under half the window and is over 90% empty.
-Akshay's "design changes look limited" is fair: version 3 improved states, panes and charts, but the frame of the Model and Results screens stayed the same.
+The owner's "design changes look limited" is fair: version 3 improved states, panes and charts, but the frame of the Model and Results screens stayed the same.
 I found no P0. The only P1 is on Results, which M21a is building now.
 
 ## Findings

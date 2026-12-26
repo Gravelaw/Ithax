@@ -56,7 +56,7 @@ table above in its closing PR.
 | M21a Run monitor, results and the remote target in the app | In progress. Parent: #553. The decided questions #545 and #548 are recorded; the expert council added #813, #814 and #819 to #821, and #606, #679 and #800 moved here. |
 | M21c First use: the answer, the words and the starting state | Planned. The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
-| Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c and M21b: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603, the native Windows preview (#833) and the owner's #102. |
+| Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c and M21b: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603, #844, #1028, #1029, the native Windows preview (#833) and the owner's #102. |
 | M35 A new domain is a folder | Planned (#901), first after the beta. #816, #902 and #903 start at once. |
 | M24a, M24b, M26a, M23b, M26b | Added by the expert council on 2026-12-25, planned after the beta: process models for real projects (#851), movement, split from it (#904), plans you can vary (#852), editing at scale (#850), blending modules and a recipe sheet (#855). |
 | M26 Spec 5: design studies and surrogates | Planned, before M25 (#288). Unblocked by #430. |

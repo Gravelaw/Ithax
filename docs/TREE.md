@@ -156,10 +156,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
-    - **M21c First use: the answer, the words and the starting state** (open; 16 open, 0 closed issues)
+    - **M21c First use: the answer, the words and the starting state** (open; 17 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
-      - Features (11 open, 0 closed)
+      - Features (12 open, 0 closed)
         - [ ] #555 M21c: First use: the answer, the words and the starting state (parent)
         - [ ] #595 The Results headline often misses the point of the model
         - [ ] #596 Error and guidance text speaks the file format
@@ -171,6 +171,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #825 Send a project and get it back: open a zip, and open a copy
         - [ ] #826 Say why a plan is impossible: name the limits in conflict and the smallest change
         - [ ] #827 Shortest queue, as a customer sees it
+        - [ ] #1035 "Try a change" on a station under a shift raises both numbers
       - Fixes and bugs (4 open, 0 closed)
         - [ ] #810 Warn when a shared pool can lock a process model for ever
         - [ ] #824 A template's hidden search silently replaces the options the user adds

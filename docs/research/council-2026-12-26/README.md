@@ -12,7 +12,7 @@ files, `council-2026-12-26/scripts/`, not here; `/tmp/council` paths in the repo
 
 - **The engines hold.** An independent simulator agreed on 4,875 of 4,900 random process models, and of the
   25 others 21 were explained by the order of events at one instant or by the seat's own errors. About 2,000 plans
-  agreed with a second solver. Kills, cancels, hostile files and web attacks did no damage.
+  agreed with SciPy, but for one where SciPy was wrong; its solver is also HiGHS, so this tests Ithax's handling. Kills, cancels, hostile files and web attacks did no damage.
 - **What the screen says about the numbers does not hold.** Warnings that a run records are on no screen, a
   headline praises changes that gain nothing, and "one more is worth 33.33" can mean 0.
 - **Eight of 18 journeys fail,** among them the bakery and the clinic, whose first answer is still false. Five
@@ -22,7 +22,7 @@ files, `council-2026-12-26/scripts/`, not here; `/tmp/council` paths in the repo
 
 ## What is fixed first
 
-The critic ran every script behind a P0 or P1. None was false. It lowered ten severities and rejected five
+The critic ran every script behind a P0 or P1. None was false. It lowered ten severities and rejected several
 proposed fixes, for example changing the format's defaults or withdrawing a stored mean.
 
 | Order | Fault | Finding | Issue | Milestone |
@@ -37,9 +37,10 @@ proposed fixes, for example changing the format's defaults or withdrawing a stor
 | 8 | A dose shorter than the step vanishes | ASIM-5 | #1024 | M23f |
 | 9 | A click writes a stock's name into a finished value | AJRN-5 | #1025 | M23f |
 | 10 | A trade-off never shows its decisions; a finished chain opens an error page | AOPT-3, AJRN-6 | #1026, #1027 | M21a |
-| 11 | Tiny text and no new fit on the Canvas; calculators lose typed numbers | AUX-1, AUX-4, AJRN-7 | #1030, #1031 | M21c |
-| 12 | One project that cannot be written stops the start; a bad cell has no name | ARUN-1, 3 and 4, AJRN-8 | #1028, #1029 | Beta |
-| 13 | Calculators answer outside their method without a word | AOPT-5 to 7 | #1032 | Later |
+| 11 | "Try a change" adds no oven under a shift | AJRN-4 | #1035 | M21c |
+| 12 | Tiny text and no new fit on the Canvas; calculators lose typed numbers | AUX-1, AUX-4, AJRN-7 | #1030, #1031 | M21c |
+| 13 | One project that cannot be written stops the start; a bad cell has no name | ARUN-1, 3 and 4, AJRN-8 | #1028, #1029 | Beta |
+| 14 | Calculators answer outside their method without a word | AOPT-5 to 7 | #1032 | Later |
 
 Findings that an open issue already covers went there as comments: #593, #596, #597, #601, #610, #615, #812,
 #815, #819, #823, #824, #835, #837, #844, #850, #853 and #855. ASIM-8 (a documented choice), AJRN-11 (a new

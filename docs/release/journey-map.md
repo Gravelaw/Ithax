@@ -98,7 +98,7 @@ with the keyboard alone. 23 joins them once cells can be pasted and an impossibl
 
 **Last walk, 2026-12-26 at 840411f** (`docs/research/council-2026-12-26/journeys.md`): 5, 10, 27, 37 and 53
 pass; 2, 6, 18, 24 and 34 pass in part; 1, 3, 12, 19, 20, 21, 22 and 23 fail. What each failure waits for: 1 on #595,
-3 on #1029, 12 on #824, 19 on #1017 and #1023, 20 on #824 and #1029, 21 on #825, 23 on #822 and #826. 22 stops at
+3 on #1029, 12 on #824, 19 on #1017, #1023 and #1035, 20 on #824 and #1029, 21 on #825, 23 on #822 and #826. 22 stops at
 the fitted life, because no calculator gives a replacement age.
 
 Journeys 11 to 17 need data that is not in the repository. Their models and sources are in the

@@ -26,7 +26,7 @@ numbers did not.
 
 ## Consequences
 
-- Seventeen issues were added (#1017 to #1033), and 19 existing ones carry a note.
+- Eighteen issues were added (#1017 to #1033 and #1035), and 19 existing ones carry a note.
 - M23f's fixes touch Results while M21a rebuilds it. The two threads agreed on files: M23f makes the small fixes
   first, and M21a keeps #1026, #1027, #593 and #819.
 - Awaiting the owner: the larger change of the Model screen, and whether Ithax may hold the loop of an agent model
