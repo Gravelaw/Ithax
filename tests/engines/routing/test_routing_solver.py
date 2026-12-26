@@ -483,6 +483,21 @@ def test_a_stop_that_is_always_open_does_not_count_the_clock_from_1970(
     assert plan is not None and len(plan.routes) == 2
 
 
+@pytest.mark.parametrize(("free", "max_time"), [(1, None), (250, 36_000.0)])
+def test_many_stops_and_a_full_date_do_not_coarsen_the_clock(
+    free: int, max_time: float | None
+) -> None:
+    rng, day = Random(0), 20_813 * 86_400.0
+    stops = []
+    for k in range(500):
+        opens = 0.0 if k < free else day + 28_800 + 900 * rng.randrange(28)
+        closes = None if k < free else opens + 3600
+        x, y = rng.uniform(0, 2e4), rng.uniform(0, 2e4)
+        stops.append(Stop(f"s{k}", 1, x, y, 300, opens, closes))
+    van = Vehicle("van", "d", "d", count=50, max_time=max_time, speed=15)
+    assert whole(Problem((Depot("d", 1e4, 1e4),), tuple(stops), (van,))).clock < 10
+
+
 def test_a_third_of_a_second_stays_one_when_the_clock_starts_later() -> None:
     assert _since(100 + 1 / 3, 100) == pytest.approx(1 / 3, abs=1e-12)
     assert _since(8.2 * 3600, 29_460) == 60

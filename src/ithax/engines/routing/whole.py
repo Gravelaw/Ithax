@@ -270,14 +270,17 @@ def _since(moment: float, begins: float) -> float:
 
 def _soonest(problem: Problem, longest: float) -> float:
     """When a vehicle may as well leave, if it could leave sooner: the ``longest`` leg before the
-    first stop opens, or, with stops that are always open, as long before the first moment there
-    is as it takes to make every stop. What a route does sooner it can do then instead."""
+    first stop opens or, with stops that are always open, as long before the first moment there
+    is as it takes to make all of those, or as any vehicle may be out. Nothing makes a route
+    wait or late before that moment, so leaving later neither lengthens it nor breaks a limit."""
     stops, vehicles = problem.stops, problem.vehicles
     moments = [n for s in stops for n in (s.earliest or None, s.latest)]
     moments += [n for v in vehicles for n in (v.earliest or None, v.latest)]
     first = min((moment for moment in moments if moment is not None), default=0.0)
-    busy = (len(stops) + 1) * longest + math.fsum(stop.service for stop in stops)
-    return max(min(stop.earliest for stop in stops) - longest, first - busy)
+    free = [stop.service for stop in stops if stop.earliest == 0]
+    busy = (len(free) + 1) * longest + math.fsum(free)
+    out = max((v.max_time or math.inf for v in vehicles if v.earliest == 0), default=math.inf)
+    return max(min(stop.earliest for stop in stops) - longest, first - min(busy, out))
 
 
 def _from_the_start(problem: Problem, longest: float, spare: float) -> tuple[Problem, float]:
