@@ -12,6 +12,7 @@ from ithax.calculators.comparing import COMPARE_GROUPS
 from ithax.calculators.decisions import DECISION_TREE
 from ithax.calculators.ergonomics import NIOSH_LIFTING
 from ithax.calculators.fault_trees import FAULT_TREE
+from ithax.calculators.gears import GEAR_LIFE, GEAR_STRENGTH
 from ithax.calculators.human_reliability import SPAR_H
 from ithax.calculators.inventory import NEWSVENDOR, ORDER_QUANTITY, SAFETY_STOCK
 from ithax.calculators.life_data import LIFE_DATA
@@ -19,6 +20,7 @@ from ithax.calculators.money import INVESTMENT, LOAN
 from ithax.calculators.quality import DEFECTIVES_CHART, DEFECTS_CHART, INDIVIDUALS_CHART
 from ithax.calculators.regression import LINEAR_REGRESSION
 from ithax.calculators.reliability import BLOCK_DIAGRAM, REDUNDANT_MTTF
+from ithax.calculators.rolling import COLD_ROLLING
 from ithax.calculators.shafts import SHAFT_FATIGUE
 from ithax.calculators.supply import LOT_SIZING, REORDER_POINT, SERVICE_TIMES
 
@@ -56,5 +58,8 @@ _LISTED = (
     DECISION_TREE,
     SHAFT_FATIGUE,
     BOLTED_JOINT,
+    GEAR_STRENGTH,
+    GEAR_LIFE,
+    COLD_ROLLING,
 )
 CALCULATORS: dict[str, Calculator] = {item.kind: item for item in _LISTED}
