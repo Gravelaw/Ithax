@@ -633,8 +633,8 @@ describe("a run's results", () => {
     expect(second.closest("tr")).toHaveAttribute("data-selected", "true");
     expect(screen.getByText("It reaches main goal 1.5, y_goal 0.5.")).toBeVisible();
     expect(within(decisions()).getByRole("row", { name: "x 1.5" })).toBeVisible();
-    expect(screen.getByRole("row", { name: "reach Yes 0 not given" })).toBeVisible();
-    expect(screen.getByRole("row", { name: "room No 2.5 not given" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "reach Yes 0" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "room No 2.5" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Show the best plan for the main goal" }));
     // The button is gone, and the keyboard is at the plan it led to (review).
     expect(screen.getByRole("heading", { name: best })).toHaveFocus();
@@ -718,6 +718,14 @@ describe("a run's results", () => {
     expect(screen.getByText(/^No plan of the trade-off was found/)).toBeVisible();
     expect(screen.getByText(/9 solves ended early, so the trade-off may miss plans/)).toBeVisible();
     expect(screen.getByRole("heading", { name: "The best plan for the main goal" })).toBeVisible();
+  });
+
+  it("says why a trade-off is empty though no solve ended early (review)", async () => {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { front: [], proven: [], stopped: 0 });
+    show(service(summary, []));
+    expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();
+    expect(screen.getByText(/^No plan of the trade-off was found\. A goal that/)).toBeVisible();
   });
 
   it("shows no trade-off for a plan without one", async () => {

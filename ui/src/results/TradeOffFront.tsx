@@ -6,7 +6,7 @@ import { useRowLight } from "../charts/RowLight";
 import { counted } from "../components/counts";
 import { TableBox } from "../components/TableBox";
 import { frontOption } from "./charts";
-import { frontCell, frontName, pointName, unprovenText } from "./front";
+import { emptyText, frontCell, frontName, pointName, unprovenText } from "./front";
 import type { TradeOff } from "./summary";
 
 /** How a front was found: an optimization's method (issue 351), or a search's (issue 400). */
@@ -41,7 +41,7 @@ export function Front({
   const sentence = search
     ? `${counted(count)} settings that no other setting tried beats in every goal, found by ${method}.`
     : count === 0
-      ? `No plan of the trade-off was found by ${method}.`
+      ? emptyText(tradeOff)
       : `${counted(count)} plans that no other plan beats in every goal, found by ${method}.`;
   return (
     <>

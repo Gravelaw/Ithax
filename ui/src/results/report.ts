@@ -23,7 +23,7 @@ import {
   UNDEFINED,
   valueText,
 } from "./display";
-import { frontCell, frontName, unprovenText } from "./front";
+import { emptyText, frontCell, frontName, shownTradeOff, unprovenText } from "./front";
 import { unitsOf } from "./measureUnits";
 import { goalOf, planHeading } from "./Plan";
 import type { Block } from "./pdf";
@@ -40,7 +40,6 @@ import {
   scenariosOf,
   searchesOf,
   solutionOf,
-  tradeOffOf,
   warningsOf,
 } from "./summary";
 
@@ -156,8 +155,8 @@ export function reportBlocks(
   if (kind === "optimization") {
     const solution = solutionOf(summary);
     const noise = noiseOf(solution);
-    const tradeOff = tradeOffOf(summary);
-    const ofMany = tradeOff !== null && solution.objective !== null ? " for the main goal" : "";
+    const tradeOff = shownTradeOff(summary);
+    const ofMany = tradeOff !== null ? " for the main goal" : "";
     heading(`${planHeading(solution.status)}${ofMany}`);
     line(`Status: ${solution.status}`);
     const goal = goalOf(findings);
@@ -180,6 +179,7 @@ export function reportBlocks(
     }
     if (tradeOff !== null) {
       heading("Trade-off");
+      if (tradeOff.points.length === 0) line(emptyText(tradeOff));
       tradeOff.points.forEach((point, index) => {
         const values = point.values.map(
           (_, column) => `${frontName(tradeOff, column)} ${frontCell(tradeOff, point, column)}`,

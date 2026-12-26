@@ -327,6 +327,18 @@ describe("the trade-off in the report (issue 351)", () => {
   });
 });
 
+describe("a trade-off without a plan, in the report (review)", () => {
+  it("says why, unless the model has no plan at all", () => {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { front: [], proven: [], stopped: 0 });
+    const text = texts(reportBlocks(summary, [], []));
+    expect(text).toContain("The best plan for the main goal");
+    expect(text.join(" ")).toContain("No plan of the trade-off was found. A goal that nothing");
+    const none = { ...summary, status: "infeasible", objective: null, variables: {} };
+    expect(texts(reportBlocks(none, [], []))).not.toContain("Trade-off");
+  });
+});
+
 describe("a search's front in the report (issue 400)", () => {
   it("lists each setting of the front with its means, half-widths and the basis", () => {
     const text = texts(reportBlocks(paretoSummary(), SEARCH_FINDINGS, []));

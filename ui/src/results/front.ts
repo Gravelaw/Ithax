@@ -4,6 +4,8 @@
  * values reach, as Key numbers choose it; a plan's goals by their ids, the objective as
  * "main goal", its values as a plan's numbers are shown (`planNumber`).
  */
+
+import type { Summary } from "../api/types";
 import {
   figures,
   inUnit,
@@ -15,7 +17,7 @@ import {
   timeUnit,
   unitWords,
 } from "./display";
-import type { FrontPoint, TradeOff } from "./summary";
+import { type FrontPoint, solutionOf, type TradeOff, tradeOffOf } from "./summary";
 
 /** The size that picks a column's time unit: its measure's in the run, or its largest value. */
 function sizeOf(tradeOff: TradeOff, column: number): number {
@@ -43,6 +45,24 @@ export function frontCell(tradeOff: TradeOff, point: FrontPoint, column: number)
   // A whole count with a range of ± 0 in full, as Key numbers show it (issue 418).
   const shown = meanText(metric, value, unit, half, like, tradeOff.rate);
   return half === null ? shown : `${shown} ${rangeText(metric, half, unit, like, tradeOff.rate)}`;
+}
+
+/** An optimization's trade-off, or `null` without one; one with no plan counts unless the model
+ * itself has none, which the run then says. */
+export function shownTradeOff(summary: Summary): TradeOff | null {
+  const tradeOff = tradeOffOf(summary);
+  if (tradeOff === null || tradeOff.points.length > 0 || tradeOff.stopped > 0) return tradeOff;
+  return solutionOf(summary).objective === null ? null : tradeOff;
+}
+
+/** Why a plan's front is empty: every solve ended early, or no goal could be held at its best
+ * while the others were solved (spec 2 "Payoff table"). */
+export function emptyText(tradeOff: TradeOff): string {
+  const why =
+    tradeOff.stopped > 0
+      ? ""
+      : " A goal that nothing stops from getting better without end leaves none: add the limit or the bound that is missing.";
+  return `No plan of the trade-off was found.${why}`;
 }
 
 /** How much of a plan's front is not proven, in words; `null` when all of it is (issue 814). */

@@ -12,7 +12,7 @@ import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
 import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
-import { frontCell, frontName, pointName } from "./front";
+import { frontCell, frontName, pointName, shownTradeOff } from "./front";
 import { type PagedColumn, PagedTable } from "./PagedTable";
 import {
   type FrontPoint,
@@ -21,7 +21,6 @@ import {
   type Solution,
   solutionOf,
   type TradeOff,
-  tradeOffOf,
 } from "./summary";
 import { Front } from "./TradeOffFront";
 
@@ -91,7 +90,7 @@ export function Plans({
   goal: string | null;
   onModel: () => void;
 }) {
-  const tradeOff = useMemo(() => tradeOffOf(summary), [summary]);
+  const tradeOff = useMemo(() => shownTradeOff(summary), [summary]);
   const [chosen, setChosen] = useState<number | null>(null);
   const point = chosen === null ? undefined : tradeOff?.points[chosen];
   const solution = useMemo(
@@ -100,7 +99,7 @@ export function Plans({
   );
   // It stays as the plan changes, so the keyboard's place is kept when the button back goes.
   const title = useRef<HTMLHeadingElement>(null);
-  if (tradeOff === null || (tradeOff.points.length === 0 && tradeOff.stopped === 0)) {
+  if (tradeOff === null) {
     return (
       <Plan heading={planHeading(solution.status)} solution={solution}>
         <PlanGoal solution={solution} goal={goal} onModel={onModel} />
@@ -119,6 +118,7 @@ export function Plans({
         <Plan
           title={title}
           heading={`${pointName(tradeOff, chosen)} of the trade-off`}
+          hasDuals={false}
           solution={solution}
         >
           <p>{pointText(tradeOff, point)}</p>
@@ -194,11 +194,14 @@ function Plan({
   title,
   heading,
   solution,
+  hasDuals = true,
   children,
 }: {
   title?: RefObject<HTMLHeadingElement | null>;
   heading: string;
   solution: Solution;
+  /** Whether its solve tells what a limit is worth; those of a trade-off do not. */
+  hasDuals?: boolean;
   children: ReactNode;
 }) {
   const light = useRowLight();
@@ -214,7 +217,10 @@ function Plan({
     }),
     [noise],
   );
-  const columnsOfLimits = useMemo(() => limitColumns(noise.duals), [noise]);
+  const columnsOfLimits = useMemo(
+    () => limitColumns(noise.duals).slice(0, hasDuals ? undefined : -1),
+    [noise, hasDuals],
+  );
   const drawn = useMemo(() => drawnDecisions(solution), [solution]);
   const draw = useMemo(() => decisionsOption(solution, drawn), [solution, drawn]);
   const leftOut = leftOutText(drawn);
