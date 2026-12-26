@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.engines.registry import installed_adapters
+from ithax.engines.registry import installed_adapters, installed_engines
 from ithax.model.catalogue import BlockType, component_metrics
 from ithax.model.domain import domains
 from ithax.model.edits import apply_edits
@@ -294,7 +294,7 @@ class _Loader:
         raw = self.read(MODEL_FILE)
         if raw is None:
             return None
-        loaded = load_text(raw)
+        loaded = load_text(raw, engines=installed_engines(self.adapters))
         for issue in loaded.issues:
             self.issues.append(
                 Issue(
@@ -397,7 +397,8 @@ class _Loader:
                 first.hint,
             )
             return None
-        errors = load_document(outcome.model).errors
+        engines = installed_engines(self.adapters)
+        errors = load_document(outcome.model, engines=engines).errors
         if errors:
             first = errors[0]
             self.issue(
@@ -577,7 +578,7 @@ def load_package(
         exercise_model = loader.exercise(document, template["exercise"]["edits"])
         if exercise_model is not None and runs:
             # A problem the template's model already has is reported once, there.
-            exercise = load_document(exercise_model).model
+            exercise = load_document(exercise_model, engines=installed_engines(adapters)).model
             assert exercise is not None  # exercise() refused a model with errors
             loader.runnable(exercise, template["experiment"], exercise=True)
     title = None if template is None else template["title"]

@@ -179,7 +179,7 @@ class _Builder:
         self,
         document: Mapping[str, Any],
         seed_source: SeedSource,
-        engines: Sequence[InstalledEngine],
+        engines: Sequence[InstalledEngine] | None,
     ) -> None:
         self.document = document
         self.seed_source = seed_source
@@ -277,7 +277,9 @@ class _Builder:
         document = self.document
         domain: str = document["domain"]
         engine: str | None = document.get("run", {}).get("engine")
-        engine_problems = engine_issues(domain, engine, self.engines)
+        # Without the engines, only a domain that is not installed is E102.
+        found = () if domain not in domains() else self.engines
+        engine_problems = [] if found is None else engine_issues(domain, engine, found)
         if engine_problems:
             # A model of a domain no engine runs cannot be built: its keys are not known.
             self.issues += engine_problems

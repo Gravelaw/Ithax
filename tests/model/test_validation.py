@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from engine_names import ENGINE_NAMES
+from ithax.engines.registry import installed_engines
 from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.loading import (
@@ -176,32 +177,39 @@ def test_one_engine_runs_each_phase_1_domain(domain: str) -> None:
 def test_run_engine_is_checked_for_optimization_from_m5() -> None:
     document = copy.deepcopy(PRODUCT_MIX)
     document["run"] = {"target": "local", "fidelity": "standard", "engine": "highs"}
-    assert load_document(document).issues == ()
+    assert load_document(document, engines=installed_engines()).issues == ()
     document["run"]["engine"] = "gurobi"
-    result = load_document(document)
+    result = load_document(document, engines=installed_engines())
     assert result.model is None
     [issue] = result.issues
     assert (issue.code, issue.path, issue.component) == ("E102", "/run/engine", None)
     assert "'gurobi'" in issue.message and "'optimization'" in issue.message
     assert issue.hint == "Name one of: 'highs' or 'scip'."
     document["run"]["engine"] = "simpy"  # installed, but for another domain
-    [issue] = load_document(document).issues
+    [issue] = load_document(document, engines=installed_engines()).issues
     assert (issue.code, issue.path) == ("E102", "/run/engine")
 
 
 def test_run_engine_is_checked_for_process_from_m2() -> None:
-    # The loader's default engines are the discovered adapters (the installed entry points
-    # ``highs`` and ``simpy``).
     document = coffee()
     document["run"]["engine"] = "simpy"
-    assert load_document(document).issues == ()
+    assert load_document(document, engines=installed_engines()).issues == ()
     document["run"]["engine"] = "salabim"
-    result = load_document(document)
+    result = load_document(document, engines=installed_engines())
     assert result.model is None
     [issue] = result.issues
     assert (issue.code, issue.path, issue.component) == ("E102", "/run/engine", None)
     assert "'salabim'" in issue.message
     assert issue.hint == "Name one of: 'simpy'."
+
+
+def test_without_the_engines_only_a_domain_that_is_not_installed_is_e102() -> None:
+    """The model layer knows no engine: its callers pass them (#604)."""
+    document = coffee()
+    document["run"]["engine"] = "salabim"
+    assert load_document(document).issues == ()
+    [issue] = load_document({**document, "domain": "tides"}).issues
+    assert (issue.code, issue.path) == ("E102", "/domain")
 
 
 def test_the_loader_takes_the_engines_it_is_given() -> None:

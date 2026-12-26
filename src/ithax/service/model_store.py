@@ -370,7 +370,7 @@ class ModelStore:
             raise _folder_error(
                 f"The {MODEL_FILE} in '{folder}' is not a JSON model file; write a whole "
                 "model to replace it.",
-                load_text(raw).issues,
+                load_text(raw, engines=()).issues,
             ) from None
         admitted = admit(document)
         if isinstance(admitted, Issue):

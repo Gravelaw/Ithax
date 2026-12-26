@@ -290,9 +290,6 @@ layers = [
     "ithax.engines",
     "ithax.model",
 ]
-# The loader looks up the installed engines lazily (E102) until they are passed in
-# (docs/decisions/2026-12-04-service-protocol-module.md).
-ignored_imports = ["ithax.model.loading -> ithax.engines.registry"]
 
 [[tool.importlinter.contracts]]
 name = "The MCP server and the launcher are clients: they reach the service only by its protocol"
