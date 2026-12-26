@@ -317,11 +317,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #811 Undo can silently erase a change made to model.json outside the app
       - Other (0 open, 1 closed)
         - [x] #971 A finished run sometimes hangs until its time limit
-    - **M23b Editing at scale: copy, find, sub-models, replay** (open; 2 open, 0 closed issues)
+    - **M23b Editing at scale: copy, find, sub-models, replay** (open; 3 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #850 M23b: Editing at scale: copy, find, sub-models, replay and history (parent)
-      - Other (1 open, 0 closed)
+      - Other (2 open, 0 closed)
         - [ ] #999 An edit of a model with 2,000 components takes more than half a second
+        - [ ] #1001 A line of 800 blocks takes most of a minute to open on the Canvas
     - **M24a Process models for real projects** (open; 6 open, 1 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #809 Owner decision: are failed machines taken from the crew on shift?

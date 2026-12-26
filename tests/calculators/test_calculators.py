@@ -16,6 +16,9 @@ from ithax.calculators.fields import MOST_ISSUES
 
 EACH = pytest.mark.parametrize("calculator", CALCULATORS.values(), ids=list(CALCULATORS))
 
+#: The domains of M24, whose answers have no `not_shown` yet.
+SILENT = {"ergonomics", "human_reliability", "reliability", "inventory"}
+
 
 @EACH
 def test_the_entry_is_whole_and_its_example_matches_its_schema(calculator: Calculator) -> None:
@@ -39,14 +42,15 @@ def test_the_example_has_an_answer_whose_rows_fit_their_columns(calculator: Calc
 
 
 @EACH
-def test_an_answer_of_statistics_quality_or_money_says_what_it_does_not_show(
+def test_an_answer_says_what_it_does_not_show(
     calculator: Calculator,
 ) -> None:
-    """Spec 5 "Statistics, quality and money"; the calculators of M24 have nothing to say yet."""
+    """Spec 5 "Statistics, quality and money" and spec 7 "Calculators of machine parts and
+    rolling"; the calculators of M24 have nothing to say yet."""
     done = calculator.calculate(copy.deepcopy(dict(calculator.example)))
     assert done.answer is not None
     told = done.answer.not_shown
-    assert bool(told) == (calculator.domain in {"statistics", "quality", "money"})
+    assert bool(told) == (calculator.domain not in SILENT)
     assert all(one.endswith(".") and len(one) < 400 for one in told)
 
 
