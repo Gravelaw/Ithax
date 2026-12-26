@@ -451,6 +451,49 @@ test("the arrow keys scroll a table of many options, its measures staying in sig
   expect(inRow?.x).toBeCloseTo(inBox?.x ?? -1, 0);
 });
 
+test("each repeat run is a dot, and the range narrows to the key number's (issue 269)", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const model = example("examples", "coffee_shop.json") as {
+    experiments: Record<string, unknown>[];
+  };
+  const [experiment] = model.experiments;
+  if (experiment === undefined) throw new Error("The coffee shop has no experiment.");
+  delete experiment.search;
+  experiment.scenarios = [
+    { id: "today", set: { tills: 1 } },
+    { id: "two_tills", set: { tills: 2 } },
+  ];
+  await openProject(page, service, "Repeat runs", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const measure = "till: average wait";
+  await page.getByRole("combobox", { name: "Measure", exact: true }).selectOption(measure);
+  const strip = page.getByRole("img", { name: `Each repeat run: ${measure}` });
+  await strip.scrollIntoViewIfNeeded();
+  // 30 dots for each option, and its average and range.
+  await expect(strip.locator("svg path[fill-opacity='0.55']")).toHaveCount(60);
+  await page.getByRole("button", { name: `Show as table: Each repeat run: ${measure}` }).click();
+  const runs = page.getByRole("table", { name: `Each repeat run: ${measure}` });
+  await expect(runs.getByRole("row")).toHaveCount(32);
+
+  const title = `How the likely range narrows: ${measure}`;
+  await expect(page.getByRole("img", { name: title })).toBeVisible();
+  await page.getByRole("button", { name: `Show as table: ${title}` }).click();
+  const last = page.getByRole("table", { name: title }).getByRole("row").last();
+  await expect(last.getByRole("rowheader")).toHaveText("30");
+  const key = page
+    .getByRole("table", { name: /^The average of each measure/ })
+    .getByRole("row", { name: new RegExp(`^${measure}`) });
+  for (const at of [0, 1]) {
+    const shown = (await key.getByRole("cell").nth(at).textContent()) ?? "";
+    await expect(last.getByRole("cell").nth(at)).toHaveText(shown.trim());
+  }
+});
+
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
   await openProject(
     page,

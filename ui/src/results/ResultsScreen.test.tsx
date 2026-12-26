@@ -28,6 +28,7 @@ import {
 } from "../test/runs";
 import { linePoints } from "./OverTimeValues";
 import { AT_BEST, planHeading } from "./Plan";
+import { neededText } from "./RepeatRuns";
 import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
 import { NO_WARRANTY } from "./summary";
 
@@ -63,6 +64,9 @@ const PROJECT: Project = {
   lesson_step: null,
   edited: null,
 };
+
+/** What ends every chart's name. */
+const AS_TABLE = ". Show as table gives the numbers.";
 
 const REPLICATIONS = [
   {
@@ -765,6 +769,100 @@ describe("a run's results", () => {
     );
     expect(await screen.findByText("The run has no readable table 'timeseries'.")).toBeVisible();
     expect(screen.queryByRole("img", { name: /^Over time/ })).toBeNull();
+  });
+});
+
+describe("the repeat runs (issue 269)", () => {
+  const TABLE = `/v1/runs/${RID}/tables/convergence`;
+  const three = (metric: string, unit: string) =>
+    [600, 900, 1200].map((value, replication) => ({
+      scenario: "default",
+      replication,
+      metric,
+      value,
+      unit,
+    }));
+  const convergence = (_: unknown, url: URL) => ({
+    status: 200,
+    body: [2, 3].map((replications) => ({
+      scenario: "default",
+      metric: url.searchParams.get("metric"),
+      replications,
+      n: replications,
+      mean: 941.5,
+      half_width: replications === 2 ? 600 : 125.4,
+      unit: "s",
+    })),
+  });
+  const repeated = () =>
+    service()
+      .answer(`GET /v1/runs/${RID}/tables/replications`, [
+        ...three("weld.wait.mean", "s"),
+        ...three("cut.wait.mean", "s"),
+      ])
+      .on(`GET ${TABLE}`, convergence);
+
+  it("shows each and how the range narrows, for the measure picked", async () => {
+    const fake = repeated();
+    const { user } = show(fake);
+    const words = "weld: average wait";
+    const measure = await screen.findByRole("combobox", { name: "Measure" });
+    await user.selectOptions(measure, "cut: average wait");
+    await screen.findByRole("img", { name: /^How the likely range narrows: cut/ });
+    await user.selectOptions(measure, words);
+    expect(await screen.findByRole("img", { name: `Each repeat run: ${words}${AS_TABLE}` }));
+    await screen.findByRole("img", { name: `How the likely range narrows: ${words}${AS_TABLE}` });
+    await user.click(
+      screen.getByRole("button", { name: `Show as table: Each repeat run: ${words}` }),
+    );
+    const strip = screen.getByRole("table", { name: `Each repeat run: ${words}` });
+    expect(
+      within(strip)
+        .getAllByRole("row")
+        .map((row) => row.textContent),
+    ).toEqual(["Repeat rundefault", "110 min", "215 min", "320 min", "Average15.7 min ± 2.09 min"]);
+    const title = `How the likely range narrows: ${words}`;
+    await user.click(screen.getByRole("button", { name: `Show as table: ${title}` }));
+    const ranges = within(screen.getByRole("table", { name: title })).getAllByRole("row");
+    expect(ranges.at(-1)).toHaveTextContent("315.7 min ± 2.09 min");
+    expect(fake.requested("GET", TABLE).map(({ search }) => search)).toEqual([
+      "?format=json&metric=cut.wait.mean&points=200",
+      "?format=json&metric=weld.wait.mean&points=200",
+    ]);
+  });
+
+  it("asks again for ranges that were refused", async () => {
+    let refusals = 1;
+    const fake = repeated().on(`GET ${TABLE}`, (_, url) => {
+      if (refusals-- > 0) {
+        return { status: 404, body: { error: { code: "E185", message: "Busy." }, issues: [] } };
+      }
+      return convergence(_, url);
+    });
+    const { user } = show(fake);
+    await user.click(await screen.findByRole("button", { name: "Read the ranges again" }));
+    expect(await screen.findByRole("img", { name: /^How the likely range narrows/ })).toBeVisible();
+  });
+
+  it("says how many repeat runs the finding asks for, of its measure alone", () => {
+    const finding = {
+      ...(LINE_FINDINGS[1] as (typeof LINE_FINDINGS)[number]),
+      evidence: { "weld.wait.mean": {}, n_required: 1600 },
+    };
+    expect(neededText([finding], "weld.wait.mean", false)).toBe(
+      " To be sure enough takes about 1,600 repeat runs (see Findings).",
+    );
+    expect(neededText([finding], "weld.wait.mean", true)).toContain(
+      "about 1,600 repeat runs for default",
+    );
+    expect(neededText([finding], "cut.wait.mean", false)).toBe("");
+  });
+
+  it("asks for no ranges of two repeat runs", async () => {
+    const fake = service();
+    show(fake);
+    await screen.findByRole("img", { name: /^Each repeat run/ });
+    expect(fake.requested("GET", TABLE)).toHaveLength(0);
   });
 });
 

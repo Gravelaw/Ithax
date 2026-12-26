@@ -49,7 +49,7 @@ import contextlib
 import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Any
 
@@ -97,9 +97,9 @@ from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
-from ithax.service.run_table import UnreadableTable, read_run_table, write_run_csv
+from ithax.service.run_table import CONVERGENCE, UnreadableTable, read_run_table, write_run_csv
 from ithax.service.table_query import asked_part
-from ithax.strict_json import MAX_WHOLE, read_json, read_json_file, whole_in
+from ithax.strict_json import MAX_WHOLE, is_number, read_json, read_json_file, whole_in
 
 __all__ = ["STOP_WAIT_S", "RunService"]
 
@@ -794,16 +794,19 @@ class RunService:
             raise unreadable
         return built.model
 
+    def _summary_file(self, rid: str, folder: Path) -> object:
+        try:
+            return read_json_file(folder / SUMMARY_FILE)
+        except (OSError, ValueError):  # the strict reader's refusal is a ValueError
+            raise _not_found(f"The {SUMMARY_FILE} of the run '{rid}' cannot be read.") from None
+
     def summary(self, rid: str) -> dict[str, Any]:
         """``{summary, findings, issues, model_changed}`` of run ``rid``: ``summary.json``, the
         findings of ``ithax.findings`` for it and the model that ran, at the thresholds of
         ``settings.json`` read now, the W220 issues of reading them (AKS-135), and whether the
         project's model has changed since (``ithax.service.model_changed``; #592)."""
         folder, manifest = self._done(rid)
-        try:
-            summary = read_json_file(folder / SUMMARY_FILE)
-        except (OSError, ValueError):  # the strict reader's refusal is a ValueError
-            raise _not_found(f"The {SUMMARY_FILE} of the run '{rid}' cannot be read.") from None
+        summary = self._summary_file(rid, folder)
         model = self._run_model(rid, folder, manifest)
         settings = read_finding_settings(self.config_dir)
         not_results = _not_found(
@@ -829,19 +832,33 @@ class RunService:
             ),
         }
 
+    def _confidence(self, rid: str, folder: Path) -> float | None:
+        """The confidence level that the run's estimates were made at; ``None`` for a run whose
+        ``summary.json`` has none, as an optimization's, which has no ``replications`` either."""
+        summary = self._summary_file(rid, folder)
+        found = summary.get("confidence") if isinstance(summary, dict) else None
+        if found is None or (is_number(found) and 0 < found < 1):
+            return found
+        raise _not_found(f"The {SUMMARY_FILE} of the run '{rid}' has no confidence level.")
+
     def table(self, rid: str, name: str, query: Mapping[str, str]) -> bytes | IO[bytes]:
         """The rows of table ``name`` of run ``rid`` that ``query`` asks for
         (``table_query.asked_part``): JSON text, or a file of CSV the caller closes."""
         form, part = asked_part(name, query)
-        if name not in TABLE_NAMES:
+        if name not in (*TABLE_NAMES, CONVERGENCE):
             self.find(rid)
             raise _not_found(
-                f"There is no table '{name}'; a run's tables are {' and '.join(TABLE_NAMES)}."
+                f"There is no table '{name}'; a run's tables are {', '.join(TABLE_NAMES)} "
+                f"and {CONVERGENCE}."
             )
         folder, _ = self._done(rid)
+        stored = name
+        if name == CONVERGENCE:
+            stored = "replications"
+            part = replace(part, confidence=self._confidence(rid, folder))
         read = read_run_table if form == "json" else write_run_csv
         try:
-            return read(folder / TABLES_FOLDER / f"{name}.parquet", name, part)
+            return read(folder / TABLES_FOLDER / f"{stored}.parquet", name, part)
         except UnreadableTable as refused:
             raise _not_found(f"The run '{rid}' has no readable table '{name}'. {refused}") from None
 

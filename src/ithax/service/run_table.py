@@ -24,6 +24,8 @@ from ithax.strict_json import json_text, read_json
 
 __all__ = [
     "BUSY",
+    "CONVERGENCE",
+    "CONVERGENCE_COLUMNS",
     "LAYOUT",
     "MAX_CSV_BYTES",
     "MAX_POINTS",
@@ -77,6 +79,14 @@ LAYOUT: Mapping[str, Mapping[str, CellKind]] = {
         "unit": "text",
     },
 }
+#: The columns of ``CONVERGENCE``, in order.
+CONVERGENCE_COLUMNS = (
+    *("scenario", "metric", "replications", "n"),
+    *("mean", "half_width", "unit"),
+)
+
+#: The table that is made from ``replications`` when it is asked for, never stored (#269).
+CONVERGENCE = "convergence"
 
 #: The most a row's column names, numbers and punctuation take as JSON, beside its texts.
 _ROW_BYTES = 160
@@ -117,7 +127,8 @@ class Part:
     """Which rows of a table are asked for, in the order the table has them: those of one
     ``scenario``, ``replication`` or ``metric``; of these, at most ``points`` of each series,
     evenly spread with its first and last (one point is the last); and of what is left, ``limit``
-    rows from ``offset`` on. ``None`` asks for no limit."""
+    rows from ``offset`` on. ``None`` asks for no limit. ``confidence`` is that of the run, which
+    ``CONVERGENCE`` is worked out at."""
 
     scenario: str | None = None
     replication: int | None = None
@@ -125,6 +136,7 @@ class Part:
     points: int | None = None
     offset: int = 0
     limit: int | None = None
+    confidence: float | None = None
 
 
 #: The whole table.
