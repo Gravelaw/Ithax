@@ -53,7 +53,7 @@ describe("the model in the side panel", () => {
     const client = fake.client();
     render(<About client={client} model={{}} />);
     expect(screen.getByRole("heading", { name: "Line" })).toBeVisible();
-    expect(screen.getByText("None yet. Press Run to get one.")).toBeVisible();
+    expect(await screen.findByText("None yet. Press Run to get one.")).toBeVisible();
     await waitFor(() => expect(fake.sockets).toHaveLength(1));
     fake.answer(RUNS, [aRun()]);
     await act(async () => fake.sockets[0]?.emit({ type: "run", run_id: RID, state: "done" }));
@@ -67,6 +67,14 @@ describe("the model in the side panel", () => {
     ["", "", ""],
   ])("shows %j as its first sentence and the rest", (text, first, rest) => {
     expect(firstSentence(text)).toEqual([first, rest]);
+  });
+
+  it("does not say that there is no answer when it cannot be read", async () => {
+    const fake = new FakeService().answer(RUNS, [aRun()]);
+    render(<About client={fake.client()} model={MODEL} />);
+    await waitFor(() => expect(fake.requested("GET", `/v1/runs/${RID}/summary`)).toHaveLength(1));
+    expect(screen.queryByText("Last answer")).toBeNull();
+    expect(screen.queryByText(/^None yet/)).toBeNull();
   });
 
   it("says that nothing stands out when no finding rule fired", async () => {
