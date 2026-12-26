@@ -173,6 +173,7 @@ describe("tradeOffOf", () => {
         {
           values: [3, 0],
           halfWidths: [null, null],
+          proven: true,
           variables: [
             ["x", 3],
             ["y", 0],
@@ -181,6 +182,7 @@ describe("tradeOffOf", () => {
         {
           values: [1.5, 0.5],
           halfWidths: [null, null],
+          proven: true,
           variables: [
             ["x", 1.5],
             ["y", 0.5],
@@ -189,6 +191,7 @@ describe("tradeOffOf", () => {
         {
           values: [0, 2],
           halfWidths: [null, null],
+          proven: true,
           variables: [
             ["x", 0],
             ["y", 2],
@@ -197,6 +200,7 @@ describe("tradeOffOf", () => {
       ],
       basis: null,
       truncated: false,
+      stopped: 0,
     });
   });
 

@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A plan that runs out of time shows the best one found and how far from the best it may be; it
+  used to be lost. A trade-off keeps and marks the plans whose solve stopped early (#814).
 - **Stocks and flows, and agents, are drawn and edited on the Canvas**: stocks, flows with their
   pipes, and populations with their states and transitions, each by pointer or keyboard. Home
   lists the drug infusion and epidemic templates with their lessons, and "New empty project"

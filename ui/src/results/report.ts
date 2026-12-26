@@ -19,7 +19,7 @@ import {
   roomText,
   UNDEFINED,
 } from "./display";
-import { frontCell, frontName } from "./front";
+import { frontCell, frontName, unprovenText } from "./front";
 import type { Block } from "./pdf";
 import {
   bestSettingOf,
@@ -213,8 +213,11 @@ export function reportBlocks(
         const values = point.values.map(
           (_, column) => `${frontName(tradeOff, column)} ${frontCell(tradeOff, point, column)}`,
         );
-        line(`Plan ${index + 1}: ${values.join(", ")}`);
+        const mark = point.proven ? "" : " (not proven the best)";
+        line(`Plan ${index + 1}: ${values.join(", ")}${mark}`);
       });
+      const unproven = unprovenText(tradeOff);
+      if (unproven !== null) line(unproven);
     }
     return blocks;
   }

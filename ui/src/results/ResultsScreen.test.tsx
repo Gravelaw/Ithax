@@ -503,6 +503,17 @@ describe("a run's results", () => {
     expect(screen.queryByText("Every decision is at 0")).toBeNull();
   });
 
+  it("marks the plans of a front that are not proven (issue 814)", async () => {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { proven: [true, false, true], stopped: 0 });
+    show(service(summary, []));
+    const column = await screen.findByRole("columnheader", { name: "Proven the best?" });
+    const table = column.closest("table") as HTMLElement;
+    expect(within(table).getAllByRole("cell", { name: /^(Yes|No)$/ })).toHaveLength(3);
+    expect(within(table).getAllByRole("cell", { name: "No" })).toHaveLength(1);
+    expect(screen.getByText(/1 of these plans came from a solve/)).toBeVisible();
+  });
+
   it("shows a trade-off's front as a chart and a table (issue 351)", async () => {
     show(service(frontSummary(), []));
     expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();

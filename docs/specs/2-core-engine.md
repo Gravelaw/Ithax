@@ -679,12 +679,20 @@ The transport plan, three depots supplying four customers at a cost per crate on
 
 How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer.md`; proposed default, owner to confirm):
 
-- **Solve.** HiGHS through Pyomo's `pyomo.contrib.solver` interface (`SolverFactory("highs")`), in-process through `highspy`, with HiGHS's default options and no time limit of its own: the run target's limits (spec 1, E192) apply.
+- **Solve.** HiGHS through Pyomo's `pyomo.contrib.solver` interface (`SolverFactory("highs")`), in-process through `highspy`, with HiGHS's default options but for the time below.
+- **Time** (#814; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`).
+  A solve cannot be interrupted, so one that outlasts the run's time limit (spec 1, E192) is killed with the plans it had found.
+  The run target therefore leaves what remains of the limit, less 1 s, in `engine/time-limit.json`, and the solves end inside it, on HiGHS and on SCIP.
+  A search for a better plan stops after 80% of it, or at the model's `time_limit` when that is sooner, and its plan is `feasible`; every solve after it, such as one that checks the plan, a probe or a point of a trade-off, stops at 90%.
+  A linear program stopped early has no plan to keep, so its solves may take the whole 90%.
+  The points of a trade-off share what is left: each solve may take an equal part of it for every solve still to come.
+  `settings` in `summary.json` stays the model's own.
 - **Status.** Pyomo's termination condition `convergenceCriteriaSatisfied` is `optimal`; `provenInfeasible` and `locallyInfeasible` are `infeasible`; `unbounded` is `unbounded`.
   `infeasibleOrUnbounded`, which HiGHS can leave for an integer program after presolve, is settled by one more solve with HiGHS's `presolve` `off`, mapped the same way.
   Any other ending, or `infeasibleOrUnbounded` again, has no `status` of the three, so the run fails with E190 and `log.txt` names the condition.
   **Feasible** (#347; E1 M5-1, M5-10; M20): the model's `solver` settings pass to HiGHS as `time_limit` and `mip_rel_gap`.
-  A program with an `integer` or `binary` variable that stops at `maxTimeLimit`, `iterationLimit` or `interrupted` with a plan is `feasible`; a linear program stopped so stays E190, since a stopped simplex basis need not meet every constraint, as does any stop with no plan.
+  A program with an `integer` or `binary` variable that stops at `maxTimeLimit`, `iterationLimit` or `interrupted` with a plan is `feasible`; a linear program stopped so has no plan, since a stopped simplex basis need not meet every constraint.
+  A time limit reached with no plan fails the run with E192, which says whose limit it was; any other stop with no plan is E190.
   An answer HiGHS calls optimal is `optimal` only when its gap, |incumbent − bound| / |incumbent|, is at most HiGHS's default `mip_rel_gap`, 10⁻⁴, the gap spec 2 has called optimal since M5; above it (a `mip_gap` setting lets HiGHS stop there) it is `feasible`.
   A `feasible` answer reports its plan, objective and slacks as an optimal one does, every `dual` `null`, and no alternate-optimum probe.
 - **Values.** `objective`, each variable's value, each slack and each dual are HiGHS's, cleaned of solver noise (#76): an `integer` or `binary` variable is reported rounded to its whole number, and any other number within 64 units in the last place of a whole number is reported as that number, never as −0.0, the unit taken at the size of the numbers it is computed from (a slack's `rhs` and terms, the objective's terms), so a meant fraction such as 1,000,000,000.25 is kept.
@@ -710,10 +718,10 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   - **When no plan of these solves meets the limits but one was found**, the model is solved again with feasibility tolerances of 10⁻⁹: on HiGHS with each constraint whose coefficients are all below 1 multiplied so, and then as written.
   - **Then, on HiGHS,** the same two ways with the `integer` and `binary` variables fixed at the values found.
     That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
-  - **When no plan holds** the run fails with E524 (spec 1); a point of a trade-off is left out.
+  - **When no plan holds** the run fails with E524 (spec 1), or with E192 when the time ended one of the later solves (#814); a point of a trade-off is left out.
     A solve that finds no plan does not make the model `infeasible` when another found a broken one: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
     A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
-  - Each of these solves has the model's `time_limit`, as each probe for other plans has.
+  - Each of these solves has the model's `time_limit`, as each probe for other plans has, and ends inside the run's time ("Time").
     Such a probe's plan counts only when it meets the limits too.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above).
   A constraint is `tight` when |`slack`| ≤ 10⁻⁶, at least as loose as HiGHS's default feasibility tolerances (10⁻⁷ for a linear program, 10⁻⁶ for an integer one).
@@ -723,6 +731,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 - **Alternate optima** (#176, owner option B; `docs/research/m13-alternate-optima.md`).
   After an `optimal` solve with variables, the adapter probes the optimal set with at most two more HiGHS solves: the model's constraints plus the objective no worse than its optimum, minimizing and then maximizing Σ √sᵢ xᵢ, where sᵢ is the i-th square-free integer (2, 3, 5, 6, 7, 10, …) in the model's variable order.
   A probe's plan that reaches the same objective (within 10⁻⁶, relative above 1) and differs from the plan found (an integer or binary variable by its rounded value, a continuous one by more than 10⁻⁶, relative above 1), or an unbounded probe, means other plans reach the same objective: `collect` adds spec 1 W211 to the warnings.
+  `solution.json` is written before the probes and again after them, and a probe may take as long as the solve did, or 10 s when that was shorter.
   A probe that ends otherwise, or finds a strictly better plan (HiGHS's integer gap), claims nothing, and no probe starts once the run is cancelled (review of PR #178).
   The plan, the objective, the slacks and the status are the first solve's.
   On the shipped models only the staff rota template (7 optimal rotas of 9) gives W211.
@@ -739,7 +748,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 An `optimization` model with a `trade_off` (spec 1; format 0.4; #349, owner decision B1, M20) has a front of plans, each one HiGHS solve of a linear program built from the model's (`ithax.engines.optimize.front`); nothing in Ithax optimizes (guide rule 7).
 Each objective is made a minimization by its sign.
 
-- **Payoff table.** Each objective is optimized alone, then the scaled sum of the others is optimized with it held at its best, so each row is Pareto optimal; a row whose second solve is not `optimal` (another objective unbounded there) is left out, so a front can be empty.
+- **Payoff table.** Each objective is optimized alone, then the scaled sum of the others is optimized with it held at its best, so each row whose two solves are proven is Pareto optimal; a row with a solve that finds no plan (another objective unbounded there) is left out, so a front can be empty.
   Each objective's ideal is its best value, its nadir estimate its worst over the rows, its range their difference (1 when 0).
 - **Weighted sum.** For each weight vector of a grid of `points - 1` steps over the simplex, the sum of each weight times the objective over its range is minimized.
   Weighted sums find only the front's supported points (its corners for a linear program).
@@ -747,9 +756,11 @@ Each objective is made a minimization by its sign.
 - **ε-constraint** (Haimes, Lasdon and Wismer 1971).
   For each combination of `points` values of each other objective, evenly from its ideal to its nadir, `objective` is minimized with each other objective held no worse than its value.
 - Both add 10⁻⁶ times every scaled objective, so a tie goes to a Pareto-optimal plan.
-  A solve that is not `optimal` gives no point.
+  A solve stopped at a gap or a time limit gives its best plan as a point, marked as not proven (#814); a solve that finds no plan gives no point.
+  No solve starts once the run's time for solves has passed ("Time").
   The points kept are those no other point dominates, without repeats, ordered by `objective` from its worst value to its best.
-- **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …]}`.
+- **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …], "proven": [true, …], "stopped": 0}`.
+  `proven` says for each point of `front`, in its order, whether each solve that gave it was `optimal`, and `stopped` how many solves the front is short of: those that reached a limit with no plan, those not started for lack of time, and those that did not prove an objective's best value, before which the front may then end; a summary from before #814 has neither, and all its points are proven.
   Each point's objectives are cleaned beside their own terms, as `objective` is ("Values").
   No point is probed for other plans.
   The benchmark `trade_off` checks the five ε-constraint points of a front derived by hand.
@@ -765,7 +776,7 @@ It is SCIP 10 from the PySCIPOpt wheel, run as a separate process: the adapter w
 A cancel stops the driver (SIGTERM, then SIGKILL after 5 s) and writes nothing.
 SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum within its default tolerances.
 
-- **Status.** SCIP's `optimal`, `infeasible` and `unbounded` are spec 2's; a limit reached with a plan (`timelimit`, `gaplimit`, `nodelimit`, `userinterrupt` and SCIP's other limits) is `feasible`; anything else (`inforunbd`, a limit with no plan) fails the run with E190.
+- **Status.** SCIP's `optimal`, `infeasible` and `unbounded` are spec 2's; a limit reached with a plan (`timelimit`, `gaplimit`, `nodelimit`, `userinterrupt` and SCIP's other limits) is `feasible`; a time limit reached with no plan is E192 ("Time"); anything else (`inforunbd`, another limit with no plan) fails the run with E190.
 - **Values.** As HiGHS's: an `integer` or `binary` variable reported whole, other numbers cleaned of noise (#76).
   `gap` is SCIP's relative gap; a value SCIP gives as infinite is `null`.
   A constraint's `slack` comes from its expression's value at the plan, `tight` as for HiGHS, and `dual` is `null`: SCIP gives no duals for a nonlinear program.
@@ -925,6 +936,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
 - 2026-12-25, the crew and the failed units (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): "Failure" makes the available capacity the smaller of the scheduled units and those that work, keeps the old rule as `crew` `stays`, and adds `stop_at_failed`; "Block reference", `<server>.availability`, "Schedule" and "Benchmark definitions" follow.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
 - 2026-12-25, checks that would have caught the wrong answers of #786 and #787 (#846, M23f; `docs/decisions/2026-12-25-what-a-benchmark-does-not-check.md`): "Benchmark definitions" adds the cases "Features that share capacity" and "Linked decision", `not_checked.json` and the check of each engine's answer against its own model.
