@@ -135,7 +135,12 @@ export function reportBlocks(
     blocks.push({ text, size: H2, bold: true, before: 12, keep: true });
   const line = (text: string, before = 2) => blocks.push({ text, size: BODY, before });
   const model = typeof summary.model === "string" ? summary.model : "";
-  blocks.push({ text: `Results${model === "" ? "" : `: ${model}`}`, size: H1, bold: true });
+  blocks.push({
+    text: `Results${model === "" ? "" : `: ${model}`}`,
+    size: H1,
+    bold: true,
+    most: 3,
+  });
   for (const { code, message, hint } of warningsOf(summary)) {
     line(`Warning ${code}: ${message}${hint === null ? "" : ` ${hint}`}`, 6);
   }

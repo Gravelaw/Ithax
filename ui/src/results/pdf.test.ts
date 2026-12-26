@@ -166,6 +166,8 @@ describe("the PDF writer", () => {
     expect(pages).toHaveLength(1);
     expect(pages[0]?.text).toContain("…");
     expect(pages[0]?.text).toContain("Run: r1");
+    const title: Block = { text: "name ".repeat(2000), size: 18, bold: true, most: 3 };
+    expect(await pdf([title, { text: "Answer", size: 14 }])).toHaveLength(1);
     const under = await pdf([{ head: ["head ".repeat(2000)], rows: [["row"], ["last"]] }]);
     expect(under).toHaveLength(1);
     expect(under[0]?.text).toContain("last");
@@ -194,6 +196,28 @@ describe("the PDF writer", () => {
     // One taller than a page is made to fit it.
     const [tall] = await pdf([picture(400)]);
     expect(tall?.pictures[0]?.height).toBeLessThan(700);
+  });
+
+  it("leaves room for the note of a picture (review)", async () => {
+    const note: Block = { text: "Dot: the average. ".repeat(8), size: 10, before: 2 };
+    const chart = picture(60, { canShrink: true, keep: true });
+    const heading: Block = { text: "Chart", size: 12, keep: true };
+    for (let lines = 0; lines < 45; lines += 1) {
+      const pages = await pdf([{ text: "\n".repeat(lines), size: 11 }, heading, chart, note]);
+      const page = pages.find(({ pictures }) => pictures.length > 0);
+      expect(page?.text).toContain("Chart");
+      expect(page?.text.match(/Dot:/g)).toHaveLength(8);
+    }
+  });
+
+  it("keeps a heading with a first row nearly as tall as a page (review)", async () => {
+    const heading: Block = { text: "Under this", size: 14, bold: true, before: 12, keep: true };
+    for (let words = 700; words <= 900; words += 20) {
+      const rows = [["one", Array.from({ length: words }, (_, at) => `a${at}`).join(" ")]];
+      const pages = await pdf([{ text: "\n".repeat(38), size: 11 }, heading, { rows }]);
+      expect(pages.find(({ text }) => text.includes("Under this"))?.text).toContain(" a0 ");
+      expect(pages.map(({ text }) => text).join(" ")).toContain(`a${words - 1}`);
+    }
   });
 
   it("keeps a heading with what it is of, and begins a page where asked", async () => {

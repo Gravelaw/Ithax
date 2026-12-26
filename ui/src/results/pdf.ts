@@ -19,6 +19,8 @@ export interface Paragraph {
   keep?: boolean;
   /** Begins a page. */
   page?: boolean;
+  /** The most lines it takes; a longer text is cut, and ends in "…". */
+  most?: number;
 }
 
 /** A table, as wide as the page allows; its head is on every page it runs on to, and a row taller
@@ -40,6 +42,8 @@ export interface Picture {
   before?: number;
   /** Drawn smaller, down to half its size, where it then fits on the page. */
   canShrink?: boolean;
+  /** Kept on the page of the note that follows. */
+  keep?: boolean;
 }
 
 export type Block = Paragraph | Table | Picture;
@@ -58,6 +62,8 @@ const GUTTER = 12;
 const CELL = 3;
 /** The least part of a tall row that is put on a page: three lines. */
 const LEAST_PART = 3 * TABLE_SIZE * LINE + 2 * CELL;
+/** Left for the headings over a table, so that its first row fits on their page. */
+const HEADINGS = 80;
 
 /** What stands for a character that the font may lack. */
 const PLAIN: Readonly<Record<string, string>> = {
@@ -213,32 +219,44 @@ class Layout {
     return this.y - height >= this.bottom;
   }
 
-  /** How much of `block` must follow a heading. */
-  private start(block: Block | undefined): number {
+  /** How much of the block at `at` must follow a heading. */
+  private start(blocks: readonly Block[], at: number): number {
+    const block = blocks[at];
     if (block === undefined) return 0;
     const before = block.before ?? 0;
-    if ("pixels" in block) return before + this.sized(block).height * (block.canShrink ? 0.5 : 1);
+    if ("pixels" in block) {
+      const { height } = this.sized(block);
+      return before + height * (block.canShrink ? 0.5 : 1) + this.note(blocks, at);
+    }
     if ("rows" in block) return before + this.shaped(block).start;
     return before + block.size * LINE;
   }
 
+  /** The height of the note of the picture at `at`, which stays with it. */
+  private note(blocks: readonly Block[], at: number): number {
+    const [picture, note] = [blocks[at], blocks[at + 1]];
+    if (picture === undefined || !("pixels" in picture) || !picture.keep) return 0;
+    if (note === undefined || !("text" in note)) return 0;
+    return (note.before ?? 0) + this.lines(note).length * note.size * LINE;
+  }
+
   place(blocks: readonly Block[]): void {
     blocks.forEach((block, at) => {
-      if ("pixels" in block) this.picture(block);
+      if ("pixels" in block) this.picture(block, this.note(blocks, at));
       else if ("rows" in block) this.table(block);
-      else this.paragraph(block, block.keep ? this.start(blocks[at + 1]) : 0);
+      else this.paragraph(block, block.keep ? this.start(blocks, at + 1) : 0);
     });
+  }
+
+  private lines({ text, size, bold = false, most }: Paragraph): string[] {
+    const lines = wrap(text, size, TEXT_WIDTH, bold ? this.faces.bold : this.faces.regular);
+    return most === undefined ? lines : atMost(lines, most);
   }
 
   private paragraph(block: Paragraph, after: number): void {
     const bold = block.bold ?? false;
     const height = block.size * LINE;
-    const lines = wrap(
-      block.text,
-      block.size,
-      TEXT_WIDTH,
-      bold ? this.faces.bold : this.faces.regular,
-    );
+    const lines = this.lines(block);
     if (block.page && this.page.length > 0) this.turn();
     this.y -= block.before ?? 0;
     if (after > 0 && !this.has(height * lines.length + after)) this.turn();
@@ -258,13 +276,14 @@ class Layout {
     return { width: width * part, height: height * part };
   }
 
-  private picture(picture: Picture): void {
+  /** Draws `picture`, with `after` left under it. */
+  private picture(picture: Picture, after: number): void {
     let { width, height } = this.sized(picture);
     this.y -= picture.before ?? 0;
-    const part = (this.y - this.bottom) / height;
+    const part = (this.y - this.bottom - after) / height;
     if (picture.canShrink && part < 1 && part >= 0.5)
       [width, height] = [width * part, height * part];
-    else if (!this.has(height)) this.turn();
+    else if (!this.has(height + after)) this.turn();
     this.y -= height;
     this.page.push({ kind: "picture", picture, y: this.y, width, height });
   }
@@ -292,8 +311,8 @@ class Layout {
     // A head always leaves most of the page to its rows.
     const top = head === undefined ? null : cells("head", head).map((lines) => atMost(lines, 6));
     const header = top === null ? 0 : heightOf(top);
-    /** The tallest row that a page holds under the head. */
-    const most = PAGE_HEIGHT - MARGIN - this.bottom - header;
+    /** The tallest row that is kept whole: a page holds it under the head and its headings. */
+    const most = PAGE_HEIGHT - MARGIN - this.bottom - header - HEADINGS;
     const first = rows[0] === undefined ? 0 : heightOf(cells("row", rows[0]));
     const start = header + (first > most ? LEAST_PART : first);
     return { inset, widths, isBold, cells, heightOf, top, most, start };
