@@ -56,8 +56,10 @@ class Plan:
     cost: float
 
 
-def _hold(value: float, limit: float | None, what: str) -> None:
-    if limit is not None and value > limit + TOLERANCE * max(abs(value), abs(limit)):
+def _hold(value: float, limit: float | None, what: str, size: float = 0.0) -> None:
+    """``PlanBroken`` when ``value`` is past ``limit``. ``size`` is that of the numbers whose
+    difference ``value`` is."""
+    if limit is not None and value > limit + TOLERANCE * max(value, limit, size):
         raise PlanBroken(f"{what} is {value}, past its limit of {limit}")
 
 
@@ -81,7 +83,7 @@ def _route(
     load = math.fsum(problem.stops[index].demand for index in stops)
     _hold(vehicle.earliest, leaves, f"the shift of {vehicle.id}")
     _hold(returns, vehicle.latest, f"the return of {vehicle.id}")
-    _hold(returns - leaves, vehicle.max_time, f"the time of {vehicle.id}")
+    _hold(returns - leaves, vehicle.max_time, f"the time of {vehicle.id}", returns)
     _hold(distance, vehicle.max_distance, f"the distance of {vehicle.id}")
     _hold(load, vehicle.capacity, f"the load of {vehicle.id}")
     cost = math.fsum(

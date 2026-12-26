@@ -39,19 +39,22 @@ Each stop is visited once, by one vehicle, on one route. A route starts at the v
 PyVRP takes whole numbers only.
 
 - Distance, time and load each get a unit. Limits, windows, services and demands are whole multiples of it where they can be, so ten loads of 0.1 fill a vehicle of 1.
-- What does not fit a unit is rounded by less than a millionth of the largest number: a need up, a limit down. A plan that fits the rounded problem fits the real one. A plan that fits by less than that may be missed.
-- Prices are rounded to a thousandth of the largest, and only guide the search.
+- What does not fit a unit is rounded by less than one unit, which is about a millionth of the largest number: a need up, a limit down. A plan that fits the rounded problem fits the real one.
+- The rounding adds up along a route. A plan may be missed when a route of 20 legs has less than about 20 units to spare.
+- A leg longer than every vehicle's limit does not count as the largest number. Any other very long leg does, so "no road" is not to be written as a huge distance; the model file needs a way to say it.
+- Prices are kept exactly where they can be. Otherwise they are rounded as finely as still leaves a broken limit dearer than anything it saves. They only guide the search.
+- A shift that holds no whole unit of time is not used.
 
 ## The search
 
 - PyVRP improves a plan step by step. It ends after 10,000 steps with no better plan, or after 30 seconds, whichever is first.
 - The same seed gives the same plan when it ends by steps. It may not when it ends by time, and the answer says which it was.
-- A cancel is seen between two steps, less than 0.2 s apart at 1,000 stops.
+- A cancel is seen at the start and between two steps. At 1,000 stops the first step comes within about half a second, and the others about 0.2 s apart at most.
 
 ## The answer
 
 - For each route: the vehicle, when it leaves and returns, its distance, load and cost, and for each stop when the vehicle comes, starts and leaves. Then the totals.
-- Every number is worked out again from the problem's own numbers, not read from the solver. A plan that breaks a limit by more than a billionth is refused, never shown.
+- Every number is worked out again from the problem's own numbers, not read from the solver. A plan that breaks a limit by more than a billionth of the numbers compared is refused, never shown.
 - **No claim of a proof.** The answer is "the best plan found", never "optimal". With no plan it says "no plan found", never "impossible", unless a check of its own proves it.
 
 ## The model file (draft)
@@ -80,7 +83,7 @@ Measured on 2026-12-26 with ten seeds each, four at once on 4 cores: X-n101-k25 
 - [ ] (M33) PyVRP is pinned, with a licence record, and the licences page lists it and what its wheel compiles in.
 - [ ] (M33) Depots, vehicles, stops, demands, time windows, and straight lines or a table: on random problems of four stops, two depots and two kinds of vehicle, the plan costs what the cheapest of all plans costs, and there is no plan when none exists.
 - [ ] (M33) Both benchmarks pass.
-- [ ] (M33) A plan never breaks a limit, whatever the sizes of the numbers.
+- [ ] (M33) A plan never breaks a limit, whatever the sizes of the numbers, and hundreds of stops with a cost for each vehicle get a plan.
 - [ ] (M33) The same seed gives the same plan when the search ends by steps; a cancel ends it.
 - [ ] (M33, needs M35) A `routing` model loads, checks, edits and runs, and every refused model gives an issue with its place.
 - [ ] (M33, needs M35) The API and the MCP tool give the same answer, by a parity test.

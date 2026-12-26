@@ -2,16 +2,13 @@
 (``docs/specs/domains/routing.md``; #627)."""
 
 import math
-from fractions import Fraction
 from typing import Any
 
 import numpy as np
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
-from ithax.engines.routing.problem import LARGEST, SMALLEST, Depot, Problem, Stop, Vehicle
-from ithax.engines.routing.whole import FIXED_STEPS, PRICE_STEPS, STEPS, whole
+from ithax.engines.routing.problem import Depot, Problem, Stop, Vehicle
+from ithax.engines.routing.whole import DEAREST, MOST_PENALTY, STEPS, whole
 
 DEPOT = Depot("depot")
 VAN = Vehicle("van", "depot", "depot")
@@ -106,56 +103,82 @@ def test_the_prices_share_one_unit_of_money() -> None:
 
 
 def test_a_price_is_never_rounded_to_nothing() -> None:
-    v = whole(problem(vehicles=van(distance_cost=1, time_cost=1e-9, fixed_cost=1e12, speed=1)))
-    assert v.vehicles[0].distance_cost == PRICE_STEPS and v.vehicles[0].time_cost == 1
-    assert v.vehicles[0].fixed_cost == FIXED_STEPS
-    alone = whole(problem(vehicles=van(distance_cost=0, fixed_cost=1e12 / 3)))
-    assert alone.vehicles[0].distance_cost == 0 and alone.vehicles[0].fixed_cost > 0
+    (v,) = whole(
+        problem(vehicles=van(distance_cost=1, time_cost=1e-9, fixed_cost=1e12, speed=1))
+    ).vehicles
+    assert v.time_cost >= 1 and v.distance_cost > v.time_cost and v.fixed_cost > v.distance_cost
 
 
-def test_a_shift_shorter_than_a_unit_is_one_moment() -> None:
-    short = van(earliest=1e6, latest=1e6 + 1.23456789e-3, speed=1)
-    v = whole(problem(vehicles=short)).vehicles[0]
-    assert v.latest is not None and v.earliest <= v.latest
+def test_prices_that_share_no_unit_keep_their_proportions() -> None:
+    kinds = (
+        Vehicle(
+            "a", "depot", "depot", fixed_cost=1e9 / 3, distance_cost=0.7, time_cost=0.011, speed=3
+        ),
+        Vehicle(
+            "b", "depot", "depot", fixed_cost=1e8 / 3, distance_cost=0.1, time_cost=0.013, speed=3
+        ),
+    )
+    asked = problem((Stop("a", x=77.7, y=333.3),), kinds)
+    a, b = whole(asked).vehicles
+    assert a.fixed_cost / b.fixed_cost == pytest.approx(10, rel=1e-6)
+    assert a.distance_cost / b.distance_cost == pytest.approx(7, rel=0.01)
+
+
+def test_a_broken_limit_costs_more_than_it_saves_and_fits_64_bits() -> None:
+    """A thousand stops, with every limit and prices that share no unit."""
+    stops = tuple(
+        Stop(f"s{k}", demand=1 + k / 7, x=k * 7.77, y=k % 13, service=k / 3, latest=1e5 + k / 9)
+        for k in range(1000)
+    )
+    limits = {"capacity": 1e4 / 3, "max_distance": 1e5 / 7, "max_time": 1e5 / 9, "speed": 1.7}
+    numbers = whole(problem(stops, van(fixed_cost=150, distance_cost=0.0005, count=99, **limits)))
+    (v,) = numbers.vehicles
+    leg = v.distance_cost * int(numbers.distances.max())
+    assert numbers.penalty >= 2 * max(leg, v.fixed_cost)
+    for table in (numbers.distances, *numbers.times):
+        assert numbers.penalty * 2 * 1000 * int(table.max()) <= MOST_PENALTY
+    assert numbers.penalty * sum(numbers.demands) <= MOST_PENALTY
+
+
+def test_a_leg_past_every_limit_does_not_coarsen_the_unit() -> None:
+    ways = np.array([[0, 100, 1e9], [100, 0, 100], [100, 100, 0]])
+    stops = (Stop("a"), Stop("b"))
+    limited = whole(problem(stops, van(max_distance=600), distances=ways))
+    assert limited.distances.tolist() == [[0, 1, 12], [1, 0, 1], [1, 1, 0]]
+    assert (
+        whole(problem(stops, van(max_distance=0), distances=ways)).distances.min(
+            initial=9, where=ways > 0
+        )
+        > 0
+    )
+    free = whole(
+        problem(stops, (*van(max_distance=600), Vehicle("w", "depot", "depot")), distances=ways)
+    )
+    assert free.distances[0, 2] == STEPS
+
+
+def test_a_shift_with_no_whole_unit_in_it_is_not_used() -> None:
+    short = Vehicle(
+        "short", "depot", "depot", earliest=5e5 + 0.1234567, latest=5e5 + 0.2234567, speed=1
+    )
+    free = Vehicle("free", "depot", "depot", speed=1)
+    assert [
+        v.kind for v in whole(problem((Stop("a", earliest=9e5 + 1 / 3),), (short, free))).vehicles
+    ] == [1]
 
 
 def test_places_that_are_all_one_place() -> None:
     numbers = whole(problem((Stop("a"), Stop("b"))))
-    assert numbers.distances.max() == 0 and numbers.largest == 0 and numbers.dearest >= 1
+    assert numbers.distances.max() == 0 and numbers.penalty >= 1
 
 
-SIZES = st.one_of(st.just(0.0), st.floats(SMALLEST, LARGEST))
+def test_prices_of_ways_that_are_all_nothing_still_fit() -> None:
+    dear = van(fixed_cost=6e-7, distance_cost=2e11, time_cost=3e6, speed=1)
+    (v,) = whole(problem((Stop("a"),), dear)).vehicles
+    assert v.distance_cost <= DEAREST and v.fixed_cost >= 1
 
 
-@given(
-    way=SIZES,
-    clock=st.lists(SIZES, min_size=3, max_size=3),
-    limits=st.lists(st.none() | SIZES, min_size=3, max_size=3),
-    speed=st.floats(SMALLEST, LARGEST),
-)
-def test_needs_are_rounded_up_and_limits_down_for_any_sizes(
-    way: float, clock: list[float], limits: list[float | None], speed: float
-) -> None:
-    """Whatever the sizes, a whole number stands for no less than a need and no more than a
-    limit, to a billionth of the largest number there."""
-    service, earliest, more = clock
-    stops = (Stop("a", x=way, service=service, earliest=earliest, latest=earliest + more),)
-    if earliest + more > LARGEST or way / speed > LARGEST:
-        return
-    capacity, max_distance, max_time = limits
-    asked = problem(
-        stops,
-        van(speed=speed, capacity=capacity, max_distance=max_distance, max_time=max_time),
-    )
-    numbers = whole(asked)
-    unit = float(numbers.clock)
-    noise = 1e-9 * STEPS * unit
-    opens, closes, spent = numbers.windows[0]
-    assert float(numbers.times[0][0, 1] * unit) >= way / speed - noise
-    assert spent * unit >= service - noise
-    if closes is not None:
-        assert opens <= closes and closes * unit <= earliest + more + noise
-    limit = numbers.vehicles[0].max_time
-    assert limit is None or (max_time is not None and limit * unit <= max_time + noise)
-    assert numbers.largest <= STEPS + 1
-    assert isinstance(numbers.clock, Fraction)
+def test_numbers_too_far_apart_for_one_unit_are_rounded() -> None:
+    """A third of a second beside the largest number there is."""
+    numbers = whole(problem((Stop("a", service=1 / 3, earliest=1e12),), van(speed=1)))
+    assert numbers.windows == ((STEPS, None, 1),)

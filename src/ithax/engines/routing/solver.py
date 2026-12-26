@@ -28,12 +28,6 @@ __all__ = ["PATIENCE", "TIME_LIMIT", "Outcome", "Stopped", "solve", "solver_vers
 PATIENCE = 10_000
 #: The seconds after which it ends in any case.
 TIME_LIMIT = 30.0
-#: PyVRP's own greatest penalty, 100,000, for each unit of the dearest leg of the problems it
-#: is tuned on (about 1,400 in CVRPLIB's set X).
-PENALTY = 70
-#: The largest a cost with its penalties may be, well inside 64 bits.
-LARGEST_COST = 2**60
-
 #: What PyVRP takes for no limit.
 UNLIMITED = 2**63 - 1
 
@@ -95,7 +89,8 @@ def _data(problem: Problem, numbers: Whole) -> ProblemData:
     ]
     everything = sum(numbers.demands)
     kinds = []
-    for vehicle, n in zip(problem.vehicles, numbers.vehicles, strict=True):
+    for n in numbers.vehicles:
+        vehicle = problem.vehicles[n.kind]
         kinds.append(
             VehicleType(
                 num_available=min(vehicle.count, len(clients)),
@@ -123,14 +118,6 @@ def _data(problem: Problem, numbers: Whole) -> ProblemData:
     )
 
 
-def _parameters(numbers: Whole) -> SolveParams:
-    """PyVRP's defaults, with its greatest penalty in step with what a leg costs here, and small
-    enough that a plan that breaks every limit still has a cost of 64 bits."""
-    broken = max(numbers.largest, 1) * 3 * (len(numbers.demands) + 1)
-    greatest = min(PENALTY * numbers.dearest, LARGEST_COST // broken)
-    return SolveParams(penalty=PenaltyParams(max_penalty=float(max(greatest, 1))))
-
-
 def solve(
     problem: Problem,
     *,
@@ -140,10 +127,16 @@ def solve(
     cancelled: Callable[[], bool] = lambda: False,
 ) -> Outcome:
     """The best plan PyVRP finds for ``problem``. The same ``seed`` gives the same plan when the
-    search ends by ``patience``. ``cancelled`` is asked before every step (under 0.2 s apart
-    at 1,000 stops). ``PlanBroken`` when the plan breaks the problem's own limits."""
+    search ends by ``patience``. ``cancelled`` is asked at the start and before every step; at
+    1,000 stops the first step comes within about half a second, the others about 0.2 s
+    apart at most.
+    ``PlanBroken`` when the plan breaks the problem's own limits."""
     until = _Until(patience, time_limit, cancelled)
+    if cancelled():
+        return Outcome(None, "cancelled", 0)
     numbers = whole(problem)
+    if not numbers.vehicles:  # no shift is long enough to plan with: there is nothing to try
+        return Outcome(None, "patience", 0)
     drawn = int(optimizer_generator(seed).integers(0, 2**32))
     with warnings.catch_warnings():
         # It has met its greatest penalty with no plan yet, which the outcome says.
@@ -154,21 +147,15 @@ def solve(
             seed=drawn,
             collect_stats=False,
             display=False,
-            params=_parameters(numbers),
+            params=SolveParams(penalty=PenaltyParams(max_penalty=float(numbers.penalty))),
         )
     assert until.reason is not None  # only ``until`` ends the search
     plan = None
     if result.is_feasible():
-        routes = [
-            (
-                route.vehicle_type(),
-                max(
-                    float(route.start_time() * numbers.clock),
-                    problem.vehicles[route.vehicle_type()].earliest,
-                ),
-                [activity.idx for activity in route if activity.is_client()],
-            )
-            for route in result.best.routes()
-        ]
+        routes = []
+        for route in result.best.routes():
+            kind = numbers.vehicles[route.vehicle_type()].kind
+            leaves = max(float(route.start_time() * numbers.clock), problem.vehicles[kind].earliest)
+            routes.append((kind, leaves, [a.idx for a in route if a.is_client()]))
         plan = plan_of(problem, routes)
     return Outcome(plan, until.reason, result.num_iterations)

@@ -11,10 +11,12 @@ from random import Random
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from ithax.engines.routing.plan import PlanBroken, plan_of
-from ithax.engines.routing.problem import Depot, Problem, Stop, Table, Vehicle
-from ithax.engines.routing.solver import solve, solver_version
+from ithax.engines.routing.problem import LARGEST, SMALLEST, Depot, Problem, Stop, Table, Vehicle
+from ithax.engines.routing.solver import Outcome, solve, solver_version
 
 
 def drive(problem: Problem, kind: int, order: tuple[int, ...], start: float) -> float | None:
@@ -227,6 +229,81 @@ def test_a_limit_met_exactly_is_kept() -> None:
     assert outcome.plan is not None and outcome.plan.distance == 2000
 
 
+@pytest.mark.parametrize(("count", "fixed"), [(300, 500), (500, 150)])
+def test_a_large_fleet_with_a_cost_for_each_van_has_a_plan(count: int, fixed: float) -> None:
+    """Far from the depot, an overloaded van saves a long way and a van (review of #627)."""
+    rng = Random(1)
+    stops = tuple(
+        Stop(f"s{k}", 1, 50_000 + rng.uniform(-3000, 3000), rng.uniform(-3000, 3000))
+        for k in range(count)
+    )
+    van = Vehicle(
+        "van", "depot", "depot", count=count, capacity=10, fixed_cost=fixed, distance_cost=0.0005
+    )
+    outcome = solve(Problem((Depot("depot"),), stops, (van,)), patience=300)
+    assert outcome.plan is not None
+    assert len(outcome.plan.routes) <= count / 10 * 1.1
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_prices_of_very_different_units_are_kept(seed: int) -> None:
+    """Times in whole minutes beside straight lines: a unit of time is a thousand of distance."""
+    rng = Random(seed)
+    stops = tuple(
+        Stop(f"s{k}", x=rng.uniform(0, 2e4), y=rng.uniform(0, 2e4), service=300, latest=28_800)
+        for k in range(4)
+    )
+    places = Problem((Depot("depot"),), stops, (Vehicle("any", "depot", "depot", speed=1),)).ways
+    times = np.ceil(places / 10 / 60) * 60
+    kinds = (
+        Vehicle("van", "depot", "depot", latest=28_800, distance_cost=0.0008, time_cost=0.005),
+        Vehicle("bike", "depot", "depot", latest=28_800, distance_cost=0.0001, time_cost=0.00501),
+    )
+    problem = Problem((Depot("depot"),), stops, kinds, places, times)
+    outcome = solve(problem, patience=1_500)
+    assert outcome.plan is not None
+    assert outcome.plan.cost == pytest.approx(cheapest(problem), rel=1e-6)
+
+
+def test_the_cheaper_of_two_very_dear_vehicles_is_used() -> None:
+    kinds = (
+        Vehicle("dear", "depot", "depot", fixed_cost=1e9),
+        Vehicle("cheap", "depot", "depot", fixed_cost=1e8, distance_cost=1.1),
+    )
+    outcome = solve(Problem((Depot("depot"),), (Stop("a", x=7.77, y=33.3),), kinds), patience=300)
+    assert outcome.plan is not None and outcome.plan.routes[0].vehicle == "cheap"
+
+
+def test_a_limit_far_below_the_longest_leg_is_kept() -> None:
+    ways = np.array([[0, 1.00000005, 1e6], [1.00000005, 0, 1e6], [1e6, 1e6, 0]])
+    kinds = (
+        Vehicle("short", "depot", "depot", max_distance=2, distance_cost=0.1),
+        Vehicle("long", "depot", "depot"),
+    )
+    outcome = solve(Problem((Depot("depot"),), (Stop("a"), Stop("b")), kinds, ways), patience=300)
+    assert outcome.plan is not None
+    assert [route.vehicle for route in outcome.plan.routes] == ["long"]
+
+
+def test_a_vehicle_with_too_short_a_shift_leaves_its_stops_to_another() -> None:
+    stops = (Stop("a", latest=1000000.2123457), Stop("b", x=1000, service=5))
+    kinds = (
+        Vehicle("v", "d", "d", earliest=1000000.6123457, latest=1000000.8, speed=1),
+        Vehicle("w", "e", "e", speed=1, latest=1000500),
+    )
+    outcome = solve(Problem((Depot("d"), Depot("e", x=1000)), stops, kinds), patience=300)
+    assert outcome.plan is not None
+    assert [route.vehicle for route in outcome.plan.routes] == ["w"]
+
+
+def test_no_vehicle_with_a_shift_to_plan_with_is_no_plan() -> None:
+    stop = Stop("a", earliest=9e5 + 1 / 3)
+    van = Vehicle(
+        "van", "depot", "depot", earliest=5e5 + 0.1234567, latest=5e5 + 0.2234567, speed=1
+    )
+    assert solve(Problem((Depot("depot"),), (stop,), (van,))) == Outcome(None, "patience", 0)
+
+
 def test_no_plan_when_a_stop_is_too_heavy() -> None:
     outcome = solve(small(capacity=3), patience=3_000)
     assert outcome.plan is None and outcome.stopped == "patience"
@@ -245,7 +322,8 @@ def test_a_search_ends_when_it_is_cancelled_or_out_of_time() -> None:
         return len(asked) > 5
 
     outcome = solve(small(), cancelled=cancelled)
-    assert outcome.stopped == "cancelled" and outcome.steps == 5
+    assert outcome.stopped == "cancelled" and outcome.steps == 4
+    assert solve(small(), cancelled=lambda: True) == Outcome(None, "cancelled", 0)
     assert solve(small(), time_limit=0).stopped == "time_limit"
 
 
@@ -285,3 +363,58 @@ def test_a_plan_with_too_many_vehicles_or_a_late_start_is_refused() -> None:
     )
     with pytest.raises(PlanBroken, match="the start at a is 100"):
         plan_of(late, [(0, 0.0, [0])])
+
+
+SIZES = st.one_of(st.just(0.0), st.floats(SMALLEST, LARGEST), st.sampled_from([0.1, 1.0, 60.0]))
+LIMITS = st.none() | SIZES
+
+
+@st.composite
+def problems(draw: st.DrawFn) -> Problem:
+    """Any problem that ``Problem`` takes: each number of any size it allows."""
+    stops = []
+    for k in range(draw(st.integers(1, 4))):
+        opens = draw(SIZES)
+        width = draw(LIMITS)
+        stops.append(
+            Stop(
+                f"s{k}",
+                demand=draw(SIZES),
+                x=draw(SIZES),
+                y=draw(SIZES),
+                service=draw(SIZES),
+                earliest=opens,
+                latest=None if width is None else min(opens + width, LARGEST),
+            )
+        )
+    kinds = []
+    for k in range(draw(st.integers(1, 2))):
+        opens = draw(SIZES)
+        closes = draw(st.none() | st.floats(SMALLEST, LARGEST))
+        kinds.append(
+            Vehicle(
+                f"v{k}",
+                "depot",
+                "depot",
+                count=draw(st.integers(1, 3)),
+                capacity=draw(LIMITS),
+                earliest=opens,
+                latest=closes if closes is None or closes > opens else None,
+                max_distance=draw(LIMITS),
+                max_time=draw(LIMITS),
+                fixed_cost=draw(SIZES),
+                distance_cost=draw(st.floats(SMALLEST, LARGEST)),
+                time_cost=draw(SIZES),
+                speed=draw(st.floats(SMALLEST, LARGEST)),
+            )
+        )
+    return Problem((Depot("depot"),), tuple(stops), tuple(kinds))
+
+
+@settings(deadline=None)
+@given(problem=problems())
+def test_a_plan_never_breaks_a_limit_whatever_the_sizes(problem: Problem) -> None:
+    """``solve`` drives each route again and raises ``PlanBroken`` when a limit is broken."""
+    outcome = solve(problem, patience=40)
+    if outcome.plan is not None:
+        assert math.isfinite(outcome.plan.cost)
