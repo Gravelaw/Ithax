@@ -147,7 +147,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 ## Running
 
-- **The Run button** is in the top bar, beside the experiment picker (from M21c in "Run options", below; the model's experiments by id; default `base` or the first). Ctrl+Enter does the same from anywhere in the project. It sends `POST /v1/projects/{pid}/runs` with `experiment_id`, then opens the Run monitor. For an optimization model there is no experiment picker and no `experiment_id` (spec 3).
+- **The Run button** is in the top bar, beside "Run options" (below), which has the experiment picker (the model's experiments by id; default `base` or the first). Ctrl+Enter does the same from anywhere in the project. It sends `POST /v1/projects/{pid}/runs` with `experiment_id`, then opens the Run monitor. For an optimization model there is no experiment picker and no `experiment_id` (spec 3).
 - **Disabled while errors exist, with the reason shown** (spec 3). Beside the disabled button a visible text says why: "2 errors. Fix them to run.", or "At least 2 errors. Fix them to run." for a list that was cut (#702). The text is a link that focuses the problems list. The reason is never only in a tooltip, because a disabled button cannot take keyboard focus.
 - **Also disabled,** with its reason, while a write is unsaved ("Saving…") or while validation is pending ("Checking…"), so a run never starts on a model the user has not seen validated.
 - **Pointer over a disabled Run** **(owner review choice 9):** the "not allowed" pointer (a circle with a line through it) when errors block the run, with a tooltip repeating the reason; the "progress" pointer (arrow with a spinner) while saving or checking, since Run is about to be ready. The visible reason text stays, because keyboard and touch users never see the pointer.
@@ -155,7 +155,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 - **Warnings do not disable Run** (spec 1: "Errors block a run. Warnings do not").
 - **If the service refuses the run** with 422 (errors appeared since the last validation) or E172 (target unavailable), the issues go into the problems list and a one-line notice says the run did not start.
 
-- **Run options** (#1064, M21c). A button beside Run, "Run options", opens the experiment, the fidelity and "Run on", each only where the domain has it (a plan has "Run on" alone); it closes with Escape, with a press outside it, or by its button, and gives the focus back. Its name says the experiment chosen when it is not the first.
+- **Run options** (#1064). A button after Run, "Run options", opens the experiment, the fidelity and "Run on", each only where the domain has it (a plan has "Run on" alone, and no button without a remote host); it closes with Escape, with a press outside it, as the focus leaves it, or by its button, and Escape gives the focus back. It is a caret, and says in words what is not as usual: an experiment other than the default, a sketch, a remote host.
 
 ## Panes over the drawing
 

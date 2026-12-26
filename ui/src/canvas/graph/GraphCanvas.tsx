@@ -66,7 +66,7 @@ import { AfterRunBar, type RanMark, ranMarks, ranWords } from "../AfterRun";
 import { lock } from "../busy";
 import type { Carried } from "../carry";
 import { DeleteDialog, deleted } from "../Dialogs";
-import { ExperimentPicker, experimentShown } from "../ExperimentPicker";
+import { experimentShown } from "../ExperimentPicker";
 import { roomOf } from "../fit";
 import { useFitOnce } from "../fitOnce";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../frame";
@@ -92,7 +92,8 @@ import { Palette } from "../Palette";
 import { type AskedParameter, issueField } from "../Parameters";
 import { ProblemsList } from "../ProblemsList";
 import { type EditPlan, editsWrite } from "../plans";
-import { RunTargetPicker, targetSent, useRunTarget } from "../RunTarget";
+import { RunOptions } from "../RunOptions";
+import { targetSent, useRunTarget } from "../RunTarget";
 import type { Change } from "../review";
 import { type Box, lineRoom } from "../room";
 import { type PanelActions, type Selection, SidePanel } from "../SidePanel";
@@ -1168,18 +1169,18 @@ export function GraphCanvas({
       redo={redo}
       keys
     >
-      <ExperimentPicker
-        listed={choices}
-        shown={chosenExperiment || undefined}
-        onChoose={setExperiment}
-      />
-      {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
-      <RunTargetPicker choice={where} model={model} />
       <RunButton
         state={state}
         {...(chosen === undefined ? {} : { what: runsText(model, chosen) })}
         onRun={run}
       />
+      <RunOptions
+        model={model}
+        experiments={{ listed: choices, shown: chosen?.id, onChoose: setExperiment }}
+        where={where}
+      >
+        {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
+      </RunOptions>
     </ModelTools>
   );
 

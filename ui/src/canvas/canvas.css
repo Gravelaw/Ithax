@@ -37,6 +37,7 @@
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .save-state {
@@ -91,6 +92,37 @@
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+}
+
+/* The run's options lie under their button, over the drawing and its panes. */
+.run-options {
+  position: relative;
+}
+
+.run-options-button {
+  min-width: 2.25rem;
+  justify-content: center;
+}
+
+.run-options-list {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--space-4));
+  padding: var(--space-4);
+  border: 1px solid var(--overlay-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+}
+
+.run-options-list .experiment-picker {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
 }
 
 .primary.run[aria-disabled="true"] {

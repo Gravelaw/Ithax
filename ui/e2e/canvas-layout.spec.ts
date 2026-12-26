@@ -45,8 +45,8 @@ function tools(page: Page): Locator[] {
   return [
     bar.getByRole("button", { name: "Undo" }),
     bar.getByRole("button", { name: "Redo" }),
-    bar.getByRole("combobox", { name: "Experiment" }),
-    bar.getByRole("button", { name: "Run" }),
+    bar.getByRole("button", { name: "Run", exact: true }),
+    bar.getByRole("button", { name: "Run options" }),
   ];
 }
 

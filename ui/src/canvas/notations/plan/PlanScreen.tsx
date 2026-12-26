@@ -25,7 +25,8 @@ import { useModelKeys } from "../../modelKeys";
 import { ProblemsList } from "../../ProblemsList";
 import { editsWrite } from "../../plans";
 import { ReviewList } from "../../ReviewParts";
-import { RunTargetPicker, targetSent, useRunTarget } from "../../RunTarget";
+import { RunOptions } from "../../RunOptions";
+import { targetSent, useRunTarget } from "../../RunTarget";
 import { type CanvasSession, marksOf, type SessionState } from "../../session";
 import { RunButton, useRun, WAIT } from "../../Toolbar";
 import { planCommit } from "../../waiting";
@@ -167,8 +168,8 @@ export function PlanScreen({
       redo={redo}
       keys
     >
-      <RunTargetPicker choice={where} model={model} />
       <RunButton state={state} onRun={run} />
+      <RunOptions model={model} where={where} />
     </ModelTools>
   );
 

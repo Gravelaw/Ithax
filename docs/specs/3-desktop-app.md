@@ -754,10 +754,11 @@ Each notation has its own rule below.
   The palette lists the component types of `GET /v1/schema` whose `domain` is the model's, so it never offers a type of another domain.
   A domain is named in one place in the interface, the list of notations; the screens ask it, and none compares a domain's name itself.
 - **Views.** A notation has one view or more of the same model, with a switch when there are several: the graph of a `process`, `system_dynamics` or `agent` model; the Table and the Diagram of an `optimization` model; the outline of a domain without a notation.
-  The top bar (the save state, Undo and Redo, the changes to review, the experiment picker until M21c and then "Run options", Run), the side panel, the problems list and the notices are the same in every view of every domain.
+  The top bar (the save state, Undo and Redo, the changes to review, Run and its "Run options"), the side panel, the problems list and the notices are the same in every view of every domain.
   The drawing takes the whole Model screen, at least 85% of the window at 1,280 × 800 and 1,920 × 1,080 while nothing is selected (#1064, M21c: built for a drawn model, planned for a plan and the outline; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`).
   What else the screen shows lies over the drawing and never beside it, so that nothing that opens or closes changes the drawing's size: the block types, as a strip of icons 52 px wide that opens to their names; the side panel, while something is selected, a lesson or a review is open, or the project's name in the top bar is chosen, which shows the model; the problems list, while there are problems; the answer card, after a run; and the minimap, while part of the drawing is outside the view.
-  From M21c the experiment, the fidelity and "Run on" are chosen under "Run options" beside Run, each only where the model's domain has it: a plan has "Run on" alone.
+  The experiment, the fidelity and "Run on" are chosen under "Run options" beside Run, each only where the model's domain has it: a plan has "Run on" alone, and no "Run options" while there is no remote host.
+  The button says what the next run has that is not as usual: an experiment other than the default, a sketch, a remote host.
   An item that is selected or takes the keyboard focus is moved clear of what lies over the drawing.
   Until "Your numbers" is built (spec 4, M21c), the Build form's "No, I will estimate" opens a `process` project with the model shown in the side panel; from then the sheet's "Open the model" does.
   From M21c the outline has no strip, and its details panel shows only while a row is selected.
@@ -840,7 +841,7 @@ Each notation has its own rule below.
   The list holds 25 issues at a time, and so does the Parameters panel its parameters, which with more than 25 has a filter by id; an entry about a parameter turns to it and focuses the field it names, and a parameter just added is turned to (M23i, #752).
 - **Run.** Disabled while errors exist, or while a write or validation is pending, with the reason shown (owner design review, choice 9; AKS-136); and while the last validation gives W204, a `process` model with no blocks, with the reason "Add a block to run the model."
   Validation gives W204 only for a `process` model, and an empty `system_dynamics` or `agent` model loads with no issue ("Endpoints"), so for those the interface holds Run back itself while the model has no components, whatever validation says, with the reason in its notation's words ("Add a stock to run the model.", "Add a population to run the model.").
-  Run sends the experiment chosen in the top bar (from M21c under "Run options") for every domain that has experiments, and none for an `optimization` model or a chain.
+  Run sends the experiment chosen under "Run options" for every domain that has experiments, and none for an `optimization` model or a chain.
   The blank canvas shows a short guide to the first block (#95; owner decision #188, option A).
   W204 is not in the run response; carrying warnings there is deferred to #191 (Phase 3).
 - **Rename.** Changing a component's id updates its connections and any references to it or to its metrics, in every domain: the side panel's Id field sends `rename_component`, and the service rewrites each connection end, each setting that names the component and each expression that names it.
@@ -1069,7 +1070,7 @@ None is built yet: each says its milestone, and until then the screens do as the
 How the last three screens work (AKS-138, owner to confirm).
 The rules of "Canvas behaviour", Save, hold for every request that changes something: one at a time per screen, the controls that would send another inert while it awaits its answer, a refused one shown as the service's issue objects; every action is computed from what is shown; an answer to a read that an action or a newer read overtook is set aside and asked for again; nothing is queued, kept for later or held only in the interface.
 
-- **Starting a run.** The Canvas's Run sends `POST .../runs` with the experiment chosen in the top bar (from M21c under "Run options") for a `process` model and no `experiment_id` for an `optimization` model, under the Canvas's Run rule.
+- **Starting a run.** The Canvas's Run sends `POST .../runs` with the experiment chosen under "Run options" for a `process` model and no `experiment_id` for an `optimization` model, under the Canvas's Run rule.
   The Experiment screen's Run sends the experiment shown; pressed while the model is saved or checked it starts nothing and says so, together with a notice still shown that a typed value was not saved, and its count of errors goes to the Canvas, which lists them (M23i, #695).
   While the request awaits its answer, Run is unavailable.
   A `202` opens the Run monitor at the new run (`#/monitor/<pid>/<run id>`); a refusal (the 422 of a model with errors, E172, a 400) shows the service's issues on the Canvas and starts nothing.

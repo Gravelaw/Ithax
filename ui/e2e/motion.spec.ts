@@ -300,7 +300,7 @@ test("a zoom or a centring that comes during a glide starts from where the glide
 test("a finished run's results arrive as a card", async ({ page, service }) => {
   await open(page, service, "full", { broken: false });
   await page.locator(".project").first().click();
-  const run = page.getByRole("banner").getByRole("button", { name: "Run" });
+  const run = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
   await expect(run).not.toHaveAttribute("aria-disabled", "true");
   await run.click();
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });

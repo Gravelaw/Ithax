@@ -358,3 +358,31 @@ test("a refit waits while a button is down, and for no release that never comes"
   await page.mouse.move(400, 500);
   await expect.poll(view).not.toBe(before);
 });
+
+for (const textSize of [100, 200]) {
+  test(`the run's options open over the drawing at ${textSize}% text`, async ({
+    page,
+    service,
+  }, info) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, service, { template: "clinic_patient_flow", textSize });
+    const button = page.getByRole("button", { name: "Run options" });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const options = page.getByRole("group", { name: "Run options" });
+    await expect(options).toBeInViewport({ ratio: 1 });
+    await expect(options.getByRole("combobox", { name: "Experiment" })).toBeVisible();
+    await options.getByRole("combobox", { name: "Fidelity" }).selectOption("sketch");
+    await expect(button).toHaveText("Sketch");
+    await page.screenshot({ path: info.outputPath("options.png") });
+    const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+    expect(violations).toEqual([]);
+    // Escape belongs to the options first; a press on the drawing closes them too.
+    await page.keyboard.press("Escape");
+    await expect(options).toBeHidden();
+    await expect(button).toBeFocused();
+    await button.click();
+    await page.locator(".react-flow__pane").click({ position: { x: 500, y: 40 } });
+    await expect(options).toBeHidden();
+  });
+}

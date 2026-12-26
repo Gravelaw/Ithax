@@ -246,7 +246,7 @@ export interface GraphNotation {
   hasRunMarks?: boolean;
   /** The guide on an empty canvas. */
   Blank: ReactComponent;
-  /** What the domain adds to the top bar, before Run. */
+  /** What the domain adds to the run's options. */
   Tools?: ReactComponent<{
     model: Model;
     readOnly: boolean;

@@ -9,14 +9,15 @@ import type { ApiClient } from "../../api/client";
 import type { ComponentType, Model, Project } from "../../api/types";
 import type { Route } from "../../app/router";
 import { Pane } from "../../panes/Pane";
-import { ExperimentPicker, experimentShown } from "../ExperimentPicker";
+import { experimentShown } from "../ExperimentPicker";
 import { ModelFrame } from "../ModelFrame";
 import { experiments, issueComponent } from "../model";
 import { useModelKeys } from "../modelKeys";
 import { notationOf } from "../notations/registry";
 import { ProblemsList } from "../ProblemsList";
 import { MarkChip } from "../ReviewParts";
-import { RunTargetPicker, targetSent, useRunTarget } from "../RunTarget";
+import { RunOptions } from "../RunOptions";
+import { targetSent, useRunTarget } from "../RunTarget";
 import { type Change, changeKind } from "../review";
 import { type CanvasSession, marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun } from "../Toolbar";
@@ -127,13 +128,14 @@ export function OutlineScreen({
       )}
       tools={({ state: now }) => (
         <>
-          {notation.noExperiments === null ? (
-            <>
-              <ExperimentPicker listed={listed} shown={shown} onChoose={setExperiment} />
-              <RunTargetPicker choice={where} model={model} />
-            </>
-          ) : null}
           <RunButton state={now} onRun={run} />
+          {notation.noExperiments === null ? (
+            <RunOptions
+              model={model}
+              experiments={{ listed, shown, onChoose: setExperiment }}
+              where={where}
+            />
+          ) : null}
         </>
       )}
       onShow={showChange}
