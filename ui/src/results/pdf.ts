@@ -21,7 +21,8 @@ export interface Paragraph {
   page?: boolean;
 }
 
-/** A table, as wide as the page allows; its head is on every page it runs on to. */
+/** A table, as wide as the page allows; its head is on every page it runs on to, and a row taller
+ * than a page goes on over the next. */
 export interface Table {
   rows: readonly (readonly string[])[];
   head?: readonly string[];
@@ -55,6 +56,8 @@ const LINE = 1.35;
 /** Between a cell's text and the next column, and above and below it. */
 const GUTTER = 12;
 const CELL = 3;
+/** The least part of a tall row that is put on a page: three lines. */
+const LEAST_PART = 3 * TABLE_SIZE * LINE + 2 * CELL;
 
 /** What stands for a character that the font may lack. */
 const PLAIN: Readonly<Record<string, string>> = {
@@ -67,6 +70,10 @@ const PLAIN: Readonly<Record<string, string>> = {
   µ: "u",
   μ: "u",
   "\t": " ",
+  "\u2011": "-",
+  "\u202f": " ",
+  "≠": "!=",
+  "∞": "infinity",
 };
 
 /** A glyph of one of a face's files. */
@@ -87,7 +94,8 @@ function find(character: string, face: readonly PdfFont[]): Glyph | null {
 
 /** The glyphs that write `text`. */
 export function glyphsOf(text: string, face: readonly PdfFont[]): Glyph[] {
-  return [...text].flatMap((character) => {
+  // A letter and its accent as one character, which the font has.
+  return [...text.normalize("NFC")].flatMap((character) => {
     const own = find(character, face);
     if (own !== null) return [own];
     return [...(PLAIN[character] ?? "?")].flatMap((plain) => find(plain, face) ?? []);
@@ -108,25 +116,37 @@ export function wrap(
   face: readonly PdfFont[],
 ): string[] {
   // A column just as wide as its text is not to be missed by a rounding.
-  const fits = (tried: string) => textWidth(tried, size, face) <= width + 0.01;
+  const most = width + 0.01;
+  // Each character is measured once, so that a long text without spaces costs no more than another.
+  const known = new Map<string, number>();
+  const widthOf = (character: string) => {
+    const found = known.get(character) ?? textWidth(character, size, face);
+    known.set(character, found);
+    return found;
+  };
   const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
+  for (const paragraph of text.normalize("NFC").split(/\r\n|\r|\n/)) {
     let line = "";
+    let used = 0;
     for (const word of paragraph.split(" ")) {
-      const tried = line === "" ? word : `${line} ${word}`;
-      if (fits(tried)) {
-        line = tried;
+      const characters = [...word];
+      const whole = characters.reduce((sum, character) => sum + widthOf(character), 0);
+      const before = line === "" ? 0 : used + widthOf(" ");
+      if (before + whole <= most) {
+        line = line === "" ? word : `${line} ${word}`;
+        used = before + whole;
         continue;
       }
       if (line !== "") lines.push(line);
-      let rest = [...word];
-      while (rest.length > 1 && !fits(rest.join(""))) {
-        let cut = rest.length - 1;
-        while (cut > 1 && !fits(rest.slice(0, cut).join(""))) cut -= 1;
-        lines.push(rest.slice(0, cut).join(""));
-        rest = rest.slice(cut);
+      [line, used] = ["", 0];
+      for (const character of characters) {
+        if (line !== "" && used + widthOf(character) > most) {
+          lines.push(line);
+          [line, used] = ["", 0];
+        }
+        line += character;
+        used += widthOf(character);
       }
-      line = rest.join("");
     }
     lines.push(line);
   }
@@ -278,16 +298,33 @@ class Layout {
       });
     };
     const top = head === undefined ? null : cells("head", head);
+    const header = top === null ? 0 : heightOf(top);
+    const most = PAGE_HEIGHT - MARGIN - this.bottom - header;
     const first = rows[0] === undefined ? 0 : heightOf(cells("row", rows[0]));
     if (top !== null) {
-      if (!this.has(heightOf(top) + first)) this.turn();
+      if (!this.has(header + (first > most ? LEAST_PART : first))) this.turn();
       draw("head", top);
     }
+    const next = () => {
+      this.turn();
+      if (top !== null) draw("head", top);
+    };
     for (const row of rows) {
-      const lines = cells("row", row);
-      if (!this.has(heightOf(lines)) && this.page.length > 0) {
-        this.turn();
-        if (top !== null) draw("head", top);
+      let lines = cells("row", row);
+      if (heightOf(lines) <= most) {
+        if (!this.has(heightOf(lines)) && this.page.length > 0) next();
+      } else {
+        if (!this.has(LEAST_PART)) next();
+        while (!this.has(heightOf(lines))) {
+          // bound: each part takes three lines or more
+          const fit = Math.floor((this.y - this.bottom - 2 * CELL) / (TABLE_SIZE * LINE));
+          draw(
+            "row",
+            lines.map((column) => column.slice(0, fit)),
+          );
+          lines = lines.map((column) => column.slice(fit));
+          next();
+        }
       }
       draw("row", lines);
     }

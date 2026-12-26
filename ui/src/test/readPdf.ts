@@ -15,7 +15,7 @@ export interface PageText {
   fonts: { name: string; isEmbedded: boolean }[];
   /** The width and height in points of each picture drawn. */
   pictures: { width: number; height: number }[];
-  items: { str: string; x: number; width: number }[];
+  items: { str: string; x: number; y: number; width: number }[];
 }
 
 export async function readPdf(bytes: Uint8Array): Promise<PageText[]> {
@@ -33,7 +33,14 @@ export async function readPdf(bytes: Uint8Array): Promise<PageText[]> {
       const page = await document.getPage(number);
       const content = await page.getTextContent();
       const items = content.items.flatMap((item) =>
-        "str" in item ? [{ str: item.str, x: item.transform[4] as number, width: item.width }] : [],
+        "str" in item
+          ? [
+              {
+                ...{ str: item.str, width: item.width },
+                ...{ x: item.transform[4] as number, y: item.transform[5] as number },
+              },
+            ]
+          : [],
       );
       pages.push({
         text: items

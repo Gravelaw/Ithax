@@ -56,6 +56,16 @@ describe("the report's charts", () => {
     expect(many?.rem).toBeLessThanOrEqual(40);
   });
 
+  it("lead with the longest wait of any option (review)", () => {
+    const wait = (mean: number) => ({ mean, half_width: 1, unit: "s", n: 30 });
+    const option = (a: number, b: number) => ({
+      set: {},
+      metrics: { "a.wait.mean": wait(a), "b.wait.mean": wait(b) },
+    });
+    const scenarios = { before: option(60, 30), after: option(10, 90) };
+    expect(mainMeasures({ ...lineSummary(), scenarios })).toEqual(["b.wait.mean"]);
+  });
+
   it("lead with the longest wait", () => {
     expect(mainMeasures(stations(5))).toEqual(["s4.wait.mean"]);
     expect(mainMeasures({})).toEqual([]);

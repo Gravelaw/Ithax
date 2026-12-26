@@ -27,8 +27,12 @@ const MODEL: Model = {
   ],
   experiments: [
     { id: "other", scenarios: [{ id: "faster", set: { weld_time: "9 min" } }] },
-    { id: "base", scenarios: [{ id: "faster", set: { weld_time: "1.5 min" } }] },
+    {
+      ...{ id: "base", length: "8 h", replications: 30 },
+      scenarios: [{ id: "faster", set: { weld_time: "1.5 min" } }],
+    },
   ],
+  connections: [{ from: "weld", to: "exit" }],
   time_unit: "h",
   constraints: [{ id: "short", metric: "weld.wait.mean", op: "<=", value: "5 min" }],
 };
@@ -111,7 +115,7 @@ describe("what was modelled", () => {
     const many = ran({ ...lineSummary(), scenarios });
     expect(modelledRows(many).at(-1)).toEqual(["Other options", "3 more, under Inputs"]);
     const lines = texts(inputBlocks(many, false));
-    expect(lines).toContain("o8 | weld_time 60 (the model has 1.8 min)");
+    expect(lines).toContain("o8 | weld_time 60 in SI units (the model has 1.8 min)");
     expect(lines.some((line) => line.startsWith("o7 |"))).toBe(false);
   });
 });
@@ -127,6 +131,9 @@ describe("the inputs", () => {
     expect(lines).toContain("exit | Sink |  | ");
     expect(lines).toContain("short | metric weld.wait.mean, op <=, value 5 min");
     expect(lines).toContain("Time unit | h");
+    expect(lines).toContain("weld | exit");
+    expect(lines).toContain("Length | 8 h");
+    expect(lines).toContain("Replications | 30");
     expect(lines.join()).not.toMatch(/format_version|0\.23|changed since/);
   });
 

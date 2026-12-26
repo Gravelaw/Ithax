@@ -39,14 +39,15 @@ const FLAT = 18;
 const TALLEST = 40;
 
 /** The measures that say most of a simulation, three at most: of each kind that a headline names
- * the largest, as the longest wait is the one to look at; else the first. */
+ * the largest in any option, as the longest wait is the one to look at; else the first. */
 export function mainMeasures(summary: Summary): string[] {
-  const metrics = scenariosOf(summary)[0]?.metrics ?? [];
+  const metrics = scenariosOf(summary).flatMap((option) => option.metrics);
   const chosen = KEY_MEASURES.flatMap((end) => {
     const alike = metrics.filter(([name, { mean }]) => name.endsWith(end) && mean !== null);
     return alike.sort(([, a], [, b]) => (b.mean ?? 0) - (a.mean ?? 0)).slice(0, 1);
   });
-  return (chosen.length > 0 ? chosen : metrics).slice(0, 3).map(([name]) => name);
+  const names = new Set((chosen.length > 0 ? chosen : metrics).map(([name]) => name));
+  return [...names].slice(0, 3);
 }
 
 /** The charts of a run, its answer's first; `repeats` are the rows of its `replications`. */

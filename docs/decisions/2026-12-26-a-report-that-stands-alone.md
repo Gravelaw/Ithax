@@ -28,6 +28,10 @@ where they come from.
 5. "Where it comes from" is the input's `description` in the model, the one place a model has for
    it. An input without one says "not given", so that the gap can be seen.
 
+6. The report waits for the repeat runs, so that it does not depend on when the button is pressed.
+   A run whose numbers hang on its simulation step (W212) has no numbers and no chart on the first
+   page; they are in full after it.
+
 ## Consequences
 
 The chart code loaded with the first chart grows by about 13 KB, for the canvas renderer. A text in

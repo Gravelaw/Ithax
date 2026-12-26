@@ -184,6 +184,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
     expect(isEmbedded).toBe(true);
   }
   expect(read[0]?.pictures).toHaveLength(1);
+  expect(pages[0]).toContain("Each repeat run: till: average wait");
   expect(pages[0]).toContain("The main numbers");
   expect(pages[0]).toContain("What was modelled Run length 8.75 d, of which the first 10 h settle");
   expect(pages.at(-1)).toContain("till Server Capacity tills Service exponential, mean 1.5 min");
@@ -558,7 +559,8 @@ test("the report of a model over time has its chart over time (issue 270)", asyn
   const pages = await readPdf(readFileSync(pdf.path));
   expect(pages[0]?.text).toContain("Over time: ");
   expect(pages[0]?.pictures).toHaveLength(1);
-  expect(pages.at(-1)?.text).toContain("infusion_rate 10 any not given");
+  const told = pages.map(({ text }) => text).join(" ");
+  expect(told).toContain("infusion_rate 10 any not given");
 });
 
 test("an optimization model's run shows the best plan", async ({ page, service }) => {

@@ -15,23 +15,24 @@ import { reportBlocks } from "./report";
 import { mainMeasures, type ReportChart, reportCharts, timeChart } from "./reportCharts";
 import { reportFaces } from "./reportFonts";
 import { FIRST_PAGE_OPTIONS, inputBlocks, modelledRows, type Ran } from "./reportInputs";
-import { footerOf, isPlan, noiseOf, scenariosOf, solutionOf } from "./summary";
+import { dependsOnStep, footerOf, isPlan, noiseOf, scenariosOf, solutionOf } from "./summary";
 
 export interface Report {
   client: ApiClient;
   run: Run;
   body: SummaryBody;
-  /** The rows of the run's `replications`; `null` where it has none, or they were not read. */
-  repeats: readonly TableRow[] | null;
+  /** The reading of the run's `replications`, which the report waits for; `null` for a plan. */
+  repeats: Promise<ApiResult<TableRow[]>> | null;
   isColourBlindSafe: boolean;
 }
 
 export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>> {
   const { client, run, body, repeats, isColourBlindSafe } = report;
   const { summary, findings, issues } = body;
-  const [faces, answer] = await Promise.all([
+  const [faces, answer, read] = await Promise.all([
     reportFaces().catch(() => null),
     client.getRunModel(run.run_id),
+    repeats,
   ]);
   // The fonts come from the service, as the page does: without them it is gone.
   if (faces === null) return { kind: "failed", status: 0, reason: "unreachable" };
@@ -49,11 +50,16 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
       ...note,
     ];
   };
-  const charts = reportCharts(summary, repeats);
+  const charts = reportCharts(summary, read?.kind === "ok" ? read.data : null);
   if (charts.length === 0 && !isPlan(summary)) charts.push(...(await overTime(client, run.run_id)));
-  const [first, ...others] = charts;
+  // Where the numbers hang on the simulation step the first page gives none (W212).
+  const [first, ...others] = dependsOnStep(summary) ? [undefined, ...charts] : charts;
   const rest: Block[] = [];
-  for (const chart of others) rest.push(...(await drawn(chart)));
+  if (read !== null && read.kind !== "ok") {
+    const text = "The repeat runs could not be read, so their chart is not here.";
+    rest.push({ text, size: 11, before: 4 });
+  }
+  for (const chart of others) if (chart !== undefined) rest.push(...(await drawn(chart)));
   const blocks = reportBlocks(summary, findings, issues, [
     ...mainNumbers(body),
     { text: "What was modelled", size: 14, bold: true, before: 12, keep: true },
@@ -94,6 +100,7 @@ export function mainNumbers({ summary, findings }: SummaryBody): Block[] {
     rows.push(["This plan reaches", reached], ["Status", status]);
     return [heading("The plan"), { rows, before: 4 }];
   }
+  if (dependsOnStep(summary)) return [];
   const scenarios = scenariosOf(summary);
   const names = mainMeasures(summary);
   if (names.length === 0) return [];

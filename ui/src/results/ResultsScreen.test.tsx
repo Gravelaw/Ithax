@@ -1165,6 +1165,31 @@ describe("exports", () => {
     expect(fake.requested("GET", "/v1/projects/p1/export")).toHaveLength(1);
   });
 
+  it("waits for the repeat runs, and gives no main numbers that hang on the step (review)", async () => {
+    vi.stubGlobal("fetch", fetchFont);
+    const warned = {
+      code: "W212",
+      severity: "warning",
+      message: "The step is too long.",
+      path: "",
+    };
+    const summary = { ...lineSummary(), warnings: [warned] };
+    const table = `GET /v1/runs/${RID}/tables/replications`;
+    const fake = service(summary, []).answer(table, REPLICATIONS);
+    const release = fake.hold(table);
+    const { user } = show(fake);
+    await user.click(await screen.findByRole("button", { name: "Export PDF" }));
+    act(release);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const file = saved[0]?.blob;
+    if (file === undefined) throw new Error("no PDF");
+    const pages = await readPdf(new Uint8Array(await file.arrayBuffer()));
+    expect(pages[0]?.text).not.toContain("The main numbers");
+    expect(pages[0]?.pictures).toHaveLength(0);
+    expect(pages.map(({ text }) => text).join(" ")).toContain("Each repeat run: ");
+    vi.unstubAllGlobals();
+  });
+
   it("says that the service cannot be reached when the report's fonts are not read", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("no answer")));
     const { user } = show(service());

@@ -21,7 +21,8 @@ const MOST_TEXT = 240;
 /** The most options that the first page describes. */
 export const FIRST_PAGE_OPTIONS = 8;
 
-/** The parts of a model that have a table of their own or say nothing of its inputs. */
+/** The parts of a model that have a table of their own or say nothing of its inputs, as where it
+ * ran. */
 const APART = new Set([
   ...["format_version", "meta", "domain", "ui", "run", "experiments"],
   ...["parameters", "components", "connections"],
@@ -101,24 +102,29 @@ export function modelledRows({ summary, model, experiment }: Ran): string[][] {
 /** What option `id` changes of the model: "tills 2 (the model has 1)". */
 function changesText(ran: Ran, id: string): string {
   const before = new Map(parameters(ran.model));
-  const changes = Object.entries(setOf(ran, id)).map(([name, value]) => {
+  const { set, isTyped } = setOf(ran, id);
+  const changes = Object.entries(set).map(([name, value]) => {
     const held = before.get(name)?.value;
     const was = held === undefined ? "" : ` (the model has ${inputText(held)})`;
-    return `${name} ${inputText(value)}${was}`;
+    const unit = isTyped || !isNumber(value) ? "" : " in SI units";
+    return `${name} ${inputText(value)}${unit}${was}`;
   });
   return changes.length === 0 ? "the model as it is" : changes.join(", ");
 }
 
 /** What option `id` sets, as it was typed in the experiment; else the summary's, in SI units. */
-function setOf({ summary, model, experiment }: Ran, id: string): Record<string, unknown> {
+function setOf(
+  { summary, model, experiment }: Ran,
+  id: string,
+): { set: Record<string, unknown>; isTyped: boolean } {
   const held = experiments(model).find((each) => each.id === experiment)?.scenarios;
   const listed: unknown[] = Array.isArray(held) ? held : [];
   const typed = listed.find((item) => isPlain(item) && item.id === id);
   const told = isPlain(summary.scenarios) ? summary.scenarios[id] : null;
   for (const found of [typed, told]) {
-    if (isPlain(found) && isPlain(found.set)) return found.set;
+    if (isPlain(found) && isPlain(found.set)) return { set: found.set, isTyped: found === typed };
   }
-  return {};
+  return { set: {}, isTyped: true };
 }
 
 /** The report's inputs, on a page of their own. */
@@ -168,6 +174,26 @@ export function inputBlocks(ran: Ran, isChangedSince: boolean): Block[] {
   if (settings.length > 0) {
     const head = ["Block", "Kind", "Setting", "Value"];
     blocks.push(heading("Settings of the blocks"), ...cut(head, settings));
+  }
+  const { connections } = model;
+  const joined = (Array.isArray(connections) ? connections : []).flatMap((item) => {
+    if (!isPlain(item)) return [];
+    const { from, to, ...rest } = item;
+    return [[inputText(from), inputText(to), inputText(rest).replace(/^none$/, "")]];
+  });
+  if (joined.length > 0) {
+    const width = joined.some(([, , more]) => more !== "") ? 3 : 2;
+    const head = ["From", "To", "With"].slice(0, width);
+    const rows = joined.map((row) => row.slice(0, width));
+    blocks.push(heading("How the blocks are joined"), ...cut(head, rows));
+  }
+  const asked = experiments(model).find((each) => each.id === ran.experiment);
+  if (asked !== undefined) {
+    // Its options are told on the first page, and in full above where they are many.
+    const { id: _id, scenarios: _scenarios, ...rest } = asked;
+    const rows = rowsOf(rest).map(([formatKey = "", value = ""]) => [words(formatKey), value]);
+    if (rows.length > 0)
+      blocks.push(heading("What the run was asked"), ...cut(["Setting", "Value"], rows));
   }
   const others: string[][] = [];
   for (const [formatKey, value] of Object.entries(model)) {

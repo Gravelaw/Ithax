@@ -113,6 +113,42 @@ describe("the PDF writer", () => {
     expect(pages.at(-1)?.text).toContain("row 89");
   });
 
+  it("goes on with a row taller than a page over the next (review)", async () => {
+    const told = Array.from({ length: 1500 }, (_, at) => `word${at}`).join(" ");
+    const rows = [
+      ["before", "short"],
+      ["tall", told],
+      ["after", "short"],
+    ];
+    const pages = await pdf([
+      { text: "Up to here\n".repeat(20), size: 11 },
+      { head: ["Name", "Text"], rows },
+    ]);
+    expect(pages.length).toBeGreaterThan(2);
+    const all = pages.map(({ text }) => text).join(" ");
+    for (const at of [0, 700, 1499]) expect(all).toContain(`word${at} `);
+    for (const { text, items } of pages) {
+      expect(text).toContain("Name Text");
+      // Nothing is under the footer's first line but the footer.
+      const top = Math.max(...items.filter(({ str }) => FOOTER.includes(str)).map(({ y }) => y));
+      const under = items.filter(({ str, y }) => /^word|after/.test(str) && y <= top);
+      expect(under).toEqual([]);
+    }
+  });
+
+  it("wraps a long text without spaces at once (review)", () => {
+    const long = "漢".repeat(20_000);
+    const start = performance.now();
+    const lines = wrap(long, 11, 480, faces.regular);
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(lines.join("")).toBe(long);
+  });
+
+  it("reads the line ends of Windows and accents of their own (review)", () => {
+    expect(wrap("one\r\ntwo", 11, 100, faces.regular)).toEqual(["one", "two"]);
+    expect(wrap("Cafe\u0301", 11, 100, faces.regular)).toEqual(["Café"]);
+  });
+
   it("holds a picture, smaller where that keeps it on the page", async () => {
     const filled: Block = { text: "\n".repeat(25), size: 11 };
     const [one, other] = await pdf([filled, picture(70, { canShrink: true }), picture(70)]);

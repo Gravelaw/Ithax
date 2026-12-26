@@ -309,11 +309,13 @@ function Shown({
   const [notice, setNotice] = useState<string | null>(null);
   // Read after the rest is shown: the answer does not wait for a long table (issue 679).
   const [repeats, setRepeats] = useState<ApiResult<TableRow[]> | null>(null);
+  const reading = useRef<Promise<ApiResult<TableRow[]>> | null>(null);
   const isSimulated = kind !== "optimization";
   useEffect(() => {
     if (!isSimulated) return;
     let open = true;
-    void client.getTable(rid, "replications").then((result) => {
+    reading.current = client.getTable(rid, "replications");
+    void reading.current.then((result) => {
       if (open) setRepeats(result);
     });
     return () => {
@@ -344,7 +346,7 @@ function Shown({
       const isColourBlindSafe = settings.interface.colour_blind_charts;
       const result = await resultsPdf({
         ...{ client, run, body, isColourBlindSafe },
-        repeats: replications,
+        repeats: reading.current,
       });
       if (result.kind === "ok") {
         const file = new Blob([result.data as BlobPart], { type: "application/pdf" });
