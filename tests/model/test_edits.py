@@ -30,7 +30,7 @@ SHOP_CODES = ["W209"]
 
 
 def shop() -> dict[str, Any]:
-    """A process model that loads with no issue but ``SHOP_CODES`` and uses every kind of reference: a
+    """A process model that loads with ``SHOP_CODES`` and uses every kind of reference: a
     ``$param``, a pool, a schedule and a failure target, a scenario, an objective and a
     constraint (shared with ``tests/service/test_models.py``)."""
     loaded: dict[str, Any] = json.loads((FIXTURES / "shop.json").read_text(encoding="utf-8"))
