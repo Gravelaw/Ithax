@@ -108,4 +108,4 @@ class Drainer(SteppedAdapter):
                     )
                 )
         on_progress(Progress(1.0, "Drained"))
-        return Simulated(series, as_record(0, [], None, None))
+        return Simulated(series, as_record(0, [], None, None), below_zero={})
