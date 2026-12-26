@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.53 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.54 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -897,22 +897,15 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
-- 2026-12-26, a parameter that changes nothing (#887, M23f): "Validation issues" adds W209.
+
 - 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`): "Engine adapter interface" says what `Progress.metrics` holds, and "Run targets" that the worker's line carries it.
 - 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
   "Manifest values" adds `at_most` to `replicating`.
-- 2026-12-26, which code made a result (#1019, M23f; `docs/decisions/2026-12-26-the-digest-of-the-code.md`): "Run folder and results": `manifest.json` gains `code_sha256`, and so does the line of the remote host's `check`, where another digest is refused as another version is.
 - 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".
-
 - 2026-12-26, a large process run (#813, M21a; `docs/decisions/2026-12-26-tables-written-as-replications-finish.md`): "Division of labour" says that `Results.tables` may stay in files, and that the process adapter writes each replication as it finishes.
-- 2026-12-26, an agent run's step (#1033, M23f): "Validation issues", W212 is also for an `agent` run, from 3%.
-- 2026-12-26, a pulse no step sees (#1024, M23f): "Validation issues", W212 also names a stretch of time no step falls in.
 - 2026-12-26, a plan that runs out of time (#814, M21a): "Validation issues", E192 also names a solver's time limit reached with no plan.
 - 2026-12-26, a derived table (#548, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes yet): "Tables for the `process` domain" names `convergence`.
-- 2026-12-25, a failure's crew and stop (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): format 0.21; "Versioning" names `crew` and `stop_at_failed`; "Validation issues" adds W208; W201 counts the crew and judges `per_unit` under a schedule, and W206 is silent for spare units a crew moves to.
 - 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
-- 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.
-- 2026-12-25, an agent step that is long for its rates (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Validation issues" adds W207.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -1218,3 +1211,17 @@ Unreleased:
   Version 1.53.
 - 2026-12-25, a stock that falls below zero (#818, M23a; `docs/decisions/2026-12-25-a-stock-below-zero.md`): format 0.22; "Versioning" names `can_be_negative`; "Run folder and results" adds a scenario's `below_zero`.
   Version 1.53.
+- 2026-12-25, an agent step that is long for its rates (#806, M23f; `docs/decisions/2026-12-25-the-step-of-an-agent-model.md`): "Validation issues" adds W207.
+  Version 1.54.
+- 2026-12-25, a step that is too long (#805, M23f; `docs/decisions/2026-12-25-a-run-at-half-the-step.md`): "Validation issues" adds W212.
+  Version 1.54.
+- 2026-12-25, a failure's crew and stop (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): format 0.21; "Versioning" names `crew` and `stop_at_failed`; "Validation issues" adds W208; W201 counts the crew and judges `per_unit` under a schedule, and W206 is silent for spare units a crew moves to.
+  Version 1.54.
+- 2026-12-26, a pulse no step sees (#1024, M23f): "Validation issues", W212 also names a stretch of time no step falls in.
+  Version 1.54.
+- 2026-12-26, an agent run's step (#1033, M23f): "Validation issues", W212 is also for an `agent` run, from 3%.
+  Version 1.54.
+- 2026-12-26, which code made a result (#1019, M23f; `docs/decisions/2026-12-26-the-digest-of-the-code.md`): "Run folder and results": `manifest.json` gains `code_sha256`, and so does the line of the remote host's `check`, where another digest is refused as another version is.
+  Version 1.54.
+- 2026-12-26, a parameter that changes nothing (#887, M23f): "Validation issues" adds W209.
+  Version 1.54.

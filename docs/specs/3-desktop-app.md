@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.49 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.50 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -1249,7 +1249,7 @@ If a finding contradicts this spec, update the spec first.
 | No field whose absence gives an error is labelled "optional": a test walks the type catalogue and checks every setting's label against its `required` flag and the one-of-two pairs; `tests/compat/` passes unchanged, and the change touches no file under `src/ithax/model/` or `src/ithax/service/` (#600, checks 6 and 8) | M21c | agent; `ui/src/canvas/optionalLabels.test.ts` (new) over the type catalogue, and `tests/compat/` | |
 | No main text of the interface holds a JSON pointer, an issue code, a model-file key or the word "spec": a test over the interface's strings, and an end-to-end pass over each issue code the interface's actions can cause, which finds the code and path under "Details" | M21c | agent; `ui/src/test/plainWords.test.ts` (new) over the strings, and `ui/e2e/details.spec.ts` (new) over the issue codes | |
 | Ticking "Search for the best parameter values" and leaving the form writes nothing; completing it writes one batch, and the model validates with no error | M21c | agent; `ui/e2e/experiment.spec.ts` | |
-| A new plan with two decisions, a goal to maximize and one limit runs to a finite answer with no bound typed: each decision's lower bound is 0 | M23f | agent; `ui/e2e/plan.spec.ts` | |
+| A new plan with two decisions, a goal to maximize and one limit runs to a finite answer with no bound typed: each decision's lower bound is 0 | M23f | agent; `ui/e2e/plan.spec.ts` | `ui/e2e/plan.spec.ts`, "the product mix entered by pointer validates with no issues and equals the benchmark" |
 | The Build form ends on "Your numbers": every input of the template is changed there, Run starts a run, and the saved model differs from the template's only at the places the inputs name | M21c | agent; `ui/e2e/build.spec.ts` | |
 | The Run monitor shows the time taken and, for a run of replications, the time left, which is within a factor of two of the truth at half way on a 60 s run | M21a | agent; `ui/e2e/run-monitor.spec.ts` (new), and a unit test of the estimate, `ui/src/monitor/timeLeft.test.ts` (new) | |
 | While a process run goes on, the Run monitor shows each scenario's key numbers from its finished repeat runs with "from n of N"; the last ones equal the summary's averages and ranges, none of one scenario comes within 2 s of the one before but the last, a reload shows them again, a cancelled run stops sending them and a remote run sends them too; a search lists each candidate once, in order (#116) | M21a | agent; `ui/e2e/run-monitor.spec.ts` and tests under `tests/runs/` and `tests/service/` | `tests/runs/test_live_numbers.py`, `tests/service/test_run_feed.py`, `ui/src/monitor/LiveNumbers.test.tsx`; `a run shows each option's numbers so far, and a reload shows them again` and `a search lists its trials as they finish` |
@@ -1276,25 +1276,18 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
+
 - 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-26-what-a-live-numbers-event-holds.md`): "Progress events" gives the `metrics` event's fields, which had not been sent before, and the new `candidate` event; "Run monitor" shows them, with "Pause updates".
 - 2026-12-26, a table by parts (#606, M21a; `docs/decisions/2026-12-26-a-table-by-parts-and-its-csv-from-a-file.md`): "Endpoints" (`GET .../tables/{name}`) adds `scenario`, `replication`, `metric`, `points`, `offset` and `limit`, and CSV without a limit on its rows, "Service rules" how that CSV is handed over; Results reads its chart over time one value at a time.
 - 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
   "Screens" 4 (Experiment) and "Endpoints" add `at_most`.
-- 2026-12-26, the headline of a comparison (#1023, #887, M23f; `docs/decisions/2026-12-26-what-a-comparison-leads-with.md`): "Run monitor, Results and Settings" (Results) puts what the change does to the whole before a station's wait.
-- 2026-12-26, a run's warnings (#1017, M23f): "Run monitor, Results and Settings" (Results) and the side panel show the warnings of `summary.json` before the answer, and a step that is too long takes the headline's place.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Endpoints" adds `partial` to a run and gives such a run's summary and tables; "Run monitor" and "Results" say how they are shown.
-- 2026-12-26, a click after a finished value (#1025, M23f): "Information links", an item's id goes into an expression only where a name can stand.
-- 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Acceptance tests": a new decision's lower bound of 0 is gated by M23f (#1020), not M21c.
 - 2026-12-26, a large process run (#813, M21a): "Performance targets" gives 1,000 blocks run 30 times a time and a memory budget.
-- 2026-12-26, a new decision's lower bound (#1020, M23f): "Starting values", 0 is built and an empty bound reads "no limit".
-- 2026-12-26, what one more unit of a limit is worth (#1018, M23f; `docs/decisions/2026-12-26-a-bound-and-a-second-solve.md`): "Screens" 6 (Results) words `dual` as a bound.
 - 2026-12-26, a trade-off that ran out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Results" says which of its plans are not proven.
 - 2026-12-26, M21a's acceptance rows (#553; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`, `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes): "Acceptance tests" gains a row for each feature of M21a, and "Endpoints" and "Progress events" say what M21a adds.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
-- 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
-- 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -1709,3 +1702,21 @@ Unreleased:
   Version 1.49.
 - 2026-12-26, M23a's close (#538): "Domains the interface opens" says that the drawing of a chain (#588) is planned in M23b.
   Version 1.49.
+- 2026-12-25, the step and the time unit by an edit (#807, M23f; `docs/decisions/2026-12-25-a-new-stepped-experiment.md`): "Model edits" gives `set_experiment` and `remove_experiment_field` the field `time_step`, starts a new experiment of a stepped domain from the model's first one, where it was refused without a `length` and a `time_step`, and lets `set_path` reach `/time_unit` in `system_dynamics` now, not from M23a; "Endpoints" gives a type with an expression setting `expression`, how one is written.
+  Version 1.50.
+- 2026-12-25, an outside change of the model file (#811, M23f; `docs/decisions/2026-12-25-an-outside-edit-is-a-revision.md`): "Revision" takes in a `model.json` that another program changed as a new revision, by the digest that "Project folder" adds to `project.json`.
+  Version 1.50.
+- 2026-12-26, what one more unit of a limit is worth (#1018, M23f; `docs/decisions/2026-12-26-a-bound-and-a-second-solve.md`): "Screens" 6 (Results) words `dual` as a bound.
+  Version 1.50.
+- 2026-12-26, a new decision's lower bound (#1020, M23f): "Starting values", 0 is built and an empty bound reads "no limit".
+  Version 1.50.
+- 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Acceptance tests": a new decision's lower bound of 0 is gated by M23f (#1020), not M21c.
+  Version 1.50.
+- 2026-12-26, a click after a finished value (#1025, M23f): "Information links", an item's id goes into an expression only where a name can stand.
+  Version 1.50.
+- 2026-12-26, a run's warnings (#1017, M23f): "Run monitor, Results and Settings" (Results) and the side panel show the warnings of `summary.json` before the answer, and a step that is too long takes the headline's place.
+  Version 1.50.
+- 2026-12-26, the headline of a comparison (#1023, #887, M23f; `docs/decisions/2026-12-26-what-a-comparison-leads-with.md`): "Run monitor, Results and Settings" (Results) puts what the change does to the whole before a station's wait.
+  Version 1.50.
+- 2026-12-26, M23f's close (#1047): the acceptance row of M23f names its test.
+  Version 1.50.

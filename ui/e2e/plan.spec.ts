@@ -115,6 +115,12 @@ test("the product mix entered by pointer validates with no issues and equals the
   await accessible(page);
   await page.getByRole("button", { name: /^labour/ }).click();
   await expect(page.getByRole("textbox", { name: "Name of limit 2" })).toBeFocused();
+
+  // It runs to a finite best answer: 45 × 24 + 80 × 14.
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.locator(".headline-card")).toContainText(/2,?200/);
 });
 
 /** A knapsack with ten limits and 100 yes/no decisions: a plan is found at once, and proving one
