@@ -729,7 +729,9 @@ describe("a run's results", () => {
     Object.assign(summary.trade_off as object, { front: [], proven: [], stopped: 0 });
     show(service(summary, []));
     expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();
-    expect(screen.getByText(/^No plan of the trade-off was found\. A goal that/)).toBeVisible();
+    expect(
+      screen.getByText(/^No plan of the trade-off was found\. This can happen when nothing/),
+    ).toBeVisible();
   });
 
   it("shows no trade-off for a plan without one", async () => {

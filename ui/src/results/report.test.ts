@@ -333,7 +333,9 @@ describe("a trade-off without a plan, in the report (review)", () => {
     Object.assign(summary.trade_off as object, { front: [], proven: [], stopped: 0 });
     const text = texts(reportBlocks(summary, [], []));
     expect(text).toContain("The best plan for the main goal");
-    expect(text.join(" ")).toContain("No plan of the trade-off was found. A goal that nothing");
+    expect(text.join(" ")).toContain(
+      "No plan of the trade-off was found. This can happen when nothing",
+    );
     const none = { ...summary, status: "infeasible", objective: null, variables: {} };
     expect(texts(reportBlocks(none, [], []))).not.toContain("Trade-off");
   });
