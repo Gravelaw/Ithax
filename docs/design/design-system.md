@@ -450,6 +450,20 @@ With Reduced or Off every duration is 0, `shift` is 0 and both scales are 1. The
 - No spring, no stagger, no overshoot: a chart that overshoots shows a value that was never true.
 - No library: CSS transitions with `@starting-style`, one small helper for elements that leave, and ECharts' own animation.
 
+## Where the app does not meet this yet
+
+Found by the design seat on 2026-12-26 (`docs/research/council-2026-12-26/ux.md`), with the issue that closes each:
+
+- Text on the Canvas opens at 7.3 to 8.3 px, where this file starts at 12 px, and is not fitted again when the
+  window or a pane changes size (#1030).
+- Arrowheads have 1.93:1 contrast in light and need `edge`; a selected block is not announced (#615).
+- On Results the main picture starts below 13 to 25 rows of numbers (#593).
+- A block's panel opens on its id and position and not on its settings (#596).
+- A field for a time does not take a unit that is typed in it (#597).
+- Titles are not hidden below 50% zoom (#850).
+
+A larger change of the Model screen, with the drawing at about 88% of the window, waits for the owner.
+
 ## Changes
 
 - 2026-11-06: first version (AKS-118).
