@@ -28,7 +28,7 @@
       "deterministic": false,
       "search": true
     },
-    "time_unit": false,
+    "keys": ["components", "connections", "experiments", "parameters", "objectives", "constraints"],
     "model_measures": ["wip.mean", "wip.start", "wip.end"]
   },
   "optimization": {
@@ -37,7 +37,16 @@
     "engine": "highs",
     "component_types": [],
     "experiment_kind": null,
-    "time_unit": false,
+    "keys": [
+      "variables",
+      "objective",
+      "parameters",
+      "constraints",
+      "sets",
+      "tables",
+      "trade_off",
+      "solver"
+    ],
     "model_measures": []
   },
   "system_dynamics": {
@@ -54,7 +63,7 @@
       "deterministic": true,
       "search": false
     },
-    "time_unit": true,
+    "keys": ["components", "experiments", "time_unit", "parameters", "objectives", "constraints"],
     "model_measures": []
   },
   "agent": {
@@ -72,7 +81,7 @@
       "deterministic": false,
       "search": false
     },
-    "time_unit": false,
+    "keys": ["components", "experiments", "parameters", "objectives", "constraints"],
     "model_measures": []
   }
 }

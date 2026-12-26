@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from ithax.model.data import DataIndex
-from ithax.model.domain import PRODUCT_DOMAINS, Check, domains
+from ithax.model.domain import PRODUCT_DOMAINS, Check, Domain, domains
 from ithax.model.extensions import in_words
 from ithax.model.issues import Issue
 from ithax.model.model import Model
@@ -71,12 +71,22 @@ _NO_PROGRAM = "it reads an optimization model's program (spec 2), which a steppe
 @dataclass(frozen=True)
 class Pass:
     """One group of checks: its function's name, how to run it, ``APPLIED`` or the reason a
-    stepped model does not run it, and whether it reads the project's data index."""
+    stepped model does not run it, whether it reads the project's data index, and whether a
+    domain whose settings take distributions runs it all the same."""
 
     name: str
     check: Callable[[Model, DataIndex], list[Issue]]
     stepped: str
     reads_data: bool = False
+    reads_distributions: bool = False
+
+    def applies(self, domain: Domain) -> bool:
+        """Whether a model of ``domain`` runs it."""
+        return (
+            domain.every_check
+            or self.stepped == APPLIED
+            or (self.reads_distributions and domain.takes_distributions)
+        )
 
 
 def _row(check: Callable[[Model], list[Issue]], stepped: str) -> Pass:
@@ -95,12 +105,15 @@ def domain_warnings(model: Model) -> list[Issue]:
 
 def _own(model: Model, checks: Sequence[Check]) -> list[Issue]:
     """What ``checks`` find. One of an extension that raises stops the model, not Ithax."""
+    own = model.domain in PRODUCT_DOMAINS
     issues: list[Issue] = []
     for check in checks:
         try:
-            issues += check(model)
-        except Exception as error:
-            if model.domain in PRODUCT_DOMAINS:
+            issues += check(model) if own else _issues_of(check(model))
+        except KeyboardInterrupt:  # the user's
+            raise
+        except BaseException as error:  # sys.exit() in a check, a panic in a Rust one
+            if own:
                 raise
             issues.append(
                 Issue(
@@ -112,6 +125,13 @@ def _own(model: Model, checks: Sequence[Check]) -> list[Issue]:
                 )
             )
     return issues
+
+
+def _issues_of(found: object) -> list[Issue]:
+    """What an extension's check gave, when it is a list of issues; else ``TypeError``."""
+    if isinstance(found, list) and all(isinstance(issue, Issue) for issue in found):
+        return found
+    raise TypeError("it did not give a list of issues")
 
 
 PASSES: tuple[Pass, ...] = (
@@ -127,8 +147,19 @@ PASSES: tuple[Pass, ...] = (
     _row(reference_issues, APPLIED),
     _row(domain_issues, APPLIED),
     _row(range_issues, APPLIED),
-    _row(distribution_issues, _NO_DISTRIBUTIONS),
-    Pass("data_issues", data_issues, _NO_DISTRIBUTIONS + " ('empirical' 'data')", reads_data=True),
+    Pass(
+        "distribution_issues",
+        lambda model, _data: distribution_issues(model),
+        _NO_DISTRIBUTIONS,
+        reads_distributions=True,
+    ),
+    Pass(
+        "data_issues",
+        data_issues,
+        _NO_DISTRIBUTIONS + " ('empirical' 'data')",
+        reads_data=True,
+        reads_distributions=True,
+    ),
     _row(experiment_issues, APPLIED),
     _row(metric_issues, APPLIED),
     _row(program_issues, _NO_PROGRAM),

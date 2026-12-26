@@ -14,16 +14,25 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from types import MappingProxyType
 from typing import Any
 
-from ithax.model.catalogue import AGENT_TYPES, PROCESS_TYPES, SYSTEM_DYNAMICS_TYPES, BlockType
+from ithax import strict_json
+from ithax.model.catalogue import (
+    AGENT_TYPES,
+    PROCESS_TYPES,
+    SYSTEM_DYNAMICS_TYPES,
+    BlockType,
+    SettingKind,
+    SettingSpec,
+)
 from ithax.model.extensions import Found, Refused, find
 from ithax.model.issues import Issue
 from ithax.model.model import Model
+from ithax.model.shapes import misshapen
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -37,6 +46,7 @@ __all__ = [
     "domains",
     "installed",
     "schema_branch",
+    "solved_once",
 ]
 
 ENTRY_POINT_GROUP = "ithax.domains"
@@ -63,6 +73,20 @@ TOP_LEVEL_KEYS: tuple[str, ...] = (
     "models",
     "links",
 )
+
+#: The keys that only a product's domain may have: how they load and what checks them is
+#: written for blocks with ports and for programs.
+PRODUCT_KEYS = frozenset(TOP_LEVEL_KEYS) - {
+    "parameters",
+    "components",
+    "experiments",
+    "objectives",
+    "constraints",
+    "time_unit",
+}
+_MINOR = re.compile(r"[0-9]+")
+#: The kinds of setting whose values have a dimension.
+_MEASURED = (SettingKind.QUANTITY, SettingKind.DISTRIBUTION)
 
 #: One group of checks of the meaning pass (``ithax.model.validation.passes``).
 Check = Callable[[Model], list[Issue]]
@@ -142,6 +166,29 @@ class Domain:
         """Whether every run of an experiment gives the same numbers."""
         return self.experiments is not None and self.experiments.deterministic
 
+    @property
+    def takes_distributions(self) -> bool:
+        """Whether a setting of a component type is a distribution (spec 1)."""
+        return any(
+            spec.kind is SettingKind.DISTRIBUTION
+            for block in self.component_types.values()
+            for spec in _specs(block.settings)
+        )
+
+
+def _specs(settings: Iterable[SettingSpec]) -> Iterator[SettingSpec]:
+    """Each of ``settings``, and those inside it."""
+    for spec in settings:
+        yield spec
+        yield from _specs(spec.fields if spec.values is None else (*spec.fields, spec.values))
+
+
+def solved_once(model: Model) -> bool:
+    """Whether ``model`` is of a domain without experiments, so that a run of it names none and
+    gives one answer (``Results.solution``). A chain names its members' experiments."""
+    domain = domains().get(model.domain)
+    return domain is not None and domain.experiments is None
+
 
 def schema_branch(domain: Domain) -> dict[str, Any]:
     """What the model file's JSON Schema asks of a file of ``domain``: the keys it must have
@@ -176,6 +223,10 @@ def _domain(taken: dict[str, str], name: str, given: object) -> Domain:
     domain of each component type so far: a type's name alone finds its description."""
     if not isinstance(given, Domain):
         raise Refused("it does not name a Domain")
+    if name not in PRODUCT_DOMAINS:
+        wrong = misshapen(given)
+        if wrong is not None:
+            raise Refused(f"its {wrong!r} is not of the type that Domain gives it")
     if given.name != name:
         raise Refused(f"its domain is named {given.name!r}")
     if _NAME.fullmatch(name) is None or name == "chain":
@@ -189,9 +240,35 @@ def _domain(taken: dict[str, str], name: str, given: object) -> Domain:
     for type_name, block in given.component_types.items():
         if not isinstance(block, BlockType) or block.name != type_name:
             raise Refused(f"its component type {type_name!r} is not described as one")
-        if taken.setdefault(type_name, name) != name:
+        if taken.get(type_name, name) != name:
             raise Refused(f"the domain {taken[type_name]!r} has a component type {type_name!r}")
+    if name not in PRODUCT_DOMAINS:
+        _check_extension(given)
+    taken.update(dict.fromkeys(given.component_types, name))
     return given
+
+
+def _check_extension(given: Domain) -> None:
+    """Raises ``Refused`` for what would fail, of a domain from another package, only where a
+    model of it is made, checked or described."""
+    keys = {*given.required, *given.allowed}
+    if given.program or given.every_check or keys & PRODUCT_KEYS:
+        named = "".join(f" {key!r}" for key in sorted(keys & PRODUCT_KEYS)[:1])
+        raise Refused(f"only a domain of Ithax's own can be a program or have{named or ' ports'}")
+    for block in given.component_types.values():
+        for spec in _specs(block.settings):
+            if spec.dimension is None and spec.kind in _MEASURED:
+                raise Refused(f"its setting {spec.name!r} of {block.name!r} has no 'dimension'")
+        minors = (given.since, block.since, *(spec.since for spec in _specs(block.settings)))
+        if any(minor is not None and _MINOR.fullmatch(minor) is None for minor in minors):
+            raise Refused("a 'since' is not a format minor, such as '23'")
+    for starts in (given.new_model, given.experiments.new if given.experiments else {}):
+        try:
+            strict_json.encode_json(dict(starts))
+        except (TypeError, ValueError, RecursionError) as error:
+            raise Refused(f"what a new model starts with is not JSON ({error})") from None
+    if set(given.new_model) - keys or set(given.required) - set(given.new_model):
+        raise Refused("a new model does not start with the keys that its model file must have")
 
 
 def discover() -> Found[Domain]:

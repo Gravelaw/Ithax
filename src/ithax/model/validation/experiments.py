@@ -401,7 +401,7 @@ def metric_issues(model: Model) -> list[Issue]:
             )
             continue
         kind = _measure_kind(constraint.metric.partition(".")[2], model.domain)
-        if _value_fits(constraint.value, kind):
+        if kind is None or _value_fits(constraint.value, kind):
             continue
         issues.append(
             _issue(
@@ -456,13 +456,14 @@ def _constraint_value_text(value: int | float | Quantity) -> str:
     return f"{kind}, {_quantity_text(value.magnitude, value.dimension)}"
 
 
-def _measure_kind(measure: str, domain: str) -> MeasureKind:
+def _measure_kind(measure: str, domain: str) -> MeasureKind | None:
     """What a measure is measured in: spec 2's table for ``process``; in a stepped domain
     (spec 5 "Statistic definitions") a ``time_of_max`` is a time and every other statistic
-    a plain number, a flow's per ``time_unit`` (#437)."""
+    a plain number, a flow's per ``time_unit`` (#437). ``None`` when it is not known: a measure
+    of an extension's domain (#604)."""
     if domains()[domain].stepped:
         return MeasureKind.TIME if measure.endswith(".time_of_max") else MeasureKind.NUMBER
-    return MEASURE_KINDS[measure]
+    return MEASURE_KINDS.get(measure)
 
 
 def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) -> str | None:
@@ -516,6 +517,6 @@ def metric_problem(model: Model, metric: str) -> str | None:
     return _metric_problem(metric, _first_by_id(model.components), model.domain)
 
 
-def metric_kind(model: Model, metric: str) -> MeasureKind:
+def metric_kind(model: Model, metric: str) -> MeasureKind | None:
     """What a metric of ``model`` that ``metric_problem`` accepts is measured in."""
     return _measure_kind(metric.partition(".")[2], model.domain)

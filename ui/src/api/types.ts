@@ -340,8 +340,8 @@ export interface DomainDescription {
     deterministic: boolean;
     search: boolean;
   } | null;
-  /** Whether its model file holds a `time_unit`. */
-  time_unit: boolean;
+  /** The top-level keys its model file must or may have, beside those of every domain. */
+  keys: string[];
   model_measures: string[];
 }
 

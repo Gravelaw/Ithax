@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, RunTarget } from "../api/types";
+import { defaultEngine } from "../canvas/notations/registry";
 import { quantity } from "../results/display";
 import { useSettings } from "../settings/SettingsContext";
 import {
@@ -69,7 +70,7 @@ export function useRunPace(
   const experimentId = experiment?.id;
   const target = chosen ?? targetOf(model);
   const { domain } = model;
-  const engine = fields(model.run)?.engine;
+  const engine = fields(model.run)?.engine ?? defaultEngine(domain);
   const asked = JSON.stringify([projectId, experimentId, length, warmup, target, domain, engine]);
   const [known, setKnown] = useState<{ asked: string; pace: Pace } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` holds what is read for, and another `last` run asks for it again

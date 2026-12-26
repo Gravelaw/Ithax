@@ -32,6 +32,10 @@ export interface Notation {
   /** Whether a run goes by a fixed `time_step` (spec 5 "Stepped domains"): its experiments
    *  hold one, and no `search`. */
   stepped: boolean;
+  /** Whether an experiment may hold a `search` (spec 2). */
+  searches: boolean;
+  /** Whether the model may hold `objectives` and `constraints` on what a run measures. */
+  hasGoals: boolean;
   /** Whether the model holds a `time_unit`, the unit of time in its expressions (spec 5). */
   hasTimeUnit: boolean;
   /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
@@ -41,6 +45,8 @@ export interface Notation {
 const shared = {
   noExperiments: null,
   stepped: false,
+  searches: false,
+  hasGoals: false,
   hasTimeUnit: false,
   wholeModelMeasures: false,
 } as const;
@@ -67,6 +73,8 @@ export const NOTATIONS: readonly Notation[] = [
     canvas: "blocks",
     offer: { label: "Process (flows and queues)", hint: "Items move through steps." },
     nouns: COMPONENT_NOUNS,
+    searches: true,
+    hasGoals: true,
     wholeModelMeasures: true,
   },
   {
@@ -91,6 +99,7 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Stocks and flows", hint: "Amounts fill and drain over time." },
     first: "stock",
     stepped: true,
+    hasGoals: true,
     hasTimeUnit: true,
     nouns: ITEM_NOUNS,
   },
@@ -102,6 +111,7 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Agents (people and states)", hint: "People change from state to state." },
     first: "population",
     stepped: true,
+    hasGoals: true,
     nouns: ITEM_NOUNS,
   },
   {
@@ -126,21 +136,33 @@ export function isDeterministic(domain: unknown): boolean {
   return DETERMINISTIC_DOMAINS.includes(name) || howItRuns(name)?.deterministic === true;
 }
 
-/** The domains that have no notation, as the service describes them. */
+/** The domains, as the service describes them. */
 let described: Readonly<Record<string, DomainDescription>> = record();
 
-/** Keeps what `GET /v1/schema` says of the domains the interface has no notation for. */
+/** Keeps what `GET /v1/schema` says of the domains that an installed engine runs. */
 export function learnDomains(domains: Record<string, DomainDescription> | undefined): void {
-  const others = Object.entries(domains ?? {}).filter(
-    ([name]) => !NOTATIONS.some(({ domain }) => domain === name),
-  );
-  described = Object.assign(record<DomainDescription>(), Object.fromEntries(others));
+  described = Object.assign(record<DomainDescription>(), domains);
+}
+
+function hasNotation(name: string): boolean {
+  return NOTATIONS.some(({ domain }) => domain === name);
+}
+
+/** Whether a screen for a model of `domain` waits for the service's description of it. */
+export function isUnfamiliar(domain: unknown): boolean {
+  return typeof domain === "string" && !hasNotation(domain) && !Object.hasOwn(described, domain);
+}
+
+/** The engine that runs a model of `domain` that names none; `undefined` when not known. */
+export function defaultEngine(domain: unknown): string | undefined {
+  return own<DomainDescription>(described, String(domain ?? "process"))?.engine;
 }
 
 /** The domains a new empty project may have: those with a notation, then the others. */
 export function offeredDomains(): { domain: string; label: string; hint: string }[] {
   const known = NOTATIONS.flatMap(({ domain, offer }) => (offer ? [{ domain, ...offer }] : []));
-  const others = Object.values(described).map(({ name, words }) => ({
+  const added = Object.values(described).filter(({ name }) => !hasNotation(name));
+  const others = added.map(({ name, words }) => ({
     domain: name,
     label: words.charAt(0).toUpperCase() + words.slice(1),
     hint: "From an installed extension. The Canvas lists its parts and cannot change them yet.",
@@ -169,7 +191,9 @@ function fallback(domain: string): Notation {
         ? "A model of this kind has no experiments: it is solved once, as it is written."
         : null,
     stepped: runs?.stepped ?? false,
-    hasTimeUnit: other?.time_unit ?? false,
+    searches: runs?.search ?? false,
+    hasGoals: ["objectives", "constraints"].every((key) => other?.keys.includes(key)),
+    hasTimeUnit: other?.keys.includes("time_unit") ?? false,
     wholeModelMeasures: (other?.model_measures.length ?? 0) > 0,
   };
 }

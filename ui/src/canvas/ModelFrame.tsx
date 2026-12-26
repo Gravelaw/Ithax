@@ -28,7 +28,7 @@ import { BusyContext, RevisionContext } from "./busy";
 export { useDraft } from "./busy";
 
 import { ModelNotices, ModelTools, useFrame } from "./frame";
-import { learnDomains } from "./notations/registry";
+import { isUnfamiliar, learnDomains } from "./notations/registry";
 import { type EditPlan, editsWrite } from "./plans";
 import { ReviewContext, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
@@ -151,6 +151,16 @@ function SessionFrame({
   }
   if (state.model === null || session === null) {
     return <Waiting why="A large model takes a few seconds.">Loading the model…</Waiting>;
+  }
+  if (isUnfamiliar(state.model.domain) && schema?.kind !== "ok") {
+    // What the model may hold is the service's to say; nothing is shown on a guess.
+    return schema === null ? (
+      <Waiting why="The service says what a model of this kind holds.">Loading the model…</Waiting>
+    ) : (
+      <div className="screen-message">
+        <ServiceProblem result={schema} />
+      </div>
+    );
   }
   return (
     <ModelFrame

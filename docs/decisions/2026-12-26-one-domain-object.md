@@ -20,7 +20,11 @@ and the model layer imported the engines to learn which are installed, against t
 - The names of component types stay unique over all domains, since `GET /v1/schema/components/{type}` finds a type by
   its name alone. A domain that takes another's type is left out.
 - An extension's check that raises is E104 at `/domain` and stops the load: a model that was not checked is not run.
-- `experiments=None` means that a model is solved once, as a plan is.
+- `experiments=None` means that a model is solved once, as a plan is: a run names no experiment, and the answer is the
+  engine's `Results.solution`.
+- An extension's `Domain` is checked field by field when it is found, so that a mistake in it is one E103 and not an
+  error in every answer that describes the domains. It cannot have `connections` or a program: how they load, and what
+  checks them, is written for the blocks and variables of Ithax's own domains.
 - `chain` stays outside: it is a file of models of other domains, not a kind of model.
 - The interface keeps its own notations for the domains it draws, and reads `x-domains` for the others.
 

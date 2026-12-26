@@ -324,7 +324,9 @@ function Experiments({
       ) : (
         <ExperimentForm {...parts} experiment={experiment} reader={reader} onCanvas={onCanvas} />
       )}
-      <Optimization {...parts} experiment={experiment} types={types} />
+      {notationOf(model.domain).hasGoals ? (
+        <Optimization {...parts} experiment={experiment} types={types} />
+      ) : null}
     </div>
   );
 }
@@ -348,7 +350,7 @@ function ExperimentForm({
   const shownHere = [
     ...fields.map((field) => `${at}/${field.key}`),
     `${at}/scenarios`,
-    ...(notationOf(model.domain).stepped ? [] : [`${at}/search`]),
+    ...(notationOf(model.domain).searches ? [`${at}/search`] : []),
   ];
   const other = issuesAt(issues, at).filter(
     (issue) => !shownHere.some((path) => issue.path === path || issue.path.startsWith(`${path}/`)),
@@ -1015,7 +1017,7 @@ function Optimization({
         Add constraint
       </button>
       <p className="hint">The metrics to choose from are those the model's blocks report.</p>
-      {experiment === undefined ? null : notationOf(model.domain).stepped ? (
+      {experiment === undefined ? null : !notationOf(model.domain).searches ? (
         <p className="muted">
           An experiment of this kind of model cannot search. Compare scenarios instead.
         </p>

@@ -30,7 +30,8 @@ export function NewProjectDialog({
 }) {
   const [name, setName] = useState("");
   // The domains of installed extensions come with the schema; the others are there at once.
-  useSchema(client);
+  const schema = useSchema(client);
+  const unread = schema !== null && schema.kind !== "ok";
   const offered = offeredDomains();
   const [domain, setDomain] = useState(offered[0]?.domain);
   const { busy, run } = usePendingRequest();
@@ -81,6 +82,11 @@ export function NewProjectDialog({
             </label>
           ))}
         </fieldset>
+        {unread ? (
+          <p className="hint" role="status">
+            The kinds of model that extensions add could not be read, so they are not listed.
+          </p>
+        ) : null}
         <ServiceProblem result={refused} />
         <div className="dialog-actions">
           <button

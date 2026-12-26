@@ -44,6 +44,7 @@ from typing import Any, Literal
 
 from ithax.engines.adapter import CancelToken, EngineAdapter, Progress, Results
 from ithax.engines.pool import keeping_workers
+from ithax.model.domain import domains, solved_once
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model
 from ithax.runs.fidelity import sketched
@@ -165,17 +166,19 @@ def check_experiment(
     experiment the model does not have, an experiment id for an optimization model or none
     for a process model raises ``ExperimentChoiceError`` (a ``ValueError``).
     """
-    if model.program is not None:
+    words = domains()[model.domain].words
+    article = "an" if words[0] in "aeiou" else "a"
+    if solved_once(model):
         if experiment_id is not None:
             raise ExperimentChoiceError(
                 "unwanted",
-                f"an optimization model has no experiments, but {experiment_id!r} was given",
+                f"{article} {words} model has no experiments, but {experiment_id!r} was given",
             )
         fidelity = fidelity_issues(model, adapter)  # reads the capabilities before validate
         return (*adapter.validate(model), *fidelity)
     if experiment_id is None:
         raise ExperimentChoiceError(
-            "missing", "a process model runs one of its experiments; none was given"
+            "missing", f"{article} {words} model runs one of its experiments; none was given"
         )
     experiment = next((item for item in model.experiments if item.id == experiment_id), None)
     if experiment is None:

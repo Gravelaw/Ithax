@@ -151,7 +151,7 @@ def describe_domain(domain: Domain) -> dict[str, Any]:
             "deterministic": kind.deterministic,
             "search": kind.search,
         },
-        "time_unit": "time_unit" in domain.required,
+        "keys": [*domain.required, *domain.allowed],
         "model_measures": list(domain.model_measures),
     }
 

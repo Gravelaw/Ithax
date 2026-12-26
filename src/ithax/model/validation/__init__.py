@@ -189,15 +189,16 @@ def meaning_pass(model: Model, data: DataIndex | None = EMPTY_DATA_INDEX) -> lis
 
     The groups and their order are ``PASSES`` (``ithax.model.validation.passes``): a
     model of a domain without ``every_check`` runs the rows marked ``APPLIED``, its own checks
-    among them, and each other row says why it does not apply.
+    among them, and those that read distributions when its settings take them; each other row
+    says why it does not apply.
     """
-    own = not domains()[model.domain].every_check
+    domain = domains()[model.domain]
     with issue_limit() as listed:
         return list(
             listed(
                 issue
                 for row in PASSES
-                if (not own or row.stepped == APPLIED) and not (data is None and row.reads_data)
+                if row.applies(domain) and not (data is None and row.reads_data)
                 for issue in row.check(model, EMPTY_DATA_INDEX if data is None else data)
             )
         )

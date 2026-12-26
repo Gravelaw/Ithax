@@ -273,13 +273,25 @@ class _Builder:
 
     # --- the model ---
 
+    def _engine_problems(self, domain: str, engine: str | None) -> list[Issue]:
+        """E102; without the engines, only for a domain that is not installed."""
+        known = domains()
+        if self.engines is not None:
+            found = [
+                InstalledEngine(item.name, tuple(name for name in item.domains if name in known))
+                for item in self.engines
+            ]
+        elif domain in known:
+            return []
+        else:
+            found = [InstalledEngine("", tuple(known))]  # its domains are the ones to name
+        return engine_issues(domain, engine, found)
+
     def build(self) -> Model | None:
         document = self.document
         domain: str = document["domain"]
         engine: str | None = document.get("run", {}).get("engine")
-        # Without the engines, only a domain that is not installed is E102.
-        found = () if domain not in domains() else self.engines
-        engine_problems = [] if found is None else engine_issues(domain, engine, found)
+        engine_problems = self._engine_problems(domain, engine)
         if engine_problems:
             # A model of a domain no engine runs cannot be built: its keys are not known.
             self.issues += engine_problems
@@ -297,14 +309,20 @@ class _Builder:
         kept: dict[str, tuple[int, ...]] = {}
         if not kind.program:
             components, kept["components"] = _built(
-                [self.component(index, raw) for index, raw in enumerate(document["components"])]
+                [
+                    self.component(index, raw)
+                    for index, raw in enumerate(document.get("components", []))
+                ]
             )
             connections = _present(
                 self.connection(index, raw)
                 for index, raw in enumerate(document.get("connections", []))
             )
             experiments, kept["experiments"] = _built(
-                [self.experiment(index, raw) for index, raw in enumerate(document["experiments"])]
+                [
+                    self.experiment(index, raw)
+                    for index, raw in enumerate(document.get("experiments", []))
+                ]
             )
             objectives = _present(
                 self.metric_objective(index, raw)

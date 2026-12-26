@@ -336,8 +336,8 @@ export function placeOf(target: unknown, remoteHost: string | null): Place {
 
 /**
  * Whether the engine of `domain` runs replications at the same time, as `GET /v1/engines` lists
- * it: the engine the model names (`run.engine`), or else every engine of the domain; `null` when
- * none is listed, or when they differ and the model names none.
+ * it: the `named` one, the model's or its domain's default; without a name every engine of the
+ * domain must agree. `null` when it is not known.
  */
 export function runsTogether(
   engines: readonly Engine[],

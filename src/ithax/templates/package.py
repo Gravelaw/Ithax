@@ -23,7 +23,7 @@ from typing import Any
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters, installed_engines
 from ithax.model.catalogue import BlockType, component_metrics
-from ithax.model.domain import domains
+from ithax.model.domain import domains, solved_once
 from ithax.model.edits import apply_edits
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
@@ -342,11 +342,11 @@ class _Loader:
             else:
                 self.issue(pointer(*where), message, hint)
 
-        if model.program is not None:
+        if solved_once(model):
             if name is not None and not exercise:
                 self.issue(
                     pointer(TEMPLATE_FILE, "experiment"),
-                    "An optimization model has no experiments, so 'experiment' is null.",
+                    "The model has no experiments, so 'experiment' is null.",
                     "Set 'experiment' to null.",
                 )
             return
@@ -498,9 +498,7 @@ class _Loader:
                 f"Row {index} names the metric '{row.metric}', which the model does not report.",
                 "Name a metric as summary.json reports it, such as 'till.wait.mean'.",
             )
-        single = model is not None and (
-            model.program is not None or row.metric.startswith("search.best.")
-        )
+        single = model is not None and (solved_once(model) or row.metric.startswith("search.best."))
         if model is not None and (row.method == "sig_figs_4") != single:
             kind = "sig_figs_4" if single else "three_se or exact"
             self.issue(

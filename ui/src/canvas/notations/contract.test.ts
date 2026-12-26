@@ -3,13 +3,16 @@
  * A notation added to the registry is checked here without a change to this file.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import type { ComponentType, DomainDescription } from "../../api/types";
+import type { ComponentType, DomainDescription, Model } from "../../api/types";
+import { fieldsOf } from "../../experiment/experiment";
 import componentTypes from "../../test/component-types.json";
 import domainsFixture from "../../test/domains.json";
 import { paletteGroups } from "../Palette";
 import {
+  defaultEngine,
   isDeterministic,
   isDrawn,
+  isUnfamiliar,
   learnDomains,
   NOTATIONS,
   notationOf,
@@ -94,7 +97,7 @@ describe("what the service says of a domain", () => {
     engine: "moon",
     component_types: ["harbour"],
     experiment_kind: { new: {}, stepped: true, deterministic: true, search: false },
-    time_unit: true,
+    keys: ["components", "experiments", "time_unit"],
     model_measures: [],
   };
   afterEach(() => learnDomains(undefined));
@@ -103,11 +106,42 @@ describe("what the service says of a domain", () => {
     expect(notationOf(domain.name)).toMatchObject({
       words: domain.words,
       stepped: domain.experiment_kind?.stepped ?? false,
-      hasTimeUnit: domain.time_unit,
+      searches: domain.experiment_kind?.search ?? false,
+      hasGoals: domain.keys.includes("objectives"),
+      hasTimeUnit: domain.keys.includes("time_unit"),
       wholeModelMeasures: domain.model_measures.length > 0,
     });
     expect(notationOf(domain.name).noExperiments === null).toBe(domain.experiment_kind !== null);
     expect(isDeterministic(domain.name)).toBe(domain.experiment_kind?.deterministic ?? false);
+  });
+
+  it("is waited for only by a domain that it alone can describe", () => {
+    expect(["tides", "process", undefined, 3].map(isUnfamiliar)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(defaultEngine("process")).toBeUndefined();
+    learnDomains({ ...served, tides });
+    expect(isUnfamiliar("tides")).toBe(false);
+    expect(isUnfamiliar("constructor")).toBe(true);
+    expect(["process", undefined, "tides", "constructor"].map(defaultEngine)).toEqual([
+      ...["simpy", "simpy", "moon"],
+      undefined,
+    ]);
+  });
+
+  it("says what an experiment of an extension's domain holds", () => {
+    const kind = { new: {}, stepped: false, deterministic: true, search: true };
+    learnDomains({ tides: { ...tides, experiment_kind: kind } });
+    const model = { domain: "tides" } as unknown as Model;
+    expect(fieldsOf(model).map(({ key }) => key)).not.toContain("replications");
+    expect(fieldsOf(model).map(({ key }) => key)).not.toContain("time_step");
+    expect(notationOf("tides")).toMatchObject({ searches: true, hasGoals: false });
+    const keys = [...tides.keys, "objectives", "constraints"];
+    learnDomains({ tides: { ...tides, keys } });
+    expect(notationOf("tides")).toMatchObject({ searches: false, hasGoals: true });
   });
 
   it("is how a domain of an extension is shown", () => {

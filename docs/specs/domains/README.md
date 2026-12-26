@@ -25,5 +25,8 @@ One file for each domain added after spec 5, `<domain>.md` (#604). Specs 1 to 4 
 For a domain of Ithax's own, add its name to `PRODUCT_DOMAINS` too, so that no extension can take it.
 A key of the model file that no domain has yet is a change of the format (spec 1 "Versioning").
 Two domains cannot have a component type of the same name.
+A domain of another package cannot have `connections`, and cannot be a program of variables and limits (spec 1 "Domains").
+A domain whose models are solved once has `experiments=None`; its adapter is given no experiment and gives its answer as `Results.solution`.
 
 `tests/engines/tank_domain.py.txt` is a whole domain and its engine in one file: `tests/engines/test_domain_extension.py` installs it as another package would, then loads, checks, edits and runs a model of it and reads the results through the service.
+`tests/engines/depot_domain.py.txt` is one that is solved once.
