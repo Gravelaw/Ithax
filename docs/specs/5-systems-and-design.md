@@ -4,7 +4,7 @@
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.19 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** This version is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.

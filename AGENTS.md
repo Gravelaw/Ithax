@@ -27,7 +27,7 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 - After every 4 closed milestones, tester agents (`.claude/agents/tester.md`) walk the journey map in `docs/release/`, and a fix sub-milestone (`M<n>f`) closes what they file before the next milestone.
 - A feature is done only when a user can reach it in the interface, not only through `/v1` or MCP.
 - Each PR needs all CI checks green and a second review before merge.
-- A spec's change note goes in `docs/specs/changes/<spec>/<issue>.md`. The closing PR folds those files in (`python scripts/spec_changes.py`), holds the milestone's summary (also in the GitHub milestone), its `docs/STATUS.md` row and a fresh `docs/TREE.md`; other PRs change those two only to record a start or an owner's decision.
+- A spec's change note goes in `docs/specs/changes/<spec>/<issue>.md`. The closing PR folds those files in (`python scripts/spec_changes.py`), holds the milestone's summary (also in the GitHub milestone), its `docs/STATUS.md` row and a fresh `docs/TREE.md`; another PR changes `docs/STATUS.md` only to record a start or an owner's decision, and `docs/TREE.md` never.
 - Licence questions, release tags and branch deletions go to the owner; agents never do them.
 
 ## Working rules

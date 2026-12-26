@@ -315,6 +315,13 @@ def test_the_change_notes_of_the_specs_are_in_order() -> None:
     assert spec_changes.problems(SPECS) == []
 
 
+def test_a_spec_gives_its_version_once() -> None:
+    """The closing PR's script raises the line under the title, and no other (#902)."""
+    for spec in spec_changes.specs(SPECS).values():
+        head = spec.read_text(encoding="utf-8").split("\n## ", 1)[0]
+        assert len(re.findall(r"\bVersion \d", head)) <= 1, spec.name
+
+
 @pytest.mark.parametrize("spec", sorted(SPECS.glob("*.md")), ids=lambda path: path.name)
 def test_no_spec_section_keeps_a_replaced_paragraph(spec: Path) -> None:
     assert repeated_openings(reflow_specs.join(spec.read_text(encoding="utf-8"))) == []

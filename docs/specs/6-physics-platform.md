@@ -4,7 +4,7 @@
 
 Phase 3 builds the shared services every physics solver needs once, then adds solver families one annex at a time. The shared services are the larger half of the work.
 
-> **Warning: proposed, not yet specified.** Version 0.4 is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
+> **Warning: proposed, not yet specified.** This version is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts. No section of this version is Specified.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on the owner decision it names ("Owner decisions" below). A default that applies unanswered makes a section Specified only once its Phase 3 milestone exists and the session starting that milestone has checked it against the code.
 > - **Open:** not yet detailed, because an engine has not run, a source has not been read, or an annex spec must define it.

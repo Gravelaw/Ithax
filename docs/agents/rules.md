@@ -21,7 +21,7 @@ Two readers:
 - P2 covers any other correctness defect, whether against a spec rule, a class below, or neither.
 - Skip nits, naming and refactoring suggestions.
 - Each changed spec (guide rule 6; `docs/decisions/2026-12-17-replan-process-rules.md`):
-  - its dated line goes in `docs/specs/changes/<spec>/<issue>.md`, never in the spec's own list → `test_the_change_notes_of_the_specs_are_in_order` in `tests/test_docs.py` (#902);
+  - its dated line goes in `docs/specs/changes/<spec>/<issue>.md`, never in the spec's own list (#902); `test_the_change_notes_of_the_specs_are_in_order` in `tests/test_docs.py` finds an "Unreleased" list, a reviewer any other line;
   - its version number changes only in a milestone's closing PR, which folds the notes in (`python scripts/spec_changes.py`);
   - a statement the change replaces is deleted in the same diff.
 

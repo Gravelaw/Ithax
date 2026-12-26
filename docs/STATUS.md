@@ -2,7 +2,7 @@
 
 Milestone status, one row per milestone of the build guide (`docs/specs/build-guide.md`,
 "Milestones"). Moved here from `CLAUDE.md`'s "Current state" on 2026-11-14 (retrospective
-P8, #99). A session's last act updates its milestone's row (guide "Session procedure").
+P8, #99). A milestone's closing PR updates its row (guide rule 6).
 Counts and CI results are copied from a named command's output (guide "Numbers in the
 record").
 
