@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.25 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.26 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Three engine adapters, all in Python: discrete-event simulation on SimPy, optimization on HiGHS and, from M20, nonlinear optimization on SCIP; Optuna and pymoo are search drivers inside the experiment manager, not adapters.
 The first two, with the experiment manager, made Phase 1 a complete product.
@@ -941,12 +941,8 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
-- 2026-12-26, W210's hint (#1017, M23f): it says that a longer warm-up does not help a queue that keeps growing.
-- 2026-12-26, the adversarial council's faults in plans (M23f; `docs/decisions/2026-12-26-a-bound-and-a-second-solve.md`): "Duals" says that a dual bounds the change and does not promise it (#1018); "Several objectives" solves a point over whole numbers a second time (#1021).
 - 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
-- 2026-12-25, the crew and the failed units (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): "Failure" makes the available capacity the smaller of the scheduled units and those that work, keeps the old rule as `crew` `stays`, and adds `stop_at_failed`; "Block reference", `<server>.availability`, "Schedule" and "Benchmark definitions" follow.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
-- 2026-12-25, checks that would have caught the wrong answers of #786 and #787 (#846, M23f; `docs/decisions/2026-12-25-what-a-benchmark-does-not-check.md`): "Benchmark definitions" adds the cases "Features that share capacity" and "Linked decision", `not_checked.json` and the check of each engine's answer against its own model.
 
 2026-11-05, version 0.3, spec review council:
 
@@ -1107,3 +1103,11 @@ Unreleased:
   Version 1.25.
 - 2026-12-25, absenteeism (#782; spec 5 "People in models" (a), M24): "Block reference" gives `resource_pool` the optional `absenteeism` (format 0.20); the new rule "Absenteeism" says what a shift is, when absences are drawn and what happens to units in use; `<pool>.utilization` and its time series leave the absent units out; "Benchmark definitions" adds the absenteeism case.
   Version 1.25.
+- 2026-12-25, checks that would have caught the wrong answers of #786 and #787 (#846, M23f; `docs/decisions/2026-12-25-what-a-benchmark-does-not-check.md`): "Benchmark definitions" adds the cases "Features that share capacity" and "Linked decision", `not_checked.json` and the check of each engine's answer against its own model.
+  Version 1.26.
+- 2026-12-25, the crew and the failed units (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): "Failure" makes the available capacity the smaller of the scheduled units and those that work, keeps the old rule as `crew` `stays`, and adds `stop_at_failed`; "Block reference", `<server>.availability`, "Schedule" and "Benchmark definitions" follow.
+  Version 1.26.
+- 2026-12-26, the adversarial council's faults in plans (M23f; `docs/decisions/2026-12-26-a-bound-and-a-second-solve.md`): "Duals" says that a dual bounds the change and does not promise it (#1018); "Several objectives" solves a point over whole numbers a second time (#1021).
+  Version 1.26.
+- 2026-12-26, W210's hint (#1017, M23f): it says that a longer warm-up does not help a queue that keeps growing.
+  Version 1.26.

@@ -1,6 +1,6 @@
 # Build Guide
 
-Version 2.3, 2026-12-25. The version is raised once per milestone, in its closing PR (rule 6).
+Version 2.4, 2026-12-26. The version is raised once per milestone, in its closing PR (rule 6).
 
 This tab tells a coding session how to turn the specs into software: where things go, what order to build in, and what to do when a spec is unclear. The repository's `CLAUDE.md` is a short map that points here, so every session starts from it; milestone status is in `docs/STATUS.md` (retrospective P8, 2026-11-14).
 
@@ -259,11 +259,14 @@ If the real adapter and the prototype's reference values disagree on a result, t
 Unreleased:
 
 - 2026-12-26, owner decision (`docs/decisions/2026-12-26-m35-before-the-beta.md`): "Milestones": M35 starts once M21a closes, not after the beta.
-- 2026-12-26, the adversarial council (owner request; `docs/decisions/2026-12-26-adversarial-council.md`): "Milestones": M23f takes nine more fixes, M21c comes before M21b, and the Beta row names #844, #1028 and #1029.
 - 2026-12-26, M23a's close (#538): "Milestones", row M23a, says that the drawing of a chain (#588) moved to M23b.
 - 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): rule 2 allows three milestones at once, two for release 1.0 and one for a new domain, and "Lanes" is approved, with M36 first.
 - 2026-12-25, the expert council's second round (owner request: "a full fledge product for all domains"; `docs/decisions/2026-12-25-every-domain-planned.md`, `docs/decisions/2026-12-25-base-packages-and-add-ons.md`): "Milestones" adds M24b and M35 to M51, proposes lanes for the rows after release 1.0 (#942), moves #604 and #605 to M35, and corrects M31 (CP-SAT in its own process) and M34 (statsmodels).
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 row is the native Windows installer, no longer an install under WSL 2, and the Beta row asks for the native preview.
+
+2026-12-26, version 2.4, M23f closed (#1047):
+
+- 2026-12-26, the adversarial council (owner request; `docs/decisions/2026-12-26-adversarial-council.md`): "Milestones": M23f takes nine more fixes, M21c comes before M21b, and the Beta row names #844, #1028 and #1029.
 
 2026-12-25, version 2.3, M24 closed (#784):
 
