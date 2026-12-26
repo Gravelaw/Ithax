@@ -36,7 +36,7 @@ def model_changed(run_folder: Path, project_folder: Path, experiment_id: str | N
 
 def _document(path: Path) -> dict[str, Any] | None:
     try:
-        found = read_json(read_model_file(path))
+        found = read_json(read_model_file(path), unique_keys=True)
     except (OSError, ValueError):  # over the size limit, or the strict reader's refusal
         return None
     return found if isinstance(found, dict) else None
