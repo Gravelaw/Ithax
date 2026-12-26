@@ -6,6 +6,7 @@
  */
 import { type Edge, MarkerType, type Node } from "@xyflow/react";
 import type { ComponentType, Issue, Model } from "../../../api/types";
+import type { Box } from "../../graph/box";
 import { itemData } from "../../graph/ItemMarks";
 import { graphMarks } from "../../graph/marks";
 import { isSelected, itemFlags, knownNodes, placed, STILL } from "../../graph/nodes";
@@ -34,10 +35,14 @@ import {
   blockName,
   GhostNode,
   type GhostNodeType,
+  portShare,
 } from "./BlockNode";
+import { ConnectionLine } from "./ConnectionLine";
 import { addEdits, canLink, deleteEdits, linkEdits, planDelete } from "./edits";
 import { BlankCanvas, BlockLanding, Fidelity, LinkDialog } from "./parts";
+import { processBoxes } from "./places";
 import { ReferenceEdge } from "./ReferenceEdge";
+import { type PortAt, roundOf, turnsOf } from "./routes";
 
 type CanvasNode = BlockNodeType | GhostNodeType;
 
@@ -58,6 +63,7 @@ function buildNodes(
   const all = components(model);
   const linked = connections(model);
   const byBlock = issuesByComponent(issues, model);
+  const boxes = processBoxes(reviewed(model, marks));
   const blocks = all.map((component, index): BlockNodeType => {
     const ports = portsOf(component, own(types, component.type));
     const connected = record<string[]>();
@@ -78,7 +84,7 @@ function buildNodes(
     };
     const old = before.get(component.id);
     return {
-      ...placed(positionOf(component, index), old),
+      ...placed(boxes.get(component.id) ?? positionOf(component, index), old),
       ...itemFlags(component.id, locked, landing),
       id: component.id,
       type: "block",
@@ -93,11 +99,43 @@ function buildNodes(
     if (component === null) return [];
     const id = `ghost:${component.id}`;
     const data = { component, category: categoryOf(component.type), review: item };
-    const at = positionOf(component, item.index ?? 0);
+    const at = boxes.get(component.id) ?? positionOf(component, item.index ?? 0);
     return [{ ...placed(at, before.get(id)), ...STILL, id, type: "ghost", data }];
   });
   return [...blocks, ...ghosts];
 }
+
+/** The last answer of `reviewed` for each model: the nodes, lines and places each ask for it. */
+const reviews = new WeakMap<Model, { marks: GraphMarks; earlier: Model }>();
+
+/** The model with what a change under review took out of it, so that the blocks without places
+ * stand as they stood, and a removed one where it was. */
+function reviewed(model: Model, marks: GraphMarks): Model {
+  if (marks.removed.length === 0) return model;
+  const last = reviews.get(model);
+  if (last?.marks === marks) return last.earlier;
+  const all = [...components(model)];
+  for (const item of marks.removed) {
+    const component = readComponent(item.before);
+    if (component === null || all.some(({ id }) => id === component.id)) continue;
+    all.splice(item.index ?? all.length, 0, component);
+  }
+  const gone = marks.gone.flatMap(({ before }) => connections({ connections: [before] } as Model));
+  // A connection that now leads elsewhere, as it was.
+  const stood = connections(model).map((connection) => {
+    const was = marks.connections.get(connection.from)?.before;
+    return connections({ connections: [was] } as Model)[0] ?? connection;
+  });
+  const earlier = { ...model, components: all, connections: [...stood, ...gone] };
+  reviews.set(model, { marks, earlier });
+  return earlier;
+}
+
+/** The last turns of the lines between the boxes of a model: a selection finds them again. */
+const ways = new WeakMap<
+  ReadonlyMap<string, Box>,
+  { types: Record<string, ComponentType>; turns: ReturnType<typeof turnsOf> }
+>();
 
 /** The connections and the reference lines as React Flow edges. */
 function buildEdges(
@@ -111,6 +149,18 @@ function buildEdges(
   const selected = new Set(previous.filter((edge) => edge.selected).map((edge) => edge.id));
   const all = components(model);
   const byId = new Map(all.map((component) => [component.id, component]));
+  const boxes = processBoxes(reviewed(model, marks));
+  const portAt: PortAt = (id, side, port) => {
+    const component = byId.get(id);
+    if (component === undefined) return 0;
+    const ports = portsOf(component, own(types, component.type));
+    const height = boxes.get(id)?.height ?? BLOCK_HEIGHT;
+    return height * portShare(Math.max(0, ports[side].indexOf(port)), ports[side].length);
+  };
+  const last = ways.get(boxes);
+  const turns = last?.types === types ? last.turns : turnsOf(model, boxes, portAt);
+  ways.set(boxes, { types, turns });
+  const round = roundOf(model, boxes);
   const edges: Edge[] = [];
   connections(model).forEach((connection, index) => {
     const from = splitEnd(connection.from);
@@ -122,6 +172,7 @@ function buildEdges(
     if (!portsOf(source, own(types, source.type)).outputs.includes(from[1])) return;
     if (!portsOf(target, own(types, target.type)).inputs.includes(to[1])) return;
     const id = `c${index}:${connection.from}>${connection.to}`;
+    const turn = turns.get(index);
     const mark = marks.connections.get(connection.from);
     const isNew = drawing?.from === connection.from && drawing.to === connection.to;
     const kind = mark ? (mark.before === undefined ? "added" : "changed") : null;
@@ -139,7 +190,11 @@ function buildEdges(
       ariaLabel: `Connection from ${connection.from} to ${connection.to}`,
       selected: !clear && selected.has(id),
       deletable: false,
-      data: isNew ? { index, onDrawn: drawing.onDrawn } : { index },
+      data: {
+        index,
+        ...(turn === undefined ? {} : { turn }),
+        ...(isNew ? { onDrawn: drawing.onDrawn } : {}),
+      },
     });
   });
   // A removed connection is drawn as a ghost line while both its ends are drawn.
@@ -182,7 +237,10 @@ function buildEdges(
       target: reference.to,
       targetHandle: "ref-in",
       type: "reference",
-      data: { kind: reference.kind },
+      data: {
+        kind: reference.kind,
+        round: round.has(`${reference.from}>${reference.to}`),
+      },
       selectable: false,
       focusable: false,
       deletable: false,
@@ -196,13 +254,7 @@ const BLOCK = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
 export const processGraph: GraphNotation = {
   noun: "block",
   hasNames: false,
-  places: (model) =>
-    new Map(
-      components(model).map((component, index) => [
-        component.id,
-        { ...positionOf(component, index), ...BLOCK },
-      ]),
-    ),
+  places: (model, marks) => processBoxes(marks === undefined ? model : reviewed(model, marks)),
   moves: movesIn,
   placesOf: ({ id }) => [{ id, words: "Position" }],
   sizeOf: () => BLOCK,
@@ -213,7 +265,7 @@ export const processGraph: GraphNotation = {
           .filter(({ from }) => splitEnd(from)?.[0] === component.id)
           .map(({ to }) => to),
   nodeTypes: { block: BlockNode, ghost: GhostNode },
-  edgeTypes: { reference: ReferenceEdge, new: NewLine },
+  edgeTypes: { smoothstep: ConnectionLine, reference: ReferenceEdge, new: NewLine },
   marks: graphMarks,
   nodes: buildNodes,
   edges: buildEdges,

@@ -90,11 +90,17 @@ function inputPorts(model: Model, types: Record<string, ComponentType>): string[
 }
 
 /** Moves an item along one axis, from where it is drawn. */
-function movePlan(graph: GraphNotation, id: string, axis: "x" | "y", text: string): EditPlan {
+function movePlan(
+  graph: GraphNotation,
+  marks: readonly Change[],
+  id: string,
+  axis: "x" | "y",
+  text: string,
+): EditPlan {
   // A number that cannot be read is sent as written, for the service to refuse.
   const value = readNumber(text);
   return (current) => {
-    const at = graph.places(current).get(id);
+    const at = graph.places(current, graph.marks(marks)).get(id);
     if (at === undefined) return null;
     // Both axes are written: an item without a saved place keeps the other where it is drawn.
     return graph.moves(current, new Map([[id, { x: at.x, y: at.y, [axis]: value }]]));
@@ -117,7 +123,9 @@ function BlockPanel({
   actions,
   graph,
   places,
+  marks,
 }: DrawnBy & {
+  marks: readonly Change[];
   client: ApiClient;
   model: Model;
   component: Component;
@@ -154,7 +162,7 @@ function BlockPanel({
     setLabelProblem(result !== null && result.kind !== "ok" ? result : null);
   };
   const move = (id: string, axis: "x" | "y", text: string) =>
-    actions.edit(`move ${component.id}`, movePlan(graph, id, axis, text));
+    actions.edit(`move ${component.id}`, movePlan(graph, marks, id, axis, text));
 
   return (
     <section className="panel-section" aria-labelledby="block-heading">
@@ -521,6 +529,7 @@ export function SidePanel({
           actions={actions}
           graph={graph}
           places={places}
+          marks={marks}
         />
       </>
     ) : null;
@@ -530,7 +539,7 @@ export function SidePanel({
         <graph.parts.Panel
           key={id}
           {...{ model, id, places, readOnly, actions }}
-          onMove={(axis, text) => actions.edit("move", movePlan(graph, id, axis, text))}
+          onMove={(axis, text) => actions.edit("move", movePlan(graph, marks, id, axis, text))}
         />
       );
     }

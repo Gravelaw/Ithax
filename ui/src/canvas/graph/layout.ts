@@ -25,8 +25,20 @@ export interface Gaps {
 const GAPS: Gaps = { across: 64, down: 40 };
 const START = 40;
 
+/** What follows each of `ids`, from the lines between two of them. */
+export function followers(ids: Iterable<string>, lines: readonly Line[]): Map<string, string[]> {
+  const known = new Set(ids);
+  const after = new Map<string, string[]>();
+  for (const [from, to] of lines) {
+    if (from !== to && known.has(from) && known.has(to)) {
+      after.set(from, [...(after.get(from) ?? []), to]);
+    }
+  }
+  return after;
+}
+
 /** The rank of each item: one more than the highest before it, lines that close a loop aside. */
-function ranksOf(ids: readonly string[], after: ReadonlyMap<string, string[]>) {
+export function ranksOf(ids: readonly string[], after: ReadonlyMap<string, string[]>) {
   const order: string[] = [];
   const state = new Map<string, "open" | "done">();
   const kept = new Map<string, string[]>();
@@ -87,13 +99,7 @@ export function layered(
   { across, down }: Gaps = GAPS,
 ): Map<string, Point> {
   const byId = new Map(items.map((item) => [item.id, item]));
-  const after = new Map<string, string[]>();
-  for (const [from, to] of lines) {
-    if (from !== to && byId.has(from) && byId.has(to)) {
-      after.set(from, [...(after.get(from) ?? []), to]);
-    }
-  }
-  const ranks = ranksOf([...byId.keys()], after);
+  const ranks = ranksOf([...byId.keys()], followers(byId.keys(), lines));
   const columns = new Map<number, Item[]>();
   for (const item of byId.values()) {
     const rank = ranks.get(item.id) ?? 0;

@@ -222,12 +222,32 @@ def without_description(document: Mapping[str, Any]) -> dict[str, Any]:
     return dict(copied)
 
 
+def without_places(document: Mapping[str, Any]) -> dict[str, Any]:
+    """The model without where its blocks stand on the canvas, which only a template holds."""
+    parts = [{k: v for k, v in part.items() if k != "ui"} for part in document["components"]]
+    return {**document, "components": parts}
+
+
+@pytest.mark.parametrize("tid", IDS)
+def test_a_drawn_template_holds_a_place_for_every_item(tid: str) -> None:
+    """#817: a template opens as it was arranged. A plan is a table and has no places."""
+    model = load(tid).model
+    if model["domain"] == "optimization":
+        return
+    for part in model["components"]:
+        ui = part.get("ui", {})
+        drawn_inside = part["type"] == "transition"
+        assert drawn_inside or {"x", "y"} <= set(ui), part["id"]
+        if part["type"] == "population":
+            assert set(ui["states"]) == set(part["params"]["states"])
+
+
 def test_the_coffee_shop_template_is_the_example_with_a_description() -> None:
     """The template's model is spec 1's example, so its length reading is the example's:
     210 h, 200 hours measured after a 10-hour warm-up (D9, #86; M7 item 25)."""
     package = load("coffee_shop")
     example = json.loads((EXAMPLES / "coffee_shop.json").read_text(encoding="utf-8"))
-    assert without_description(package.model) == example
+    assert without_places(without_description(package.model)) == example
     assert package.model["experiments"][0]["length"] == "210 h"
     assert package.model["experiments"][0]["warmup"] == "10 h"
 
@@ -466,7 +486,8 @@ def test_the_template_is_its_benchmark_with_its_own_name_and_description(
     `benchmark` row is the benchmark's own value."""
     package = load(tid)
     model, published = benchmark_files(case)
-    assert {key: value for key, value in package.model.items() if key != "meta"} == {
+    held = without_places(package.model) if "components" in model else package.model
+    assert {key: value for key, value in held.items() if key != "meta"} == {
         key: value for key, value in model.items() if key != "meta"
     }
     assert package.model["meta"]["name"] == package.template["title"]

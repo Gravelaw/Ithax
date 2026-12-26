@@ -35,6 +35,8 @@ Python package (owner decision F7, 2026-11-13).
   `can_be_negative` (format 0.22) (#818).
 - People in a pool can be absent for whole shifts, with a probability: `absenteeism` (format 0.20)
   (#782).
+- **Tidy**, beside "Fit", puts the drawing in order from left to right in one undo step. A model
+  without places is laid out the same way, and the templates open as they were arranged (#817).
 
 ### Changed
 

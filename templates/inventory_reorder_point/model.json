@@ -7,11 +7,14 @@
   "domain": "process",
   "components": [
     {"id": "customers", "type": "source",
-     "params": {"interarrival": {"dist": "exponential", "mean": "6 h"}}},
+     "params": {"interarrival": {"dist": "exponential", "mean": "6 h"}},
+     "ui": {"x": 40, "y": 40}},
     {"id": "stock", "type": "store",
      "params": {"initial": 70, "reorder_point": 20, "order_quantity": 50,
-                "lead_time": {"dist": "constant", "value": "5 d"}}},
-    {"id": "sold", "type": "sink", "params": {}}
+                "lead_time": {"dist": "constant", "value": "5 d"}},
+     "ui": {"x": 280, "y": 40}},
+    {"id": "sold", "type": "sink", "params": {},
+     "ui": {"x": 520, "y": 40}}
   ],
   "connections": [
     {"from": "customers.out", "to": "stock.in"},

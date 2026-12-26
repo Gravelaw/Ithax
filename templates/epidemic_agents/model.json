@@ -32,7 +32,8 @@
           "susceptible": 990,
           "infected": 10
         }
-      }
+      },
+      "ui": {"x": 40, "y": 40, "states": {"susceptible": {"x": 24, "y": 128}, "infected": {"x": 264, "y": 128}, "recovered": {"x": 504, "y": 128}}}
     },
     {
       "id": "infection",

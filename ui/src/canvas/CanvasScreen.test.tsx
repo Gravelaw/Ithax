@@ -539,12 +539,12 @@ describe("renaming and labels", () => {
 });
 
 describe("moving", () => {
-  it("writes both axes for a block drawn in the grid, from where it is drawn", async () => {
+  it("writes both axes for a block the model has no place for, from where it is drawn", async () => {
     const model = coffeeShop();
     for (const item of model.components ?? []) delete item.ui;
     const { fake, toolbar, user } = renderCanvas({ model });
     await select(user, "till");
-    expect(screen.getByRole("textbox", { name: "x" })).toHaveValue("264");
+    expect(screen.getByRole("textbox", { name: "x" })).toHaveValue("280");
     expect(screen.getByRole("textbox", { name: "y" })).toHaveValue("40");
     const x = screen.getByRole("textbox", { name: "x" });
     await user.clear(x);

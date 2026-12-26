@@ -44,6 +44,7 @@ import { type Category, shown, typeLine } from "../../model";
 import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import type { Change } from "../../review";
+import { heightOf } from "./places";
 
 export const ICONS: Record<string, Icon> = {
   source: SignInIcon,
@@ -97,13 +98,16 @@ export function blockName(data: BlockData): string {
 }
 
 function portTop(index: number, count: number): string {
-  return `${((index + 1) / (count + 1)) * 100}%`;
+  return `${portShare(index, count) * 100}%`;
 }
+
+/** How far down its block's side a port stands, as a part of the block's height. */
+export const portShare = (index: number, count: number) => (index + 1) / (count + 1);
 
 /** The room a branch keeps for its routes: a line each, and the width of the longest name. */
 function routesStyle(routes: readonly string[]): CSSProperties {
   return {
-    ...(routes.length > 2 ? { minHeight: `${4 + (routes.length - 2) * 1.25}rem` } : {}),
+    ...(routes.length > 2 ? { minHeight: `${heightOf(routes.length) / 16}rem` } : {}),
     "--route-chars": Math.max(0, ...routes.map((route) => [...route].length)),
   } as CSSProperties;
 }

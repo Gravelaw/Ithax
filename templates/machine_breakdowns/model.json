@@ -7,15 +7,19 @@
   "domain": "process",
   "components": [
     {"id": "arrivals", "type": "source",
-     "params": {"interarrival": {"dist": "exponential", "mean": "4 min"}}},
+     "params": {"interarrival": {"dist": "exponential", "mean": "4 min"}},
+     "ui": {"x": 40, "y": 40}},
     {"id": "machine", "type": "server",
      "params": {"capacity": 1,
-                "service": {"dist": "exponential", "mean": "2 min"}}},
+                "service": {"dist": "exponential", "mean": "2 min"}},
+     "ui": {"x": 280, "y": 40}},
     {"id": "breakdown", "type": "failure",
      "params": {"target": "machine",
                 "time_to_failure": {"dist": "exponential", "mean": "90 min"},
-                "time_to_repair": {"dist": "exponential", "mean": "10 min"}}},
-    {"id": "exit", "type": "sink", "params": {}}
+                "time_to_repair": {"dist": "exponential", "mean": "10 min"}},
+     "ui": {"x": 280, "y": 160}},
+    {"id": "exit", "type": "sink", "params": {},
+     "ui": {"x": 520, "y": 40}}
   ],
   "connections": [
     {"from": "arrivals.out", "to": "machine.in"},

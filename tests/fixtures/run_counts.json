@@ -1755,6 +1755,10 @@
             "type": "stock",
             "params": {
               "initial": "1000"
+            },
+            "ui": {
+              "x": 40,
+              "y": 40
             }
           },
           {
@@ -1762,6 +1766,10 @@
             "type": "stock",
             "params": {
               "initial": "0"
+            },
+            "ui": {
+              "x": 464,
+              "y": 40
             }
           },
           {
@@ -1769,6 +1777,10 @@
             "type": "stock",
             "params": {
               "initial": "0"
+            },
+            "ui": {
+              "x": 888,
+              "y": 40
             }
           },
           {
@@ -1778,6 +1790,10 @@
               "from": "bag",
               "to": "body",
               "rate": "$infusion_rate"
+            },
+            "ui": {
+              "x": 264,
+              "y": 40
             }
           },
           {
@@ -1787,6 +1803,10 @@
               "from": "body",
               "to": "eliminated",
               "rate": "$elimination * body"
+            },
+            "ui": {
+              "x": 688,
+              "y": 40
             }
           }
         ],
