@@ -896,7 +896,7 @@ If a finding contradicts this spec, update the spec first.
 ## Changes in this version
 
 Unreleased:
-- 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel.
+- 2026-12-26, a search's processes (#821, M21a; `docs/decisions/2026-12-26-a-search-runs-in-one-worker.md`): "Where the methods run" and "Search" say that a search on this machine runs in one worker and starts its processes once; "Division of labour" that the agent adapter runs its replications in parallel. "Manifest values" adds `at_most` to `replicating`.
 - 2026-12-26, a stopped run keeps its finished replications (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Division of labour" adds `collect_finished`, "Run folder and results" the label, `partial` in `summary.json` and in the manifest, and "What a stopped run keeps".
 
 - 2026-12-26, a large process run (#813, M21a; `docs/decisions/2026-12-26-tables-written-as-replications-finish.md`): "Division of labour" says that `Results.tables` may stay in files, and that the process adapter writes each replication as it finishes.

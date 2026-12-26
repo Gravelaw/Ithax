@@ -78,6 +78,7 @@ A run is a state of the project, not a place: the Run monitor is part of Results
    Its `replicating` splits it into the time of its replications and the rest, its start and end, which do not grow with the runs (#739).
    The time of one run is the replications' time ÷ the rounds they ran in, its runs (from its summary's scenarios and replications) ÷ `at_once`, rounded up; the estimate is the start and end + that time × the rounds the runs asked for take: those runs ÷ how many go at once, rounded up.
    That is `at_once` for a `remote` run, the host's cores; `workers` for a `local` one, as they are now, or `at_most` when that is fewer (#821); and 1 when `at_once` is `null`, an engine that runs its replications one after another.
+   `at_most` is of the model that ran, so a population made much larger or smaller since is counted right from its next run.
    So the same count again, where nothing has changed, is estimated at the last run's time.
    A search starts once for each candidate of each planned stage, so its estimate is the sum of these over them.
    A run with no `replicating`, one from before it was recorded, gives the time of one run from its whole duration × min(`workers`, its runs) ÷ its runs, with no start apart.
@@ -1265,7 +1266,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 - 2026-12-26, a table by parts (#606, M21a; `docs/decisions/2026-12-26-a-table-by-parts-and-its-csv-from-a-file.md`): "Endpoints" (`GET .../tables/{name}`) adds `scenario`, `replication`, `metric`, `points`, `offset` and `limit`, and CSV without a limit on its rows, "Service rules" how that CSV is handed over; Results reads its chart over time one value at a time.
-- 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
+- 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time. "Screens" 4 (Experiment) and "Endpoints" add `at_most`.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Endpoints" adds `partial` to a run and gives such a run's summary and tables; "Run monitor" and "Results" say how they are shown.
 
 - 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Acceptance tests": a new decision's lower bound of 0 is gated by M23f (#1020), not M21c.
