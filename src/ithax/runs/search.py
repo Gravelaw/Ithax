@@ -88,7 +88,7 @@ from ithax.model.units import Dimension, Quantity
 from ithax.runs import pareto
 from ithax.runs.fidelity import is_sketch
 from ithax.runs.live import Candidate as LiveCandidate
-from ithax.runs.live import CandidateProgress
+from ithax.runs.live import CandidateProgress, as_measured
 from ithax.runs.ranking import (
     MAX_COMPARED,
     Selection,
@@ -708,15 +708,15 @@ class _Searcher:
         found = candidate.search
         return LiveCandidate(
             candidate.index,
-            {
-                name: (_number(value), value.unit if isinstance(value, Quantity) else "1")
+            as_measured(
+                (name, _number(value), value.unit if isinstance(value, Quantity) else "1")
                 for name, value in zip(self.search.variables, candidate.values, strict=True)
-            },
-            {
-                goal.metric: (item.estimate.mean, item.unit)
+            ),
+            as_measured(
+                (goal.metric, item.estimate.mean, item.unit)
                 for goal in self.judge.goals
                 if (item := found.metrics.get(goal.metric)) is not None
-            },
+            ),
             found.feasible,
         )
 

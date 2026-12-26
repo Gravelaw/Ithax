@@ -107,9 +107,9 @@ def _checked(found: object) -> Report:
     issue = None if found.get("issue") is None else _issue(found["issue"])
     if (kind == "issue") != (issue is not None):
         raise UnreadableReport("a report's issue does not fit its kind")
-    live = None if found.get("live") is None else read_live(found["live"])
-    if (live is None) != (found.get("live") is None) or (live is not None and kind != "progress"):
-        raise UnreadableReport("a report's live numbers are not of their shape")
+    # Live numbers only say how the run goes: ones that cannot be read are left out, as a remote
+    # run's are, and never end it (review of pull request 1045).
+    live = read_live(found.get("live")) if kind == "progress" else None
     return Report(kind, fraction, text, step, issue, place, live)
 
 

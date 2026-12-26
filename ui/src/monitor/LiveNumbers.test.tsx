@@ -121,5 +121,6 @@ it("says why there are no numbers, by the kind of run", () => {
   expect(noNumbersText(aRun({ experiment_id: null }))).toMatch(/until it is solved/);
   expect(noNumbersText(aRun({ chain: { members: [] } }))).toMatch(/Each model of the chain/);
   expect(noNumbersText(aRun({ engine: { name: "mesa", version: "3" } }))).toMatch(/only when/);
-  expect(noNumbersText(null)).toMatch(/only when/);
+  // Before the run is read nothing is known of its kind (review of pull request 1045).
+  expect(noNumbersText(null)).toBe("No numbers yet.");
 });

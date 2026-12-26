@@ -840,6 +840,8 @@ class LocalRun:
         next report: the driver's reports, and ``on_live`` told the numbers so far that are due
         (#116)."""
         self._read_relay()
+        if self._cancel.is_set():
+            return
         for event in self._live.due():
             self._tell(event)
 

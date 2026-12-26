@@ -138,7 +138,7 @@ describe("which run the monitor shows", () => {
       screen.getByText("Scenario 1 of 1, replication 12 of 30", { exact: false }),
     ).toBeVisible();
     expect(screen.getByText(noNumbersText(aRun()))).toBeVisible();
-    expect(noNumbersText(aRun())).toMatch(/first repeat run finishes/);
+    expect(noNumbersText(aRun())).toMatch(/first repeat run, or a search's first trial, finishes/);
     expect(screen.getByText(/Experiment base · accepted/)).toBeVisible();
     // A readable moment, not the ISO text (#96).
     expect(screen.queryByText(/accepted 2026-/)).toBeNull();

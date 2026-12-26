@@ -22,6 +22,7 @@ that this service does not drive, sends its state and progress from its manifest
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -33,7 +34,7 @@ from starlette.websockets import WebSocket
 from ithax.runs.states import FINAL_STATES
 from ithax.service.auth import POLICY_VIOLATION, Client, authenticate_websocket, request_client
 from ithax.service.errors import ServiceError
-from ithax.service.events import Listener, attend
+from ithax.service.events import Event, Listener, attend
 from ithax.service.export import parts
 from ithax.service.run_feed import Snapshot, progress_event, state_event
 from ithax.service.state import ServiceState, service_state
@@ -104,11 +105,13 @@ def get_table(rid: str, name: str, request: Request, state: State) -> Response:
     return StreamingResponse(parts(table), media_type="text/csv; charset=utf-8")
 
 
-async def _follow(websocket: WebSocket, listener: Listener) -> None:
-    """Send the run's changes until its final state, then close; stop when the client
-    leaves or falls behind (``ithax.service.events.attend``)."""
+async def _follow(websocket: WebSocket, listener: Listener, first: Sequence[Event]) -> None:
+    """Send the live numbers ``first``, then the run's changes until its final state, then
+    close; stop when the client leaves or falls behind (``ithax.service.events.attend``)."""
 
     async def sending() -> None:
+        for event in first:
+            await websocket.send_json(dict(event))
         while True:  # bound: the final state, or ``attend`` stops it
             event = await listener.next()
             await websocket.send_json(dict(event))
@@ -142,9 +145,7 @@ async def run_events(websocket: WebSocket, rid: str, state: State) -> None:
             snapshot = Snapshot(view["state"], view["fraction"], view["message"])
         await websocket.send_json(dict(state_event(snapshot.state)))
         await websocket.send_json(dict(progress_event(snapshot.fraction, snapshot.message)))
-        for event in snapshot.live:
-            await websocket.send_json(dict(event))
         if not live or snapshot.state in FINAL_STATES:
             await websocket.close(code=NORMAL_CLOSURE)
             return
-        await _follow(websocket, listener)
+        await _follow(websocket, listener, snapshot.live)

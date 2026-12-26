@@ -16,10 +16,11 @@ import time
 from array import array
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any
 
 from ithax.engines.adapter import FinishedReplication, Progress
-from ithax.runs.statistics import MetricEstimate, estimate
+from ithax.runs.statistics import Estimate, MetricEstimate, estimate
 from ithax.strict_json import MAX_WHOLE, real_in, whole_in
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "Live",
     "LiveNumbers",
     "Replication",
+    "as_measured",
     "live_of",
     "read_live",
 ]
@@ -42,6 +44,9 @@ MAX_LIVE_METRICS = 300
 #: The most of the service's time these sums may take: after one, this many times as long passes
 #: before the next.
 _REST = 20
+#: How long the sums go on before whatever calls ``due`` gets its turn: it also watches the run's
+#: limits. What is left is summed at the next call.
+_ROUND_S = 0.1
 
 #: A value, ``None`` where it is not defined, and its SI unit.
 Measured = tuple[float | None, str]
@@ -120,11 +125,16 @@ def live_of(progress: Progress) -> Live | None:
 
 
 def _replication(finished: FinishedReplication) -> Replication:
-    metrics = {
-        name: (value if math.isfinite(value) else None, unit)
-        for name, value, unit in finished.rows[:MAX_LIVE_METRICS]
+    return Replication(finished.scenario, as_measured(finished.rows), len(finished.rows))
+
+
+def as_measured(rows: Iterable[tuple[str, float | None, str]]) -> dict[str, Measured]:
+    """The first ``MAX_LIVE_METRICS`` of the names, values and units ``rows``, each value as
+    ``read_live`` takes it: ``None`` for one that a float does not hold."""
+    return {
+        name: (real_in(value, -sys.float_info.max, sys.float_info.max), unit)
+        for name, value, unit in islice(rows, MAX_LIVE_METRICS)
     }
-    return Replication(finished.scenario, metrics, len(finished.rows))
 
 
 def read_live(found: object) -> Live | None:
@@ -172,6 +182,19 @@ class _Scenario:
     values: dict[str, array[float]] = field(default_factory=dict)
 
 
+@dataclass
+class _Sums:
+    """An event being worked out: over the first ``left`` values of each metric not yet done, so
+    that a replication that finishes meanwhile is not in some of its averages only."""
+
+    name: str
+    scenario: _Scenario
+    finished: int
+    left: list[tuple[str, int]]
+    done: dict[str, dict[str, Any]] = field(default_factory=dict)
+    spent: float = 0.0
+
+
 class LiveNumbers:
     """Each scenario's key numbers so far, over the replications given to ``add``; ``due`` gives
     the events to send now: a scenario's at most every ``EVERY_S``, and at once after the last
@@ -184,6 +207,7 @@ class LiveNumbers:
         self._confidence = confidence
         self._clock = clock
         self._scenarios: dict[str, _Scenario] = {}
+        self._sums: _Sums | None = None
 
     def add(self, one: Replication) -> None:
         scenario = self._scenarios.setdefault(one.scenario, _Scenario())
@@ -196,28 +220,54 @@ class LiveNumbers:
                 kept.append(value)
 
     def due(self) -> Iterable[dict[str, Any]]:
-        """The ``metrics`` events of spec 3 to send now."""
-        for name, scenario in self._scenarios.items():
+        """The ``metrics`` events of spec 3 to send now. It ends after about ``_ROUND_S``; the
+        next call goes on where it stopped."""
+        until = self._clock() + _ROUND_S
+        while (sums := self._sums or self._next()) is not None:  # bound: the clock, or none due
+            self._sums = sums
             started = self._clock()
-            last = scenario.finished == self._planned
-            if scenario.finished == scenario.told or not (last or started >= scenario.next_at):
-                continue
-            event = self._event(name, scenario)
-            scenario.told = scenario.finished
-            scenario.next_at = started + max(EVERY_S, _REST * (self._clock() - started))
-            yield event
+            while sums.left and self._clock() < until:  # bound: the metrics
+                metric, count = sums.left.pop()
+                sums.done[metric] = self._estimate(sums.scenario, metric, count)
+            sums.spent += self._clock() - started
+            if sums.left:
+                return
+            self._sums = None
+            sums.scenario.next_at = self._clock() + max(EVERY_S, _REST * sums.spent)
+            yield self._event(sums)
+            if sums.finished == self._planned:
+                sums.scenario.values.clear()  # nothing more is told of it
 
-    def _event(self, name: str, scenario: _Scenario) -> dict[str, Any]:
+    def _next(self) -> _Sums | None:
+        now = self._clock()
+        for name, scenario in self._scenarios.items():
+            last = scenario.finished == self._planned
+            if scenario.finished != scenario.told and (last or now >= scenario.next_at):
+                scenario.told = scenario.finished
+                left = [(metric, len(values)) for metric, values in scenario.values.items()]
+                return _Sums(name, scenario, scenario.finished, left)
+        return None
+
+    def _estimate(self, scenario: _Scenario, metric: str, count: int) -> dict[str, Any]:
+        """The summary's estimate of the first ``count`` values, ``None`` for what a float does
+        not hold: these numbers only say how the run goes, and never end it."""
+        try:
+            found = estimate(scenario.values[metric][:count], self._confidence)
+        except OverflowError:
+            found = Estimate(None, None, count)
+        mean, half_width = (
+            None if value is None or not math.isfinite(value) else value
+            for value in (found.mean, found.half_width)
+        )
+        shown = Estimate(mean, half_width, found.n)
+        return MetricEstimate(shown, scenario.units[metric]).as_dict()
+
+    def _event(self, sums: _Sums) -> dict[str, Any]:
         return {
             "type": "metrics",
-            "scenario": name,
-            "values": {
-                metric: MetricEstimate(
-                    estimate(values, self._confidence), scenario.units[metric]
-                ).as_dict()
-                for metric, values in scenario.values.items()
-            },
-            "measures": scenario.measures,
-            "finished": scenario.finished,
+            "scenario": sums.name,
+            "values": {metric: sums.done[metric] for metric in sums.scenario.values},
+            "measures": sums.scenario.measures,
+            "finished": sums.finished,
             "planned": self._planned,
         }

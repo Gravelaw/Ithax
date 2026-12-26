@@ -35,12 +35,13 @@ export const MOST_LISTED = 12;
 
 /** Why a run that goes on shows no numbers yet, or that it will not. */
 export function noNumbersText(run: Run | null): string {
-  if (run?.chain) return "Each model of the chain has its own run below, with its own numbers.";
-  if (run !== null && run.experiment_id === null) {
+  if (run === null) return "No numbers yet.";
+  if (run.chain) return "Each model of the chain has its own run below, with its own numbers.";
+  if (run.experiment_id === null) {
     return "A plan has no repeat runs, so there are no numbers until it is solved.";
   }
-  if (run?.engine?.name === "simpy") {
-    return "The first numbers appear when the first repeat run finishes.";
+  if (run.engine?.name === "simpy") {
+    return "The first numbers appear when the first repeat run, or a search's first trial, finishes.";
   }
   return "This kind of model gives its numbers only when the run is done.";
 }
