@@ -121,6 +121,12 @@ export interface MeasurePair {
 /** The share of a number that its last binary figures can take. */
 const ROUNDING = 1e-12;
 
+/** Whether two numbers differ by no more than their last binary figures. */
+function isRounding(one: number | null, two: number | null): boolean {
+  if (one === null || two === null) return one === two;
+  return Math.abs(one - two) <= ROUNDING * Math.max(Math.abs(one), Math.abs(two));
+}
+
 const NONE: Cell = { mean: UNDEFINED, range: "", note: null };
 
 /** Whether two likely ranges share a value; `null` where one of them is not known. */
@@ -172,10 +178,10 @@ function differenceOf(
 ): Cell {
   if (one === undefined || two === undefined) return NONE;
   if (one.mean === null || two.mean === null || one.unit !== two.unit) return NONE;
-  const mean = two.mean - one.mean;
   const meet = rangesMeet(one, two);
-  const isNoise = Math.abs(mean) <= ROUNDING * Math.max(Math.abs(one.mean), Math.abs(two.mean));
-  if (isNoise && one.half_width === two.half_width) return { ...NONE, mean: "the same" };
+  const isNoise = isRounding(one.mean, two.mean);
+  if (isNoise && isRounding(one.half_width, two.half_width)) return { ...NONE, mean: "the same" };
+  const mean = isNoise ? 0 : two.mean - one.mean;
   const note = !isJudged
     ? "not judged: see the warning"
     : meet === null

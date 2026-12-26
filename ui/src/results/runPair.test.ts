@@ -178,6 +178,14 @@ describe("two simulations", () => {
     expect(wait?.first.mean).toBe("2 h");
   });
 
+  it("tells no difference of rounding where the ranges are not alike either (review)", () => {
+    const wait = (mean: number, half: number) => run({ "a.wait.mean": measure(mean, half) });
+    const [close] = pairs(wait(300, 12), wait(300 + 1e-13 * 300, 12 + 1e-12));
+    expect(close?.difference.mean).toBe("the same");
+    const [wider] = pairs(wait(300, 12), wait(300 + 1e-13 * 300, 24));
+    expect(wider?.difference).toMatchObject({ mean: "0 min", note: "the likely ranges overlap" });
+  });
+
   it("judges no difference when a run hangs on its step (review)", () => {
     const warned = {
       ...run({ "a.wait.mean": measure(120, 1) }),

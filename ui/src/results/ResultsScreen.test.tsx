@@ -1262,6 +1262,17 @@ describe("another run beside the one shown (issue 800)", () => {
     expect(within(goals).getAllByRole("row")[1]).toHaveTextContent("2,2002,025-175");
   });
 
+  it("does not call two goals the same that read otherwise (review)", async () => {
+    const summary = { ...planSummary(), objective: 5_000_000_000 };
+    const fake = other(summary, PLAN_FINDINGS, { experiment_id: null }).answer(
+      "GET /v1/runs/before/summary",
+      { summary: { ...summary, objective: 5_000_000_004 }, findings: PLAN_FINDINGS, issues: [] },
+    );
+    await pick(fake);
+    const goals = await screen.findByRole("table", { name: "The goal of the two plans" });
+    expect(within(goals).getAllByRole("row")[1]).toHaveTextContent("+4");
+  });
+
   it("says what the other run was warned of", async () => {
     const warning = {
       code: "W212",
@@ -1283,13 +1294,13 @@ describe("another run beside the one shown (issue 800)", () => {
     const text = "Work arrives at weld faster than it can be served.";
     const finding = { ...(LINE_FINDINGS[0] as Finding), rule: "unstable", text };
     const fake = other(lineSummary(), LINE_FINDINGS).answer("GET /v1/runs/before/summary", {
-      summary: lineSummary(),
-      findings: [finding],
+      summary: optionsSummary(),
+      findings: [{ ...finding, scenario: "fast" }],
       issues: [],
     });
     await pick(fake);
     const grows = await screen.findByRole("region", { name: "What grows in the other run" });
-    expect(within(grows).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(grows).getByRole("listitem")).toHaveTextContent(`Option fast: ${text}`);
   });
 
   it("says that the other run found no plan (review)", async () => {

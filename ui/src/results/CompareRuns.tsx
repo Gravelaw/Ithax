@@ -183,6 +183,7 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
   const stopped = partialText(other.summary);
   // What Results says as a finding, and not as a warning.
   const growing = other.findings.filter(({ rule }) => rule === "unstable");
+  const hasOptions = scenariosOf(other.summary).length > 1;
   return (
     <>
       {stopped === null ? null : (
@@ -201,7 +202,10 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
           <p>Of {names[1]}:</p>
           <ul>
             {growing.map((finding) => (
-              <li key={`${finding.scenario} ${finding.component}`}>{findingText(finding)}</li>
+              <li key={`${finding.scenario} ${finding.component}`}>
+                {hasOptions && finding.scenario !== null ? `Option ${finding.scenario}: ` : ""}
+                {findingText(finding)}
+              </li>
             ))}
           </ul>
         </section>
@@ -264,6 +268,9 @@ function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
   const canSubtract =
     pair.sameGoal !== false && first.objective !== null && second.objective !== null;
   const change = canSubtract ? (second.objective ?? 0) - (first.objective ?? 0) : null;
+  const reached = [goalText(first, floors[0]), goalText(second, floors[1])] as const;
+  // Two that read otherwise are not called the same, however close they are for their size.
+  const goalNoise = reached[0] === reached[1] ? Math.max(pair.goalNoise, ...floors) : 0;
   return (
     <>
       <TableBox label="The goal of the two plans">
@@ -273,9 +280,9 @@ function Plans({ pair, names }: { pair: PlanPair; names: Names }) {
           <tbody>
             <tr>
               <th scope="row">{(pair.sameGoal && goals[0]) || "What the plan reaches"}</th>
-              <td>{goalText(first, floors[0])}</td>
-              <td>{goalText(second, floors[1])}</td>
-              <td>{changeText(change, Math.max(pair.goalNoise, ...floors))}</td>
+              <td>{reached[0]}</td>
+              <td>{reached[1]}</td>
+              <td>{changeText(change, goalNoise)}</td>
             </tr>
             <tr>
               <th scope="row">Status</th>

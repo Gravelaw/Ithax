@@ -36,6 +36,10 @@ describe("the newer run", () => {
     expect(newerRun([going], RID)).toBeNull();
     const chain = aRun({ run_id: "chain", state: "running", chain: { members: [member] } });
     expect(newerRun([aRun(), chain, going], RID)).toBe(chain);
+    // The runs of the chain shown are listed after it, and are not newer than it (review).
+    const shown = aRun({ chain: { members: [{ ...member, run_id: "done" }] } });
+    expect(newerRun([shown, done], RID)).toBeNull();
+    expect(newerRun([shown, done, going], RID)).toBe(going);
   });
 });
 
