@@ -94,6 +94,13 @@ Each budget is about twice what was measured here or more, for a laptop of the l
 8 GB) with slower cores. The nightly run finds a slowdown long before that: it compares each time
 with its last seven nights.
 
+## A large run (2026-12-26, #813)
+
+1,000 servers in lines, 30 replications of 24 h, on the same 4 cores: 12 million over-time rows. The
+run took 20 s from its creation to its results, and its processes held 860 MiB at most, together.
+Before, it ended at the 4 GiB limit after its last replication. The budget is 60 s and 1,500 MiB
+(`tests/perf/test_large_runs.py`).
+
 ## Left
 
 - Results opened first in a session is slowed by the check of the project's model (point 6).

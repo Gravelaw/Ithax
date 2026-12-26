@@ -21,7 +21,7 @@ and kept nothing (PRF-1).
   manager copies the file and checks the warm-up a row group at a time. An adapter that returns a
   dictionary of tables works as before.
 - The budget is 60 s and 1,500 MiB on 4 cores, checked every night. The council proposed 30 s;
-  the run takes 22 s here, and slower machines need the room.
+  the run takes 20 s here, and slower machines need the room.
 
 ## Consequences
 

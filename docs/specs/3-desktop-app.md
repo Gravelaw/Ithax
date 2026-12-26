@@ -1126,7 +1126,7 @@ The values measured are baselines, not gates, until targets are set after Phase 
 | Open its Results from Home | 5 s |
 | Open a model of 9,001 parameters, until its 5,873 problems are listed | 2 s |
 
-- A large process run (M21a, #813), a gate: 1,000 servers, 30 replications of 24 h, from its creation to its results, within 60 seconds and 1,500 MiB for all its processes together (`tests/perf/test_large_runs.py`; measured on 4 cores: 22 seconds and 860 MiB).
+- A large process run (M21a, #813), a gate: 1,000 servers, 30 replications of 24 h, from its creation to its results, within 60 seconds and 1,500 MiB for all its processes together (`tests/perf/test_large_runs.py`; measured on 4 cores: 20 seconds and 860 MiB).
 
 How the three service targets are measured (AKS-114, owner to confirm; `tests/perf/test_service.py`): "ready" is the first 200 from `GET /v1/system`, timed from just before `python -m ithax.service` is started; validation is `POST .../validate` of a model of 200 components (a source, 198 servers in a line and a sink) timed from request to response over loopback HTTP, the largest of 20 calls; idle memory is the resident memory of the service and every process it started, after 5 seconds with no request, both just after the start and after a run has ended, with 300 MB read as 300,000,000 bytes.
 Measured at M6 on 4 cores (`docs/research/perf-M6.md`; not the low tier, owner to confirm): on Python 3.13, ready in at most 1.4 seconds, validation in at most 0.16 seconds (median 0.08), idle at 178 MiB after the start and 249 MiB (261 MB) after a run; on Python 3.11 within 5% of these, idle at 257 MiB (269 MB) after a run.
