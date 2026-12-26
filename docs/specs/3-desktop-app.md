@@ -1329,13 +1329,6 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
-
-- 2026-12-26, how the drawing takes the window (#1064, #1030, M21c; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`, a reading; built by the pull requests after it): "Canvas behaviour" says what lies over the drawing and when (Views), what the answer card holds (After a run) and how small the opening view's text may be (View); "Acceptance tests" adds three rows.
-- 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
-- 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
-- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
-
 2026-11-05, version 0.3, spec review council:
 
 - C18 (PRD-2, ARCH-9, ARCH-19, TEST-8): Phase 1 native on Windows as proposed default; packaging; tier testing; performance targets measured per protocol.
