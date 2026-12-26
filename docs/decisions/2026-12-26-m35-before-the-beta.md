@@ -18,8 +18,8 @@ with M21a, which was in progress.
 - **Routing waits for M35** and then goes on with its model file, API and MCP tool, route plot and template (#627).
 - #816, #902 and #903 may still start at once.
 
-**Reading (reversible):** M35 takes M21a's place among release 1.0's two milestones, because M31 needs it. M21c and M21b
-run beside it only while they change no file in common (guide rule 2).
+**Reading (reversible):** M35 takes M21a's place among release 1.0's two milestones, because M31 needs it. M21c, then
+M21b, runs beside it when the other place is free, and only while they change no file in common (guide rule 2).
 
 ## Consequences
 

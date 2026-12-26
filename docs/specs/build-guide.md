@@ -195,7 +195,7 @@ Build in the order of the table's rows (rule 2 says when others run beside the c
 - **New domains on ordinary packages:** M33, M41, M39, M32, M43, M25a, M44. M33 is first.
 - **Installed engines:** M51, M25, M42, M45 to M50.
 
-M36, M37 and M38 are calculators and need only M24. M34, M40, M33, M41, M39, M43, M25a and M51 need M35. M32 needs M26a, and M44 needs M23a. A milestone starts with a named first question and a published answer.
+M36, M37 and M38 are calculators and need only M24. M34, M40, M33, M41, M39, M43, M25a and M51 need M35, and so does M31 in release 1.0. M32 needs M26a, and M44 needs M23a. A milestone starts with a named first question and a published answer.
 
 M37 and M45 to M47 replace the placeholders P3-1 to P3-4 of #315 (2026-12-04); P3-5 and the other domains that wait are on #941. In physics, each annex passes its benchmarks before the next annex's work starts (#315); M38's calculators are an exception. Milestones on specs 6 and 7 no longer wait for M29 (#942).
 
