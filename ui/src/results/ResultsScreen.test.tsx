@@ -636,7 +636,8 @@ describe("a run's results", () => {
     expect(screen.getByRole("row", { name: "reach Yes 0 not given" })).toBeVisible();
     expect(screen.getByRole("row", { name: "room No 2.5 not given" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Show the best plan for the main goal" }));
-    expect(screen.getByRole("heading", { name: best })).toBeVisible();
+    // The button is gone, and the keyboard is at the plan it led to (review).
+    expect(screen.getByRole("heading", { name: best })).toHaveFocus();
     expect(second).toHaveAttribute("aria-pressed", "false");
   });
 
@@ -707,6 +708,16 @@ describe("a run's results", () => {
     expect(screen.getByRole("heading", { name: "The trade-off in option three" })).toBeVisible();
     expect(screen.getAllByText(/found by NSGA-II\.$/)).toHaveLength(2);
     expect(screen.getAllByText(/were not confirmed/)).toHaveLength(1);
+  });
+
+  it("says when every solve of a trade-off ended early (issue 814)", async () => {
+    const summary = frontSummary();
+    Object.assign(summary.trade_off as object, { front: [], proven: [], stopped: 9 });
+    show(service(summary, []));
+    expect(await screen.findByRole("heading", { name: "The trade-off" })).toBeVisible();
+    expect(screen.getByText(/^No plan of the trade-off was found/)).toBeVisible();
+    expect(screen.getByText(/9 solves ended early, so the trade-off may miss plans/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The best plan for the main goal" })).toBeVisible();
   });
 
   it("shows no trade-off for a plan without one", async () => {

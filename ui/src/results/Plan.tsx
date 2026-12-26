@@ -4,7 +4,7 @@
  * each in a table that is read a page at a time.
  */
 
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import type { Finding, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { Chart } from "../charts/Chart";
@@ -98,7 +98,9 @@ export function Plans({
     () => (point === undefined ? solutionOf(summary) : solutionAt(point)),
     [summary, point],
   );
-  if (tradeOff === null || tradeOff.points.length === 0) {
+  // It stays as the plan changes, so the keyboard's place is kept when the button back goes.
+  const title = useRef<HTMLHeadingElement>(null);
+  if (tradeOff === null || (tradeOff.points.length === 0 && tradeOff.stopped === 0)) {
     return (
       <Plan heading={planHeading(solution.status)} solution={solution}>
         <PlanGoal solution={solution} goal={goal} onModel={onModel} />
@@ -110,15 +112,28 @@ export function Plans({
     <>
       <Front tradeOff={tradeOff} choice={{ chosen, onChoose: setChosen }} />
       {chosen === null || point === undefined ? (
-        <Plan heading={main} solution={solution}>
+        <Plan title={title} heading={main} solution={solution}>
           <PlanGoal isOneOfMany solution={solution} goal={goal} onModel={onModel} />
         </Plan>
       ) : (
-        <Plan heading={`${pointName(tradeOff, chosen)} of the trade-off`} solution={solution}>
+        <Plan
+          title={title}
+          heading={`${pointName(tradeOff, chosen)} of the trade-off`}
+          solution={solution}
+        >
           <p>{pointText(tradeOff, point)}</p>
-          <button type="button" className="secondary" onClick={() => setChosen(null)}>
-            Show the best plan for the main goal
-          </button>
+          <div className="button-row">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                title.current?.focus();
+                setChosen(null);
+              }}
+            >
+              Show the best plan for the main goal
+            </button>
+          </div>
         </Plan>
       )}
     </>
@@ -153,9 +168,11 @@ function PlanGoal({
       {why === undefined ? null : (
         <>
           <p>{why}</p>
-          <button type="button" className="secondary" onClick={onModel}>
-            Go to the model
-          </button>
+          <div className="button-row">
+            <button type="button" className="secondary" onClick={onModel}>
+              Go to the model
+            </button>
+          </div>
         </>
       )}
       <p>
@@ -174,10 +191,12 @@ function PlanGoal({
 }
 
 function Plan({
+  title,
   heading,
   solution,
   children,
 }: {
+  title?: RefObject<HTMLHeadingElement | null>;
   heading: string;
   solution: Solution;
   children: ReactNode;
@@ -201,7 +220,7 @@ function Plan({
   const leftOut = leftOutText(drawn);
   return (
     <>
-      <h2 className="heading" aria-live="polite">
+      <h2 className="heading" aria-live="polite" tabIndex={-1} ref={title}>
         {heading}
       </h2>
       {children}

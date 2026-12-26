@@ -37,9 +37,12 @@ export function Front({
   const noun = search ? "settings" : "plans";
   const unproven = unprovenText(tradeOff);
   const marked = tradeOff.points.some((point) => !point.proven);
+  const count = tradeOff.points.length;
   const sentence = search
-    ? `${counted(tradeOff.points.length)} settings that no other setting tried beats in every goal, found by ${method}.`
-    : `${counted(tradeOff.points.length)} plans that no other plan beats in every goal, found by ${method}.`;
+    ? `${counted(count)} settings that no other setting tried beats in every goal, found by ${method}.`
+    : count === 0
+      ? `No plan of the trade-off was found by ${method}.`
+      : `${counted(count)} plans that no other plan beats in every goal, found by ${method}.`;
   return (
     <>
       <h2 className="heading">
@@ -54,7 +57,7 @@ export function Front({
           it were kept, and the others were not confirmed.
         </p>
       ) : null}
-      {tradeOff.objectives.length >= 2 && tradeOff.points.length > 0 ? (
+      {tradeOff.objectives.length >= 2 && count > 0 ? (
         <figure className="result-chart">
           <figcaption className="subheading">The trade-off front</figcaption>
           <Chart
@@ -68,50 +71,52 @@ export function Front({
           )}
         </figure>
       ) : null}
-      <TableBox label="The trade-off">
-        <table className="data-table">
-          <caption>The {noun} of the front, from the worst first goal to the best</caption>
-          <thead>
-            <tr>
-              <th scope="col">{search ? "Setting" : "Plan"}</th>
-              {tradeOff.objectives.map((name, column) => (
-                <th scope="col" key={name} title={name}>
-                  {frontName(tradeOff, column)}
-                </th>
-              ))}
-              {marked ? <th scope="col">Proven the best?</th> : null}
-            </tr>
-          </thead>
-          <tbody {...light.body}>
-            {tradeOff.points.map((point, index) => (
-              <tr
-                key={point.values.join(",")}
-                data-row={index}
-                data-selected={choice?.chosen === index || undefined}
-              >
-                <th scope="row">
-                  {choice === null ? (
-                    pointName(tradeOff, index)
-                  ) : (
-                    <button
-                      type="button"
-                      className="link"
-                      aria-pressed={choice.chosen === index}
-                      onClick={() => choice.onChoose(index)}
-                    >
-                      {pointName(tradeOff, index)}
-                    </button>
-                  )}
-                </th>
+      {count === 0 ? null : (
+        <TableBox className="tall-table" label="The trade-off">
+          <table className="data-table">
+            <caption>The {noun} of the front, from the worst first goal to the best</caption>
+            <thead>
+              <tr>
+                <th scope="col">{search ? "Setting" : "Plan"}</th>
                 {tradeOff.objectives.map((name, column) => (
-                  <td key={name}>{frontCell(tradeOff, point, column)}</td>
+                  <th scope="col" key={name} title={name}>
+                    {frontName(tradeOff, column)}
+                  </th>
                 ))}
-                {marked ? <td>{point.proven ? "Yes" : "No"}</td> : null}
+                {marked ? <th scope="col">Proven the best?</th> : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableBox>
+            </thead>
+            <tbody {...light.body}>
+              {tradeOff.points.map((point, index) => (
+                <tr
+                  key={point.values.join(",")}
+                  data-row={index}
+                  data-selected={choice?.chosen === index || undefined}
+                >
+                  <th scope="row">
+                    {choice === null ? (
+                      pointName(tradeOff, index)
+                    ) : (
+                      <button
+                        type="button"
+                        className="link"
+                        aria-pressed={choice.chosen === index}
+                        onClick={() => choice.onChoose(index)}
+                      >
+                        {pointName(tradeOff, index)}
+                      </button>
+                    )}
+                  </th>
+                  {tradeOff.objectives.map((name, column) => (
+                    <td key={name}>{frontCell(tradeOff, point, column)}</td>
+                  ))}
+                  {marked ? <td>{point.proven ? "Yes" : "No"}</td> : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableBox>
+      )}
     </>
   );
 }

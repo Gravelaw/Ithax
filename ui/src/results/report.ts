@@ -156,7 +156,9 @@ export function reportBlocks(
   if (kind === "optimization") {
     const solution = solutionOf(summary);
     const noise = noiseOf(solution);
-    heading(planHeading(solution.status));
+    const tradeOff = tradeOffOf(summary);
+    const ofMany = tradeOff !== null && solution.objective !== null ? " for the main goal" : "";
+    heading(`${planHeading(solution.status)}${ofMany}`);
     line(`Status: ${solution.status}`);
     const goal = goalOf(findings);
     if (solution.objective !== null) {
@@ -176,7 +178,6 @@ export function reportBlocks(
           `goal change per unit more, at best ${dual}`,
       );
     }
-    const tradeOff = tradeOffOf(summary);
     if (tradeOff !== null) {
       heading("Trade-off");
       tradeOff.points.forEach((point, index) => {

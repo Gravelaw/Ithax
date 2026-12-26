@@ -109,7 +109,8 @@
   font: inherit;
 }
 
-.replications {
+.replications,
+.tall-table {
   max-height: 24rem;
   overflow: auto;
 }
