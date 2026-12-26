@@ -404,7 +404,7 @@ def test_a_block_and_a_file_are_dropped_as_in_a_browser(display: str, tmp_path: 
             made = post(info, "/v1/projects", {"name": "Shop", "template": "coffee_shop"})
             web.run(f"window.location.hash = '#/canvas/{made['id']}';")
             web.find("//section[@data-fitted='true']")
-            web.drag(web.find("//button[normalize-space()='Sink']"), 500, 200)
+            web.drag(web.find("//button[@aria-label='Sink']"), 500, 200)
             web.find("//*[@data-id='sink_1']")
 
             web.run(f"window.location.hash = '#/data/{made['id']}';")

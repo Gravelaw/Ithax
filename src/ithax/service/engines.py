@@ -7,7 +7,8 @@
 - ``GET /v1/schema/components/{type}``: one component type's description: its domain and
   adapter, a one-sentence ``description``, its ports, its settings (each with the keys of
   the catalogue that apply to it) and its metrics. A type no installed adapter has is 404
-  with E185. Where two adapters declare the same type, the first by name is described.
+  with E185. Where two adapters declare the same type, the domain's default one is
+  described, or else the first by name.
 - ``GET /v1/schema``: spec 1's static schema with one added top-level annotation,
   ``x-component-types``, mapping each component type to that description. An annotation
   does not change what the schema accepts (AKS-110, owner to confirm).

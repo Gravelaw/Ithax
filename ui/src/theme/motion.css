@@ -59,13 +59,13 @@
 
 /* "Side sheet": over from its edge. Opening shows it from the first frame, so that it can
    take the focus; closing hides it once it is away. */
-.side-sheet.narrow {
+.side-sheet {
   transition:
     translate var(--duration-base) var(--ease-move),
     opacity var(--duration-base) var(--ease-move);
 }
 
-.side-sheet.narrow.closed {
+.side-sheet.closed {
   visibility: hidden;
   opacity: 0;
   translate: 100% 0;

@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test as base, expect } from "./fixtures";
 import { addParameter, isTemplate, openEmpty, setExperiment } from "./from-empty";
-import { settled } from "./palette";
+import { settled, typeNames } from "./palette";
 import { REPOSITORY_ROOT, type Service, startService } from "./service";
 
 const test = base.extend<{ service: Service }>({
@@ -95,7 +95,7 @@ test("the drug infusion template is drawn as it is written", async ({ page, serv
   await expect(page.locator(".sf-pipe-head")).toHaveCount(2);
   // One link: the elimination's rate names the body.
   await expect(page.locator(".sf-link")).toHaveCount(1);
-  await expect(page.locator(".palette-item")).toHaveText(["Stock", "Flow", "Auxiliary"]);
+  expect(await typeNames(page)).toEqual(["Stock", "Flow", "Auxiliary"]);
 });
 
 test("the template is built by pointer, and runs", async ({ page, service }) => {
@@ -370,7 +370,8 @@ test("an end let go of by Escape stays, and no flow runs from a stock to itself"
   // With Flow chosen, a press on the end of the selected flow begins a new flow.
   await palette(page, "Flow").click();
   await grip();
-  await page.mouse.move(...(await middle(page, "eliminated")), { steps: 5 });
+  // Its other end is one that the side panel does not lie over.
+  await page.mouse.move(...(await middle(page, "body")), { steps: 5 });
   await page.mouse.up();
   await expect(node(page, "flow_1")).toBeVisible();
   await saved(page);
@@ -380,7 +381,7 @@ test("an end let go of by Escape stays, and no flow runs from a stock to itself"
   await page.mouse.click(...(await middle(page, "bag")));
   await page.mouse.click(...(await middle(page, "bag")));
   await expect(page.locator(".palette [role=status]")).toContainText("where the flow ends");
-  await page.mouse.click(...(await middle(page, "eliminated")));
+  await page.mouse.click(...(await middle(page, "body")));
   await expect(node(page, "flow_2")).toBeVisible();
 });
 

@@ -45,3 +45,11 @@ A side panel can cover other blocks at the right of a full drawing while it is o
 ## Dependencies added
 
 None.
+
+### Added on 2026-12-26, as built
+
+- **While the side panel is open, nothing that comes over the drawing fits it again.** The panel narrows the notices and
+  the zoom controls, which then grow taller and would come over a block, so a selection could change the zoom under a
+  drag. The selected item is moved clear instead, and the fit is looked at again when the panel closes.
+- **The floor is 11 px to a tenth of a pixel,** so that a model which needs 10.99 px opens whole.
+- **Zoom in, zoom out and a chosen problem** work about the middle of what the panes leave free.

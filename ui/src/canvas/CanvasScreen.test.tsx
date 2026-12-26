@@ -100,7 +100,7 @@ describe("the Canvas draws the model and nothing else", () => {
     for (const name of ["staff staffs pick", "shifts sets hours pick", "breaks breaks down till"]) {
       expect(screen.getByRole("img", { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole("img", { name: "Overview of the model" })).toBeInTheDocument();
+    expect(node("till")).toBeInTheDocument();
   });
 });
 
@@ -324,6 +324,9 @@ describe("adding a block", () => {
     const { toolbar, user } = renderCanvas();
     await settled(toolbar);
     const palette = screen.getByRole("complementary", { name: "Blocks" });
+    // The strip has an icon for each, with its name (issue 1064).
+    expect(within(palette).getByRole("button", { name: "Schedule" })).toHaveTextContent("");
+    await user.click(within(palette).getByRole("button", { name: "Show names" }));
     expect(
       within(palette)
         .getAllByRole("heading", { level: 3 })

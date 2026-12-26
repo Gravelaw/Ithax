@@ -24,6 +24,8 @@ type CanvasProps = {
   /** The top bar's slot for the save state, undo, redo and Run. */
   toolbar: HTMLElement | null;
   onGo: (route: Route) => void;
+  /** Whether a graph starts with the model's facts and parameters shown. */
+  showsModel?: boolean;
 };
 
 /** The graphs, by the registry's kinds that are drawn as one. */
@@ -44,7 +46,13 @@ export function CanvasScreen(props: CanvasProps) {
   );
 }
 
-function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { project: Project }) {
+function ProjectCanvas({
+  client,
+  project,
+  toolbar,
+  onGo,
+  showsModel = false,
+}: CanvasProps & { project: Project }) {
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
   const schema = useSchema(client);
@@ -115,6 +123,7 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
       model={state.model}
       session={session}
       types={types}
+      showsModel={showsModel}
     />
   );
 }

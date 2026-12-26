@@ -74,9 +74,10 @@ def find[T](
 
 
 def in_words(error: BaseException) -> str:
-    """An extension's error in words; its own ``__str__`` may fail too."""
+    """An extension's error in words, cut at 500 characters; its own ``__str__`` may fail too."""
     try:
-        return f"{type(error).__name__}: {error}"
+        said = f"{type(error).__name__}: {error}"
+        return said if len(said) <= 500 else f"{said[:500]}..."
     except Exception:
         return type(error).__name__
 

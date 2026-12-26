@@ -15,6 +15,7 @@ import {
   caveatText,
   countText,
   estimateSeconds,
+  fields,
   finishedNewestFirst,
   isSearchSummary,
   MANY_SCENARIOS,
@@ -68,7 +69,8 @@ export function useRunPace(
   const experimentId = experiment?.id;
   const target = chosen ?? targetOf(model);
   const { domain } = model;
-  const asked = JSON.stringify([projectId, experimentId, length, warmup, target, domain]);
+  const engine = fields(model.run)?.engine;
+  const asked = JSON.stringify([projectId, experimentId, length, warmup, target, domain, engine]);
   const [known, setKnown] = useState<{ asked: string; pace: Pace } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` holds what is read for, and another `last` run asks for it again
   useEffect(() => {
@@ -81,7 +83,7 @@ export function useRunPace(
       const runs = projectId === null ? null : await client.listRuns(projectId);
       const finished =
         runs?.kind === "ok" ? finishedNewestFirst(runs.data, experimentId, place) : [];
-      const together = engines.kind === "ok" ? runsTogether(engines.data, domain) : null;
+      const together = engines.kind === "ok" ? runsTogether(engines.data, domain, engine) : null;
       const none = { ...NO_PACE, atOnce: atOnceAt(place, workers, finished, together) };
       for (const run of finished.slice(0, PACE_LOOKBACK)) {
         const summary = await client.getSummary(run.run_id);

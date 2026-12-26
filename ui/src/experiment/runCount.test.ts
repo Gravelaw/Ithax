@@ -336,8 +336,8 @@ describe("the pace of the last run", () => {
   });
 
   it("knows from the engines listed whether a domain's runs go together", () => {
-    const engine = (domain: string, parallel_modes: string[]): Engine => ({
-      name: domain,
+    const engine = (domain: string, parallel_modes: string[], name = domain): Engine => ({
+      name,
       version: "1",
       domains: [domain],
       component_types: [],
@@ -351,6 +351,11 @@ describe("the pace of the last run", () => {
     expect(runsTogether(engines, "agent")).toBe(false);
     expect(runsTogether(engines, "chain")).toBeNull();
     expect(runsTogether([], undefined)).toBeNull();
+    // A second engine of a domain: the one the model names decides.
+    const two = [...engines, engine("process", [], "other")];
+    expect(runsTogether(two, "process", "process")).toBe(true);
+    expect(runsTogether(two, "process", "other")).toBe(false);
+    expect(runsTogether(two, "process")).toBeNull();
   });
 
   it("counts a start for each candidate a search runs", () => {
