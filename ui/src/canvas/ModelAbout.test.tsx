@@ -1,5 +1,5 @@
 /** What the side panel says of the model with nothing selected (issue 845). */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Model } from "../api/types";
@@ -102,5 +102,66 @@ describe("the model in the side panel", () => {
   it("reads a file whose name and description are no text", () => {
     render(<About client={answered().client()} model={{ meta: { name: 3, description: [] } }} />);
     expect(screen.getByRole("heading", { name: "Line" })).toBeVisible();
+  });
+
+  it("asks after each change whether the model is still the one that ran (issue 269)", async () => {
+    const summary = { summary: lineSummary(), findings: LINE_FINDINGS, issues: [] };
+    const path = `/v1/runs/${RID}/summary`;
+    const fake = answered().answer(`GET ${path}`, { ...summary, model_changed: false });
+    const client = fake.client();
+    const { result, rerender } = renderHook(({ at }) => useLastDone(client, "p1", at), {
+      initialProps: { at: 1 },
+    });
+    const changed = () => {
+      const { answer } = result.current;
+      return answer === null || answer === "none" ? null : answer.body.model_changed;
+    };
+    await waitFor(() => expect(changed()).toBe(false));
+    fake.answer(`GET ${path}`, { ...summary, model_changed: true });
+    rerender({ at: 2 });
+    rerender({ at: 3 });
+    await waitFor(() => expect(changed()).toBe(true), { timeout: 3000 });
+    // The two changes, close together, asked once.
+    expect(fake.requested("GET", path)).toHaveLength(2);
+  });
+
+  it("asks again when the question whether the model has changed fails (review)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const summary = { summary: lineSummary(), findings: LINE_FINDINGS, issues: [] };
+      const path = `/v1/runs/${RID}/summary`;
+      const fake = answered().answer(`GET ${path}`, { ...summary, model_changed: false });
+      const client = fake.client();
+      const { result, rerender } = renderHook(({ at }) => useLastDone(client, "p1", at), {
+        initialProps: { at: 1 },
+      });
+      await waitFor(() => expect(result.current.answer).not.toBeNull());
+      fake.on(`GET ${path}`, () => "unreachable");
+      rerender({ at: 2 });
+      await vi.advanceTimersByTimeAsync(1500);
+      fake.answer(`GET ${path}`, { ...summary, model_changed: true });
+      await vi.advanceTimersByTimeAsync(5500);
+      await waitFor(() =>
+        expect(result.current.answer).toMatchObject({ body: { model_changed: true } }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks again after an edit saved while the run's summary was read (review)", async () => {
+    const summary = { summary: lineSummary(), findings: LINE_FINDINGS, issues: [] };
+    const path = `/v1/runs/${RID}/summary`;
+    const fake = answered().answer(`GET ${path}`, { ...summary, model_changed: false });
+    const release = fake.hold(`GET ${path}`);
+    const client = fake.client();
+    const { result, rerender } = renderHook(({ at }) => useLastDone(client, "p1", at), {
+      initialProps: { at: 1 },
+    });
+    await waitFor(() => expect(fake.requested("GET", path)).toHaveLength(1));
+    rerender({ at: 2 });
+    act(release);
+    await waitFor(() => expect(result.current.answer).not.toBeNull());
+    await waitFor(() => expect(fake.requested("GET", path)).toHaveLength(2), { timeout: 3000 });
   });
 });

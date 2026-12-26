@@ -32,6 +32,7 @@ import {
 import { Handle, type Node, type NodeProps, Position, useUpdateNodeInternals } from "@xyflow/react";
 import { type CSSProperties, memo, useEffect } from "react";
 import type { Component } from "../../../api/types";
+import { RunMarks } from "../../AfterRun";
 import {
   Badge,
   type ItemData,
@@ -165,6 +166,7 @@ function BlockNodeView({ id, data, selected, isConnectable }: NodeProps<BlockNod
       </span>
       <ResourceMark component={component} />
       <Badge data={data} />
+      {data.ran ? <RunMarks mark={data.ran} /> : null}
       <ItemMarks data={data} noun="block" />
       {data.outputs.map((port, index) => (
         <Handle

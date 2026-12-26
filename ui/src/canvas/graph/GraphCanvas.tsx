@@ -59,8 +59,10 @@ import { runsText } from "../../experiment/runCount";
 import { useLessonFor } from "../../learn/LearnContext";
 import { StepCard } from "../../learn/StepCard";
 import { expanded, limitsOf } from "../../panes/sizes";
+import { scenariosOf } from "../../results/summary";
 import { useSettings } from "../../settings/SettingsContext";
 import { SETTLE_LIMIT_MS, whenSettled } from "../../theme/motion";
+import { AfterRunBar, type RanMark, ranMarks, ranWords } from "../AfterRun";
 import { lock } from "../busy";
 import type { Carried } from "../carry";
 import { DeleteDialog, deleted } from "../Dialogs";
@@ -107,6 +109,13 @@ import type { BlockDelete, Drawing, End, Ends, GraphNotation } from "./types";
 
 /** How long the opening view waits for the first check, so that it has the list's true height. */
 const CHECK_LIMIT_MS = 150;
+
+/** `node` with what the last run says of it. */
+function withRun(node: Node, ran: RanMark | undefined): Node {
+  if (ran === undefined || node.type !== "block") return node;
+  const ariaLabel = `${node.ariaLabel ?? node.id}, ${ranWords(ran)}`;
+  return { ...node, data: { ...node.data, ran }, ariaLabel };
+}
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -279,6 +288,19 @@ export function GraphCanvas({
     [learnTarget, learnTag],
   );
 
+  const { answer, ended } = useLastDone(client, project.id, state.revision);
+  const [isRunShown, setIsRunShown] = useState(true);
+  const [picked, setPicked] = useState("");
+  const last = answer === "none" ? null : answer;
+  const options = useMemo(
+    () => (last === null ? [] : scenariosOf(last.body.summary).map(({ id }) => id)),
+    [last],
+  );
+  const option = options.includes(picked) ? picked : (options[0] ?? "");
+  const found = useMemo(() => (last === null ? null : ranMarks(last, option)), [last, option]);
+  const hasRun = graph.hasRunMarks === true && found !== null && found.size > 0;
+  const ran = hasRun && isRunShown ? found : null;
+
   // The drawing follows the model, the issues, the review marks and the selection.
   useEffect(() => {
     const want = wanted.current;
@@ -299,13 +321,26 @@ export function GraphCanvas({
         // One being dragged is where the pointer has it, in the drawing already.
         .map((node) =>
           node.dragging ? node : { ...node, position: drawnAt(node.position, scale) },
-        ),
+        )
+        .map((node) => withRun(node, ran?.get(node.id))),
     );
     setEdges((previous) => graph.edges(model, types, previous, want !== null, marked, drawing));
     if (want?.every((id) => graph.places(model).has(id))) {
       wanted.current = null;
     }
-  }, [graph, model, types, state.issues, locked, state.renamed, marked, learn, drawing, scale]);
+  }, [
+    graph,
+    model,
+    types,
+    state.issues,
+    locked,
+    state.renamed,
+    marked,
+    learn,
+    drawing,
+    scale,
+    ran,
+  ]);
 
   // A block just added or renamed takes the keyboard focus once it is drawn.
   // React Flow shows a node only once it is measured, so focusing is tried for a few frames.
@@ -406,7 +441,6 @@ export function GraphCanvas({
     [nodes, edges, state.renamed],
   );
   const narrow = useNarrow();
-  const { answer, ended } = useLastDone(client, project.id);
   const pace = useRunPace(client, project.id, model, chosen, ended);
   const sheet = useSheet(
     learning !== null,
@@ -1179,6 +1213,16 @@ export function GraphCanvas({
                   readOnly={readOnly}
                   busy={busy}
                 />
+                {hasRun && last !== null ? (
+                  <AfterRunBar
+                    answer={last}
+                    options={options}
+                    option={option}
+                    isShown={isRunShown}
+                    onOption={setPicked}
+                    onShow={setIsRunShown}
+                  />
+                ) : null}
                 <MiniMap pannable zoomable ariaLabel="Overview of the model" />
               </ReactFlow>
             </ItemActionsContext>

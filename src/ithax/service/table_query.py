@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from ithax.model.issues import Issue
 from ithax.service.errors import MALFORMED, malformed
-from ithax.service.run_table import MAX_POINTS, MAX_TABLE_ROWS, Part
+from ithax.service.run_table import CONVERGENCE, MAX_POINTS, MAX_TABLE_ROWS, Part
 from ithax.strict_json import MAX_WHOLE
 
 __all__ = ["TABLE_FORMATS", "asked_part"]
@@ -52,11 +52,19 @@ def asked_part(name: str, query: Mapping[str, str]) -> tuple[str, Part]:
             )
         else:
             numbers[key] = int(text)
-    if name != "timeseries" and "points" in query:
+    if name not in ("timeseries", CONVERGENCE) and "points" in query:
         issues.append(
             _issue(
                 f"The query parameter 'points' does not go with the table '{name}'.",
-                "Leave it out: only timeseries has several rows for each replication and metric.",
+                f"Leave it out: only timeseries and {CONVERGENCE} have several rows for each "
+                "scenario and metric.",
+            )
+        )
+    if name == CONVERGENCE and "replication" in query:
+        issues.append(
+            _issue(
+                f"The query parameter 'replication' does not go with the table '{name}'.",
+                "Leave it out: each of its rows is of several replications.",
             )
         )
     if issues:

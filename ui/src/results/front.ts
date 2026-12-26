@@ -55,13 +55,13 @@ export function shownTradeOff(summary: Summary): TradeOff | null {
   return solutionOf(summary).objective === null ? null : tradeOff;
 }
 
-/** Why a plan's front is empty: every solve ended early, or no goal could be held at its best
- * while the others were solved (spec 2 "Payoff table"). */
+/** That a plan's front is empty, with its most likely cause when no solve ended early (spec 2
+ * "Payoff table"). */
 export function emptyText(tradeOff: TradeOff): string {
   const why =
     tradeOff.stopped > 0
       ? ""
-      : " A goal that nothing stops from getting better without end leaves none: add the limit or the bound that is missing.";
+      : " This can happen when nothing stops a goal from getting better without end: look for a limit or a bound that is missing.";
   return `No plan of the trade-off was found.${why}`;
 }
 

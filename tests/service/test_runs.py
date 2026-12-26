@@ -740,6 +740,57 @@ def test_points_do_not_go_with_a_table_of_single_values(client: TestClient, done
     assert len(response.json()["issues"]) == 2
 
 
+@pytest.mark.parametrize(("kind", "confidence"), [("plain", 0.9), ("search", 0.95)])
+def test_convergence_ends_at_the_summary(client: TestClient, kind: str, confidence: float) -> None:
+    """#269, #548: the last row of each metric is the summary's own estimate, exactly, at the
+    run's confidence and for a search, whose confirmation numbers its replications on."""
+    model = search_model() if kind == "search" else shop("simpy")
+    model["experiments"][0].update(replications=5, confidence=confidence)
+    rid = start(client, project(client, model))
+    assert wait_state(client, rid, *FINAL)["state"] == "done"
+    summary = client.get(f"/v1/runs/{rid}/summary").json()["summary"]
+    url = f"/v1/runs/{rid}/tables/convergence"
+    rows = client.get(url).json()
+    metrics = {
+        (scenario, metric): found
+        for scenario, results in summary["scenarios"].items()
+        for metric, found in results["metrics"].items()
+    }
+    last = {(row["scenario"], row["metric"]): row for row in rows if row["replications"] == 5}
+    assert list(last) == list(metrics)
+    for key, row in last.items():
+        assert {name: row[name] for name in ("mean", "half_width", "unit", "n")} == metrics[key]
+    assert len(rows) == 4 * len(metrics)
+    (scenario, metric), *_ = metrics
+    one = client.get(url, params={"scenario": scenario, "metric": metric, "points": 2}).json()
+    assert one == [rows[0], last[scenario, metric]]
+
+
+def test_convergence_is_asked_for_as_the_other_tables(client: TestClient, done_run: str) -> None:
+    """The gated engine's second value is undefined, so there is an average of one."""
+    url = f"/v1/runs/{done_run}/tables/convergence"
+    [row] = client.get(url).json()
+    assert (row["replications"], row["n"], row["mean"]) == (2, 1, 12.5)
+    assert row["half_width"] is None
+    text = client.get(f"{url}?format=csv").text
+    assert text.splitlines()[1:] == ["default,till.wait.mean,2,1,12.5,,s"]
+    response = client.get(f"{url}?replication=1")
+    assert response.status_code == 400
+    assert_error(response.json(), "E184")
+
+
+@pytest.mark.parametrize("confidence", [0, 1, "0.95", True])
+def test_convergence_without_a_confidence_level_is_404(
+    client: TestClient, done_run: str, confidence: object
+) -> None:
+    pid = client.get(f"/v1/runs/{done_run}").json()["project_id"]
+    path = run_folder(client, pid, done_run) / "summary.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "confidence": confidence}))
+    response = client.get(f"/v1/runs/{done_run}/tables/convergence")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+
+
 @pytest.mark.parametrize("name", ["summary", "Replications", "...", "replications.parquet"])
 def test_another_table_name_is_404(client: TestClient, done_run: str, name: str) -> None:
     response = client.get(f"/v1/runs/{done_run}/tables/{name}")
@@ -794,6 +845,7 @@ def test_the_summary_and_tables_of_a_run_not_done_are_409_with_e188(client: Test
         client.get(f"/v1/runs/{rid}/summary"),
         client.get(f"/v1/runs/{rid}/tables/replications"),
         client.get(f"/v1/runs/{rid}/tables/replications?format=csv"),
+        client.get(f"/v1/runs/{rid}/tables/convergence"),
     ):
         assert response.status_code == 409
         assert_error(response.json(), "E188")

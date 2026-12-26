@@ -17,6 +17,7 @@ import {
   meanText,
   metricWords,
   planNumber,
+  type RateUnit,
   timeUnit,
   UNDEFINED,
   unitWords,
@@ -317,7 +318,7 @@ export function overTimeOption(data: OverTime): Draw {
 }
 
 /** The space right of the lines for their names, in pixels at 100% text. */
-function nameRoom(names: readonly string[]): number {
+export function nameRoom(names: readonly string[]): number {
   const longest = Math.max(
     ...names.flatMap((name) =>
       nameLines(name, 20)
@@ -345,22 +346,13 @@ export function trialPoints(search: Search): TrialPoints {
   const means = search.trials.flatMap((trial) =>
     trial.objective?.mean === null || trial.objective === null ? [] : [trial.objective.mean],
   );
-  const share = isShare(search.metric, unit);
-  // A rate is drawn per hour or per day, unless a mean then is not a finite number (review of
-  // pull request 165); a time in the largest unit its means reach.
-  const { rate } = search;
-  const isInRange = [...means, search.after ?? 0].every((mean) => inUnit(mean, rate) !== null);
-  const [timeSymbol] = timeUnit(search.like ?? 0);
-  const [symbol, shown]: readonly [string, (mean: number) => number] =
-    unit === "s"
-      ? [timeSymbol, (mean) => inUnit(mean, timeSymbol) ?? mean]
-      : unit === "1/s"
-        ? isInRange
-          ? [unitWords(rate), (mean) => inUnit(mean, rate) ?? mean]
-          : ["per second", (mean) => mean]
-        : share
-          ? ["%", (mean) => mean / 0.01]
-          : ["", (mean) => mean];
+  const { symbol, shown } = scaleOf(
+    search.metric,
+    unit,
+    search.after === null ? means : [...means, search.after],
+    search.rate,
+    search.like,
+  );
   const point = (index: number, mean: number): [number, number] => [index, shown(mean)];
   return {
     unit: symbol,
@@ -379,13 +371,47 @@ export function trialPoints(search: Search): TrialPoints {
   };
 }
 
+/** An axis' unit, and a value in SI units on it. */
+export interface Scale {
+  symbol: string;
+  shown: (value: number) => number;
+}
+
+/** The scale that a measure's `values` are drawn on: a time in the unit that `like` picks, or the
+ * largest they reach, a rate per hour or per day, unless a value then is not a finite number (review of pull request 165). */
+export function scaleOf(
+  metric: string,
+  unit: string,
+  values: readonly number[],
+  rate: RateUnit,
+  like?: number,
+): Scale {
+  if (unit === "s") {
+    const largest = values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+    const [symbol] = timeUnit(like ?? largest);
+    return { symbol, shown: (value) => inUnit(value, symbol) ?? value };
+  }
+  if (unit === "1/s") {
+    return values.every((value) => inUnit(value, rate) !== null)
+      ? { symbol: unitWords(rate), shown: (value) => inUnit(value, rate) ?? value }
+      : { symbol: "per second", shown: (value) => value };
+  }
+  if (isShare(metric, unit)) return { symbol: "%", shown: (value) => value / 0.01 };
+  return { symbol: "", shown: (value) => value };
+}
+
 /** The units short enough for every tick; another is said once, in the axis's name. */
 const TICK_UNITS = ["%", "s", "min", "h", "d", ""];
 
+/** An axis' name and the unit of its ticks. */
+export function axisWords(words: string, symbol: string): { name?: string; unit: string } {
+  if (!TICK_UNITS.includes(symbol))
+    return { name: words === "" ? symbol : `${words} (${symbol})`, unit: "" };
+  return { ...(words === "" ? {} : { name: words }), unit: symbol };
+}
+
 export function trialsOption(search: Search, points: TrialPoints): Draw {
   const words = metricWords(search.metric);
-  const ticks = TICK_UNITS.includes(points.unit) ? points.unit : "";
-  const name = ticks === points.unit ? words : `${words} (${points.unit})`;
   const item = (point: [number, number]) => ({ value: point, row: point[0] });
   const [meets, breaks] = ["Meets every limit", "Breaks a limit"];
   const { best } = points;
@@ -409,7 +435,7 @@ export function trialsOption(search: Search, points: TrialPoints): Draw {
         ...(points.infeasible.length > 0 ? [breaks] : []),
       ]),
       xAxis: theme.along({ name: "Trial, in the order tried", whole: true, min: 0 }),
-      yAxis: theme.up({ name, unit: ticks }),
+      yAxis: theme.up(axisWords(words, points.unit)),
       series: [
         theme.dots(0, meets, points.feasible.map(item)),
         theme.dots(0, breaks, points.infeasible.map(item), true),

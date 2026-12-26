@@ -43,7 +43,7 @@ import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
 import { goalOf, Plans } from "./Plan";
 import { makePdf } from "./pdf";
-import { Repeats } from "./Repeats";
+import { RepeatRuns } from "./RepeatRuns";
 import { RunNews } from "./RunNews";
 import { findingText, headline, NO_FINDINGS_YET, reportBlocks, ruleName } from "./report";
 import { ShowAsTable } from "./ShowAsTable";
@@ -458,7 +458,15 @@ function Shown({
           ) : (
             <ServiceProblem result={repeats} />
           )}
-          {replications !== null ? <Repeats rows={replications} units={units} /> : null}
+          {replications !== null ? (
+            <RepeatRuns
+              client={client}
+              rid={rid}
+              rows={replications}
+              summary={summary}
+              findings={findings}
+            />
+          ) : null}
         </>
       ) : null}
 

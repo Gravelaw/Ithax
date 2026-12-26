@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from io import RawIOBase
-from itertools import chain
+from itertools import chain, islice
 from pathlib import Path
 from typing import BinaryIO, TypeAlias
 
@@ -39,6 +39,8 @@ import pyarrow.parquet as pq
 from ithax.model.bounded_child import limit_self
 from ithax.service.run_table import (
     CANNOT_READ,
+    CONVERGENCE,
+    CONVERGENCE_COLUMNS,
     LAYOUT,
     MAX_CSV_BYTES,
     MAX_TABLE_BYTES,
@@ -77,25 +79,31 @@ def write_table(
     path: Path, name: str, form: str, part: Part, write: Callable[[bytes], object]
 ) -> None:
     """``table_text`` given to ``write`` a batch of rows at a time."""
-    layout = LAYOUT[name]
+    layout = LAYOUT["replications" if name == CONVERGENCE else name]
     texts = [column for column, kind in layout.items() if kind == "text"]
     room = _Room(MAX_TABLE_ROWS, MAX_TABLE_BYTES) if form == "json" else _Room(None, MAX_CSV_BYTES)
     try:
         with _opened(path) as file:
             footer = pq.ParquetFile(file)
             _check_layout(footer, layout)
-            if part == WHOLE:
+            # The rows of ``replications`` that a table made from them needs.
+            needed = Part(part.scenario, metric=part.metric) if name == CONVERGENCE else part
+            if needed == WHOLE:
                 room.check(footer)
             # Text is read as a dictionary, so a repeated value is held once until it is
             # counted. Only now: pyarrow raises KeyError for a column the file lacks.
             parquet = pq.ParquetFile(file, metadata=footer.metadata, read_dictionary=texts)
-            batches = _rows(
-                chosen(parquet, part), _json_size if form == "json" else _csv_size, room
-            )
+            size = _json_size if form == "json" else _csv_size
+            if name == CONVERGENCE:
+                columns = list(CONVERGENCE_COLUMNS)
+                batches = _converging(_rows(chosen(parquet, needed), size, room), part)
+            else:
+                columns = list(layout)
+                batches = _rows(chosen(parquet, part), size, room)
             if form == "json":
                 _json(batches, write)
             else:
-                _csv(list(layout), batches, write)
+                _csv(columns, batches, write)
     except UnreadableTable:
         raise
     except (MemoryError, pa.ArrowMemoryError):
@@ -195,6 +203,20 @@ def _rows(
             dict(zip(batch.schema.names, map(_cell, row), strict=True))
             for row in zip(*cells, strict=True)
         ]
+
+
+def _converging(
+    batches: Iterable[list[dict[str, _Cell]]], part: Part
+) -> Iterator[list[dict[str, _Cell]]]:
+    """The page of ``CONVERGENCE`` that ``part`` asks for, from the rows of ``replications``."""
+    # Here, so that a read of a stored table does not wait for SciPy.
+    from ithax.service.run_table_convergence import convergence
+
+    assert part.confidence is not None
+    rows = chain.from_iterable(batches)
+    page = convergence(rows, part.confidence, part.points, part.offset, part.limit)
+    while some := list(islice(page, _JSON_ROWS)):
+        yield [{name: _cell(value) for name, value in row.items()} for row in some]
 
 
 def _decodes_to_more() -> UnreadableTable:

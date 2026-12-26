@@ -1722,6 +1722,7 @@ DECODERS = (
 CHILD_MODULES = {
     "model/data_child.py",
     "service/run_table_child.py",
+    "service/run_table_convergence.py",
     "service/run_table_part.py",
 }
 _RUN = "a run's worker or driver"

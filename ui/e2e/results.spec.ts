@@ -451,6 +451,87 @@ test("the arrow keys scroll a table of many options, its measures staying in sig
   expect(inRow?.x).toBeCloseTo(inBox?.x ?? -1, 0);
 });
 
+test("each repeat run is a dot, and the range narrows to the key number's (issue 269)", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const model = example("examples", "coffee_shop.json") as {
+    experiments: Record<string, unknown>[];
+  };
+  const [experiment] = model.experiments;
+  if (experiment === undefined) throw new Error("The coffee shop has no experiment.");
+  delete experiment.search;
+  experiment.scenarios = [
+    { id: "today", set: { tills: 1 } },
+    { id: "two_tills", set: { tills: 2 } },
+  ];
+  await openProject(page, service, "Repeat runs", model);
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  const measure = "till: average wait";
+  await page.getByRole("combobox", { name: "Measure", exact: true }).selectOption(measure);
+  const strip = page.getByRole("img", { name: `Each repeat run: ${measure}` });
+  await strip.scrollIntoViewIfNeeded();
+  // 30 dots for each option, and its average and range.
+  await expect(strip.locator("svg path[fill-opacity='0.55']")).toHaveCount(60);
+  await page.getByRole("button", { name: `Show as table: Each repeat run: ${measure}` }).click();
+  const runs = page.getByRole("table", { name: `Each repeat run: ${measure}` });
+  await expect(runs.getByRole("row")).toHaveCount(32);
+
+  const title = `How the likely range narrows: ${measure}`;
+  await expect(page.getByRole("img", { name: title })).toBeVisible();
+  await page.getByRole("button", { name: `Show as table: ${title}` }).click();
+  const last = page.getByRole("table", { name: title }).getByRole("row").last();
+  await expect(last.getByRole("rowheader")).toHaveText("30");
+  const key = page
+    .getByRole("table", { name: /^The average of each measure/ })
+    .getByRole("row", { name: new RegExp(`^${measure}`) });
+  for (const at of [0, 1]) {
+    const shown = (await key.getByRole("cell").nth(at).textContent()) ?? "";
+    await expect(last.getByRole("cell").nth(at)).toHaveText(shown.trim());
+  }
+});
+
+test("the canvas shows the last run on its blocks, and says when the model has changed (issue 269)", async ({
+  page,
+  service,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const model = example("examples", "three_machine_line.json");
+  const pid = await openProject(page, service, "Marks of a run", model);
+  await expect(page.locator(".after-run")).toHaveCount(0);
+  await run(page);
+  await done(page);
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, `#/canvas/${pid}`);
+  const weld = page.locator('.react-flow__node[data-id="weld"]');
+  await expect(weld.locator(".block-ran")).toHaveText(/^90.1%wait 15.7 minBottleneck$/);
+  await expect(weld).toHaveAccessibleName(
+    /in the last run, busy 90.1%, average wait 15.7 min, the bottleneck$/,
+  );
+  const bar = page.locator(".after-run");
+  await expect(bar).toContainText("Showing the run of");
+  await page.screenshot({ path: test.info().outputPath("after-run.png") });
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  const changed = structuredClone(model) as { components: Record<string, unknown>[] };
+  const target = changed.components.find(({ id }) => id === "weld");
+  if (target === undefined) throw new Error("The line has no weld station.");
+  target.params = { ...(target.params as object), capacity: 2 };
+  expect((await service.api("PUT", `/v1/projects/${pid}/model`, changed)).status).toBe(200);
+  await expect(bar).toContainText("The model has changed since the run of");
+  await expect(weld).toHaveAccessibleName(/in the last run, before the model changed, busy 90.1%/);
+  await page.screenshot({ path: test.info().outputPath("after-run-old.png") });
+
+  await page.getByRole("button", { name: "Hide the run" }).click();
+  await expect(page.locator(".block-ran")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show the last run" }).click();
+  await expect(weld.locator(".block-ran")).toBeVisible();
+});
+
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
   await openProject(
     page,

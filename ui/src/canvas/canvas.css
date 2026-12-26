@@ -402,6 +402,11 @@
   .react-flow__minimap {
     display: none;
   }
+
+  /* What stands above the overview, then stands above the zoom controls. */
+  .after-run.after-run {
+    bottom: 3.5rem;
+  }
 }
 
 .react-flow {
@@ -1797,4 +1802,75 @@ li[data-held] {
 .expression-names select {
   flex: 1;
   min-width: 0;
+}
+
+/* What the last run says of a block (issue 269): under it, clear of its ports and marks. */
+.block-ran {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  gap: var(--space-1);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.block-learn .block-ran {
+  top: calc(100% + 2rem);
+}
+
+.block-ran > span {
+  display: inline-flex;
+  /* What a mark says stands in its tooltip. */
+  pointer-events: auto;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.block-ran circle {
+  fill: none;
+  stroke-width: 3;
+}
+
+.ring-track {
+  stroke: var(--color-hairline);
+}
+
+.ring-share {
+  stroke: var(--color-accent);
+}
+
+.ran-bottleneck .ring-share {
+  stroke: var(--color-error);
+}
+
+.block-ran .ran-tag {
+  color: var(--color-error);
+  font-weight: 700;
+}
+
+/* From before the model changed: the bar says so, and the numbers look aside. */
+.ran-old > span {
+  color: var(--color-text-muted);
+  box-shadow: none;
+  outline: 1px dashed var(--color-border-strong);
+  outline-offset: -1px;
+}
+
+/* Above the overview; the notices take the top of the canvas. */
+.after-run {
+  bottom: 7rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  max-width: calc(100% - 2 * var(--space-4));
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
 }

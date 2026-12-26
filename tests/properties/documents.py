@@ -505,6 +505,7 @@ def _run_service(folder: Path, model: bytes) -> Any:
     service: Any = SimpleNamespace(adapters=installed_adapters(), config_dir=folder)
     service._done = lambda rid: (folder, {"seed": 1})
     service._run_model = functools.partial(RunService._run_model, service)
+    service._summary_file = functools.partial(RunService._summary_file, service)
     return service
 
 
@@ -976,7 +977,7 @@ KINDS: dict[str, DocumentKind] = {
     "summary.json": DocumentKind(
         _in_folder(_summary),
         _ran(SUMMARY_FILE),
-        (f"{_SERVICE}.run_service:RunService.summary",),
+        (f"{_SERVICE}.run_service:RunService._summary_file",),
         examples=30,
     ),
     "model that ran": DocumentKind(

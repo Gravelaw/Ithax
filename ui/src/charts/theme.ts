@@ -81,6 +81,7 @@ const GLYPHS = ["●", "■", "▲", "◆"] as const;
 /** How much of a mark that is not pointed at is left. */
 const FADED = 0.35;
 const BAND = 0.3;
+const GOLDEN = 0.618034;
 
 type Place = {
   value(dimension: number): number;
@@ -409,8 +410,9 @@ export function chartTheme(look: ChartLook) {
      * An average with its likely range, a row each: a rounded bar of the series colour at
      * 30% with a full edge, and a dot ringed with `surface`, so that it stands out on the bar.
      * Each value is `[place, low, average, high, series]`; without a range, a dot alone.
+     * It stands `drop` pixels under the middle of its row.
      */
-    ranges(name: string, data: readonly Item[]): Part {
+    ranges(name: string, data: readonly Item[], drop = 0): Part {
       const half = 5;
       return {
         id: "ranges",
@@ -422,7 +424,8 @@ export function chartTheme(look: ChartLook) {
         renderItem: (_params: unknown, api: Place) => {
           const [row, ink] = [api.value(0), colour(api.value(4))];
           const at = (dimension: number) => api.coord([api.value(dimension), row]);
-          const [middle = 0, y = 0] = at(2);
+          const [middle = 0, top = 0] = at(2);
+          const y = top + px(drop);
           const [low = middle, high = middle] = [at(1)[0], at(3)[0]];
           const bar = {
             type: "rect",
@@ -438,6 +441,37 @@ export function chartTheme(look: ChartLook) {
             type: "group",
             focus: "self",
             children: Number.isFinite(api.value(1)) && high > low ? [bar, dot] : [dot],
+          };
+        },
+      };
+    },
+
+    /**
+     * A small dot for each of a row's many values, apart enough to be counted: over the middle of
+     * the row, each at another height. Each value is `[place, value, which one, series]`.
+     */
+    strip(name: string, data: readonly Item[]): Part {
+      return {
+        id: "strip",
+        silent: true,
+        name,
+        type: "custom",
+        data,
+        encode: { y: 0, x: 1 },
+        renderItem: (_params: unknown, api: Place) => {
+          const [x = 0, y = 0] = api.coord([api.value(1), api.value(0)]);
+          // The golden ratio's steps: neighbours far apart, and the same at each drawing.
+          const lift = ((api.value(2) + 1) * GOLDEN) % 1;
+          return {
+            type: "circle",
+            focus: "self",
+            shape: { cx: x, cy: y + px(4) - px(22) * lift, r: px(3.5) },
+            ...marked({
+              fill: colour(api.value(3)),
+              fillOpacity: 0.55,
+              stroke: colour(api.value(3)),
+              lineWidth: 1,
+            }),
           };
         },
       };

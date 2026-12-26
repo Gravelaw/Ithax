@@ -8,7 +8,7 @@
  * its own (`key_measure`, spec 4).
  */
 import { WarningIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, Run, SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
@@ -42,12 +42,24 @@ export interface LastDone {
   ended: string | null;
 }
 
-/** The project's `done` runs in short, read again when a run of it changes. */
-export function useLastDone(client: ApiClient, pid: string): LastDone {
+/** How long the model rests before it is asked whether it is still the one that ran. */
+const RESTS_MS = 1000;
+/** How long after an answer that failed it is asked again, twice at most. */
+const ASK_AGAIN_MS = 5000;
+
+/** The project's `done` runs in short, read again when a run of it changes; and whether the
+ * model is still the one that ran, after each change of its `revision` (issue 269). */
+export function useLastDone(client: ApiClient, pid: string, revision = 0): LastDone {
   const { changes } = useRunFeed(client, pid);
   const [answer, setAnswer] = useState<LastAnswer | "none" | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
   const held = answer === "none" ? undefined : answer?.run.run_id;
+  // The run and the revision that the answer shown was asked at.
+  const asked = useRef({ run: "", revision });
+  const latest = useRef(revision);
+  useEffect(() => {
+    latest.current = revision;
+  }, [revision]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a run event asks for the runs again
   useEffect(() => {
     let open = true;
@@ -60,15 +72,46 @@ export function useLastDone(client: ApiClient, pid: string): LastDone {
       const run = done.at(-1);
       if (run === undefined) setAnswer("none");
       if (run === undefined || run.run_id === held) return;
+      const before = latest.current;
       const summary = await client.getSummary(run.run_id);
       if (!open) return;
-      if (summary.kind === "ok") setAnswer({ run, body: summary.data });
-      else setAnswer((before) => (before === "none" ? null : before));
+      // An edit saved meanwhile is asked about below.
+      if (summary.kind === "ok") {
+        asked.current = { run: run.run_id, revision: before };
+        setAnswer({ run, body: summary.data });
+      } else setAnswer((before) => (before === "none" ? null : before));
     })();
     return () => {
       open = false;
     };
   }, [client, pid, changes, held]);
+  // An undo can bring back the model that ran, so every change asks again.
+  useEffect(() => {
+    const run = held ?? "";
+    const isKnown = asked.current.run !== run || asked.current.revision === revision;
+    asked.current = { run, revision };
+    if (isKnown || run === "") return;
+    let open = true;
+    let timer = 0;
+    const ask = async (triesLeft: number) => {
+      const summary = await client.getSummary(run);
+      if (!open) return;
+      if (summary.kind !== "ok") {
+        if (triesLeft > 0) timer = window.setTimeout(ask, ASK_AGAIN_MS, triesLeft - 1);
+        return;
+      }
+      setAnswer((before) =>
+        before === null || before === "none" || before.run.run_id !== run
+          ? before
+          : { ...before, body: { ...before.body, model_changed: summary.data.model_changed } },
+      );
+    };
+    timer = window.setTimeout(ask, RESTS_MS, 2);
+    return () => {
+      open = false;
+      window.clearTimeout(timer);
+    };
+  }, [client, held, revision]);
   return { answer, ended };
 }
 

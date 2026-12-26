@@ -79,6 +79,7 @@ One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart 
 | Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change, nor with Reduced or Off |
 
 The likely range of the average and the spread of the runs are different things and never share a mark.
+On the strip of repeat runs each run is a dot at 55%, and the average with its likely range has a row of its own under them (#269).
 
 ### Themes
 
@@ -351,12 +352,13 @@ A block draws one model component (spec 1 "Components and ports"). Each category
 
 ### After a run
 
-When the Results of a run are open, the canvas shows that run on the blocks, read from its `summary.json`:
+The canvas of a `process` model shows the project's newest finished run on the blocks, read from its `summary.json` (#269; `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`):
 
-- **Work blocks** show a ring with their utilization ("75%"), filled in proportion. At or above the bottleneck threshold (spec 4) the ring is drawn in `error` and a "Bottleneck" chip with a warning icon sits above the block.
-- **Queues and servers** show a chip with the mean wait ("Queue avg 4.5 min").
-- **Flow lines** show items moving along them (see "Motion"); with motion off, each line shows a count of items instead.
-- A bar at the bottom right names the run shown ("Showing run 2026-11-06-01") with "Pause flow" and "Hide run".
+- **Work blocks** show a ring with their busy share ("75%"), filled in proportion. On the block that the bottleneck finding names (spec 4) the ring is drawn in `error`, beside a "Bottleneck" chip with a warning icon.
+- **Queues and servers** show a chip with the average wait ("wait 4.5 min").
+- The marks stand in one row under the block, clear of its marks of review above it. From before a change of the model they are dashed, in `text-muted`.
+- A bar at the bottom right, above the overview, names the run shown ("Showing the run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), with its options and "Hide the run".
+- **Flow lines** with items moving along them (see "Motion"), and "Pause flow" with them, are not built.
 
 ### Block states
 
@@ -482,3 +484,4 @@ A larger change of the Model screen, with the drawing at about 88% of the window
 - 2026-12-25: a table wider or taller than its page scrolls in its own box, its header and first column in view (#796).
 - 2026-12-25: "Notation styles" for stocks, flows, populations, states and transitions (#579); built with #585 and #586.
 - 2026-12-25: "Limits of a control chart" in the chart theme (#951).
+- 2026-12-26: the last run is shown on the canvas, and Results has a strip of the repeat runs (#269): "After a run" says what is built.
