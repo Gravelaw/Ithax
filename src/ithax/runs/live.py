@@ -55,7 +55,8 @@ Measured = tuple[float | None, str]
 
 @dataclass(frozen=True)
 class Replication:
-    """A finished replication of ``scenario``: its first metrics, of ``measures`` in all."""
+    """A finished replication of ``scenario``: its first metrics, of ``measures`` in all, the
+    shares of a station's time left out."""
 
     scenario: str
     metrics: Mapping[str, Measured]
@@ -126,7 +127,9 @@ def live_of(progress: Progress) -> Live | None:
 
 
 def _replication(finished: FinishedReplication) -> Replication:
-    return Replication(finished.scenario, as_measured(finished.rows), len(finished.rows))
+    # The shares of a station's time (#820) are read together, on Results.
+    rows = [row for row in finished.rows if ".state." not in row[0]]
+    return Replication(finished.scenario, as_measured(rows), len(rows))
 
 
 def as_measured(rows: Iterable[tuple[str, float | None, str]]) -> dict[str, Measured]:

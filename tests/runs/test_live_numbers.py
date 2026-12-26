@@ -187,6 +187,13 @@ def test_a_value_that_no_float_holds_is_sent_as_none() -> None:
     assert read_live(read_json(json_text(sent.as_dict()).encode())) == sent
 
 
+def test_the_shares_of_a_stations_time_are_not_sent() -> None:
+    """They are read together, on Results (#820)."""
+    rows = [("cut.state.idle", 0.5, "1"), ("cut.wait.mean", 60.0, "s")]
+    live = live_of(Progress(0.5, "", FinishedReplication("a", rows)))
+    assert live == Replication("a", {"cut.wait.mean": (60.0, "s")}, 1)
+
+
 def test_a_candidate_arrives_as_it_was_sent() -> None:
     sent = Candidate(3, {"tills": (2, "1")}, {"till.wait.mean": (None, "s")}, False, "busy")
     assert live_of(CandidateProgress(0.5, "", candidate=sent)) == sent
@@ -254,7 +261,10 @@ def test_the_last_numbers_of_each_scenario_are_the_summarys(
     for name in ("today", "more"):
         last = [event for event in events if event["scenario"] == name][-1]
         assert last["finished"] == last["planned"] == 4
-        assert last["values"] == summary["scenarios"][name]["metrics"]
+        metrics = summary["scenarios"][name]["metrics"]
+        assert last["values"] == {
+            metric: found for metric, found in metrics.items() if ".state." not in metric
+        }
         assert last["measures"] == len(last["values"])
 
 

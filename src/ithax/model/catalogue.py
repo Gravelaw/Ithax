@@ -347,6 +347,12 @@ _SERVER_METRICS = (
     "queue_length.mean",
     "queue_length.max",
     "reneged",
+    "state.working",
+    "state.blocked",
+    "state.waiting",
+    "state.down",
+    "state.off_shift",
+    "state.idle",
 )
 
 PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
@@ -544,7 +550,13 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs=(),
                 outputs_from=None,
                 settings=(_number("capacity", minimum=1), _ABSENTEEISM),
-                metrics=("utilization",),
+                metrics=(
+                    "utilization",
+                    "state.working",
+                    "state.blocked",
+                    "state.off_shift",
+                    "state.idle",
+                ),
                 description=(
                     "Shared staff or tools; servers name it in their pool setting; with "
                     "absenteeism, each unit is absent for a whole shift with a probability."
@@ -622,7 +634,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs=(),
                 outputs_from=None,
                 settings=(),
-                metrics=("throughput", "cycle_time.mean", "count"),
+                metrics=("throughput", "cycle_time.mean", "count", "items"),
                 description=("Removes the item and records its statistics."),
             ),
         )
@@ -797,12 +809,19 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         "utilization": MeasureKind.NUMBER,
         "availability": MeasureKind.NUMBER,
         "scheduled_fraction": MeasureKind.NUMBER,
+        "state.working": MeasureKind.NUMBER,
+        "state.blocked": MeasureKind.NUMBER,
+        "state.waiting": MeasureKind.NUMBER,
+        "state.down": MeasureKind.NUMBER,
+        "state.off_shift": MeasureKind.NUMBER,
+        "state.idle": MeasureKind.NUMBER,
         "queue_length.mean": MeasureKind.NUMBER,
         "queue_length.max": MeasureKind.NUMBER,
         "stock.mean": MeasureKind.NUMBER,
         "stockouts": MeasureKind.NUMBER,
         "created": MeasureKind.NUMBER,
         "count": MeasureKind.NUMBER,
+        "items": MeasureKind.NUMBER,
         "wip.mean": MeasureKind.NUMBER,
     }
 )

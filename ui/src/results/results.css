@@ -334,3 +334,48 @@
   text-decoration: none;
   font-weight: 700;
 }
+
+/* How stations spend their time (issue 820): a bar that the states share, beside the figures. */
+.station-bar {
+  display: flex;
+  width: 12rem;
+  height: 0.875rem;
+  border: 1px solid var(--color-border-strong);
+}
+
+.station-bar > span {
+  flex-basis: 0;
+}
+
+.state-key {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+}
+
+.state-working {
+  background: var(--color-chart-cb-1);
+}
+
+.state-blocked {
+  background: var(--color-chart-cb-2);
+}
+
+.state-waiting {
+  background: var(--color-chart-cb-3);
+}
+
+.state-down {
+  background: var(--color-chart-cb-4);
+}
+
+/* Neither is a loss of the station's own: off shift is hatched, idle is left empty. */
+.state-off_shift {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-border-strong) 0 1px,
+    transparent 1px 4px
+  );
+}

@@ -35,7 +35,12 @@ def test_items_reaching_the_sink_after_warm_up_are_counted(make_context: Context
     arrive(context, block, at=10.0, created=4.0)  # at the warm-up instant: counted
     arrive(context, block, at=30.0, created=2.0)
     context.env.run(until=50.0)
-    assert block.metrics() == {"throughput": 2 / 40, "cycle_time.mean": 17.0, "count": 2.0}
+    assert block.metrics() == {
+        "throughput": 2 / 40,
+        "cycle_time.mean": 17.0,
+        "count": 2.0,
+        "items": 2.0,
+    }
     assert context.wip.value == 0.0
     # Work in progress over [10, 50): 1 item until 30, then none.
     assert context.wip.mean() == 20 / 40

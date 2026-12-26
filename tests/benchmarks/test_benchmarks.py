@@ -109,6 +109,7 @@ STATED_SETTINGS = {
     "store_deterministic": (2, 1000, 100),
     "store_backlog": (2, 1000, 100),
     "schedule_deterministic": (2, 204, 12),
+    "blocked_line": (2, 6, 1),
     # Spec 2 "Benchmark definitions": "The coffee shop", whose experiment is 30 replications
     # of 200 h with 10 h of warm-up.
     "machine_count": (30, 200, 10),

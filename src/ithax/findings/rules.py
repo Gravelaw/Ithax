@@ -10,9 +10,10 @@ not two").
 
 The rules, in spec 4's order (``RULES``):
 
-- ``bottleneck``: in each scenario, the server with the highest utilization (ties: the
-  longest mean wait, then the first in the model), when it is at least
-  ``bottleneck_utilization``. Utilization is relative to available capacity (spec 2
+- ``bottleneck``: in each scenario, the server that works most of the time (ties: the
+  longest mean wait, then the first in the model), when that share is at least
+  ``bottleneck_utilization``: its utilization without the time it is blocked (#820).
+  Utilization is relative to available capacity (spec 2
   "Statistic definitions"); for a server whose capacity a ``schedule`` (on it or its pool)
   or a ``failure`` changes, the text says "of the time it was available".
 - ``unstable``: in each scenario, each server or pool that the check behind W201 finds
@@ -113,6 +114,9 @@ RULES: tuple[Rule, ...] = (
 )
 
 Metrics = Mapping[str, Mapping[str, Any]]
+
+#: The states ``_working`` reads.
+_STATES = ("working", "blocked", "down", "off_shift")
 
 
 @dataclass(frozen=True)
@@ -258,12 +262,28 @@ def _mean(metrics: Metrics, metric: str) -> float | None:
     return None if mean is None else float(mean)
 
 
+def _working(metrics: Metrics, server: str) -> float | None:
+    """The share of its available time that a server works: its ``utilization`` without the
+    time its units hold a finished item that the next block refuses (#820). A run from before
+    the shares of time were kept has only its utilization."""
+    utilization = _mean(metrics, f"{server}.utilization")
+    spent = {name: _mean(metrics, f"{server}.state.{name}") for name in _STATES}
+    if utilization is None or None in spent.values():
+        return utilization
+    shares = {name: share for name, share in spent.items() if share is not None}
+    if not shares["blocked"]:
+        return utilization
+    available = 1 - shares["down"] - shares["off_shift"]
+    return min(1.0, shares["working"] / available) if available > 0 else utilization
+
+
 def _busiest(metrics: Metrics, model: Model) -> tuple[str, float] | None:
-    """The server with the highest utilization (ties: the longest mean wait, an undefined
-    wait counting as the shortest, then the first in the model), with its utilization."""
+    """The server that works most of its available time (``_working``; ties: the longest mean
+    wait, an undefined wait counting as the shortest, then the first in the model), with that
+    share."""
     best: tuple[str, float, float] | None = None
     for server in _servers(model):
-        utilization = _mean(metrics, f"{server}.utilization")
+        utilization = _working(metrics, server)
         if utilization is None:
             continue
         wait = _mean(metrics, f"{server}.wait.mean")
@@ -319,18 +339,22 @@ def _bottleneck(
     busiest = _busiest(metrics, model)
     if busiest is None or busiest[1] < thresholds.bottleneck_utilization:
         return []
-    server, utilization = busiest
+    server, working = busiest
     wait = _mean(metrics, f"{server}.wait.mean")
-    busy = f"{percent(utilization)} {_of_the_time(server, _available_time(model))}"
+    busy = f"{percent(working)} {_of_the_time(server, _available_time(model))}"
     text = f"{server} is the bottleneck: busy {busy}"
     if wait is None or server in _without_a_queue(model):
         text += "."
     else:
         text += f", with an average wait of {quantity(wait, 's')}."
     evidence: dict[str, JsonValue] = {
-        f"{server}.utilization": utilization,
+        f"{server}.utilization": _mean(metrics, f"{server}.utilization"),
         f"{server}.wait.mean": wait,
     }
+    if _mean(metrics, f"{server}.state.blocked"):
+        evidence |= {
+            f"{server}.state.{name}": _mean(metrics, f"{server}.state.{name}") for name in _STATES
+        }
     return [Finding("bottleneck", "info", server, scenario, text, evidence)]
 
 

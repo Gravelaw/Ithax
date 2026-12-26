@@ -59,9 +59,16 @@ def test_rows_name_every_metric_in_order_with_its_unit(make_model: ModelMaker) -
         ("till.queue_length.mean", "1"),
         ("till.queue_length.max", "1"),
         ("till.reneged", "1/s"),
+        ("till.state.working", "1"),
+        ("till.state.blocked", "1"),
+        ("till.state.waiting", "1"),
+        ("till.state.down", "1"),
+        ("till.state.off_shift", "1"),
+        ("till.state.idle", "1"),
         ("exit.throughput", "1/s"),
         ("exit.cycle_time.mean", "s"),
         ("exit.count", "1"),
+        ("exit.items", "1"),
         ("model.wip.mean", "1"),
     ]
     assert all(isinstance(value, float) for _, value, _ in rows)
@@ -80,9 +87,16 @@ def test_a_server_half_busy_without_warm_up(make_model: ModelMaker) -> None:
         "till.queue_length.mean": 0.0,
         "till.queue_length.max": 0.0,
         "till.reneged": 0.0,
+        "till.state.working": 0.5,
+        "till.state.blocked": 0.0,
+        "till.state.waiting": 0.0,
+        "till.state.down": 0.0,
+        "till.state.off_shift": 0.0,
+        "till.state.idle": 0.5,
         "exit.throughput": 10 / 1200,
         "exit.cycle_time.mean": 60.0,
         "exit.count": 10.0,
+        "exit.items": 10.0,
         "model.wip.mean": 0.5,
     }
 

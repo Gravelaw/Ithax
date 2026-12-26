@@ -7,7 +7,8 @@
  * - a time in the largest Phase 1 unit it reaches (`s`, `min`, `h`, `d`), a half-width in
  *   its mean's unit;
  * - a rate (`1/s`) per hour, or per second when its hourly figure is not a finite number;
- * - a share metric (`utilization`, `availability`, `scheduled_fraction`) as a percentage;
+ * - a share metric (`utilization`, `availability`, `scheduled_fraction` and the shares of time,
+ *   `state.*`) as a percentage;
  * - three significant figures, never an exponent, a comma between thousands; a whole count
  *   with a likely range of ± 0, such as a deterministic model's, in full (issue 418).
  */
@@ -74,6 +75,9 @@ export function exactQuantity(value: unknown): string | null {
   const exponent = BigInt(power) - BigInt(part.length) + BigInt(all.length - digits.length);
   return `${kind} ${sign}${digits}e${exponent}`;
 }
+
+/** The start of the shares of its time that a station spends in each state (issue 820). */
+export const STATE = "state.";
 
 const FRACTIONS = [".utilization", ".availability", ".scheduled_fraction"];
 
@@ -153,8 +157,18 @@ export function timeUnit(seconds: number): readonly [string, number] {
 }
 
 /** Whether a metric is a share of time, shown as a percentage. */
+export function isState(metric: string): boolean {
+  return metric.includes(`.${STATE}`);
+}
+
+/** Whether a share is more than the rounding of a sum of shares. */
+export function isShown(share: number): boolean {
+  return Math.abs(share) > 1e-9;
+}
+
 export function isShare(metric: string, unit: string): boolean {
-  return unit === "1" && FRACTIONS.some((ending) => metric.endsWith(ending));
+  const isFraction = FRACTIONS.some((ending) => metric.endsWith(ending)) || isState(metric);
+  return unit === "1" && isFraction;
 }
 
 /**
@@ -258,6 +272,12 @@ const STATISTICS: Readonly<Record<string, string>> = {
   "cycle_time.mean": "average time in the system",
   availability: "availability",
   scheduled_fraction: "scheduled share",
+  "state.working": "share of time working",
+  "state.blocked": "share of time blocked",
+  "state.waiting": "share of time waiting for the pool",
+  "state.down": "share of time down",
+  "state.off_shift": "share of time off shift",
+  "state.idle": "share of time idle",
   "queue_length.mean": "average queue length",
   "queue_length.max": "longest queue",
   "stock.mean": "average stock",
@@ -266,6 +286,7 @@ const STATISTICS: Readonly<Record<string, string>> = {
   reneged: "left the queue",
   created: "items created",
   count: "items finished",
+  items: "items finished, inside batches too",
   discarded: "items discarded",
   "wip.mean": "average items in the system",
   // The time series' (spec 1 "Tables for the `process` domain").

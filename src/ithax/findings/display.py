@@ -6,8 +6,8 @@ units as in `summary.json`; the text uses display units"; research note
   and a half-width in the unit of its mean, so "15.7 min plus or minus 2.09 min".
 - A rate (``1/s``) is shown per hour, or per second when its hourly figure is beyond a
   float (review of PR #165).
-- A fraction metric (``utilization``, ``availability``, ``scheduled_fraction``) is a
-  percentage; any other plain number is shown as it is.
+- A fraction metric (``utilization``, ``availability``, ``scheduled_fraction`` and the shares
+  of time, ``state.*``) is a percentage; any other plain number is shown as it is.
 - Numbers have three significant figures, never an exponent, with a comma between thousands.
 - A mathematical optimization's numbers are to check against a ledger or a published optimum,
   so they have three decimals, or six figures where that is more; one that is noise beside
@@ -37,7 +37,17 @@ _LARGER_TIME_UNITS = ("d", "h", "min")
 
 # Metrics measured as a share of something, shown as percentages (spec 2 "Statistic
 # definitions").
-_FRACTIONS = (".utilization", ".availability", ".scheduled_fraction")
+_FRACTIONS = (
+    ".utilization",
+    ".availability",
+    ".scheduled_fraction",
+    ".state.working",
+    ".state.blocked",
+    ".state.waiting",
+    ".state.down",
+    ".state.off_shift",
+    ".state.idle",
+)
 
 
 def figures(value: float, digits: int = 3) -> str:
@@ -144,6 +154,12 @@ STATISTICS: dict[str, str] = {
     "cycle_time.mean": "average time in the system",
     "availability": "availability",
     "scheduled_fraction": "scheduled share",
+    "state.working": "share of time working",
+    "state.blocked": "share of time blocked",
+    "state.waiting": "share of time waiting for the pool",
+    "state.down": "share of time down",
+    "state.off_shift": "share of time off shift",
+    "state.idle": "share of time idle",
     "queue_length.mean": "average queue length",
     "queue_length.max": "longest queue",
     "stock.mean": "average stock",
@@ -152,6 +168,7 @@ STATISTICS: dict[str, str] = {
     "reneged": "left the queue",
     "created": "items created",
     "count": "items finished",
+    "items": "items finished, inside batches too",
     "discarded": "items discarded",
     "wip.mean": "average items in the system",
     "queue_length": "queue length",

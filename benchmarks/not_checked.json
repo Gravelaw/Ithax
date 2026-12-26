@@ -6,6 +6,7 @@
   "assignment": "The prices of the limits; a second plan with the same cost.",
   "attribute_routing": "Waits; times that depend on an attribute; an item with no route.",
   "batch_unbatch": "A batch's timeout; a batch that the next block refuses.",
+  "blocked_line": "More than one unit; a blocked station with a failure, a shift or a pool, which unit tests check; random times.",
   "branch": "Waits; routes by the shortest queue; a route that refuses an item.",
   "camel": "The decisions, since two plans reach the same objective; limits.",
   "crew_and_breakdowns": "Waits; a crew whose number changes during the day; a slowed unit or preventive replacement beside a stop; other blocks that stop with this one.",

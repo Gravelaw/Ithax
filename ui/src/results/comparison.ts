@@ -4,7 +4,7 @@
  */
 
 import type { Estimate, Finding, Summary } from "../api/types";
-import { figures, meanText, metricPhrase } from "./display";
+import { figures, isState, meanText, metricPhrase } from "./display";
 import {
   bestSettingOf,
   type Difference,
@@ -197,7 +197,8 @@ export function comparison(summary: Summary, findings: readonly Finding[]): stri
   const [pair] = differencesOf(summary);
   if (pair === undefined) return null;
   const separate = pair.metrics.filter(
-    ({ separated, estimate }) => separated && estimate.mean !== null && estimate.mean !== 0,
+    ({ name, separated, estimate }) =>
+      separated && !isState(name) && estimate.mean !== null && estimate.mean !== 0,
   );
   if (separate.length === 0) return alike(summary, pair);
   const before = estimatesOf(summary, pair.against);

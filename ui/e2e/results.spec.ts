@@ -234,6 +234,40 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
+test("a blocked station is told from a working one, and a batch from its items (issue 820)", async ({
+  page,
+  service,
+}) => {
+  const model = example("benchmarks", "blocked_line", "model.json") as {
+    components: Record<string, unknown>[];
+    connections: { from: string; to: string }[];
+  };
+  model.components.push({ id: "pack", type: "batch", params: { size: 4 } });
+  const last = model.connections.pop() as { from: string };
+  model.connections.push({ from: last.from, to: "pack.in" }, { from: "pack.out", to: "exit.in" });
+  await openProject(page, service, "Blocked line", { ...model });
+  await run(page);
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.locator(".headline-card")).toContainText("oven is the bottleneck: busy 100%");
+  const table = page.getByRole("table", { name: /^The share of its time/ });
+  const texts = (name: string) => table.getByRole("row", { name }).getByRole("cell");
+  await expect(table.getByRole("columnheader")).toHaveText(["Station", "Working", "Blocked"]);
+  await expect(texts("press")).toHaveText(["", "66.7%", "33.3%"]);
+  await expect(texts("oven")).toHaveText(["", "100%", "0%"]);
+  const blocked = table.getByRole("row", { name: "press" }).locator(".station-bar .state-blocked");
+  const [part, whole] = await blocked.evaluate((mark) => [
+    mark.getBoundingClientRect().width,
+    (mark.parentElement as HTMLElement).clientWidth,
+  ]);
+  expect((part as number) / (whole as number)).toBeCloseTo(1 / 3, 1);
+  const row = (name: string) => page.getByRole("row", { name }).first();
+  await expect(row("exit: items finished, a batch or assembly as one")).toContainText("25");
+  await expect(row("exit: items finished, inside batches too")).toContainText("100");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("stations.png"), fullPage: true });
+});
+
 test("a chart's row and its table's light together, and long names are whole (issue 713)", async ({
   page,
   service,

@@ -100,7 +100,7 @@ A rule set reads the results and writes short findings ahead of any chart.
 
 | Finding | Rule |
 | --- | --- |
-| Bottleneck | The server with the highest utilization, when that is at least the bottleneck threshold |
+| Bottleneck | The server that works most of its available time, when that share is at least the bottleneck threshold |
 | Unstable system | Arrivals exceed capacity, so queues grow without limit |
 | Idle capacity | A server below a set utilization, unless a schedule sets its capacity |
 | Not enough runs | A confidence interval on a key metric too wide to act on, or too wide to separate two scenarios |
@@ -280,7 +280,7 @@ Thresholds are defaults, checked on the ten templates at M10 and kept (AKS-125, 
 
 | Finding | Fires when | Wording pattern |
 | --- | --- | --- |
-| `bottleneck` | A server has the highest utilization in the model (ties: the longest mean wait) and it is at least 0.85; utilization is relative to available capacity (spec 2), so a failing or part-time server is judged on the time it could work | "{server} is the bottleneck: busy {utilization} of the time, with an average wait of {wait}." |
+| `bottleneck` | A server works the largest share of its available time in the model (ties: the longest mean wait) and that share is at least 0.85: `utilization`, or for a server that is ever blocked `state.working` over 1 less `state.down` and `state.off_shift` (spec 2 "How a station spends its time"; #820), at most 1; a failing or part-time server is so judged on the time it could work, and a run from before `state.*` on its `utilization` | "{server} is the bottleneck: busy {utilization} of the time, with an average wait of {wait}." |
 | `unstable` | The check behind W201 (one computation, not two) finds a server or pool overloaded with the values a scenario ran with, over one period of its shifts or arrival table, or that run when shorter; judged for each scenario that ran, never for the value as written when no scenario used it (#804); and the run agrees (#1022): a server passes on no more than it can serve, more items waited at the station than it has units (behind a server whose pace is not known, as one that shares its pool, learns or takes its times from data, it was also busy for at least 95% of the time it was available); a load of just its capacity is not above it, the sources with a `max_items` had not created them all by the end (one that has counts as a rate of 0), and the blocks connected with it ended the run with more items unfinished than it has units | "{server} cannot keep up. Work arrives faster than it can be done, so the queue will keep growing." |
 | `lost_items` | In a `process` run, the items turned away (`discarded`) or that gave up waiting (`reneged`) are at least 5% of those created; judged for each scenario (#1022) | "{share} of the items were lost: turned away at {blocks} or gave up waiting at {blocks}. An average wait counts only the items that were served." |
 | `below_zero` | A stock of a `system_dynamics` run is below zero at some step, by more than rounding, and is not marked `can_be_negative` (spec 5; #818); judged for each scenario | "{stock} falls below zero after {time} and goes as low as {lowest}. If that cannot happen, limit what flows out of it; if it can, set 'Can be negative' on it." ("is below zero from the start" when it begins there) |
@@ -560,6 +560,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, the bottleneck of a blocked line (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Finding rules" takes the time that a server is blocked from its busy time, and the evidence then holds its shares of time.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
 - 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "MCP tools": `get_run_status` gives `size` and `get_results` gives `model_changed`.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".

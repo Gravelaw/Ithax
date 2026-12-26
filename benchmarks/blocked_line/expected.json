@@ -1,0 +1,44 @@
+[
+  {
+    "metric": "press.utilization",
+    "value": 1.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): from 5 min the line repeats every 3 min: the press holds an item all the time",
+    "milestone": "M21"
+  },
+  {
+    "metric": "press.state.working",
+    "value": 0.6666666666666666,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): from 5 min the line repeats every 3 min: the press serves 2 min of 3",
+    "milestone": "M21"
+  },
+  {
+    "metric": "press.state.blocked",
+    "value": 0.3333333333333333,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): from 5 min the line repeats every 3 min: its finished item waits 1 min of 3 for the oven",
+    "milestone": "M21"
+  },
+  {
+    "metric": "press.state.idle",
+    "value": 0.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): from 5 min the line repeats every 3 min: the press is never without an item",
+    "milestone": "M21"
+  },
+  {
+    "metric": "oven.state.working",
+    "value": 1.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): from 5 min the line repeats every 3 min: the oven serves 3 min of 3",
+    "milestone": "M21"
+  },
+  {
+    "metric": "oven.state.blocked",
+    "value": 0.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): from 5 min the line repeats every 3 min: the sink takes every item",
+    "milestone": "M21"
+  }
+]
