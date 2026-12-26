@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.50 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.51 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -1312,10 +1312,10 @@ If a finding contradicts this spec, update the spec first.
 | A model of 1,000 blocks run 30 times over 24 h finishes within the budget that "Performance targets" gives it; a process run stopped by a limit or a cancel offers its finished repeat runs, marked as partial (#813) | M21a | agent; the nightly performance run, tests under `tests/runs/`, `ui/e2e/results.spec.ts` | `tests/perf/test_large_runs.py`, `tests/runs/test_partial_results.py`; `a run cancelled part way offers the results of its finished repeat runs` |
 | A search over 20 settings starts its worker processes once, and its results equal those of one worker; a cancel or a limit still ends every process of it, and an agent run's repeat runs use the same workers (#821) | M21a | agent; tests under `tests/runs/`, and the nightly performance run | `tests/engines/test_pool.py`, `tests/runs/test_local_search.py`, `tests/engines/agent/test_mesa_adapter.py`, `tests/perf/test_search.py` |
 | A plan stopped by its time limit shows the best plan found with its gap, and a trade-off's points that stopped at a limit are kept and marked (#814) | M21a | agent; tests under `tests/engines/` and `tests/runs/`, `ui/e2e/plan.spec.ts` | `tests/engines/optimize/test_time_limit.py`; `a plan and a trade-off stopped at a limit show what was found, not proven` |
-| Waits and times in the system have a share within a target, the 50th, 90th and 95th percentiles and the maximum, each with its likely range, and a large number still inside at the end is said (#819) | M21a | agent; a spec 2 benchmark, `ui/e2e/results.spec.ts` | |
-| Results shows how each server and pool spends its time, blocked apart from working, and the bottleneck finding names the station that works most (#820) | M21a | agent; `benchmarks/blocked_line` (spec 2), `tests/engines/process/test_station_time.py`, `ui/e2e/results.spec.ts` | |
-| The headline and the key numbers show while the tables are still awaited, and nothing above moves when they come (#679) | M21a | agent; `ui/e2e/results.spec.ts` | |
-| One table compares the options, a column each and one for the difference; a metric at its trivial value in every option is behind "Show all"; a zero difference reads "the same"; an infeasible plan has a heading of its own (#593) | M21a | agent; `ui/e2e/results.spec.ts`, `ui/e2e/plan.spec.ts` | |
+| Waits and times in the system have a share within a target, the 50th, 90th and 95th percentiles and the maximum, each with its likely range, and a large number still inside at the end is said (#819) | M21a | agent; a spec 2 benchmark, `ui/e2e/results.spec.ts` | `benchmarks/overloaded_day`; `an overloaded day tells who is still inside, and how long most waited` |
+| Results shows how each server and pool spends its time, blocked apart from working, and the bottleneck finding names the station that works most (#820) | M21a | agent; `benchmarks/blocked_line` (spec 2), `tests/engines/process/test_station_time.py`, `ui/e2e/results.spec.ts` | `benchmarks/blocked_line`, `tests/engines/process/test_station_time.py`; `a blocked station is told from a working one, and a batch from its items` |
+| The headline and the key numbers show while the tables are still awaited, and nothing above moves when they come (#679) | M21a | agent; `ui/e2e/results.spec.ts` | `the headline is there while the tables are still read` |
+| One table compares the options, a column each and one for the difference; a metric at its trivial value in every option is behind "Show all"; a zero difference reads "the same"; an infeasible plan has a heading of its own (#593) | M21a | agent; `ui/e2e/results.spec.ts`, `ui/src/results/ResultsScreen.test.tsx` | `two options share one table, below the chart, and the document stays put` and `the arrow keys scroll a table of many options, its measures staying in sight`; `shows an empty plan and a table that cannot be read` in `ui/src/results/ResultsScreen.test.tsx` |
 | Two runs are shown side by side: two plans with the goal and the decisions that differ, two simulations on chosen measures (#800); a finished chain opens its last model's results, named with the chain (#1027) | M21a | agent; `ui/e2e/compare.spec.ts`, `ui/e2e/outline.spec.ts` | `ui/e2e/compare.spec.ts`, `ui/src/results/runPair.test.ts`, `a chain opens as an outline, read-only, and runs` |
 | The dot strip and the interval-shrinkage chart show each repeat run and how the likely range narrows, the last point equal to the key number, and the Canvas marks busy shares, waits and the bottleneck of the latest run, naming its scenario and saying when it is old; each has a text alternative (#269) | M21a | agent; `ui/e2e/results.spec.ts` | `ui/e2e/results.spec.ts` (issue 269), `ui/src/results/runCharts.test.ts`, `ui/src/canvas/AfterRun.test.tsx`, `tests/service/test_run_table_convergence.py` |
 | The PDF report embeds its fonts and charts, and gives on its first page the answer, what each option changes and what was modelled; the file is named after the project (#270) | M21a | agent; `ui/e2e/results.spec.ts`, which reads the fonts and images of the file | `the coffee shop runs from the Canvas; its results have no finding, the footer and the exports` and `the report of a model over time has its chart over time`; `ui/src/results/pdf.test.ts`, `reportInputs.test.ts`, `reportCharts.test.ts` |
@@ -1332,23 +1332,6 @@ If a finding contradicts this spec, update the spec first.
 Unreleased:
 
 - 2026-12-26, how the drawing takes the window (#1064, #1030, M21c; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`, a reading; built by the pull requests after it): "Canvas behaviour" says what lies over the drawing and when (Views), what the answer card holds (After a run) and how small the opening view's text may be (View); "Acceptance tests" adds three rows.
-- 2026-12-26, a report that stands alone (#270, M21a; `docs/decisions/2026-12-26-a-report-that-stands-alone.md`, a reading): "Results" says what the PDF holds, page by page; "Endpoints" adds `GET /v1/runs/{rid}/model`.
-- 2026-12-26, the remote host in the interface (#591, M21a; `docs/decisions/2026-12-26-the-remote-host-in-the-interface.md`, a reading): "Settings" has the host's fields and its check, and "Run on" beside Run; "Service rules" (Remote host) and "Endpoints" add `POST /v1/settings/remote/check`; the estimate is for the target chosen.
-- 2026-12-26, two runs beside each other, and a chain's results (#800, #1027, M21a; `docs/decisions/2026-12-26-two-runs-beside-each-other.md`, a reading): "Results" adds "Compare with another run" and shows a finished chain by its last model.
-- 2026-12-26, the repeat runs and the last run on the Canvas (#269, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`, `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`, a reading): "Endpoints" (`GET .../tables/{name}`) says what is asked of `convergence`; "Results" adds the dots of the repeat runs and how the likely range narrows; "Canvas behaviour" adds "After a run".
-- 2026-12-26, a plan of the trade-off in full, and the headline first (#1026, #679, M21a; `docs/decisions/2026-12-26-a-plan-of-the-trade-off.md`): "Results" shows the plan chosen from the trade-off, and does not wait for the tables.
-- 2026-12-26, the options in one table (#593, M21a; `docs/decisions/2026-12-26-one-table-for-the-options.md`): "Results" puts the charts before the numbers, has one table of the options and their differences, one unit for each metric, and the goal of a plan; "The answer first" loses what is now built.
-- 2026-12-26, how waits and times spread (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): "Results" adds their table; "Endpoints" adds `metrics_if` to a component type; "Progress events" leaves the percentiles out of the numbers so far.
-- 2026-12-26, how stations spend their time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Results" adds their table and says when a count is of batches; "Progress events" leaves their shares out of the numbers so far.
-- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`, a reading): "Endpoints" adds `size` to a run and `model_changed` to a summary; "Run monitor" tells the time taken and left and lists runs newest first; "Results" says when the model changed and when there is a newer run; "Progress events": a stream opened during a run gets the numbers of at most 100 scenarios (review of PR #1045).
-- 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-26-what-a-live-numbers-event-holds.md`): "Progress events" gives the `metrics` event's fields, which had not been sent before, and the new `candidate` event; "Run monitor" shows them, with "Pause updates".
-- 2026-12-26, a table by parts (#606, M21a; `docs/decisions/2026-12-26-a-table-by-parts-and-its-csv-from-a-file.md`): "Endpoints" (`GET .../tables/{name}`) adds `scenario`, `replication`, `metric`, `points`, `offset` and `limit`, and CSV without a limit on its rows, "Service rules" how that CSV is handed over; Results reads its chart over time one value at a time.
-- 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
-  "Screens" 4 (Experiment) and "Endpoints" add `at_most`.
-- 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Endpoints" adds `partial` to a run and gives such a run's summary and tables; "Run monitor" and "Results" say how they are shown.
-- 2026-12-26, a large process run (#813, M21a): "Performance targets" gives 1,000 blocks run 30 times a time and a memory budget.
-- 2026-12-26, a trade-off that ran out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Results" says which of its plans are not proven.
-- 2026-12-26, M21a's acceptance rows (#553; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`, `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes): "Acceptance tests" gains a row for each feature of M21a, and "Endpoints" and "Progress events" say what M21a adds.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
 - 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
@@ -1784,3 +1767,38 @@ Unreleased:
   Version 1.50.
 - 2026-12-26, M23f's close (#1047): the acceptance row of M23f names its test.
   Version 1.50.
+- 2026-12-26, M21a's acceptance rows (#553; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`, `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes): "Acceptance tests" gains a row for each feature of M21a, and "Endpoints" and "Progress events" say what M21a adds.
+  Version 1.51.
+- 2026-12-26, a trade-off that ran out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Results" says which of its plans are not proven.
+  Version 1.51.
+- 2026-12-26, a large process run (#813, M21a): "Performance targets" gives 1,000 blocks run 30 times a time and a memory budget.
+  Version 1.51.
+- 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Endpoints" adds `partial` to a run and gives such a run's summary and tables; "Run monitor" and "Results" say how they are shown.
+  Version 1.51.
+- 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
+  "Screens" 4 (Experiment) and "Endpoints" add `at_most`.
+  Version 1.51.
+- 2026-12-26, a table by parts (#606, M21a; `docs/decisions/2026-12-26-a-table-by-parts-and-its-csv-from-a-file.md`): "Endpoints" (`GET .../tables/{name}`) adds `scenario`, `replication`, `metric`, `points`, `offset` and `limit`, and CSV without a limit on its rows, "Service rules" how that CSV is handed over; Results reads its chart over time one value at a time.
+  Version 1.51.
+- 2026-12-26, live numbers (#116, M21a; `docs/decisions/2026-12-26-what-a-live-numbers-event-holds.md`): "Progress events" gives the `metrics` event's fields, which had not been sent before, and the new `candidate` event; "Run monitor" shows them, with "Pause updates".
+  Version 1.51.
+- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`, a reading): "Endpoints" adds `size` to a run and `model_changed` to a summary; "Run monitor" tells the time taken and left and lists runs newest first; "Results" says when the model changed and when there is a newer run; "Progress events": a stream opened during a run gets the numbers of at most 100 scenarios (review of PR #1045).
+  Version 1.51.
+- 2026-12-26, how stations spend their time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Results" adds their table and says when a count is of batches; "Progress events" leaves their shares out of the numbers so far.
+  Version 1.51.
+- 2026-12-26, how waits and times spread (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): "Results" adds their table; "Endpoints" adds `metrics_if` to a component type; "Progress events" leaves the percentiles out of the numbers so far.
+  Version 1.51.
+- 2026-12-26, the options in one table (#593, M21a; `docs/decisions/2026-12-26-one-table-for-the-options.md`): "Results" puts the charts before the numbers, has one table of the options and their differences, one unit for each metric, and the goal of a plan; "The answer first" loses what is now built.
+  Version 1.51.
+- 2026-12-26, a plan of the trade-off in full, and the headline first (#1026, #679, M21a; `docs/decisions/2026-12-26-a-plan-of-the-trade-off.md`): "Results" shows the plan chosen from the trade-off, and does not wait for the tables.
+  Version 1.51.
+- 2026-12-26, the repeat runs and the last run on the Canvas (#269, M21a; `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`, `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`, a reading): "Endpoints" (`GET .../tables/{name}`) says what is asked of `convergence`; "Results" adds the dots of the repeat runs and how the likely range narrows; "Canvas behaviour" adds "After a run".
+  Version 1.51.
+- 2026-12-26, two runs beside each other, and a chain's results (#800, #1027, M21a; `docs/decisions/2026-12-26-two-runs-beside-each-other.md`, a reading): "Results" adds "Compare with another run" and shows a finished chain by its last model.
+  Version 1.51.
+- 2026-12-26, the remote host in the interface (#591, M21a; `docs/decisions/2026-12-26-the-remote-host-in-the-interface.md`, a reading): "Settings" has the host's fields and its check, and "Run on" beside Run; "Service rules" (Remote host) and "Endpoints" add `POST /v1/settings/remote/check`; the estimate is for the target chosen.
+  Version 1.51.
+- 2026-12-26, a report that stands alone (#270, M21a; `docs/decisions/2026-12-26-a-report-that-stands-alone.md`, a reading): "Results" says what the PDF holds, page by page; "Endpoints" adds `GET /v1/runs/{rid}/model`.
+  Version 1.51.
+- 2026-12-26, M21a's close (#1056): the acceptance rows of M21a name their tests.
+  Version 1.51.
