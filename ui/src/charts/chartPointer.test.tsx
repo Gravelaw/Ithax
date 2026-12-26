@@ -16,6 +16,7 @@ import {
   trialPoints,
   trialsOption,
 } from "../results/charts";
+import { unitsOf } from "../results/measureUnits";
 import { scenariosOf, searchOf, solutionOf, tradeOffOf } from "../results/summary";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { FakeService, SETTINGS } from "../test/fakes";
@@ -64,7 +65,10 @@ const CHARTS: [string, Draw][] = [
       { column: "gap", unit: "min", curveName: "Fitted exponential" },
     ),
   ],
-  ["average with its range", barsOption(given(barGroups(scenariosOf(optionsSummary()))[0]))],
+  [
+    "average with its range",
+    barsOption(given(barGroups(scenariosOf(optionsSummary()), unitsOf(optionsSummary()))[0])),
+  ],
   ["decisions", plan()],
   ["trade-off front", frontOption(given(tradeOffOf(frontSummary())))],
   [

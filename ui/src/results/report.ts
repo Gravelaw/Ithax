@@ -24,7 +24,9 @@ import {
   valueText,
 } from "./display";
 import { frontCell, frontName, unprovenText } from "./front";
+import { unitsOf } from "./measureUnits";
 import type { Block } from "./pdf";
+import { verdict } from "./sideBySide";
 import { spreadOf } from "./spread";
 import { stationRows } from "./stationShares";
 import {
@@ -86,7 +88,7 @@ export function keyMeasure(summary: Summary): { name: string; text: string } | n
     metrics[0] ??
     [];
   if (name === undefined || estimate === undefined) return null;
-  return { name, text: meanText(name, estimate.mean, estimate.unit, estimate.half_width) };
+  return { name, text: unitsOf(summary).mean(name, estimate) };
 }
 
 /**
@@ -215,7 +217,7 @@ export function reportBlocks(
       const average =
         objective === null
           ? UNDEFINED
-          : `${meanText(search.metric, objective.mean, objective.unit, objective.half_width)} ${rangeText(search.metric, objective.half_width, objective.unit, objective.mean)}`;
+          : `${meanText(search.metric, objective.mean, objective.unit, objective.half_width, undefined, search.rate)} ${rangeText(search.metric, objective.half_width, objective.unit, objective.mean, search.rate)}`;
       line(
         `${trial.index}${trial.best ? " (best)" : ""}: ${values}; ${metricWords(search.metric)} ${average}; ` +
           `${trial.feasible ? "meets every limit" : "breaks a limit"}; ` +
@@ -224,17 +226,17 @@ export function reportBlocks(
     }
   }
 
+  const units = unitsOf(summary);
   for (const scenario of scenariosOf(summary)) {
     heading(`Key numbers: ${scenario.id}`);
     for (const [name, words, estimate] of keyNumbersOf(scenario)) {
       line(
-        `${words}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)}, likely range ` +
-          `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
+        `${words}: ${units.mean(name, estimate)}, likely range ${units.range(name, estimate)}, ` +
           `${counted(estimate.n)} repeat runs`,
       );
     }
   }
-  const spreads = spreadOf(scenariosOf(summary));
+  const spreads = spreadOf(scenariosOf(summary), units);
   if (spreads.rows.length > 0) heading("Waits and times in the system");
   for (const { what, scenario, cells } of spreads.rows) {
     const spread = spreads.columns.map(({ title }, at) => `${title.toLowerCase()} ${cells[at]}`);
@@ -255,9 +257,8 @@ export function reportBlocks(
     for (const { name, estimate, separated } of difference.metrics) {
       if (isDetail(name)) continue;
       line(
-        `${metricWords(name)}: ${meanText(name, estimate.mean, estimate.unit, estimate.half_width)} ` +
-          `${rangeText(name, estimate.half_width, estimate.unit, estimate.mean)}, ` +
-          `${separated ? "told apart" : "cannot be told apart yet"}`,
+        `${metricWords(name)}: ${units.mean(name, estimate)} ${units.range(name, estimate)}, ` +
+          verdict(estimate, separated),
       );
     }
   }

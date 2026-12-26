@@ -8,7 +8,7 @@
 import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
-import { confidenceText, isDetail, metricWords, NOISE, noiseAmong } from "./display";
+import { confidenceText, isDetail, metricWords, NOISE, noiseAmong, type RateUnit } from "./display";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
@@ -120,6 +120,11 @@ export function keyNumbersOf(scenario: Scenario): KeyNumber[] {
   });
 }
 
+/** The unit of a run's rates (issue 593): per hour up to a day, per day in a longer run. */
+export function rateUnitOf(summary: Summary): RateUnit {
+  return isNumber(summary.length) && summary.length > 86_400 ? "1/d" : "1/h";
+}
+
 /** The scenarios in the summary's order, each with its metrics in the table's order. */
 export function scenariosOf(summary: Summary): Scenario[] {
   const scenarios = summary.scenarios;
@@ -216,6 +221,8 @@ export interface Search {
   selection: string | null;
   variables: string[];
   trials: Trial[];
+  /** The unit of its rates. */
+  rate: RateUnit;
   /** A search with several objectives: its front (issue 350), or `null`. */
   front: TradeOff | null;
 }
@@ -237,7 +244,7 @@ export function sameSet(first: Record<string, number>, second: Record<string, nu
 
 /** A search run's `search` object, with every trial in the order evaluated. */
 export function searchOf(summary: Summary): Search | null {
-  return searchFrom(summary.search);
+  return searchFrom(summary.search, rateUnitOf(summary));
 }
 
 /** Each search of a run: the one search, or one per scenario (issue 254), named by scenario. */
@@ -247,12 +254,12 @@ export function searchesOf(summary: Summary): { scenario: string | null; search:
   const searches = summary.searches;
   if (!isRecord(searches)) return [];
   return Object.entries(searches).flatMap(([scenario, raw]) => {
-    const search = searchFrom(raw);
+    const search = searchFrom(raw, rateUnitOf(summary));
     return search === null ? [] : [{ scenario, search }];
   });
 }
 
-function searchFrom(search: unknown): Search | null {
+function searchFrom(search: unknown, rate: RateUnit): Search | null {
   if (!isRecord(search) || !isRecord(search.objective)) return null;
   const metric = search.objective.metric;
   if (typeof metric !== "string") return null;
@@ -288,7 +295,8 @@ function searchFrom(search: unknown): Search | null {
         : null,
     variables,
     trials,
-    front: searchFrontOf(search),
+    rate,
+    front: searchFrontOf(search, rate),
   };
 }
 
@@ -298,7 +306,7 @@ function searchFrom(search: unknown): Search | null {
  * worst first objective to the best, with `front_basis` and `front_truncated`. `null` for a
  * search with one objective; a point missing a mean is left out.
  */
-function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
+function searchFrontOf(search: Record<string, unknown>, rate: RateUnit): TradeOff | null {
   if (!Array.isArray(search.objectives) || !Array.isArray(search.front)) return null;
   const objectives = search.objectives.flatMap((item): string[] =>
     isRecord(item) && typeof item.metric === "string" ? [item.metric] : [],
@@ -329,6 +337,7 @@ function searchFrontOf(search: Record<string, unknown>): TradeOff | null {
     points,
     basis: typeof search.front_basis === "string" ? search.front_basis : null,
     truncated: search.front_truncated === true,
+    rate,
     stopped: 0,
   };
 }
@@ -401,6 +410,8 @@ export interface TradeOff {
   basis: string | null;
   /** Whether a search left out candidates of its front from confirmation. */
   truncated: boolean;
+  /** The unit of its rates. */
+  rate: RateUnit;
   /** How many of a plan's solves reached a limit before they found any plan (issue 814). */
   stopped: number;
 }
@@ -433,6 +444,7 @@ export function tradeOffOf(summary: Summary): TradeOff | null {
     points,
     basis: null,
     truncated: false,
+    rate: rateUnitOf(summary),
     stopped: numberOrNull(raw.stopped) ?? 0,
   };
 }

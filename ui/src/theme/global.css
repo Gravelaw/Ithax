@@ -228,6 +228,8 @@ a {
 }
 
 .main {
+  /* What is placed for a screen reader only scrolls with the page, not the document. */
+  position: relative;
   grid-area: main;
   overflow: auto;
   padding: var(--space-5) var(--space-6);

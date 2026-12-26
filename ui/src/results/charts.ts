@@ -19,27 +19,39 @@ import {
   planNumber,
   timeUnit,
   UNDEFINED,
+  unitWords,
   valueText,
 } from "./display";
 import { frontAxis, frontCell, frontName, pointName } from "./front";
+import type { Units } from "./measureUnits";
 import { noiseOf, type Scenario, type Search, type Solution, type TradeOff } from "./summary";
 
 // --- bars of a metric family, with their likely ranges ---------------------------------
+
+/** An average and its half-width in the axis' unit, and in words, in the measure's own. */
+export interface BarValue {
+  mean: number;
+  half: number | null;
+  text: string;
+  range: string;
+  /** "14 min to 16 min", or `null` without a range. */
+  ends: string | null;
+}
 
 export interface BarGroup {
   /** `utilization` or `wait.mean`. */
   family: string;
   title: string;
-  /** The table's heading, with the display unit. */
-  unit: string;
-  /** The display unit: `%` or a time unit. */
+  /** The table's heading. */
+  heading: string;
+  /** The axis' unit: `%` or a time unit. */
   symbol: string;
   /** What a value says of its component: "busy", "wait". */
   verb: string;
   components: string[];
   scenarios: string[];
-  /** `values[s][c]`: scenario `s`, component `c`, in display units; `null` when undefined. */
-  values: ({ mean: number; half: number | null } | null)[][];
+  /** `values[s][c]`: scenario `s`, component `c`; `null` when undefined. */
+  values: (BarValue | null)[][];
 }
 
 const FAMILIES: readonly { family: string; title: string; verb: string }[] = [
@@ -55,8 +67,9 @@ const FAMILIES: readonly { family: string; title: string; verb: string }[] = [
   },
 ];
 
-/** One group of bars per family the run's metrics hold (`model.*` left out). */
-export function barGroups(scenarios: readonly Scenario[]): BarGroup[] {
+/** One group of bars per family the run's metrics hold (`model.*` left out); one bar compares
+ * nothing, so it is not drawn (issue 593). */
+export function barGroups(scenarios: readonly Scenario[], units: Units): BarGroup[] {
   const groups: BarGroup[] = [];
   for (const { family, title, verb } of FAMILIES) {
     const ending = `.${family}`;
@@ -69,7 +82,7 @@ export function barGroups(scenarios: readonly Scenario[]): BarGroup[] {
         }
       }
     }
-    if (components.length === 0) continue;
+    if (components.length * scenarios.length < 2) continue;
     const found = (scenario: Scenario, component: string): Estimate | null =>
       scenario.metrics.find(([name]) => name === `${component}${ending}`)?.[1] ?? null;
     const means = scenarios.flatMap((scenario) =>
@@ -80,7 +93,7 @@ export function barGroups(scenarios: readonly Scenario[]): BarGroup[] {
     groups.push({
       family,
       title,
-      unit: share ? "Busy share (%)" : `Average wait (${symbol})`,
+      heading: share ? "Busy share" : "Average wait",
       symbol,
       verb,
       components,
@@ -88,12 +101,18 @@ export function barGroups(scenarios: readonly Scenario[]): BarGroup[] {
       values: scenarios.map((scenario) =>
         components.map((component) => {
           const estimate = found(scenario, component);
-          const mean =
-            estimate?.mean === null || estimate === null ? null : inSize(estimate.mean, size);
-          if (estimate === null || mean === null) return null;
+          if (estimate === null || estimate.mean === null) return null;
+          const { mean: average, half_width: half, unit } = estimate;
+          const mean = inSize(average, size);
+          if (mean === null) return null;
+          const metric = `${component}${ending}`;
+          const end = (value: number) => units.value(metric, value, unit);
           return {
             mean,
-            half: estimate.half_width === null ? null : inSize(estimate.half_width, size),
+            half: half === null ? null : inSize(half, size),
+            text: units.mean(metric, estimate),
+            range: units.range(metric, estimate),
+            ends: half === null ? null : `${end(average - half)} to ${end(average + half)}`,
           };
         }),
       ),
@@ -108,7 +127,7 @@ export interface BarRow {
   scenario: string;
   /** The scenario's place, which is its colour. */
   series: number;
-  value: { mean: number; half: number | null } | null;
+  value: BarValue | null;
 }
 
 export function barRows(group: BarGroup): BarRow[] {
@@ -127,10 +146,8 @@ export function barText(group: BarGroup, row: BarRow): string {
   const { component, scenario, value } = row;
   const name = group.scenarios.length > 1 ? `${component} (${scenario})` : component;
   if (value === null) return `${name}: ${UNDEFINED}`;
-  const said = (number: number) => withUnit(figures(number), group.symbol);
-  const average = `${name}: ${group.verb} ${said(value.mean)}`;
-  if (value.half === null) return average;
-  return `${average}, likely ${said(value.mean - value.half)} to ${said(value.mean + value.half)}`;
+  const average = `${name}: ${group.verb} ${value.text}`;
+  return value.ends === null ? average : `${average}, likely ${value.ends}`;
 }
 
 /**
@@ -198,7 +215,7 @@ export function barsOption(group: BarGroup): Draw {
         rows.map(({ component, scenario, value }) => ({
           name: component,
           ...(several ? { option: scenario } : {}),
-          value: value === null ? UNDEFINED : withUnit(figures(value.mean), group.symbol),
+          value: value === null ? UNDEFINED : value.text,
         })),
       ),
       series: [theme.ranges(group.title, data)],
@@ -325,16 +342,17 @@ export function trialPoints(search: Search): TrialPoints {
     trial.objective?.mean === null || trial.objective === null ? [] : [trial.objective.mean],
   );
   const share = isShare(search.metric, unit);
-  // A rate is drawn per hour, unless a mean per hour is not a finite number (review of
+  // A rate is drawn per hour or per day, unless a mean then is not a finite number (review of
   // pull request 165); a time in the largest unit its means reach.
-  const hourly = [...means, search.after ?? 0].every((mean) => inUnit(mean, "1/h") !== null);
+  const { rate } = search;
+  const isInRange = [...means, search.after ?? 0].every((mean) => inUnit(mean, rate) !== null);
   const [timeSymbol] = timeUnit(Math.max(0, ...means.map(Math.abs)));
   const [symbol, shown]: readonly [string, (mean: number) => number] =
     unit === "s"
       ? [timeSymbol, (mean) => inUnit(mean, timeSymbol) ?? mean]
       : unit === "1/s"
-        ? hourly
-          ? ["per hour", (mean) => inUnit(mean, "1/h") ?? mean]
+        ? isInRange
+          ? [unitWords(rate), (mean) => inUnit(mean, rate) ?? mean]
           : ["per second", (mean) => mean]
         : share
           ? ["%", (mean) => mean / 0.01]
@@ -375,7 +393,7 @@ export function trialsOption(search: Search, points: TrialPoints): Draw {
         const trial = search.trials.find(({ index }) => index === row);
         if (!trial?.objective) return null;
         const { mean, unit, half_width } = trial.objective;
-        const shown = meanText(search.metric, mean, unit, half_width);
+        const shown = meanText(search.metric, mean, unit, half_width, undefined, search.rate);
         const limits = trial.feasible ? "meets every limit" : "breaks a limit";
         return {
           title: `Trial ${row}${trial.best ? " (best)" : ""}`,
@@ -400,7 +418,7 @@ export function trialsOption(search: Search, points: TrialPoints): Draw {
                   [0, best],
                   [Math.max(points.count - 1, 1), best],
                 ],
-                `Best found: ${valueText(search.metric, search.after, unit)}`,
+                `Best found: ${valueText(search.metric, search.after, unit, undefined, search.rate)}`,
               ),
             ]),
       ],

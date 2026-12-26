@@ -1068,8 +1068,57 @@ def test_optimization_result_of_a_mathematical_optimization() -> None:
             "objective": 2200.0,
             "variables": summary["variables"],
             "tight": ["wood", "labour"],
+            "goal": "the most 45 chairs + 80 tables",
         },
     }
+
+
+TOTAL = {"variable": "ship", "coefficient": {"$table": "cost"}}
+
+
+@pytest.mark.parametrize(
+    ("objective", "words"),
+    [
+        ({"sense": "minimize", "linear": {"chairs": 1}}, "the least chairs"),
+        (
+            {"sense": "minimize", "linear": {"chairs": -1, "tables": -2.5}},
+            "the least -chairs - 2.5 tables",
+        ),
+        ({"sense": "minimize", "terms": [TOTAL]}, "the least total of cost times ship"),
+        (
+            {"sense": "maximize", "linear": {"chairs": 1}, "terms": [{"variable": "ship"}]},
+            "the most chairs + total of ship",
+        ),
+        ({"sense": "maximize", "linear": {}}, "the most of the objective in the model"),
+        (
+            {"sense": "maximize", "expression": {"power": [{"variable": "chairs"}, 2]}},
+            "the most of the objective in the model",
+        ),
+    ],
+)
+def test_a_goal_is_told_in_words(objective: dict[str, Any], words: str) -> None:
+    """#593: a plan's number says what it is the most or the least of."""
+
+    def change(document: dict[str, Any]) -> None:
+        document["format_version"] = "0.5"
+        document["sets"] = {"towns": ["a", "b"]}
+        document["tables"] = {"cost": {"over": ["towns"], "values": {"a": 1, "b": 2}}}
+        document["variables"].append(
+            {"id": "ship", "type": "continuous", "lower": 0, "over": ["towns"]}
+        )
+        document["objective"] = objective
+
+    run = read_run("optimization_result_program", change)
+    assert program_finding(run[0], run).evidence["goal"] == words
+
+
+def test_a_long_goal_is_not_written_out() -> None:
+    def change(document: dict[str, Any]) -> None:
+        document["variables"] += [{"id": f"v{n}", "type": "continuous"} for n in range(3)]
+        document["objective"]["linear"].update({f"v{n}": 1 for n in range(3)})
+
+    run = read_run("optimization_result_program", change)
+    assert program_finding(run[0], run).evidence["goal"] == "the most of the objective in the model"
 
 
 def test_a_mathematical_optimization_with_alternate_optima_says_so() -> None:

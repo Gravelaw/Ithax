@@ -103,7 +103,14 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
         // Exact whole counts stay whole (issue 418).
         return found === null
           ? UNDEFINED
-          : meanText(search.metric, found.mean, found.unit, found.half_width);
+          : meanText(
+              search.metric,
+              found.mean,
+              found.unit,
+              found.half_width,
+              undefined,
+              search.rate,
+            );
       },
     },
     {
@@ -114,7 +121,7 @@ export function columnsOf(search: Search, parameters?: unknown): Column[] {
         const found = objective(trial);
         return found === null
           ? UNDEFINED
-          : rangeText(search.metric, found.half_width, found.unit, found.mean);
+          : rangeText(search.metric, found.half_width, found.unit, found.mean, search.rate);
       },
     },
     {

@@ -14,6 +14,7 @@ from ithax.findings.display import (
     percent,
     plan_number,
     quantity,
+    rate_unit,
     scaled,
     value_text,
 )
@@ -84,6 +85,10 @@ def test_a_half_width_is_shown_in_the_unit_of_its_mean() -> None:
 def test_a_rate_is_shown_per_hour() -> None:
     assert quantity(0.00833495, "1/s") == "30 per hour"
     assert quantity(6.83e-05, "1/s") == "0.246 per hour"
+    assert quantity(0.00833495, "1/s", rate="1/d") == "720 per day"
+    assert quantity(1e308, "1/s", rate="1/d").endswith(" per second")
+    # Per hour up to a day, and where a run does not say how long it was (#593).
+    assert [rate_unit(length) for length in (None, 86_400.0, 86_401.0)] == ["1/h", "1/h", "1/d"]
 
 
 def test_a_fraction_metric_is_a_percentage_and_another_plain_number_is_a_number() -> None:

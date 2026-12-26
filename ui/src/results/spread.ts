@@ -1,7 +1,8 @@
 /** What "Waits and times in the system" shows (issue 819): how far each wait and each time in the
  * system spreads, from the run's percentiles. */
 import type { Estimate } from "../api/types";
-import { meanText, rangeText, UNDEFINED } from "./display";
+import { UNDEFINED } from "./display";
+import type { Units } from "./measureUnits";
 import type { Scenario } from "./summary";
 
 /** Its columns: spec 2 "Percentiles", each statistic's name and heading. */
@@ -29,7 +30,10 @@ export interface SpreadRow {
 
 /** A row for each wait and time of each option, the options of one measure together, and the
  * columns that any of them has; no row for a run from before the percentiles were kept. */
-export function spreadOf(scenarios: readonly Scenario[]): {
+export function spreadOf(
+  scenarios: readonly Scenario[],
+  units: Units,
+): {
   rows: SpreadRow[];
   columns: Column[];
 } {
@@ -43,7 +47,7 @@ export function spreadOf(scenarios: readonly Scenario[]): {
       if (block === undefined || measure === undefined) continue;
       const cells = columns.map(({ key }) => {
         const each = `${block}.${measure}.${key}`;
-        return cellText(each, metrics.get(each));
+        return cellText(each, metrics.get(each), units);
       });
       const what = `${block}: ${WHAT[measure as keyof typeof WHAT]}`;
       found.set(what, [...(found.get(what) ?? []), { what, scenario: scenario.id, cells }]);
@@ -52,10 +56,9 @@ export function spreadOf(scenarios: readonly Scenario[]): {
   return { rows: [...found.values()].flat(), columns };
 }
 
-function cellText(name: string, estimate: Estimate | undefined): string {
+function cellText(name: string, estimate: Estimate | undefined, units: Units): string {
   if (estimate === undefined) return "–";
-  const { mean, half_width, unit } = estimate;
-  if (mean === null) return UNDEFINED;
-  const value = meanText(name, mean, unit, half_width);
-  return half_width === null ? value : `${value} ${rangeText(name, half_width, unit, mean)}`;
+  if (estimate.mean === null) return UNDEFINED;
+  const value = units.mean(name, estimate);
+  return estimate.half_width === null ? value : `${value} ${units.range(name, estimate)}`;
 }

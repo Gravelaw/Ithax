@@ -120,6 +120,7 @@ describe("summary.json", () => {
       after: null,
       separated: false,
       selection: null,
+      rate: "1/h",
       variables: ["constructor"],
       trials: [
         {
@@ -248,6 +249,7 @@ describe("tradeOffOf", () => {
       ],
       basis: null,
       truncated: false,
+      rate: "1/h",
       stopped: 0,
     });
   });

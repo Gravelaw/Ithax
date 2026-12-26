@@ -73,11 +73,21 @@ from ithax.findings.display import (
     percent,
     plan_number,
     quantity,
+    rate_unit,
     scaled,
     value_text,
 )
 from ithax.model.catalogue import PROCESS_TYPES
-from ithax.model.model import Component, JsonValue, Model, ParameterType, ParameterValue, ParamRef
+from ithax.model.model import (
+    Component,
+    IndexedProgram,
+    JsonValue,
+    Model,
+    ParameterType,
+    ParameterValue,
+    ParamRef,
+    TableRef,
+)
 from ithax.model.units import Quantity
 from ithax.model.validation import load_issues, ran_case, unsure_servers
 from ithax.model.zero import goal_noise, noise_among
@@ -728,7 +738,7 @@ def _pool_use(
 
 
 def _not_enough_runs(
-    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
+    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds, rate: str
 ) -> list[Finding]:
     share = thresholds.relative_half_width
     listed: list[str] = []
@@ -747,8 +757,10 @@ def _not_enough_runs(
         n_required(metrics[name]["n"], metrics[name]["half_width"], metrics[name]["mean"], share)
         for name in listed
     )
-    mean_text = value_text(widest, entry["mean"], entry["unit"])
-    half_text = value_text(widest, entry["half_width"], entry["unit"], like=entry["mean"])
+    mean_text = value_text(widest, entry["mean"], entry["unit"], rate=rate)
+    half_text = value_text(
+        widest, entry["half_width"], entry["unit"], like=entry["mean"], rate=rate
+    )
     text = (
         f"The estimates for {_listed(listed)} are still uncertain: {widest} is {mean_text} plus "
         f"or minus {half_text}. About {required:,} replications would be needed for a "
@@ -837,9 +849,10 @@ def _search_result(
     unit = candidates[0]["metrics"][metric]["unit"]
     best = search["best"]["set"]
     settings = _settings_text(best, model)
+    rate = rate_unit(summary.get("length"))
 
     def shown(value: float | None) -> str:
-        return "not defined" if value is None else value_text(metric, value, unit)
+        return "not defined" if value is None else value_text(metric, value, unit, rate=rate)
 
     evidence: dict[str, JsonValue] = {
         "status": search["status"],
@@ -989,6 +1002,35 @@ def _plan_text(status: str, objective: float, noise: float) -> str:
     return f"The best plan reaches a goal of {goal} (status: {status})."
 
 
+#: The most parts of a goal that its words name.
+PARTS = 4
+
+
+def _goal_text(program: IndexedProgram) -> str:
+    """What the plan is the best at (#593): "the most 45 chairs + 80 tables", "the least
+    total of cost times ship". A long or nonlinear goal is told by its number of parts."""
+    objective = program.objective
+    word = "most" if objective.sense == "maximize" else "least"
+    summed = {item.id for item in program.variables if item.over}
+    parts = [_part_text(name, value) for name, value in objective.linear.items()]
+    for term in objective.terms:
+        factor = term.coefficient
+        part = _part_text(term.variable, factor.table if isinstance(factor, TableRef) else factor)
+        parts.append(f"total of {part}" if term.variable in summed else part)
+    if objective.expression is not None or not 0 < len(parts) <= PARTS:
+        return f"the {word} of the objective in the model"
+    return f"the {word} {' + '.join(parts).replace('+ -', '- ')}"
+
+
+def _part_text(variable: str, factor: float | str) -> str:
+    """``factor`` times ``variable``; the factor 1 is not said."""
+    if isinstance(factor, str):
+        return f"{factor} times {variable}"
+    if factor == 1:
+        return variable
+    return f"-{variable}" if factor == -1 else f"{plan_number(factor)} {variable}"
+
+
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     status = summary["status"]
     if status == "infeasible":
@@ -997,7 +1039,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     if status == "unbounded":
         text = "The objective can be improved without limit: a bound or a constraint is missing."
         return [Finding("optimization_result", "warning", None, None, text, {"status": status})]
-    assert model.program is not None
+    assert model.program is not None and model.declared is not None
     variables = summary["variables"]
     ordered = {
         item.id: variables[item.id] for item in model.program.variables if item.id in variables
@@ -1021,6 +1063,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         "objective": summary["objective"],
         "variables": dict(variables),
         "tight": list(tight),
+        "goal": _goal_text(model.declared),
     }
     if status == "feasible":
         text += _stopped_text(summary.get("gap"))
@@ -1059,6 +1102,7 @@ def find(
     found += _sketch_preview(summary)
     found += _search_results(summary, model)
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
+    rate = rate_unit(summary.get("length"))
     for scenario, results in scenarios.items():
         unstable = _unstable(scenario, results, summary, model)
         found += unstable
@@ -1070,7 +1114,7 @@ def find(
         found += _bottleneck(scenario, metrics, model, thresholds)
         found += _idle_capacity(scenario, metrics, model, thresholds)
         found += _pool_use(scenario, metrics, model, thresholds)
-        found += _not_enough_runs(scenario, metrics, model, thresholds)
+        found += _not_enough_runs(scenario, metrics, model, thresholds, rate)
     for pair in summary["differences"]:
         found += _cannot_tell_apart(pair, scenarios, model, thresholds)
     return found

@@ -5,7 +5,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Project } from "../api/types";
+import type { Finding, Project } from "../api/types";
 import type { Draw } from "../charts/theme";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService } from "../test/fakeModel";
@@ -127,8 +127,8 @@ afterEach(() => {
 });
 
 describe("a run's results", () => {
-  it("shows the headline, then the findings, before the key numbers, charts and tables", async () => {
-    show(service());
+  it("shows the headline, then the findings, before the charts, key numbers and tables", async () => {
+    const { user } = show(service());
     const card = await screen.findByText(LINE_FINDINGS[0]?.text ?? "", {
       selector: ".headline-card",
     });
@@ -136,7 +136,7 @@ describe("a run's results", () => {
     const firstChart = screen.getAllByRole("img")[0];
     const keyNumbers = screen.getByRole("heading", { name: "Key numbers" });
     const tables = screen.getByRole("heading", { name: "Repeat runs" });
-    const order = [card, findings, keyNumbers, firstChart, tables];
+    const order = [card, findings, firstChart, keyNumbers, tables];
     for (let index = 1; index < order.length; index += 1) {
       const earlier = order[index - 1] as Node;
       expect(
@@ -151,15 +151,15 @@ describe("a run's results", () => {
     ).toEqual([`Bottleneck${LINE_FINDINGS[0]?.text}`, `Not enough runs${LINE_FINDINGS[1]?.text}`]);
     expect(within(list).getAllByRole("listitem")[1]).toHaveClass("finding-warning");
     const row = screen.getByRole("rowheader", { name: "weld: average wait" }).closest("tr");
-    expect(row).toHaveTextContent("15.7 min± 2.09 min30");
+    expect(row).toHaveTextContent("15.7 min ± 2.09 min");
     expect(
       screen.getByRole("rowheader", { name: "weld: busy share" }).closest("tr"),
-    ).toHaveTextContent("90.1%± 1.1%30");
+    ).toHaveTextContent("90.1% ± 1.1%");
     expect(
       screen
         .getByRole("rowheader", { name: "whole model: average items in the system" })
         .closest("tr"),
-    ).toHaveTextContent("12.4not defined30");
+    ).toHaveTextContent("12.4 not defined");
     expect(screen.getByRole("img", { name: /^Busy share by component/ })).toHaveAttribute(
       "data-series",
       "Busy share by component, with the likely range",
@@ -168,6 +168,8 @@ describe("a run's results", () => {
       await screen.findByRole("img", { name: /^Over time: weld: queue length/ }),
     ).toBeInTheDocument();
     // Each value in display units, as the key numbers show it, not 17 digits and "s" (#96).
+    expect(screen.queryByRole("region", { name: "Every repeat run's values" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all 2 values" }));
     const repeats = screen.getByRole("region", { name: "Every repeat run's values" });
     expect(repeats).toHaveTextContent("15.2 min");
     expect(repeats).not.toHaveTextContent("912.41");
@@ -248,18 +250,17 @@ describe("a run's results", () => {
 
   it("shows the bars and their table, the differences and the time series picked", async () => {
     const { user } = show(service(optionsSummary(), []));
-    await screen.findByRole("heading", { name: "Differences between options" });
-    const difference = screen
-      .getAllByRole("rowheader", { name: "weld: average wait" })
-      .at(-1)
-      ?.closest("tr");
-    expect(difference).toHaveTextContent("-5 min± 0.833 minYes");
+    const wait = await screen.findByRole("rowheader", { name: "weld: average wait" });
+    expect(wait.closest("tr")).toHaveTextContent(
+      "15.7 min ± 2.09 min10.7 min ± 2.09 min-5 min ± 0.833 mintold apart",
+    );
+    expect(screen.queryByRole("combobox", { name: "Compare with" })).toBeNull();
     await user.click(
       screen.getByRole("button", { name: /^Show as table: Average wait by component/ }),
     );
     const table = screen.getByRole("table", { name: /^Average wait by component/ });
     expect(within(table).getAllByRole("row")).toHaveLength(5);
-    expect(table).toHaveTextContent("weldfaster10.7± 2.09");
+    expect(table).toHaveTextContent("weldfaster10.7 min± 2.09 min");
     await user.click(
       screen.getByRole("button", { name: /^Hide the table: Average wait by component/ }),
     );
@@ -273,6 +274,57 @@ describe("a run's results", () => {
     );
     expect(screen.getByRole("table", { name: /^Over time: weld: busy share/ })).toHaveTextContent(
       "050",
+    );
+  });
+
+  it("compares three options with any of them, and folds what did not happen (issue 593)", async () => {
+    const two = optionsSummary();
+    const [pair] = two.differences as { metrics: Record<string, { mean: number }> }[];
+    const scenarios = two.scenarios as Record<string, { metrics: Record<string, unknown> }>;
+    const none = { mean: 0, half_width: 0, unit: "1", n: 30 };
+    for (const { metrics } of Object.values(scenarios)) metrics["exit.discarded"] = none;
+    const { user } = show(
+      service(
+        {
+          ...two,
+          scenarios: { ...scenarios, third: scenarios.default },
+          differences: [
+            pair,
+            { ...pair, scenario: "third", against: "default" },
+            { ...pair, scenario: "third", against: "faster" },
+          ],
+        },
+        [],
+      ),
+    );
+    const against = await screen.findByRole("combobox", { name: "Compare with" });
+    const table = screen.getByRole("table", { name: /^The average of each measure/ });
+    const heads = () =>
+      within(table)
+        .getAllByRole("columnheader")
+        .slice(4)
+        .map((head) => head.textContent);
+    expect(heads()).toEqual(["Difference: faster from default", "Difference: third from default"]);
+    await user.selectOptions(against, "faster");
+    expect(heads()).toEqual(["Difference: default from faster", "Difference: third from faster"]);
+    const wait = within(table).getByRole("rowheader", { name: "weld: average wait" });
+    expect(wait.closest("tr")).toHaveTextContent("+5 min ± 0.833 mintold apart-5 min");
+    const discarded = () => within(table).queryByRole("rowheader", { name: /discarded/ });
+    expect(discarded()).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all 7 measures" }));
+    expect(discarded()).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Hide the measures where nothing happened" }),
+    );
+    expect(discarded()).toBeNull();
+  });
+
+  it("names the goal of a plan (issue 593)", async () => {
+    const [finding] = PLAN_FINDINGS;
+    const goal = "the most 45 chairs + 80 tables";
+    show(service(planSummary(), [{ ...finding, evidence: { goal } } as Finding]));
+    expect(await screen.findByText(/^The goal is/)).toHaveTextContent(
+      "The goal is the most 45 chairs + 80 tables. This plan reaches 2,200. Status: optimal.",
     );
   });
 
@@ -456,8 +508,8 @@ describe("a run's results", () => {
     expect(["optimal", "feasible", "infeasible", "unbounded"].map(planHeading)).toEqual([
       "The best plan",
       "The plan found",
-      "The plan",
-      "The plan",
+      "There is no plan",
+      "There is no plan",
     ]);
     show(service({ ...planSummary(), status: "feasible" }, []));
     expect(await screen.findByRole("heading", { name: "The plan found" })).toBeVisible();
@@ -468,7 +520,7 @@ describe("a run's results", () => {
     const fake = service(planSummary(), []);
     show(fake);
     expect(await screen.findByRole("heading", { name: "The best plan" })).toBeVisible();
-    expect(screen.getByText(/Goal:/)).toHaveTextContent("Status: optimal. Goal: 2,200.");
+    expect(screen.getByText(/Goal:/)).toHaveTextContent("Goal: 2,200. Status: optimal.");
     expect(screen.getByRole("rowheader", { name: "chairs" }).closest("tr")).toHaveTextContent(
       "chairs24",
     );
@@ -623,10 +675,13 @@ describe("a run's results", () => {
       },
       404,
     );
-    show(fake);
-    expect(await screen.findByRole("heading", { name: "The plan" })).toBeVisible();
+    const { go, user } = show(fake);
+    expect(await screen.findByRole("heading", { name: "There is no plan" })).toBeVisible();
+    expect(screen.getByText(/^The limits rule each other out/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Go to the model" }));
+    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: "p1" });
     expect(screen.queryByRole("heading", { name: "Decisions" })).toBeNull();
-    expect(screen.getByText(/Goal:/)).toHaveTextContent("Goal: not defined.");
+    expect(screen.queryByText(/Goal:/)).toBeNull();
   });
 
   it("shows a simulation table the service refused", async () => {

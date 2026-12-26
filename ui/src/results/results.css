@@ -379,3 +379,20 @@
     transparent 1px 4px
   );
 }
+
+/* The key numbers: what stands beside a value or under it. */
+
+.cell-range,
+.cell-note {
+  color: var(--color-text-muted);
+}
+
+.cell-range {
+  white-space: nowrap;
+}
+
+.cell-note {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+}

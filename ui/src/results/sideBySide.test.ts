@@ -1,0 +1,119 @@
+/** The key numbers of the options side by side (issue 593). */
+import { describe, expect, it } from "vitest";
+import type { Estimate } from "../api/types";
+import { unitsIn, unitsOf } from "./measureUnits";
+import { comparisonOf, differencesFrom, repeatsOf, verdict } from "./sideBySide";
+import type { Difference, Scenario } from "./summary";
+
+const estimate = (
+  mean: number | null,
+  half_width: number | null,
+  unit = "1",
+  n = 30,
+): Estimate => ({
+  mean,
+  half_width,
+  unit,
+  n,
+});
+const option = (id: string, metrics: Record<string, Estimate>): Scenario => ({
+  id,
+  metrics: Object.entries(metrics),
+});
+const compared = (scenarios: Scenario[], differences: Difference[] = []) =>
+  comparisonOf(scenarios, differences, unitsIn(scenarios));
+
+describe("the comparison of a run's options", () => {
+  it("has a row for each measure, its options in one unit and their difference", () => {
+    const today = option("today", { "till.wait.mean": estimate(3000, 60, "s") });
+    const faster = option("faster", { "till.wait.mean": estimate(4200, 60, "s", 28) });
+    faster.metrics.push(["till.utilization", estimate(0.5, 0.01)]);
+    const [wait, busy] = compared(
+      [today, faster],
+      [
+        {
+          scenario: "faster",
+          against: "today",
+          metrics: [{ name: "till.wait.mean", estimate: estimate(1200, 90, "s"), separated: true }],
+        },
+      ],
+    );
+    expect(wait).toMatchObject({
+      words: "till: average wait",
+      cells: [
+        { mean: "0.833 h", range: "± 0.0167 h", note: null },
+        { mean: "1.17 h", range: "± 0.0167 h", note: "from 28 repeat runs" },
+      ],
+      differences: [{ mean: "+0.333 h", range: "± 0.025 h", note: "told apart" }],
+    });
+    // One option has no such measure, and no difference of it is known.
+    expect(busy?.cells.map(({ mean }) => mean)).toEqual(["not defined", "50%"]);
+    expect(busy?.differences.map(({ mean }) => mean)).toEqual(["not defined"]);
+    expect(repeatsOf(faster)).toBe(30);
+  });
+
+  it.each([
+    [0, 0, false, "the same"],
+    [0, 0.1, false, "not told apart yet"],
+    [0.2, null, false, "not told apart yet"],
+    [0.2, 0.1, true, "told apart"],
+  ])("says of a difference of %s ± %s how sure it is", (mean, half, separated, words) => {
+    expect(verdict(estimate(mean, half), separated)).toBe(words);
+  });
+
+  it("marks what says only that nothing happened, in every option", () => {
+    const none = {
+      "till.reneged": estimate(0, 0),
+      "till.availability": estimate(1, 0),
+      "till.utilization": estimate(0, 0),
+      "exit.count": estimate(0, 0),
+      "till.queue_length.mean": estimate(0, 0.1),
+    };
+    const trivial = (...scenarios: Scenario[]) =>
+      compared(scenarios).flatMap(({ metric, isTrivial }) => (isTrivial ? [metric] : []));
+    // A station that nothing reached and a sink that nothing left by are news.
+    expect(trivial(option("a", none))).toEqual(["till.reneged", "till.availability"]);
+    const some = { ...none, "till.reneged": estimate(2, 0) };
+    expect(trivial(option("a", none), option("b", some))).toEqual(["till.availability"]);
+  });
+
+  it("turns a pair round to compare with any option", () => {
+    const pair = (scenario: string, against: string, mean: number | null): Difference => ({
+      scenario,
+      against,
+      metrics: [{ name: "till.wait.mean", estimate: estimate(mean, 1, "s"), separated: true }],
+    });
+    const pairs = [pair("b", "a", 5), pair("c", "a", 0), pair("c", "b", null)];
+    const from = (id: string) =>
+      differencesFrom(pairs, id).map(({ scenario, against, metrics }) => [
+        scenario,
+        against,
+        metrics[0]?.estimate.mean,
+      ]);
+    expect(from("a")).toEqual([
+      ["b", "a", 5],
+      ["c", "a", 0],
+    ]);
+    expect(from("b")).toEqual([
+      ["a", "b", -5],
+      ["c", "b", null],
+    ]);
+    expect(from("c")).toEqual([
+      ["a", "c", 0],
+      ["b", "c", null],
+    ]);
+  });
+});
+
+describe("the unit of a rate", () => {
+  it.each([
+    [undefined, "30 per hour", "± 1.2 per hour"],
+    [86_400, "30 per hour", "± 1.2 per hour"],
+    [86_401, "720 per day", "± 28.8 per day"],
+  ])("follows the run's length of %s s", (length, mean, range) => {
+    const units = unitsOf({ length, scenarios: {} });
+    const rate = estimate(30 / 3600, 1.2 / 3600, "1/s");
+    expect(units.mean("exit.throughput", rate)).toBe(mean);
+    expect(units.range("exit.throughput", rate)).toBe(range);
+  });
+});

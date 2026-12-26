@@ -77,7 +77,7 @@ describe("the report", () => {
     expect(lines).toContain("None.");
     expect(lines).toContain("faster against default");
     expect(lines).toContain("weld: average wait: -5 min ± 0.833 min, told apart");
-    expect(lines).toContain("weld: busy share: 0% ± 1%, cannot be told apart yet");
+    expect(lines).toContain("weld: busy share: 0% ± 1%, not told apart yet");
   });
 
   it("lists every trial of a search", () => {

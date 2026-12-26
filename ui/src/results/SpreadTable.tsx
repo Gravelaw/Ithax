@@ -2,11 +2,18 @@
  * How far waits and times in the system spread (spec 3 "Results"; issue 819): an average hides
  * the long waits, so half, 90% and 95% of the items are given too, and the longest.
  */
+import type { Units } from "./measureUnits";
 import { spreadOf } from "./spread";
 import type { Scenario } from "./summary";
 
-export function SpreadTable({ scenarios }: { scenarios: readonly Scenario[] }) {
-  const { rows, columns } = spreadOf(scenarios);
+export function SpreadTable({
+  scenarios,
+  units,
+}: {
+  scenarios: readonly Scenario[];
+  units: Units;
+}) {
+  const { rows, columns } = spreadOf(scenarios, units);
   if (rows.length === 0) return null;
   const hasOptions = scenarios.length > 1;
   return (

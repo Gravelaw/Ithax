@@ -5,7 +5,8 @@
  */
 
 import { useMemo } from "react";
-import type { Summary } from "../api/types";
+import type { Finding, Summary } from "../api/types";
+import { own } from "../canvas/own";
 import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
@@ -46,10 +47,33 @@ export const AT_BEST =
  * limit found a plan, not proven the best, and one without a solution found none (issue 799). */
 export function planHeading(status: string): string {
   if (status === "optimal") return "The best plan";
-  return status === "feasible" ? "The plan found" : "The plan";
+  if (status === "feasible") return "The plan found";
+  return status === "infeasible" || status === "unbounded" ? "There is no plan" : "The plan";
 }
 
-export function Plan({ summary }: { summary: Summary }) {
+/** Why a run has no plan, and what to change. */
+const NO_PLAN: Readonly<Record<string, string>> = {
+  infeasible: "The limits rule each other out: no values keep them all. Loosen one of them.",
+  unbounded:
+    "Nothing stops the goal from getting better without end. Add the limit or the bound that is missing.",
+};
+
+/** What the plan is the best at, as the findings tell it (issue 593): "the most 45 chairs + 80
+ * tables"; `null` for a run from before it was told. */
+export function goalOf(findings: readonly Finding[]): string | null {
+  const goal = findings.find(({ rule }) => rule === "optimization_result")?.evidence.goal;
+  return typeof goal === "string" ? goal : null;
+}
+
+export function Plan({
+  summary,
+  goal,
+  onModel,
+}: {
+  summary: Summary;
+  goal: string | null;
+  onModel: () => void;
+}) {
   const light = useRowLight();
   const solution = useMemo(() => solutionOf(summary), [summary]);
   const decisions = useMemo(
@@ -68,14 +92,28 @@ export function Plan({ summary }: { summary: Summary }) {
   const drawn = useMemo(() => drawnDecisions(solution), [solution]);
   const draw = useMemo(() => decisionsOption(solution, drawn), [solution, drawn]);
   const leftOut = leftOutText(drawn);
+  const why = own<string>(NO_PLAN, solution.status);
   return (
     <>
       <h2 className="heading">{planHeading(solution.status)}</h2>
+      {why === undefined ? null : (
+        <>
+          <p>{why}</p>
+          <button type="button" className="secondary" onClick={onModel}>
+            Go to the model
+          </button>
+        </>
+      )}
       <p>
-        Status: <span className="mono">{solution.status}</span>. Goal:{" "}
-        {solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}.
+        {why === undefined ? (
+          <>
+            {goal === null ? "Goal:" : `The goal is ${goal}. This plan reaches`}{" "}
+            {solution.objective === null ? UNDEFINED : planNumber(solution.objective, noise.goal)}.{" "}
+          </>
+        ) : null}
+        Status: <span className="mono">{solution.status}</span>.
       </p>
-      {drawn.rows.length > 0 ? (
+      {drawn.rows.length > 1 ? (
         <figure className="result-chart">
           <figcaption className="subheading">Decisions</figcaption>
           <Chart
