@@ -20,7 +20,8 @@ the item to "Saved", six drags, one run each:
 | Stocks and flows | 65 ms | 62 ms | 122 ms |
 | Agents | 79 ms | 66 ms | 180 ms |
 
-**The two changes below halve an edit sent by a script, and hardly change a drag in the browser.**
+**The two changes below halve an edit of 200 components sent by a script, save 14 to 22% of a larger
+one, and hardly change a drag in the browser.**
 Twenty `set_ui` edits over HTTP from Python, medians:
 
 | Model | Edit before | Edit after | Validation before | Validation after | Answer |
@@ -50,7 +51,9 @@ Twenty `set_ui` edits over HTTP from Python, medians:
 - `ModelStore` keeps the digest of each project's last saved model, and checks the file again only
   when another program changed it.
 - **No cache of loads by revision.** Each edit makes a new model, which has to be loaded; the check
-  after it finds that load already (`_keep`), in 4 to 8 ms.
+  after it finds that load already (`_keep`), in 4 to 8 ms. A model that loads with a warning, or a
+  project with imported files, is loaded again for its check: with one warning 44 ms at 200 blocks,
+  215 ms at 1,000 and 450 ms at 2,000 (measured in the review). That is left to #999.
 - **The answer stays the whole model.** At 200 components it is 31 KiB or less. Changed paths alone
   would save little time, and every client would have to apply them.
 - At 2,000 components an edit still takes over half a second: #999, in M23b.
