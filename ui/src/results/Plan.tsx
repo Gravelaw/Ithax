@@ -32,11 +32,15 @@ const limitColumns = (noise: number): PagedColumn<Limit>[] => [
   },
   { heading: "Room left", value: ({ slack }) => slack, text: roomText },
   {
-    heading: "Goal change per unit more",
+    heading: "Goal change per unit more, at best",
     value: ({ dual }) => dual,
     text: ({ dual }) => (dual === null ? NO_DUAL : planNumber(dual, noise)),
   },
 ];
+
+/** What a limit's figure promises: a bound, not a gain (issue 1018). */
+export const AT_BEST =
+  "At best: when another limit then holds the plan back, a gain can be smaller, or nothing, and a cost can be larger.";
 
 /** The plan's heading, which claims no more than the headline does: a solve that stopped at its
  * limit found a plan, not proven the best, and one without a solution found none (issue 799). */
@@ -99,6 +103,9 @@ export function Plan({ summary }: { summary: Summary }) {
           rows={solution.limits}
           columns={columnsOfLimits}
         />
+      ) : null}
+      {solution.limits.some(({ dual }) => dual !== null && dual !== 0) ? (
+        <p className="chart-caption">{AT_BEST}</p>
       ) : null}
     </>
   );

@@ -13,6 +13,7 @@ from ithax.engines.system_dynamics.step_check import (
     share_for,
     step_issue,
     terms,
+    unseen,
 )
 from ithax.model.sd_expressions import SyntaxProblem, parse
 
@@ -99,3 +100,45 @@ def test_the_terms_of_an_expression(text: str, named: dict[str, float], number: 
     tree = parse(text)
     assert not isinstance(tree, SyntaxProblem)
     assert terms(tree, lambda _: 3.0) == (named, number)
+
+
+def pulse(start: str, end: str, first: str = "<", last: str = "<") -> str:
+    """A rate of 1 from ``start`` to ``end``, and 0 outside."""
+    return f"if_then_else(time {first} {start}, 0, if_then_else(time {last} {end}, 1, 0))"
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        (pulse("1.3", "1.35"), (1.3, 1.35)),
+        (pulse("1.3", "1.6"), None),  # 1.5 falls in it, at half the step
+        (pulse("1.5", "1.6"), None),  # it starts on a step, and holds there
+        (pulse("1.5", "1.6", "<="), (1.5, 1.6)),  # it starts just after one
+        (pulse("1.4", "1.5"), (1.4, 1.5)),  # it ends just before one
+        (pulse("1.4", "1.5", "<", "<="), None),
+        ("if_then_else(0 - time > -1.4, 0, if_then_else(-time >= -1.5, 1, 0))", None),
+        ("if_then_else(0 - time > -1.4, 0, if_then_else(-time > -1.5, 1, 0))", (1.4, 1.5)),
+        (pulse("$on", "$on + $wide / 60", "<="), (3.0, 3.05)),  # both parameters are 3
+        ("if_then_else(2 * time - 1 < 1.6, 0, 1) * if_then_else(time < 1.35, 1, 0)", (1.3, 1.35)),
+        ("if_then_else(time == 1.25, 1, 0)", (1.25, 1.25)),
+        ("if_then_else(time == 1.5, 1, 0)", None),
+        (pulse("11.3", "11.35"), None),  # after the run's end
+        ("if_then_else(time < 1.3, 1, 0)", None),  # one change, with steps on both sides
+        ("if_then_else(level < 1.3, if_then_else(level < 1.35, 1, 0), 0)", None),  # no time
+        ("if_then_else(time * time < 1.7, 0, if_then_else(time < 1.35, 1, 0))", None),  # curved
+        ("if_then_else(time / 0 < 1.3, 0, if_then_else(time < 1.35, 1, 0))", None),
+    ],
+)
+def test_a_stretch_of_time_no_step_falls_in(text: str, found: tuple[float, float] | None) -> None:
+    """#1024, for steps of 0.5 (half of 1) in a run of 10."""
+    tree = parse(text)
+    assert not isinstance(tree, SyntaxProblem)
+    result = unseen(tree, lambda _: 3.0, Fraction(1, 2), Fraction(10))
+    assert result == (None if found is None else pytest.approx(found))
+
+
+def test_a_step_s_time_is_compared_as_the_run_computes_it() -> None:
+    """Three steps of 0.1 are at 0.3, not at 0.30000000000000004."""
+    tree = parse(pulse("0.3", "0.35"))
+    assert not isinstance(tree, SyntaxProblem)
+    assert unseen(tree, lambda _: 0.0, Fraction(1, 10), Fraction(1)) is None

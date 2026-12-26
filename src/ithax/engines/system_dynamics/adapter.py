@@ -56,15 +56,18 @@ from ithax.engines.system_dynamics.checked import (
     checked_source,
 )
 from ithax.engines.system_dynamics.step_check import (
+    CLOSE,
     Moved,
     Terms,
     as_record,
     in_steps,
+    instant,
     moved,
     overshoot,
     share_for,
     step_issue,
     terms,
+    unseen,
 )
 from ithax.engines.system_dynamics.xmile import engine_name, initial_name, step_name, xmile_text
 from ithax.files import atomic_write, atomic_write_with, remove
@@ -72,7 +75,7 @@ from ithax.model.catalogue import SYSTEM_DYNAMICS_TYPES
 from ithax.model.exact import to_float
 from ithax.model.issues import Issue, pointer
 from ithax.model.model import Model, Scenario
-from ithax.model.steps import step_in_words
+from ithax.model.steps import step_in_words, step_share
 from ithax.model.units import UNIT_SIZES, Quantity
 from ithax.model.validation.system_dynamics import expressions_of
 from ithax.strict_json import encode_json, read_json_object_file
@@ -148,8 +151,16 @@ class PysdAdapter:
             for name, times in zip(names, (1, 2), strict=True):
                 text = xmile_text(model, value, steps * times, step / times, ithax.__version__)
                 atomic_write(workdir / name, text)
-            added = _added(model, value, _float(step))
-            files.append({"id": scenario.id, "file": names[0], "half": names[1], "terms": added})
+            files.append(
+                {
+                    "id": scenario.id,
+                    "file": names[0],
+                    "half": names[1],
+                    "terms": _added(model, value, _float(step)),
+                    "unseen": _unseen(model, scenario.id, value, step, steps),
+                    "instant": _instant(model, value, step * steps),
+                }
+            )
         engine_input = {
             "experiment": index,
             "steps": steps,
@@ -227,6 +238,43 @@ class PysdAdapter:
             method=method,
             below_zero=read_json_object_file(workdir / BELOW_FILE),
         )
+
+
+def _unseen(
+    model: Model, scenario: str, value: Callable[[str], float], step: Fraction, steps: int
+) -> dict[str, Any] | None:
+    """The first stretch of time in an expression that no step falls in (#1024), and how many
+    times shorter a step puts ten in it: ``None`` at a single time, which no step mends."""
+    trees = expressions_of(model)
+    for item in model.components:
+        if item.type == "stock" or item.id not in trees:
+            continue  # a stock's expression is its value at time 0
+        found = unseen(trees[item.id], value, step / 2, step * steps)
+        if found is not None:
+            start, end = found
+            width = Fraction(end) - Fraction(start)
+            share = step_share(step / width / Fraction(CLOSE)) if width else None
+            return {
+                "component": item.id,
+                "scenario": scenario,
+                "start": start,
+                "end": end,
+                "share": share,
+            }
+    return None
+
+
+def _instant(
+    model: Model, value: Callable[[str], float], length: Fraction
+) -> dict[str, Any] | None:
+    """The first flow or auxiliary that gives a value at one time only, and that time."""
+    trees = expressions_of(model)
+    for item in model.components:
+        if item.type != "stock" and item.id in trees:
+            time = instant(trees[item.id], value, length)
+            if time is not None:
+                return {"component": item.id, "time": time}
+    return None
 
 
 def _added(model: Model, value: Callable[[str], float], step: float) -> list[Terms]:
@@ -341,6 +389,8 @@ def _step_record(engine_input: Mapping[str, Any], checks: list[_Check]) -> dict[
         [item for check in checks for item in check.moved],
         next((check.stopped for check in checks if check.stopped is not None), None),
         max(grew, default=None),
+        next((item["unseen"] for item in engine_input["scenarios"] if item["unseen"]), None),
+        next((item["instant"] for item in engine_input["scenarios"] if item["instant"]), None),
     )
 
 

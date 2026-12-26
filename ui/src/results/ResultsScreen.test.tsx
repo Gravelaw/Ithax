@@ -26,7 +26,7 @@ import {
   searchSummary,
 } from "../test/runs";
 import { linePoints } from "./OverTimeValues";
-import { planHeading } from "./Plan";
+import { AT_BEST, planHeading } from "./Plan";
 import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
 import { NO_WARRANTY } from "./summary";
 
@@ -461,7 +461,10 @@ describe("a run's results", () => {
     expect(screen.getByRole("rowheader", { name: "wood" }).closest("tr")).toHaveTextContent(
       "woodYes01",
     );
-    expect(screen.getByRole("columnheader", { name: "Goal change per unit more" })).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Goal change per unit more, at best" }),
+    ).toBeVisible();
+    expect(screen.getByText(AT_BEST)).toBeVisible();
     expect(screen.getByRole("rowheader", { name: "labour" }).closest("tr")).toHaveTextContent(
       "labourYes04",
     );

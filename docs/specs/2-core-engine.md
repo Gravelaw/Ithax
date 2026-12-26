@@ -737,6 +737,8 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   On the shipped models only the staff rota template (7 optimal rotas of 9) gives W211.
 - **Duals** (E1 M5-15; #346, M20).
   Each constraint in `summary.json` has its `dual`: the change in the objective per unit increase of its `rhs`, as HiGHS gives it, cleaned like the other values.
+  It is a bound, not a promise (#1018): the objective gains at most `dual` for each unit more, and loses at least that much where the change makes the plan worse.
+  Where more limits meet at the best plan than are needed to fix it, several duals are right and HiGHS gives one of them: the product mix with a third limit `packing <= 38` has 33.33 for it, and one more unit of packing brings nothing, because `wood` and `labour` already hold the plan.
   It is positive when a larger `rhs` raises the objective, so a binding `<=` limit of a maximization and a binding `>=` limit of a minimization have a dual of at least 0, and a constraint with room has 0.
   The product mix's are 1 (`wood`) and 4 (`labour`), the transport plan's are spec 2's dual prices.
   A model with an `integer` or `binary` variable has no duals: each `dual` is `null`, since a dual of the relaxation, or of the program with its integers fixed, would answer a different question.
@@ -745,7 +747,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 
 ### Several objectives
 
-An `optimization` model with a `trade_off` (spec 1; format 0.4; #349, owner decision B1, M20) has a front of plans, each one HiGHS solve of a linear program built from the model's (`ithax.engines.optimize.front`); nothing in Ithax optimizes (guide rule 7).
+An `optimization` model with a `trade_off` (spec 1; format 0.4; #349, owner decision B1, M20) has a front of plans, each one or two HiGHS solves of a linear program built from the model's (`ithax.engines.optimize.front`); nothing in Ithax optimizes (guide rule 7).
 Each objective is made a minimization by its sign.
 
 - **Payoff table.** Each objective is optimized alone, then the scaled sum of the others is optimized with it held at its best, so each row whose two solves are proven is Pareto optimal; a row with a solve that finds no plan (another objective unbounded there) is left out, so a front can be empty.
@@ -756,6 +758,8 @@ Each objective is made a minimization by its sign.
 - **ε-constraint** (Haimes, Lasdon and Wismer 1971).
   For each combination of `points` values of each other objective, evenly from its ideal to its nadir, `objective` is minimized with each other objective held no worse than its value.
 - Both add 10⁻⁶ times every scaled objective, so a tie goes to a Pareto-optimal plan.
+  With `integer` or `binary` variables that weight is below HiGHS's tolerances, so each point with an objective of weight 0 is solved a second time: the scaled sum of those objectives, with what the first solve minimized held at the value it found (#1021).
+  A second solve that is stopped, or finds no plan, leaves the first one's plan, marked as not proven.
   A solve stopped at a gap or a time limit gives its best plan as a point, marked as not proven (#814); a solve that finds no plan gives no point.
   No solve starts once the run's time for solves has passed ("Time").
   The points kept are those no other point dominates, without repeats, ordered by `objective` from its worst value to its best.
@@ -936,6 +940,7 @@ If a finding contradicts this spec, update the spec first.
 
 Unreleased:
 
+- 2026-12-26, the adversarial council's faults in plans (M23f; `docs/decisions/2026-12-26-a-bound-and-a-second-solve.md`): "Duals" says that a dual bounds the change and does not promise it (#1018); "Several objectives" solves a point over whole numbers a second time (#1021).
 - 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
 - 2026-12-25, the crew and the failed units (#809, owner decision; `docs/decisions/2026-12-25-the-crew-moves-to-working-machines.md`): "Failure" makes the available capacity the smaller of the scheduled units and those that work, keeps the old rule as `crew` `stays`, and adds `stop_at_failed`; "Block reference", `<server>.availability`, "Schedule" and "Benchmark definitions" follow.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
