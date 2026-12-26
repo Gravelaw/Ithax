@@ -118,7 +118,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 16 open, 3 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (open; 15 open, 4 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
@@ -135,10 +135,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #819 Percentiles, service levels and what is left unfinished, beside every mean
         - [ ] #820 Show how a station spends its time: working, blocked, starved, down or off shift
         - [ ] #821 A search keeps its workers: about four times faster with the same result
-      - Fixes and bugs (3 open, 1 closed)
-        - [ ] #813 A large process run finishes, then fails while writing and loses everything
+      - Fixes and bugs (2 open, 2 closed)
         - [ ] #1026 A trade-off never shows the decisions behind its plans
         - [ ] #1027 A finished chain opens an error page instead of results
+        - [x] #813 A large process run finishes, then fails while writing and loses everything
         - [x] #814 A plan that runs out of time is lost, though the solver had found one
       - Other (1 open, 0 closed)
         - [ ] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
@@ -220,10 +220,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #783 Calculator screen: a form for each calculator, with the answer and its citation
       - Research (0 open, 1 closed)
         - [x] #778 M24 research note: a formula and a published worked example for each calculator
-    - **M26 Spec 5: design studies and surrogates** (open; 12 open, 0 closed issues)
+    - **M26 Spec 5: design studies and surrogates** (open; 11 open, 0 closed issues)
       - Chores (1 open, 0 closed)
         - [ ] #317 Spec 5 design-studies trial: stop its multiprocessing pool's workers when the driver stops
-      - Features (11 open, 0 closed)
+      - Features (10 open, 0 closed)
         - [ ] #288 M26: Spec 5 design studies and surrogates
         - [ ] #607 Setting up a search is a hunt across screens
         - [ ] #836 Searches that respect a budget, and settings that are "too close to call"
@@ -234,7 +234,6 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #859 Plan the next trials
         - [ ] #926 Add runs to a finished run until the range is narrow enough
         - [ ] #927 Search settings: step, starting guesses and a time limit
-        - [ ] #1033 Agent models as NumPy arrays: about 80 times faster with the same counts
     - **M25 Spec 5: physical models** (open; 5 open, 0 closed issues)
       - Features (5 open, 0 closed)
         - [ ] #287 M25: Spec 5 physical and multibody models
@@ -312,9 +311,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #799 Polish from the journeys: a plan's run and headline words, long names and small layout faults
         - [x] #860 Test run: multiprocessing's resource tracker is called reentrantly when a stopped run's semaphores are collected (Python 3.12)
         - [x] #871 M23i: Stabilisation (fix-only)
-    - **M23f Answers you can trust** (open; 10 open, 9 closed issues)
+    - **M23f Answers you can trust** (open; 11 open, 9 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #846 Check each engine's answer against its own model, and each pair of features that share capacity
+      - Features (1 open, 0 closed)
+        - [ ] #1033 Agent models as NumPy arrays: about 80 times faster with the same counts
       - Fixes and bugs (10 open, 7 closed)
         - [ ] #887 A scenario that sets a parameter no block uses runs without a warning, and Results says more repeat runs would tell
         - [ ] #1017 Results shows no warning that a run recorded, so a known wrong answer looks right

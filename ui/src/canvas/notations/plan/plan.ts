@@ -218,10 +218,13 @@ function append(model: Model, key: string, value: unknown): Edit[] {
     : [{ edit: "set_path", path: `/${key}`, value: [value] }];
 }
 
+/** A new decision starts at 0, since most amounts cannot be negative (issue 1020). The format's
+ * own default stays "no lower bound", so a saved model keeps its answer. */
 export function addDecision(model: Model): Edit[] {
   return append(model, "variables", {
     id: nextName(model.variables, "decision"),
     type: "continuous",
+    lower: 0,
   });
 }
 

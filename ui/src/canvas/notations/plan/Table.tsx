@@ -188,12 +188,15 @@ function Cell({
   undo,
   edits,
   mono = true,
+  blank,
 }: Place & {
   ctx: PlanContext;
   path: string;
   label: string;
   value: unknown;
   mono?: boolean;
+  /** What an empty cell means, shown in it. */
+  blank?: string;
 }) {
   const issues = at(ctx.issues, path);
   const field = planField(ctx.keys, path, label.replace(" (optional)", ""), rows);
@@ -208,6 +211,7 @@ function Cell({
         value={text(value)}
         label={label}
         mono={mono}
+        {...(blank === undefined ? {} : { placeholder: blank })}
         readOnly={ctx.readOnly}
         invalid={issues.some((issue) => issue.severity === "error")}
         keeps={field}
@@ -448,6 +452,7 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
               path={`${base}/${bound}`}
               label={`${bound === "lower" ? "Lower" : "Upper"} bound of ${id}`}
               value={item[bound]}
+              {...(item.type === "binary" ? {} : { blank: "no limit" })}
               rows={{ variables: index }}
               undo={`set the ${bound} bound of ${id}`}
               edits={(model, value, at) =>

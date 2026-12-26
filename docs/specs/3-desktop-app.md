@@ -921,7 +921,7 @@ Each notation has its own rule below.
   - *Information links* are read from the expressions each time the model changes, by whole names, and never stored (owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
     The interface does not judge an expression (it parses one only to rename inside it, as the review below does, #642): an unknown name, a syntax error and a loop are the service's issues (E403, E404, E405), shown on the field and the item.
     A link cannot be drawn first, selected, moved or deleted; choosing one opens the expression that holds it.
-    Choosing an item while an expression field has the focus puts the item's id into that field at the caret as a draft; nothing is sent until the field is committed, which sends `set_setting`, and the draft does not outlive a change to the model shown.
+    Choosing an item while an expression field has the focus, with the caret where a name can stand (in an empty field, or after an operator, a bracket or a comma, and before another or the end), puts the item's id into that field at the caret as a draft; elsewhere, as after a finished number, it selects the item (#1025); nothing is sent until the field is committed, which sends `set_setting`, and the draft does not outlive a change to the model shown.
     Dragging from an item to another for the same is not built.
   - *Deleting a stock* sends `remove_component`.
     The confirmation lists the flows that name it and offers "Detach these flows", ticked at first, which adds `set_setting` to `null` for each end, in the same batch; left attached, each such flow shows E124 and its pipe ends broken.
@@ -996,8 +996,9 @@ None is built yet: each says its milestone, and until then the screens do as the
 - **To fill in** (planned for M21c): "Canvas behaviour" holds the rule (owner decision #600).
   A required setting that is absent is shown as "To fill in", not as an error, until the first Run attempt.
 - **An empty plan** (planned for M21c) shows a short guide to the first decision, as the blank process canvas does to the first block, and no error; its issues are listed only once the first decision exists or Run is tried.
-- **Starting values** (planned for M21c).
+- **Starting values** (the first built in M23f, #1020; the rest planned for M21c).
   A new decision of a plan is added with a lower bound of 0.
+  An empty bound reads "no limit".
   A time field with no value yet offers minutes, or the unit last chosen in this model; it no longer starts at seconds.
   When a plan's result is that the goal can be improved without limit, Results name each decision that has no lower or no upper bound, read from the model.
 - **A form saves only when it is complete** (planned for M21c; the product review's "nothing invalid is saved by a single click (Search, Add objective)").
@@ -1062,7 +1063,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   The decisions' table keeps those at 0 behind "Show all"; it and the limits' table hold 25 rows at a time, sort by any column, give names in full, and with more than ten rows filter by name, and a filter that only finds decisions at 0 says so.
   A plan's numbers are shown, and a decision, a dual or the goal reads as 0, by spec 4 "Display units".
   The page and the text and PDF report also give the goal's value and status, and the report lists the decisions not at 0 and counts the others.
-  Both show the limits with those that are fully used (`tight`) named, each with its room left (`slack`) and its "Goal change per unit more" (`dual`, spec 2 "Duals"; "not given" where it is `null`) (#415).
+  Both show the limits with those that are fully used (`tight`) named, each with its room left (`slack`) and its "Goal change per unit more, at best" (`dual`, a bound: spec 2 "Duals"; "not given" where it is `null`), and a sentence under the table says that one more unit can bring less, or nothing (#415, #1018).
   With a `trade_off` (spec 2 "Several objectives"; #351, M20), "The trade-off" follows: how many plans the front holds and by which method, a chart of the front over its first two objectives with the points joined in the front's order, and a table of every plan with each objective's value (spec 4 "Display units"), the objective named "main goal" and each goal by its id (#419); the text and PDF report list the same plans.
   When a solve stopped at a limit, a sentence says how many of the plans are not proven and how many solves ended early, for which it may miss plans, and a column says of each plan whether it is proven the best (#814).
   A search with several objectives (spec 2 "Several objectives: a Pareto search"; #400, M20) shows its front in the same view, before its trials, one per scenario with listed scenarios ("The trade-off in option <id>"; Results calls a scenario an option throughout, #420): how many settings the front holds and how they were found (trying every setting, or NSGA-II), `front_basis` beside it, a sentence when `front_truncated` is true, the chart over its first two objectives by metric, and a table of every setting with each objective's confirmed mean and half-width (`mean ± half-width`), each objective named and shown as Key numbers show its metric, one display unit per column, the largest its values reach, and the chart's axes in those units (#419); the text and PDF report list the same settings with `front_basis`.
@@ -1264,8 +1265,11 @@ Unreleased:
 - 2026-12-26, a search of 20 settings (#821, M21a): "Performance targets" gives it a time.
 - 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`, a reading): "Endpoints" adds `partial` to a run and gives such a run's summary and tables; "Run monitor" and "Results" say how they are shown.
 
+- 2026-12-26, a click after a finished value (#1025, M23f): "Information links", an item's id goes into an expression only where a name can stand.
 - 2026-12-26, the adversarial council (`docs/decisions/2026-12-26-adversarial-council.md`): "Acceptance tests": a new decision's lower bound of 0 is gated by M23f (#1020), not M21c.
 - 2026-12-26, a large process run (#813, M21a): "Performance targets" gives 1,000 blocks run 30 times a time and a memory budget.
+- 2026-12-26, a new decision's lower bound (#1020, M23f): "Starting values", 0 is built and an empty bound reads "no limit".
+- 2026-12-26, what one more unit of a limit is worth (#1018, M23f; `docs/decisions/2026-12-26-a-bound-and-a-second-solve.md`): "Screens" 6 (Results) words `dual` as a bound.
 - 2026-12-26, a trade-off that ran out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Results" says which of its plans are not proven.
 - 2026-12-26, M21a's acceptance rows (#553; `docs/decisions/2026-12-17-live-numbers-from-finished-replications.md`, `docs/decisions/2026-12-17-a-convergence-table-from-the-service.md`; no behaviour changes): "Acceptance tests" gains a row for each feature of M21a, and "Endpoints" and "Progress events" say what M21a adds.
 - 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.

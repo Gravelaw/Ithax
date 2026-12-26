@@ -62,7 +62,8 @@ test("the product mix entered by pointer validates with no issues and equals the
     await page.getByRole("button", { name: "Add decision" }).click();
     await settled(page);
     await enter(page, `Name of decision ${index + 1}`, name);
-    await enter(page, `Lower bound of ${name}`, "0");
+    // A new decision starts at 0 (issue 1020).
+    await expect(page.getByRole("textbox", { name: `Lower bound of ${name}` })).toHaveValue("0");
   }
   await enter(page, "Coefficient of chairs in the goal", "45");
   await enter(page, "Coefficient of tables in the goal", "80");

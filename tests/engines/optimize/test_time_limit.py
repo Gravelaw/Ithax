@@ -240,7 +240,7 @@ def test_a_trade_off_keeps_the_points_that_a_gap_or_a_limit_stopped(
 
     def attempt(*given: Any, **more: Any) -> Any:
         asked.append(1)
-        if len(asked) == 6:
+        if len(asked) == 7:  # the second point's first solve
             raise SolverStopped("maxTimeLimit")
         return solver._unproven(first(*given, **more))
 
@@ -249,7 +249,7 @@ def test_a_trade_off_keeps_the_points_that_a_gap_or_a_limit_stopped(
     points = front(program, on_stopped=stopped.append)
     assert points
     assert not any(point.proven for point in points)
-    # The solve with no plan, and the two that did not prove a goal's best value.
+    # The point with no plan, and the two that did not prove a goal's best value.
     assert sum(stopped) == 3
     assert len(points) <= len(whole)
 
@@ -272,16 +272,94 @@ def test_a_proven_point_is_kept_of_two_that_are_the_same(
     assert all(point.proven for point in front(program))
 
 
+@pytest.mark.parametrize(("kind", "solves"), [("continuous", 7), ("integer", 10)])
 def test_a_front_s_solves_share_the_time_left(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    kind: str, solves: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    HighsAdapter().translate(loaded(two_goals(points=3)), None, tmp_path)
+    HighsAdapter().translate(loaded(two_goals(points=3, kind=kind)), None, tmp_path)
     seen = limits_of_solves(monkeypatch)
     front(read_input(tmp_path), {DEADLINE: time.monotonic() + 700.0})
-    # Two solves for each of the two goals, then three points.
-    assert len(seen) == 7
-    assert seen[0] == pytest.approx(100, abs=5)
+    # Two solves for each of the two goals, then three points, each twice over whole numbers.
+    assert len(seen) == solves
+    assert seen[0] == pytest.approx(700 / solves, abs=5)
     assert seen[-1] > 600
+
+
+def test_a_point_whose_second_solve_stops_is_kept_and_not_proven(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1021: the front has the point, so it is not short of one."""
+    HighsAdapter().translate(loaded(two_goals(points=2)), None, tmp_path)
+    program = read_input(tmp_path)
+    first = solver._attempt
+    asked: list[int] = []
+
+    def attempt(*given: Any, **more: Any) -> Any:
+        asked.append(1)
+        if len(asked) in (6, 8):
+            raise SolverStopped("maxTimeLimit")
+        return first(*given, **more)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    stopped: list[int] = []
+    whole = front(program, on_stopped=stopped.append)
+    assert len(asked) == 8 and sum(stopped) == 0
+    assert len(whole) == 2
+
+
+@pytest.mark.parametrize("second", ["none", "worse"])
+def test_a_point_without_its_second_proof_keeps_the_first_plan(
+    second: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1021: a second solve that stops, with no plan or with one worse than the first solve's,
+    leaves the first plan, not proven. The third of five grid points is no payoff row."""
+    HighsAdapter().translate(loaded(two_goals(points=4)), None, tmp_path)
+    program = read_input(tmp_path)
+    real = solver.solve
+    asked: list[int] = []
+
+    def attempt(*given: Any, **more: Any) -> Any:
+        asked.append(1)
+        found = real(*given, **more)
+        if len(asked) <= 4 or len(asked) % 2:  # the payoff rows, and each point's first solve
+            return found
+        if second == "none":
+            raise SolverStopped("maxTimeLimit")
+        return replace(found, status="feasible", values={"x": 9.0, "y": 9.0})
+
+    monkeypatch.setattr("ithax.engines.optimize.front.solve", attempt)
+    points = front(program)
+    inner = [(point.values, point.proven) for point in points[1:-1]]
+    assert inner == [
+        ({"objective": 7.0, "other": 4.0}, False),
+        ({"objective": 5.0, "other": 5.0}, False),
+    ]
+
+
+def test_a_part_no_float_holds_leaves_the_point_not_proven(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = two_goals(points=3)
+    document["trade_off"]["method"] = "weighted_sum"
+    document["trade_off"]["objectives"].append(
+        {"id": "third", "sense": "minimize", "linear": {"x": 1}}
+    )
+    HighsAdapter().translate(loaded(document), None, tmp_path)
+    program = read_input(tmp_path)
+    settled = optimize_front._settled
+    given_back: list[bool] = []
+
+    def too_large(*given: Any) -> Any:
+        with monkeypatch.context() as patched:
+            patched.setattr(optimize_front, "_combined", lambda _: None)
+            point = settled(*given)
+        if sum(weight > 0 for weight in given[3].weights) == 2:
+            given_back.append(point.proven)
+        return point
+
+    monkeypatch.setattr(optimize_front, "_settled", too_large)
+    assert front(program)
+    assert given_back and not any(given_back)
 
 
 def test_a_payoff_row_is_proven_only_when_both_its_solves_are(
@@ -310,11 +388,13 @@ def test_a_payoff_row_is_proven_only_when_both_its_solves_are(
     assert short == [1]
 
 
+@pytest.mark.parametrize(("kind", "reached"), [("continuous", 3), ("integer", 2)])
 def test_a_trade_off_starts_no_solve_after_the_run_s_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    kind: str, reached: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review of PR #1015: a thousand solves of 0 s, each built first, outlasted the run."""
-    HighsAdapter().translate(loaded(two_goals(points=30)), None, tmp_path)
+    """Review of PR #1015: a thousand solves of 0 s, each built first, outlasted the run.
+    Over whole numbers the second point has only the first of its two solves (#1021)."""
+    HighsAdapter().translate(loaded(two_goals(points=30, kind=kind)), None, tmp_path)
     program = read_input(tmp_path)
     clock = [0.0]
     monkeypatch.setattr(
@@ -333,12 +413,12 @@ def test_a_trade_off_starts_no_solve_after_the_run_s_time(
     short: list[int] = []
     points = front(program, {DEADLINE: 65.0}, on_stopped=short.append)
     assert len(asked) == 7  # the last one started at 60 s
-    assert sum(short) == 4 + 30 - 7
-    assert points and all(point.proven for point in points)
+    assert sum(short) == 30 - reached
+    assert points
     asked.clear()
     assert front(program, {DEADLINE: 0.0}, on_stopped=short.append) == []
     assert asked == []
-    assert sum(short) == (4 + 30 - 7) + 2 + 30  # each goal's first solve, and the grid
+    assert sum(short) == (30 - reached) + 2 + 30  # each goal's first solve, and the grid
 
 
 def test_the_plan_is_written_before_the_trade_off(

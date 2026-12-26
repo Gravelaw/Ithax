@@ -351,7 +351,8 @@ export function GraphCanvas({
   }, [nodes, focusAfter, updateInternals, glide, reached]);
 
   // On opening, the view fits the whole model once its blocks are measured and it is checked. A
-  // slow check is not waited for: the fit then leaves the room the problems list may take.
+  // slow check is not waited for: the fit then leaves the room the problems list may take, and is
+  // made again when the check has come, unless the user has moved the view.
   const list = settings.panes?.problems ?? {};
   const listRoom = list.collapsed ? 0 : (list.size ?? limitsOf("problems").standard);
   const [slow, setSlow] = useState(false);
@@ -359,12 +360,25 @@ export function GraphCanvas({
     const limit = setTimeout(() => setSlow(true), CHECK_LIMIT_MS);
     return () => clearTimeout(limit);
   }, []);
-  const fitted = useFitOnce(
+  const [guessed, setGuessed] = useState(false);
+  const opened = useFitOnce(
     components(model).length === 0,
     nodes.length > 0 && nodes.every((node) => node.measured) && (slow || !state.checking),
     nodes,
-    () => glide.fit(area.current, { list: state.checking ? listRoom : 0, ms: 0 }),
+    () => {
+      setGuessed(state.checking);
+      return glide.fit(area.current, { list: state.checking ? listRoom : 0, ms: 0 });
+    },
   );
+  const fitted = opened && !guessed;
+  useEffect(() => {
+    if (!opened || !guessed || state.checking) return;
+    const frame = requestAnimationFrame(() => {
+      const again = glide.isFitted() ? glide.fit(area.current, { ms: 0 }) : Promise.resolve();
+      void again.then(() => setGuessed(false));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opened, guessed, state.checking, glide]);
   const notices = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (notices.current === null || area.current === null) return;
@@ -1105,7 +1119,8 @@ export function GraphCanvas({
             ref={area}
             className="canvas-flow"
             data-region="canvas"
-            data-fitted={fitted}
+            // "early" is shown too: the check has not come, and the view may be fitted again.
+            data-fitted={opened && guessed ? "early" : fitted}
             aria-label="Canvas"
             tabIndex={-1}
             onKeyDownCapture={onCanvasKey}
