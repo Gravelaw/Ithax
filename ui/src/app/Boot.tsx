@@ -11,6 +11,7 @@ import { LearnProvider } from "../learn/LearnContext";
 import { applyPreferences } from "../settings/preferences";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { App } from "./App";
+import { TitleProvider } from "./title";
 
 export const CONNECTING = "Connecting to the engine service…";
 export const NOT_ANSWERING = "The engine service did not answer.";
@@ -57,7 +58,9 @@ export function Boot({ client, root }: { client: ApiClient; root: HTMLElement })
       root={root}
     >
       <LearnProvider>
-        <App client={client} />
+        <TitleProvider>
+          <App client={client} />
+        </TitleProvider>
       </LearnProvider>
     </SettingsProvider>
   );

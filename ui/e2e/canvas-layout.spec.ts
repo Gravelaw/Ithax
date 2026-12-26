@@ -72,21 +72,14 @@ for (const [name, width, height, textSize] of [
     await expect(sheet).toBeInViewport({ ratio: 1 });
     const after = await page.locator(".canvas-flow").boundingBox();
     expect(after?.width).toBe(canvas?.width);
-    await sheet.getByRole("button", { name: "Close the panel" }).click();
+    await sheet.getByRole("button", { name: "Close the side panel" }).click();
     await expect(sheet).toBeHidden();
 
-    // The parameters, with nothing selected, open from the top bar.
-    await page.locator(".topbar").getByRole("button", { name: "Show the panel" }).click();
+    // The parameters, with nothing selected, open from the project's name in the top bar.
+    await page.locator(".title-button").click();
     await expect(sheet).toBeVisible();
   });
 }
-
-test("at the designed size the side panel stays a column", async ({ page, service }) => {
-  await open(page, service, 100);
-  await whole(page, tools(page));
-  await expect(page.locator(".side-sheet.narrow")).toHaveCount(0);
-  await expect(page.locator(".side-panel")).toBeVisible();
-});
 
 test("when narrow, the review list opens the panel and takes the focus (review of PR #192)", async ({
   page,
@@ -133,12 +126,12 @@ test("when narrow, F2 and a chosen problem open the closed panel (review of pull
 }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   await open(page, service, 100);
-  const sheet = page.locator(".side-sheet.narrow");
+  const sheet = page.locator(".side-sheet");
   const till = page.locator('.react-flow__node[data-id="till"]');
 
   // F2 with the block selected and the panel closed: the panel opens on the Id field.
   await till.click();
-  await sheet.getByRole("button", { name: "Close the panel" }).click();
+  await sheet.getByRole("button", { name: "Close the side panel" }).click();
   await expect(sheet).toBeHidden();
   await till.focus();
   await page.keyboard.press("F2");
@@ -157,7 +150,7 @@ test("when narrow, F2 and a chosen problem open the closed panel (review of pull
     .getByRole("button", { name: /^Error/ })
     .first();
   await expect(row).toBeVisible();
-  await sheet.getByRole("button", { name: "Close the panel" }).click();
+  await sheet.getByRole("button", { name: "Close the side panel" }).click();
   await expect(sheet).toBeHidden();
   await row.click();
   await expect(sheet).toBeVisible();
@@ -173,18 +166,25 @@ test("the canvas keeps its margins, line order, cursor and focus marks", async (
   await expect(flow).toHaveAttribute("data-fitted", "true");
   const till = page.locator('.react-flow__node[data-id="till"]');
 
-  // Fit leaves room for a model a tenth larger: 1/22 of the width on each side.
+  // Fit leaves room for a model a tenth larger: 1/22 of the width on each side, and at the left
+  // a strip's width and 16 px more. In a window the model does not fit at 100%.
+  await page.setViewportSize({ width: 800, height: 800 });
   await page.getByRole("button", { name: "Fit the model in view" }).click();
-  const room = await flow.boundingBox();
-  if (room === null) throw new Error("the canvas has no box");
-  const side = Math.floor(room.width / 22);
+  const small = await flow.boundingBox();
+  if (small === null) throw new Error("the canvas has no box");
+  const side = Math.floor(small.width / 22);
   await expect(async () => {
     const first = await page.locator('.react-flow__node[data-id="arrivals"]').boundingBox();
     const last = await page.locator('.react-flow__node[data-id="exit"]').boundingBox();
     if (first === null || last === null) throw new Error("a block has no box");
-    expect(Math.abs(first.x - room.x - side)).toBeLessThan(1.5);
-    expect(Math.abs(room.x + room.width - last.x - last.width - side)).toBeLessThan(1.5);
+    const strip = await page.locator(".palette").boundingBox();
+    if (strip === null) throw new Error("the strip has no box");
+    expect(Math.abs(first.x - strip.x - strip.width - 16)).toBeLessThan(1.5);
+    expect(Math.abs(small.x + small.width - last.x - last.width - side)).toBeLessThan(1.5);
   }).toPass();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const room = await flow.boundingBox();
+  if (room === null) throw new Error("the canvas has no box");
 
   // The lines of a selected block stay where they were in the order of drawing.
   const order = () =>
@@ -206,8 +206,8 @@ test("the canvas keeps its margins, line order, cursor and focus marks", async (
   await expect(page.locator(".react-flow__node:focus-visible")).toHaveCount(1);
   expect(await outline(".react-flow__node:focus-visible")).toBe("dashed");
   await page.keyboard.down("Shift");
-  // Beside the palette's divider, which takes the first 8 px.
-  await page.mouse.move(room.x + 16, room.y + 5);
+  // Above the strip, the notices and the zoom controls, 16 px from the edges.
+  await page.mouse.move(room.x + 90, room.y + 5);
   await page.mouse.down();
   await page.mouse.move(room.x + room.width / 2, room.y + room.height - 130, { steps: 5 });
   await page.mouse.up();

@@ -268,12 +268,12 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Radius:** 8 px for controls, 14 px for work blocks and cards, full (pill) for primary buttons, chips and flow blocks.
 - **Elevation:** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, the side panel when it lies over the canvas, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
 - **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on the scrim in `tokens.json` under `elevation`.
-- **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
+- **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the panes over the drawing have their smallest sizes (below). "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 - **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
 
-The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). Until each part is built, the rows below marked *until M21c* hold, and so do the rules on the palette, the side panel and the experiment selector in "Window" and "Panes". From then, on this screen:
+The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). A model drawn as a graph has it, but for "Run options", the larger blocks and the answer card; until each of those is built, the rows below marked *until M21c* hold. The plan and the outline still have their panes beside the main view. On this screen:
 
-- **Below 64 rem** of the text size nothing changes place, since nothing docks. The side panel is as wide as its smallest size, or as the drawing less the strip where that is less; the answer card's buttons go under its text; the names of the block types close again once a type is chosen. "Show the panel" goes: the project's name opens the panel.
+- **Below 64 rem** of the text size nothing changes place, since nothing docks. The side panel is as wide as its smallest size, or as the drawing less the strip where that is less; the answer card's buttons go under its text; the names of the block types close again once a type is chosen. The project's name opens the panel on the model.
 - **What gives way.** The answer card stands above the problems list when both are shown. The problems list takes at most half the drawing's height, and the notices, the card and the list scroll in themselves before they cover more than two thirds of it.
 - **The side panel** opens with a selection and closes with it, so it is not collapsed.
 
@@ -281,29 +281,28 @@ The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | Home, the steps of the open project (Model, Data, Study, Results), then Calculators and Settings, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
 | Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector (from M21c "Run options" after Run), Run; what comes and goes stands before Undo, so that no button moves |
-| Drawing (from M21c) | All but the rail and the top bar: 1204 × 748 px, 88% of the window | The model; everything below lies over it, 16 px from its edges, at the *raised* level |
-| Block types (from M21c) | A strip 52 px wide; opened to names 208 px, resizable | One icon button a type, 40 px high, in three groups, with its name as accessible name and tooltip; opened, the palette below |
+| Drawing | All but the rail and the top bar: 1204 × 748 px, 88% of the window | The model; everything below lies over it, 16 px from its edges, at the *raised* level |
+| Block types | A strip 52 px wide; opened to names 208 px, resizable | One icon button a type, 40 px high, in three groups, with its name as accessible name and tooltip; opened, a filter box and each type with its icon disc and name |
 | Answer card (from M21c) | Along the bottom, as high as its text | After a run: the headline, the run and its option, "Hide the run", "See all results"; an `accent` stripe at the left |
-| Palette (*until M21c*) | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
 | Main area | The rest | The current screen |
-| Side panel (from M21c only while something is selected, or the project's name is chosen) | 320 px wide, right, resizable (Canvas screen only) | The selection's settings; or, when nothing is selected, the model's name, question, run length, key measure and last answer, then its parameters; or "Changes to review" |
-| Problems list | 160 px high, resizable. *Until M21c* under the canvas, and one line while there are none; from then over the bottom of the drawing, and absent while there are none | Issues from the last validation |
+| Side panel, only while something is selected, or a lesson, a review or the model is open | 320 px wide, right, resizable (Canvas screen only) | The selection's settings; or, from the project's name, the model's name, question, run length, key measure and last answer, then its parameters; or "Changes to review" |
+| Problems list | 160 px high, resizable, over the bottom of the drawing; absent while there are none | Issues from the last validation |
 
 ### Panes
 
-Places are fixed and sizes are the user's. No pane docks elsewhere or floats; on the Model screen, from M21c, every pane lies over the drawing at its fixed place (#1064). Until then there, the canvas, and the middle column of Data and Experiment where the window allows it, keeps at least 24 rem: the side panel gives way first, then the palette, each down to its smallest, and has its size again when there is room.
+Places are fixed and sizes are the user's. No pane docks elsewhere or floats; on the Model screen every pane lies over the drawing at its fixed place (#1064). The middle column of Data and Experiment keeps at least 24 rem where the window allows it: a pane beside it gives way down to its smallest, and has its size again when there is room.
 
 | Pane | Default | Smallest | Largest | Collapses |
 | --- | --- | --- | --- | --- |
-| Palette | 13 rem | 11 rem | 20 rem | Yes |
-| Side panel | 20 rem | 17 rem | 30 rem | Yes; an overlay below 64 rem, as today |
-| Problems list | 10 rem | 6 rem | Half the centre column | Yes; one line, with no controls, while there are none |
+| Palette, opened to names | 13 rem | 11 rem | 20 rem | Yes, to the strip of icons, as it is at first ("Show names", "Hide names") |
+| Side panel | 20 rem | 17 rem | 30 rem | No: it opens and closes with what it shows |
+| Problems list | 10 rem | 6 rem | Half the centre column | Yes; it is absent while there are none |
 | Data: fit pane | 24 rem | 20 rem | 36 rem | No |
 | Experiment: search pane | 22 rem | 18 rem | 34 rem | Yes |
 
 - **Divider:** drawn 1 px, takes the pointer over 8 px, turns `accent` on hover, focus and drag. Drag resizes with no transition; past half the smallest size it collapses; a double-click restores the default; Escape during a drag puts it back.
 - **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide; Short, Standard, Tall for the problems list), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
-- **Collapsed,** a pane leaves its heading and an Expand button in its place, and keeps what was typed in it. A new selection does not open a collapsed side panel; a chosen problem, F2, the review list and a lesson's start do, and "N errors" beside Run opens the problems list.
+- **Collapsed,** a pane leaves its heading and an Expand button in its place, and keeps what was typed in it. "N errors" beside Run opens the problems list.
 - **Below 64 rem** a pane has no divider and no size menu; the palette and the search pane still collapse. Where the columns stack, a pane is as tall as what it holds.
 - **Remembered** per user in `settings.json`, in `rem`, never in the model (spec 3 "Service rules", Panes). Settings has "Reset layout".
 
@@ -496,3 +495,4 @@ A larger change of the Model screen, with the drawing at about 88% of the window
 - 2026-12-25: "Limits of a control chart" in the chart theme (#951).
 - 2026-12-26: the last run is shown on the canvas, and Results has a strip of the repeat runs (#269): "After a run" says what is built.
 - 2026-12-26: the Model screen's larger drawing is designed (#1064, #1030): what lies over the drawing, larger blocks with their own results, the answer card and a readable opening view; each part is marked until it is built.
+- 2026-12-26: on a drawn model the panes lie over the drawing, the block types are a strip, the side panel opens with what it shows, and the opening view stays readable (#1064, #1030).

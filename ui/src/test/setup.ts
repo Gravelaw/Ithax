@@ -29,7 +29,8 @@ Object.assign(globalThis, {
   ResizeObserver: ResizeObserverStub,
   DOMMatrixReadOnly: DOMMatrixReadOnlyStub,
 });
-// A block is 176 × 64 px; every other element (the flow's panes) 1,000 × 600 px.
+// A block is 176 × 64 px; the panes over the drawing take none of it; every other element (the
+// flow's panes) is 1,000 × 600 px.
 Object.defineProperties(HTMLElement.prototype, {
   offsetHeight: {
     get(this: HTMLElement) {
@@ -40,6 +41,7 @@ Object.defineProperties(HTMLElement.prototype, {
   offsetWidth: {
     get(this: HTMLElement) {
       if (this.classList.contains("react-flow__node")) return 176;
+      if (this.matches(".palette, .side-sheet")) return 0;
       return this.style.width.endsWith("px") ? Number.parseFloat(this.style.width) : 1000;
     },
   },

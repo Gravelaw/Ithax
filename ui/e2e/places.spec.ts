@@ -5,6 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { showModel } from "./palette";
 import type { Service } from "./service";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -41,6 +42,7 @@ test("the panel says what the model is, and its last answer once a run is done",
   service,
 }) => {
   await open(page, service);
+  await showModel(page);
   const about = page.locator(".model-about");
   await expect(about.getByRole("heading", { name: "Coffee shop" })).toBeVisible();
   await expect(about).toContainText("Run length210 h");
@@ -50,6 +52,7 @@ test("the panel says what the model is, and its last answer once a run is done",
   await expect(rail(page, "Results")).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
   await rail(page, "Model").click();
+  await showModel(page);
   await expect(about).toContainText("Key measuretill: average wait, ");
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   await about.getByRole("button", { name: "See the results" }).click();

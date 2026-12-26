@@ -5,7 +5,6 @@
  * bar that says of which run and option they are, and that they are old once the model changed.
  */
 import { WarningIcon } from "@phosphor-icons/react";
-import { Panel } from "@xyflow/react";
 import type { Finding } from "../api/types";
 import { whenText } from "../results/display";
 import { unitsOf } from "../results/measureUnits";
@@ -120,7 +119,7 @@ export function AfterRunBar({
   onShow: (isShown: boolean) => void;
 }) {
   return (
-    <Panel position="bottom-right" className={isShown ? "after-run small" : "after-run"}>
+    <div className={isShown ? "after-run small" : "after-run"}>
       {isShown ? (
         <span>
           {answer.body.model_changed === true
@@ -143,6 +142,6 @@ export function AfterRunBar({
       <button type="button" className="link" onClick={() => onShow(!isShown)}>
         {isShown ? "Hide the run" : "Show the last run"}
       </button>
-    </Panel>
+    </div>
   );
 }

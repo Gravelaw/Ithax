@@ -44,14 +44,23 @@ export function dragged(
   before: PaneState,
 ): PaneState {
   if (collapses && size < range.min / 2) return { ...before, collapsed: true };
-  return { size: within(size, range) };
+  return { size: within(size, range), collapsed: false };
 }
 
-/** What is stored: a pane at its standard size holds none, so it follows a later change. */
-export function stored(state: PaneState, standard: number): PaneState {
+/** The panes that are collapsed until the user opens them: the block types, a strip of icons. */
+const STARTS_COLLAPSED: ReadonlySet<PaneName> = new Set<PaneName>(["palette"]);
+
+export function isCollapsed(name: PaneName, state: PaneState): boolean {
+  return state.collapsed ?? STARTS_COLLAPSED.has(name);
+}
+
+/** What is stored: a pane as it starts holds nothing, so it follows a later change. */
+export function stored(name: PaneName, state: PaneState): PaneState {
+  const { standard } = limitsOf(name);
+  const collapsed = isCollapsed(name, state);
   return {
     ...(state.size !== undefined && state.size !== standard ? { size: state.size } : {}),
-    ...(state.collapsed ? { collapsed: true } : {}),
+    ...(collapsed === isCollapsed(name, {}) ? {} : { collapsed }),
   };
 }
 

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { block, drop, settled } from "./palette";
+import { block, drop, settled, showModel } from "./palette";
 import type { Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -104,8 +104,9 @@ test("a coffee shop built by pointer equals the example except ui", async ({
   await rename(page, "source_1", "arrivals");
   await distribution(page, "Interarrival", "2");
 
-  // The parameter, from the side panel with nothing selected.
+  // The parameter, from the side panel, which the project's name opens on the model.
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+  await showModel(page);
   await page.getByText("Add a parameter", { exact: true }).click();
   const form = page.getByRole("form", { name: "Add parameter" });
   await form.getByRole("textbox", { name: "Id" }).fill("tills");
@@ -468,6 +469,9 @@ for (const scheme of ["light", "dark"] as const) {
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     // The model written above is another client's: its marks and notice were checked with
     // the rest; accepting them and dismissing the notice gives the canvas its full height.
+    await page.getByRole("button", { name: /to review$/ }).click();
+    await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     await page.getByRole("button", { name: "Accept all" }).click();
     await page.locator(".notice-outside").getByRole("button", { name: "Dismiss" }).click();
     await block(page, "till").click();

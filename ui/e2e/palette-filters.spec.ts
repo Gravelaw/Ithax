@@ -17,6 +17,9 @@ test("the palette filters by text and by kind, and sorts", async ({ page, servic
   await page.getByRole("region", { name: "Recent projects" }).getByText("Shop").click();
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
+  // It opens to the names, the filter and the orders (issue 1064).
+  await palette(page).getByRole("button", { name: "Show names" }).click();
+
   // By kind, the design system's groups.
   await expect(palette(page).locator(".palette-group")).toHaveText(["Flow", "Work", "Resources"]);
   await page.getByLabel("Kind").selectOption({ label: "Resources" });
