@@ -24,7 +24,12 @@ population model ran its replications one after another whatever the workers (PR
 - The benchmark `machine_count` takes 6.9 s instead of 22.8 s on 4 cores, with equal results.
 - The memory limit covers the search, its engine and its processes together, where it covered the
   driver and a setting's worker each on its own.
-- `log.txt` no longer has a line for each setting; a fault still names the setting's folder.
+- `log.txt` no longer has a line for each setting; a fault names the setting's folder, and a
+  worker that ended or passed a limit the last one started.
+- The processes of a population model hold at most a million agents together, about 400 MB: each
+  holds a whole population, and four of a million each took 1.7 GB where one after another took
+  0.4 GB. A larger population runs in fewer processes, and the estimate of its time from an earlier
+  run, which divides by the workers, can then be too low.
 - The estimate of a run's time for a population model divides by the workers.
 
 ## Dependencies added

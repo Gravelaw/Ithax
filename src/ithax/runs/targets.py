@@ -548,6 +548,7 @@ class LocalRun:
         self._cancel = RunCancel()
         self._cancelled_at: float | None = None
         self._interrupted = False
+        self._evaluation = ""  # the folder of the candidate a search started last
         self._started_at = 0.0
         self._memory_noted = False
         # While a driver's ``run`` runs, its progress goes through the driver. Held only then:
@@ -982,20 +983,21 @@ class LocalRun:
         details for ``log.txt``, or ``None`` when it finished or was cancelled."""
         if self._driver_failure is not None:
             return self._driver_failure  # why the run was stopped, whatever this process said
+        last = f"; the last evaluation was {self._evaluation}" if self._evaluation else ""
         if exceeded is not None:
-            return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded"
+            return limit_issue(exceeded, self._target.limits), f"{exceeded} limit exceeded{last}"
+        where = f" in {report.place}" if report is not None and report.place else ""
         if report is not None and report.kind == "error":
-            where = f" in {report.place}" if report.place else ""
             details = f"{report.step} raised{where}:\n" + report.text
             return engine_error(self._adapter.name), details
         if report is not None and report.issue is not None:
             # The model stopped the run (#74): the adapter's own issue, not E190.
-            details = f"{report.step} stopped with {report.issue.code}:\n" + report.text
+            details = f"{report.step} stopped{where} with {report.issue.code}:\n" + report.text
             return report.issue, details
         if report is None and not self._cancel.is_set():
             return (
                 engine_error(self._adapter.name),
-                f"the {role} ended without reporting, exit status {exit_code}",
+                f"the {role} ended without reporting, exit status {exit_code}{last}",
             )
         return None
 
@@ -1027,11 +1029,7 @@ class LocalRun:
                         raise
                     reporting = False  # a worker being stopped may end within a message
                     continue
-                if message is not None and message.kind == "progress":
-                    self._report_progress(message.fraction, message.text)
-                elif message is not None and message.kind == "run":
-                    self._serve(message.text, link)
-                elif message is not None:
+                if message is not None and not self._answered(message, link):
                     report = message
             self._read_relay()
             clock = time.monotonic()
@@ -1042,7 +1040,7 @@ class LocalRun:
             # one the service stops has a grace of its own, and ends E191 whatever its time.
             held = (self.folder / HELD_PARTIAL).is_dir()
             keeping = self._cancelled_at is not None and held
-            elapsed = 0.0 if keeping else clock - self._started_at
+            elapsed = 0.0 if keeping or self._interrupted else clock - self._started_at
             exceeded = limit_exceeded(limits, elapsed_s=elapsed, memory_bytes=memory)
             if exceeded is not None or self._driver_lost():
                 if exceeded is not None:
@@ -1059,6 +1057,18 @@ class LocalRun:
             ):
                 self._stop(worker, pid, 0.0)
         return report, None
+
+    def _answered(self, message: Report, link: ChildLink) -> bool:
+        """Acts on a report that a worker sends as it goes on; ``False`` for its last."""
+        if message.kind == "progress":
+            self._report_progress(message.fraction, message.text)
+        elif message.kind == "run":
+            self._serve(message.text, link)
+        elif message.kind == "evaluation":
+            self._evaluation = message.place
+        else:
+            return False
+        return True
 
     def _saving(self) -> bool:
         """Whether the worker is working out results of which it may keep some (#813)."""

@@ -61,6 +61,11 @@ TIMESERIES_FILE = Path("output") / "timeseries.parquet"
 #: What a process that runs replications imports before the first.
 WORKER_MODULES = ("ithax.engines.agent.wellmixed",)
 
+#: The most agents the processes of one run hold together, about 400 MB: a larger population runs
+#: its replications in fewer processes, as few as one, so that it needs no more memory than before
+#: they ran at the same time (review of #1038).
+MAX_AGENTS_AT_ONCE = 1_000_000
+
 
 class MesaAdapter(KeepsWorkers):
     """The Mesa adapter for the ``agent`` domain."""
@@ -137,7 +142,8 @@ class MesaAdapter(KeepsWorkers):
         import_module(WORKER_MODULES[0])
         if cancel.is_set():
             return
-        if workers == 1:
+        at_once = _processes(engine_input, workers)
+        if at_once == 1:
             begin()
             for task in tasks:
                 one = run_pair(engine_input, task, cancel.is_set)
@@ -145,7 +151,7 @@ class MesaAdapter(KeepsWorkers):
                     return
                 record(task, one)
         else:
-            with self.replication_workers(workers, len(tasks), WORKER_MODULES) as processes:
+            with self.replication_workers(at_once, len(tasks), WORKER_MODULES) as processes:
                 if not processes.run(run_task, workdir, tasks, begin, record, cancel):
                     return
         # In scenario and replication order, whichever ended first.
@@ -164,6 +170,15 @@ class MesaAdapter(KeepsWorkers):
         method = read_json_object_file(workdir / INPUT_FILE)["method"]
         tables = {"replications": replications, "timeseries": timeseries}
         return Results(tables=tables, warnings=[], method=method)
+
+
+def _processes(engine_input: dict[str, Any], workers: int) -> int:
+    """How many of ``workers`` processes ``MAX_AGENTS_AT_ONCE`` leaves room for."""
+    agents = max(
+        sum(population["count"] for population in scenario["populations"])
+        for scenario in engine_input["scenarios"]
+    )
+    return max(1, min(workers, MAX_AGENTS_AT_ONCE // max(1, agents)))
 
 
 def _scenario(model: Model, scenario: Scenario) -> dict[str, Any]:

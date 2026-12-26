@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from ithax.engines.adapter import Progress
+from ithax.engines.agent import adapter as mesa_adapter
 from ithax.engines.agent import wellmixed
 from ithax.engines.agent.adapter import MesaAdapter
 from ithax.engines.agent.wellmixed import (
@@ -516,6 +517,30 @@ def test_several_workers_give_the_same_tables(tmp_path: Path) -> None:
     three = MesaAdapter().collect(tmp_path / "three").tables
     assert one.keys() == three.keys()
     assert all(one[name].equals(three[name]) for name in one)
+
+
+def test_a_large_population_runs_in_fewer_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #1038: four processes of a million agents each took four times the memory of
+    one, over a limit that the run used to keep."""
+    held: list[int] = []
+
+    def one_after_another(self: MesaAdapter, workers: int, *_: object) -> None:
+        held.append(workers)
+        raise RuntimeError("no processes in this test")
+
+    monkeypatch.setattr(MesaAdapter, "replication_workers", one_after_another)
+    MesaAdapter().translate(loaded(), "base", tmp_path / "input")
+    [scenario] = read_json_object_file(tmp_path / "input" / "input.json")["scenarios"]
+    agents = sum(population["count"] for population in scenario["populations"])
+    for room, processes in ((3 * agents, 3), (2 * agents + 1, 2)):
+        monkeypatch.setattr(mesa_adapter, "MAX_AGENTS_AT_ONCE", room)
+        with pytest.raises(RuntimeError, match="no processes"):
+            run(tmp_path / str(room), loaded(replications=4), workers=4)
+        assert held.pop() == processes
+    monkeypatch.setattr(mesa_adapter, "MAX_AGENTS_AT_ONCE", agents - 1)
+    assert run(tmp_path / "one", loaded(replications=4), workers=4)[-1].fraction == 1
 
 
 def test_several_workers_stop_on_a_cancel(tmp_path: Path) -> None:

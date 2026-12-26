@@ -656,6 +656,7 @@ An optimization adapter has no replications: it returns `Results.solution`, a di
 `tables` may leave each table in the file `run` wrote and read it when it is asked for (`RunTables`); the manager then copies the file into `tables/` and reads it a part at a time, so a table larger than the run's memory limit is never held whole (#813).
 The manager writes `tables/*.parquet`, `summary.json` (adding the fidelity label and warnings to `solution` for an optimization run) and `manifest.json`.
 `Capabilities.parallel_modes` is drawn from `replications`, `threads`, `processes`, `gpu`; an adapter listing `replications` runs them in parallel up to `workers`, with the same results for any number (the process and, since M21a, the agent adapter).
+The processes of an agent run hold at most a million agents together, about 400 MB, so a larger population runs in fewer of them (#821).
 
 The process adapter (AKS-98): `translate` writes `engine/input.json`, holding the experiment's `id`, `length`, `warmup`, `replications`, `seed` and `record_interval` (times as SI floats), the connections, and for each scenario every component's `id`, `type` and settings, with parameters resolved for that scenario, quantities as SI floats and the catalogue's defaults filled in.
 It leaves out `ui`, `label` and `meta`, so changing them leaves the file byte-equal.
@@ -798,7 +799,7 @@ How the `local` target runs a run (AKS-103, proposed default, owner to confirm):
 - **Search.** A search run (AKS-109, owner to confirm) runs every candidate evaluation where "Where the methods run" says, each in its subfolder of `engine/` ("Division of labour").
   Progress is each evaluation's fraction weighted by its replications against the planned total (`ithax.runs.search.planned_replications`, the plan the Experiment screen shows, spec 3 "Screens" 4; #111), never falling, and below 1 until `done`.
   A cancel stops the evaluation that is running and starts no other; the time limit counts from `started` over the whole search.
-  An exception or a failed worker in any evaluation fails the run with E190 (or E192), and `log.txt` names the evaluation's folder.
+  An exception or a failed worker in any evaluation fails the run with E190 (or E192), and `log.txt` names the evaluation's folder: the one that raised, or the last one started when the worker ended or passed a limit.
 - **Finishing order** (CI on PR #36, owner to confirm).
   A run finishes on disk in one order: `tables/`, whole, in one rename, and then `summary.json` (for `done`, and for a stopped run that keeps results), then the manifest with the final state, then `worker.lock` removed; E191 depends on the manifest turning final before the lock goes.
   The service makes a final state visible (spec 3: the run endpoints, the run's events, the project's events) only after that and after the run's place in the run queue is free; until then its run endpoints show the run as it last published it, though the manifest already says final.

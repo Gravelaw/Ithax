@@ -33,6 +33,7 @@ from dummy_adapters import (
     SearchCollectWaitingAdapter,
     SearchFailingAdapter,
     SearchGrowingAdapter,
+    SearchIssueAdapter,
     SearchKeepingAdapter,
     SearchPidAdapter,
     SearchSlowAdapter,
@@ -52,6 +53,7 @@ from ithax.runs.manifest import MANIFEST_KEYS, read_manifest
 from ithax.runs.reports import Report, UnreadableReport
 from ithax.runs.run_child import HELD_RESULTS
 from ithax.runs.targets import LocalRun, LocalTarget
+from ithax.strict_json import read_json_object_file
 from processes import ABORTED, KILL, kill_quietly, process_ended
 
 
@@ -208,6 +210,33 @@ def test_a_search_has_one_worker_and_reads_no_candidate_here(tmp_path: Path) -> 
     assert f"worker started, process {pids.pop()}" in log
 
 
+def test_a_candidate_stopped_by_its_model_is_named_in_the_log(tmp_path: Path) -> None:
+    """Review of #1038."""
+    run = created(tmp_path, SearchIssueAdapter(), searching("bowl", value=1, high=3))
+    assert run.execute() == "failed"
+    assert read_manifest(run.folder)["error"]["code"] == "E196"
+    assert "run stopped in search-002 with E196" in log_text(run)
+
+
+def test_a_search_finds_the_same_with_any_number_of_workers(tmp_path: Path) -> None:
+    """#821, with the product's own engine and its kept processes."""
+    model = Path(__file__).resolve().parents[2] / "benchmarks" / "machine_count" / "model.json"
+    document = read_json_object_file(model)
+    [experiment] = document["experiments"]
+    experiment.update({"length": "10 h", "warmup": "0 s", "replications": 3})
+    experiment["search"]["budget"] = 3
+    found = []
+    for workers in (1, 3):
+        run = LocalTarget(tmp_path / str(workers), workers=workers).create(
+            file_bytes(document), experiment["id"]
+        )
+        assert run.execute() == "done", log_text(run)
+        summary = read_json_object_file(run.folder / "summary.json")
+        tables = {path.name: pq.read_table(path) for path in (run.folder / "tables").iterdir()}
+        found.append(({k: v for k, v in summary.items() if k != "run_id"}, tables))
+    assert found[0] == found[1]
+
+
 def test_a_search_starts_its_processes_once_and_ends_them(tmp_path: Path) -> None:
     """#821: four candidate evaluations, two replications each, in the same processes."""
     run = created(tmp_path, SearchKeepingAdapter(), small())
@@ -225,6 +254,7 @@ def test_a_candidate_whose_collect_aborts_fails_only_its_search(tmp_path: Path) 
     assert run.execute() == "failed"
     assert read_manifest(run.folder)["error"]["code"] == "E190"
     assert f"the worker ended without reporting, exit status {ABORTED}" in log_text(run)
+    assert "; the last evaluation was search-001" in log_text(run)
     assert not (run.folder / "summary.json").exists()
 
 
@@ -370,6 +400,7 @@ def test_a_worker_lost_while_a_silent_candidate_runs_ends_the_run_at_once(
     assert not thread.is_alive() and time.monotonic() - begun < 15, log_text(run)
     assert run.state == "failed"
     assert read_manifest(run.folder)["error"]["code"] == ("E192" if grows else "E190")
+    assert "; the last evaluation was search-001" in log_text(run)
     said = "memory limit exceeded; stopping" if grows else "worker ended without reporting"
     assert said in log_text(run)
     if grows:  # an ended driver's memory is not one that cannot be read

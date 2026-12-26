@@ -18,6 +18,7 @@ from dummy_adapters import (
     SlowAdapter,
     SlowKeepingAdapter,
     SlowResultsAdapter,
+    SlowToStopAdapter,
 )
 
 from ithax.engines.adapter import EngineAdapter
@@ -166,16 +167,18 @@ def test_a_run_the_service_stops_keeps_nothing(tmp_path: Path) -> None:
     assert without_results(run) and held_nothing(run)
 
 
+@pytest.mark.parametrize(("adapter", "at"), [(SlowResultsAdapter, 1), (SlowToStopAdapter, 0.5)])
 def test_a_time_limit_that_passes_while_the_service_stops_a_run_does_not_name_the_limit(
-    tmp_path: Path,
+    tmp_path: Path, adapter: type[DummyAdapter], at: float
 ) -> None:
-    """Review of #1036: it ended E192 where the service had stopped it."""
+    """Reviews of #1036 and #1038: it ended E192 where the service had stopped it, while it
+    worked out its results or while its engine still ran."""
     run = created(
         tmp_path,
-        SlowResultsAdapter(),
+        adapter(),
         limits=Limits(time_s=4),
         cancel_grace_s=5,
-        on_progress=once_past(1, LocalRun.interrupt),
+        on_progress=once_past(at, LocalRun.interrupt),
     )
     assert run.execute() == "failed"
     assert read_manifest(run.folder)["error"]["code"] == "E191"

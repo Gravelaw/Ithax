@@ -189,6 +189,19 @@ class SlowResultsAdapter(KeepingAdapter):
         return self.collect(workdir)
 
 
+class SlowToStopAdapter(DummyAdapter):
+    """Half way at once, and takes 4 s to stop once told to."""
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        on_progress(Progress(0.5, "Half way"))
+        deadline = time.monotonic() + 30
+        while not cancel.is_set() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(4)  # sleep: an engine that is slow to stop
+
+
 class LargeKeepingAdapter(KeepingAdapter):
     """Takes 300 MB and 5 s to keep it."""
 
@@ -611,6 +624,21 @@ class SearchFailingAdapter(SearchAdapter):
     ) -> None:
         if workdir.name == "search-002":
             raise RuntimeError("candidate detail 2024")
+        super().run(workdir, on_progress, cancel, workers)
+
+
+class SearchIssueAdapter(SearchAdapter):
+    """``run`` stops at ``search-002`` with the model's own issue, E196."""
+
+    def run(
+        self,
+        workdir: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        workers: int,
+    ) -> None:
+        if workdir.name == "search-002":
+            IssueAdapter().work(workdir, on_progress, cancel)
         super().run(workdir, on_progress, cancel, workers)
 
 

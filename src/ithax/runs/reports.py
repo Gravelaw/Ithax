@@ -24,10 +24,11 @@ MAX_REPORT_BYTES = 2**20
 _MAX_TEXT = 64 * 2**10
 
 #: ``progress``; ``run``: a driver asks for the adapter's ``run`` in the folder ``text`` of
-#: ``engine/``; ``finished``: every step ended; ``error``: ``step`` raised; ``issue``: the
-#: model stopped the run with its own issue (``RunIssue``, #74).
-Kind = Literal["progress", "run", "finished", "error", "issue"]
-_KINDS: tuple[Kind, ...] = ("progress", "run", "finished", "error", "issue")
+#: ``engine/``; ``evaluation``: a search starts the candidate ``place``; ``finished``: every
+#: step ended; ``error``: ``step`` raised; ``issue``: the model stopped the run with its own
+#: issue (``RunIssue``, #74).
+Kind = Literal["progress", "run", "evaluation", "finished", "error", "issue"]
+_KINDS: tuple[Kind, ...] = ("progress", "run", "evaluation", "finished", "error", "issue")
 
 
 class UnreadableReport(ValueError):

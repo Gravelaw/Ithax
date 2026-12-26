@@ -187,6 +187,7 @@ class _Driver:
         if self.token.is_set():
             return None
         folder.mkdir()
+        send(self.connection, Report("evaluation", place=folder.name))
         try:
             self.adapter.translate(model, experiment_id, folder)
         except Exception:
