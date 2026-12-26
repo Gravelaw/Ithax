@@ -1254,6 +1254,7 @@ export function GraphCanvas({
                 session={session}
                 present={components(model).some((item) => item.id === learnTarget)}
                 what={graph.noun}
+                target={targetSent(where, model)}
                 onGo={onGo}
               />
               {panel}

@@ -298,6 +298,7 @@ export function PlanScreen({
               session={session}
               present={present}
               what="part of the plan"
+              target={targetSent(where, model)}
               onGo={onGo}
             />
           </div>

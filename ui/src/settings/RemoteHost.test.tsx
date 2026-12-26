@@ -25,11 +25,11 @@ describe("the remote host", () => {
     const { onSave, user } = shown(fake);
     await user.type(screen.getByRole("textbox", { name: "Host" }), " me@build-1 ");
     await user.click(screen.getByRole("button", { name: "Check the host" }));
-    expect(await screen.findByText("The host works, with 16 processors.")).toBeVisible();
+    expect(await screen.findByText("The host can run models, with 16 processors.")).toBeVisible();
     expect(fake.requested("POST", CHECK)[0]?.body).toEqual({ destination: "me@build-1" });
     expect(onSave).not.toHaveBeenCalled();
     await user.type(screen.getByRole("textbox", { name: "Folder there" }), "runs");
-    expect(screen.queryByText(/^The host works/)).toBeNull();
+    expect(screen.queryByText(/^The host can run models/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save the host" }));
     expect(onSave).toHaveBeenLastCalledWith({ destination: "me@build-1", folder: "runs" });
   });
@@ -50,16 +50,34 @@ describe("the remote host", () => {
     expect(onSave).toHaveBeenLastCalledWith(null);
   });
 
+  it("keeps the keyboard's place when it is saved or removed (review)", async () => {
+    const fake = new FakeService();
+    const same = { client: fake.client(), inUse: null, busy: false, onSave: vi.fn() };
+    const { rerender } = render(<RemoteHost {...same} saved={null} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Host" }), "me@build-1");
+    const save = screen.getByRole("button", { name: "Save the host" });
+    await user.click(save);
+    rerender(<RemoteHost {...same} saved={HOST} />);
+    expect(screen.getByRole("textbox", { name: "Python there" })).toHaveValue("python3");
+    expect(save).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Remove the host" }));
+    rerender(<RemoteHost {...same} saved={null} />);
+    expect(screen.getByRole("textbox", { name: "Host" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Host" })).toHaveFocus();
+  });
+
   it("says what an answer means", () => {
     const problem = "ssh could not connect or log in";
     expect(checkText({ problem, cores: null, lacks: [] })).toContain(problem);
     expect(checkText({ problem: null, cores: 1, lacks: ["highs"] })).toBe(
-      "The host works, with 1 processor. It cannot run models of highs: that engine is not there, or in another version.",
+      "The host can run models, with 1 processor. It cannot run models of highs: that engine is not there, or in another version.",
     );
   });
 
   it("says which host is used until the restart", () => {
-    expect(hostText(HOST, "me@build-1")).toMatch(/choose it beside Run/);
+    expect(hostText(HOST, "me@build-1")).toMatch(/beside Run\. What is saved here is used from/);
+    expect(hostText(HOST, undefined)).toMatch(/^What is saved here/);
     expect(hostText(HOST, null)).toBe(
       "Until the engine service starts again, no host is used; then me@build-1.",
     );

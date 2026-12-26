@@ -19,7 +19,7 @@ from ithax.model import data as data_module
 from ithax.runs import remote as remote_module
 from ithax.runs.host_folders import HostFolders
 from ithax.runs.manifest import read_manifest
-from ithax.runs.remote import RemoteHost, RemoteTarget, Ssh
+from ithax.runs.remote import HostChecks, RemoteHost, RemoteTarget, Ssh
 from ithax.service import run_service
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
@@ -48,8 +48,10 @@ def remote_client(
 
     checked = run_service._Checked
 
-    def through_fake_ssh(found: RemoteHost, folders: HostFolders) -> RemoteTarget:
-        return checked(found, folders, Ssh(program=(sys.executable, str(FAKE_SSH))))
+    def through_fake_ssh(
+        found: RemoteHost, folders: HostFolders, checks: HostChecks
+    ) -> RemoteTarget:
+        return checked(found, folders, checks, Ssh(program=(sys.executable, str(FAKE_SSH))))
 
     monkeypatch.setattr(run_service, "_Checked", through_fake_ssh)
     config.config_dir.mkdir(parents=True, exist_ok=True)

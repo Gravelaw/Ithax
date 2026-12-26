@@ -50,7 +50,7 @@ test("the remote host is checked and saved in Settings (issue 591)", async ({
   await host.fill(HOST);
   await page.getByRole("textbox", { name: "Python there" }).fill(python());
   await page.getByRole("button", { name: "Check the host" }).click();
-  await expect(page.getByText(/^The host works, with \d+ processors?\.$/)).toBeVisible({
+  await expect(page.getByText(/^The host can run models, with \d+ processors?\.$/)).toBeVisible({
     timeout: 30_000,
   });
   await page.screenshot({ path: info.outputPath("settings.png"), fullPage: true });

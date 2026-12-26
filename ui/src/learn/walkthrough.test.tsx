@@ -56,8 +56,9 @@ function Probe() {
   );
 }
 
-function renderLesson(model: Model, learning: Learning) {
+function renderLesson(model: Model, learning: Learning, host: string | null = null) {
   const fake = new FakeService();
+  if (host !== null) fake.answer("GET /v1/system", { remote_host: host });
   const service = new ModelService(fake, { model, revision: 0 });
   fake.answer(`POST ${RUNS}`, { run_id: "r1" }, 202);
   const go = vi.fn();
@@ -125,6 +126,30 @@ describe("Learn mode on the Canvas", () => {
     await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
     expect(stepCard()).toHaveAccessibleName("Exercise: open a second till");
     expect(screen.getByTestId("probe")).toHaveTextContent("step 3 prediction null");
+  });
+
+  it("runs the exercise on the host that is chosen beside Run (review)", async () => {
+    const { learning, template } = packageOf("coffee_shop");
+    const { user, toolbar, fake } = renderLesson(
+      {
+        ...coffeeTemplateModel(),
+        parameters: { tills: { value: 2, type: "integer", min: 1, max: 5 } },
+      },
+      { ...learning, step: 3, prediction: 1 },
+      "me@build-1",
+    );
+    await settled(toolbar);
+    await user.selectOptions(
+      await within(toolbar).findByRole("combobox", { name: "Run on" }),
+      "remote",
+    );
+    await user.click(within(stepCard()).getByRole("button", { name: "Run the exercise" }));
+    await waitFor(() =>
+      expect(fake.requested("POST", RUNS)[0]?.body).toEqual({
+        experiment_id: template.experiment,
+        target: "remote",
+      }),
+    );
   });
 
   it("runs the exercise: the change by its edits, a prediction, then the template's experiment", async () => {

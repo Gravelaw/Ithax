@@ -195,12 +195,16 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
 
         {loading ? null : (
           <RemoteHost
-            key={`remote ${JSON.stringify(settings.remote ?? null)}`}
             client={client}
             saved={settings.remote ?? null}
-            inUse={detected?.remote_host ?? null}
+            inUse={detected === null ? undefined : (detected.remote_host ?? null)}
             busy={busy}
-            onSave={(remote) => write({ remote } as SettingsChange, "The remote host is saved.")}
+            onSave={(remote) =>
+              write(
+                { remote } as SettingsChange,
+                `The remote host is ${remote === null ? "removed" : "saved"}.`,
+              )
+            }
           />
         )}
 

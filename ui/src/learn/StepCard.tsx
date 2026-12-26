@@ -12,7 +12,7 @@
  */
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosphor-icons/react";
 import { useCallback, useId, useState } from "react";
-import type { Model } from "../api/types";
+import type { Model, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
 import { notationOf } from "../canvas/notations/registry";
 import { editsWrite } from "../canvas/plans";
@@ -59,6 +59,7 @@ export function StepCard({
   session,
   present,
   what,
+  target,
   onGo,
 }: {
   learning: Learning;
@@ -69,6 +70,8 @@ export function StepCard({
   present: boolean;
   /** What the step names, in words: "block" on the Canvas, "part of the plan" for a plan. */
   what: string;
+  /** The target chosen beside Run, where it is not the model's own. */
+  target: RunTarget | null;
   onGo: (route: Route) => void;
 }) {
   const { update, exit } = useLearning();
@@ -108,12 +111,12 @@ export function StepCard({
     if (reason !== null || runBlocked(session.getState()) !== null) return;
     const experiment =
       notationOf(model.domain).noExperiments === null ? (template.experiment ?? null) : null;
-    void session.startRun(experiment).then((result) => {
+    void session.startRun(experiment, target).then((result) => {
       if (result?.kind !== "ok" || !mounted.current) return;
       update({ runId: result.data.run_id, predicted: learning.prediction });
       onGo({ screen: "monitor", projectId: learning.projectId, runId: result.data.run_id });
     });
-  }, [reason, session, model.domain, template.experiment, update, onGo, learning, mounted]);
+  }, [reason, session, model.domain, template.experiment, target, update, onGo, learning, mounted]);
 
   if (shown === undefined) return null;
   return (

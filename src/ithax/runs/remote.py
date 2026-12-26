@@ -37,7 +37,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, BinaryIO, TypeVar
@@ -200,13 +200,57 @@ class HostAnswer:
         return f"its engine '{adapter.name}' is {found!s}, not {adapter.version}"
 
 
-class RemoteTarget:
-    """The remote host runs go to (``host``), the folders made on it (``folders``) and how it
-    is reached (``ssh``)."""
+class HostChecks:
+    """The checks of hosts that a service is making, so that its stop ends their ``ssh``,
+    which would outlive it (review of #591)."""
 
-    def __init__(self, host: RemoteHost, folders: HostFolders, ssh: Ssh | None = None) -> None:
+    def __init__(self) -> None:
+        self._turn = threading.Condition()
+        self._running = 0
+        self._ended = False
+
+    @property
+    def running(self) -> int:
+        return self._running
+
+    def reason(self) -> str | None:
+        """Why a check stops, for ``_supervise``."""
+        return "the service is stopping" if self._ended else None
+
+    @contextlib.contextmanager
+    def one(self) -> Iterator[None]:
+        """Holds one check: ``end`` waits for it."""
+        with self._turn:
+            self._running += 1
+        try:
+            yield
+        finally:
+            with self._turn:
+                self._running -= 1
+                self._turn.notify_all()
+
+    def end(self, wait_s: float) -> bool:
+        """Stops every check and those that come after, and waits up to ``wait_s`` until
+        none runs: whether none does."""
+        with self._turn:
+            self._ended = True
+            return self._turn.wait_for(lambda: self._running == 0, wait_s)
+
+
+class RemoteTarget:
+    """The remote host runs go to (``host``), the folders made on it (``folders``), how it is
+    reached (``ssh``) and what ends its checks (``checks``)."""
+
+    def __init__(
+        self,
+        host: RemoteHost,
+        folders: HostFolders,
+        ssh: Ssh | None = None,
+        checks: HostChecks | None = None,
+    ) -> None:
         self.host = host
         self.folders = folders
+        self.checks = HostChecks() if checks is None else checks
         self.ssh = Ssh() if ssh is None else ssh
 
     def check(self, adapter: EngineAdapter, *, requested: bool = False) -> tuple[Issue | None, int]:
@@ -224,13 +268,17 @@ class RemoteTarget:
         command = self.ssh.command(self.host, ["check"])
         try:
             answer = _Output(io.BytesIO(), MAX_ANSWER_BYTES)
-            status, reason, _ = _run_to_end(command, answer, limit_s=CHECK_TIMEOUT_S)
+            with self.checks.one():
+                status, reason, _ = _run_to_end(
+                    command, answer, limit_s=CHECK_TIMEOUT_S, stop=self.checks.reason
+                )
         except (_NotStarted, RuntimeError):  # ``RuntimeError``: no thread to read it with
             return HostAnswer("ssh could not be started")
         if answer.problem is not None:
             return HostAnswer(answer.problem)
         if reason is not None:
-            return HostAnswer("it did not answer in time")
+            stopped = self.checks.reason()
+            return HostAnswer("it did not answer in time" if stopped is None else stopped)
         if status == SSH_FAILED:
             return HostAnswer("ssh could not connect or log in")
         answer.file.seek(0)

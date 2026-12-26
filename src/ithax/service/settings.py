@@ -56,7 +56,7 @@ async def check_remote(request: Request, state: State) -> RemoteCheck:
     """Ask the host the body names what it can run, over ``ssh``, within 30 s; nothing is
     stored."""
     host = host_to_check(await request.body())
-    target = RemoteTarget(host, state.runs.host_folders)
+    target = RemoteTarget(host, state.runs.host_folders, checks=state.runs.host_checks)
     found = await run_in_threadpool(target.look)
     if found.problem is not None:
         return RemoteCheck(problem=found.problem, cores=None, lacks=[])

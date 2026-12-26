@@ -4,9 +4,12 @@ first on ``PATH``."""
 
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 import ithax
@@ -55,6 +58,20 @@ def test_a_host_that_works_tells_its_processors(client: TestClient) -> None:
 )
 def test_a_host_that_fails_says_why(client: TestClient, destination: str, problem: str) -> None:
     assert ask(client, destination) == {"problem": problem, "cores": None, "lacks": []}
+
+
+def test_a_stopped_service_ends_the_check_and_its_ssh(app: FastAPI, client: TestClient) -> None:
+    runs = app.state.service.runs
+    answers: list[object] = []
+    asking = threading.Thread(target=lambda: answers.append(ask(client, "silent")), daemon=True)
+    asking.start()
+    deadline = time.monotonic() + 20
+    while runs.host_checks.running == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)  # sleep: until the check has started, at most the deadline
+    runs.stop(1.0)
+    assert runs.host_checks.running == 0  # its ssh was killed and reaped before the stop ended
+    asking.join(20)
+    assert answers == [{"problem": "the service is stopping", "cores": None, "lacks": []}]
 
 
 def test_an_engine_of_another_version_there_is_named(

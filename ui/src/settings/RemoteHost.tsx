@@ -2,7 +2,7 @@
  * The remote host on Settings (spec 3 "Remote host"; issue 591): where `remote` runs go, asked
  * whether it can run what this computer can before or after it is saved.
  */
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { RemoteCheck, RemoteHost as Stored } from "../api/types";
 import { plural } from "../components/counts";
@@ -16,12 +16,14 @@ const FIELDS = [
   { key: "folder", label: "Folder there", hint: "for runs while they run: ithax-runs" },
 ] as const;
 
+const EMPTY: Stored = { destination: "", python: "", folder: "" };
+
 /** What a host's answer means. */
 export function checkText({ problem, cores, lacks }: RemoteCheck): string {
   if (problem !== null) {
     return `The host cannot run models: ${problem}. "ssh" to it must work without a prompt, and it needs this version of Ithax.`;
   }
-  const size = `The host works, with ${plural(cores ?? 1, "processor")}.`;
+  const size = `The host can run models, with ${plural(cores ?? 1, "processor")}.`;
   return lacks.length === 0
     ? size
     : `${size} It cannot run models of ${lacks.join(", ")}: that engine is not there, or in another version.`;
@@ -36,18 +38,28 @@ export function RemoteHost({
 }: {
   client: ApiClient;
   saved: Stored | null;
-  /** The host that runs go to until the service restarts. */
-  inUse: string | null;
+  /** The host that runs go to until the service restarts; `undefined` while it is not known. */
+  inUse: string | null | undefined;
   busy: boolean;
   onSave: (host: Partial<Stored> | null) => void;
 }) {
   const id = useId();
-  const [typed, setTyped] = useState<Stored>(saved ?? { destination: "", python: "", folder: "" });
+  const [typed, setTyped] = useState<Stored>(saved ?? EMPTY);
   const check = usePendingRequest();
   const [checked, setChecked] = useState<{ host: string; result: ApiResult<RemoteCheck> } | null>(
     null,
   );
   const destination = useRef<HTMLInputElement>(null);
+  // A saved host is shown as it was stored, its defaults filled in; the fields stay, so that the
+  // keyboard keeps its place, which goes to the first of them with "Remove the host".
+  const stored = useRef(saved);
+  useEffect(() => {
+    const before = stored.current;
+    if (JSON.stringify(before) === JSON.stringify(saved)) return;
+    stored.current = saved;
+    setTyped(saved ?? EMPTY);
+    if (saved === null) destination.current?.focus();
+  }, [saved]);
   /** The host as typed; a field left empty takes the service's default. */
   const host = Object.fromEntries(
     Object.entries(typed)
@@ -145,13 +157,17 @@ export function RemoteHost({
   );
 }
 
-/** Which host runs go to now, and which after the next start. */
-export function hostText(saved: Stored | null, inUse: string | null): string {
+const FROM_THE_NEXT_START = "What is saved here is used from the next start of the engine service.";
+
+/** Which host runs go to now, and which after the next start. The service tells only the name of
+ * the one in use, so a changed Python or folder is never said to be used already. */
+export function hostText(saved: Stored | null, inUse: string | null | undefined): string {
+  if (inUse === undefined) return FROM_THE_NEXT_START;
   const next = saved?.destination ?? null;
   if (next === inUse) {
     return next === null
-      ? "A saved host is used from the next start of the engine service."
-      : `Runs can go to ${next}: choose it beside Run.`;
+      ? FROM_THE_NEXT_START
+      : `Runs can go to ${next}: choose it beside Run. ${FROM_THE_NEXT_START}`;
   }
   const now = inUse === null ? "no host" : inUse;
   return `Until the engine service starts again, ${now} is used; then ${next ?? "none"}.`;
