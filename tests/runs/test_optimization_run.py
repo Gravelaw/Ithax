@@ -164,6 +164,7 @@ def test_a_local_run_of_the_product_mix_writes_the_full_run_folder(tmp_path: Pat
                 "changes": [{"constraint": "demand", "from": 100.0, "to": 45.0}],
                 "in_all": 1,
                 "smallest": True,
+                "no_whole_number": [],
             },
         ),
         (
