@@ -4,27 +4,29 @@ Adapters are Python entry points in group ``ithax.engines``, each naming a class
 implements ``EngineAdapter``; the product's own adapters are registered the same way in
 its ``pyproject.toml`` (confirmed by ``docs/research/spec-1-plugin-mechanisms.md``).
 
-``load_adapters`` lists the entry points without importing them, then loads each inside a
-guard. Left out and logged, never fatal:
+``discover`` lists the entry points without importing them, then loads each inside a guard.
+Left out, never fatal, each with an E103 issue that names its package and a line in the log
+(#816):
 
+- an extension (an entry point of another package) that takes the name of one of the
+  product's engines, without importing it;
 - every entry point whose name is shared with another, without importing either;
 - one that fails to import, whose object cannot be created with no arguments, whose
   object does not provide the ``EngineAdapter`` members (with ``name`` and ``version`` as
   text), whose ``capabilities()`` fails or does not return ``Capabilities`` or
   gives its domains as one text, or whose ``name`` differs from its entry-point name;
-- two adapters that give a component type the same name and have no domain in common:
-  ``GET /v1/schema`` describes the types by name alone, so one of the two would be lost
-  (#580). Two engines of one domain describe the same types, and both stay.
+- one that gives a domain or a component type that Ithax does not have, or describes a type
+  otherwise than the catalogue does: a model of it would fail while it loads, and
+  ``GET /v1/schema`` describes the types by name alone (#580).
 
 A product adapter imports its engine where it runs, so loading one costs the service no
 engine (#658): an engine that is not installed is found here, by its missing metadata, and
 one that is installed but does not import fails its run (E190); ``ithax.install_check``
 imports each.
 
-``installed_adapters`` runs discovery once per process. ``installed_engines`` turns
-adapters into the model layer's ``InstalledEngine`` records. Every Phase 1 domain has its
-adapter from M5, so a domain no installed adapter handles is E102 (the model layer's
-stand-in for ``optimization`` is gone; AKS-108).
+``installed`` runs discovery once per process, and ``installed_adapters`` gives its adapters.
+``installed_engines`` turns adapters into the model layer's ``InstalledEngine`` records. A
+domain no installed adapter handles is E102.
 ``select_adapter`` picks the adapter for a model's ``domain`` and ``run.engine`` by the
 spec 1 "Top-level keys" rule, with E102 at ``/domain`` or ``/run/engine``.
 """
@@ -34,20 +36,24 @@ from __future__ import annotations
 import functools
 import logging
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import EntryPoint, entry_points
-from itertools import combinations
 from types import MappingProxyType
 
 from ithax.engines.adapter import Capabilities, EngineAdapter
+from ithax.model.catalogue import ALL_TYPES, COMPONENT_TYPES, DOMAINS
 from ithax.model.issues import Issue
 from ithax.model.validation import InstalledEngine, engine_issues
 from ithax.model.validation.engines import DEFAULT_ENGINES
 
 __all__ = [
     "ENTRY_POINT_GROUP",
+    "PRODUCT_ENGINES",
+    "Discovery",
     "Selection",
+    "discover",
+    "installed",
     "installed_adapters",
     "installed_engines",
     "load_adapters",
@@ -60,83 +66,109 @@ ENTRY_POINT_GROUP = "ithax.engines"
 _log = logging.getLogger(__name__)
 
 
-def load_adapters() -> dict[str, EngineAdapter]:
-    """Every installed adapter that loads, by entry-point name, in name order.
+#: The names of the product's own engines, which no extension may take (#816).
+PRODUCT_ENGINES = frozenset({"highs", "mesa", "pysd", "scip", "simpy"})
 
-    Reads the entry points afresh on each call; ``installed_adapters`` keeps the first
-    result for the process.
+
+@dataclass(frozen=True)
+class Discovery:
+    """The adapters found, by entry-point name in name order, and an E103 for each left out."""
+
+    adapters: Mapping[str, EngineAdapter]
+    issues: tuple[Issue, ...]
+
+
+def discover() -> Discovery:
+    """Every installed adapter that loads, and why each other one is left out.
+
+    Reads the entry points afresh on each call; ``installed`` keeps the first result for the
+    process.
     """
-    points = sorted(entry_points(group=ENTRY_POINT_GROUP), key=lambda point: point.name)
-    counts = Counter(point.name for point in points)
-    for name, count in counts.items():
-        if count > 1:
-            values = ", ".join(point.value for point in points if point.name == name)
-            _log.warning(
-                "Engine entry points %r (%s) share one name; all %d are left out.",
-                name,
-                values,
-                count,
-            )
-    loaded = {
-        point.name: found
-        for point in points
-        if counts[point.name] == 1 and (found := _load(point)) is not None
-    }
-    clashing = _clashing({name: found.types for name, found in loaded.items()})
-    return {name: found.adapter for name, found in loaded.items() if name not in clashing}
+    adapters: dict[str, EngineAdapter] = {}
+    issues: list[Issue] = []
+    named: list[EntryPoint] = []
+    for point in sorted(entry_points(group=ENTRY_POINT_GROUP), key=lambda point: point.name):
+        if point.name in PRODUCT_ENGINES and not _is_product(point):
+            issues.append(_left_out([point], "Ithax's own engine has this name"))
+        else:
+            named.append(point)
+    counts = Counter(point.name for point in named)
+    for name in counts:
+        points = [point for point in named if point.name == name]
+        if len(points) > 1:
+            issues.append(_left_out(points, "they share one name"))
+            continue
+        found = _load(points[0])
+        if isinstance(found, Issue):
+            issues.append(found)
+        else:
+            adapters[name] = found
+    return Discovery(MappingProxyType(adapters), tuple(issues))
 
 
-@dataclass(frozen=True)
-class _Types:
-    """The component types an adapter describes, and the domains it has taken for its own."""
-
-    described: frozenset[str]
-    taken: frozenset[str]
+def load_adapters() -> dict[str, EngineAdapter]:
+    """Every installed adapter that loads, by entry-point name, in name order."""
+    return dict(discover().adapters)
 
 
-@dataclass(frozen=True)
-class _Loaded:
-    adapter: EngineAdapter
-    types: _Types
+def _is_product(point: EntryPoint) -> bool:
+    """Whether the entry point is of the product's own package, whatever class it names. One
+    made without a package (a test's) goes by its class."""
+    package = getattr(point, "dist", None)
+    return point.value.startswith("ithax.") if package is None else package.name == "ithax"
 
 
-def _clashing(adapters: Mapping[str, _Types]) -> set[str]:
-    """The adapters that share a component type's name and no domain, after logging each pair."""
-    clashing: set[str] = set()
-    for (name, one), (other_name, other) in combinations(adapters.items(), 2):
-        shared = one.described & other.described
-        if shared and one.taken and other.taken and not one.taken & other.taken:
-            _log.warning(
-                "Engine adapters %r and %r give the component type %r in different domains; "
-                "both are left out.",
-                name,
-                other_name,
-                min(shared),
-            )
-            clashing |= {name, other_name}
-    return clashing
+def _source(point: EntryPoint) -> str:
+    """The package an entry point comes from, with its version, and the class it names."""
+    package = getattr(point, "dist", None)
+    if package is None:
+        return point.value
+    # A package whose metadata names neither gives None for each.
+    return f"{package.name or 'a package without a name'} {package.version or ''}".strip() + (
+        f", {point.value}"
+    )
 
 
-def _load(point: EntryPoint) -> _Loaded | None:
-    """The adapter an entry point names, or ``None`` after logging why it is left out."""
+def _left_out(points: Sequence[EntryPoint], why: str, *, error: bool = False) -> Issue:
+    """E103 for the entry points of one name that are left out, after logging it; with
+    ``error``, the log holds the exception being handled too."""
+    sources = "; ".join(_source(point) for point in points)
+    own = all(_is_product(point) for point in points)
+    kind = "Ithax's own engine" if own else "The engine extension"
+    message = f"{kind} {points[0].name!r} ({sources}) is left out: {why}."
+    _log.warning("%s", message, exc_info=error)
+    return Issue(
+        "E103",
+        None,
+        "",
+        message,
+        ("Install Ithax again" if own else "Update or uninstall the package")
+        + ", then start Ithax again. The other engines work.",
+    )
+
+
+def _load(point: EntryPoint) -> EngineAdapter | Issue:
+    """The adapter an entry point names, or why it is left out."""
     try:
         adapter = point.load()()
         problem = _problem(point, adapter)
         if problem is None:
             assert isinstance(adapter, EngineAdapter)  # _problem checked it
-            capabilities = adapter.capabilities()
-            names, domains = capabilities.component_types, capabilities.domains
-            return _Loaded(adapter, _Types(frozenset(names), frozenset(domains)))
+            return adapter
+    except KeyboardInterrupt:  # the user's
+        raise
+    except BaseException as error:  # sys.exit() in a module, a panic in a Rust one
+        return _left_out([point], f"it failed to load ({_said(error)})", error=True)
+    return _left_out([point], problem)
+
+
+def _said(error: BaseException) -> str:
+    """An extension's error in words, cut at 500 characters; its own ``__str__`` may fail too."""
+    try:
+        said = f"{type(error).__name__}: {error}"
+        return said if len(said) <= 500 else f"{said[:500]}..."
     except Exception:
-        _log.warning(
-            "Engine entry point %r (%s) failed to load and is left out.",
-            point.name,
-            point.value,
-            exc_info=True,
-        )
-        return None
-    _log.warning("Engine entry point %r (%s) is left out: %s.", point.name, point.value, problem)
-    return None
+        return type(error).__name__
 
 
 def _problem(point: EntryPoint, adapter: object) -> str | None:
@@ -152,19 +184,37 @@ def _problem(point: EntryPoint, adapter: object) -> str | None:
     capabilities = adapter.capabilities()
     if not isinstance(capabilities, Capabilities):
         return "its capabilities() does not return Capabilities"
-    # ``("process")`` is text, which reads as the domains "p", "r", "o" and so on.
-    if isinstance(capabilities.domains, str):
-        return "its domains are one text, not a tuple of them"
+    return _unknown(capabilities)
+
+
+def _unknown(capabilities: Capabilities) -> str | None:
+    """What ``capabilities`` gives that Ithax does not have, or ``None``."""
+    if not capabilities.domains:
+        return "it gives no domain"
+    known = [name for domain in capabilities.domains for name in COMPONENT_TYPES.get(domain, {})]
+    for domain in capabilities.domains:
+        if domain not in DOMAINS:
+            return f"Ithax has no domain {domain!r}"
+    for name, block in capabilities.component_types.items():
+        if name not in known:
+            return f"its domains have no component type {name!r}"
+        if block != ALL_TYPES[name]:
+            return f"it describes the component type {name!r} otherwise than Ithax does"
     return None
 
 
 @functools.cache
-def installed_adapters() -> Mapping[str, EngineAdapter]:
-    """The installed adapters, discovered on the first call and kept for the process.
+def installed() -> Discovery:
+    """What discovery found on the first call, kept for the process.
 
     An engine installed later is found after a restart (spec 1 "Engine contract").
     """
-    return MappingProxyType(load_adapters())
+    return discover()
+
+
+def installed_adapters() -> Mapping[str, EngineAdapter]:
+    """The installed adapters (``installed``)."""
+    return installed().adapters
 
 
 def installed_engines(

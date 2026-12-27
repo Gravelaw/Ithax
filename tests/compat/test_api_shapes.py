@@ -111,6 +111,7 @@ def responses(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Js
         ok("get-system", client.get("/v1/system"))
         ok("get-settings", client.get("/v1/settings"))
         ok("get-engines", client.get("/v1/engines"))
+        ok("get-engine-problems", client.get("/v1/engines/problems"))
         ok("get-schema-component-server", client.get("/v1/schema/components/server"))
         ok("get-calculators", client.get("/v1/calculators"))
         example = {"action": {"time": "extra"}}

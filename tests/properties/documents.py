@@ -1125,21 +1125,19 @@ EXEMPT: dict[str, str] = {
     **dict.fromkeys(
         (
             "ithax.engines.agent.adapter:_input",
-            "ithax.engines.agent.adapter:MesaAdapter.run",
             "ithax.engines.nonlinear.adapter:ScipAdapter._solved",
             "ithax.engines.nonlinear.adapter:ScipAdapter.run",
-            "ithax.engines.system_dynamics.adapter:PysdAdapter.run",
+            "ithax.engines.stepped_adapter:SteppedAdapter.run",
         ),
         _WORKER,
     ),
     **dict.fromkeys(
         (
-            "ithax.engines.agent.adapter:MesaAdapter.collect",
             "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
             "ithax.engines.optimize.adapter:HighsAdapter.collect",
             "ithax.engines.run_tables:read_run_table",
             "ithax.engines.run_tables:RunTables.parts",
-            "ithax.engines.system_dynamics.adapter:PysdAdapter.collect",
+            "ithax.engines.stepped_adapter:SteppedAdapter.collect",
         ),
         _COLLECT,
     ),
