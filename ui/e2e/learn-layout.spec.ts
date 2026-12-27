@@ -34,6 +34,9 @@ async function settingShown(page: Page, title: string, heading: string): Promise
   if (name === undefined) return;
   const field = page.locator(`[data-setting="${name}"] > *`).first();
   await expect(field, `${title}: ${heading}`).toBeInViewport();
+  // However many lines the card's words take, the settings below it keep their room.
+  const room = (await page.locator(".side-panel").boundingBox())?.height ?? 0;
+  expect(room, `${title}: ${heading}`).toBeGreaterThanOrEqual(44);
 }
 
 /** At least two of the exercise's choices are whole without scrolling the card (#697). */
