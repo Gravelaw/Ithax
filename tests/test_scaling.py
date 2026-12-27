@@ -200,6 +200,31 @@ def _components(kind: str, params: dict[str, Any]) -> Grown:
     return grown
 
 
+def _one_crew(count: int) -> bytes:
+    """As many servers with one pool as blocks in the line that they all feed (#810)."""
+    model = _valid("model text")
+    crew = {"id": "crew", "type": "resource_pool", "params": {"capacity": 1}}
+    service = {"dist": "constant", "value": "1 min"}
+    model["components"] += [
+        crew,
+        *(
+            {
+                "id": f"s{n}",
+                "type": "server",
+                "params": {"capacity": 1, "service": service, "pool": "crew"},
+            }
+            for n in range(count)
+        ),
+        *({"id": f"q{n}", "type": "queue", "params": {"capacity": 1}} for n in range(count)),
+    ]
+    model["connections"] += [
+        *({"from": f"s{n}.out", "to": "q0.in"} for n in range(count)),
+        *({"from": f"q{n}.out", "to": f"q{n + 1}.in"} for n in range(count - 1)),
+        {"from": f"q{count - 1}.out", "to": "exit.in"},
+    ]
+    return as_json(model)
+
+
 _SHIFT = {"start": "0 h", "end": "8 h", "capacity": -1}
 _PIECE = {"start": "0 h", "end": "8 h", "rate": "-1 1/h"}
 _schedules = _components("schedule", {"target": "till", "period": "24 h", "shifts": [_SHIFT]})
@@ -427,6 +452,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
         "auxiliaries and scenarios": (_auxiliaries, 60),
         "one long expression": (_long_expression, 200),
         "repeated keys": (_repeated_keys, 200),
+        "servers with one pool": (_one_crew, 100),
         "a branch's connected routes": (functools.partial(_branch, connected=True), 60),
         "a branch's open routes": (functools.partial(_branch, connected=False), 60),
         "a branch's unknown weights": (

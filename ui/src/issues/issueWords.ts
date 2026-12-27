@@ -614,6 +614,18 @@ const SENTENCES: Readonly<Record<string, Write>> = {
   }),
   W210: ofNumbers,
   W212: ofNumbers,
+  W213: (said) => {
+    const after = namedAfter(said, "next block, and");
+    if (after === null) return null;
+    const { owner, value } = said;
+    const [, units, shifts] =
+      /'capacity' of (\S+) or more(, its shifts too)?/.exec(said.issue.hint ?? "") ?? [];
+    const more = units === undefined ? "" : ` to ${units}`;
+    return {
+      text: `Items can stop for ever at ${owner}: a finished one keeps its ${value} while it waits for room, and ${after} needs ${value} too.`,
+      hint: `Clear the Queue capacity of ${after}, so that items can always wait there, or raise the Capacity of ${value}${more}${shifts === undefined ? "" : ", and that of its shifts"}.`,
+    };
+  },
   W211: () => ({
     text: "Other plans are just as good; this is one of them.",
     hint: "To prefer one, add a small cost or a limit that tells them apart.",

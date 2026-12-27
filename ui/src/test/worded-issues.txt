@@ -487,6 +487,15 @@ E523 /objective/expression
 E122 /components/3/params/order_quantity
   service: Component 'shelf' is missing the required setting 'order_quantity', or 'order_up_to' in its place.
   screen:  Say how much shelf orders: give an Order quantity, or an Order up to.
+W213 /components/1/params/pool
+  service: A finished item at 'till' keeps its unit of 'clerk', its 'pool', until there is room at the next block, and 'desk', which can be full, needs a unit of the same pool: once the pool's one unit is kept like this, no item moves again.
+  screen:  Items can stop for ever at till: a finished one keeps its clerk while it waits for room, and desk needs clerk too. Clear the Queue capacity of desk, so that items can always wait there, or raise the Capacity of clerk to 2.
+W213 /components/1/params/pool
+  service: A finished item at 'till' keeps its unit of 'clerk', its 'pool', until there is room at the next block, and 'desk', which can be full, needs a unit of the same pool: once the pool's one unit is kept like this, no item moves again.
+  screen:  Items can stop for ever at till: a finished one keeps its clerk while it waits for room, and desk needs clerk too. Clear the Queue capacity of desk, so that items can always wait there, or raise the Capacity of clerk to 2, and that of its shifts.
+W206 /components/5/params/shifts
+  service: The 'capacity' of 'clerk' is 2, but the 'shifts' of schedule 'rota' put at most 1 to work, so the rest never work.
+  screen:  The shifts of rota never put every unit to work. Raise their capacity, or lower that of the block they are for.
 E550 /components
   service: There is nothing to plan yet: 'components' needs a depot, a stop and a vehicle.
   screen:  There is nothing to plan yet: add a depot, a stop and a vehicle.

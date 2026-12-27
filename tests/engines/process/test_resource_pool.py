@@ -11,6 +11,7 @@ from collections.abc import Generator
 from itertools import pairwise
 from typing import Any
 
+import pytest
 import simpy
 from conftest import (
     ContextMaker,
@@ -35,6 +36,7 @@ from ithax.engines.process.translate import engine_input
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.loading import load_document
 from ithax.model.streams import generator_for
+from ithax.model.validation import locking_pool_issues
 
 
 def source(name: str = "arrivals", interarrival: str = "60 s", **settings: Any) -> dict[str, Any]:
@@ -401,3 +403,130 @@ def test_a_pool_with_no_capacity_over_the_period_has_no_utilization(
     assert metrics["till.wait.mean"] != metrics["till.wait.mean"]  # no service started
     assert metrics["till.queue_length.mean"] == 1.0
     assert series_of_model(model)["staff.utilization"] == [(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)]
+
+
+EXPONENTIAL = {"dist": "exponential", "mean": "3 min"}
+
+
+@pytest.mark.parametrize(
+    ("triage", "exam", "units"), [(2, 1, 1), (3, 1, 2), (2, 1, 2), (2, 2, 1), (3, 2, 1), (3, 2, 2)]
+)
+def test_a_pool_locks_the_model_where_w213_says_so(
+    make_model: ModelMaker, triage: int, exam: int, units: int
+) -> None:
+    """#810, from the council's clinic: triage and an exam room without a place to wait share
+    the staff, who are busy 0.75 of the time or less. With W213 every unit ends up kept by an
+    item that waits for the exam room, and nothing leaves in the last 500 of 3,000 h; with one
+    unit more, or as many exam rooms as triage desks, or a queue without limit, items go on."""
+
+    def left(**room: Any) -> tuple[bool, float]:
+        rooms = [server("triage", triage, pool="staff"), server("exam", exam, pool="staff", **room)]
+        for each in rooms:
+            each["params"]["service"] = EXPONENTIAL
+        arrivals = source(interarrival="1 min")
+        arrivals["params"]["interarrival"] = {**EXPONENTIAL, "mean": f"{8 / units} min"}
+        line = [("arrivals.out", "triage.in"), ("triage.out", "exam.in"), ("exam.out", "exit.in")]
+        parts = [arrivals, *rooms, pool(units), sink()]
+        model = make_model(parts, line, length="3000 h", warmup="2500 h")
+        return bool(locking_pool_issues(model)), metrics_of_model(model)["exit.count"]
+
+    warned, count = left(queue_capacity=0)
+    assert warned == (units < triage - exam + 1)
+    assert (count == 0) == warned
+    warned, count = left()
+    assert not warned and count > 1000
+
+
+@pytest.mark.parametrize(
+    ("walk_in", "triage", "units", "enough"),
+    [("source", 1, 1, 2), ("server", 1, 1, 2), ("server", 2, 2, 3)],
+)
+def test_an_item_from_elsewhere_locks_a_pool_that_a_line_alone_does_not(
+    make_model: ModelMaker, walk_in: str, triage: int, units: int, enough: int
+) -> None:
+    """#810 (review): someone who walks into the exam room takes the place that triage's own
+    item would have, and asks for the staff after triage's next item has."""
+
+    def left(staff: int) -> tuple[bool, float]:
+        desks = [
+            server("triage", triage, pool="staff"),
+            server("exam", 1, pool="staff", queue_capacity=0),
+        ]
+        parts = [source(), source("walk_ins"), *desks, pool(staff), sink()]
+        line = [("arrivals.out", "triage.in"), ("triage.out", "exam.in"), ("exam.out", "exit.in")]
+        if walk_in == "server":
+            parts.append(server("desk", 1))
+            line += [("walk_ins.out", "desk.in"), ("desk.out", "exam.in")]
+        else:
+            line.append(("walk_ins.out", "exam.in"))
+        for part in parts:
+            if part["type"] == "server":
+                part["params"]["service"] = EXPONENTIAL
+            if part["type"] == "source":
+                part["params"]["interarrival"] = {**EXPONENTIAL, "mean": "15 min"}
+        model = make_model(parts, line, length="3000 h", warmup="2500 h")
+        return bool(locking_pool_issues(model)), metrics_of_model(model)["exit.count"]
+
+    assert left(units) == (True, 0)
+    warned, count = left(enough)
+    assert not warned and count > 1000
+
+
+def test_staff_kept_off_by_their_shifts_do_not_count(make_model: ModelMaker) -> None:
+    """#810 (review): two staff of whom one is ever on shift lock as one does."""
+
+    def left(on_shift: int) -> tuple[bool, float]:
+        rooms = [
+            server("triage", 2, pool="staff"),
+            server("exam", 1, pool="staff", queue_capacity=0),
+        ]
+        for each in rooms:
+            each["params"]["service"] = EXPONENTIAL
+        arrivals = source()
+        arrivals["params"]["interarrival"] = {**EXPONENTIAL, "mean": "10 min"}
+        shifts = [{"start": "0 h", "end": "24 h", "capacity": on_shift}]
+        rota = {"id": "rota", "type": "schedule", "params": {"target": "staff", "shifts": shifts}}
+        line = [("arrivals.out", "triage.in"), ("triage.out", "exam.in"), ("exam.out", "exit.in")]
+        parts = [arrivals, *rooms, pool(2), rota, sink()]
+        model = make_model(parts, line, length="3000 h", warmup="2500 h")
+        return bool(locking_pool_issues(model)), metrics_of_model(model)["exit.count"]
+
+    assert left(1) == (True, 0)
+    warned, count = left(2)
+    assert not warned and count > 1000
+
+
+def test_two_lines_that_join_on_the_way_lock_a_pool(make_model: ModelMaker) -> None:
+    """#810 (review): the desk's items take the staff while a room that opens goes to one that
+    waited in the hall, which holds no staff and asks after them."""
+
+    def left(staff: int) -> tuple[bool, float]:
+        parts = [
+            source(),
+            source("others"),
+            server("triage", 1, pool="staff"),
+            {"id": "hall", "type": "queue", "params": {"capacity": 2}},
+            server("desk", 2, pool="staff"),
+            server("exam", 2, pool="staff", queue_capacity=0),
+            pool(staff),
+            sink(),
+        ]
+        for part in parts:
+            if part["type"] == "server":
+                part["params"]["service"] = EXPONENTIAL
+            if part["type"] == "source":
+                part["params"]["interarrival"] = {**EXPONENTIAL, "mean": "8 min"}
+        line = [
+            ("arrivals.out", "triage.in"),
+            ("triage.out", "hall.in"),
+            ("hall.out", "exam.in"),
+            ("others.out", "desk.in"),
+            ("desk.out", "exam.in"),
+            ("exam.out", "exit.in"),
+        ]
+        model = make_model(parts, line, length="3000 h", warmup="2500 h")
+        return bool(locking_pool_issues(model)), metrics_of_model(model)["exit.count"]
+
+    assert left(2) == (True, 0)
+    warned, count = left(4)
+    assert not warned and count > 1000

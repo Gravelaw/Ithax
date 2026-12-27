@@ -29,6 +29,7 @@ from ithax.model.validation import (
     failure_capacity_issues,
     flow_rates,
     load_issues,
+    locking_pool_issues,
     meaning_pass,
     shift_capacity_issues,
     unreachable_issues,
@@ -144,6 +145,7 @@ GROUPS: list[Callable[[Model], list[Issue]]] = [
     clipping_issues,
     failure_capacity_issues,
     empty_model_issues,
+    locking_pool_issues,
 ]
 
 
@@ -152,7 +154,9 @@ def test_the_coffee_shop_raises_no_warning(group: Callable[[Model], list[Issue]]
     assert group(built(coffee())) == []
 
 
-@pytest.mark.parametrize("code", ["W200", "W201", "W202", "W203", "W204", "W206", "W208", "W209"])
+@pytest.mark.parametrize(
+    "code", ["W200", "W201", "W202", "W203", "W204", "W206", "W208", "W209", "W213"]
+)
 def test_a_warning_fixture_loads_with_its_warning_and_no_error(code: str) -> None:
     """Spec 1 "Validation issues": warnings do not block a run, so the model loads."""
     fixtures = sorted(FIXTURES.glob(f"{code}_*.json"))
