@@ -45,11 +45,14 @@ from ithax.engines.optimize.solver import (
 from ithax.engines.optimize.values import NOISE_ULPS, clean
 from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
 
-__all__ = ["MOST_CUT", "MOST_NAMED", "ROUNDED", "SECONDS", "why"]
+__all__ = ["BUILD_S", "MOST_CUT", "MOST_NAMED", "ROUNDED", "SECONDS", "why"]
 
 #: The most time that the reasons take, and what each solve may (proposed; also within the
 #: run's own time).
 SECONDS = 10.0
+#: The seconds that building a program takes at most for each of its numbers, three times what
+#: was measured on a busy machine.
+BUILD_S = 5e-5
 #: The most limits that are cut down, a solve for each.
 MOST_CUT = 100
 #: The most changes and decisions that are named, and the most bounds.
@@ -70,12 +73,10 @@ def why(
     *,
     options: Mapping[str, object] | None = None,
     stop: Callable[[], bool] = lambda: False,
-    took: float = 0.0,
 ) -> dict[str, Any] | None:
     """Why ``program``, which ended with ``status``, has no plan (module docstring); ``None``
-    for any other status. ``options`` are those of its solve, which took ``took`` seconds: no
-    further solve starts with less than three times that left, since the time that it takes to
-    build one has no limit."""
+    for any other status. ``options`` are those of its solve. A solve starts only with the time
+    left to build it, which has no limit of its own (``BUILD_S``)."""
     ends = time.monotonic() + SECONDS
     deadline = (options or {}).get(DEADLINE)
     if isinstance(deadline, float):
@@ -83,7 +84,7 @@ def why(
 
     def ask(asked: LinearProgram) -> Outcome | None:
         left = ends - time.monotonic()
-        if stop() or left <= 3 * took:
+        if stop() or left <= BUILD_S * _numbers(asked):
             return None
         try:
             return solve(asked, options=capped(options or {}, left), stop=stop, probe=False)
@@ -96,6 +97,12 @@ def why(
         return None
     away = _runs_away(program, ask)
     return {"runs_away": away and away[:MOST_NAMED], "in_all": len(away or ())}
+
+
+def _numbers(program: LinearProgram) -> int:
+    """How many decisions, limits and coefficients ``program`` has."""
+    rows = program.constraints
+    return len(program.variables) + len(rows) + sum(len(row.linear) for row in rows)
 
 
 def _infeasible(program: LinearProgram, ask: _Solve) -> dict[str, Any]:
@@ -265,10 +272,12 @@ def _bounds(
             terms[name].append(float(coefficient) * loosened.duals[row.id])
     sums = {name: math.fsum(parts) for name, parts in terms.items()}
     least = _NOISE * max((abs(part) for parts in terms.values() for part in parts), default=0.0)
+    given = {item.id: {"lower": item.lower, "upper": item.upper} for item in alone.variables}
     sides = {
-        name: "upper" if total > 0 else "lower"
+        name: side
         for name, total in sums.items()
-        if abs(total) > least
+        for side in ("upper" if total > 0 else "lower",)
+        if abs(total) > least and given[name][side] is not None
     }
     held = tuple(
         replace(

@@ -1412,7 +1412,8 @@ AWAY = [{"variable": "x", "direction": "up"}, {"variable": "y", "direction": "do
         (  # all of a number that is to be typed in
             "infeasible",
             reason(changes=[{"constraint": "need", "from": 700, "to": 571.428571428571}], in_all=1),
-            "No plan keeps every limit. A change that allows a plan: lower need from 700 to "
+            "No plan keeps every limit. No small set of limits that rule each other out was "
+            "found. A change that allows a plan: lower need from 700 to "
             "571.428571428571.",
         ),
         (
@@ -1420,16 +1421,18 @@ AWAY = [{"variable": "x", "direction": "up"}, {"variable": "y", "direction": "do
             reason(),
             "No plan keeps every limit. No small set of limits that rule each other out was found.",
         ),
-        (  # a whole-number plan: no claim of a conflict
+        (
             "infeasible",
             reason(changes=TWO, in_all=2),
-            "No plan keeps every limit. A change that allows a plan: lower order from 50 to 45 "
-            "and raise labour from 450 to 1,500.",
+            "No plan keeps every limit. No small set of limits that rule each other out was "
+            "found. A change that allows a plan: lower order from 50 to 45 and raise labour "
+            "from 450 to 1,500.",
         ),
         (
             "infeasible",
             reason(changes=TWO, in_all=9, smallest=True),
-            "No plan keeps every limit. The least change that allows a plan: lower order from "
+            "No plan keeps every limit. No small set of limits that rule each other out was "
+            "found. The least change that allows a plan: lower order from "
             "50 to 45, raise labour from 450 to 1,500 and change 7 more limits.",
         ),
         (
@@ -1498,6 +1501,20 @@ def test_a_goal_without_limit_names_the_decisions_without_a_bound(
     opening = "The goal can be improved without limit: a bound or a limit is missing."
     assert (found.severity, found.text) == ("warning", opening + said)
     assert found.evidence == {"status": "unbounded", **evidence}
+
+
+def test_no_conflict_is_spoken_of_in_a_whole_number_plan() -> None:
+    """#826: none is ever looked for."""
+
+    def change(document: dict[str, Any]) -> None:
+        document["variables"][0]["type"] = "integer"
+
+    run = read_run("optimization_result_program", change)
+    why = reason(changes=CHANGES, in_all=1)
+    run[0].update({"status": "infeasible", **NO_PLAN, "why": why})
+    assert program_finding(run[0], run).text == (
+        "No plan keeps every limit. A change that allows a plan: lower order from 50 to 45."
+    )
 
 
 def test_a_decision_below_0_without_a_lower_bound_is_said() -> None:

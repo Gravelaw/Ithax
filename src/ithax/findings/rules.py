@@ -1391,7 +1391,7 @@ def _part_text(variable: str, factor: float | str) -> str:
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     status = summary["status"]
     if status == "infeasible":
-        return [_no_plan(summary.get("why"))]
+        return [_no_plan(model, summary.get("why"))]
     if status == "unbounded":
         return [_no_limit(model, summary.get("why"))]
     assert model.program is not None and model.declared is not None
@@ -1440,10 +1440,11 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 
 
-def _no_plan(why: Mapping[str, Any] | None) -> Finding:
+def _no_plan(model: Model, why: Mapping[str, Any] | None) -> Finding:
     """That no plan keeps every limit, with the limits in conflict and the least change that
     allows one, as far as the engine found them (#826; ``ithax.engines.optimize.why``). ``None``
     for a run from before, and for SCIP, which does not look."""
+    assert model.declared is not None
     text = "No plan keeps every limit."
     if why is None:
         return Finding("optimization_result", "warning", None, None, text, {"status": "infeasible"})
@@ -1453,7 +1454,7 @@ def _no_plan(why: Mapping[str, Any] | None) -> Finding:
         text += f" No whole number is within {what}: {_some(hollow)}."
     elif conflict is not None:
         text += _conflict_text(conflict)
-    elif changes is None:
+    elif all(item.type == "continuous" for item in model.declared.variables):
         text += " No small set of limits that rule each other out was found."
     if changes:
         least = (

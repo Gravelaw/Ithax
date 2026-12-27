@@ -772,7 +772,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   Other values are not rounded; the interface chooses the display.
   For `infeasible` and `unbounded`, `objective` is `null` and `variables` and `constraints` are empty objects: an unbounded program has no optimum to report.
 - **No plan** (#826, M21c; `docs/decisions/2026-12-27-why-there-is-no-plan.md`).
-  On HiGHS a run without a plan has `why` in its `summary.json`, looked for in at most 10 seconds (proposed) and within the run's own time; what was not found is `null`.
+  On HiGHS a run without a plan has `why` in its `summary.json`, looked for in about 10 seconds (proposed) and within the run's own time; what was not found is `null`.
   A run on SCIP has none.
   For `infeasible` it is `{conflict, changes, in_all, smallest, no_whole_number}`.
   `changes` is the least change of the limits that allows a plan, `{constraint, from, to}` for the first 100 of `in_all`: every limit may be missed, and the sum of the misses, each as a share of its limit's number, is made as small as can be; each `to` has few digits, which add at most a ten-thousandth of the change, or for `==` all 15, and is checked to allow the plan, and `smallest` says that no smaller sum exists but for that rounding.

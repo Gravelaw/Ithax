@@ -21,7 +21,7 @@ A run past its time limit fails, and its answer, found within a second, is lost.
   `getIis` is not used: each limit is left out in turn, and stays out when HiGHS still finds no plan, so that the time and a cancel hold.
   Of more than 100 limits nothing is named: a longer list tells a reader nothing.
 - A conflict is named only once a separate solve of those limits alone has found no plan.
-- The reasons take at most 10 seconds, within the run's own time.
+- The reasons take about 10 seconds, within the run's own time.
 
 ## Consequences
 

@@ -168,9 +168,11 @@ def test_what_is_said_of_random_programs_holds() -> None:
         named = found["conflict"]["constraints"]
         rows = [row for row in asked.constraints if row.id in named]
         assert solve(replace(asked, constraints=tuple(rows))).status == "infeasible"
+        by_id = {item.id: item for item in asked.variables}
         for row in rows:
             fewer = tuple(other for other in rows if other is not row)
             held = {(item["variable"], item["bound"]) for item in found["conflict"]["bounds"]}
+            assert all(getattr(by_id[name], side) is not None for name, side in held)
             loose = tuple(
                 replace(
                     item,
@@ -254,8 +256,11 @@ def test_the_reasons_of_a_model_that_getiis_never_ended_on_keep_to_their_time() 
     assert found is not None and found["changes"] is not None
 
 
-def test_a_solve_that_would_not_end_in_time_is_not_started() -> None:
-    found = why(workshop("continuous"), "infeasible", took=SECONDS)
+def test_a_solve_that_could_not_be_built_in_time_is_not_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(module, "BUILD_S", SECONDS)
+    found = why(workshop("continuous"), "infeasible")
     assert found is not None and found["changes"] is None
 
 
