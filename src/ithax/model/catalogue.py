@@ -456,7 +456,9 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 outputs_from="routes",
                 settings=(
                     SettingSpec("routes", SettingKind.IDENTIFIER, True, many=True, min_items=1),
-                    _word("rule", ("probability", "shortest_queue", "attribute"), None),
+                    _word(
+                        "rule", ("probability", "least_busy", "shortest_queue", "attribute"), None
+                    ),
                     SettingSpec(
                         "weights",
                         SettingKind.OBJECT,
@@ -486,8 +488,9 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 ),
                 metrics=(),
                 description=(
-                    "Sends each item down one of its routes, by probability, to the shortest "
-                    "queue, or by an attribute of the item."
+                    "Sends each item down one of its routes: by probability, to the least busy "
+                    "next block (items waiting or in service for each unit), to the shortest "
+                    "queue (items waiting only), or by an attribute of the item."
                 ),
             ),
             BlockType(

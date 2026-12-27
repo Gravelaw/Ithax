@@ -318,6 +318,8 @@ class Block:
         self.targets: dict[str, Block] = {}
         # Moves of items this block refused, waiting for space, oldest first.
         self.blocked: deque[Callable[[], None]] = deque()
+        # Items that a ``least_busy`` branch has sent here and that are not yet offered.
+        self.coming = 0
         self.configure(settings)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
@@ -365,23 +367,33 @@ class Block:
         without a queue."""
         return 0
 
+    def load(self, ahead: int) -> tuple[float, int]:
+        """What the rule ``least_busy`` compares (spec 2 "Branch rules"; #827) for one more
+        item with ``ahead`` items on their way before it: 0 where it would not wait."""
+        return (0.0, 0)
+
     def send(
         self,
         item: Item,
         target: Block,
         then: Callable[[], None],
         refused: Callable[[], None] | None = None,
+        counted: bool = False,
     ) -> None:
         """Moves ``item`` to ``target`` and runs ``then``, now if ``target`` accepts it,
         otherwise as soon as ``target`` frees space (spec 2 "Blocking"), with ``refused`` run
-        first."""
+        first. With ``counted`` the item is among the ``target``'s ``coming`` until then."""
         transfers = self.context.transfers
+        if counted:
+            target.coming += 1
 
         def move() -> None:
             target.receive(item)
             transfers.run(then)
 
         def offer() -> None:
+            if counted:
+                target.coming -= 1
             if target.accepts():
                 move()
             else:
@@ -913,6 +925,16 @@ class Server(Units):
     def waiting_items(self) -> int:
         return len(self.waiting) + self.reserved
 
+    def load(self, ahead: int) -> tuple[float, int]:
+        """0 with a free unit for the item; otherwise the items for each unit with it, and
+        without a unit, no end and then the items. An item on a failed unit is left out of
+        ``held``, as its unit is of ``available``."""
+        items = len(self.waiting) + self.held + ahead + 1
+        units = self.available
+        if items <= units:
+            return (0.0, 0)
+        return (items / units, 0) if units > 0 else (math.inf, items)
+
     def _note_queue(self) -> None:
         """Records the number waiting when it has changed."""
         waiting = len(self.waiting) + self.reserved
@@ -1270,7 +1292,7 @@ ON_FULL = ("block", "discard")
 
 
 #: The branch rules of spec 2 "Branch rules".
-BRANCH_RULES = ("probability", "shortest_queue", "attribute")
+BRANCH_RULES = ("probability", "least_busy", "shortest_queue", "attribute")
 
 
 class Branch(Block):
@@ -1284,7 +1306,7 @@ class Branch(Block):
         if self.rule not in BRANCH_RULES:
             raise ValueError(f"'{self.id}' has rule {self.rule!r}")
         weights = [float((settings.get("weights") or {}).get(route, 0.0)) for route in self.routes]
-        # Running sums of the weights in route order; ``shortest_queue`` ignores them. The
+        # Running sums of the weights in route order; the other rules ignore them. The
         # weights are divided by the largest first, which keeps every ratio, so that the
         # sum of valid finite weights (two of 1e308) cannot overflow to infinity.
         largest = max(weights)
@@ -1306,9 +1328,11 @@ class Branch(Block):
     def receive(self, item: Item) -> None:
         if self.rule == "attribute":
             route = self._by_attribute(item)
+        elif self.rule == "least_busy":
+            route = self._least_busy()
         else:
             route = self._by_weight() if self.rule == "probability" else self._shortest()
-        self.send(item, self.target(route), _nothing)
+        self.send(item, self.target(route), _nothing, counted=self.rule == "least_busy")
 
     def _by_weight(self) -> str:
         """One draw u in [0, 1): the first route whose running sum of weights exceeds u
@@ -1328,6 +1352,25 @@ class Branch(Block):
     def _shortest(self) -> str:
         """The route whose next block has the fewest waiting items; the earliest on a tie."""
         return min(self.routes, key=lambda route: self.target(route).waiting_items())
+
+    def _least_busy(self) -> str:
+        """The first route on which the item would not wait; otherwise the one with the fewest
+        items for each unit, the earliest on a tie (#827)."""
+        return min(self.routes, key=self._load)
+
+    def _load(self, route: str) -> tuple[float, int]:
+        """The ``load`` of the first block on ``route`` that is no ``queue``, with every item
+        on its way there: in the queues before it, refused by a full one, or sent at this
+        instant and not yet there."""
+        target = self.target(route)
+        ahead = target.coming + len(target.blocked)
+        passed: set[str] = set()
+        while isinstance(target, Queue) and target.id not in passed:
+            passed.add(target.id)
+            ahead += target.held_back()
+            target = target.target("out")
+            ahead += target.coming + len(target.blocked)
+        return target.load(ahead)
 
 
 class Queue(Block):
@@ -1382,6 +1425,15 @@ class Queue(Block):
 
     def waiting_items(self) -> int:
         return len(self.waiting) + len(self._arrivals)
+
+    def held_back(self) -> int:
+        """The items here that are not in the next block's ``blocked`` line, where the queue
+        has one place for all it holds."""
+        return self.waiting_items() - self._stalled
+
+    def load(self, ahead: int) -> tuple[float, int]:
+        """Read only where queues lead round to each other (``Branch._load``)."""
+        return (float(ahead + 1), 0)
 
     def receive(self, item: Item) -> None:
         item.arrived = self.now
@@ -1674,6 +1726,10 @@ class Store(Block):
 
     def waiting_items(self) -> int:
         return len(self.waiting)
+
+    def load(self, ahead: int) -> tuple[float, int]:
+        """0 with a unit in stock for the item; otherwise the items without one."""
+        return (float(max(0, self.waiting_items() + ahead + 1 - self.on_hand)), 0)
 
     def receive(self, item: Item) -> None:
         item.arrived = self.now

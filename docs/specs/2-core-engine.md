@@ -24,7 +24,7 @@ The first two, with the experiment manager, made Phase 1 a complete product.
 | Queue | A waiting line with a discipline (first in first out, last in first out, priority) and optional capacity |
 | Server | A resource that processes items, with capacity and service time |
 | Delay | A fixed or random wait with no resource, such as transport or drying |
-| Branch | Routing by probability, shortest queue or an item's attribute |
+| Branch | Routing by probability, to the least busy next block, by shortest queue or by an item's attribute |
 | Batch, Unbatch | Grouping items and splitting them again |
 | Assemble | Joining items from several inputs into one (format 0.12) |
 | Store | Inventory with a reorder rule |
@@ -114,7 +114,7 @@ Where they differ from the summary above, these win.
 | `source` | `out` | `interarrival` (distribution) or, from format 0.8, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer), `attributes` (object of distributions of plain numbers, by attribute name, format 0.16, see "Attributes") | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
 | `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `wait_target` (time above 0, format 0.23, see "Percentiles"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
 | `delay` | `in`, `out` | `time` (distribution) | Holds each item for the sampled time; no queue, no capacity limit |
-| `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue` or, from format 0.16, `attribute`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute` | Sends each item down one route |
+| `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue`, from format 0.16 `attribute` or, from format 0.23, `least_busy`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute` | Sends each item down one route |
 | `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `wait_target` (time above 0, format 0.23, see "Percentiles"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
 | `batch` | `in`, `out` | `size` (integer), optional `timeout` (time quantity) | Collects `size` items and releases them as one |
 | `unbatch` | `in`, `out` | none | Splits a batch back into its items |
@@ -153,9 +153,19 @@ Rules that apply across blocks:
   A `store` always accepts too (AKS-106): an item that finds no stock waits at the store, and an item that has taken its unit but is refused by the next block keeps the unit and waits at the store, in the order refused, until space frees there.
 - **Branch rules.** `probability` draws from the branch's own stream and picks a route with probability weight/sum of weights.
   `shortest_queue` picks the route whose next block has the fewest waiting items (0 for a block without a queue); ties go to the earliest route in `routes`.
+  `least_busy` (#827) picks the earliest route in `routes` on which the item would not wait; with none, the route with the fewest items for each unit once this item is there, ties to the earliest.
+  It would not wait at a server with a unit free for it, at a store with stock for it, or at any block that has no line; so an item is never sent to wait at one server while another route's server has a free unit.
+  At a server the items are those waiting or holding a unit, those on their way to it, and this one, over the units that may hold an item now.
+  A server without such a unit (closed, off shift or all failed) comes after every other, and among such servers the fewest items decide.
+  An item on a failed unit is not counted, as its unit is not.
+  On their way are the items the server has refused, which wait for space there, and those a `least_busy` branch has sent at this instant.
+  A `queue` is looked through: its items count as on their way to the block behind it, and so on through each queue in a row.
+  At a `store` the items are those without stock, this one included.
+  The route is not changed later, when another server frees; a unit whose item waits for its `pool` counts as any other, and a server whose pool has no unit left still counts as free.
+  The Canvas gives a new branch `least_busy`; `rule` has no default in the file, so a saved model keeps the rule it names and its numbers.
   The route is chosen when the item reaches the branch.
   `probability` draws one number per item, even when only one weight is above 0: a uniform u in [0, 1), and the first route whose running sum of weights, in `routes` order, exceeds u × sum of weights; a route of weight 0 is never chosen.
-  `shortest_queue` draws nothing and ignores `weights`.
+  `shortest_queue` and `least_busy` draw nothing and ignore `weights`.
   A server's waiting items are its queue, not the items on its units; a delay, a branch and a sink count 0.
   Proposed default (AKS-99), owner to confirm.
   A `queue`'s waiting items are every item it holds; a `batch` and an `unbatch` count 0, having no queue (AKS-105, owner to confirm).

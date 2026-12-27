@@ -640,7 +640,7 @@
     "type": "branch",
     "domain": "process",
     "engine": "simpy",
-    "description": "Sends each item down one of its routes, by probability, to the shortest queue, or by an attribute of the item.",
+    "description": "Sends each item down one of its routes: by probability, to the least busy next block (items waiting or in service for each unit), to the shortest queue (items waiting only), or by an attribute of the item.",
     "inputs": ["in"],
     "outputs": [],
     "outputs_from": "routes",
@@ -658,7 +658,7 @@
         "name": "rule",
         "kind": "identifier",
         "required": true,
-        "choices": ["probability", "shortest_queue", "attribute"]
+        "choices": ["probability", "least_busy", "shortest_queue", "attribute"]
       },
       {
         "name": "weights",
