@@ -64,8 +64,17 @@ import { titleOf } from "./notations/fleet/titles";
 import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
+import { sameValue } from "./review";
 import { byLook, isTried } from "./toFillIn";
-import { alongside, isSearched, type ParameterKind, tryChangeEdits, valueIn } from "./tryChange";
+import {
+  alongside,
+  isSearched,
+  type ParameterKind,
+  type Place,
+  sharing,
+  tryChangeEdits,
+  valueIn,
+} from "./tryChange";
 import { UnsetMark } from "./Unset";
 import type { FieldName } from "./waiting";
 
@@ -675,6 +684,12 @@ function ValueField({
   );
 }
 
+/** A setting of any block in words, "capacity of shift 1 of rota". */
+function settingAt(model: Model, { component, segments }: Place): string {
+  const block = components(model).find((item) => item.id === component);
+  return settingWords(block ?? { id: component }, segments);
+}
+
 /**
  * "Try a change" (`canvas-interactions.md` "Trying a change"): a small form asking the value
  * to try and a name for the option; adding it makes the field a parameter and adds a
@@ -719,12 +734,15 @@ function TryChange({
   const experiment = actions.experiment;
   const place = { component: ctx.component.id, segments };
   const others = alongside(ctx.model, place, tried ?? shown(current));
-  const also = joined(
-    others.map((other) => {
-      const block = components(ctx.model).find((item) => item.id === other.component);
-      return settingWords(block ?? { id: other.component }, other.segments);
-    }),
-  );
+  const also = joined(others.map((other) => settingAt(ctx.model, other)));
+  // Settings that change as well, since they use a parameter that the option raises.
+  const shared = others.flatMap((other) => {
+    const users = sharing(ctx.model, other);
+    return users
+      .filter((user) => !others.some((one) => sameValue(one, user)))
+      .map((user) => settingAt(ctx.model, user));
+  });
+  const users = joined([...new Set(shared)]);
   const searched = [value, ...others.map((other) => valueIn(ctx.model, other))].find((one) =>
     isSearched(ctx.model, experiment, one),
   );
@@ -774,7 +792,7 @@ function TryChange({
       <p className="hint" role="status">
         {also === ""
           ? ""
-          : `The option raises ${also} to ${tried ?? shown(current)} too: with either alone, no more would be at work.`}
+          : `The option raises ${also} to ${tried ?? shown(current)} too: the units at work are the smaller of the two.${users === "" ? "" : ` That changes ${users} as well, which uses the same parameter.`}`}
       </p>
       <label htmlFor={`${base}-name`} className="field-label">
         Name for the option

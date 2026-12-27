@@ -33,6 +33,7 @@ import {
   parameterNames,
   parameterOf,
   paramOf,
+  pointer,
   readNumber,
   searchedBy,
   settingEdit,
@@ -61,10 +62,9 @@ export interface Place {
   segments: readonly (string | number)[];
 }
 
-/** The number a capacity counts as: its parameter's, and 1 where it is not given. */
+/** The number a capacity counts as, its parameter's where it has one; `null` for any other. */
 function unitsAt(model: Model, component: Component, segments: Place["segments"]): number | null {
   const value = valueAt(component.params, segments);
-  if (value === undefined) return 1;
   const parameter = paramOf(value);
   const units = parameter === null ? value : parameterOf(model, parameter)?.value;
   return typeof units === "number" ? units : null;
@@ -80,7 +80,7 @@ function shiftsOf(schedule: Component): Place["segments"][] {
  * The capacities that hold back the one at `place` once it is raised to `tried`, which the
  * option raises to the same number: the block's own for a shift that asks for more than it has;
  * for a block, those of its fullest shifts. The shifts with fewer units stay as they are, and so
- * do all where a failure's crew moves to the units off shift, which are then spare (#809).
+ * do all where some units are spare now: off every shift, for a failure's crew to move to (#809).
  */
 export function alongside(model: Model, place: Place, tried: string): Place[] {
   const all = components(model);
@@ -105,19 +105,40 @@ export function alongside(model: Model, place: Place, tried: string): Place[] {
   }
   if (place.segments.length !== 1) return [];
   const crews = targets("failure", component.id).map((item) => valueAt(item.params, ["crew"]));
-  if (crews.some((crew) => crew === undefined || crew === "moves")) return [];
+  const moves = crews.some((crew) => crew === undefined || crew === "moves");
   return targets("schedule", component.id).flatMap((schedule) => {
     const shifts = shiftsOf(schedule).map((segments) => ({
       segments,
       units: unitsAt(model, schedule, segments) ?? 0,
     }));
     const full = Math.min(now, Math.max(0, ...shifts.map(({ units }) => units)));
+    if (moves && full < now) return [];
     return shifts
       .filter(({ units, segments }) => {
         return units > 0 && units >= full && units < wanted && own(schedule, segments);
       })
       .map(({ segments }) => ({ component: schedule.id, segments }));
   });
+}
+
+/** The other settings of the blocks that use the parameter of the setting at `place`. */
+export function sharing(model: Model, place: Place): Place[] {
+  const parameter = paramOf(valueIn(model, place));
+  if (parameter === null) return [];
+  const found: Place[] = [];
+  const look = (component: string, value: unknown, segments: Place["segments"]) => {
+    if (paramOf(value) === parameter) found.push({ component, segments });
+    else if (Array.isArray(value)) {
+      value.forEach((item, at) => void look(component, item, [...segments, at]));
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, item] of Object.entries(value)) look(component, item, [...segments, key]);
+    }
+  };
+  for (const { id, params } of components(model)) look(id, params, []);
+  const own = pointer(place.segments);
+  return found.filter(
+    (other) => other.component !== place.component || pointer(other.segments) !== own,
+  );
 }
 
 /** Whether the search of `experiment` would replace the value tried of `value`, a field's. */
@@ -196,8 +217,7 @@ function linked(
     "parameter",
   );
   names.push(made);
-  // A capacity that is not given counts as 1.
-  edits.push({ edit: "set_parameter", id: made, value: value ?? 1, type: kind });
+  edits.push({ edit: "set_parameter", id: made, value, type: kind });
   edits.push(settingEdit(component, place.segments, { $param: made }));
   return made;
 }

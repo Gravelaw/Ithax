@@ -69,7 +69,7 @@ test("a second oven under a shift is one step, and bakes twice as much", async (
   const form = page.getByRole("form", { name: "Try a change to Capacity" });
   await form.getByRole("textbox", { name: "What value do you want to try?" }).fill("2");
   await expect(form.getByRole("status")).toHaveText(
-    "The option raises capacity of shift 1 of bakers to 2 too: with either alone, no more would be at work.",
+    "The option raises capacity of shift 1 of bakers to 2 too: the units at work are the smaller of the two.",
   );
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   await form.getByRole("textbox", { name: "Name for the option" }).fill("Two ovens");

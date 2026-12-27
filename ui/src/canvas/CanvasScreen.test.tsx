@@ -2239,6 +2239,7 @@ describe("Try a change (AKS-120)", () => {
       type: "schedule",
       params: { target: "till", shifts: [{ start: "6 h", end: "14 h", capacity: 1 }] },
     });
+    const shared = structuredClone(model);
     const { fake, toolbar, user } = renderCanvas({ model });
     await select(user, "till");
     await settled(toolbar);
@@ -2249,7 +2250,7 @@ describe("Try a change (AKS-120)", () => {
     await user.clear(tried);
     await user.type(tried, "2");
     expect(within(form).getByRole("status")).toHaveTextContent(
-      "The option raises capacity of shift 1 of rota to 2 too: with either alone, no more would be at work.",
+      "The option raises capacity of shift 1 of rota to 2 too: the units at work are the smaller of the two.",
     );
     await user.click(within(form).getByRole("button", { name: "Add the option" }));
     await settled(toolbar);
@@ -2257,6 +2258,29 @@ describe("Try a change (AKS-120)", () => {
       set: { tills: 2, rota_shifts_0_capacity: 2 },
     });
     expect(screen.getByText(/which raises capacity of shift 1 of rota too\./)).toBeVisible();
+
+    // A parameter that another block uses too is named: the option changes that block as well.
+    cleanup();
+    shared.parameters = { ...shared.parameters, staff: { value: 1, type: "integer" } };
+    for (const item of shared.components ?? []) {
+      if (item.id === "rota")
+        item.params = { ...item.params, shifts: [{ capacity: { $param: "staff" } }] };
+    }
+    shared.components?.push({
+      id: "grill",
+      type: "server",
+      params: { capacity: { $param: "staff" } },
+    });
+    const second = renderCanvas({ model: shared });
+    await select(second.user, "till");
+    await settled(second.toolbar);
+    await second.user.click(screen.getByRole("button", { name: "Try a change to Capacity" }));
+    const again = screen.getByRole("textbox", { name: "What value do you want to try?" });
+    await second.user.clear(again);
+    await second.user.type(again, "2");
+    expect(
+      screen.getByText(/That changes capacity of grill as well, which uses the same parameter\./),
+    ).toBeVisible();
   });
 
   it("is refused while a write awaits its answer, and says what to do without an experiment", async () => {

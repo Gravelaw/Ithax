@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Model } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
-import { alongside, isSearched, triedValue, tryChangeEdits } from "./tryChange";
+import { alongside, isSearched, sharing, triedValue, tryChangeEdits } from "./tryChange";
 
 const plan = {
   component: "till",
@@ -164,10 +164,8 @@ describe("a capacity that a shift holds back (issue 1035)", () => {
         set: { oven_capacity: 2, rota_shifts_0_capacity: 2 },
       },
     ]);
-    // From the shift, a capacity left out counts as 1.
-    expect(tryChangeEdits(bakery(undefined, [1]), { ...tried, ...shift(0) })).toEqual(
+    expect(tryChangeEdits(bakery(1, [1]), { ...tried, ...shift(0) })).toEqual(
       expect.arrayContaining([
-        { edit: "set_parameter", id: "oven_capacity", value: 1, type: "integer" },
         expect.objectContaining({ set: { rota_shifts_0_capacity: 2, oven_capacity: 2 } }),
       ]),
     );
@@ -179,7 +177,9 @@ describe("a capacity that a shift holds back (issue 1035)", () => {
     ["one that has enough already", bakery(1, [3]), oven, "2", []],
     ["nothing for fewer units", bakery(2, [2]), oven, "1", []],
     ["nothing for no number", bakery(1, [1]), oven, "two", []],
-    ["spare units a crew moves to", bakery(1, [1], "moves"), oven, "2", []],
+    ["spare units a crew moves to", bakery(2, [1], "moves"), oven, "3", []],
+    ["a crew that moves, with none spare", bakery(1, [1], "moves"), oven, "2", [0]],
+    ["one that is not filled in", bakery(1, [undefined, 1]), oven, "2", [1]],
     ["a crew that stays", bakery(1, [1], "stays"), oven, "2", [0]],
     [
       "a parameter that both use",
@@ -195,6 +195,18 @@ describe("a capacity that a shift holds back (issue 1035)", () => {
   it("raises the block for a shift that asks for more, and nothing else for its other settings", () => {
     expect(alongside(bakery(2, [1]), shift(0), "2")).toEqual([]);
     expect(alongside(bakery(2, [2]), shift(0), "3")).toEqual([oven]);
+    expect(alongside(bakery(undefined, [1]), shift(0), "2")).toEqual([]);
     expect(alongside(bakery(2, [2]), { ...oven, segments: ["service", "mean"] }, "3")).toEqual([]);
+  });
+
+  it("finds what else uses the parameter of a setting that it raises", () => {
+    const model = bakery(1, [{ $param: "staff" }, 1]);
+    model.components?.push({
+      id: "grill",
+      type: "server",
+      params: { capacity: { $param: "staff" }, service: { dist: "constant", value: "1 min" } },
+    });
+    expect(sharing(model, shift(0))).toEqual([{ ...oven, component: "grill" }]);
+    expect(sharing(model, shift(1))).toEqual([]);
   });
 });
