@@ -1,1 +1,0 @@
-- 2026-12-27, the Model screen (#627, M33): "In the app" says how stops, vehicles and depots are shown and typed, and the warning no longer says that the interface has none.

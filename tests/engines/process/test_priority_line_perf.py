@@ -5,10 +5,16 @@ and are served at 0 s each; draining them must take well under the cubic time (m
 
 Run with ``taskset -c 0-3 pytest -m perf``. Measured 2026-12-05 on the M19 session's
 machine: about 0.5 s. One drain is so short that the same code took 0.35 to 0.78 s
-(2026-12-25), so the nightly run compares the median of five."""
+(2026-12-25), so the nightly run compares the median of five.
 
+A full garbage collection in a drain also walks what every other test of the process loaded,
+which doubled the time of some of the five drains, at times three (2026-12-27, #1096), so the
+drains run with those objects set aside."""
+
+import gc
 import json
 import time
+from collections.abc import Iterator
 
 import pytest
 from conftest import ContextMaker, recorder
@@ -45,6 +51,16 @@ def drained(context: Context) -> float:
     return elapsed
 
 
+@pytest.fixture
+def others_set_aside() -> Iterator[None]:
+    """The collector leaves alone what was there before the test."""
+    gc.collect()
+    gc.freeze()
+    yield
+    gc.unfreeze()
+
+
+@pytest.mark.usefixtures("others_set_aside")
 def test_a_long_priority_line_drains_quickly(
     make_context: ContextMaker, request: pytest.FixtureRequest
 ) -> None:
