@@ -65,7 +65,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
   An answer that arrives after Home was left opens nothing (the project stays, listed in Recent projects) (review of PR #55).
 - **Where the lesson lives.** The lesson is read from the package (`GET /v1/templates/{tid}`), never copied into the project.
   The step reached is kept with the project as `lesson_step` (`PATCH /v1/projects/{pid}`, spec 3; the configuration folder, not the project folder, holds it), so after a reload Home's card offers "Resume the lesson" in place of "Start the lesson" and opens the project made from the template at that step; "Start the lesson" makes a project only when no available project was made from the template (#97).
-  Opening a project from Recent projects (or making one by "New empty project", "Open a project folder" or the Build form) shows the model without the lesson: opening a project any other way ends the lesson (review of PR #55).
+  Opening a project from Recent projects (or making one by "New empty project", "Open a project" or the Build form) shows the model without the lesson: opening a project any other way ends the lesson (review of PR #55).
   "Exit lesson" ends it, clears the step, and leaves the project as an ordinary project.
 - **Steps.** The interface reads `lesson.md` by the rules of "Template package".
   A step's text is shown as plain paragraphs, with text between backticks as code; nothing else of Markdown is interpreted.

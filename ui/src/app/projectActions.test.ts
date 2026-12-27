@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 const FOLDERS = ["app", "screens"].map((name) => join(__dirname, "..", name));
 const PROJECT_REQUESTS =
-  /\.(listProjects|getTemplate|createProject|openProject|changeProject|removeProject)\(/;
+  /\.(listProjects|getTemplate|createProject|openProject|importProject|changeProject|removeProject)\(/;
 
 describe("project reads and writes", () => {
   it("are made only by projectApi, inside an action of App's queue", () => {

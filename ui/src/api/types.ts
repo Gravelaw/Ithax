@@ -49,6 +49,9 @@ export interface ChangeProject {
 }
 
 /** `POST /v1/projects`. */
+/** What a copy of a registered project is opened as (issue 825). */
+export type CopyWay = "copy" | "replace";
+
 export interface CreateProject {
   name: string;
   domain?: string;

@@ -33,7 +33,8 @@ import {
 } from "../test/runs";
 import { AT_BEST, planHeading } from "./Plan";
 import { neededText } from "./RepeatRuns";
-import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
+import { EXPORT_WAIT, FEEDBACK_URL, ResultsScreen } from "./ResultsScreen";
+import { fileName } from "./save";
 import { linePoints } from "./states";
 import { NO_WARRANTY } from "./summary";
 import { runsNeeded } from "./WatchOut";
@@ -56,7 +57,8 @@ vi.mock("../charts/picture", () => ({
 }));
 
 const saved: { blob: Blob; name: string }[] = [];
-vi.mock("./save", () => ({
+vi.mock("./save", async (original) => ({
+  ...(await original<typeof import("./save")>()),
   saveFile: (blob: Blob, name: string) => {
     saved.push({ blob, name });
   },
@@ -1450,6 +1452,7 @@ describe("exports", () => {
     expect(pages.flatMap(({ fonts }) => fonts).every(({ isEmbedded }) => isEmbedded)).toBe(true);
     vi.unstubAllGlobals();
     await user.click(screen.getByRole("button", { name: "Export project (zip)" }));
+    await user.click(screen.getByRole("button", { name: "Export" }));
     await waitFor(() => expect(saved).toHaveLength(3));
     expect(saved[2]?.name).toBe("Line _ 2.zip");
     expect(fake.requested("GET", "/v1/projects/p1/export")).toHaveLength(1);

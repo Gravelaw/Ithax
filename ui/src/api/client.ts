@@ -19,6 +19,7 @@ import type {
   Calculator,
   ChangeProject,
   ComponentType,
+  CopyWay,
   CreateProject,
   DataFile,
   Edit,
@@ -349,8 +350,17 @@ export class ApiClient {
     return this.request("POST", `/v1/projects/${encodeURIComponent(pid)}/remove`);
   }
 
-  openProject(path: string): Promise<ApiResult<Project>> {
-    return this.request("POST", "/v1/projects/open", { path });
+  openProject(path: string, as?: CopyWay): Promise<ApiResult<Project>> {
+    return this.request("POST", "/v1/projects/open", { path, ...(as === undefined ? {} : { as }) });
+  }
+
+  /** `POST /v1/projects/import` (issue 825): opens the project in the zip `file`; a copy of a
+   * registered one `as` a project of its own or in the place of the other. */
+  importProject(file: Blob, as?: CopyWay): Promise<ApiResult<Project>> {
+    const form = new FormData();
+    form.append("file", file, "project.zip");
+    if (as !== undefined) form.append("as", as);
+    return this.request("POST", "/v1/projects/import", form);
   }
 
   listTemplates(): Promise<ApiResult<Template[]>> {
@@ -564,7 +574,13 @@ export class ApiClient {
   }
 
   /** `GET .../export`: the project folder as a zip (AKS-138). */
-  exportProject(pid: string): Promise<ApiResult<Download>> {
-    return this.download(`/v1/projects/${encodeURIComponent(pid)}/export`);
+  exportProject(
+    pid: string,
+    holds: { data: boolean; runs: boolean } = { data: true, runs: true },
+  ): Promise<ApiResult<Download>> {
+    const without = (["data", "runs"] as const).filter((part) => !holds[part]);
+    const query = without.map((part) => `${part}=false`).join("&");
+    const path = `/v1/projects/${encodeURIComponent(pid)}/export`;
+    return this.download(query === "" ? path : `${path}?${query}`);
   }
 }

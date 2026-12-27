@@ -105,6 +105,6 @@
   <text x="940" y="281" font-family="sans-serif" font-size="14" font-weight="600" fill="#34454C" text-anchor="start">Packing study</text>
   <text x="940" y="299" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Edited 3 Nov</text>
   <text x="928" y="340" font-family="sans-serif" font-size="14" font-weight="400" fill="#1C4286" text-anchor="start">New empty project</text>
-  <text x="928" y="368" font-family="sans-serif" font-size="14" font-weight="400" fill="#1C4286" text-anchor="start">Open a project folder</text>
+  <text x="928" y="368" font-family="sans-serif" font-size="14" font-weight="400" fill="#1C4286" text-anchor="start">Open a project</text>
   <text x="104" y="560" font-family="sans-serif" font-size="12" font-weight="400" fill="#547076" text-anchor="start">Template minutes come from each template.json (spec 4); the ten templates are named in spec 4 but not written yet.</text>
 </svg>
