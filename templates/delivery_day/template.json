@@ -1,0 +1,27 @@
+{
+  "id": "delivery_day",
+  "title": "A day of deliveries",
+  "summary": "A bakery has three vans and six customers, two of them with a set time. Find which van visits whom, and in what order, at the least cost.",
+  "audience": "Business",
+  "concepts": [
+    "vehicle routing",
+    "capacity",
+    "time windows",
+    "best plan found"
+  ],
+  "minutes": 15,
+  "experiment": null,
+  "key_measure": {"metric": "objective", "words": "The day's deliveries cost £…."},
+  "origin": "Written for this project; every possible plan was counted to find the cheapest (docs/research/spec-4-template-sources.md).",
+  "licence": "AGPL-3.0-only",
+  "exercise": {
+    "edits": [
+      {
+        "edit": "set_setting",
+        "id": "van",
+        "path": "/capacity",
+        "value": 12
+      }
+    ]
+  }
+}

@@ -8,7 +8,8 @@ metric names against the model.
 
 ``summary_estimates`` reads a ``summary.json`` dict as one ``Estimate`` per metric name:
 the scenario ``default``'s metrics of a process run (with ``search.best.<variable>`` for a
-search), or ``objective`` and ``variables.<id>`` of an optimization run. ``judge`` applies
+search), ``objective`` and ``variables.<id>`` of an optimization run, or ``ROUTE_MEASURES`` of
+a routing run. ``judge`` applies
 a row's pass rule, spec 2's: ``three_se`` (|mean - value| <= 3 standard errors, the
 standard error being the half-width divided by the t quantile the summary used),
 ``exact`` (equal to four significant figures) and ``sig_figs_4`` (one value equal to four
@@ -28,6 +29,7 @@ from ithax.strict_json import real_in
 
 __all__ = [
     "METHODS",
+    "ROUTE_MEASURES",
     "ROW_KEYS",
     "RUNS",
     "SE_LIMIT",
@@ -51,6 +53,8 @@ METHODS: tuple[Method, ...] = ("three_se", "exact", "sig_figs_4")
 SOURCES: tuple[Source, ...] = ("theory", "benchmark", "recorded")
 #: The model a row is judged on: as written, or after the exercise's edits.
 RUNS: tuple[Run, ...] = ("template", "exercise")
+#: What a routing run is judged by: its cost, its distance and how many routes it has.
+ROUTE_MEASURES = ("objective", "distance", "routes")
 REQUIRED_KEYS = ("metric", "value", "method", "source", "reference")
 ROW_KEYS = (*REQUIRED_KEYS, "run")
 # The largest float: a whole number beyond it cannot be read as one (strict_json.real_in).
@@ -216,6 +220,10 @@ def summary_estimates(summary: Mapping[str, Any]) -> dict[str, Estimate]:
         estimates["objective"] = Estimate(_number(summary["objective"]), None, 1, None)
         for name, value in summary["variables"].items():
             estimates[f"variables.{name}"] = Estimate(_number(value), None, 1, None)
+    if isinstance(summary.get("routes"), list):
+        found = {**summary, "routes": len(summary["routes"])}
+        for name in ROUTE_MEASURES:
+            estimates[name] = Estimate(_number(found[name]), None, 1, None)
     return estimates
 
 
