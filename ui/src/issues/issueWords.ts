@@ -439,15 +439,14 @@ const states: Write = ({ parts, Place, owner, value }) => {
 };
 
 /** The names of a loop, which the service lists with arrows between. */
-const loop: Write = ({ Place, issue, parts }) => {
+const loop: Write = ({ Place, issue }) => {
   const names = [...issue.message.matchAll(/'([^']+)'(?= →|\.)/g)].map(([, name]) => name);
   const others = [...new Set(names)].join(", ");
   return {
     text: `${Place} depends on itself${others === "" ? "" : ` (${others})`}.`,
-    hint:
-      parts[3] === "initial"
-        ? "Give one of these stocks a starting value that does not use the others."
-        : "Put a stock in the loop: its value is known at the start of each step.",
+    hint: /before the first step/.test(issue.message)
+      ? "Give a stock in the loop a starting value that does not use the others."
+      : "Put a stock in the loop: its value is known at the start of each step.",
   };
 };
 

@@ -3295,6 +3295,36 @@
           "hint": "Give each state once."
         }
       ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/2": {
+          "id": "zed",
+          "type": "auxiliary",
+          "params": {
+            "equation": "eliminated"
+          }
+        },
+        "/components/5": {
+          "id": "eliminated",
+          "type": "stock",
+          "params": {
+            "initial": "zed"
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E405",
+          "severity": "error",
+          "component": "zed",
+          "path": "/components/2/params/equation",
+          "message": "The 'equation' of 'zed' needs itself before the first step: 'zed' → 'eliminated' → 'zed'. Nothing on this loop is known before the others.",
+          "hint": "Give one stock on the loop an 'initial' that does not depend on the others."
+        }
+      ]
     }
   ]
 }

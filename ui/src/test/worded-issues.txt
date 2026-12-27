@@ -384,7 +384,7 @@ E150 /components/2/params/initial
   screen:  Initial of eliminated uses the parameter nope, which the model does not have. Add nope to the parameters, or choose another.
 E405 /components/2/params/initial
   service: The 'initial' of 'eliminated' needs itself before the first step: 'eliminated' → 'eliminated'. Nothing on this loop is known before the others.
-  screen:  Initial of eliminated depends on itself (eliminated). Give one of these stocks a starting value that does not use the others.
+  screen:  Initial of eliminated depends on itself (eliminated). Give a stock in the loop a starting value that does not use the others.
 E124 /components/3/params/from
   service: The 'from' setting of 'infusion' names 'nowhere', but no component has that id.
   screen:  From of infusion names nowhere, which the model does not have. Choose another.
@@ -475,3 +475,6 @@ E170 /experiments/0/search/indifference_zone
 E110 /components/0/params/states/3
   service: The state 'susceptible' of 'people' is given twice.
   screen:  people has the state susceptible twice. Rename one of them, or remove it.
+E405 /components/2/params/equation
+  service: The 'equation' of 'zed' needs itself before the first step: 'zed' → 'eliminated' → 'zed'. Nothing on this loop is known before the others.
+  screen:  Equation of zed depends on itself (zed, eliminated). Give a stock in the loop a starting value that does not use the others.
