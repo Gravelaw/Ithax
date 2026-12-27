@@ -8,7 +8,8 @@
  * sent is told with its field and its value.
  */
 import type { ApiResult } from "../api/client";
-import type { Edit, Model } from "../api/types";
+import type { Edit, Issue, Model } from "../api/types";
+import { wordsOf } from "../issues/issueWords";
 import { editsWrite } from "./plans";
 import type { RowKeys } from "./rows";
 import type { Write } from "./session";
@@ -87,10 +88,12 @@ export function stillUnsaved(
   return notices.filter((told) => told !== answered);
 }
 
-/** Why the service refused a write, in its own words. */
+/** Why the service refused a write. */
 export function refusedWhy(result: ApiResult<unknown>): string {
   if (result.kind !== "refused") return "The service did not answer.";
-  return result.issues[0]?.message ?? result.error.message;
+  const { code, message } = result.error;
+  const bare: Issue = { code, message, severity: "error", component: null, path: "", hint: "" };
+  return wordsOf(result.issues[0] ?? bare, null).text;
 }
 
 /** The rows of a plan a field stands in, by place: a decision, a limit, or both for a coefficient. */

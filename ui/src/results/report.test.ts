@@ -49,7 +49,7 @@ describe("the report", () => {
     expect(lines.slice(2, 7)).toEqual([
       "What to watch out for",
       `Not enough runs: ${LINE_FINDINGS[1]?.text}`,
-      "W220 The threshold 'x' is not one of the five.",
+      "The threshold 'x' is not one of the five. (W220)",
       "Findings",
       "None besides the answer above.",
     ]);
@@ -59,11 +59,25 @@ describe("the report", () => {
     expect(lines).toContain("whole model: average items in the system: 12.4, 30 repeat runs");
   });
 
+  it("says a warning in the screen's words, or as the service does where they need the model", () => {
+    const warning = { severity: "warning", component: "rota", path: "/components/5/params/x" };
+    const code = (id: string, message: string) => ({ ...warning, code: id, message, hint: "H." });
+    const warnings = [
+      code("W206", "One of the 'shifts' of schedule 'rota' asks for 2, but there is 1."),
+      code("W203", "The 'target' of failure 'jams' is 'till'."),
+    ];
+    const lines = texts(reportBlocks({ ...lineSummary(), warnings }, LINE_FINDINGS, []));
+    expect(lines.slice(1, 3)).toEqual([
+      "Warning: A shift of rota asks for more units than there are. Lower its capacity, or raise that of the block it is for. (W206)",
+      "Warning: The 'target' of failure 'jams' is 'till'. H. (W203)",
+    ]);
+  });
+
   it("gives the run's warnings first, and no verdict for a step that is too long (#1017)", () => {
     const warned = { ...lineSummary(), warnings: [STEP_WARNING] };
     const lines = texts(reportBlocks(warned, LINE_FINDINGS, []));
     expect(lines[1]).toBe(
-      "Warning W212: The results depend on the step (Euler, step 1/4 d). Divide the experiment's 'time_step' by 40.",
+      "Warning: The results depend on the step (Euler, step 1/4 d). Divide the experiment's Time step by 40. (W212)",
     );
     expect(lines[2]).toBe(STEP_TOO_LONG);
     expect(lines[lines.indexOf("Findings") + 1]).toBe(NO_FINDINGS_YET);
@@ -71,7 +85,7 @@ describe("the report", () => {
     expect(keyMeasure(warned)).toBeNull();
     const other = { ...lineSummary(), warnings: [{ ...STEP_WARNING, code: "W206", hint: null }] };
     expect(texts(reportBlocks(other, LINE_FINDINGS, [])).slice(1, 3)).toEqual([
-      "Warning W206: The results depend on the step (Euler, step 1/4 d).",
+      "Warning: The results depend on the step (Euler, step 1/4 d). (W206)",
       LINE_FINDINGS[0]?.text,
     ]);
   });

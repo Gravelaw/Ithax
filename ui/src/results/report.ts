@@ -8,6 +8,7 @@
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { plural } from "../components/counts";
+import { wordsOf } from "../issues/issueWords";
 import { becauseOf, comparison } from "./comparison";
 import {
   figures,
@@ -217,8 +218,9 @@ export function reportBlocks(
     bold: true,
     most: 3,
   });
-  for (const { code, message, hint } of warningsOf(summary)) {
-    line(`Warning ${code}: ${message}${hint === null ? "" : ` ${hint}`}`, 6);
+  for (const warning of warningsOf(summary)) {
+    const { text, hint } = wordsOf(warning, null);
+    line(`Warning: ${text}${hint === undefined ? "" : ` ${hint}`} (${warning.code})`, 6);
   }
   blocks.push({ text: headline(findings, summary), size: H2, bold: true, before: 10 });
 
@@ -235,7 +237,7 @@ export function reportBlocks(
   const caveats = caveatsOf(summary, findings);
   if (caveats.length > 0 || issues.length > 0) heading("What to watch out for");
   list(caveats);
-  for (const issue of issues) line(`${issue.code} ${issue.message}`, 4);
+  for (const issue of issues) line(`${wordsOf(issue, null).text} (${issue.code})`, 4);
   heading("Findings");
   const further = furtherFindings(summary, findings);
   if (further.length === 0) line(noFindings(summary, findings));

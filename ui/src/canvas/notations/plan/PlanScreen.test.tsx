@@ -257,16 +257,14 @@ describe("the Table view of a plan", () => {
     await settled(toolbar);
     const kind = screen.getByRole("combobox", { name: "Kind of chairs" });
     expect(kind).toHaveValue("real");
-    expect(kind.closest("td")).toHaveTextContent(
-      "E120 'type' must be continuous, integer or binary.",
-    );
+    expect(kind.closest("td")).toHaveTextContent("'type' must be continuous, integer or binary.");
     // A coefficient for no decision has no field: it shows under its row.
     expect(box("Name of limit 1").closest("tr")?.nextElementSibling).toHaveTextContent(
-      "E175 'desks' names no variable.",
+      "The limit wood counts desks, which is not a decision.",
     );
     expect(within(toolbar).getByText("2 errors. Fix them to run.")).toBeVisible();
     const problems = screen.getByRole("region", { name: "Problems" });
-    await user.click(within(problems).getByRole("button", { name: /E175/ }));
+    await user.click(within(problems).getByRole("button", { name: /counts desks/ }));
     await waitFor(() => expect(box("Name of limit 1")).toHaveFocus());
   });
 
@@ -338,6 +336,8 @@ describe("a plan with nothing to decide (#80, D2)", () => {
     message: "The plan has no decisions: 'variables' is empty, so there is nothing to choose.",
     hint: "Add a variable to 'variables', a quantity the optimizer chooses.",
   };
+  const NONE = "The plan has no decisions, so there is nothing to choose.";
+  const LOOSE = "The limit wood counts no decision, so it limits nothing.";
   const loose: Issue = {
     code: "E179",
     severity: "error",
@@ -354,17 +354,17 @@ describe("a plan with nothing to decide (#80, D2)", () => {
     await settled(toolbar);
     const heading = screen.getByRole("heading", { name: /^Plan: decisions, a goal and limits/ });
     // The plan's own mark lists every E179: no decisions, and the limit with no coefficient.
-    const both = `${empty.message}\n${loose.message}`;
+    const both = `${NONE}\n${LOOSE}`;
     const warning = within(heading.parentElement as HTMLElement).getByRole("img", {
       name: `Warning: ${both}`,
     });
     expect(warning).toHaveAttribute("title", both);
     await user.click(screen.getByRole("button", { name: "Diagram" }));
     const goal = screen.getByRole("button", { name: /^Goal/ });
-    expect(goal).toHaveAttribute("title", empty.message);
+    expect(goal).toHaveAttribute("title", NONE);
     expect(goal.querySelector(".badge-warning")).not.toBeNull();
     const wood = screen.getByRole("button", { name: /^wood/ });
-    expect(wood).toHaveAttribute("title", `${empty.message}\n${loose.message}`);
+    expect(wood).toHaveAttribute("title", both);
   });
 
   it("warns on the plan when only a limit has no coefficient (review of pull request 167)", async () => {
@@ -375,11 +375,11 @@ describe("a plan with nothing to decide (#80, D2)", () => {
     const heading = screen.getByRole("heading", { name: /^Plan: decisions, a goal and limits/ });
     expect(
       within(heading.parentElement as HTMLElement).getByRole("img", {
-        name: `Warning: ${loose.message}`,
+        name: `Warning: ${LOOSE}`,
       }),
-    ).toHaveAttribute("title", loose.message);
+    ).toHaveAttribute("title", LOOSE);
     await user.click(screen.getByRole("button", { name: "Diagram" }));
-    expect(screen.getByRole("button", { name: /^wood/ })).toHaveAttribute("title", loose.message);
+    expect(screen.getByRole("button", { name: /^wood/ })).toHaveAttribute("title", LOOSE);
     expect(screen.getByRole("button", { name: /^Goal/ })).not.toHaveAttribute("title");
   });
 

@@ -342,7 +342,7 @@ describe("Home", () => {
       await screen.findByRole("button", { name: "Start the lesson Coffee shop queue" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "E185 There is no template 'coffee_shop'.",
+      "There is no template 'coffee_shop'.",
     );
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
     expect(onLesson).not.toHaveBeenCalled();
@@ -368,9 +368,7 @@ describe("Home", () => {
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
     lesson = good;
     await userEvent.click(start);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "E186 The folder cannot be written.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("The folder cannot be written.");
     expect(screen.queryByText(LESSON_UNREADABLE)).toBeNull();
     expect(onLesson).not.toHaveBeenCalled();
   });
@@ -491,8 +489,8 @@ describe("Home", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New empty project" }));
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("E184 The request field 'name' is empty.");
-    expect(alert).toHaveTextContent("Give it at least one character.");
+    expect(alert).toHaveTextContent(/^Name is empty\.Fill it in\.DetailsE184 at \/name/);
+    expect(alert).toHaveTextContent("The request field 'name' is empty.");
     expect(onOpen).not.toHaveBeenCalled();
     expect(fake.requested("POST", "/v1/projects")[0]?.body).toEqual({
       name: "",
@@ -539,9 +537,7 @@ describe("Home", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open a project folder" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Folder" }), "/nowhere");
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "E185 There is no folder '/nowhere'.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("There is no folder '/nowhere'.");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

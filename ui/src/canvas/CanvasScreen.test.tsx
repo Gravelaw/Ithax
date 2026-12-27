@@ -718,23 +718,22 @@ describe("validation and Run", () => {
     const reason = within(toolbar).getByRole("button", { name: "1 error. Fix it to run." });
     await user.click(reason);
     expect(screen.getByRole("region", { name: "Problems" })).toHaveFocus();
-    // Errors first; the message and hint as the service wrote them, then its code, last and
-    // small, for a report (#91).
+    // Errors first, in the interface's words; the code and the service's message are under
+    // "Details", for a report (issues 91, 596).
     const rows = within(screen.getByRole("region", { name: "Problems" })).getAllByRole("button", {
       name: /Error|Warning/,
     });
-    expect(rows[0]).toHaveTextContent(/^Error server_1Component 'server_1' is missing/);
-    expect(rows[0]).toHaveTextContent("Add 'capacity' to the 'params' of 'server_1'.");
-    expect(rows[0]).toHaveTextContent(/Code E122$/);
+    expect(rows[0]).toHaveTextContent(/^Error server_1Give capacity of server_1 a value\.$/);
+    const details = rows[0]?.nextElementSibling;
+    expect(details).toHaveTextContent(/^DetailsE122 at \/components\/3\/params\/capacity/);
+    expect(details).toHaveTextContent("Add 'capacity' to the 'params' of 'server_1'.");
     expect(rows[1]).toHaveTextContent(/^Warning server_1/);
-    expect(rows[1]).toHaveTextContent(/Code W200$/);
+    expect(rows[1]).toHaveTextContent(/No item can reach server_1/);
     await user.click(rows[0] as HTMLElement);
     expect(await screen.findByRole("textbox", { name: "Id" })).toHaveValue("server_1");
     // The field the issue names shows it.
     expect(
-      screen.getByText("Component 'server_1' is missing the required setting 'capacity'.", {
-        selector: ".field-issue *",
-      }),
+      screen.getByText("Give capacity of server_1 a value.", { selector: ".field-issue *" }),
     ).toBeVisible();
     await user.click(run);
     expect(sentEdits(fake)).toHaveLength(1);
@@ -850,9 +849,7 @@ describe("validation and Run", () => {
     await user.type(screen.getByRole("textbox", { name: "Label (optional)" }), "A{Enter}");
     expect(await screen.findByText(WAIT)).toBeVisible();
     release();
-    expect(
-      await screen.findByText("Component 'till' is missing the required setting 'service'."),
-    ).toBeVisible();
+    expect(await screen.findByText("Give service of till a value.")).toBeVisible();
     expect(fake.requested("POST", `/v1/projects/${PID}/runs`)).toHaveLength(1);
     expect(sentEdits(fake)).toHaveLength(0);
     expect(go).not.toHaveBeenCalled();
@@ -873,7 +870,7 @@ describe("validation and Run", () => {
     });
     await drawn("till");
     await settled(toolbar);
-    await user.click(screen.getByRole("button", { name: /E170/ }));
+    await user.click(screen.getByRole("button", { name: /replications below 2/ }));
     expect(go).toHaveBeenCalledWith({ screen: "experiment", projectId: PID });
   });
 });

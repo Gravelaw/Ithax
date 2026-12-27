@@ -127,7 +127,7 @@ describe("a model of a domain that an extension adds", () => {
         />
       </SettingsProvider>,
     );
-    expect(await screen.findByText(/The service failed/)).toBeVisible();
+    expect(await screen.findByText("Something went wrong inside Ithax.")).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Run length" })).toBeNull();
   });
 });

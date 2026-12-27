@@ -2,8 +2,9 @@
  * What every item drawn on the canvas carries besides its shape (`design-system.md` "Block
  * states"): its count of issues, its review mark after an outside change and the lesson's tag.
  */
-import type { Component, Issue } from "../../api/types";
+import type { Component, Issue, Model } from "../../api/types";
 import { plural } from "../../components/counts";
+import { wordsOf } from "../../issues/issueWords";
 import type { RanMark } from "../AfterRun";
 import { MarkButtons, MarkChip } from "../ReviewParts";
 import { type Change, type ChangeKind, changeKind } from "../review";
@@ -28,13 +29,14 @@ export function itemData(
   issues: readonly Issue[],
   review: Change | undefined,
   learn: { id: string; tag: string } | null,
+  model: Model,
 ): ItemData {
   const errors = issues.filter((issue) => issue.severity === "error").length;
   return {
     component,
     errors,
     warnings: issues.length - errors,
-    messages: issues.map((issue) => `${issue.code} ${issue.message}`).join("\n"),
+    messages: issues.map((issue) => wordsOf(issue, model).text).join("\n"),
     ...(review ? { review } : {}),
     ...(learn?.id === component.id ? { learn: learn.tag } : {}),
   };

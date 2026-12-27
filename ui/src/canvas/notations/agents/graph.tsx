@@ -88,7 +88,7 @@ function buildNodes(
   const { boxes } = agentPlaces(model);
   const mine = issuesByComponent(issues, model);
   const dataOf = (component: Component) =>
-    itemData(component, mine.get(component.id) ?? [], marks.live.get(component.id), learn);
+    itemData(component, mine.get(component.id) ?? [], marks.live.get(component.id), learn, model);
   /** What every item has, in the drawing and in the population it stands in. */
   const common = (id: string, parent: string | null) => {
     const old = before.get(id);

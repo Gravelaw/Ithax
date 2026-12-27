@@ -156,7 +156,7 @@ describe("Settings reads", () => {
     await open(fake);
     expect(await screen.findByText(W220.message)).toBeVisible();
     expect(await screen.findByText(/memory unknown, graphics: unknown/)).toBeVisible();
-    expect(await screen.findByText("The service failed.")).toBeVisible();
+    expect(await screen.findByText("Something went wrong inside Ithax.")).toBeVisible();
   });
 
   it("shows why an engine extension was left out", async () => {
@@ -187,7 +187,7 @@ describe("Settings reads", () => {
       .answer("GET /v1/engines", [])
       .answer("GET /v1/engines/problems", []);
     await open(fake);
-    expect(await screen.findByText("No settings.")).toBeVisible();
+    expect(await screen.findByText("Something went wrong inside Ithax.")).toBeVisible();
     expect(screen.getByText(/graphics: none/)).toBeVisible();
   });
 });
@@ -268,7 +268,11 @@ describe("Settings writes", () => {
     const again = screen.getByRole("textbox", { name: IDLE_LABEL });
     await user.clear(again);
     await user.type(again, "-1{Enter}");
-    expect(await screen.findByText(refusal.message)).toBeVisible();
+    expect(
+      await screen.findByText(
+        /^Idle timeout minutes must be a whole number of minutes from 1 to 10,080/,
+      ),
+    ).toBeVisible();
     expect(lastPut(fake)).toEqual({ idle_timeout_minutes: -1 });
     await waitFor(() => expect(screen.getByRole("textbox", { name: IDLE_LABEL })).toHaveValue("5"));
   });

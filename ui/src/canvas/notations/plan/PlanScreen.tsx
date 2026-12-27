@@ -234,7 +234,7 @@ export function PlanScreen({
               <h2 className="title" id="plan-heading">
                 Plan: decisions, a goal and limits
               </h2>
-              <WarningMark messages={everyNothingToDecide(state.issues)} />
+              <WarningMark messages={everyNothingToDecide(state.issues, model)} />
               <fieldset className="view-switch">
                 <legend className="visually-hidden">View</legend>
                 <button

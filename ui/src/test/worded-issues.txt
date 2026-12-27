@@ -1,0 +1,480 @@
+E110 /components/1/id
+  service: The 'id' of component 2 is 'arrivals', which component 1 already uses; each component needs its own id.
+  screen:  Another block is already called arrivals. Give one of them another name.
+E124 /components/5/params/target
+  service: The 'target' setting of 'rota' names 'till', but no component has that id.
+  screen:  Target of rota names till, which the model does not have. Choose another.
+E124 /components/6/params/target
+  service: The 'target' setting of 'jams' names 'till', but no component has that id.
+  screen:  Target of jams names till, which the model does not have. Choose another.
+E130 /connections/0/to
+  service: The 'to' end of connection 1 is 'till.in', but no component has the id 'till'.
+  screen:  The line from arrivals to till starts or ends where there is no block or no such side of it. Remove the line and draw it again.
+E130 /connections/1/from
+  service: The 'from' end of connection 2 is 'till.out', but no component has the id 'till'.
+  screen:  The line from till to split starts or ends where there is no block or no such side of it. Remove the line and draw it again.
+E174 /objectives/0/metric
+  service: The 'metric' of objective 'wait' is 'till.wait.mean', but no component has the id 'till'.
+  screen:  A run does not measure till.wait.mean, which the objective wait asks for. Choose a metric from the list.
+E174 /constraints/0/metric
+  service: The 'metric' of constraint 'busy' is 'till.utilization', but no component has the id 'till'.
+  screen:  A run does not measure till.utilization, which the constraint busy asks for. Choose a metric from the list.
+W200 /components/2
+  service: 'split' (a branch) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.
+  screen:  No item can reach split: no lines lead to it from a source. Join it to a block that items pass through, or remove it.
+W200 /components/3
+  service: 'shelf' (a store) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.
+  screen:  No item can reach shelf: no lines lead to it from a source. Join it to a block that items pass through, or remove it.
+W200 /components/4
+  service: 'exit' (a sink) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.
+  screen:  No item can reach exit: no lines lead to it from a source. Join it to a block that items pass through, or remove it.
+E111 /components/1/id
+  service: The 'id' of component 2 is 'Till 2', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
+  screen:  Till 2 cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
+E131 /components/1
+  service: The 'out' port of 'Till 2' is not connected to anything.
+  screen:  Till 2 leads nowhere: no line leaves it. Draw a line from it to another block or to a sink.
+W200 /components/1
+  service: 'Till 2' (a server) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.
+  screen:  No item can reach Till 2: no lines lead to it from a source. Join it to a block that items pass through, or remove it.
+E112 /experiments/0/scenarios/0/id
+  service: The 'id' of scenario 1 of experiment 'base' is 'default', which is reserved: 'default' is the id of the scenario an experiment has when it lists no scenarios.
+  screen:  Ithax keeps the name default for itself. Choose another name.
+E111 /experiments/0/scenarios/0/id
+  service: The 'id' of scenario 1 of experiment 'base' is 'Two tills', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
+  screen:  Two tills cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
+E110 /experiments/1/id
+  service: The 'id' of experiment 2 is 'base', which experiment 1 already uses; each experiment needs its own id.
+  screen:  Another experiment is already called base. Give one of them another name.
+E121 /components/1/params/colour
+  service: Component 'till' has an unknown setting 'colour'.
+  screen:  till has no setting colour. Remove it, or correct its spelling.
+E121 /components/2/params/weights/back
+  service: The 'weights' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').
+  screen:  back has a weight, and is not a route of split. Remove the weight, or add the route.
+E122 /components/0/params/interarrival
+  service: Component 'arrivals' is missing the required setting 'interarrival', or 'arrival_rate' in its place.
+  screen:  Say how often items arrive at arrivals: choose a distribution for Interarrival, or give an Arrival rate.
+E122 /components/1/params/service
+  service: Component 'till' is missing the required setting 'service'.
+  screen:  Give service of till a value.
+E122 /components/3/params/reorder_point
+  service: Component 'shelf' is missing the required setting 'reorder_point', or 'order_up_to' in its place.
+  screen:  Say when shelf orders: give a Reorder point, or an Order up to.
+E122 /components/2/params/weights/pay
+  service: The 'weights' of 'split' has no entry for 'pay', which is one of its 'routes'.
+  screen:  The route pay of split has no weight. Give it one.
+E122 /components/5/params/shifts/0/capacity
+  service: In item 1 of the 'shifts' setting of 'rota', the required key 'capacity' is missing.
+  screen:  Give capacity of shift 1 of rota a value.
+E123 /components/1/params/capacity
+  service: The 'capacity' setting of 'till' is 0; it must be at least 1.
+  screen:  Capacity of till is 0; it must be at least 1.
+W209 /parameters/tills
+  service: Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.
+  screen:  The experiment changes tills, which nothing in the model uses. Use tills in the setting it stands for, or take it out of the experiment.
+E123 /components/1/params/capacity
+  service: In the 'capacity' setting of 'till', 'abc' is text, but a plain number with no unit is expected.
+  screen:  Capacity of till takes a plain number with no unit, not abc.
+E123 /components/1/params/capacity
+  service: In the 'capacity' setting of 'till', 2.5 is not a whole number; a whole number is expected.
+  screen:  Capacity of till takes a whole number, not 2.5.
+E123 /components/5/params/period
+  service: The 'period' setting of 'rota' is 0 s; it must be above 0 s.
+  screen:  Period of rota is 0 s; it must be above 0 s.
+E123 /constraints/0/value
+  service: The 'value' of constraint 'busy' is a time, 5 min, but 'till.utilization' is a plain number, so a plain number is expected.
+  screen:  Value of the constraint busy takes a plain number, not 5 min.
+E123 /constraints/0/value
+  service: The 'value' of constraint 'busy' is the plain number 0.9, but 'till.wait.mean' is measured in time, so a time such as '5 min' is expected.
+  screen:  Value of the constraint busy takes a time, not 0.9. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E124 /components/5/params/target
+  service: The 'target' setting of 'rota' names 'nowhere', but no component has that id.
+  screen:  Target of rota names nowhere, which the model does not have. Choose another.
+E124 /components/5/params/target
+  service: The 'target' setting of 'rota' names 'exit', which is a sink; it must name a server or a resource_pool.
+  screen:  Target of rota names exit, which it cannot use. Choose one from its list.
+E125 /components/7/params/target
+  service: The 'target' of 'night' is 'till', which the schedule 'rota' already targets; a server or resource pool may have only one schedule.
+  screen:  night is the second of its kind for till, which can have only one. Put both in one, or remove one.
+E130 /connections/0/to
+  service: The 'to' end of connection 1 is 'tll.in', but no component has the id 'tll'.
+  screen:  The line from arrivals to tll starts or ends where there is no block or no such side of it. Remove the line and draw it again.
+W200 /components/1
+  service: 'till' (a server) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.
+  screen:  No item can reach till: no lines lead to it from a source. Join it to a block that items pass through, or remove it.
+E130 /connections/0/to
+  service: The 'to' end of connection 1 is 'arrivals.in', but 'arrivals' (a source) has no input port 'in'.
+  screen:  The line from arrivals to arrivals starts or ends where there is no block or no such side of it. Remove the line and draw it again.
+E131 /components/2/params/routes/1
+  service: The route 'leave' of 'split' is not connected to anything; each entry of 'routes' is an output port.
+  screen:  The route leave of split leads nowhere. Draw a line from it to another block, or remove the route.
+E131 /components/0
+  service: The 'out' port of 'arrivals' is not connected to anything.
+  screen:  arrivals leads nowhere: no line leaves it. Draw a line from it to another block or to a sink.
+E132 /connections/5/from
+  service: The 'from' end of connection 6 is 'till.out', which connection 2 already connects; an output port connects to exactly one input port.
+  screen:  The line from till to exit is the second one from the same side. Remove one of them. To send items several ways, put a branch there.
+E161 /connections/4/from
+  service: The 'from' end of connection 5 is 'split.back', but 'back' is not one of the 'routes' of 'split'.
+  screen:  The line from split to exit starts or ends where there is no block or no such side of it. Remove the line and draw it again.
+E140 /components/1/params/service/mean
+  service: In the 'mean' field of the 'service' setting of 'till', '2 kg' has the wrong kind of unit: a time is expected.
+  screen:  Mean of service of till takes a time, and 2 kg has another kind of unit. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E141 /components/1/params/service/mean
+  service: In the 'mean' field of the 'service' setting of 'till', '2min' cannot be read as a quantity; a time is expected.
+  screen:  2min is not a time for mean of service of till. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E141 /components/1/params/service/mean
+  service: In the 'mean' field of the 'service' setting of 'till', '1e999999999 s' is too large to be read as a quantity.
+  screen:  Mean of service of till is too large. Use a smaller number or a larger unit.
+E123 /components/1/params/service/mean
+  service: In the 'mean' field of the 'service' setting of 'till', 3 is a plain number, but a time with a unit is expected.
+  screen:  Mean of service of till takes a time, not 3. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E141 /experiments/0/length
+  service: In the 'length' of experiment 'base', 'lots' cannot be read as a quantity; a time is expected.
+  screen:  lots is not a time for Run length of base. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E140 /experiments/0/length
+  service: In the 'length' of experiment 'base', '5 1/h' has the wrong kind of unit: a time is expected.
+  screen:  Run length of base takes a time, and 5 1/h has another kind of unit. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E140 /parameters/pause/value
+  service: In the 'value' of parameter 'pause', '2 1/h' has the wrong kind of unit: a time is expected.
+  screen:  Value of pause takes a time, and 2 1/h has another kind of unit. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E141 /parameters/pause/value
+  service: In the 'value' of parameter 'pause', '2min' cannot be read as a quantity; a time is expected.
+  screen:  2min is not a time for value of pause. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E150 /components/1/params/capacity
+  service: The 'capacity' setting of 'till' refers to the parameter 'desks', which is not in 'parameters'.
+  screen:  Capacity of till uses the parameter desks, which the model does not have. Add desks to the parameters, or choose another.
+E152 /components/1/params/service/mean
+  service: The 'mean' field of the 'service' setting of 'till' refers to the parameter 'tills', whose 'type' is 'integer'; this place takes a time, so the parameter's 'type' must be 'quantity'.
+  screen:  Mean of service of till cannot use the parameter tills, which holds another kind of value. Choose another parameter, or change the type or unit of tills.
+E152 /components/1/params/capacity
+  service: The 'capacity' setting of 'till' refers to the parameter 'pause', whose 'type' is 'quantity'; this place takes a whole number, so the parameter's 'type' must be 'integer'.
+  screen:  Capacity of till cannot use the parameter pause, which holds another kind of value. Choose another parameter, or change the type or unit of pause.
+E150 /experiments/0/scenarios/0/set/desks
+  service: Scenario 'more' of experiment 'base' sets 'desks', which is not a parameter.
+  screen:  A scenario names desks, which is not a parameter of the model. Add desks to the parameters, or take it out here.
+E151 /experiments/0/scenarios/0/set/tills
+  service: Scenario 'more' of experiment 'base' sets 'tills' to 9, above its 'max', 4.
+  screen:  The scenario more sets tills to 9, outside its Min and Max. Change the value, or the parameter's range.
+E151 /parameters/tills/value
+  service: The 'value' of parameter 'tills' is 9, above its 'max', 4.
+  screen:  The value of tills, 9, is outside its Min and Max. Change the value, or the range.
+E151 /parameters/tills/min
+  service: The 'min' of parameter 'tills' is 7, which is above its 'max', 4.
+  screen:  The Min of tills is above its Max. Lower the one, or raise the other.
+E123 /parameters/tills/value
+  service: In the 'value' of parameter 'tills', 'two' is text, but a plain number with no unit is expected.
+  screen:  Value of tills takes a plain number with no unit, not two.
+E160 /components/1/params/service/mean
+  service: The 'mean' of the 'exponential' distribution in the 'service' setting of 'till' is 0 s; it must be greater than zero.
+  screen:  Mean of service of till is 0 s; it must be above zero.
+E160 /components/1/params/service/min
+  service: In the 'uniform' distribution in the 'service' setting of 'till', the 'min' (3 min) is above the 'max' (1 min).
+  screen:  The numbers of service of till are out of order. The min comes first, then the mode if it has one, then the max.
+E160 /components/1/params/service/mode
+  service: In the 'triangular' distribution in the 'service' setting of 'till', the 'mode' (9 min) is above the 'max' (3 min).
+  screen:  The numbers of service of till are out of order. The min comes first, then the mode if it has one, then the max.
+E160 /components/1/params/service
+  service: In the 'service' setting of 'till', '2 min' is not a distribution; an object such as {"dist": "exponential", "mean": "2 min"} is expected.
+  screen:  Service of till is not a distribution. Choose one from its list.
+E160 /components/1/params/service/dist
+  service: In the 'service' setting of 'till', 'dist' is 'gamma', which is not a known distribution.
+  screen:  Service of till is not a distribution. Choose one from its list.
+E160 /components/1/params/service/mean
+  service: In the 'service' setting of 'till', the 'exponential' distribution is missing 'mean'.
+  screen:  Mean of service of till is not set.
+E160 /components/1/params/service/values
+  service: The 'values' of the 'empirical' distribution in the 'service' setting of 'till' is empty; an empirical distribution samples from at least one value.
+  screen:  Service of till has no values to draw from. List one, or choose a data file.
+W202 /components/1/params/service
+  service: The 'normal' distribution in the 'service' setting of 'till' has a 'mean' (1 min) and an 'sd' (2 min) that put about 31% of its samples below zero; they are set to zero, which raises its mean to 1.4 min.
+  screen:  Many of the times drawn for service of till fall below zero and count as zero. Choose lognormal, which is never below zero, or a smaller sd.
+E162 /components/1/params/service/data/file
+  service: In the 'service' setting of 'till', the 'file' of the data reference is 'times.csv', which is not in the project's data/ folder.
+  screen:  Service of till reads the file times.csv, which the project does not have. Import the file on the Data screen, or choose another.
+E170 /experiments/0/replications
+  service: The 'replications' of experiment 'base' is 1; it must be at least 2, so that a confidence interval can be given.
+  screen:  Repeat runs of base is 1; it must be at least 2, so that a confidence interval can be given.
+E170 /experiments/0/confidence
+  service: The 'confidence' of experiment 'base' is 1.5; it must lie between 0 and 1, both excluded.
+  screen:  Sure of the likely range of base is 1.5; it must lie between 0 and 1.
+E170 /experiments/0/warmup
+  service: The 'warmup' of experiment 'base' is 9 h, which is not less than its 'length', 8 h; no time would be observed after the warm-up.
+  screen:  Settling-in time of base is as long as the run or longer, so nothing would be measured. Shorten it, or lengthen the run.
+E170 /experiments/0/warmup
+  service: The 'warmup' of experiment 'base' is -1 h; it must be at least 0 s.
+  screen:  Settling-in time of base is -1 h; it must be at least 0 s.
+E170 /experiments/0/length
+  service: The 'length' of experiment 'base' is -2 h; it must be above 0 s.
+  screen:  Run length of base is -2 h; it must be above 0 s.
+W201 /components/1
+  service: The mean arrival rate at 'till' (12 per hour) times its mean service time (2 min) is 0.4, which is at least its mean available capacity of 0 (under schedule 'rota', failure 'jams'), and its queue is unlimited, so the queue will grow without limit.
+  screen:  More work comes to till than it can do, so its queue grows without end. Raise its Capacity, shorten the Service times, or send it less work.
+E123 /experiments/0/seed
+  service: In the 'seed' of experiment 'base', 'x' is text, but a plain number with no unit is expected.
+  screen:  Seed of base takes a plain number with no unit, not x.
+E171 /experiments/0/search/objective
+  service: The 'objective' of the search of experiment 'base' is 'cost', which is not the id of an objective in 'objectives'.
+  screen:  The search asks for the objective cost, which the model does not have. Choose another, or add one first if the model has none.
+E171 /experiments/0/search/variables/0
+  service: Variable 1 in the 'variables' of the search of experiment 'base' is 'pause', a parameter without both a 'min' and a 'max'; the search varies each variable between the two.
+  screen:  The search cannot change pause. It changes each parameter once, between its Min and its Max: give it both.
+W209 /parameters/pause
+  service: The search of experiment 'base' changes 'pause', which no block uses, so it makes no difference to the results.
+  screen:  The experiment changes pause, which nothing in the model uses. Use pause in the setting it stands for, or take it out of the experiment.
+E171 /experiments/0/search/variables
+  service: The search of experiment 'base' has no parameters to vary: its 'variables' is empty, or, when it lists none, no parameter has both a 'min' and a 'max'.
+  screen:  The search has nothing to change. Give a parameter a Min and a Max, and tick it here.
+E150 /experiments/0/search/variables/0
+  service: Variable 1 in the 'variables' of the search of experiment 'base' is 'desks', which is not a parameter.
+  screen:  The search names desks, which is not a parameter of the model. Add desks to the parameters, or take it out here.
+E171 /experiments/0/search/variables/1
+  service: Variable 2 in the 'variables' of the search of experiment 'base' is 'tills', which variable 1 already names; the search varies each parameter once.
+  screen:  The search changes tills twice. Remove one of them.
+E170 /experiments/0/search/budget
+  service: The 'budget' of the search of experiment 'base' is 0; it must be at least 1 candidate.
+  screen:  Budget of the search is 0; it must be at least 1 candidate.
+E170 /experiments/0/search/replications
+  service: The 'replications' of the search of experiment 'base' is 1; it must be at least 2.
+  screen:  Repeat runs each of the search is 1; it must be at least 2.
+E170 /experiments/0/search/indifference_zone
+  service: The 'indifference_zone' of the search of experiment 'base' is the plain number 5, but the objective's metric 'till.wait.mean' is measured in time, so a time such as '5 min' is expected.
+  screen:  Indifference zone of the search takes a time, not 5. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E170 /experiments/0/search/indifference_zone
+  service: The 'indifference_zone' of the search of experiment 'base' is a time, 0 s; it must be above 0.
+  screen:  Indifference zone of the search is 0 s; it must be above 0.
+E171 /experiments/0/search/objective
+  service: The 'objective' of the search of experiment 'base' is '', which is not the id of an objective in 'objectives'.
+  screen:  The search does not say what is best. Choose its objective; add one first if the model has none.
+E174 /objectives/0/metric
+  service: The 'metric' of objective 'wait' is 'till.speed', but 'till' is a server, which reports only 'till.wait.mean', 'till.wait.p50', 'till.wait.p90', 'till.wait.p95', 'till.wait.max', 'till.utilization', 'till.utilization.working', 'till.availability', 'till.scheduled_fraction', 'till.queue_length.mean', 'till.queue_length.max', 'till.reneged', 'till.state.working', 'till.state.blocked', 'till.state.waiting', 'till.state.down', 'till.state.off_shift' or 'till.state.idle'.
+  screen:  A run does not measure till.speed, which the objective wait asks for. Choose a metric from the list.
+E174 /objectives/0/metric
+  service: The 'metric' of objective 'wait' is 'desk.wait.mean', but no component has the id 'desk'.
+  screen:  A run does not measure desk.wait.mean, which the objective wait asks for. Choose a metric from the list.
+E174 /constraints/0/metric
+  service: The 'metric' of constraint 'busy' is 'exit.wait.mean', but 'exit' is a sink, which reports only 'exit.throughput', 'exit.cycle_time.mean', 'exit.cycle_time.p50', 'exit.cycle_time.p90', 'exit.cycle_time.p95', 'exit.cycle_time.max', 'exit.count' or 'exit.items'.
+  screen:  A run does not measure exit.wait.mean, which the constraint busy asks for. Choose a metric from the list.
+E110 /objectives/1/id
+  service: The 'id' of objective 2 is 'wait', which objective 1 already uses; each objective needs its own id.
+  screen:  Another objective is already called wait. Give one of them another name.
+E111 /constraints/0/id
+  service: The 'id' of constraint 1 is 'Busy', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
+  screen:  Busy cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
+E141 /constraints/0/value
+  service: In the 'value' of constraint 'busy', 'x' cannot be read as a quantity; a time is expected.
+  screen:  x is not a time for value of the constraint busy. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E198 /components/5/params/shifts/1/start
+  service: In the 'shifts' setting of 'rota', item 2 ('start' 3 h, 'end' 8 h) overlaps item 1 ('start' 0 s, 'end' 4 h); shifts of one schedule must not overlap.
+  screen:  Shift 2 of rota overlaps another. Move or shorten one of them.
+E123 /components/5/params/shifts/1/end
+  service: In item 2 of the 'shifts' setting of 'rota', the 'end' (9 h) is after the end of the schedule's 'period' (8 h); a shift lies within the period.
+  screen:  End of shift 2 of rota is after its period ends. End it earlier, or lengthen the period.
+E123 /components/5/params/shifts/1/end
+  service: In item 2 of the 'shifts' setting of 'rota', the 'end' (4 h) is not after the 'start' (4 h).
+  screen:  End of shift 2 of rota is not after its start. Make it end later.
+E141 /components/5/params/shifts/0/start
+  service: In the 'start' of item 1 of the 'shifts' setting of 'rota', 'x' cannot be read as a quantity; a time is expected.
+  screen:  x is not a time for start of shift 1 of rota. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E501 /components/3/params/order_up_to
+  service: Store 'shelf' has 'order_up_to' 3 at or below its 'reorder_point' 5; an order must lift the position above the reorder point.
+  screen:  Order up to of shelf must be above its Reorder point. Raise the one, or lower the other.
+W500 /components/0/params/arrival_rate
+  service: Every rate in the 'arrival_rate' of 'arrivals' is 0, so it creates no items.
+  screen:  Every rate of arrivals is 0, so no items arrive. Give at least one piece a rate above 0.
+E123 /components/2/params/weights
+  service: Every value in the 'weights' setting of 'split' is 0; at least one must be above 0, since each of the 'routes' is chosen in proportion to its weight.
+  screen:  Every weight of split is 0. Give a route a weight above 0.
+E123 /components/2/params/weights/pay
+  service: The weight of 'pay' in the 'weights' setting of 'split' is -1; it must be at least 0.
+  screen:  Weight of pay in split is -1; it must be at least 0.
+E122 /components/2/params/weights
+  service: Component 'split' is missing the required setting 'weights', which is needed when 'rule' is 'probability'.
+  screen:  Give weights of split a value.
+W200 /components/7
+  service: 'lost' (a delay) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.
+  screen:  No item can reach lost: no lines lead to it from a source. Join it to a block that items pass through, or remove it.
+W201 /components/1
+  service: The mean arrival rate at 'till' (60 per hour) times its mean service time (2 min) is 2, which is at least its mean available capacity of 0.9836 (under failure 'jams'), and its queue is unlimited, so the queue will grow without limit.
+  screen:  More work comes to till than it can do, so its queue grows without end. Raise its Capacity, shorten the Service times, or send it less work.
+W204 /components
+  service: The model has no blocks: 'components' is empty, so a run has nothing to simulate.
+  screen:  The model is empty, so a run has nothing to do. Add a first block: a source, a server and a sink in a line are enough to run.
+W203 /components/6/params/target
+  service: The 'target' of failure 'jams' is 'till', whose 'capacity' is 2: a failure takes one unit down at a time, so the other units keep working while it is down.
+  screen:  jams takes down one unit of till at a time; its other units keep working. To have each unit fail by itself, turn on Per unit.
+W208 /components/6/params/stop_at_failed
+  service: The 'stop_at_failed' of failure 'jams' is 3, but 'till' has 1, so 'till' never stops.
+  screen:  jams never stops its block: it waits for more failed units than can fail at once. Lower how many units must have failed, or raise the block's Capacity.
+W206 /components/5/params/shifts
+  service: One of the 'shifts' of schedule 'rota' asks for 2, but the 'capacity' of 'till' is 1, so only 1 can work.
+  screen:  A shift of rota asks for more units than there are. Lower its capacity, or raise that of the block it is for.
+W209 /parameters/spare
+  service: Scenario 'more' of experiment 'base' changes 'spare', which no block uses, so it makes no difference to the results.
+  screen:  The experiment changes spare, which nothing in the model uses. Use spare in the setting it stands for, or take it out of the experiment.
+E407 /experiments/0/length
+  service: The 'length' of experiment 'base', 2 d, is not a whole number of steps of its 'time_step', 7 h.
+  screen:  Run length of base is not a whole number of time steps. Choose a run length that the time step divides evenly.
+E170 /experiments/0/time_step
+  service: The 'time_step' of experiment 'base' is 0 s; it must be above 0 s.
+  screen:  Time step of base is 0 s; it must be above 0 s.
+E175 /objective/linear/chairs
+  service: The coefficient of 'chairs' in the objective names no variable in 'variables'.
+  screen:  The goal counts chairs, which is not a decision. Add the decision, or take it out here.
+E175 /objective/linear/tables
+  service: The coefficient of 'tables' in the objective names no variable in 'variables'.
+  screen:  The goal counts tables, which is not a decision. Add the decision, or take it out here.
+E175 /constraints/0/linear/chairs
+  service: The coefficient of 'chairs' in constraint 'wood' names no variable in 'variables'.
+  screen:  The limit wood counts chairs, which is not a decision. Add the decision, or take it out here.
+E175 /constraints/0/linear/tables
+  service: The coefficient of 'tables' in constraint 'wood' names no variable in 'variables'.
+  screen:  The limit wood counts tables, which is not a decision. Add the decision, or take it out here.
+E175 /constraints/1/linear/chairs
+  service: The coefficient of 'chairs' in constraint 'labour' names no variable in 'variables'.
+  screen:  The limit labour counts chairs, which is not a decision. Add the decision, or take it out here.
+E175 /constraints/1/linear/tables
+  service: The coefficient of 'tables' in constraint 'labour' names no variable in 'variables'.
+  screen:  The limit labour counts tables, which is not a decision. Add the decision, or take it out here.
+E179 /variables
+  service: The plan has no decisions: 'variables' is empty, so there is nothing to choose.
+  screen:  The plan has no decisions, so there is nothing to choose. Add a decision, such as how many chairs to make.
+E123 /variables/0/lower
+  service: The 'lower' of variable 'chairs' is 5, which is above its 'upper', -5, so no value can meet both.
+  screen:  The lower bound of the decision chairs is above its upper bound. Lower the one, or raise the other.
+E111 /variables/0/id
+  service: The 'id' of variable 1 is 'Desk', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
+  screen:  Desk cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
+E123 /variables/0/lower
+  service: In the 'lower' of variable 'chairs', 'x' is text, not a number or a table reference.
+  screen:  Lower bound of the decision chairs takes a number, not x.
+E179 /constraints/0/linear
+  service: The constraint 'wood' has an empty 'linear', so it limits no variable.
+  screen:  The limit wood counts no decision, so it limits nothing. Give a decision a number in it, or remove the limit.
+E123 /constraints/0/rhs
+  service: In the 'rhs' of constraint 'wood', 'x' is text, not a number or a table reference.
+  screen:  Amount of the limit wood takes a number, not x.
+E175 /objective/linear/desks
+  service: The coefficient of 'desks' in the objective names no variable in 'variables'.
+  screen:  The goal counts desks, which is not a decision. Add the decision, or take it out here.
+E175 /constraints/0/linear/desks
+  service: The coefficient of 'desks' in constraint 'wood' names no variable in 'variables'.
+  screen:  The limit wood counts desks, which is not a decision. Add the decision, or take it out here.
+E123 /constraints/0/linear/chairs
+  service: In the coefficient of 'chairs' in constraint 'wood', 'x' is text, but a plain number with no unit is expected.
+  screen:  Number of chairs in the limit wood takes a plain number with no unit, not x.
+E110 /variables/1/id
+  service: The 'id' of variable 2 is 'chairs', which variable 1 already uses; each variable needs its own id.
+  screen:  Another decision is already called chairs. Give one of them another name.
+E197 /constraints/0/rhs
+  service: In the 'rhs' of constraint 'wood', 9007199254740993 is a whole number a float cannot hold exactly: a float would hold it as 9007199254740992, and the solver works in floats.
+  screen:  Amount of the limit wood is too large to be counted exactly. Measure in a larger unit, such as thousands.
+E110 /constraints/1/id
+  service: The 'id' of constraint 2 is 'wood', which constraint 1 already uses; each constraint needs its own id.
+  screen:  Another limit is already called wood. Give one of them another name.
+E403 /components/2/params/initial
+  service: The 'initial' of 'eliminated' names 'missing', which is not a stock, flow or auxiliary of the model.
+  screen:  Initial of eliminated uses missing, which it cannot find in the model. Correct the name, or add missing. A parameter is written with $ before it.
+E404 /components/2/params/initial
+  service: In the 'initial' setting of 'eliminated', the expression '(1 +' does not parse at character 5: expected a number, a name or '(' but found the end of the text.
+  screen:  Initial of eliminated cannot be read as a formula, from character 5. Use numbers, names and + - * / ^ with brackets, such as 0.1 * stock.
+E150 /components/2/params/initial
+  service: The 'initial' of 'eliminated' refers to the parameter 'nope', which is not in 'parameters'.
+  screen:  Initial of eliminated uses the parameter nope, which the model does not have. Add nope to the parameters, or choose another.
+E405 /components/2/params/initial
+  service: The 'initial' of 'eliminated' needs itself before the first step: 'eliminated' → 'eliminated'. Nothing on this loop is known before the others.
+  screen:  Initial of eliminated depends on itself (eliminated). Give a stock in the loop a starting value that does not use the others.
+E124 /components/3/params/from
+  service: The 'from' setting of 'infusion' names 'nowhere', but no component has that id.
+  screen:  From of infusion names nowhere, which the model does not have. Choose another.
+E124 /components/3/params/to
+  service: The 'to' setting of 'infusion' names 'nowhere', but no component has that id.
+  screen:  To of infusion names nowhere, which the model does not have. Choose another.
+E403 /components/3/params/rate
+  service: The 'rate' of 'infusion' names 'missing', which is not a stock, flow or auxiliary of the model.
+  screen:  Rate of infusion uses missing, which it cannot find in the model. Correct the name, or add missing. A parameter is written with $ before it.
+E404 /components/3/params/rate
+  service: In the 'rate' setting of 'infusion', the expression '(1 +' does not parse at character 5: expected a number, a name or '(' but found the end of the text.
+  screen:  Rate of infusion cannot be read as a formula, from character 5. Use numbers, names and + - * / ^ with brackets, such as 0.1 * stock.
+E150 /components/3/params/rate
+  service: The 'rate' of 'infusion' refers to the parameter 'nope', which is not in 'parameters'.
+  screen:  Rate of infusion uses the parameter nope, which the model does not have. Add nope to the parameters, or choose another.
+E405 /components/3/params/rate
+  service: The 'rate' of 'infusion' needs itself in each step: 'infusion' → 'infusion'. Nothing on this loop is known before the others.
+  screen:  Rate of infusion depends on itself (infusion). Put a stock in the loop: its value is known at the start of each step.
+E402 /components/0/params/initial/gone
+  service: The 'initial' of 'people' gives a count for 'gone', which is not one of its 'states' ('susceptible', 'infected' or 'recovered').
+  screen:  gone is not a state of people. Remove it, or add the state.
+E402 /components/0/params/initial
+  service: The 'initial' counts of 'people' sum to 1, but its 'count' is 1000.
+  screen:  The starting numbers of people do not add up to its count. Change them, or the count; a state left out starts with none.
+E402 /components/1/params/from
+  service: The 'from' of 'infection' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').
+  screen:  From of infection names nowhere, which is not a state. Choose one of the states.
+E402 /components/1/params/to
+  service: The 'to' of 'infection' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').
+  screen:  To of infection names nowhere, which is not a state. Choose one of the states.
+E402 /components/2/params/from
+  service: The 'from' of 'recovery' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').
+  screen:  From of recovery names nowhere, which is not a state. Choose one of the states.
+E402 /components/2/params/to
+  service: The 'to' of 'recovery' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').
+  screen:  To of recovery names nowhere, which is not a state. Choose one of the states.
+E401 /experiments/0/warmup
+  service: The 'warmup' of experiment 'base', 1 s, is not a whole number of its 'record_interval', 1 d, so the statistics would start between two samples.
+  screen:  Settling-in time of base is not a whole number of record intervals. Choose one that divides evenly.
+E401 /experiments/0/record_interval
+  service: In experiment 'base', its 'record_interval', 7 h, is not a whole number of steps of its 'time_step', 144 min, so the last sample would not fall at the end of the run.
+  screen:  Record interval of base does not fit a whole number of time steps, or the run length. Choose one that divides evenly.
+E407 /experiments/0/length
+  service: The 'length' of experiment 'base', 100000 s, is not a whole number of steps of its 'time_step', 144 min.
+  screen:  Run length of base is not a whole number of time steps. Choose a run length that the time step divides evenly.
+E123 /components/1/params/capacity
+  service: The 'capacity' setting of 'till' is 0 in scenario 'more' of experiment 'base'; it must be at least 1.
+  screen:  Capacity of till is 0; it must be at least 1. This is so in the scenario more of base.
+E123 /components/1/params/capacity
+  service: The 'capacity' setting of 'till' is 0 with the parameter 'tills' at its 'min'; it must be at least 1.
+  screen:  Capacity of till is 0; it must be at least 1. This is so when tills is at its Min.
+W201 /components/1
+  service: The mean arrival rate at 'till' (40 per hour) times its mean service time (2 min) is 1.333, which is at least its mean available capacity of 0.9836 (under failure 'jams'), and its queue is unlimited, so the queue will grow without limit in scenario 'more' of experiment 'base'.
+  screen:  More work comes to till than it can do, so its queue grows without end. This is so in the scenario more of base. Raise its Capacity, shorten the Service times, or send it less work.
+E500 /components/3/params/order_quantity
+  service: Store 'shelf' has both 'order_up_to' and 'order_quantity'; an order lifts the position to 'order_up_to', so it has no fixed quantity.
+  screen:  shelf has both an Order up to and an Order quantity, and can use only one. Clear one of them.
+E500 /components/3/params/multiples
+  service: Store 'shelf' has both 'order_up_to' and 'multiples'; an order lifts the position to 'order_up_to', so it has no fixed quantity.
+  screen:  shelf has both an Order up to and Multiples, and can use only one. Clear one of them.
+E110 /components/2/params/routes/2
+  service: Route 3 in the 'routes' of 'split' is 'pay', which route 1 already uses; each route of 'split' names its own output port.
+  screen:  split has the route pay twice. Rename one of them, or remove it.
+E111 /components/0/params/attributes/Size
+  service: An attribute of 'arrivals' is 'Size', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
+  screen:  Size cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
+E111 /parameters/Tills
+  service: The id of a parameter is 'Tills', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
+  screen:  Tills cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
+E121 /components/2/params/matches/back
+  service: The 'matches' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').
+  screen:  back has a match, and is not a route of split. Remove the match, or add the route.
+W501 /components/2/params/attribute
+  service: No source gives the attribute 'size' that the 'attribute' of 'split' names, so every item reads it as 0.
+  screen:  No source gives the attribute size that split looks at, so every item counts as 0. Add it to a source's Attributes, or correct its spelling.
+W208 /components/6/params/stop_at_failed
+  service: The 'stop_at_failed' of failure 'jams' is 3, but a failure without 'per_unit' takes down one at a time, so 'till' never stops.
+  screen:  jams never stops its block: it waits for more failed units than can fail at once. Lower how many units must have failed, or turn on Per unit.
+E123 /constraints/0/value
+  service: The 'value' of constraint 'busy' is a time, 5 min, but 'exit.throughput' is a rate, so a rate such as '30 1/h' or a plain number of items per second is expected.
+  screen:  Value of the constraint busy takes a rate, not 5 min. Write a number and a unit: per second, minute, hour or day, as in 30 1/h.
+E123 /constraints/0/value
+  service: The 'value' of constraint 'busy' is a rate, 5 per hour, but 'till.wait.mean' is measured in time, so a time such as '5 min' is expected.
+  screen:  Value of the constraint busy takes a time, not 5 1/h. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E170 /experiments/0/search/indifference_zone
+  service: The 'indifference_zone' of the search of experiment 'base' is a time, 5 min, but the objective's metric 'till.utilization' is a plain number, so a plain number is expected.
+  screen:  Indifference zone of the search takes a plain number, not 5 min.
+E110 /components/0/params/states/3
+  service: The state 'susceptible' of 'people' is given twice.
+  screen:  people has the state susceptible twice. Rename one of them, or remove it.
+E405 /components/2/params/equation
+  service: The 'equation' of 'zed' needs itself before the first step: 'zed' → 'eliminated' → 'zed'. Nothing on this loop is known before the others.
+  screen:  Equation of zed depends on itself (zed, eliminated). Give a stock in the loop a starting value that does not use the others.

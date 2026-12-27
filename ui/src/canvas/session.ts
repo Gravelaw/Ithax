@@ -45,6 +45,7 @@ import type {
 } from "../api/types";
 import { plural } from "../components/counts";
 import { RequestOrder } from "../components/requestOrder";
+import { foundIn } from "../issues/issueWords";
 import { components, movesIn, type Point } from "./model";
 import { record } from "./own";
 import {
@@ -991,9 +992,9 @@ export class CanvasSession {
             this.scheduleValidate();
             return;
           }
-          this.set({ issues: result.data.issues, checking: false });
+          this.set({ issues: foundIn(this.state.model, result.data.issues), checking: false });
         } else if (result.kind === "refused") {
-          this.set({ issues: result.issues, checking: false });
+          this.set({ issues: foundIn(this.state.model, result.issues), checking: false });
         } else {
           this.scheduleValidate(RETRY_MS);
         }
