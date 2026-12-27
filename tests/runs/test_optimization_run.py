@@ -151,14 +151,29 @@ def test_a_local_run_of_the_product_mix_writes_the_full_run_folder(tmp_path: Pat
 
 
 @pytest.mark.parametrize(
-    ("change", "status"),
+    ("change", "status", "why"),
     [
-        ({"id": "demand", "linear": {"chairs": 1}, "op": ">=", "rhs": 100}, "infeasible"),
-        (None, "unbounded"),
+        (
+            {"id": "demand", "linear": {"chairs": 1}, "op": ">=", "rhs": 100},
+            "infeasible",
+            {
+                "conflict": {
+                    "constraints": ["labour", "demand"],
+                    "bounds": [{"variable": "tables", "bound": "lower"}],
+                },
+                "changes": [{"constraint": "demand", "from": 100.0, "to": 45.0}],
+                "in_all": 1,
+            },
+        ),
+        (
+            None,
+            "unbounded",
+            {"runs_away": [{"variable": "tables", "direction": "up"}], "in_all": 1},
+        ),
     ],
 )
 def test_infeasible_and_unbounded_runs_are_done_with_their_status(
-    tmp_path: Path, change: dict[str, Any] | None, status: str
+    tmp_path: Path, change: dict[str, Any] | None, status: str, why: dict[str, Any]
 ) -> None:
     document = copy.deepcopy(PRODUCT_MIX)
     if change is None:
@@ -179,6 +194,7 @@ def test_infeasible_and_unbounded_runs_are_done_with_their_status(
         "constraints": {},
         "fidelity_label": "Standard",
         "warnings": [],
+        "why": why,
     }
 
 
