@@ -460,11 +460,11 @@ export function solutionOf(summary: Summary): Solution {
 const MOST_ANSWER = 300;
 
 /** What the engine of a model solved once gave (`answer` of `kindOf`): each key, and its value as
- * text of at most `most` letters. */
+ * text of at most `most` letters, an object's keys sorted, so that equal answers read alike. */
 export function answerOf(summary: Summary, most = MOST_ANSWER): [name: string, value: string][] {
   return answerKeys(summary).map((key) => {
     const value = summary[key];
-    const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+    const text = typeof value === "string" ? value : canonical(value);
     const shown = text.length <= most ? text : `${text.slice(0, most)}…`;
     return [key.replaceAll("_", " "), shown];
   });
