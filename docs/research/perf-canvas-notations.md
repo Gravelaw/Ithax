@@ -25,6 +25,10 @@ Every drawing is under 100 ms. The slowest selection is the first one of a page,
 - **The stock-and-flow figure is of a small part of the model.** Its own layout puts 67 stocks in
   one row, wider than the smallest zoom shows, so 24 items were in view. The figure says nothing
   of 200 items on one screen; #817 asks for a layout that wraps.
+- **Since 2026-12-27 the check fits the model first** (Ctrl+0; #1077): a large model now opens on the
+  few items whose text can be read (#1064). All 200 process blocks, 43 of the stocks' items and 175
+  of the agents' are drawn; one run gave at most 75.1, 67.1 and 54.3 ms, and 30.2, 19.4 and 20.3 ms at
+  the median.
 - **Items inside another are drawn by what is in view** (the design's open question): the agents
   drawing's states and transitions stand inside their populations, and those out of view are not
   mounted.
