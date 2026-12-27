@@ -75,6 +75,7 @@ export function ModelTools({
   undo,
   redo,
   keys = false,
+  link,
   children,
 }: {
   state: SessionState;
@@ -87,12 +88,15 @@ export function ModelTools({
   redo: () => void;
   /** Whether the screen has the keys for undo and redo, which their pointers then name. */
   keys?: boolean;
+  /** What comes and goes with the model: before Undo, so that no other button moves. */
+  link?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="canvas-tools">
       <SaveState state={state} reason={reason} />
       <ReviewCount count={changes} onOpen={onReview} />
+      {link}
       {[
         { word: "Undo", label: state.undoLabel, act: undo, key: "Ctrl+Z", Glyph: ArrowUUpLeftIcon },
         {

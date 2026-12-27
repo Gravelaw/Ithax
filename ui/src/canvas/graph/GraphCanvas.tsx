@@ -1210,8 +1210,8 @@ export function GraphCanvas({
       undo={undo}
       redo={redo}
       keys
+      link={<NumbersLink {...{ client, project, model, onGo }} />}
     >
-      <NumbersLink {...{ client, project, model, onGo }} />
       <RunButton
         state={state}
         {...(chosen === undefined ? {} : { what: runsText(model, chosen) })}

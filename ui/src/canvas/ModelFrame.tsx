@@ -196,6 +196,7 @@ export function ModelFrame({
   heading,
   reason,
   tools: added,
+  link,
   onShow,
   shows,
   children,
@@ -204,6 +205,8 @@ export function ModelFrame({
   model: Model;
   session: CanvasSession;
   toolbar: HTMLElement | null;
+  /** What comes and goes in the top bar with the model (`ModelTools`). */
+  link?: ReactNode;
   /** Shows a change of the review list, where the screen can (`ReviewList`). */
   onShow?: (item: Change) => void;
   /** Whether `onShow` can show a change (`ReviewList`). */
@@ -236,6 +239,7 @@ export function ModelFrame({
     <ModelTools
       state={state}
       reason={reason?.(state, session) ?? null}
+      link={link}
       changes={marks.length}
       onReview={() => setOpenReview((count) => count + 1)}
       undo={() => {
