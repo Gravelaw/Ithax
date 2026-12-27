@@ -53,7 +53,7 @@ export function RepeatRuns({
     const all = scenarios.flatMap((each) => keyNumbersOf(each));
     return new Map(all.flatMap(([metric, words]) => (told.has(metric) ? [[metric, words]] : [])));
   }, [scenarios, rows]);
-  const [picked, setPicked] = useState(() => keyMeasure(summary)?.name ?? "");
+  const [picked, setPicked] = useState(() => keyMeasure(summary, findings)?.name ?? "");
   const metric = measures.has(picked) ? picked : ([...measures.keys()][0] ?? "");
   const words = measures.get(metric) ?? metric;
   const strip = useMemo(() => stripOf(rows, scenarios, metric), [rows, scenarios, metric]);

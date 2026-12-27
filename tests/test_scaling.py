@@ -477,6 +477,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
             "project.json",
             "manifest.json",
             "template.json",
+            "key measure",
             "token message",
             "service's answer",
             "run's child's report",

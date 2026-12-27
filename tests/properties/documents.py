@@ -87,7 +87,7 @@ from ithax.service.run_service import RunService, _is_chain
 from ithax.service.run_table import LAYOUT, TABLE_LIMITS, UnreadableTable, read_run_table
 from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
 from ithax.service_protocol import SERVICE_FILE, ServiceInfo, read_service_file
-from ithax.templates.package import load_package
+from ithax.templates.package import key_measure, load_package
 from properties import hostile_files
 from properties.hostile_files import Packing
 
@@ -549,6 +549,7 @@ def _run_service(folder: Path, model: bytes) -> Any:
     service._done = lambda rid: (folder, {"seed": 1})
     service._run_model = functools.partial(RunService._run_model, service)
     service._summary_file = functools.partial(RunService._summary_file, service)
+    service._key_measure = lambda model: None
     return service
 
 
@@ -931,6 +932,17 @@ def _template_file(name: str, *more: bytes) -> DocumentKind:
     )
 
 
+def _key_measure(root: Path, raw: bytes) -> bool:
+    """``template.json`` as a run's results read it (#595)."""
+    (root / TEMPLATE).mkdir()
+    (root / TEMPLATE / "template.json").write_bytes(raw)
+    model = _file("templates", TEMPLATE, MODEL_FILE)
+    (root / TEMPLATE / MODEL_FILE).write_bytes(model)
+    ran = load_text(model).model
+    assert ran is not None
+    return key_measure(root, TEMPLATE, ran) is not None
+
+
 def _template_with_a_new_parameter() -> bytes:
     """``template.json`` with an exercise that gives every field of a parameter."""
     template = json.loads(_file("templates", TEMPLATE, "template.json"))
@@ -986,6 +998,12 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "model asked about": DocumentKind(
         _asked_for_a_chain, _models, (f"{_SERVICE}.run_service:_is_chain",)
+    ),
+    "key measure": DocumentKind(
+        _in_folder(_key_measure),
+        lambda: (_file("templates", TEMPLATE, "template.json"),),
+        ("ithax.templates.package:key_measure",),
+        examples=100,
     ),
     "settings.json": DocumentKind(
         _in_folder(_settings),

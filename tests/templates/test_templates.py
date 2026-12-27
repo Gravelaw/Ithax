@@ -22,7 +22,7 @@ import pytest
 from scipy.stats import poisson
 
 from ithax.engines.registry import select_adapter
-from ithax.findings import Finding, find
+from ithax.findings import Finding, KeyMeasure, find
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.runs.manager import run_experiment
@@ -71,30 +71,42 @@ def run_summary(
 #: The findings each template's runs give at spec 4's default thresholds, as (rule,
 #: component), from the M10 threshold re-check (spec 4 "Finding rules", AKS-125).
 FINDINGS: dict[tuple[str, Run], list[tuple[str, str | None]]] = {
-    ("coffee_shop", "template"): [],
-    ("coffee_shop", "exercise"): [],
-    ("three_machine_line", "template"): [("bottleneck", "weld")],
-    ("three_machine_line", "exercise"): [("bottleneck", "weld"), ("not_enough_runs", None)],
-    ("machine_breakdowns", "template"): [],
-    ("machine_breakdowns", "exercise"): [],
-    ("clinic_patient_flow", "template"): [("idle_capacity", "treatment_rooms")],
-    ("clinic_patient_flow", "exercise"): [("idle_capacity", "treatment_rooms")],
-    ("warehouse_pick_pack", "template"): [],
-    ("warehouse_pick_pack", "exercise"): [],
-    ("inventory_reorder_point", "template"): [("not_enough_runs", None)],
-    ("inventory_reorder_point", "exercise"): [],
-    ("transport_plan", "template"): [("optimization_result", None)],
-    ("transport_plan", "exercise"): [("optimization_result", None)],
-    ("product_mix", "template"): [("optimization_result", None)],
-    ("product_mix", "exercise"): [("optimization_result", None)],
-    ("staff_rota", "template"): [("optimization_result", None)],
-    ("staff_rota", "exercise"): [("optimization_result", None)],
-    ("how_many_machines", "template"): [("optimization_result", None)],
+    ("coffee_shop", "template"): [("answer", "till"), ("busiest", "till")],
+    ("coffee_shop", "exercise"): [("answer", "till"), ("busiest", "till")],
+    ("three_machine_line", "template"): [("answer", "exit"), ("bottleneck", "weld")],
+    ("three_machine_line", "exercise"): [
+        ("answer", "exit"),
+        ("bottleneck", "weld"),
+        ("not_enough_runs", None),
+    ],
+    ("machine_breakdowns", "template"): [("answer", "machine"), ("busiest", "machine")],
+    ("machine_breakdowns", "exercise"): [("answer", "machine"), ("busiest", "machine")],
+    ("clinic_patient_flow", "template"): [
+        ("answer", "home"),
+        ("idle_capacity", "treatment_rooms"),
+        ("busiest", "nurses"),
+    ],
+    ("clinic_patient_flow", "exercise"): [
+        ("answer", "home"),
+        ("idle_capacity", "treatment_rooms"),
+        ("busiest", "nurses"),
+    ],
+    ("warehouse_pick_pack", "template"): [("answer", "dispatch"), ("busiest", "pickers")],
+    ("warehouse_pick_pack", "exercise"): [("answer", "dispatch"), ("busiest", "pickers")],
+    ("inventory_reorder_point", "template"): [("answer", "stock"), ("not_enough_runs", None)],
+    ("inventory_reorder_point", "exercise"): [("answer", "stock")],
+    ("transport_plan", "template"): [("answer", None), ("optimization_result", None)],
+    ("transport_plan", "exercise"): [("answer", None), ("optimization_result", None)],
+    ("product_mix", "template"): [("answer", None), ("optimization_result", None)],
+    ("product_mix", "exercise"): [("answer", None), ("optimization_result", None)],
+    ("staff_rota", "template"): [("answer", None), ("optimization_result", None)],
+    ("staff_rota", "exercise"): [("answer", None), ("optimization_result", None)],
+    ("how_many_machines", "template"): [("optimization_result", None), ("busiest", "till")],
     ("how_many_machines", "exercise"): [("optimization_result", None), ("idle_capacity", "till")],
-    ("drug_infusion", "template"): [],
-    ("drug_infusion", "exercise"): [],
-    ("epidemic_agents", "template"): [],
-    ("epidemic_agents", "exercise"): [],
+    ("drug_infusion", "template"): [("answer", "body")],
+    ("drug_infusion", "exercise"): [("answer", "body")],
+    ("epidemic_agents", "template"): [("answer", "people")],
+    ("epidemic_agents", "exercise"): [("answer", "people")],
 }
 
 #: The two wordings the re-check changed, as the templates give them (AKS-125).
@@ -102,6 +114,53 @@ FINDING_TEXTS: dict[tuple[str, Run], str] = {
     ("three_machine_line", "template"): "weld is the bottleneck: busy 90% of the time.",
     ("transport_plan", "template"): "The best plan reaches a goal of 2,690 (status: optimal). "
     "6 of 12 decisions are not at 0, and 6 of 7 limits are fully used.",
+}
+
+#: How each run's first finding starts, the headline of Results: its key measure, with its value
+#: (#595; spec 3 "Acceptance tests").
+HEADLINES: dict[tuple[str, Run], str] = {
+    ("clinic_patient_flow", "template"): "Patients spend 22.1 min at the clinic on average.",
+    ("clinic_patient_flow", "exercise"): "Patients spend 9.58 min at the clinic on average.",
+    ("coffee_shop", "template"): "Customers wait 4.46 min on average.",
+    ("coffee_shop", "exercise"): "Customers wait 14.6 s on average.",
+    ("drug_infusion", "template"): "The body holds 50 mg of the drug at the end.",
+    ("drug_infusion", "exercise"): "The body holds 100 mg of the drug at the end.",
+    ("epidemic_agents", "template"): "At the end, 199 people were never infected.",
+    ("epidemic_agents", "exercise"): "At the end, 414 people were never infected.",
+    (
+        "how_many_machines",
+        "template",
+    ): "Best found: tills = 2. The average wait at till improved from 262 s to 14.6 s.",
+    (
+        "how_many_machines",
+        "exercise",
+    ): "Best found: tills = 3. The average wait at till improved from 262 s to 1.74 s.",
+    (
+        "inventory_reorder_point",
+        "template",
+    ): "Customers find the shelf empty 133 times in a run on average.",
+    (
+        "inventory_reorder_point",
+        "exercise",
+    ): "Customers find the shelf empty 1.2 times in a run on average.",
+    ("machine_breakdowns", "template"): "The machine is available 89.9% of the time.",
+    ("machine_breakdowns", "exercise"): "The machine is available 94.7% of the time.",
+    ("product_mix", "template"): "The plan earns £2,200 a week.",
+    ("product_mix", "exercise"): "The plan earns £2,480 a week.",
+    ("staff_rota", "template"): "The plan covers the week with 9 staff.",
+    ("staff_rota", "exercise"): "The plan covers the week with 8.8 staff.",
+    ("three_machine_line", "template"): "A part spends 24.6 min on the line on average.",
+    ("three_machine_line", "exercise"): "A part spends 36 min on the line on average.",
+    ("transport_plan", "template"): "The plan costs £2,690.",
+    ("transport_plan", "exercise"): "The plan costs £2,660.",
+    (
+        "warehouse_pick_pack",
+        "template",
+    ): "An order takes 1.33 h from arrival to dispatch on average.",
+    (
+        "warehouse_pick_pack",
+        "exercise",
+    ): "An order takes 21.9 min from arrival to dispatch on average.",
 }
 
 #: Runs with alternate optima (#176, owner option B): which optimal plan the solver shows
@@ -128,14 +187,16 @@ def test_the_template_reproduces_its_expected_values(tid: str, run: Run, tmp_pat
     estimates = summary_estimates(summary)
     judged = [judge(row, estimates) for row in rows]
     assert all(item.passed for item in judged), "\n".join(item.message() for item in judged)
-    found = find(summary, model)
+    key = package.template["key_measure"]
+    found = find(summary, model, key_measure=KeyMeasure(key["metric"], key["words"]))
     assert [(item.rule, item.component) for item in found] == FINDINGS[(tid, run)], [
         item.text for item in found
     ]
     if (tid, run) in FINDING_TEXTS:
-        assert found[0].text == FINDING_TEXTS[(tid, run)]
+        assert found[1].text == FINDING_TEXTS[(tid, run)]
+    assert found[0].text.startswith(HEADLINES[(tid, run)])
     if (tid, run) in ALTERNATE:
-        assert_one_of_several(found[0], package.document(run))
+        assert_one_of_several(found[1], package.document(run))
     else:
         assert all(SEVERAL not in item.text for item in found)
 

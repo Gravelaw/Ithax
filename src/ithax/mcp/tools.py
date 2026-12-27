@@ -969,20 +969,21 @@ GET_RESULTS = ToolSpec(
         "at 0), and summary.cut_short gives the "
         "totals: GET /v1/runs/{run_id}/summary holds every value. findings are short "
         "statements by fixed rules; read them first, pass them on. "
-        "Each is {rule, severity, component, scenario, text, evidence}: rule is bottleneck (the "
+        "Each is {rule, severity, component, scenario, text, evidence}: rule is answer (the "
+        "model's key measure, with its value), bottleneck (the "
         "busiest server, busy at least 85% of the time), unstable (a server that cannot keep "
         "up), lost_items (at least 5% of the items), below_zero (a stock that fell below zero, "
         "unmarked), unfinished (many items still inside at the end), "
         "idle_capacity (a server busy under 30% of the time), pool_use (a resource "
-        "pool busy at least 85% or, unscheduled, under 30% of the time), not_enough_runs (an "
-        "interval wider than 10% of its mean: the result is not yet reliable, and the text "
-        "says about how many replications would be needed) or optimization_result (a "
+        "pool busy at least 85% or, unscheduled, under 30% of the time), busiest (the busiest "
+        "of the rest), not_enough_runs (an "
+        "interval wider than 10% of its mean: not yet reliable; the text "
+        "says how many replications it takes) or optimization_result (a "
         "search's best values, or the goal a plan reaches and its status, the plan's values "
         "being in evidence); severity: info or warning; component and scenario are null when "
         "it is not about one; text is ready to show the user; "
-        "evidence holds its summary values, in SI units. No findings: "
-        "no rule fired. 85%, 30% and 10% are defaults, which the user can "
-        "change in the settings; issues lists a W220 warning for each one that "
+        "evidence holds its summary values, in SI units. 85%, 30% and 10% are defaults, "
+        "which the user can change in the settings; issues lists a W220 warning for each one that "
         "could not be used (its default was). model_changed: the model differs now from the one "
         "that ran (null: unknown). tables "
         "is optional and long: 'replications' gives one row per scenario, replication and "
@@ -1002,19 +1003,21 @@ GET_RESULTS = ToolSpec(
     example_arguments={"run_id": _EXAMPLE_RID},
     example_result=(
         '{"summary": {"model": "Three-machine line", "experiment": "base", "fidelity": '
-        '"standard", "fidelity_label": "Standard: 30 replications of 100 h, 95% confidence", '
+        '"standard", '
         '"replications": 30, "confidence": 0.95, "scenarios": {"default": {"set": {}, '
         '"metrics": {"weld.wait.mean": {"mean": 941.5, "half_width": 125.5, "unit": "s", '
-        '"n": 30}, "weld.utilization": {"mean": 0.901, "half_width": 0.011, "unit": "1", '
-        '"n": 30}, ...}}}, "differences": [], "warnings": []}, "findings": [{"rule": '
+        '"n": 30}, ...}}}, "differences": [], "warnings": []}, "findings": [{"rule": "answer", '
+        '"severity": "info", "component": "exit", "scenario": "default", "text": "An item spends '
+        '24.5 min in the system on average.", "evidence": {"exit.cycle_time.mean": 1470.4}}, '
+        '{"rule": '
         '"bottleneck", "severity": "info", "component": "weld", "scenario": "default", '
         '"text": "weld is the bottleneck: busy 90% of the time, with an average wait of 15.7 '
         'min.", "evidence": {"weld.utilization": 0.901, "weld.wait.mean": 941.5}}, {"rule": '
         '"not_enough_runs", "severity": "warning", "component": null, "scenario": "default", '
-        '"text": "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is '
-        "15.7 min plus or minus 2.09 min. About 60 replications would be needed for a 10% "
-        'interval.", "evidence": {"weld.wait.mean": {"mean": 941.5, "half_width": 125.5, '
-        '"unit": "s", "n": 30}, "n_required": 60}}], "issues": [], "tables": {}}'
+        '"text": "The estimate of the average wait at weld is still uncertain: 15.7 min plus or '
+        "minus 2.09 min. About 60 repeat runs would be needed for a 10% "
+        'interval.", "evidence": {"weld.wait.mean": {...}, "n_required": 60}}], '
+        '"issues": [], "tables": {}}'
     ),
     calls=_get_results,
 )

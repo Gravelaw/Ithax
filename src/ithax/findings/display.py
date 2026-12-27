@@ -201,12 +201,13 @@ STATISTICS: dict[str, str] = {
 }
 
 
-def metric_phrase(metric: str) -> str:
+def metric_phrase(metric: str, name: str | None = None) -> str:
     """A metric in a sentence, as the interface's ``metricPhrase`` writes it: its statistic,
     then "at" its component ("the average wait at till"); a whole-model metric has no place
-    ("the average items in the system"); a name with no statistic as it is (#419)."""
+    ("the average items in the system"); a name with no statistic as it is (#419). ``name`` is said
+    for the component's id."""
     component, dot, statistic = metric.partition(".")
     if not dot:
         return metric
     words = STATISTICS.get(statistic, statistic.replace(".", " ").replace("_", " "))
-    return f"the {words}" if component == "model" else f"the {words} at {component}"
+    return f"the {words}" if component == "model" else f"the {words} at {name or component}"

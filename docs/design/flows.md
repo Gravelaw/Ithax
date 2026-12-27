@@ -50,7 +50,7 @@ Home -> Learn -> Pick a template -> Canvas with step card -> steps 1..n -> Exerc
 Notes:
 
 - **No dead ends.** The user can leave the lesson at any step ("Exit lesson" in the step card); the project stays and opens as an ordinary project. The lesson can be restarted from Home; the step reached is not stored, because the project folder holds only what spec 3 lists.
-- **No findings is a result too.** The coffee shop is the silent model for `bottleneck` and `not_enough_runs` (spec 4), so its Results may show no findings. The findings area then says "No findings for this run." and the key numbers follow.
+- **Every run answers.** The coffee shop is the silent model for `bottleneck` and `not_enough_runs` (spec 4); its headline still says how long customers wait and how busy the till is (#595).
 - **Run is available before the exercise.** The top bar's Run button works throughout, as in Build mode; the step card's Run is a shortcut to the same call.
 - **If validation shows errors** after the exercise change, the step card's Run is disabled with the same reason as the top bar (`canvas-interactions.md`, "Running").
 

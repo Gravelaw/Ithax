@@ -11,6 +11,7 @@
   ],
   "minutes": 15,
   "experiment": null,
+  "key_measure": {"metric": "objective", "words": "The plan costs £…."},
   "origin": "Written for this project: spec 2's transport example (benchmarks/transport), with its optimum proved by LP duality (docs/research/spec-4-template-sources.md); PuLP's MIT-licensed beer distribution problem was the fallback and is not used.",
   "licence": "AGPL-3.0-only",
   "exercise": {

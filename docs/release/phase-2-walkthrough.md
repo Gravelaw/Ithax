@@ -114,7 +114,7 @@ M18 #253: `sketch` fidelity runs the first five replications of the standard run
 1. Open the folder `sketch` (the coffee shop, `examples/coffee_shop.json`, at sketch fidelity).
 2. **Run**, and at **Done**, **See the results**.
 
-**Expected.** The headline and a finding "Sketch preview":
+**Expected.** The headline says what the run answers, and a finding "Sketch preview":
 
 > A sketch preview: 5 replications of the 30 asked for, so these numbers are rough. Run at Standard fidelity for the answer.
 
@@ -302,7 +302,7 @@ M19 #256: two shifts of one schedule that overlap are E198.
 
 M19 #257: the finding rule `pool_use` judges a resource pool's utilization, at the Bottleneck threshold in Settings (85% by default).
 
-1. Open the folder `resource-pool`. **Run**, **See the results**. The pools are 75% busy, below the threshold: "No finding rule fired at the thresholds in Settings."
+1. Open the folder `resource-pool`. **Run**, **See the results**. The pools are 75% busy, below the threshold: under Findings no "Pool use", and "Busiest" names the busiest server or pool.
 2. Press **Settings** in the left rail. Wait until "Loading the settings…" has gone (until then the fields take no typing, #422). Under "Findings thresholds (proposals)", type `0.7` in **Bottleneck at** and click the heading "Findings thresholds (proposals)". The hint reads "busy 70% of the time".
 3. Press **Results** in the left rail, and wait while it shows "Reading the results…".
 

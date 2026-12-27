@@ -6,6 +6,7 @@
   "concepts": ["bottlenecks", "buffers", "blocking", "utilization"],
   "minutes": 20,
   "experiment": "base",
+  "key_measure": {"metric": "exit.cycle_time.mean", "words": "A part spends … on the line on average."},
   "origin": "Written for this project: the three-machine line example (examples/three_machine_line.json, written at M1) with a buffer of 10 places in front of the weld station; answers from flow conservation and utilization = arrival rate x mean service time (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
   "exercise": {

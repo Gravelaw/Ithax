@@ -45,6 +45,7 @@ __all__ = [
     "PackageResult",
     "TemplatePackage",
     "installed_types",
+    "key_measure",
     "load_package",
     "model_metrics",
     "package_folders",
@@ -66,6 +67,7 @@ TEMPLATE_KEYS = (
     "concepts",
     "minutes",
     "experiment",
+    "key_measure",
     "origin",
     "licence",
     "exercise",
@@ -73,6 +75,10 @@ TEMPLATE_KEYS = (
 #: Spec 4 "Template library", the "For" column.
 AUDIENCES = ("Students", "Business", "Both")
 MAX_MINUTES = 120
+
+#: Stands for the value in the words of a key measure, once (spec 4 "Template package"); the
+#: findings' ``BLANK``, a layer that this one does not read.
+BLANK = "\N{HORIZONTAL ELLIPSIS}"
 
 #: What ``_Loader.json`` returns for a file it could not read, whose issue is recorded:
 #: distinct from a file that holds JSON ``null``.
@@ -268,6 +274,11 @@ class _Loader:
                 document.get("experiment") is None or _text(document.get("experiment")),
                 "an experiment id or null",
             ),
+            (
+                "key_measure",
+                _is_key_measure(document.get("key_measure")),
+                f"an object {{metric, words}}, the words a sentence with one '{BLANK}'",
+            ),
             ("origin", _text(document.get("origin")), "non-empty text"),
             ("licence", _text(document.get("licence")), "an SPDX licence identifier"),
             (
@@ -384,6 +395,17 @@ class _Loader:
                 "are read from the scenario 'default', which only an experiment without "
                 "scenarios runs.",
                 "Remove 'scenarios' from the experiment.",
+            )
+
+    def measured(self, model: Model, template: Mapping[str, Any]) -> None:
+        """Whether the model reports the key measure."""
+        name = template["experiment"]
+        metric = template["key_measure"]["metric"]
+        if metric not in model_metrics(model, name if isinstance(name, str) else None):
+            self.issue(
+                pointer(TEMPLATE_FILE, "key_measure", "metric"),
+                f"The key measure is '{metric}', which the model does not report.",
+                "Name a metric as summary.json reports it, such as 'till.wait.mean'.",
             )
 
     def exercise(self, document: Mapping[str, Any], edits: Sequence[Any]) -> dict[str, Any] | None:
@@ -523,6 +545,61 @@ def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _is_key_measure(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) == {"metric", "words"}
+        and _text(value["metric"])
+        and _text(value["words"])
+        and value["words"].count(BLANK) == 1
+    )
+
+
+#: The settings that say how a component is tied to others, which a template's words rest on.
+_TIES = ("population", "from", "to", "states", "target")
+
+
+def _shape(model: Model, metric: str) -> object:
+    """What the words of a key measure rest on: the blocks and how they are connected, not
+    their numbers; of a plan the sense of its goal. A unit that shares its block with another
+    is down without the block being so (spec 2 "failure"), so availability rests on the
+    capacity too."""
+    if model.declared is not None:
+        return model.declared.objective.sense
+    ties = (*_TIES, "capacity") if metric.endswith(".availability") else _TIES
+    blocks = {
+        item.id: (item.type, [item.settings.get(name) for name in ties])
+        for item in model.components
+    }
+    return model.domain, blocks, set(model.connections)
+
+
+def key_measure(root: Path, tid: str, model: Model) -> tuple[str, str] | None:
+    """The metric and the words of the key measure of the template ``tid`` in the templates
+    folder ``root``, for ``model``, which was made from it; ``None`` when the template is not
+    installed or cannot be read, and when the model has since become another one, of which the
+    words may no longer be true (#595). Only the two files it needs are read: a run's results
+    ask for it each time."""
+    if IDENTIFIER_PATTERN.fullmatch(tid) is None:
+        return None
+    try:
+        document = read_json((root / tid / TEMPLATE_FILE).read_bytes(), unique_keys=False)
+        raw = (root / tid / MODEL_FILE).read_bytes()
+    except (OSError, ValueError):
+        return None
+    found = document.get("key_measure") if isinstance(document, dict) else None
+    if not _is_key_measure(found):
+        return None
+    assert isinstance(found, dict)
+    made_from = load_text(raw, engines=installed_engines()).model
+    if made_from is None:
+        return None
+    metric, words = found["metric"], found["words"]
+    if _shape(model, metric) != _shape(made_from, metric):
+        return None
+    return metric, words
+
+
 def _names(model: Model) -> frozenset[str]:
     """What a lesson step may highlight: a component, or for an optimization model a
     variable, a constraint or ``objective``, by its declared id (``ship``) or, for an
@@ -573,6 +650,7 @@ def load_package(
         found = len(loader.issues)
         loader.runnable(model, template["experiment"])
         runs = len(loader.issues) == found
+        loader.measured(model, template)
         exercise_model = loader.exercise(document, template["exercise"]["edits"])
         if exercise_model is not None and runs:
             # A problem the template's model already has is reported once, there.

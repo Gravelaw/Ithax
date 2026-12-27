@@ -89,14 +89,14 @@ describe("the model in the side panel", () => {
     expect(screen.queryByText(/^None yet/)).toBeNull();
   });
 
-  it("says that nothing stands out when no finding rule fired", async () => {
+  it("says so when the run measured nothing", async () => {
     const fake = answered().answer(`GET /v1/runs/${RID}/summary`, {
       summary: lineSummary(),
       findings: [],
       issues: [],
     });
     render(<About client={fake.client()} model={MODEL} />);
-    expect(await screen.findByText(/^Nothing stands out\./)).toBeVisible();
+    expect(await screen.findByText(/^This run measured nothing/)).toBeVisible();
   });
 
   it("reads a file whose name and description are no text", () => {

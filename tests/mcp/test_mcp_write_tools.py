@@ -735,10 +735,10 @@ def test_get_results_returns_the_findings_of_the_service(
         assert not error
         assert results == {**http.get(f"/v1/runs/{rid}/summary").json(), "tables": {}}
         assert results["issues"] == []
-        bottleneck, not_enough = results["findings"]
+        answer, bottleneck, not_enough = results["findings"]
         example = tool_named("get_results").example_result
-        for finding in (bottleneck, not_enough):
-            # The description's worked example shows these two findings' text and keys.
+        for finding in (answer, bottleneck, not_enough):
+            # The description's worked example shows these findings' text and keys.
             assert json.dumps(finding["text"]) in example
             assert list(finding) == [
                 "rule",
@@ -758,7 +758,8 @@ def test_get_results_returns_the_findings_of_the_service(
         error, results = await call(mcp_client, "get_results", {"run_id": rid})
         assert not error
         assert [(item["rule"], item["component"]) for item in results["findings"]] == [
-            ("bottleneck", "weld")
+            ("answer", "exit"),
+            ("bottleneck", "weld"),
         ]
         assert [(item["code"], item["path"]) for item in results["issues"]] == [
             ("W220", "/finding_thresholds/bottleneck_utilization")

@@ -6,6 +6,7 @@
   "concepts": ["arrivals", "service", "waiting", "utilization", "Little's law"],
   "minutes": 15,
   "experiment": "base",
+  "key_measure": {"metric": "till.wait.mean", "words": "Customers wait … on average."},
   "origin": "Written for this project: spec 1's example model (examples/coffee_shop.json), with answers from the M/M/1 queue, Little's law and Erlang C (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
   "exercise": {
