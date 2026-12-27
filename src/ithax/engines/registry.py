@@ -57,7 +57,7 @@ __all__ = [
 ENTRY_POINT_GROUP = "ithax.engines"
 
 #: The names of the product's own engines, which no extension may take (#816).
-PRODUCT_ENGINES = frozenset({"highs", "mesa", "pysd", "scip", "simpy"})
+PRODUCT_ENGINES = frozenset({"highs", "mesa", "pysd", "pyvrp", "scip", "simpy"})
 
 
 @dataclass(frozen=True)

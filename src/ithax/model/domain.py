@@ -28,6 +28,7 @@ from ithax import strict_json
 from ithax.model.catalogue import (
     AGENT_TYPES,
     PROCESS_TYPES,
+    ROUTING_TYPES,
     SYSTEM_DYNAMICS_TYPES,
     BlockType,
     SettingKind,
@@ -58,7 +59,13 @@ __all__ = [
 ENTRY_POINT_GROUP = "ithax.domains"
 #: The product's own domains, in the order the interface and the messages list them. An
 #: extension takes none of these names, nor ``chain``, a file of several models.
-PRODUCT_DOMAINS: tuple[str, ...] = ("process", "optimization", "system_dynamics", "agent")
+PRODUCT_DOMAINS: tuple[str, ...] = (
+    "process",
+    "optimization",
+    "system_dynamics",
+    "agent",
+    "routing",
+)
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 #: The keys of a model file beside the ones every domain has, each allowed in some domains.
@@ -313,8 +320,13 @@ def discover() -> Found[Domain]:
     """Every installed domain that can be used, and why each other one is left out. Reads the
     entry points afresh on each call."""
     points = entry_points(group=ENTRY_POINT_GROUP)
-    own = (("process", PROCESS_TYPES), ("system_dynamics", SYSTEM_DYNAMICS_TYPES))
-    taken = {name: domain for domain, types in (*own, ("agent", AGENT_TYPES)) for name in types}
+    own = {
+        "process": PROCESS_TYPES,
+        "system_dynamics": SYSTEM_DYNAMICS_TYPES,
+        "agent": AGENT_TYPES,
+        "routing": ROUTING_TYPES,
+    }
+    taken = {name: domain for domain, types in own.items() for name in types}
     found = find(points, "domain", PRODUCT_DOMAINS, functools.partial(_domain, taken))
     order = {name: place for place, name in enumerate(PRODUCT_DOMAINS)}
     names = sorted(found.items, key=lambda name: (order.get(name, len(order)), name))

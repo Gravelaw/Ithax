@@ -1,0 +1,49 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Round"
+  },
+  "domain": "routing",
+  "components": [
+    {
+      "id": "yard",
+      "type": "depot",
+      "params": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "bakery",
+      "type": "stop",
+      "params": {
+        "x": 3,
+        "y": 4,
+        "demand": 2,
+        "service": "5 min",
+        "earliest": "1 h",
+        "latest": "2 h"
+      }
+    },
+    {
+      "id": "school",
+      "type": "stop",
+      "params": {
+        "x": -6,
+        "y": 8,
+        "demand": 1
+      }
+    },
+    {
+      "id": "van",
+      "type": "vehicle",
+      "params": {
+        "start": "yard",
+        "capacity": 3,
+        "speed": "50 1/h",
+        "distance_cost": 0
+      }
+    }
+  ],
+  "parameters": {}
+}

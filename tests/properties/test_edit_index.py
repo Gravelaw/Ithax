@@ -22,7 +22,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import ithax.model.edits as edits_module
-from ithax.model.catalogue import PROCESS_TYPES, SYSTEM_DYNAMICS_TYPES
+from ithax.model.catalogue import PROCESS_TYPES, ROUTING_TYPES, SYSTEM_DYNAMICS_TYPES
 from ithax.model.edit_index import WHOLE, Batch, component_of
 from ithax.model.edit_parts import SchemaProblems
 from ithax.model.edits import EDIT_KINDS, EditOutcome, apply_edits, check_edits
@@ -100,8 +100,21 @@ class Walks(Batch):
                 holder[last] = renamed(holder[last], old, new)
             elif use.how in ("end", "metric"):
                 holder[last] = new + holder[last][len(old) :]
+            elif use.how == "key":
+                for name in list(holder):
+                    item = holder.pop(name)
+                    if name != new:
+                        holder[new if name == old else name] = item
             else:
                 holder[last] = new
+
+    def drop_keys(self, ident: str, types: Any) -> None:
+        for use in list(references(self.model, types)):
+            if (use.kind, use.target, use.how) == ("component", ident, "key"):
+                holder: Any = self.model
+                for step in use.path[:-1]:
+                    holder = holder[step]
+                del holder[ident]
 
     def first_use(self, parameter: str, types: Any) -> Reference | None:
         uses = references(self.model, types)
@@ -196,7 +209,11 @@ def components(ids: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
         optional={"target": NAMES},
     )
     flow = st.fixed_dictionaries({"rate": EXPRESSIONS}, optional={"from": NAMES, "to": NAMES})
+    ways = st.fixed_dictionaries(
+        {}, optional={"distance_to": st.dictionaries(NAMES, st.integers(1, 3) | USES, max_size=3)}
+    )
     drawn = {
+        "stop": ways,
         "server": server | st.just({}),
         "sink": st.just({}),
         "schedule": rota,
@@ -262,6 +279,7 @@ OTHER_PATHS = st.sampled_from(
 )
 SETTINGS = st.sampled_from(
     "/capacity /pool /target /rate /equation /x /y /capacity/$param /capacity/x /capacity/y "
+    "/distance_to /distance_to/a /distance_to/c "
     "/shifts /shifts/0 /shifts/1 /shifts/- /shifts/0/capacity /patience /from /from/0".split()
 )
 VALUES = st.one_of(NAMES, USES, EXPRESSIONS, st.lists(USES | NAMES, max_size=2), PARAMETERS)
@@ -352,7 +370,7 @@ def test_every_kind_of_edit_is_drawn() -> None:
 
 
 #: The types of two domains together: the walk looks at the type and not at the domain.
-TYPES = {**PROCESS_TYPES, **SYSTEM_DYNAMICS_TYPES}
+TYPES = {**PROCESS_TYPES, **SYSTEM_DYNAMICS_TYPES, **ROUTING_TYPES}
 
 
 def steps(batch: Batch, edits: list[Json]) -> tuple[str, list[tuple[int, str, str]]]:

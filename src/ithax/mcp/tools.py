@@ -495,7 +495,7 @@ LIST_ENGINES = ToolSpec(
     name="list_engines",
     summary=(
         "List the installed engines and what each can do (GET /v1/engines): name, version, "
-        "the model domains it runs (process, optimization, system_dynamics or agent), its "
+        "the model domains it runs (process, optimization, system_dynamics, agent or routing), its "
         "block types, hardware, "
         "parallel modes, licence and how it is invoked."
     ),
@@ -588,6 +588,38 @@ def _cut_summary(summary: dict[str, Any], run: str) -> dict[str, Any]:
     return cut
 
 
+def _cut_routes(summary: dict[str, Any], run: str) -> dict[str, Any]:
+    """A routing summary of more than ``SHOWN`` stops without the times at each and the places'
+    coordinates: each route says its stops in order. Any other summary is as it was, also one
+    of another domain that has ``routes`` of its own."""
+    routes, places, stops = (summary.get(key) for key in ("routes", "places", "stops"))
+    if not (isinstance(routes, list) and isinstance(places, dict) and isinstance(stops, int)):
+        return summary
+    orders = [_stops_of(route) for route in routes]
+    if stops <= SHOWN or None in orders:
+        return summary
+    short = [
+        {**{key: value for key, value in route.items() if key != "visits"}, "stops": order}
+        for route, order in zip(routes, orders, strict=True)
+    ]
+    note = (
+        "This answer holds each route's stops in order, without the times at each and the "
+        f"places' coordinates. GET {run}/summary and the project's export hold every value."
+    )
+    kept = {key: value for key, value in summary.items() if key != "places"}
+    return {**kept, "routes": short, "cut_short": {"note": note}}
+
+
+def _stops_of(route: object) -> list[object] | None:
+    """The stops that a routing summary's ``route`` visits; ``None`` when it is not one."""
+    visits = route.get("visits") if isinstance(route, dict) else None
+    if not isinstance(visits, list):
+        return None
+    if not all(isinstance(visit, dict) and "stop" in visit for visit in visits):
+        return None
+    return [visit["stop"] for visit in visits]
+
+
 def _used(variables: dict[str, object]) -> dict[str, object]:
     """The decisions that are not at 0, or are not a number to tell by."""
     noise = noise_among(value for value in variables.values() if isinstance(value, int | float))
@@ -629,7 +661,7 @@ def _cut_short(body: dict[str, Any], run: str) -> dict[str, Any]:
     summary, findings = body.get("summary"), body.get("findings")
     cut = dict(body)
     if isinstance(summary, dict):
-        cut["summary"] = _cut_summary(summary, run)
+        cut["summary"] = _cut_routes(_cut_summary(summary, run), run)
     if isinstance(findings, list):
         cut["findings"] = [_cut_finding(finding) for finding in findings]
     return cut
@@ -676,9 +708,10 @@ CREATE_MODEL = ToolSpec(
         "'optimization', which starts a mathematical model with no variables or "
         "constraints instead (it does not run until it has a variable: E179), "
         "'system_dynamics' (stocks, flows and auxiliaries; experiment base of 100 d at a "
-        "0.25 d step) or 'agent' (populations and transitions; base of 100 d at a 1 d "
-        "step, 30 replications); an installed extension may add others; a model's "
-        "domain cannot be changed by edits. Then read the "
+        "0.25 d step), 'agent' (populations and transitions; base of 100 d at a 1 d "
+        "step, 30 replications) or 'routing' (which vehicle visits which stops: depots, stops "
+        "and vehicles, and no experiment; it needs one of each to run: E550); an installed "
+        "extension may add others; a model's domain cannot be changed by edits. Then read the "
         "model with get_model and build it with edit_model; the user sees it on the canvas."
     ),
     inputs=(
@@ -691,8 +724,8 @@ CREATE_MODEL = ToolSpec(
         Input(
             "domain",
             "text",
-            "'process' (the default), 'optimization', 'system_dynamics', 'agent' or one that an "
-            "installed extension adds; leave "
+            "'process' (the default), 'optimization', 'system_dynamics', 'agent', 'routing' or "
+            "one that an installed extension adds; leave "
             "out for a process model.",
         ),
     ),

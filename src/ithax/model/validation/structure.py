@@ -17,7 +17,7 @@ from ithax.model.model import (
     IndexedProgram,
     Model,
 )
-from ithax.model.references import model_references
+from ithax.model.references import Reference, model_references
 from ithax.model.validation._common import (
     _DEFAULT_REASON,
     _ONE_PER_TARGET,
@@ -359,43 +359,19 @@ def setting_issues(model: Model) -> list[Issue]:
     # (type of the naming block, target id) -> the first component naming it.
     targeted: dict[tuple[str, str], Component] = {}
     # The components each setting names, read by the one reference walker (#485).
-    named = {
-        ref.path: ref
-        for ref in model_references(model)
-        if ref.kind == "component" and ref.how == "text"
-    }
+    named: dict[tuple[Segment, ...], list[Reference]] = {}
+    for ref in model_references(model):
+        if ref.kind == "component" and ref.how in ("text", "key"):
+            named.setdefault(ref.path[:4], []).append(ref)
     for index, component in enumerate(model.components):
         block = domain.component_types[component.type]
         for spec in block.settings:
             at = ("components", index, "params", spec.name)
-            ref = named.get(at)
-            if ref is not None:
-                name, allowed = ref.target, ref.allowed
-                target = by_id.get(name)
-                kinds = _words([f"a {kind}" for kind in allowed], quote=False)
-                if target is None:
-                    issues.append(
-                        _issue(
-                            "E124",
-                            at,
-                            f"The '{spec.name}' setting of {_quote(component.id)} names "
-                            f"{_quote(name)}, but no component has that id.",
-                            f"Name {kinds} that is in the model, or add one called {_quote(name)}.",
-                            component.id,
-                        )
-                    )
-                    continue
-                if target.type not in allowed:
-                    issues.append(
-                        _issue(
-                            "E124",
-                            at,
-                            f"The '{spec.name}' setting of {_quote(component.id)} names "
-                            f"{_quote(name)}, which is {_a(target.type)}; it must name {kinds}.",
-                            f"Name {kinds} instead of {_quote(name)}.",
-                            component.id,
-                        )
-                    )
+            for ref in named.get(at, ()):
+                name = ref.target
+                wrong = _name_issue(ref, spec.name, component, by_id.get(name))
+                if wrong is not None:
+                    issues.append(wrong)
                     continue
                 if component.type in _ONE_PER_TARGET and spec.name == "target":
                     earlier = targeted.setdefault((component.type, name), component)
@@ -415,6 +391,24 @@ def setting_issues(model: Model) -> list[Issue]:
             if spec.keyed_by is not None:
                 issues += _keyed_issues(index, component, spec.name, spec.keyed_by)
     return issues
+
+
+def _name_issue(
+    ref: Reference, setting: str, component: Component, target: Component | None
+) -> Issue | None:
+    """E124 when the component that a setting names is not there, or is of a type it does not
+    take."""
+    kinds = _words([f"a {kind}" for kind in ref.allowed], quote=False)
+    names = f"The '{setting}' setting of {_quote(component.id)} names {_quote(ref.target)}"
+    if target is None:
+        message = f"{names}, but no component has that id."
+        hint = f"Name {kinds} that is in the model, or add one called {_quote(ref.target)}."
+    elif target.type not in ref.allowed:
+        message = f"{names}, which is {_a(target.type)}; it must name {kinds}."
+        hint = f"Name {kinds} instead of {_quote(ref.target)}."
+    else:
+        return None
+    return _issue("E124", ref.path, message, hint, component.id)
 
 
 def _keyed_issues(index: int, component: Component, setting: str, keyed_by: str) -> list[Issue]:

@@ -166,7 +166,8 @@ def test_every_phase_1_domain_has_an_installed_adapter() -> None:
     assert by_name["scip"] == InstalledEngine("scip", ("optimization",))
     assert by_name["pysd"] == InstalledEngine("pysd", ("system_dynamics",))  # spec 5, #440
     assert by_name["mesa"] == InstalledEngine("mesa", ("agent",))  # spec 5, #441
-    assert set(domains()) == {"process", "optimization", "system_dynamics", "agent"}
+    assert by_name["pyvrp"] == InstalledEngine("pyvrp", ("routing",))  # #627
+    assert set(domains()) == {"process", "optimization", "system_dynamics", "agent", "routing"}
 
 
 @pytest.mark.parametrize("domain", ["process", "optimization"])

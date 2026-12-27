@@ -15,6 +15,7 @@ from ithax.engines.registry import installed_adapters
 from ithax.model.catalogue import (
     AGENT_TYPES,
     PROCESS_TYPES,
+    ROUTING_TYPES,
     SYSTEM_DYNAMICS_TYPES,
     SettingKind,
     SettingSpec,
@@ -74,8 +75,8 @@ def test_the_schema_is_spec_1s_with_the_component_types(client: TestClient) -> N
     assert schema == static
     assert [name for name in described] == list(PRODUCT_DOMAINS)
     assert described["agent"]["component_types"] == list(AGENT_TYPES)
-    # Each adapter's types, adapters by name: mesa's, pysd's, then simpy's (#440, #441).
-    assert list(types) == [*AGENT_TYPES, *SYSTEM_DYNAMICS_TYPES, *PROCESS_TYPES]
+    # Each adapter's types, adapters by name: mesa's, pysd's, pyvrp's, then simpy's (#440, #441).
+    assert list(types) == [*AGENT_TYPES, *SYSTEM_DYNAMICS_TYPES, *ROUTING_TYPES, *PROCESS_TYPES]
     assert types["server"] == client.get("/v1/schema/components/server").json()
 
 

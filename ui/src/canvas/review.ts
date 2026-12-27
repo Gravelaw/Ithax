@@ -170,13 +170,20 @@ export function changesBetween(before: Model, after: Model): Change[] {
 
 /**
  * The component types a rename's references are read from, as `GET /v1/schema` describes
- * them: by type, each setting's `kind` and `refers_to`. A type it does not describe names
+ * them: by type, each setting's `kind`, `refers_to` and `keys_refer_to`. A type it does not describe names
  * nothing, so its changes stay their own (owner-delegated decision on issue 498).
  */
 export type RenameTypes = Readonly<
   Record<
     string,
-    { readonly settings: readonly { name: string; kind: string; refers_to?: readonly string[] }[] }
+    {
+      readonly settings: readonly {
+        name: string;
+        kind: string;
+        refers_to?: readonly string[];
+        keys_refer_to?: readonly string[];
+      }[];
+    }
   >
 >;
 
@@ -185,6 +192,15 @@ function renamedPrefix(value: unknown, from: string, to: string): unknown {
   return typeof value === "string" && value.startsWith(`${from}.`)
     ? to + value.slice(from.length)
     : value;
+}
+
+/** `value` with its key `from` called `to`, in its place; a key `to`, which named nothing, goes. */
+function renamedKeys(value: Plain, from: string, to: string): Plain {
+  const copy: Plain = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key !== to) setOwn(copy, key === from ? to : key, item);
+  }
+  return copy;
 }
 
 /** A component's settings with each that names `from` naming `to`, by its type's settings. */
@@ -209,6 +225,8 @@ function renamedParams(
           value.map((entry) => (entry === from ? to : entry)),
         );
       }
+    } else if ((spec.keys_refer_to?.length ?? 0) > 0 && isPlain(value) && hasOwn(value, from)) {
+      setOwn(copy, spec.name, renamedKeys(value, from, to));
     }
   }
   return copy;
@@ -217,7 +235,7 @@ function renamedParams(
 /**
  * The item `ref` holds, `value`, as the service's `rename_component` from `from` to `to`
  * leaves it (`ithax.model.references`): a component's own id and the settings its type
- * marks as naming a component (as text, a list item or inside an expression), a
+ * marks as naming a component (as text, a list item, a key or inside an expression), a
  * connection's ends and an objective's or constraint's metric (`<id>.`). Nothing else: a
  * label, a name or another text equal to the id stays as it is. The cases both sides must
  * agree on are `tests/fixtures/rename_cases.json`.
@@ -598,7 +616,7 @@ function blockOf(value: unknown): string[] {
 }
 
 /**
- * Each name of a block `model` lacks, with its item: ends, metrics and `refers_to` settings
+ * Each name of a block `model` lacks, with its item: ends, metrics and settings that name one
  * (as `ithax.model.references` walks them, but expressions), for the refusals (PR 505).
  */
 export function missingBlocks(
@@ -634,9 +652,12 @@ export function missingBlocks(
       const params = own(item, "params");
       if (described === undefined || !isPlain(params)) return [];
       return described.settings
-        .filter((spec) => (spec.refers_to?.length ?? 0) > 0 && hasOwn(params, spec.name))
+        .filter((spec) => hasOwn(params, spec.name))
         .flatMap((spec) => {
-          const value = own(params, spec.name);
+          const isKeyed = (spec.keys_refer_to?.length ?? 0) > 0;
+          if (!isKeyed && (spec.refers_to?.length ?? 0) === 0) return [];
+          const held = own(params, spec.name);
+          const value = isKeyed && isPlain(held) ? Object.keys(held) : held;
           return (Array.isArray(value) ? value : [value])
             .filter((entry) => typeof entry === "string")
             .map((block) => ({ block, by: `block ${own(item, "id")}` }));
