@@ -32,6 +32,7 @@ import contextlib
 import copy
 import hashlib
 import logging
+import os
 import re
 import threading
 import uuid
@@ -219,15 +220,19 @@ def _is_a_copy(name: str, known: str) -> ServiceError:
 
 def _keeps_inside(folder: Path) -> None:
     """E186 when a folder that the service writes in leads out of the project ``folder``, or
-    cannot be followed."""
+    is there without being a folder: a file, or a link that leads nowhere or round in a
+    circle, which Python 3.12 cannot follow and later versions take as it is."""
     for name in _WRITTEN:
         try:
             inside = canonical(folder / name).is_relative_to(canonical(folder))
+            usable = (folder / name).is_dir() or not os.path.lexists(folder / name)
         except FILE_ERRORS:
+            inside = usable = False
+        if not usable:
             raise _folder_error(
-                f"The folder '{name}' in the project folder '{folder}' cannot be read, so the "
-                "project cannot be used."
-            ) from None
+                f"The folder '{name}' in the project folder '{folder}' cannot be read as a "
+                "folder, so the project cannot be used."
+            )
         if not inside:
             raise _folder_error(
                 f"The folder '{name}' in the project folder '{folder}' is a link to another "

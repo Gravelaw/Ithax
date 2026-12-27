@@ -514,3 +514,35 @@ def test_a_folder_whose_files_would_go_elsewhere_is_refused(
         assert f"'{name}'" in response.json()["error"]["message"]
     assert not projects(client)[0]["available"]
     assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["runs", "data"])
+@pytest.mark.parametrize("target", [None, "nowhere", "itself"])
+def test_a_folder_that_is_no_folder_is_refused(
+    client: TestClient, name: str, target: str | None
+) -> None:
+    """A file, a link to nothing and a link to itself, on every version of Python."""
+    pid = project(client, shop())
+    place = folder_of(client, pid) / name
+    shutil.rmtree(place)
+    try:
+        if target is None:
+            place.write_text("")
+        else:
+            place.symlink_to(place if target == "itself" else place.with_name(target))
+    except OSError:  # pragma: no cover - Windows without the right to make links
+        pytest.skip("symbolic links cannot be made here")
+    for response in (
+        client.post(f"/v1/projects/{pid}/runs", json={}),
+        client.post("/v1/projects/open", json={"path": str(place.parent), "as": "copy"}),
+    ):
+        assert response.status_code == 400
+        assert_error(response.json(), "E186")
+        assert f"'{name}'" in response.json()["error"]["message"]
+
+
+def test_a_project_without_its_folders_still_opens(client: TestClient) -> None:
+    pid = project(client, shop())
+    for name in ("runs", "data"):
+        shutil.rmtree(folder_of(client, pid) / name)
+    assert client.get(f"/v1/projects/{pid}/model").status_code == 200
