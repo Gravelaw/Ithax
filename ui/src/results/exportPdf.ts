@@ -12,9 +12,16 @@ import { unitsOf } from "./measureUnits";
 import { goalOf } from "./Plan";
 import { type Block, makePdf, type Picture, TEXT_WIDTH } from "./pdf";
 import { reportBlocks } from "./report";
-import { mainMeasures, type ReportChart, reportCharts, timeChart } from "./reportCharts";
+import {
+  mainMeasures,
+  type ReportChart,
+  reportCharts,
+  statesCharts,
+  timeChart,
+} from "./reportCharts";
 import { reportFaces } from "./reportFonts";
 import { FIRST_PAGE_OPTIONS, inputBlocks, modelledRows, type Ran } from "./reportInputs";
+import { linePoints, MOST_STATES, mayHaveStates, readStates, statesOf } from "./states";
 import {
   answerOf,
   dependsOnStep,
@@ -54,14 +61,28 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
   const drawn = async (chart: ReportChart, isFirst = false): Promise<Block[]> =>
     chartBlocks(chart, await pictureOf(chart.draw, chart.rem, isColourBlindSafe), isFirst);
   const charts = reportCharts(summary, read?.kind === "ok" ? read.data : null);
-  if (charts.length === 0 && isSimulation(summary))
+  const states = ran.model === null || dependsOnStep(summary) ? [] : statesOf(ran.model);
+  const rest: Block[] = [];
+  const missing = (what: string) => rest.push({ text: `${what} here.`, size: 11, before: 4 });
+  if (ran.model === null && mayHaveStates(summary)) {
+    missing(
+      "The model that ran could not be read, so the chart of its stocks or states together is not",
+    );
+  }
+  if (states.length > 0) {
+    const rows = read?.kind === "ok" ? read.data : null;
+    const points = linePoints(rows, Math.min(states.length, MOST_STATES));
+    const told = await readStates(client, run.run_id, states.slice(0, MOST_STATES), points);
+    if (told.kind === "ok") {
+      charts.unshift(...statesCharts(told.data, states, points, scenariosOf(summary)));
+    } else missing("The values over time could not be read, so their chart is not");
+  } else if (charts.length === 0 && isSimulation(summary)) {
     charts.push(...(await overTime(client, run.run_id)));
+  }
   // Where the numbers hang on the simulation step the first page gives none (W212).
   const [first, ...others] = dependsOnStep(summary) ? [undefined, ...charts] : charts;
-  const rest: Block[] = [];
   if (read !== null && read.kind !== "ok") {
-    const text = "The repeat runs could not be read, so their chart is not here.";
-    rest.push({ text, size: 11, before: 4 });
+    missing("The repeat runs could not be read, so their chart is not");
   }
   for (const chart of others) if (chart !== undefined) rest.push(...(await drawn(chart)));
   const blocks = reportBlocks(summary, findings, issues, [

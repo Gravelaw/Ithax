@@ -8,7 +8,7 @@
  * (`learnDomains`; issue 604), so an engine installed later is never shown as another domain's
  * model.
  */
-import type { DomainDescription } from "../../api/types";
+import type { Component, DomainDescription } from "../../api/types";
 import { own, record } from "../own";
 
 /** The part of the Canvas that draws the model; `CanvasScreen.tsx` has one screen for each. */
@@ -42,6 +42,9 @@ export interface Notation {
   hasTimeUnit: boolean;
   /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
   wholeModelMeasures: boolean;
+  /** The measures over time that a component adds to what the model is about, for the chart that
+   * opens its results (issue 595). */
+  states?: (component: Component) => string[];
 }
 
 const GOALS = ["objectives", "constraints"] as const;
@@ -107,6 +110,7 @@ export const NOTATIONS: readonly Notation[] = [
     goals: GOALS,
     hasTimeUnit: true,
     nouns: ITEM_NOUNS,
+    states: ({ id, type }) => (type === "stock" ? [`${id}.value`] : []),
   },
   {
     ...shared,
@@ -118,6 +122,11 @@ export const NOTATIONS: readonly Notation[] = [
     stepped: true,
     goals: GOALS,
     nouns: ITEM_NOUNS,
+    states: ({ id, type, params }) => {
+      const states = type === "population" ? own(params, "states") : null;
+      if (!Array.isArray(states)) return [];
+      return states.flatMap((state) => (typeof state === "string" ? [`${id}.${state}`] : []));
+    },
   },
   {
     ...shared,
