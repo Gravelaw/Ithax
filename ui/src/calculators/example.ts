@@ -49,7 +49,8 @@ function isBlank(draft: Draft): boolean {
 
 /**
  * Whether a list in one box, which is changed a number at a time, still has the example's first
- * or last entry. A list typed or pasted in its place has neither, short of a chance.
+ * or last entry, or two of its neighbours side by side. A list typed or pasted in its place has
+ * none of these, short of a chance.
  */
 export function keepsList(schema: CalculatorSchema, example: Fields, now: Fields): boolean {
   return Object.entries(schema.properties ?? {}).some(([name, field]) => {
@@ -58,7 +59,12 @@ export function keepsList(schema: CalculatorSchema, example: Fields, now: Fields
       if (kindOf(field) !== "names" && kindOf(field) !== "numbers") return false;
       const [before, after] = [entriesOf(was.text), entriesOf(draft.text)];
       if (after.length === 0) return false;
-      return before[0] === after[0] || before.at(-1) === after.at(-1);
+      const pairs = new Set(before.slice(1).map((entry, at) => `${before[at]} ${entry}`));
+      return (
+        before[0] === after[0] ||
+        before.at(-1) === after.at(-1) ||
+        after.slice(1).some((entry, at) => pairs.has(`${after[at]} ${entry}`))
+      );
     }
     if (was?.is === "part" && draft?.is === "part") {
       return keepsList(field, was.fields ?? {}, draft.fields ?? {});
@@ -89,10 +95,21 @@ export function putBack(now: Fields, { whole, alone }: Cleared): Fields {
 function draftBack(now: Draft, whole: Draft, alone: Draft): Draft {
   if (isBlank(now) ? isBlank(alone) : now === alone) return whole;
   if (now.is === "part" && whole.is === "part" && alone.is === "part") {
-    if (now.fields === null || whole.fields === null || alone.fields === null) return now;
+    const { fields } = whole;
+    if (now.fields === null || fields === null) return now;
+    if (alone.fields === null) {
+      // Cleared whole, then ticked again: what is still empty in it is the example's.
+      const entries = Object.entries(now.fields);
+      return {
+        is: "part",
+        fields: Object.fromEntries(
+          entries.map(([name, own]) => [name, isBlank(own) ? (fields[name] ?? own) : own]),
+        ),
+      };
+    }
     return {
       is: "part",
-      fields: putBack(now.fields, { whole: whole.fields, alone: alone.fields }),
+      fields: putBack(now.fields, { whole: fields, alone: alone.fields }),
     };
   }
   if (now.is !== "rows" || whole.is !== "rows" || alone.is !== "rows") return now;
