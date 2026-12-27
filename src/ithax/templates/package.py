@@ -641,7 +641,7 @@ def _holds(document: object, component: str, path: str) -> bool:
         return False
     value = found.get("params")
     for segment in segments:
-        if isinstance(value, dict) and segment in value and segment != "$param":
+        if isinstance(value, dict) and segment in value and not segment.startswith("$"):
             value = value[segment]
         elif isinstance(value, list) and segment in map(str, range(len(value))):
             value = value[int(segment)]
