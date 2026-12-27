@@ -290,6 +290,8 @@ export interface SettingDescription {
   many?: boolean;
   choices?: string[];
   refers_to?: string[];
+  /** The component types that the keys of an object setting name (a place's `distance_to`). */
+  keys_refer_to?: string[];
   fields?: SettingDescription[];
   keyed_by?: string;
   values?: SettingDescription;
@@ -327,9 +329,28 @@ export interface ComponentType {
   metrics: string[];
 }
 
+/** A domain an installed engine runs, as `GET /v1/schema` describes it (issue 604). */
+export interface DomainDescription {
+  name: string;
+  words: string;
+  engine: string;
+  component_types: string[];
+  /** How its experiments run; `null` for one that is solved once, without any. */
+  experiment_kind: {
+    new: Record<string, unknown>;
+    stepped: boolean;
+    deterministic: boolean;
+    search: boolean;
+  } | null;
+  /** The top-level keys its model file must or may have, beside those of every domain. */
+  keys: string[];
+  model_measures: string[];
+}
+
 /** `GET /v1/schema`: the composed schema; the interface reads its component types. */
 export interface SchemaBody {
   "x-component-types": Record<string, ComponentType>;
+  "x-domains"?: Record<string, DomainDescription>;
   [key: string]: unknown;
 }
 

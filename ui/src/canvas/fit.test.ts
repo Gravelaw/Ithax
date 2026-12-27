@@ -1,19 +1,30 @@
 /** The one fit of the canvas (issue 753): what it leaves free, and when. */
 import type { Rect, Viewport } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
-import { fitView, inClear, type Room, underNotice } from "./fit";
+import { fitView, inClear, isCovered, outside, type Room, toClear } from "./fit";
 
 const WIDTH = 676;
 const HEIGHT = 588;
-const CONTROLS = { x: 15, y: HEIGHT - 55, width: 172, height: 40 };
-const MINIMAP = { x: WIDTH - 175, y: HEIGHT - 111, width: 160, height: 96 };
+const CONTROLS = { x: WIDTH - 187, y: 16, width: 172, height: 40 };
+const LAST_RUN = { x: 90, y: HEIGHT - 60, width: WIDTH - 106, height: 44 };
+const COMING = { x: 0, y: 0, width: WIDTH, height: 72 };
+const LEFT = 68;
 const ROOM: Room = {
   width: WIDTH,
   height: HEIGHT,
-  notices: 0,
-  coming: 72,
-  corners: [CONTROLS, MINIMAP],
+  left: LEFT,
+  right: 0,
+  over: [
+    { edge: "top", box: CONTROLS },
+    { edge: "bottom", box: LAST_RUN },
+  ],
+  coming: [{ edge: "top", box: COMING }],
+  overview: null,
 };
+const notice = (height: number) => ({
+  edge: "top" as const,
+  box: { x: 90, y: 0, width: 400, height },
+});
 
 const grid = (columns: number, rows: number): Rect[] =>
   Array.from({ length: columns * rows }, (_, at) => ({
@@ -61,9 +72,9 @@ describe("the one fit", () => {
     expect((box.top + box.bottom) / 2).toBeCloseTo(HEIGHT / 2, 0);
   });
 
-  it("takes the whole canvas when no block would be under anything", () => {
+  it("takes the room beside the strip when no block would be under anything", () => {
     const boxes = grid(3, 1).map((block) => on(block, fitView(grid(3, 1), ROOM)));
-    expect(boxes[0]?.left).toBeCloseTo(WIDTH / 22, 0);
+    expect(boxes[0]?.left).toBeCloseTo(LEFT + 16, -1);
     expect(boxes[2]?.right).toBeCloseTo(WIDTH - WIDTH / 22, -1);
   });
 
@@ -73,45 +84,76 @@ describe("the one fit", () => {
     [3, 5],
     [4, 6],
     [3, 14],
-  ])("leaves no block of %i by %i under a notice, the controls or the minimap", (columns, rows) => {
-    const blocks = grid(columns, rows);
-    for (const notices of [0, 58, 140]) {
-      const view = fitView(blocks, { ...ROOM, notices });
-      const notice = { x: 0, y: 0, width: WIDTH, height: Math.max(72, notices) };
-      for (const block of blocks) {
-        const box = on(block, view);
-        for (const over of [CONTROLS, MINIMAP, notice]) expect(meets(box, over)).toBe(false);
-        expect(box.bottom).toBeLessThanOrEqual(HEIGHT);
+  ])(
+    "leaves no block of %i by %i under a notice, the controls or the last run",
+    (columns, rows) => {
+      const blocks = grid(columns, rows);
+      for (const height of [0, 58, 140]) {
+        const over = [notice(height), ...ROOM.over];
+        const view = fitView(blocks, { ...ROOM, over });
+        for (const block of blocks) {
+          const box = on(block, view);
+          for (const part of [...over.map((one) => one.box), COMING])
+            expect(meets(box, part)).toBe(false);
+          expect(box.bottom).toBeLessThanOrEqual(HEIGHT);
+          expect(box.left).toBeGreaterThan(LEFT);
+        }
       }
-    }
-  });
+    },
+  );
 
-  it("in a very low canvas keeps clear of the controls before a notice that may come", () => {
-    const low = { ...ROOM, height: 176, coming: 144, corners: [{ ...CONTROLS, y: 81 }] };
+  it("in a very low canvas keeps clear of what is there before a notice that may come", () => {
+    const run = { ...LAST_RUN, y: 116 };
+    const low: Room = {
+      ...ROOM,
+      height: 176,
+      over: [{ edge: "bottom", box: run }],
+      coming: [{ edge: "top", box: { ...COMING, height: 144 } }],
+    };
     const view = fitView(grid(3, 1), low);
     expect(view.zoom).toBeGreaterThan(0.5);
-    for (const block of grid(3, 1)) expect(on(block, view).bottom).toBeLessThanOrEqual(81);
+    for (const block of grid(3, 1)) expect(on(block, view).bottom).toBeLessThanOrEqual(run.y);
   });
 
-  it("knows a block that a notice lies over", () => {
-    const view = { x: 0, y: 0, zoom: 1 };
-    expect(underNotice(grid(1, 1), view, 0)).toBe(false);
-    expect(underNotice(grid(1, 1), view, 40)).toBe(false);
-    expect(underNotice(grid(1, 1), view, 41)).toBe(true);
+  it("by itself stops where the text is 11 px, on the start of the flow", () => {
+    const blocks = grid(9, 1);
+    expect(fitView(blocks, ROOM).zoom).toBeLessThan(0.4);
+    const view = fitView(blocks, ROOM, false);
+    expect(12 * view.zoom).toBeCloseTo(11);
+    const first = on(blocks[0] as Rect, view);
+    expect(first.left).toBeCloseTo(LEFT + 16, 0);
+    expect((first.top + first.bottom) / 2).toBeCloseTo(HEIGHT / 2, 0);
+    expect(outside(blocks, view, ROOM)).toBe(6);
+    // One that can be read whole is shown whole.
+    expect(fitView(grid(2, 2), ROOM, false)).toEqual(fitView(grid(2, 2), ROOM));
+    expect(outside(grid(2, 2), fitView(grid(2, 2), ROOM), ROOM)).toBe(0);
+  });
+
+  it("knows a block that something lies over", () => {
+    const at = (x: number, y: number, room = ROOM) =>
+      isCovered(grid(1, 1), { x, y, zoom: 1 }, room);
+    expect(at(40, 100)).toBe(false);
+    // The strip, the last run and a notice; what may come covers nothing yet.
+    expect(at(20, 100)).toBe(true);
+    expect(at(40, HEIGHT - 160)).toBe(true);
+    expect(at(40, 0)).toBe(false);
+    expect(at(60, 0, { ...ROOM, over: [notice(41)] })).toBe(true);
     // Above the canvas it is hidden already.
-    expect(underNotice(grid(1, 1), { x: 0, y: -200, zoom: 1 }, 41)).toBe(false);
+    expect(at(60, -200, { ...ROOM, over: [notice(41)] })).toBe(false);
   });
 
-  it("knows a block in clear view", () => {
+  it("says how far a block is from clear view, and shows its start when it is too large", () => {
     const block = grid(1, 1)[0] as Rect;
-    const at = (x: number, y: number, room = ROOM) => inClear(block, { x, y, zoom: 1 }, room);
-    expect(at(0, 0)).toBe(true);
-    expect(at(0, 0, { ...ROOM, notices: 58 })).toBe(false);
-    expect(at(-41, 0)).toBe(false);
-    expect(at(WIDTH - 215, 0)).toBe(false);
-    expect(at(0, HEIGHT - 103)).toBe(false);
-    // Under the minimap, and clear of the controls.
-    expect(at(WIDTH - 230, HEIGHT - 110)).toBe(false);
-    expect(at(0, HEIGHT - 160)).toBe(true);
+    const by = (x: number, y: number, room = ROOM) => toClear(block, { x, y, zoom: 1 }, room);
+    expect(by(40, 100)).toEqual({ x: 0, y: 0 });
+    expect(inClear(block, { x: 40, y: 100, zoom: 1 }, ROOM)).toBe(true);
+    expect(by(0, 100)).toEqual({ x: LEFT - 40, y: 0 });
+    expect(by(400, 100, { ...ROOM, right: 200 }).x).toBe(WIDTH - 200 - 616);
+    // Up from the last run, and from the overview in the corner.
+    expect(by(40, 450).y).toBe(LAST_RUN.y - 8 - (450 + 104));
+    const overview = { x: WIDTH - 176, y: 300, width: 160, height: 96 };
+    expect(by(400, 270, { ...ROOM, overview }).y).toBe(300 - 8 - (270 + 104));
+    const wide = { ...block, width: 900 };
+    expect(toClear(wide, { x: 40, y: 100, zoom: 1 }, ROOM).x).toBe(LEFT - 80);
   });
 });

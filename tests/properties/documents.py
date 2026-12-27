@@ -87,7 +87,7 @@ from ithax.service.run_service import RunService, _is_chain
 from ithax.service.run_table import LAYOUT, TABLE_LIMITS, UnreadableTable, read_run_table
 from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
 from ithax.service_protocol import SERVICE_FILE, ServiceInfo, read_service_file
-from ithax.templates.package import load_package
+from ithax.templates.package import key_measure, load_package
 from properties import hostile_files
 from properties.hostile_files import Packing
 
@@ -208,6 +208,49 @@ AGENT_ENGINES = (InstalledEngine("mesa", ("agent",)),)
 def agent_model_or_issue(document: object) -> bool:
     return model_or_issue(load_document(document, engines=AGENT_ENGINES))
 
+
+#: A routing model (``docs/specs/domains/routing.md``; #627), and one with its tables.
+ROUTING_ENGINES = (InstalledEngine("pyvrp", ("routing",)),)
+ROUTING: dict[str, Any] = {
+    "format_version": "0.23",
+    "meta": {"name": "Round"},
+    "domain": "routing",
+    "parameters": {"vans": {"type": "integer", "value": 2}},
+    "components": [
+        {"id": "yard", "type": "depot", "params": {"x": 0, "y": 0}},
+        {
+            "id": "shop",
+            "type": "stop",
+            "params": {"x": 3, "y": 4, "demand": 2, "service": "5 min", "latest": "2 h"},
+        },
+        {
+            "id": "van",
+            "type": "vehicle",
+            "params": {
+                "start": "yard",
+                "count": {"$param": "vans"},
+                "capacity": 5,
+                "speed": "50 1/h",
+            },
+        },
+    ],
+}
+ROUTING_TABLE: dict[str, Any] = {
+    **ROUTING,
+    "components": [
+        {
+            "id": "yard",
+            "type": "depot",
+            "params": {"distance_to": {"shop": 5}, "time_to": {"shop": "6 min"}},
+        },
+        {
+            "id": "shop",
+            "type": "stop",
+            "params": {"distance_to": {"yard": 5}, "time_to": {"yard": "7 min"}},
+        },
+        ROUTING["components"][2],
+    ],
+}
 
 #: An agent model (spec 5 "Agent-based models"; #439).
 AGENT: dict[str, Any] = {
@@ -506,6 +549,7 @@ def _run_service(folder: Path, model: bytes) -> Any:
     service._done = lambda rid: (folder, {"seed": 1})
     service._run_model = functools.partial(RunService._run_model, service)
     service._summary_file = functools.partial(RunService._summary_file, service)
+    service._key_measure = lambda model: None
     return service
 
 
@@ -888,6 +932,17 @@ def _template_file(name: str, *more: bytes) -> DocumentKind:
     )
 
 
+def _key_measure(root: Path, raw: bytes) -> bool:
+    """``template.json`` as a run's results read it (#595)."""
+    (root / TEMPLATE).mkdir()
+    (root / TEMPLATE / "template.json").write_bytes(raw)
+    model = _file("templates", TEMPLATE, MODEL_FILE)
+    (root / TEMPLATE / MODEL_FILE).write_bytes(model)
+    ran = load_text(model).model
+    assert ran is not None
+    return key_measure(root, TEMPLATE, ran) is not None
+
+
 def _template_with_a_new_parameter() -> bytes:
     """``template.json`` with an exercise that gives every field of a parameter."""
     template = json.loads(_file("templates", TEMPLATE, "template.json"))
@@ -930,6 +985,10 @@ KINDS: dict[str, DocumentKind] = {
     "agent model": DocumentKind(
         lambda raw: model_or_issue(load_text(raw, engines=AGENT_ENGINES)), _always(AGENT)
     ),
+    "routing model": DocumentKind(
+        lambda raw: model_or_issue(load_text(raw, engines=ROUTING_ENGINES)),
+        _always(ROUTING, ROUTING_TABLE),
+    ),
     "indexed model": DocumentKind(lambda raw: model_or_issue(load_text(raw)), _always(INDEXED)),
     "stored model": DocumentKind(
         _in_folder(_stored_model), _models, (f"{_SERVICE}.model_store:ModelStore._parse",)
@@ -939,6 +998,12 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "model asked about": DocumentKind(
         _asked_for_a_chain, _models, (f"{_SERVICE}.run_service:_is_chain",)
+    ),
+    "key measure": DocumentKind(
+        _in_folder(_key_measure),
+        lambda: (_file("templates", TEMPLATE, "template.json"),),
+        ("ithax.templates.package:key_measure",),
+        examples=100,
     ),
     "settings.json": DocumentKind(
         _in_folder(_settings),
@@ -1097,7 +1162,14 @@ MAY_LACK: dict[str, dict[str, str]] = {
         "scenarios.default.below_zero": _FINDINGS,
     },
     **dict.fromkeys(
-        ("model text", "agent model", "indexed model", "model that ran", "template's model.json"),
+        (
+            "model text",
+            "agent model",
+            "routing model",
+            "indexed model",
+            "model that ran",
+            "template's model.json",
+        ),
         _MODEL,
     ),
 }
@@ -1125,21 +1197,21 @@ EXEMPT: dict[str, str] = {
     **dict.fromkeys(
         (
             "ithax.engines.agent.adapter:_input",
-            "ithax.engines.agent.adapter:MesaAdapter.run",
             "ithax.engines.nonlinear.adapter:ScipAdapter._solved",
             "ithax.engines.nonlinear.adapter:ScipAdapter.run",
-            "ithax.engines.system_dynamics.adapter:PysdAdapter.run",
+            "ithax.engines.routing.adapter:PyvrpAdapter.run",
+            "ithax.engines.stepped_adapter:SteppedAdapter.run",
         ),
         _WORKER,
     ),
     **dict.fromkeys(
         (
-            "ithax.engines.agent.adapter:MesaAdapter.collect",
             "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
             "ithax.engines.optimize.adapter:HighsAdapter.collect",
+            "ithax.engines.routing.adapter:PyvrpAdapter.collect",
             "ithax.engines.run_tables:read_run_table",
             "ithax.engines.run_tables:RunTables.parts",
-            "ithax.engines.system_dynamics.adapter:PysdAdapter.collect",
+            "ithax.engines.stepped_adapter:SteppedAdapter.collect",
         ),
         _COLLECT,
     ),
@@ -1148,6 +1220,7 @@ EXEMPT: dict[str, str] = {
             "ithax.engines.nonlinear.adapter:_timed",
             "ithax.engines.optimize.translate:read_input",
             "ithax.engines.process.translate:read_input",
+            "ithax.engines.routing.translate:read_input",
             "ithax.engines.time_limit:read_time_limit",
         ),
         "the engine's input this product wrote; read by the adapter's run in the worker, whose "
@@ -1161,7 +1234,7 @@ EXEMPT: dict[str, str] = {
     "ithax.calculators.child:main": _REQUEST,
     "ithax.model.data_child:main": _REQUEST,
     "ithax.service.run_table_child:main": _REQUEST,
-    "ithax.model.schema:_schema": "schema.json, shipped in the package",
+    "ithax.model.domain:schema_with": "schema.json, shipped in the package",
     "ithax.runs.targets:LocalRun._place_partial": "what this run's worker has just written; "
     "whatever it raises is caught there, and the run keeps nothing",
     "ithax.runs.chain:ChainRun.__init__": "the chain file, already loaded as a model",

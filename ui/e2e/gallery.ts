@@ -4,7 +4,7 @@
  * and name the gallery's cards from this, not from a number of their own (issue 442).
  */
 import type { Template } from "../src/api/types";
-import { isDrawn } from "../src/canvas/notations/registry";
+import { isDrawn, notationOf } from "../src/canvas/notations/registry";
 import type { Service } from "./service";
 
 export async function galleryTitles(service: Pick<Service, "api">): Promise<string[]> {
@@ -14,4 +14,9 @@ export async function galleryTitles(service: Pick<Service, "api">): Promise<stri
     .map((template) => template.title);
   if (shown.length === 0) throw new Error("no template of a domain the Canvas draws");
   return shown;
+}
+
+/** Whether a model is drawn as a graph with places: a plan is a table, and other models rows. */
+export function isGraph(domain: unknown): boolean {
+  return ["blocks", "stock-flow", "agents"].includes(notationOf(domain).canvas);
 }

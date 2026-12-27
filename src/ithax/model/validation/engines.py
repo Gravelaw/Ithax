@@ -5,17 +5,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.validation._common import (
     _issue,
     _quote,
     _words,
 )
-
-#: The engine that runs a domain when several are installed and ``run.engine`` names none
-#: (spec 1 "Top-level keys"; #348): SCIP also takes ``optimization`` models, but only a
-#: model that names it runs on it.
-DEFAULT_ENGINES = {"optimization": "highs"}
 
 
 @dataclass(frozen=True)
@@ -38,7 +34,7 @@ def engine_issues(
     installed: Sequence[InstalledEngine],
 ) -> list[Issue]:
     """E102 unless exactly one installed engine runs a model of ``domain``, or several do
-    and the domain's default engine (``DEFAULT_ENGINES``) is among them.
+    and the domain's default engine (``Domain.default_engine``) is among them.
 
     Spec 1 "Top-level keys": the one installed adapter whose capabilities include the
     model's ``domain``; if there are several and ``run.engine`` is absent, or none, the
@@ -78,7 +74,8 @@ def engine_issues(
                 f"Name one of: {_words(names)}.",
             )
         ]
-    if len(handling) == 1 or DEFAULT_ENGINES.get(domain) in names:
+    known = domains().get(domain)
+    if len(handling) == 1 or (known is not None and known.default_engine in names):
         return []
     return [
         _issue(

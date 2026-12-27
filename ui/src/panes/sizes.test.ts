@@ -14,15 +14,24 @@ describe("a pane's sizes (#714)", () => {
   });
 
   it("collapse past half the smallest, keeping the size to come back to", () => {
-    expect(dragged(8, RANGE, true, { size: 15 })).toEqual({ size: 11 });
+    expect(dragged(8, RANGE, true, { size: 15 })).toEqual({ size: 11, collapsed: false });
     expect(dragged(5.4, RANGE, true, { size: 15 })).toEqual({ size: 15, collapsed: true });
-    expect(dragged(5.4, RANGE, false, { size: 15 })).toEqual({ size: 11 });
-    expect(dragged(14, RANGE, true, { size: 15, collapsed: true })).toEqual({ size: 14 });
+    expect(dragged(5.4, RANGE, false, { size: 15 })).toEqual({ size: 11, collapsed: false });
+    expect(dragged(14, RANGE, true, { size: 15, collapsed: true })).toEqual({
+      size: 14,
+      collapsed: false,
+    });
   });
 
   it("are stored only where they differ from the standard", () => {
-    expect(stored({ size: 13, collapsed: false }, 13)).toEqual({});
-    expect(stored({ size: 14, collapsed: true }, 13)).toEqual({ size: 14, collapsed: true });
+    expect(stored("side-panel", { size: 20, collapsed: false })).toEqual({});
+    expect(stored("side-panel", { size: 21, collapsed: true })).toEqual({
+      size: 21,
+      collapsed: true,
+    });
+    // The block types start as a strip, so it is their names that are the user's choice.
+    expect(stored("palette", { size: 13, collapsed: true })).toEqual({});
+    expect(stored("palette", { size: 13, collapsed: false })).toEqual({ collapsed: false });
   });
 
   it("have a name at the limits and the standard", () => {

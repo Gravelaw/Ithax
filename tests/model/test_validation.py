@@ -13,7 +13,8 @@ from typing import Any
 import pytest
 
 from engine_names import ENGINE_NAMES
-from ithax.model.catalogue import DOMAINS
+from ithax.engines.registry import installed_engines
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.loading import (
     ModelLoadError,
@@ -165,7 +166,8 @@ def test_every_phase_1_domain_has_an_installed_adapter() -> None:
     assert by_name["scip"] == InstalledEngine("scip", ("optimization",))
     assert by_name["pysd"] == InstalledEngine("pysd", ("system_dynamics",))  # spec 5, #440
     assert by_name["mesa"] == InstalledEngine("mesa", ("agent",))  # spec 5, #441
-    assert set(DOMAINS) == {"process", "optimization", "system_dynamics", "agent"}
+    assert by_name["pyvrp"] == InstalledEngine("pyvrp", ("routing",))  # #627
+    assert set(domains()) == {"process", "optimization", "system_dynamics", "agent", "routing"}
 
 
 @pytest.mark.parametrize("domain", ["process", "optimization"])
@@ -176,32 +178,39 @@ def test_one_engine_runs_each_phase_1_domain(domain: str) -> None:
 def test_run_engine_is_checked_for_optimization_from_m5() -> None:
     document = copy.deepcopy(PRODUCT_MIX)
     document["run"] = {"target": "local", "fidelity": "standard", "engine": "highs"}
-    assert load_document(document).issues == ()
+    assert load_document(document, engines=installed_engines()).issues == ()
     document["run"]["engine"] = "gurobi"
-    result = load_document(document)
+    result = load_document(document, engines=installed_engines())
     assert result.model is None
     [issue] = result.issues
     assert (issue.code, issue.path, issue.component) == ("E102", "/run/engine", None)
     assert "'gurobi'" in issue.message and "'optimization'" in issue.message
     assert issue.hint == "Name one of: 'highs' or 'scip'."
     document["run"]["engine"] = "simpy"  # installed, but for another domain
-    [issue] = load_document(document).issues
+    [issue] = load_document(document, engines=installed_engines()).issues
     assert (issue.code, issue.path) == ("E102", "/run/engine")
 
 
 def test_run_engine_is_checked_for_process_from_m2() -> None:
-    # The loader's default engines are the discovered adapters (the installed entry points
-    # ``highs`` and ``simpy``).
     document = coffee()
     document["run"]["engine"] = "simpy"
-    assert load_document(document).issues == ()
+    assert load_document(document, engines=installed_engines()).issues == ()
     document["run"]["engine"] = "salabim"
-    result = load_document(document)
+    result = load_document(document, engines=installed_engines())
     assert result.model is None
     [issue] = result.issues
     assert (issue.code, issue.path, issue.component) == ("E102", "/run/engine", None)
     assert "'salabim'" in issue.message
     assert issue.hint == "Name one of: 'simpy'."
+
+
+def test_without_the_engines_only_a_domain_that_is_not_installed_is_e102() -> None:
+    """The model layer knows no engine: its callers pass them (#604)."""
+    document = coffee()
+    document["run"]["engine"] = "salabim"
+    assert load_document(document).issues == ()
+    [issue] = load_document({**document, "domain": "tides"}).issues
+    assert (issue.code, issue.path) == ("E102", "/domain")
 
 
 def test_the_loader_takes_the_engines_it_is_given() -> None:
@@ -237,8 +246,9 @@ def test_no_engine_installed_at_all() -> None:
     assert issue.hint == "Install an engine for this domain."
 
 
+#: Neither is the domain's default engine, which runs a model that names none (#816).
 TWO_PROCESS_ENGINES = (
-    InstalledEngine("simpy", ("process",)),
+    InstalledEngine("ciw", ("process",)),
     InstalledEngine("salabim", ("process", "agents")),
     InstalledEngine("highs", ("optimization",)),
 )
@@ -248,8 +258,8 @@ def test_several_engines_and_no_run_engine() -> None:
     [issue] = engine_issues("process", None, TWO_PROCESS_ENGINES)
     assert (issue.code, issue.path) == ("E102", "/run/engine")
     assert "'engine'" in issue.message
-    assert "('simpy' or 'salabim')" in issue.message
-    assert issue.hint == "Add 'engine' to 'run', naming one of: 'simpy' or 'salabim'."
+    assert "('ciw' or 'salabim')" in issue.message
+    assert issue.hint == "Add 'engine' to 'run', naming one of: 'ciw' or 'salabim'."
 
 
 def test_run_engine_chooses_among_several() -> None:
@@ -264,7 +274,7 @@ def test_run_engine_that_does_not_handle_the_domain(name: str) -> None:
     assert (issue.code, issue.path) == ("E102", "/run/engine")
     assert f"'{name}'" in issue.message
     assert "no installed engine of that name handles the domain 'process'" in issue.message
-    assert issue.hint == "Name one of: 'simpy' or 'salabim'."
+    assert issue.hint == "Name one of: 'ciw' or 'salabim'."
 
 
 def test_run_engine_naming_two_installed_engines() -> None:

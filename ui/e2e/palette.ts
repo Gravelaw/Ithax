@@ -15,6 +15,24 @@ export async function settled(page: Page): Promise<void> {
   await expect(page.locator(".problems [role=status]")).not.toContainText("Checking");
 }
 
+/** The names of the block types, shown or only said: at first the palette is a strip of icons. */
+export function typeNames(page: Page): Promise<string[]> {
+  return page
+    .locator(".palette-item")
+    .evaluateAll((items) =>
+      items.map((item) => item.getAttribute("aria-label") ?? item.textContent ?? ""),
+    );
+}
+
+/** Opens the side panel on the model, its facts and its parameters: the project's name. */
+export async function showModel(page: Page): Promise<void> {
+  const name = page.locator(".title-button");
+  await expect(name).toBeVisible();
+  if ((await name.getAttribute("aria-expanded")) === "false") await name.click();
+  await expect(name).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
+}
+
 /** Drags the palette item for `type` onto the canvas at (x, y) and waits for block `id`. */
 export async function drop(
   page: Page,

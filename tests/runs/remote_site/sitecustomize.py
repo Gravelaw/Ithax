@@ -49,5 +49,5 @@ if not _no_engine and (
             return len(list(iter(self)))
 
     _installed = _Installed()
-    registry.installed_adapters = lambda: _installed  # type: ignore[assignment]
+    registry.installed_adapters = lambda: _installed
     ithax.__version__ = os.environ.get("ITHAX_TEST_VERSION") or ithax.__version__

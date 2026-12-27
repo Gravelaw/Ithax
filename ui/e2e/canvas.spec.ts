@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { block, drop, settled } from "./palette";
+import { block, drop, settled, showModel } from "./palette";
 import type { Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -95,17 +95,18 @@ test("a coffee shop built by pointer equals the example except ui", async ({
 }) => {
   const pid = await openCanvas(page, service, "Coffee shop");
 
-  await drop(page, "source", 140, 160, "source_1");
-  await drop(page, "server", 380, 160, "server_1");
-  await drop(page, "sink", 620, 160, "sink_1");
+  await drop(page, "source", 190, 160, "source_1");
+  await drop(page, "server", 455, 160, "server_1");
+  await drop(page, "sink", 720, 160, "sink_1");
   // A new block holds only what the model needs: no settings until the user sets them.
   expect((await model(service, pid)).components.map((item) => item.params)).toEqual([{}, {}, {}]);
 
   await rename(page, "source_1", "arrivals");
   await distribution(page, "Interarrival", "2");
 
-  // The parameter, from the side panel with nothing selected.
+  // The parameter, from the side panel, which the project's name opens on the model.
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+  await showModel(page);
   await page.getByText("Add a parameter", { exact: true }).click();
   const form = page.getByRole("form", { name: "Add parameter" });
   await form.getByRole("textbox", { name: "Id" }).fill("tills");
@@ -165,6 +166,98 @@ test("a coffee shop built by pointer equals the example except ui", async ({
       "POST /v1/projects/{pid}/validate",
     ]),
   );
+});
+
+test("new blocks ask calmly for what they need, and Run leads to it (#600)", async ({
+  page,
+  service,
+}) => {
+  const pid = await openCanvas(page, service, "First blocks");
+  await drop(page, "source", 190, 160, "source_1");
+  await drop(page, "server", 455, 160, "server_1");
+  await drop(page, "sink", 720, 160, "sink_1");
+  await settled(page);
+  const wrong = page.locator(".block-error, .badge-error, .problem-row.error, .field-issue.error");
+  await expect(block(page, "source_1").locator(".badge")).toHaveText("To fill in");
+  await expect(block(page, "server_1").locator(".badge")).toHaveText("To fill in");
+  await expect(block(page, "sink_1").locator(".badge")).toHaveCount(0);
+  await expect(page.locator(".problems [role=status]")).toHaveText("3 to fill in");
+  await expect(wrong).toHaveCount(0);
+  // The model and the service say what they always did.
+  expect((await model(service, pid)).components.map((item) => item.params)).toEqual([{}, {}, {}]);
+  const { issues } = (await service.api("POST", `/v1/projects/${pid}/validate`)).body as {
+    issues: { code: string; component: string }[];
+  };
+  expect(issues.map(({ code, component }) => `${code} ${component}`)).toEqual([
+    "E122 source_1",
+    "E122 server_1",
+    "E122 server_1",
+  ]);
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(violations).toEqual([]);
+
+  // The reason leads to the first of them, which is still no error.
+  await page.getByRole("button", { name: "3 settings to fill in before you can run." }).click();
+  const source = page
+    .getByRole("group", { name: /^Interarrival/ })
+    .getByRole("combobox", { name: "Distribution" });
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAccessibleDescription("To fill in");
+  await expect(wrong).toHaveCount(0);
+
+  // A wrong value is an error at once, before any press of Run.
+  await block(page, "server_1").click();
+  const capacity = page.getByRole("textbox", { name: "Capacity", exact: true });
+  await expect(capacity).not.toHaveAttribute("aria-invalid", "true");
+  await capacity.fill("abc");
+  await capacity.press("Enter");
+  await settled(page);
+  await expect(capacity).toHaveAttribute("aria-invalid", "true");
+  await expect(block(page, "server_1").locator(".badge-error")).toBeVisible();
+  await capacity.fill("1");
+  await capacity.press("Enter");
+  await settled(page);
+  await expect(wrong).toHaveCount(0);
+
+  // Pressing Run starts nothing; what is left looks like an error until it is filled in.
+  // It is aria-disabled, so Playwright would wait for it.
+  await page.getByRole("button", { name: "Run", exact: true }).click({ force: true });
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAttribute("aria-invalid", "true");
+  await expect(block(page, "source_1").locator(".block-error")).toBeVisible();
+  expect((await service.api("GET", `/v1/projects/${pid}/runs`)).body).toEqual([]);
+  const tried = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(tried.violations).toEqual([]);
+  await distribution(page, "Interarrival", "2");
+  await expect(block(page, "source_1").locator(".badge")).toHaveCount(0);
+  await expect(block(page, "server_1").locator(".block-error")).toBeVisible();
+
+  // A number out of its range, once the service can read the whole block.
+  await block(page, "server_1").click();
+  await distribution(page, "Service", "1.5");
+  await capacity.fill("0");
+  await capacity.press("Enter");
+  await settled(page);
+  await expect(capacity).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Undo: set capacity of server_1" }).click();
+  await settled(page);
+  await page.getByRole("button", { name: /^Undo: set .*service/ }).click();
+  await settled(page);
+
+  // A load of the screen forgets the press.
+  await page.reload();
+  await expect(block(page, "server_1").locator(".badge")).toHaveText("To fill in");
+  await expect(wrong).toHaveCount(0);
+
+  // From Study too, the reason leads to the setting.
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: "Study" })
+    .click();
+  await expect(page.getByRole("heading", { name: "base", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "1 setting to fill in before you can run." }).click();
+  const times = page.getByRole("group", { name: "Service", exact: true });
+  await expect(times.getByRole("textbox", { name: "Mean", exact: true })).toBeFocused();
 });
 
 test("a renamed branch route can be connected by pointer, and its line is drawn", async ({
@@ -468,6 +561,9 @@ for (const scheme of ["light", "dark"] as const) {
     expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     // The model written above is another client's: its marks and notice were checked with
     // the rest; accepting them and dismissing the notice gives the canvas its full height.
+    await page.getByRole("button", { name: /to review$/ }).click();
+    await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
     await page.getByRole("button", { name: "Accept all" }).click();
     await page.locator(".notice-outside").getByRole("button", { name: "Dismiss" }).click();
     await block(page, "till").click();

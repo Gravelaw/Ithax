@@ -107,15 +107,20 @@ def unsupported(model: Model, engine: str) -> list[Issue]:
     """E523 for each feature ``model`` uses that ``engine`` does not solve."""
     issues = []
     supported = SUPPORTED[engine]
-    for feature, at in features_used(model).items():
+    used = features_used(model)
+    for feature, at in used.items():
         if feature in supported:
             continue
         others: Sequence[str] = _engines(feature)
-        hint = (
-            f"Set 'engine' in 'run' to '{others[0]}', which solves it, or remove it."
-            if others
-            else "Remove it: no installed engine solves it."
-        )
+        able = [name for name in others if SUPPORTED[name].issuperset(used)]
+        if able:
+            hint = f"Set 'engine' in 'run' to '{able[0]}', which solves it, or remove it."
+        elif others:
+            # Each engine would send the user to the other (#596).
+            lacks = next(one for one in used if one not in SUPPORTED[others[0]])
+            hint = f"No engine solves it together with {_NAMES[lacks]} yet: remove one of them."
+        else:
+            hint = "Remove it: no installed engine solves it."
         issues.append(
             Issue(
                 code="E523",

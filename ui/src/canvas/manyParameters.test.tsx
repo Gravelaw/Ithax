@@ -90,14 +90,14 @@ describe("a model of 9,001 parameters", () => {
   it("turns to the parameter of a problem chosen and focuses the field it is about", async () => {
     const user = await open(100, [outOfRange("p90", "max"), outOfRange("p60")]);
     await user.type(screen.getByRole("searchbox", { name: "Filter parameters" }), "p1");
-    await user.click(await screen.findByRole("button", { name: /'p90'/ }));
+    await user.click(await screen.findByRole("button", { name: /p90/ }));
     await waitFor(() =>
       expect(
         within(screen.getByRole("group", { name: "p90" })).getByLabelText("Max (optional)"),
       ).toHaveFocus(),
     );
     expect(shown()[0]).toBe("p76");
-    await user.click(await screen.findByRole("button", { name: /'p60'/ }));
+    await user.click(await screen.findByRole("button", { name: /p60/ }));
     await waitFor(() =>
       expect(
         within(screen.getByRole("group", { name: "p60" })).getByLabelText("Value"),

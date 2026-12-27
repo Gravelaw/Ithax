@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, RunTarget } from "../api/types";
+import { defaultEngine } from "../canvas/notations/registry";
 import { quantity } from "../results/display";
 import { useSettings } from "../settings/SettingsContext";
 import {
@@ -15,6 +16,7 @@ import {
   caveatText,
   countText,
   estimateSeconds,
+  fields,
   finishedNewestFirst,
   isSearchSummary,
   MANY_SCENARIOS,
@@ -68,7 +70,8 @@ export function useRunPace(
   const experimentId = experiment?.id;
   const target = chosen ?? targetOf(model);
   const { domain } = model;
-  const asked = JSON.stringify([projectId, experimentId, length, warmup, target, domain]);
+  const engine = fields(model.run)?.engine;
+  const asked = JSON.stringify([projectId, experimentId, length, warmup, target, domain, engine]);
   const [known, setKnown] = useState<{ asked: string; pace: Pace } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` holds what is read for, and another `last` run asks for it again
   useEffect(() => {
@@ -81,7 +84,8 @@ export function useRunPace(
       const runs = projectId === null ? null : await client.listRuns(projectId);
       const finished =
         runs?.kind === "ok" ? finishedNewestFirst(runs.data, experimentId, place) : [];
-      const together = engines.kind === "ok" ? runsTogether(engines.data, domain) : null;
+      const runner = engine ?? defaultEngine(domain);
+      const together = engines.kind === "ok" ? runsTogether(engines.data, domain, runner) : null;
       const none = { ...NO_PACE, atOnce: atOnceAt(place, workers, finished, together) };
       for (const run of finished.slice(0, PACE_LOOKBACK)) {
         const summary = await client.getSummary(run.run_id);
@@ -137,6 +141,34 @@ export function RunCount({
 }) {
   const pace = useRunPace(client, projectId, shown.model, shown.experiment, undefined, target);
   return <RunCountText {...shown} pace={pace} />;
+}
+
+/** One line on how many runs a plain experiment starts and how long they take. */
+export function RunLength({
+  client,
+  projectId,
+  model,
+  experiment,
+}: {
+  client: ApiClient;
+  projectId: string;
+  model: Model;
+  experiment: Experiment;
+}) {
+  const { settings } = useSettings();
+  const limit = settings.run_time_limit_s;
+  const pace = useRunPace(client, projectId, model, experiment);
+  if (pace === null) return null;
+  const count = runCountOf(model, experiment);
+  const estimate = pace.last === null ? null : estimateSeconds(pace.last, batchesOf(count, null));
+  return (
+    <p className="muted">
+      {countText(count, pace.atOnce)} {estimateText(estimate, pace.changed, null)}
+      {estimate !== null && estimate > limit
+        ? ` That is more than the run time limit of ${quantity(limit, "s")}.`
+        : ""}
+    </p>
+  );
 }
 
 /** How many runs Run starts, and once the pace is known how long they take. */

@@ -120,12 +120,13 @@ const FOR_CHANCE: readonly string[] = ["warmup", "replications"];
  * file that holds another (E186), so one is named by its issue and has no field.
  */
 export function fieldsOf(model: Model): readonly ExperimentField[] {
-  if (!notationOf(model.domain).stepped) return FIELDS;
-  const all = FIELDS.flatMap((field) =>
-    field.key === "length"
-      ? [field, TIME_STEP]
-      : [field.key === "record_interval" ? { ...field, empty: STEPPED_EMPTY } : field],
-  );
+  const all = notationOf(model.domain).stepped
+    ? FIELDS.flatMap((field) =>
+        field.key === "length"
+          ? [field, TIME_STEP]
+          : [field.key === "record_interval" ? { ...field, empty: STEPPED_EMPTY } : field],
+      )
+    : FIELDS;
   return isDeterministic(model.domain) ? all.filter(({ key }) => !FOR_CHANCE.includes(key)) : all;
 }
 

@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.26 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.28 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Three engine adapters, all in Python: discrete-event simulation on SimPy, optimization on HiGHS and, from M20, nonlinear optimization on SCIP; Optuna and pymoo are search drivers inside the experiment manager, not adapters.
 The first two, with the experiment manager, made Phase 1 a complete product.
@@ -356,6 +356,8 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 - Across replications: the reported mean is the mean of replication means.
   The half-width is t(1 − (1 − confidence)/2, n − 1) times the sample standard deviation of the replication means (n − 1 denominator), divided by √n.
   The t quantile comes from `scipy.stats.t.ppf`; no table is hard-coded.
+  A half-width of at most 10⁻¹² of the mean is the rounding of the numbers and not a spread, so it is 0.
+  Between scenarios and between the settings of a search, two values that differ by at most 10⁻¹² of the larger are equal (#1056).
   Per-replication statistics are the adapter's; this across-replication line is computed by the experiment manager for every adapter.
 - A replication value that is NaN (a mean over no items, above) is left out: the mean and half-width are over the n values that remain, with t at n − 1 degrees of freedom, and `summary.json` reports n with each metric (spec 1 "Run folder and results").
   With n = 1 the half-width is undefined, and with n = 0 the mean too; an undefined value is written `null`.
@@ -851,7 +853,7 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 An optimization adapter never drops a part of a model it does not solve (review of PR #381: SCIP solved a `trade_off`'s first objective alone and reported success).
 `ithax.engines.features` lists the features a model may use beyond a linear program of continuous variables (`integer`, `indexed`, `expression`, `trade_off`, `solver`) and the features each optimization engine solves: HiGHS all but `expression`, SCIP all but `trade_off`.
 An indexed model reaches both expanded, and SCIP takes the `solver` settings as `limits/time` and `limits/gap` and reports them under `settings` as HiGHS does.
-An adapter's `validate` refuses every other feature the model uses with E523 (spec 1) at the feature's first place, its hint naming an engine that solves it.
+An adapter's `validate` refuses every other feature the model uses with E523 (spec 1) at the feature's first place, its hint naming an engine that solves it, or, where none solves it together with what else the model uses, saying which two do not go together (#596).
 `tests/engines/test_features.py` walks every feature against every optimization adapter, and checks that every key the schema allows an `optimization` model is either a core key or brings a listed feature, so a feature added later must be listed.
 
 ### Simulation-based optimization
@@ -991,12 +993,8 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
+2026-12-27, version 1.28, M35 closed (#901):
 
-- 2026-12-26, the limits of each plan of a trade-off (#1026, M21a; `docs/decisions/2026-12-26-a-plan-of-the-trade-off.md`): "Several objectives" adds `constraints` to `trade_off`.
-- 2026-12-26, percentiles and the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): the new section "Percentiles" defines `.p50`, `.p90`, `.p95` and `.max` for waits and times in the system; "Block reference" gives `server` and `queue` a `wait_target` and `sink` a `time_target` (format 0.23), whose shares are `.within_target`; "Statistic definitions" adds them, `model.wip.start` and `model.wip.end`; "Benchmark definitions" adds the overloaded day and the M/M/1 percentiles.
-- 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them, `<server>.utilization.working` and `<sink>.items`; "Benchmark definitions" adds the blocked line.
-- 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
 - 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Process block library" lists the planned process features and their issues.
 
 2026-11-05, version 0.3, spec review council:
@@ -1166,3 +1164,13 @@ Unreleased:
   Version 1.26.
 - 2026-12-26, W210's hint (#1017, M23f): it says that a longer warm-up does not help a queue that keeps growing.
   Version 1.26.
+- 2026-12-26, a plan that runs out of time (#814, M21a; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`): "Mathematical optimization in the model file" adds "Time", E192 for a time limit reached with no plan, and the probes' limit; "Several objectives" keeps the points that stopped at a limit, with `proven` and `stopped`.
+  Version 1.27.
+- 2026-12-26, how a station spends its time (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): the new section "How a station spends its time" defines `state.*` for a server and a pool; "Statistic definitions" adds them, `<server>.utilization.working` and `<sink>.items`; "Benchmark definitions" adds the blocked line.
+  Version 1.27.
+- 2026-12-26, percentiles and the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): the new section "Percentiles" defines `.p50`, `.p90`, `.p95` and `.max` for waits and times in the system; "Block reference" gives `server` and `queue` a `wait_target` and `sink` a `time_target` (format 0.23), whose shares are `.within_target`; "Statistic definitions" adds them, `model.wip.start` and `model.wip.end`; "Benchmark definitions" adds the overloaded day and the M/M/1 percentiles.
+  Version 1.27.
+- 2026-12-26, the limits of each plan of a trade-off (#1026, M21a; `docs/decisions/2026-12-26-a-plan-of-the-trade-off.md`): "Several objectives" adds `constraints` to `trade_off`.
+  Version 1.27.
+- 2026-12-26, a rounding is no spread (#1056, M21a): "Statistic definitions", a half-width of at most 10⁻¹² of the mean is 0, and two values that differ by at most 10⁻¹² of the larger are equal.
+  Version 1.27.

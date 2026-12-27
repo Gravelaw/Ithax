@@ -85,10 +85,18 @@ ithax-mcp = "ithax.mcp.server:main"
 
 # Spec 1 "Engine contract": adapters are discovered through this group; the entry-point name
 # is the adapter's name, which run.engine refers to.
+[project.entry-points."ithax.domains"]
+agent = "ithax.model.domains.agent:DOMAIN"
+optimization = "ithax.model.domains.optimization:DOMAIN"
+process = "ithax.model.domains.process:DOMAIN"
+routing = "ithax.model.domains.routing:DOMAIN"
+system_dynamics = "ithax.model.domains.system_dynamics:DOMAIN"
+
 [project.entry-points."ithax.engines"]
 highs = "ithax.engines.optimize.adapter:HighsAdapter"
 mesa = "ithax.engines.agent.adapter:MesaAdapter"
 pysd = "ithax.engines.system_dynamics.adapter:PysdAdapter"
+pyvrp = "ithax.engines.routing.adapter:PyvrpAdapter"
 scip = "ithax.engines.nonlinear.adapter:ScipAdapter"
 simpy = "ithax.engines.process.adapter:ProcessAdapter"
 
@@ -284,9 +292,6 @@ layers = [
     "ithax.engines",
     "ithax.model",
 ]
-# The loader looks up the installed engines lazily (E102) until they are passed in
-# (docs/decisions/2026-12-04-service-protocol-module.md).
-ignored_imports = ["ithax.model.loading -> ithax.engines.registry"]
 
 [[tool.importlinter.contracts]]
 name = "The MCP server and the launcher are clients: they reach the service only by its protocol"

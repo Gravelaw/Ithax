@@ -29,6 +29,7 @@ CHECKS = {
     "scip": "test_a_plan_meets_the_limits_of_its_model",
     "pysd": "test_a_system_dynamics_answer_stays_at_half_its_step",
     "mesa": "test_an_agent_answer_stays_at_half_its_step",
+    "pyvrp": "test_a_routing_plan_drives_as_the_model_says",
     "simpy": "test_the_waits_and_the_queue_of_a_simulation_agree",
 }
 PLANS = [case for case in harness.CASES if harness.is_optimization(harness.read_case(case)[0])]
@@ -174,3 +175,42 @@ def test_the_waits_and_the_queue_of_a_simulation_agree(tmp_path: Path) -> None:
         ), line
     in_model = sum(values[f"{line}_out.cycle_time.mean"][0] * items for line in lines)
     assert values["model.wip.mean"][0] * length == pytest.approx(in_model)
+
+
+def test_a_routing_plan_drives_as_the_model_says(tmp_path: Path) -> None:
+    """Each round driven again from the model's own numbers: every stop once, in its window,
+    within the van's room, and at the cost told."""
+    stops = {
+        f"s{n}": {"x": 7 * n % 11 - 5, "y": 5 * n % 9 - 4, "demand": 1 + n % 3, "open": n % 4}
+        for n in range(12)
+    }
+    components: list[dict[str, Any]] = [{"id": "yard", "type": "depot", "params": {"x": 0, "y": 0}}]
+    for name, stop in stops.items():
+        window = {"earliest": f"{stop['open']} h", "latest": f"{stop['open'] + 1} h"}
+        places = {key: stop[key] for key in ("x", "y", "demand")}
+        params = {**places, **window, "service": "6 min"}
+        components.append({"id": name, "type": "stop", "params": params})
+    van = {"start": "yard", "count": 6, "capacity": 9, "speed": "30 1/h", "fixed_cost": 4}
+    components.append({"id": "van", "type": "vehicle", "params": van})
+    head = {"format_version": "0.23", "meta": {"name": "Round"}, "domain": "routing"}
+    model = load_document({**head, "components": components}).model
+    adapter = installed_adapters()["pyvrp"]
+    assert model is not None
+    outcome = run_experiment(adapter, model, None, tmp_path)
+    assert outcome.summary is not None and outcome.summary["status"] == "feasible"
+    visited, total = [], 0.0
+    for route in outcome.summary["routes"]:
+        here, clock, driven = (0, 0), route["leaves_s"], 0.0
+        for visit in route["visits"]:
+            stop = stops[visit["stop"]]
+            way = math.dist(here, (stop["x"], stop["y"]))
+            clock = max(clock + way * 120, stop["open"] * 3600)
+            assert clock == pytest.approx(visit["starts_s"], abs=1e-3)
+            assert clock <= (stop["open"] + 1) * 3600 + 1e-3
+            here, clock, driven = (stop["x"], stop["y"]), clock + 360, driven + way
+            visited.append(visit["stop"])
+        driven += math.dist(here, (0, 0))
+        assert sum(stops[visit["stop"]]["demand"] for visit in route["visits"]) <= 9
+        total += 4 + driven
+    assert sorted(visited) == sorted(stops)
+    assert total == pytest.approx(outcome.summary["objective"], rel=1e-9)

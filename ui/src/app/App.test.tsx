@@ -326,7 +326,7 @@ describe("first start", () => {
     fake.answer("PUT /v1/settings", errorBody("E184", "The setting 'interface' is wrong."), 400);
     await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "E184 The setting 'interface' is wrong.",
+      "The setting 'interface' is wrong.DetailsE184",
     );
   });
 
@@ -363,7 +363,8 @@ describe("boot", () => {
     render(<Boot client={fake.client()} root={document.createElement("html")} />);
     const alerts = await screen.findAllByRole("alert");
     expect(alerts.map((alert) => alert.textContent)).toEqual([
-      "E182 The request has no token, or not this service's token.",
+      "This page is no longer signed in to Ithax.Close it, and open Ithax again.DetailsE182" +
+        "The request has no token, or not this service's token.",
     ]);
     expect(screen.queryByText(NOT_ANSWERING)).toBeNull();
   });

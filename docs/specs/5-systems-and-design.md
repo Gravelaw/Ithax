@@ -1,10 +1,10 @@
 # Spec 5: Systems and Design Optimization
 
-> Version 0.19 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.20 · detailed from the spec 5 research session and its council (#104); the ten owner decisions' defaults applied on 2026-11-18 · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 2 adds four more ways of modelling and one layer above all engines: design optimization. That layer is what later lets a user optimize a machine across several kinds of physics.
 
-> **Warning: partly specified.** Version 0.19 is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
+> **Warning: partly specified.** This version is detailed from the research notes `docs/research/spec-5-*.md`, their trial runs (`docs/research/spec-5-trials/`) and the council's review (`docs/research/spec-5-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on a decision. Do not build it until that decision is recorded. No section is in this state now: where studies, surrogates and calculators live, and their routes (#234, item 6), is decided (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`).
 > - **Open:** not yet detailed, because an engine has not run or a source has not been read.
@@ -283,7 +283,7 @@ A design study wraps any model from any engine.
 - **Run time.** A study's evaluation count bounds its time: a 1,024-sample Sobol study is about 5,000 runs. The study runs under the run time limit like a search; studies that need more state their budget and the time limit they need.
 - **OpenMDAO and Dakota are not used** (#233): Ithax engines give no derivatives, so OpenMDAO would only wrap SciPy's optimizers, and Dakota has no wheel and no Ubuntu binary.
 - **Packaging** (#236, #279). pymoo and SALib are bundled without matplotlib, which they declare but which the study trials do not need: all three ran with it uninstalled and gave their recorded outputs.
-- **Specified (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; option S1).** A study is an experiment's `study` object with a `kind` (`sweep`, `design`, `sensitivity`, `optimize`, `uncertainty`) beside spec 2's `search`; a file with both in one experiment is refused with an issue code, and `search` and `searches` load and run as before. `study` takes the next free format minor, with a compat test; on a deterministic experiment it takes no `replications`. A study is one run: the run routes and `run_model` and `get_results` serve it with no new route, and cancel, the time limit, the manifest, the remote target and the run list apply unchanged. Its results are a `study` section in `summary.json` and one `evaluations` table common to every kind (inputs, outputs, half-widths), which the surrogate fit reads; a kind adds a table of its own only where `summary.study` cannot hold its result.
+- **Specified (#430, judge decision of 2026-12-06, `docs/decisions/2026-12-06-studies-surrogates-calculators.md`; option S1).** A study is an experiment's `study` object with a `kind` (`sweep`, `design`, `sensitivity`, `optimize`, `uncertainty`) beside spec 2's `search`; a file with both in one experiment is refused with an issue code, and `search` and `searches` load and run as before. `study` takes a format minor by spec 1's rule ("Versioning"), with a compat test; on a deterministic experiment it takes no `replications`. A study is one run: the run routes and `run_model` and `get_results` serve it with no new route, and cancel, the time limit, the manifest, the remote target and the run list apply unchanged. Its results are a `study` section in `summary.json` and one `evaluations` table common to every kind (inputs, outputs, half-widths), which the surrogate fit reads; a kind adds a table of its own only where `summary.study` cannot hold its result.
 
 ## Surrogate models (#238; M26)
 
@@ -404,10 +404,10 @@ Ten blocking questions (guide rule 5) were filed on 2026-11-16 as "Owner decisio
 
 ## Changes in this version
 
-Unreleased:
+2026-12-27, version 0.20, M35 closed (#901):
 
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 acceptance row asks for native Windows, not WSL 2.
+- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`; no behaviour changes): "Physical systems" lists what M25 must add before it starts.
 
 2026-12-26, version 0.19, M23f closed (#1047):
 

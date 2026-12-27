@@ -2,7 +2,7 @@
  * The Canvas screen of an optimization model (spec 3 "Canvas behaviour", Optimization
  * models; `docs/design/wireframes/09-optimization.svg`), against the fake service.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Issue, Model, Project } from "../../../api/types";
@@ -92,6 +92,8 @@ describe("the Table view of a plan", () => {
     expect(box("Coefficient of tables in wood")).toHaveValue("20");
     expect(screen.getByText("Maximize 45 × chairs + 80 × tables")).toBeVisible();
     await settled(toolbar);
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Run options" }));
+    expect(within(toolbar).getByRole("group")).toHaveTextContent("Runs go on this computer.");
     expect(within(toolbar).queryByRole("combobox")).toBeNull();
     expect(within(toolbar).getByRole("button", { name: "Run" })).not.toHaveAttribute(
       "aria-disabled",
@@ -255,16 +257,14 @@ describe("the Table view of a plan", () => {
     await settled(toolbar);
     const kind = screen.getByRole("combobox", { name: "Kind of chairs" });
     expect(kind).toHaveValue("real");
-    expect(kind.closest("td")).toHaveTextContent(
-      "E120 'type' must be continuous, integer or binary.",
-    );
+    expect(kind.closest("td")).toHaveTextContent("'type' must be continuous, integer or binary.");
     // A coefficient for no decision has no field: it shows under its row.
     expect(box("Name of limit 1").closest("tr")?.nextElementSibling).toHaveTextContent(
-      "E175 'desks' names no variable.",
+      "The limit wood counts desks, which is not a decision.",
     );
     expect(within(toolbar).getByText("2 errors. Fix them to run.")).toBeVisible();
     const problems = screen.getByRole("region", { name: "Problems" });
-    await user.click(within(problems).getByRole("button", { name: /E175/ }));
+    await user.click(within(problems).getByRole("button", { name: /counts desks/ }));
     await waitFor(() => expect(box("Name of limit 1")).toHaveFocus());
   });
 
@@ -336,6 +336,8 @@ describe("a plan with nothing to decide (#80, D2)", () => {
     message: "The plan has no decisions: 'variables' is empty, so there is nothing to choose.",
     hint: "Add a variable to 'variables', a quantity the optimizer chooses.",
   };
+  const NONE = "The plan has no decisions, so there is nothing to choose.";
+  const LOOSE = "The limit wood counts no decision, so it limits nothing.";
   const loose: Issue = {
     code: "E179",
     severity: "error",
@@ -345,40 +347,41 @@ describe("a plan with nothing to decide (#80, D2)", () => {
     hint: null,
   };
 
-  it("warns on the plan and on its goal and limit cards, with the message as the tooltip", async () => {
+  it("shows a guide and no issue while there is no decision, until Run is pressed", async () => {
     const model = plan();
+    model.variables = [];
     model.constraints = [{ id: "wood", linear: {}, op: "<=", rhs: 400 }];
-    const { toolbar, user } = renderPlan(model, () => [empty, loose]);
+    const { fake, toolbar, user } = renderPlan(model, () => [empty, loose]);
     await settled(toolbar);
-    const heading = screen.getByRole("heading", { name: /^Plan: decisions, a goal and limits/ });
-    // The plan's own mark lists every E179: no decisions, and the limit with no coefficient.
-    const both = `${empty.message}\n${loose.message}`;
-    const warning = within(heading.parentElement as HTMLElement).getByRole("img", {
-      name: `Warning: ${both}`,
-    });
-    expect(warning).toHaveAttribute("title", both);
-    await user.click(screen.getByRole("button", { name: "Diagram" }));
-    const goal = screen.getByRole("button", { name: /^Goal/ });
-    expect(goal).toHaveAttribute("title", empty.message);
-    expect(goal.querySelector(".badge-warning")).not.toBeNull();
-    const wood = screen.getByRole("button", { name: /^wood/ });
-    expect(wood).toHaveAttribute("title", `${empty.message}\n${loose.message}`);
+    expect(screen.getByRole("note", { name: "An empty plan" })).toHaveTextContent(
+      "Start with a decision",
+    );
+    expect(screen.getByText("No problems")).toBeInTheDocument();
+    expect(screen.queryByText("To fill in")).toBeNull();
+    expect(within(toolbar).getByText("Add a decision to run.")).toBeVisible();
+    await user.click(within(toolbar).getByRole("button", { name: "Run" }));
+    expect(fake.requested("POST", `/v1/projects/${PID}/runs`)).toHaveLength(0);
+    expect(await screen.findByText("2 to fill in")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add decision" })).toHaveFocus());
+    const problems = screen.getByRole("region", { name: "Problems" });
+    expect(problems).toHaveTextContent(NONE);
+    expect(problems).toHaveTextContent(LOOSE);
   });
 
-  it("warns on the plan when only a limit has no coefficient (review of pull request 167)", async () => {
+  it("asks for the numbers of a limit on nothing, and leads to the first", async () => {
     const model = mix();
     model.constraints = [{ id: "wood", linear: {}, op: "<=", rhs: 400 }];
     const { toolbar, user } = renderPlan(model, () => [loose]);
     await settled(toolbar);
-    const heading = screen.getByRole("heading", { name: /^Plan: decisions, a goal and limits/ });
-    expect(
-      within(heading.parentElement as HTMLElement).getByRole("img", {
-        name: `Warning: ${loose.message}`,
-      }),
-    ).toHaveAttribute("title", loose.message);
+    expect(screen.queryByRole("note", { name: "An empty plan" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Diagram" }));
-    expect(screen.getByRole("button", { name: /^wood/ })).toHaveAttribute("title", loose.message);
+    const wood = screen.getByRole("button", { name: /^To fill in wood/ });
+    expect(wood).toHaveAttribute("title", LOOSE);
     expect(screen.getByRole("button", { name: /^Goal/ })).not.toHaveAttribute("title");
+    const reason = { name: "1 limit to fill in before you can run." };
+    await user.click(within(toolbar).getByRole("button", reason));
+    const [first] = await screen.findAllByRole("textbox", { name: /^Coefficient of .* in wood$/ });
+    await waitFor(() => expect(first).toHaveFocus());
   });
 
   it("draws no warning on a plan that has decisions", async () => {

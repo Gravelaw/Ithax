@@ -1,0 +1,1 @@
+- 2026-12-27 (#627): Results shows the plan of a `routing` model with a plot and tables of its own (`domains/routing.md` "In the app").

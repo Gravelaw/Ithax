@@ -1,0 +1,3418 @@
+{
+  "bases": {
+    "process": {
+      "format_version": "0.23",
+      "meta": {
+        "name": "Shop"
+      },
+      "domain": "process",
+      "parameters": {
+        "tills": {
+          "value": 1,
+          "type": "integer",
+          "min": 1,
+          "max": 4
+        },
+        "pause": {
+          "value": "2 min",
+          "type": "quantity"
+        }
+      },
+      "components": [
+        {
+          "id": "arrivals",
+          "type": "source",
+          "params": {
+            "interarrival": {
+              "dist": "exponential",
+              "mean": "5 min"
+            }
+          }
+        },
+        {
+          "id": "till",
+          "type": "server",
+          "params": {
+            "capacity": {
+              "$param": "tills"
+            },
+            "service": {
+              "dist": "exponential",
+              "mean": "2 min"
+            }
+          }
+        },
+        {
+          "id": "split",
+          "type": "branch",
+          "params": {
+            "rule": "probability",
+            "routes": ["pay", "leave"],
+            "weights": {
+              "pay": 1,
+              "leave": 1
+            }
+          }
+        },
+        {
+          "id": "shelf",
+          "type": "store",
+          "params": {
+            "initial": 9,
+            "order_quantity": 20,
+            "reorder_point": 5,
+            "lead_time": {
+              "dist": "constant",
+              "value": "1 h"
+            }
+          }
+        },
+        {
+          "id": "exit",
+          "type": "sink",
+          "params": {}
+        },
+        {
+          "id": "rota",
+          "type": "schedule",
+          "params": {
+            "target": "till",
+            "period": "8 h",
+            "shifts": [
+              {
+                "start": "0 s",
+                "end": "4 h",
+                "capacity": 1
+              },
+              {
+                "start": "4 h",
+                "end": "8 h",
+                "capacity": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "jams",
+          "type": "failure",
+          "params": {
+            "target": "till",
+            "time_to_failure": {
+              "dist": "exponential",
+              "mean": "9 h"
+            },
+            "time_to_repair": {
+              "dist": "exponential",
+              "mean": "9 min"
+            },
+            "per_unit": true
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": "arrivals.out",
+          "to": "till.in"
+        },
+        {
+          "from": "till.out",
+          "to": "split.in"
+        },
+        {
+          "from": "split.pay",
+          "to": "shelf.in"
+        },
+        {
+          "from": "shelf.out",
+          "to": "exit.in"
+        },
+        {
+          "from": "split.leave",
+          "to": "exit.in"
+        }
+      ],
+      "objectives": [
+        {
+          "id": "wait",
+          "metric": "till.wait.mean",
+          "sense": "minimize"
+        }
+      ],
+      "constraints": [
+        {
+          "id": "busy",
+          "metric": "till.utilization",
+          "op": "<=",
+          "value": 0.9
+        }
+      ],
+      "experiments": [
+        {
+          "id": "base",
+          "length": "8 h",
+          "warmup": "0 s",
+          "replications": 10,
+          "scenarios": [
+            {
+              "id": "more",
+              "set": {
+                "tills": 1
+              }
+            }
+          ]
+        }
+      ],
+      "run": {
+        "target": "local",
+        "fidelity": "standard"
+      }
+    },
+    "stocks": {
+      "format_version": "0.18",
+      "meta": {
+        "name": "Drug infusion",
+        "description": "A drug runs from an infusion bag into the body at a constant rate and leaves the body in proportion to the amount there: a one-compartment model with zero-order input and first-order elimination."
+      },
+      "domain": "system_dynamics",
+      "time_unit": "h",
+      "parameters": {
+        "infusion_rate": {
+          "type": "number",
+          "value": 10
+        },
+        "elimination": {
+          "type": "number",
+          "value": 0.2
+        }
+      },
+      "components": [
+        {
+          "id": "bag",
+          "type": "stock",
+          "params": {
+            "initial": "1000"
+          }
+        },
+        {
+          "id": "body",
+          "type": "stock",
+          "params": {
+            "initial": "0"
+          }
+        },
+        {
+          "id": "eliminated",
+          "type": "stock",
+          "params": {
+            "initial": "0"
+          }
+        },
+        {
+          "id": "infusion",
+          "type": "flow",
+          "params": {
+            "from": "bag",
+            "to": "body",
+            "rate": "$infusion_rate"
+          }
+        },
+        {
+          "id": "elimination_flow",
+          "type": "flow",
+          "params": {
+            "from": "body",
+            "to": "eliminated",
+            "rate": "$elimination * body"
+          }
+        }
+      ],
+      "experiments": [
+        {
+          "id": "base",
+          "length": "48 h",
+          "time_step": "0.015625 h",
+          "record_interval": "0.25 h",
+          "seed": 1
+        }
+      ],
+      "run": {
+        "target": "local",
+        "fidelity": "standard"
+      }
+    },
+    "agents": {
+      "format_version": "0.18",
+      "meta": {
+        "name": "Epidemic among people",
+        "description": "1,000 people, each susceptible, infected or recovered; an infected person recovers at 0.25 a day and each contact with an infected person can infect at 0.5 a day, so R0 = 2. Each run follows every person."
+      },
+      "domain": "agent",
+      "parameters": {
+        "beta": {
+          "type": "quantity",
+          "unit": "1/d",
+          "value": "0.5 1/d"
+        },
+        "gamma": {
+          "type": "quantity",
+          "unit": "1/d",
+          "value": "0.25 1/d"
+        }
+      },
+      "components": [
+        {
+          "id": "people",
+          "type": "population",
+          "params": {
+            "count": 1000,
+            "states": ["susceptible", "infected", "recovered"],
+            "initial": {
+              "susceptible": 990,
+              "infected": 10
+            }
+          }
+        },
+        {
+          "id": "infection",
+          "type": "transition",
+          "params": {
+            "population": "people",
+            "from": "susceptible",
+            "to": "infected",
+            "rate": {
+              "$param": "beta"
+            },
+            "contact": "infected"
+          }
+        },
+        {
+          "id": "recovery",
+          "type": "transition",
+          "params": {
+            "population": "people",
+            "from": "infected",
+            "to": "recovered",
+            "rate": {
+              "$param": "gamma"
+            }
+          }
+        }
+      ],
+      "experiments": [
+        {
+          "id": "base",
+          "length": "150 d",
+          "time_step": "0.1 d",
+          "replications": 30,
+          "seed": 12345
+        }
+      ],
+      "run": {
+        "target": "local",
+        "fidelity": "standard"
+      }
+    },
+    "plan": {
+      "format_version": "0.1",
+      "meta": {
+        "name": "Product mix",
+        "description": "A workshop makes chairs (£45 profit each) and tables (£80 each) from 400 units of wood and 450 hours of labour a week: a chair takes 5 units of wood and 10 hours, a table 20 units and 15 hours. Maximizing the profit gives 24 chairs and 14 tables, £2,200, with both limits used up: the product mix benchmark (benchmarks/product_mix), whose optimum the four corners of the feasible region prove."
+      },
+      "domain": "optimization",
+      "variables": [
+        {
+          "id": "chairs",
+          "type": "continuous",
+          "lower": 0
+        },
+        {
+          "id": "tables",
+          "type": "continuous",
+          "lower": 0
+        }
+      ],
+      "objective": {
+        "sense": "maximize",
+        "linear": {
+          "chairs": 45,
+          "tables": 80
+        }
+      },
+      "constraints": [
+        {
+          "id": "wood",
+          "linear": {
+            "chairs": 5,
+            "tables": 20
+          },
+          "op": "<=",
+          "rhs": 400
+        },
+        {
+          "id": "labour",
+          "linear": {
+            "chairs": 10,
+            "tables": 15
+          },
+          "op": "<=",
+          "rhs": 450
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "base": "process",
+      "set": {
+        "/components/1/id": "arrivals"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": "arrivals",
+          "path": "/components/1/id",
+          "message": "The 'id' of component 2 is 'arrivals', which component 1 already uses; each component needs its own id.",
+          "hint": "Rename one of them."
+        },
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/target",
+          "message": "The 'target' setting of 'rota' names 'till', but no component has that id.",
+          "hint": "Name a server or a resource_pool that is in the model, or add one called 'till'."
+        },
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "jams",
+          "path": "/components/6/params/target",
+          "message": "The 'target' setting of 'jams' names 'till', but no component has that id.",
+          "hint": "Name a server that is in the model, or add one called 'till'."
+        },
+        {
+          "code": "E130",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/0/to",
+          "message": "The 'to' end of connection 1 is 'till.in', but no component has the id 'till'.",
+          "hint": "Correct the id; the model's components are 'arrivals', 'split', 'shelf', 'exit', 'rota' and 'jams'."
+        },
+        {
+          "code": "E130",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/1/from",
+          "message": "The 'from' end of connection 2 is 'till.out', but no component has the id 'till'.",
+          "hint": "Correct the id; the model's components are 'arrivals', 'split', 'shelf', 'exit', 'rota' and 'jams'."
+        },
+        {
+          "code": "E174",
+          "severity": "error",
+          "component": null,
+          "path": "/objectives/0/metric",
+          "message": "The 'metric' of objective 'wait' is 'till.wait.mean', but no component has the id 'till'.",
+          "hint": "Name a metric that spec 2 'Statistic definitions' defines for that component's type, such as '<server>.wait.mean' or '<sink>.throughput'."
+        },
+        {
+          "code": "E174",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/metric",
+          "message": "The 'metric' of constraint 'busy' is 'till.utilization', but no component has the id 'till'.",
+          "hint": "Name a metric that spec 2 'Statistic definitions' defines for that component's type, such as '<server>.wait.mean' or '<sink>.throughput'."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2",
+          "message": "'split' (a branch) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "shelf",
+          "path": "/components/3",
+          "message": "'shelf' (a store) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "exit",
+          "path": "/components/4",
+          "message": "'exit' (a sink) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/id": "Till 2"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": "Till 2",
+          "path": "/components/1/id",
+          "message": "The 'id' of component 2 is 'Till 2', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        },
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/target",
+          "message": "The 'target' setting of 'rota' names 'till', but no component has that id.",
+          "hint": "Name a server or a resource_pool that is in the model, or add one called 'till'."
+        },
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "jams",
+          "path": "/components/6/params/target",
+          "message": "The 'target' setting of 'jams' names 'till', but no component has that id.",
+          "hint": "Name a server that is in the model, or add one called 'till'."
+        },
+        {
+          "code": "E130",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/0/to",
+          "message": "The 'to' end of connection 1 is 'till.in', but no component has the id 'till'.",
+          "hint": "Correct the id; the model's components are 'arrivals', 'Till 2', 'split', 'shelf', 'exit', 'rota' and 'jams'."
+        },
+        {
+          "code": "E130",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/1/from",
+          "message": "The 'from' end of connection 2 is 'till.out', but no component has the id 'till'.",
+          "hint": "Correct the id; the model's components are 'arrivals', 'Till 2', 'split', 'shelf', 'exit', 'rota' and 'jams'."
+        },
+        {
+          "code": "E131",
+          "severity": "error",
+          "component": "Till 2",
+          "path": "/components/1",
+          "message": "The 'out' port of 'Till 2' is not connected to anything.",
+          "hint": "Connect it to another block or to a sink."
+        },
+        {
+          "code": "E174",
+          "severity": "error",
+          "component": null,
+          "path": "/objectives/0/metric",
+          "message": "The 'metric' of objective 'wait' is 'till.wait.mean', but no component has the id 'till'.",
+          "hint": "Name a metric that spec 2 'Statistic definitions' defines for that component's type, such as '<server>.wait.mean' or '<sink>.throughput'."
+        },
+        {
+          "code": "E174",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/metric",
+          "message": "The 'metric' of constraint 'busy' is 'till.utilization', but no component has the id 'till'.",
+          "hint": "Name a metric that spec 2 'Statistic definitions' defines for that component's type, such as '<server>.wait.mean' or '<sink>.throughput'."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "Till 2",
+          "path": "/components/1",
+          "message": "'Till 2' (a server) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2",
+          "message": "'split' (a branch) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "shelf",
+          "path": "/components/3",
+          "message": "'shelf' (a store) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "exit",
+          "path": "/components/4",
+          "message": "'exit' (a sink) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/id": "default"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E112",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/scenarios/0/id",
+          "message": "The 'id' of scenario 1 of experiment 'base' is 'default', which is reserved: 'default' is the id of the scenario an experiment has when it lists no scenarios.",
+          "hint": "Choose another id."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/id": "Two tills"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/scenarios/0/id",
+          "message": "The 'id' of scenario 1 of experiment 'base' is 'Two tills', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/1": {
+          "id": "base",
+          "length": "8 h",
+          "warmup": "0 s",
+          "replications": 10
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/1/id",
+          "message": "The 'id' of experiment 2 is 'base', which experiment 1 already uses; each experiment needs its own id.",
+          "hint": "Rename one of them."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/colour": "red"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/colour",
+          "message": "Component 'till' has an unknown setting 'colour'.",
+          "hint": "Remove 'colour' or correct its spelling. The settings of a server are: capacity, service, queue_capacity, discipline, pool, patience, priority_attribute, learning_rate, wait_target."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/weights/back": 1
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/weights/back",
+          "message": "The 'weights' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').",
+          "hint": "Remove 'back' from 'weights', or add it to 'routes'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/0/params/interarrival"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "arrivals",
+          "path": "/components/0/params/interarrival",
+          "message": "Component 'arrivals' is missing the required setting 'interarrival', or 'arrival_rate' in its place.",
+          "hint": "Add 'interarrival' to the 'params' of 'arrivals'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/1/params/service"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service",
+          "message": "Component 'till' is missing the required setting 'service'.",
+          "hint": "Add 'service' to the 'params' of 'till'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/3/params/reorder_point"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/reorder_point",
+          "message": "Component 'shelf' is missing the required setting 'reorder_point', or 'order_up_to' in its place.",
+          "hint": "Add 'reorder_point' to the 'params' of 'shelf'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/2/params/weights/pay"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/weights/pay",
+          "message": "The 'weights' of 'split' has no entry for 'pay', which is one of its 'routes'.",
+          "hint": "Add 'pay' to 'weights'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/5/params/shifts/0/capacity"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/shifts/0/capacity",
+          "message": "In item 1 of the 'shifts' setting of 'rota', the required key 'capacity' is missing.",
+          "hint": "Add 'capacity'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/capacity": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "The 'capacity' setting of 'till' is 0; it must be at least 1.",
+          "hint": "Use a value at least 1."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/capacity": "abc"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "In the 'capacity' setting of 'till', 'abc' is text, but a plain number with no unit is expected.",
+          "hint": "Write a plain number, as in 3."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/capacity": 2.5
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "In the 'capacity' setting of 'till', 2.5 is not a whole number; a whole number is expected.",
+          "hint": "Write a whole number, as in 3."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/period": "0 s"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/period",
+          "message": "The 'period' setting of 'rota' is 0 s; it must be above 0 s.",
+          "hint": "Use a value above 0 s."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/value": "5 min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/value",
+          "message": "The 'value' of constraint 'busy' is a time, 5 min, but 'till.utilization' is a plain number, so a plain number is expected.",
+          "hint": "Write a plain number with no unit."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/metric": "till.wait.mean"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/value",
+          "message": "The 'value' of constraint 'busy' is the plain number 0.9, but 'till.wait.mean' is measured in time, so a time such as '5 min' is expected.",
+          "hint": "Write a time with its unit, as in '5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/target": "nowhere"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/target",
+          "message": "The 'target' setting of 'rota' names 'nowhere', but no component has that id.",
+          "hint": "Name a server or a resource_pool that is in the model, or add one called 'nowhere'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/target": "exit"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/target",
+          "message": "The 'target' setting of 'rota' names 'exit', which is a sink; it must name a server or a resource_pool.",
+          "hint": "Name a server or a resource_pool instead of 'exit'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "night",
+          "type": "schedule",
+          "params": {
+            "target": "till",
+            "period": "8 h",
+            "shifts": [
+              {
+                "start": "0 s",
+                "end": "4 h",
+                "capacity": 1
+              },
+              {
+                "start": "4 h",
+                "end": "8 h",
+                "capacity": 1
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E125",
+          "severity": "error",
+          "component": "night",
+          "path": "/components/7/params/target",
+          "message": "The 'target' of 'night' is 'till', which the schedule 'rota' already targets; a server or resource pool may have only one schedule.",
+          "hint": "Combine them into 'rota', or remove 'night'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/connections/0/to": "tll.in"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E130",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/0/to",
+          "message": "The 'to' end of connection 1 is 'tll.in', but no component has the id 'tll'.",
+          "hint": "Correct the id; the model's components are 'arrivals', 'till', 'split', 'shelf', 'exit', 'rota' and 'jams'."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "'till' (a server) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2",
+          "message": "'split' (a branch) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "shelf",
+          "path": "/components/3",
+          "message": "'shelf' (a store) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "exit",
+          "path": "/components/4",
+          "message": "'exit' (a sink) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/connections/0/to": "arrivals.in"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E130",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/0/to",
+          "message": "The 'to' end of connection 1 is 'arrivals.in', but 'arrivals' (a source) has no input port 'in'.",
+          "hint": "A source has no input port; connect another block."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "'till' (a server) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2",
+          "message": "'split' (a branch) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "shelf",
+          "path": "/components/3",
+          "message": "'shelf' (a store) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "exit",
+          "path": "/components/4",
+          "message": "'exit' (a sink) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/connections/4"],
+      "issues": [
+        {
+          "code": "E131",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/routes/1",
+          "message": "The route 'leave' of 'split' is not connected to anything; each entry of 'routes' is an output port.",
+          "hint": "Connect 'split.leave' to another block, or remove 'leave' from 'routes'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/connections/0"],
+      "issues": [
+        {
+          "code": "E131",
+          "severity": "error",
+          "component": "arrivals",
+          "path": "/components/0",
+          "message": "The 'out' port of 'arrivals' is not connected to anything.",
+          "hint": "Connect it to another block or to a sink."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "'till' (a server) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2",
+          "message": "'split' (a branch) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "shelf",
+          "path": "/components/3",
+          "message": "'shelf' (a store) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        },
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "exit",
+          "path": "/components/4",
+          "message": "'exit' (a sink) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/connections/5": {
+          "from": "till.out",
+          "to": "exit.in"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E132",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/5/from",
+          "message": "The 'from' end of connection 6 is 'till.out', which connection 2 already connects; an output port connects to exactly one input port.",
+          "hint": "Remove one of the two connections; to send items several ways, put a branch after the port."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/connections/4/from": "split.back"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E161",
+          "severity": "error",
+          "component": null,
+          "path": "/connections/4/from",
+          "message": "The 'from' end of connection 5 is 'split.back', but 'back' is not one of the 'routes' of 'split'.",
+          "hint": "Use one of its routes ('pay' or 'leave'), or add 'back' to its 'routes'."
+        },
+        {
+          "code": "E131",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/routes/1",
+          "message": "The route 'leave' of 'split' is not connected to anything; each entry of 'routes' is an output port.",
+          "hint": "Connect 'split.leave' to another block, or remove 'leave' from 'routes'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service/mean": "2 kg"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E140",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mean",
+          "message": "In the 'mean' field of the 'service' setting of 'till', '2 kg' has the wrong kind of unit: a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service/mean": "2min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mean",
+          "message": "In the 'mean' field of the 'service' setting of 'till', '2min' cannot be read as a quantity; a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service/mean": "1e999999999 s"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mean",
+          "message": "In the 'mean' field of the 'service' setting of 'till', '1e999999999 s' is too large to be read as a quantity.",
+          "hint": "Use a smaller number or a larger unit."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service/mean": 3
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mean",
+          "message": "In the 'mean' field of the 'service' setting of 'till', 3 is a plain number, but a time with a unit is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/length": "lots"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "In the 'length' of experiment 'base', 'lots' cannot be read as a quantity; a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/length": "5 1/h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E140",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "In the 'length' of experiment 'base', '5 1/h' has the wrong kind of unit: a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/pause/value": "2 1/h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E140",
+          "severity": "error",
+          "component": null,
+          "path": "/parameters/pause/value",
+          "message": "In the 'value' of parameter 'pause', '2 1/h' has the wrong kind of unit: a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/pause/value": "2min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": null,
+          "path": "/parameters/pause/value",
+          "message": "In the 'value' of parameter 'pause', '2min' cannot be read as a quantity; a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/capacity": {
+          "$param": "desks"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E150",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "The 'capacity' setting of 'till' refers to the parameter 'desks', which is not in 'parameters'.",
+          "hint": "Add a parameter 'desks' to 'parameters', or correct the name."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service/mean": {
+          "$param": "tills"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E152",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mean",
+          "message": "The 'mean' field of the 'service' setting of 'till' refers to the parameter 'tills', whose 'type' is 'integer'; this place takes a time, so the parameter's 'type' must be 'quantity'.",
+          "hint": "Change the 'type' of 'tills' to 'quantity', or refer to another parameter."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/capacity": {
+          "$param": "pause"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E152",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "The 'capacity' setting of 'till' refers to the parameter 'pause', whose 'type' is 'quantity'; this place takes a whole number, so the parameter's 'type' must be 'integer'.",
+          "hint": "Change the 'type' of 'pause' to 'integer', or refer to another parameter."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/set": {
+          "desks": 3
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E150",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/scenarios/0/set/desks",
+          "message": "Scenario 'more' of experiment 'base' sets 'desks', which is not a parameter.",
+          "hint": "Add a parameter 'desks' to 'parameters', or correct the name."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/set/tills": 9
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E151",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/scenarios/0/set/tills",
+          "message": "Scenario 'more' of experiment 'base' sets 'tills' to 9, above its 'max', 4.",
+          "hint": "Set 'tills' within its range in this scenario, or change the parameter's range."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/tills/value": 9
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E151",
+          "severity": "error",
+          "component": null,
+          "path": "/parameters/tills/value",
+          "message": "The 'value' of parameter 'tills' is 9, above its 'max', 4.",
+          "hint": "Set the 'value' of 'tills' within its range, or change the range."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/tills/min": 7
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E151",
+          "severity": "error",
+          "component": null,
+          "path": "/parameters/tills/min",
+          "message": "The 'min' of parameter 'tills' is 7, which is above its 'max', 4.",
+          "hint": "Make 'min' no larger than 'max'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/tills/value": "two"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/parameters/tills/value",
+          "message": "In the 'value' of parameter 'tills', 'two' is text, but a plain number with no unit is expected.",
+          "hint": "Write a plain number, as in 3."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service/mean": "0 s"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mean",
+          "message": "The 'mean' of the 'exponential' distribution in the 'service' setting of 'till' is 0 s; it must be greater than zero.",
+          "hint": "Use a 'mean' above zero."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service": {
+          "dist": "uniform",
+          "min": "3 min",
+          "max": "1 min"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/min",
+          "message": "In the 'uniform' distribution in the 'service' setting of 'till', the 'min' (3 min) is above the 'max' (1 min).",
+          "hint": "Order the fields so that 'min' ≤ 'max'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service": {
+          "dist": "triangular",
+          "min": "1 min",
+          "mode": "9 min",
+          "max": "3 min"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mode",
+          "message": "In the 'triangular' distribution in the 'service' setting of 'till', the 'mode' (9 min) is above the 'max' (3 min).",
+          "hint": "Order the fields so that 'min' ≤ 'mode' ≤ 'max'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service": "2 min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service",
+          "message": "In the 'service' setting of 'till', '2 min' is not a distribution; an object such as {\"dist\": \"exponential\", \"mean\": \"2 min\"} is expected.",
+          "hint": "Write an object with 'dist' and its fields; 'dist' is 'constant', 'exponential', 'uniform', 'triangular', 'normal', 'lognormal', 'weibull' or 'empirical'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service/dist": "gamma"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/dist",
+          "message": "In the 'service' setting of 'till', 'dist' is 'gamma', which is not a known distribution.",
+          "hint": "Use 'constant', 'exponential', 'uniform', 'triangular', 'normal', 'lognormal', 'weibull' or 'empirical'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/1/params/service/mean"],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/mean",
+          "message": "In the 'service' setting of 'till', the 'exponential' distribution is missing 'mean'.",
+          "hint": "Add 'mean'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service": {
+          "dist": "empirical",
+          "values": []
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/values",
+          "message": "The 'values' of the 'empirical' distribution in the 'service' setting of 'till' is empty; an empirical distribution samples from at least one value.",
+          "hint": "List at least one value, or use 'data' to name a column of an imported file."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service": {
+          "dist": "normal",
+          "mean": "1 min",
+          "sd": "2 min"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W202",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/service",
+          "message": "The 'normal' distribution in the 'service' setting of 'till' has a 'mean' (1 min) and an 'sd' (2 min) that put about 31% of its samples below zero; they are set to zero, which raises its mean to 1.4 min.",
+          "hint": "Use a 'mean' of at least 2.33 times the 'sd', or a distribution that is never negative, such as 'lognormal' with the same mean and sd."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/service": {
+          "dist": "empirical",
+          "data": {
+            "file": "times.csv",
+            "column": "minutes"
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E162",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service/data/file",
+          "message": "In the 'service' setting of 'till', the 'file' of the data reference is 'times.csv', which is not in the project's data/ folder.",
+          "hint": "Import the file into the project first, or list the values with 'values'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/replications": 1
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/replications",
+          "message": "The 'replications' of experiment 'base' is 1; it must be at least 2, so that a confidence interval can be given.",
+          "hint": "Use at least 2 replications; the default is 30."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/confidence": 1.5
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/confidence",
+          "message": "The 'confidence' of experiment 'base' is 1.5; it must lie between 0 and 1, both excluded.",
+          "hint": "Use a level such as 0.95, the default."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/warmup": "9 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/warmup",
+          "message": "The 'warmup' of experiment 'base' is 9 h, which is not less than its 'length', 8 h; no time would be observed after the warm-up.",
+          "hint": "Shorten 'warmup', or lengthen 'length'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/warmup": "-1 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/warmup",
+          "message": "The 'warmup' of experiment 'base' is -1 h; it must be at least 0 s.",
+          "hint": "Use a warm-up of 0 s or more."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/length": "-2 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' is -2 h; it must be above 0 s.",
+          "hint": "Use a length above 0 s."
+        },
+        {
+          "code": "W201",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "The mean arrival rate at 'till' (12 per hour) times its mean service time (2 min) is 0.4, which is at least its mean available capacity of 0 (under schedule 'rota', failure 'jams'), and its queue is unlimited, so the queue will grow without limit.",
+          "hint": "Raise the 'capacity' of 'till' and of the shifts in schedule 'rota' together, make the shifts longer, shorten its service time, or send less work to it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/seed": "x"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/seed",
+          "message": "In the 'seed' of experiment 'base', 'x' is text, but a plain number with no unit is expected.",
+          "hint": "Write a plain number, as in 3."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "cost",
+          "variables": ["tills"]
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E171",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/objective",
+          "message": "The 'objective' of the search of experiment 'base' is 'cost', which is not the id of an objective in 'objectives'.",
+          "hint": "Name one of the objectives: 'wait'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "variables": ["pause"]
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E171",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/variables/0",
+          "message": "Variable 1 in the 'variables' of the search of experiment 'base' is 'pause', a parameter without both a 'min' and a 'max'; the search varies each variable between the two.",
+          "hint": "Give 'pause' a 'min' and a 'max', or remove it from 'variables'."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/pause",
+          "message": "The search of experiment 'base' changes 'pause', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'pause' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "variables": []
+        }
+      },
+      "remove": ["/parameters/tills/min"],
+      "issues": [
+        {
+          "code": "E171",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/variables",
+          "message": "The search of experiment 'base' has no parameters to vary: its 'variables' is empty, or, when it lists none, no parameter has both a 'min' and a 'max'.",
+          "hint": "Give a parameter a 'min' and a 'max', and list it in 'variables'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "variables": ["desks"]
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E150",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/variables/0",
+          "message": "Variable 1 in the 'variables' of the search of experiment 'base' is 'desks', which is not a parameter.",
+          "hint": "Add a parameter 'desks' to 'parameters', or correct the name."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "variables": ["tills", "tills"]
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E171",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/variables/1",
+          "message": "Variable 2 in the 'variables' of the search of experiment 'base' is 'tills', which variable 1 already names; the search varies each parameter once.",
+          "hint": "Remove the repeated 'tills' from 'variables'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "budget": 0
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/budget",
+          "message": "The 'budget' of the search of experiment 'base' is 0; it must be at least 1 candidate.",
+          "hint": "Use a budget of at least 1; the default is 50."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "replications": 1
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/replications",
+          "message": "The 'replications' of the search of experiment 'base' is 1; it must be at least 2.",
+          "hint": "Use at least 2 replications per candidate; the default is 10."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "indifference_zone": 5
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/indifference_zone",
+          "message": "The 'indifference_zone' of the search of experiment 'base' is the plain number 5, but the objective's metric 'till.wait.mean' is measured in time, so a time such as '5 min' is expected.",
+          "hint": "Write a time with its unit, as in '5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "indifference_zone": "0 s"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/indifference_zone",
+          "message": "The 'indifference_zone' of the search of experiment 'base' is a time, 0 s; it must be above 0.",
+          "hint": "Give the smallest difference in the objective worth telling apart, above 0."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": ""
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E171",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/objective",
+          "message": "The 'objective' of the search of experiment 'base' is '', which is not the id of an objective in 'objectives'.",
+          "hint": "Name one of the objectives: 'wait'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/objectives/0/metric": "till.speed"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E174",
+          "severity": "error",
+          "component": null,
+          "path": "/objectives/0/metric",
+          "message": "The 'metric' of objective 'wait' is 'till.speed', but 'till' is a server, which reports only 'till.wait.mean', 'till.wait.p50', 'till.wait.p90', 'till.wait.p95', 'till.wait.max', 'till.utilization', 'till.utilization.working', 'till.availability', 'till.scheduled_fraction', 'till.queue_length.mean', 'till.queue_length.max', 'till.reneged', 'till.state.working', 'till.state.blocked', 'till.state.waiting', 'till.state.down', 'till.state.off_shift' or 'till.state.idle'.",
+          "hint": "Name a metric that spec 2 'Statistic definitions' defines for that component's type, such as '<server>.wait.mean' or '<sink>.throughput'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/objectives/0/metric": "desk.wait.mean"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E174",
+          "severity": "error",
+          "component": null,
+          "path": "/objectives/0/metric",
+          "message": "The 'metric' of objective 'wait' is 'desk.wait.mean', but no component has the id 'desk'.",
+          "hint": "Name a metric that spec 2 'Statistic definitions' defines for that component's type, such as '<server>.wait.mean' or '<sink>.throughput'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/metric": "exit.wait.mean"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E174",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/metric",
+          "message": "The 'metric' of constraint 'busy' is 'exit.wait.mean', but 'exit' is a sink, which reports only 'exit.throughput', 'exit.cycle_time.mean', 'exit.cycle_time.p50', 'exit.cycle_time.p90', 'exit.cycle_time.p95', 'exit.cycle_time.max', 'exit.count' or 'exit.items'.",
+          "hint": "Name a metric that spec 2 'Statistic definitions' defines for that component's type, such as '<server>.wait.mean' or '<sink>.throughput'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/objectives/1": {
+          "id": "wait",
+          "metric": "till.wait.mean",
+          "sense": "minimize"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": null,
+          "path": "/objectives/1/id",
+          "message": "The 'id' of objective 2 is 'wait', which objective 1 already uses; each objective needs its own id.",
+          "hint": "Rename one of them."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/id": "Busy"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/id",
+          "message": "The 'id' of constraint 1 is 'Busy', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/value": "x"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/value",
+          "message": "In the 'value' of constraint 'busy', 'x' cannot be read as a quantity; a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/shifts/1/start": "3 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E198",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/shifts/1/start",
+          "message": "In the 'shifts' setting of 'rota', item 2 ('start' 3 h, 'end' 8 h) overlaps item 1 ('start' 0 s, 'end' 4 h); shifts of one schedule must not overlap.",
+          "hint": "Move or shorten one of them; to have more units at once, raise one shift's 'capacity'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/shifts/1/end": "9 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/shifts/1/end",
+          "message": "In item 2 of the 'shifts' setting of 'rota', the 'end' (9 h) is after the end of the schedule's 'period' (8 h); a shift lies within the period.",
+          "hint": "End the shift within the period, or lengthen 'period'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/shifts/1/end": "4 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/shifts/1/end",
+          "message": "In item 2 of the 'shifts' setting of 'rota', the 'end' (4 h) is not after the 'start' (4 h).",
+          "hint": "Make each shift end after it starts; split a shift that runs past the end of the period into two."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/shifts/0/start": "x"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": "rota",
+          "path": "/components/5/params/shifts/0/start",
+          "message": "In the 'start' of item 1 of the 'shifts' setting of 'rota', 'x' cannot be read as a quantity; a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/3/params/order_up_to": 3
+      },
+      "remove": ["/components/3/params/order_quantity"],
+      "issues": [
+        {
+          "code": "E501",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/order_up_to",
+          "message": "Store 'shelf' has 'order_up_to' 3 at or below its 'reorder_point' 5; an order must lift the position above the reorder point.",
+          "hint": "Raise 'order_up_to' above 'reorder_point', or lower 'reorder_point'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/0/params/arrival_rate": {
+          "period": "8 h",
+          "pieces": [
+            {
+              "start": "0 s",
+              "end": "8 h",
+              "rate": "0 1/h"
+            }
+          ]
+        }
+      },
+      "remove": ["/components/0/params/interarrival"],
+      "issues": [
+        {
+          "code": "W500",
+          "severity": "warning",
+          "component": "arrivals",
+          "path": "/components/0/params/arrival_rate",
+          "message": "Every rate in the 'arrival_rate' of 'arrivals' is 0, so it creates no items.",
+          "hint": "Give at least one piece a 'rate' above 0, or remove the source."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/weights": {
+          "pay": 0,
+          "leave": 0
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/weights",
+          "message": "Every value in the 'weights' setting of 'split' is 0; at least one must be above 0, since each of the 'routes' is chosen in proportion to its weight.",
+          "hint": "Give at least one route a weight above 0."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/weights/pay": -1
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/weights/pay",
+          "message": "The weight of 'pay' in the 'weights' setting of 'split' is -1; it must be at least 0.",
+          "hint": "Use a value at least 0."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/routes": []
+      },
+      "remove": ["/components/2/params/weights"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/weights",
+          "message": "Component 'split' is missing the required setting 'weights', which is needed when 'rule' is 'probability'.",
+          "hint": "Add 'weights' to the 'params' of 'split'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "lost",
+          "type": "delay",
+          "params": {
+            "time": {
+              "dist": "constant",
+              "value": "1 min"
+            }
+          }
+        },
+        "/connections/5": {
+          "from": "lost.out",
+          "to": "exit.in"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W200",
+          "severity": "warning",
+          "component": "lost",
+          "path": "/components/7",
+          "message": "'lost' (a delay) cannot be reached from any source: no chain of connections leads from a source to its 'in' port, so no item will arrive there.",
+          "hint": "Connect it to a source, or to a block that a source reaches; or remove it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/capacity": 1,
+        "/components/0/params/interarrival/mean": "1 min"
+      },
+      "remove": ["/components/5"],
+      "issues": [
+        {
+          "code": "W201",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "The mean arrival rate at 'till' (60 per hour) times its mean service time (2 min) is 2, which is at least its mean available capacity of 0.9836 (under failure 'jams'), and its queue is unlimited, so the queue will grow without limit.",
+          "hint": "Raise the 'capacity' of 'till', shorten its service time, or send less work to it."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components": [],
+        "/connections": [],
+        "/objectives": [],
+        "/constraints": []
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W204",
+          "severity": "warning",
+          "component": null,
+          "path": "/components",
+          "message": "The model has no blocks: 'components' is empty, so a run has nothing to simulate.",
+          "hint": "Add blocks from the palette: a source, a server and a sink connected in a line are the smallest model that runs."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/6/params/per_unit": false,
+        "/components/1/params/capacity": 2
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W203",
+          "severity": "warning",
+          "component": "jams",
+          "path": "/components/6/params/target",
+          "message": "The 'target' of failure 'jams' is 'till', whose 'capacity' is 2: a failure takes one unit down at a time, so the other units keep working while it is down.",
+          "hint": "To have each unit fail on its own, set the failure's 'per_unit' to true."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/6/params/stop_at_failed": 3
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W208",
+          "severity": "warning",
+          "component": "jams",
+          "path": "/components/6/params/stop_at_failed",
+          "message": "The 'stop_at_failed' of failure 'jams' is 3, but 'till' has 1, so 'till' never stops.",
+          "hint": "Set 'stop_at_failed' to at most 1."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/5/params/shifts/0/capacity": 2
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W206",
+          "severity": "warning",
+          "component": "rota",
+          "path": "/components/5/params/shifts",
+          "message": "One of the 'shifts' of schedule 'rota' asks for 2, but the 'capacity' of 'till' is 1, so only 1 can work.",
+          "hint": "Raise the 'capacity' of 'till', or lower that of the shift."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/capacity": 3
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/spare": {
+          "value": 1,
+          "type": "integer"
+        },
+        "/experiments/0/scenarios/0/set/spare": 2
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/spare",
+          "message": "Scenario 'more' of experiment 'base' changes 'spare', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'spare' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/experiments/0/time_step": "7 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E407",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base', 2 d, is not a whole number of steps of its 'time_step', 7 h.",
+          "hint": "Use a 'length' that is a whole multiple of 'time_step', or a 'time_step' that divides it."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/experiments/0/time_step": "0 s"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/time_step",
+          "message": "The 'time_step' of experiment 'base' is 0 s; it must be above 0 s.",
+          "hint": "Use a time step above 0 s."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/variables": []
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/linear/chairs",
+          "message": "The coefficient of 'chairs' in the objective names no variable in 'variables'.",
+          "hint": "Add a variable 'chairs' to 'variables'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/linear/tables",
+          "message": "The coefficient of 'tables' in the objective names no variable in 'variables'.",
+          "hint": "Add a variable 'tables' to 'variables'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/linear/chairs",
+          "message": "The coefficient of 'chairs' in constraint 'wood' names no variable in 'variables'.",
+          "hint": "Add a variable 'chairs' to 'variables'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/linear/tables",
+          "message": "The coefficient of 'tables' in constraint 'wood' names no variable in 'variables'.",
+          "hint": "Add a variable 'tables' to 'variables'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/1/linear/chairs",
+          "message": "The coefficient of 'chairs' in constraint 'labour' names no variable in 'variables'.",
+          "hint": "Add a variable 'chairs' to 'variables'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/1/linear/tables",
+          "message": "The coefficient of 'tables' in constraint 'labour' names no variable in 'variables'.",
+          "hint": "Add a variable 'tables' to 'variables'."
+        },
+        {
+          "code": "E179",
+          "severity": "error",
+          "component": null,
+          "path": "/variables",
+          "message": "The plan has no decisions: 'variables' is empty, so there is nothing to choose.",
+          "hint": "Add a variable to 'variables', a quantity the optimizer chooses, such as how many chairs to make."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/variables/0/upper": -5,
+        "/variables/0/lower": 5
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/variables/0/lower",
+          "message": "The 'lower' of variable 'chairs' is 5, which is above its 'upper', -5, so no value can meet both.",
+          "hint": "Make 'lower' no larger than 'upper'."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/variables/0/id": "Desk"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": null,
+          "path": "/variables/0/id",
+          "message": "The 'id' of variable 1 is 'Desk', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/linear/chairs",
+          "message": "The coefficient of 'chairs' in the objective names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'Desk' or 'tables', or add a variable 'chairs'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/linear/chairs",
+          "message": "The coefficient of 'chairs' in constraint 'wood' names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'Desk' or 'tables', or add a variable 'chairs'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/1/linear/chairs",
+          "message": "The coefficient of 'chairs' in constraint 'labour' names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'Desk' or 'tables', or add a variable 'chairs'."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/variables/0/lower": "x"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/variables/0/lower",
+          "message": "In the 'lower' of variable 'chairs', 'x' is text, not a number or a table reference.",
+          "hint": "Write a number, or {\"$table\": \"<table id>\"} naming a table."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/constraints/0/linear": {}
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E179",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/linear",
+          "message": "The constraint 'wood' has an empty 'linear', so it limits no variable.",
+          "hint": "Give 'wood' at least one coefficient in 'linear', or remove the constraint."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/constraints/0/rhs": "x"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/rhs",
+          "message": "In the 'rhs' of constraint 'wood', 'x' is text, not a number or a table reference.",
+          "hint": "Write a number, or {\"$table\": \"<table id>\"} naming a table."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/objective/linear/desks": 2
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/linear/desks",
+          "message": "The coefficient of 'desks' in the objective names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'chairs' or 'tables', or add a variable 'desks'."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/constraints/0/linear/desks": 2
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/linear/desks",
+          "message": "The coefficient of 'desks' in constraint 'wood' names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'chairs' or 'tables', or add a variable 'desks'."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/constraints/0/linear/chairs": "x"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/linear/chairs",
+          "message": "In the coefficient of 'chairs' in constraint 'wood', 'x' is text, but a plain number with no unit is expected.",
+          "hint": "Write a plain number, as in 3."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/variables/1/id": "chairs"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": null,
+          "path": "/variables/1/id",
+          "message": "The 'id' of variable 2 is 'chairs', which variable 1 already uses; each variable needs its own id.",
+          "hint": "Rename one of them."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/linear/tables",
+          "message": "The coefficient of 'tables' in the objective names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'chairs' or 'chairs', or add a variable 'tables'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/linear/tables",
+          "message": "The coefficient of 'tables' in constraint 'wood' names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'chairs' or 'chairs', or add a variable 'tables'."
+        },
+        {
+          "code": "E175",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/1/linear/tables",
+          "message": "The coefficient of 'tables' in constraint 'labour' names no variable in 'variables'.",
+          "hint": "Correct the name to one of the variables, 'chairs' or 'chairs', or add a variable 'tables'."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/constraints/0/rhs": 9007199254740993
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E197",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/rhs",
+          "message": "In the 'rhs' of constraint 'wood', 9007199254740993 is a whole number a float cannot hold exactly: a float would hold it as 9007199254740992, and the solver works in floats.",
+          "hint": "Write a number of at most 2**53 (9,007,199,254,740,992) in size, or one a float holds exactly; rescale the model's units if it needs larger numbers."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/constraints/1/id": "wood"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/1/id",
+          "message": "The 'id' of constraint 2 is 'wood', which constraint 1 already uses; each constraint needs its own id.",
+          "hint": "Rename one of them."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/2/params/initial": "missing * 2"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E403",
+          "severity": "error",
+          "component": "eliminated",
+          "path": "/components/2/params/initial",
+          "message": "The 'initial' of 'eliminated' names 'missing', which is not a stock, flow or auxiliary of the model.",
+          "hint": "Name a stock, flow or auxiliary, write a parameter as $id, or add 'missing' to the model."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/2/params/initial": "(1 +"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E404",
+          "severity": "error",
+          "component": "eliminated",
+          "path": "/components/2/params/initial",
+          "message": "In the 'initial' setting of 'eliminated', the expression '(1 +' does not parse at character 5: expected a number, a name or '(' but found the end of the text.",
+          "hint": "Write numbers, ids, $parameters and time with + - * / ^ and parentheses, and the functions min, max, exp, ln, abs and if_then_else."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/2/params/initial": "$nope * 2"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E150",
+          "severity": "error",
+          "component": "eliminated",
+          "path": "/components/2/params/initial",
+          "message": "The 'initial' of 'eliminated' refers to the parameter 'nope', which is not in 'parameters'.",
+          "hint": "Add a parameter 'nope' to 'parameters', or correct the name."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/2/params/initial": "eliminated + 1"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E405",
+          "severity": "error",
+          "component": "eliminated",
+          "path": "/components/2/params/initial",
+          "message": "The 'initial' of 'eliminated' needs itself before the first step: 'eliminated' → 'eliminated'. Nothing on this loop is known before the others.",
+          "hint": "Give one stock on the loop an 'initial' that does not depend on the others."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/3/params/from": "nowhere"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "infusion",
+          "path": "/components/3/params/from",
+          "message": "The 'from' setting of 'infusion' names 'nowhere', but no component has that id.",
+          "hint": "Name a stock that is in the model, or add one called 'nowhere'."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/3/params/to": "nowhere"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "infusion",
+          "path": "/components/3/params/to",
+          "message": "The 'to' setting of 'infusion' names 'nowhere', but no component has that id.",
+          "hint": "Name a stock that is in the model, or add one called 'nowhere'."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/3/params/rate": "missing * 2"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E403",
+          "severity": "error",
+          "component": "infusion",
+          "path": "/components/3/params/rate",
+          "message": "The 'rate' of 'infusion' names 'missing', which is not a stock, flow or auxiliary of the model.",
+          "hint": "Name a stock, flow or auxiliary, write a parameter as $id, or add 'missing' to the model."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/3/params/rate": "(1 +"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E404",
+          "severity": "error",
+          "component": "infusion",
+          "path": "/components/3/params/rate",
+          "message": "In the 'rate' setting of 'infusion', the expression '(1 +' does not parse at character 5: expected a number, a name or '(' but found the end of the text.",
+          "hint": "Write numbers, ids, $parameters and time with + - * / ^ and parentheses, and the functions min, max, exp, ln, abs and if_then_else."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/3/params/rate": "$nope * 2"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E150",
+          "severity": "error",
+          "component": "infusion",
+          "path": "/components/3/params/rate",
+          "message": "The 'rate' of 'infusion' refers to the parameter 'nope', which is not in 'parameters'.",
+          "hint": "Add a parameter 'nope' to 'parameters', or correct the name."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/3/params/rate": "infusion + 1"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E405",
+          "severity": "error",
+          "component": "infusion",
+          "path": "/components/3/params/rate",
+          "message": "The 'rate' of 'infusion' needs itself in each step: 'infusion' → 'infusion'. Nothing on this loop is known before the others.",
+          "hint": "Break the loop with a stock, whose value is known at the start of each step."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/0/params/initial": {
+          "susceptible": 990,
+          "infected": 10,
+          "gone": 1
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E402",
+          "severity": "error",
+          "component": "people",
+          "path": "/components/0/params/initial/gone",
+          "message": "The 'initial' of 'people' gives a count for 'gone', which is not one of its 'states' ('susceptible', 'infected' or 'recovered').",
+          "hint": "Remove 'gone' from 'initial', or add it to 'states'."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/0/params/initial": {
+          "susceptible": 1
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E402",
+          "severity": "error",
+          "component": "people",
+          "path": "/components/0/params/initial",
+          "message": "The 'initial' counts of 'people' sum to 1, but its 'count' is 1000.",
+          "hint": "Make the counts in 'initial' add up to 'count'; a state left out has none."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/1/params/from": "nowhere"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E402",
+          "severity": "error",
+          "component": "infection",
+          "path": "/components/1/params/from",
+          "message": "The 'from' of 'infection' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').",
+          "hint": "Name one of the states of 'people'."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/1/params/to": "nowhere"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E402",
+          "severity": "error",
+          "component": "infection",
+          "path": "/components/1/params/to",
+          "message": "The 'to' of 'infection' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').",
+          "hint": "Name one of the states of 'people'."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/2/params/from": "nowhere"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E402",
+          "severity": "error",
+          "component": "recovery",
+          "path": "/components/2/params/from",
+          "message": "The 'from' of 'recovery' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').",
+          "hint": "Name one of the states of 'people'."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/2/params/to": "nowhere"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E402",
+          "severity": "error",
+          "component": "recovery",
+          "path": "/components/2/params/to",
+          "message": "The 'to' of 'recovery' is 'nowhere', which is not a state of 'people' ('susceptible', 'infected' or 'recovered').",
+          "hint": "Name one of the states of 'people'."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/experiments/0/warmup": "1 s"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E401",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/warmup",
+          "message": "The 'warmup' of experiment 'base', 1 s, is not a whole number of its 'record_interval', 1 d, so the statistics would start between two samples.",
+          "hint": "Use a 'warmup' that is a whole multiple of 'record_interval'."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/experiments/0/record_interval": "7 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E401",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/record_interval",
+          "message": "In experiment 'base', its 'record_interval', 7 h, is not a whole number of steps of its 'time_step', 144 min, so the last sample would not fall at the end of the run.",
+          "hint": "Use a 'record_interval' that is a whole number of time steps and divides 'length', or leave it out for the default."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/experiments/0/length": "100000 s"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E407",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base', 100000 s, is not a whole number of steps of its 'time_step', 144 min.",
+          "hint": "Use a 'length' that is a whole multiple of 'time_step', or a 'time_step' that divides it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/set/tills": 0,
+        "/parameters/tills/min": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "The 'capacity' setting of 'till' is 0 in scenario 'more' of experiment 'base'; it must be at least 1.",
+          "hint": "Use a value at least 1."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/tills/min": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "The 'capacity' setting of 'till' is 0 with the parameter 'tills' at its 'min'; it must be at least 1.",
+          "hint": "Use a value at least 1."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/set/tills": 1,
+        "/parameters/tills/value": 2,
+        "/components/0/params/interarrival/mean": "1.5 min"
+      },
+      "remove": ["/components/5"],
+      "issues": [
+        {
+          "code": "W201",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "The mean arrival rate at 'till' (40 per hour) times its mean service time (2 min) is 1.333, which is at least its mean available capacity of 0.9836 (under failure 'jams'), and its queue is unlimited, so the queue will grow without limit in scenario 'more' of experiment 'base'.",
+          "hint": "Raise the 'capacity' of 'till', shorten its service time, or send less work to it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/3/params/order_up_to": 30
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E500",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/order_quantity",
+          "message": "Store 'shelf' has both 'order_up_to' and 'order_quantity'; an order lifts the position to 'order_up_to', so it has no fixed quantity.",
+          "hint": "Remove 'order_quantity', or remove 'order_up_to' to order fixed quantities."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/3/params/order_up_to": 30,
+        "/components/3/params/multiples": true
+      },
+      "remove": ["/components/3/params/order_quantity"],
+      "issues": [
+        {
+          "code": "E500",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/multiples",
+          "message": "Store 'shelf' has both 'order_up_to' and 'multiples'; an order lifts the position to 'order_up_to', so it has no fixed quantity.",
+          "hint": "Remove 'multiples', or remove 'order_up_to' to order fixed quantities."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/routes": ["pay", "leave", "pay"]
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/routes/2",
+          "message": "Route 3 in the 'routes' of 'split' is 'pay', which route 1 already uses; each route of 'split' names its own output port.",
+          "hint": "Remove the repeated route, or rename it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/0/params/attributes": {
+          "Size": {
+            "dist": "constant",
+            "value": 1
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": "arrivals",
+          "path": "/components/0/params/attributes/Size",
+          "message": "An attribute of 'arrivals' is 'Size', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/Tills": {
+          "value": 1,
+          "type": "integer"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": null,
+          "path": "/parameters/Tills",
+          "message": "The id of a parameter is 'Tills', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/rule": "attribute",
+        "/components/2/params/attribute": "size",
+        "/components/2/params/matches": {
+          "pay": 1,
+          "leave": 2,
+          "back": 3
+        }
+      },
+      "remove": ["/components/2/params/weights"],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/matches/back",
+          "message": "The 'matches' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').",
+          "hint": "Remove 'back' from 'matches', or add it to 'routes'."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2/params/attribute",
+          "message": "No source gives the attribute 'size' that the 'attribute' of 'split' names, so every item reads it as 0.",
+          "hint": "Add 'size' to a source's 'attributes', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/6/params/stop_at_failed": 3,
+        "/components/1/params/capacity": 2,
+        "/components/6/params/per_unit": false
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W203",
+          "severity": "warning",
+          "component": "jams",
+          "path": "/components/6/params/target",
+          "message": "The 'target' of failure 'jams' is 'till', whose 'capacity' is 2: a failure takes one unit down at a time, so the other units keep working while it is down.",
+          "hint": "To have each unit fail on its own, set the failure's 'per_unit' to true."
+        },
+        {
+          "code": "W208",
+          "severity": "warning",
+          "component": "jams",
+          "path": "/components/6/params/stop_at_failed",
+          "message": "The 'stop_at_failed' of failure 'jams' is 3, but a failure without 'per_unit' takes down one at a time, so 'till' never stops.",
+          "hint": "Set 'stop_at_failed' to 1, or set 'per_unit' to true so that each unit fails on its own."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/metric": "exit.throughput",
+        "/constraints/0/value": "5 min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/value",
+          "message": "The 'value' of constraint 'busy' is a time, 5 min, but 'exit.throughput' is a rate, so a rate such as '30 1/h' or a plain number of items per second is expected.",
+          "hint": "Write a rate with its unit, as in '30 1/h', or a plain number of items per second."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/metric": "till.wait.mean",
+        "/constraints/0/value": "5 1/h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/value",
+          "message": "The 'value' of constraint 'busy' is a rate, 5 per hour, but 'till.wait.mean' is measured in time, so a time such as '5 min' is expected.",
+          "hint": "Write a time with its unit, as in '5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "indifference_zone": "5 min"
+        },
+        "/objectives/0/metric": "till.utilization"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/indifference_zone",
+          "message": "The 'indifference_zone' of the search of experiment 'base' is a time, 5 min, but the objective's metric 'till.utilization' is a plain number, so a plain number is expected.",
+          "hint": "Write a plain number with no unit."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/0/params/states": ["susceptible", "infected", "recovered", "susceptible"]
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": "people",
+          "path": "/components/0/params/states/3",
+          "message": "The state 'susceptible' of 'people' is given twice.",
+          "hint": "Give each state once."
+        }
+      ]
+    },
+    {
+      "base": "stocks",
+      "set": {
+        "/components/2": {
+          "id": "zed",
+          "type": "auxiliary",
+          "params": {
+            "equation": "eliminated"
+          }
+        },
+        "/components/5": {
+          "id": "eliminated",
+          "type": "stock",
+          "params": {
+            "initial": "zed"
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E405",
+          "severity": "error",
+          "component": "zed",
+          "path": "/components/2/params/equation",
+          "message": "The 'equation' of 'zed' needs itself before the first step: 'zed' → 'eliminated' → 'zed'. Nothing on this loop is known before the others.",
+          "hint": "Give one stock on the loop an 'initial' that does not depend on the others."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/format_version": "0.23",
+        "/objective": {
+          "sense": "maximize",
+          "expression": {
+            "product": [
+              {
+                "variable": "chairs"
+              },
+              {
+                "variable": "tables"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E523",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/expression",
+          "message": "HiGHS does not solve a nonlinear 'expression'.",
+          "hint": "Set 'engine' in 'run' to 'scip', which solves it, or remove it."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/format_version": "0.23",
+        "/objective": {
+          "sense": "maximize",
+          "expression": {
+            "product": [
+              {
+                "variable": "chairs"
+              },
+              {
+                "variable": "tables"
+              }
+            ]
+          }
+        },
+        "/trade_off": {
+          "method": "epsilon_constraint",
+          "objectives": [
+            {
+              "id": "few",
+              "sense": "minimize",
+              "linear": {
+                "chairs": 1
+              }
+            }
+          ],
+          "points": 5
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E523",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/expression",
+          "message": "HiGHS does not solve a nonlinear 'expression'.",
+          "hint": "No engine solves it together with a 'trade_off' of several objectives yet: remove one of them."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/3/params/order_quantity"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/order_quantity",
+          "message": "Component 'shelf' is missing the required setting 'order_quantity', or 'order_up_to' in its place.",
+          "hint": "Add 'order_quantity' to the 'params' of 'shelf'."
+        }
+      ]
+    }
+  ]
+}

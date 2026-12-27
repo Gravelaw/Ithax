@@ -2,7 +2,9 @@
 (spec 3 "Endpoints"; spec 1 "Engine adapter interface"; AKS-110)."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -13,14 +15,17 @@ from ithax.engines.registry import installed_adapters
 from ithax.model.catalogue import (
     AGENT_TYPES,
     PROCESS_TYPES,
+    ROUTING_TYPES,
     SYSTEM_DYNAMICS_TYPES,
     SettingKind,
     SettingSpec,
 )
+from ithax.model.domain import PRODUCT_DOMAINS
 from ithax.model.schema import model_schema, published_schema
 from ithax.model.units import Dimension, Quantity
 from ithax.service.engines import (
     COMPONENT_TYPES_KEY,
+    DOMAINS_KEY,
     composed_schema,
     describe_component,
     describe_engine,
@@ -55,14 +60,23 @@ def test_engines_lists_the_installed_adapters(client: TestClient) -> None:
     assert engines[0] == describe_engine(installed_adapters()["highs"])
 
 
+def test_the_engines_of_this_version_have_no_problem(client: TestClient) -> None:
+    """``tests/engines/test_extensions.py`` asks a service with a broken extension (#816)."""
+    response = client.get("/v1/engines/problems")
+    assert (response.status_code, response.json()) == (200, [])
+
+
 def test_the_schema_is_spec_1s_with_the_component_types(client: TestClient) -> None:
     """Spec 1's schema with the words and bounds the meaning pass checks (#98)."""
     schema = client.get("/v1/schema").json()
     static = published_schema()
     types = schema.pop(COMPONENT_TYPES_KEY)
+    described = schema.pop(DOMAINS_KEY)
     assert schema == static
-    # Each adapter's types, adapters by name: mesa's, pysd's, then simpy's (#440, #441).
-    assert list(types) == [*AGENT_TYPES, *SYSTEM_DYNAMICS_TYPES, *PROCESS_TYPES]
+    assert [name for name in described] == list(PRODUCT_DOMAINS)
+    assert described["agent"]["component_types"] == list(AGENT_TYPES)
+    # Each adapter's types, adapters by name: mesa's, pysd's, pyvrp's, then simpy's (#440, #441).
+    assert list(types) == [*AGENT_TYPES, *SYSTEM_DYNAMICS_TYPES, *ROUTING_TYPES, *PROCESS_TYPES]
     assert types["server"] == client.get("/v1/schema/components/server").json()
 
 
@@ -199,12 +213,18 @@ def test_describe_component_names_its_engine_and_domain() -> None:
     assert described["metrics_if"] == {"time_target": "cycle_time.within_target"}
 
 
-def test_a_type_two_adapters_declare_is_described_once_by_the_first() -> None:
+def test_an_extension_does_not_take_the_types_of_a_default_engine() -> None:
     adapters = installed_adapters()
-    doubled = {"another": adapters["simpy"], "simpy": adapters["simpy"]}
-    schema = composed_schema(doubled)
-    assert list(schema[COMPONENT_TYPES_KEY]) == list(PROCESS_TYPES)
-    assert {entry["engine"] for entry in schema[COMPONENT_TYPES_KEY].values()} == {"another"}
+    both = replace(
+        adapters["simpy"].capabilities(),
+        domains=("process", "agent"),
+        component_types={**PROCESS_TYPES, **AGENT_TYPES},
+    )
+    another = SimpleNamespace(capabilities=lambda: both)
+    types = composed_schema({"another": another, **adapters})[COMPONENT_TYPES_KEY]
+    assert types == composed_schema(adapters)[COMPONENT_TYPES_KEY]
+    alone = composed_schema({"another": another})[COMPONENT_TYPES_KEY]
+    assert (alone["population"]["domain"], alone["population"]["engine"]) == ("agent", "another")
 
 
 def test_a_population_names_the_setting_its_measures_come_from(client: TestClient) -> None:

@@ -96,7 +96,7 @@ from ithax.runs.ranking import (
     selection_entry,
     selection_reason,
 )
-from ithax.runs.statistics import MetricEstimate, across_replications, estimate
+from ithax.runs.statistics import MetricEstimate, across_replications, paired
 from ithax.runs.summary import build_summary
 
 __all__ = [
@@ -1078,12 +1078,7 @@ def _separated(best: Candidate, other: Candidate, confidence: float, sense: str)
     assert best.confirmation is not None and other.confirmation is not None
     first = best.confirmation.objective_values
     second = other.confirmation.objective_values
-    differences = [
-        first[rep] - second[rep]
-        for rep in sorted(first.keys() & second.keys())
-        if not math.isnan(first[rep]) and not math.isnan(second[rep])
-    ]
-    found = estimate(differences, confidence)
+    found = paired(first, second, confidence)
     if not found.separated or found.mean is None:
         return False
     return found.mean < 0 if sense == "minimize" else found.mean > 0

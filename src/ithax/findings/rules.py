@@ -38,8 +38,15 @@ The rules, in spec 4's order (``RULES``):
   floor).
 - ``sketch_preview``: a run at ``sketch`` fidelity, always: it ran fewer replications than
   asked, so its numbers are a preview (#253; judge decision on #364).
+- ``answer``: in each scenario, the model's key measure and its value (#595): the template's
+  ``key_measure`` in its words, else the first objective's metric, else a process model's average
+  time in the system at the sink most items leave through, else the first metric that has a value.
+  A search's ``optimization_result`` is its answer, and a plan's too unless a template has words
+  for its goal, so neither has another.
+- ``busiest``: in each scenario where no server or pool is said to be the bottleneck, busy or
+  unable to keep up, the busiest of them, from ``idle_utilization`` on (#595).
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
-  optimization") or a mathematical optimization's solution.
+  optimization"), a mathematical optimization's solution or a routing model's plan.
 
 - ``unfinished``: in each scenario, the items still inside at the end are more than the servers
   had in service on average and the batches hold, and at least 5% of those inside after the
@@ -50,10 +57,11 @@ The rules, in spec 4's order (``RULES``):
   the number grew by more than arrive in one period, or beside an ``unstable``.
 
 Findings come in a fixed order: ``sketch_preview``, then ``optimization_result``, then
-``unstable``, ``lost_items``, ``below_zero`` and ``unfinished`` for each scenario, then for
-each scenario in the summary's order ``bottleneck``, ``idle_capacity`` (servers in model
-order), ``pool_use`` (pools in model order) and ``not_enough_runs``, then the scenario pairs in
-the summary's ``differences`` order.
+``answer`` for each scenario (before a plan's ``optimization_result``), then ``unstable``,
+``lost_items``, ``below_zero`` and ``unfinished`` for each scenario, then for each scenario in
+the summary's order ``bottleneck``, ``idle_capacity`` (servers in model order), ``pool_use``
+(pools in model order), ``busiest`` and ``not_enough_runs``, then the scenario pairs in the
+summary's ``differences`` order.
 
 The readings of spec 4 these rules make are proposed defaults, owner to confirm
 (``docs/DECISIONS.md``, AKS-117; research note ``docs/research/spec-4-findings-wording.md``).
@@ -78,6 +86,7 @@ from ithax.findings.display import (
     value_text,
 )
 from ithax.model.catalogue import PROCESS_TYPES
+from ithax.model.domain import solved_once
 from ithax.model.model import (
     Component,
     IndexedProgram,
@@ -97,6 +106,7 @@ __all__ = [
     "DEFAULT_THRESHOLDS",
     "RULES",
     "Finding",
+    "KeyMeasure",
     "Rule",
     "Severity",
     "Thresholds",
@@ -116,6 +126,8 @@ Rule = Literal[
     "not_enough_runs",
     "optimization_result",
     "sketch_preview",
+    "answer",
+    "busiest",
 ]
 Severity = Literal["info", "warning"]
 
@@ -131,6 +143,8 @@ RULES: tuple[Rule, ...] = (
     "not_enough_runs",
     "optimization_result",
     "sketch_preview",
+    "answer",
+    "busiest",
 )
 
 Metrics = Mapping[str, Mapping[str, Any]]
@@ -203,6 +217,19 @@ class Finding:
             "text": self.text,
             "evidence": dict(self.evidence),
         }
+
+
+@dataclass(frozen=True)
+class KeyMeasure:
+    """What a template's model is about (spec 4 "Template package", ``key_measure``): a metric,
+    and the sentence that says its value, with ``BLANK`` where the value goes."""
+
+    metric: str
+    words: str
+
+
+#: Where a key measure's sentence takes the value.
+BLANK = "\N{HORIZONTAL ELLIPSIS}"
 
 
 def _decimal(value: float) -> Fraction:
@@ -765,6 +792,12 @@ def _idle_capacity(
     return found
 
 
+def _varying_pools(model: Model) -> set[str]:
+    """Pools whose available units vary: scheduled, or with an ``absenteeism``."""
+    pools = [item for item in model.components if item.type == "resource_pool"]
+    return _targets(model, "schedule") | {i.id for i in pools if "absenteeism" in i.settings}
+
+
 def _pool_use(
     scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
 ) -> list[Finding]:
@@ -773,7 +806,7 @@ def _pool_use(
     ``absenteeism`` is judged, over the units that came (#782)."""
     scheduled = _targets(model, "schedule")
     pools = [item for item in model.components if item.type == "resource_pool"]
-    varying = scheduled | {item.id for item in pools if "absenteeism" in item.settings}
+    varying = _varying_pools(model)
     found: list[Finding] = []
     for pool in (item.id for item in pools):
         utilization = _mean(metrics, f"{pool}.utilization")
@@ -793,6 +826,8 @@ def _pool_use(
         else:
             continue
         evidence: dict[str, JsonValue] = {f"{pool}.utilization": utilization}
+        if utilization < thresholds.bottleneck_utilization:
+            evidence[f"{pool}.idle"] = 1 - utilization
         found.append(Finding("pool_use", "info", pool, scenario, text, evidence))
     return found
 
@@ -823,11 +858,17 @@ def _not_enough_runs(
     )
     mean_text = units.text(widest, entry["mean"], entry["unit"])
     half_text = units.text(widest, entry["half_width"], entry["unit"])
+    others = len(listed) - 1
     text = (
-        f"The estimates for {_listed(listed)} are still uncertain: {widest} is {mean_text} plus "
-        f"or minus {half_text}. About {required:,} replications would be needed for a "
-        f"{_share_text(share)} interval."
+        f"The estimate of {metric_phrase(widest)} is still uncertain: {mean_text} plus or minus "
+        f"{half_text}. About {required:,} repeat runs would be needed for a {_share_text(share)} "
+        "interval"
     )
+    if others:
+        text += (
+            f"; {others:,} other {'measure is' if others == 1 else 'measures are'} uncertain too"
+        )
+    text += "."
     evidence: dict[str, JsonValue] = {name: dict(metrics[name]) for name in listed}
     evidence["n_required"] = required
     return [Finding("not_enough_runs", "warning", None, scenario, text, evidence)]
@@ -857,10 +898,142 @@ def _cannot_tell_apart(
             listed.append(metric)
     if not listed:
         return []
-    text = f"{earlier} and {later} cannot be told apart on {_listed(listed)} yet."
+    phrases = _listed([metric_phrase(name) for name in listed])
+    text = f"{earlier} and {later} cannot be told apart on {phrases} yet."
     evidence: dict[str, JsonValue] = {"scenarios": [earlier, later]}
     evidence.update({name: dict(pair["metrics"][name]) for name in listed})
     return [Finding("not_enough_runs", "warning", None, later, text, evidence)]
+
+
+def _name(component: str, model: Model) -> str:
+    """The label of a component, else its id."""
+    return next((c.label for c in model.components if c.id == component and c.label), component)
+
+
+def _exit_answer(metrics: Metrics, model: Model, units: _Units) -> tuple[str, str] | None:
+    """The average time in the system at the sink most items leave through, with its metric."""
+    rates = {
+        item.id: _mean(metrics, f"{item.id}.throughput") or 0.0
+        for item in model.components
+        if item.type == "sink" and f"{item.id}.throughput" in metrics
+    }
+    if not rates:
+        return None
+    sink = max(rates, key=lambda name: rates[name])
+    metric = f"{sink}.cycle_time.mean"
+    mean = _mean(metrics, metric)
+    if mean is None:
+        return f"{sink}.throughput", "No item was finished in the time measured."
+    who = "An item" if len(rates) == 1 else f"An item that leaves at {_name(sink, model)}"
+    return metric, f"{who} spends {units.text(metric, mean, 's')} in the system on average."
+
+
+def _plain_answer(metric: str, shown: str, model: Model) -> str:
+    """A measure and its value where nothing has better words for it."""
+    component, _, statistic = metric.partition(".")
+    name = _name(component, model)
+    if statistic.endswith(".final"):  # a stock's value, or how many are in a population's state
+        state = statistic.removesuffix(".final")
+        return (
+            f"{name} ends at {shown}." if state == "value" else f"{name} ends with {shown} {state}."
+        )
+    phrase = metric_phrase(metric, name).removeprefix("the ")
+    return f"{phrase[0].upper()}{phrase[1:]}: {shown}."
+
+
+def _answer(
+    scenario: str, metrics: Metrics, model: Model, units: _Units, key: KeyMeasure | None
+) -> list[Finding]:
+    """What the scenario answers: its key measure, with its value (#595)."""
+
+    def shown(metric: str) -> str | None:
+        mean = _mean(metrics, metric)
+        return None if mean is None else units.text(metric, mean, metrics[metric]["unit"])
+
+    said: tuple[str, str] | None = None
+    if key is not None and (value := shown(key.metric)) is not None:
+        said = key.metric, key.words.replace(BLANK, value)
+    if said is None:
+        goals = [objective.metric for objective in model.objectives[:1]]
+        said = next(
+            ((name, _plain_answer(name, v, model)) for name in goals if (v := shown(name))), None
+        )
+    said = said or _exit_answer(metrics, model, units)
+    said = said or next(
+        ((name, _plain_answer(name, v, model)) for name in metrics if (v := shown(name))), None
+    )
+    if said is None:
+        return []
+    metric, text = said
+    component = metric.partition(".")[0]
+    is_one = any(item.id == component for item in model.components)
+    evidence: dict[str, JsonValue] = {metric: _mean(metrics, metric)}
+    return [Finding("answer", "info", component if is_one else None, scenario, text, evidence)]
+
+
+#: What a proven plan is (#596): the solver can only judge the rules that were entered.
+PROVEN = "no other plan within these limits does better, for the rules as entered."
+#: Above this gap, as a share of the goal, its number says nothing of how good the plan is (#596).
+WIDE_GAP = 0.5
+
+
+def _has_goals(model: Model) -> bool:
+    """Whether the plan has other goals beside the one that its result is of (#596): the
+    status and the goal's value are of the first goal alone, and its trade-off has the rest."""
+    return model.program is not None and model.program.trade_off is not None
+
+
+def _plan_answer(summary: Mapping[str, Any], model: Model, key: KeyMeasure | None) -> list[Finding]:
+    """What a plan answers, in its template's words; without them its result says it."""
+    if key is None or summary["status"] not in ("optimal", "feasible"):
+        return []
+    variables = summary["variables"]
+    if key.metric == "objective":
+        value, noise = summary["objective"], goal_noise(variables.values())
+    else:
+        value = variables.get(key.metric.removeprefix("variables."))
+        noise = noise_among(variables.values())
+    if value is None or value < -noise:  # "earns £-50": the words are for a gain or a cost
+        return []
+    said = f" N{PROVEN[1:]}"
+    if summary["status"] != "optimal":
+        said = " It is not proven the best."
+    elif _has_goals(model):
+        said = " It is the best for the first goal alone."
+    text = key.words.replace(BLANK, plan_number(value, noise)) + said
+    return [Finding("answer", "info", None, None, text, {key.metric: value})]
+
+
+def _the_busiest(
+    scenario: str, metrics: Metrics, model: Model, thresholds: Thresholds
+) -> list[Finding]:
+    """The busiest server or pool, where no stronger rule names one (#595): what holds the
+    work up is worth a word below the bottleneck's threshold too."""
+    shares = {server: _working(metrics, server) for server in _servers(model)}
+    pools = [item.id for item in model.components if item.type == "resource_pool"]
+    shares |= {pool: _mean(metrics, f"{pool}.utilization") for pool in pools}
+    judged = {name: share for name, share in shares.items() if share is not None}
+    if not judged:
+        return []
+    most = _busiest(metrics, model)
+    name = max(judged, key=lambda one: (judged[one], most is not None and one == most[0]))
+    share = judged[name]
+    if not thresholds.idle_utilization <= share < thresholds.bottleneck_utilization:
+        return []
+    time = _of_the_time(name, _available_time(model) | _varying_pools(model))
+    alike = [one for one in judged if judged[one] == share and (one in pools) == (name in pools)]
+    names = _listed([_name(one, model) for one in alike])
+    what = "is" if len(judged) == 1 else "is the busiest:"
+    if len(alike) > 1:
+        what = "are the busiest: each"
+    text = f"{names} {what} busy {percent(share)} {time}."
+    evidence: dict[str, JsonValue] = {}
+    for one in alike:
+        utilization = _mean(metrics, f"{one}.utilization")
+        evidence[f"{one}.utilization"] = utilization
+        if utilization != share:  # blocked time counts in the one, not in the other
+            evidence[f"{one}.utilization.working"] = share
+    return [Finding("busiest", "info", name, scenario, text, evidence)]
 
 
 def _setting_text(name: str, value: float, model: Model) -> str:
@@ -1043,27 +1216,38 @@ def _count_text(part: int, total: int, noun: str, state: str) -> str:
 def _stopped_text(gap: object) -> str:
     """The sentence a ``feasible`` answer adds (#347): the solve stopped at its limit, and
     the gap, as a percentage to three significant figures, when it is known. It says how much
-    better a plan may be, since "within 86.9% of the best" sounds near (#692)."""
+    better a plan may be, since "within 86.9% of the best" sounds near (#692), and gives no
+    number above ``WIDE_GAP``: "2,420% better" is no measure of a plan (#596)."""
     if not isinstance(gap, int | float):
         return (
             " The solve stopped at its limit; how much better the best possible plan is, is "
             "not known."
         )
+    if gap > WIDE_GAP:
+        return " The solve stopped at its limit, too early to say how near the best plan is."
     return (
         " The solve stopped at its limit; the best possible goal may be better than this one "
         f"by up to {scaled(gap, 100, 3)}%."
     )
 
 
-def _plan_text(status: str, objective: float, noise: float) -> str:
-    """The headline: the goal's value and the status, in one sentence with no ids (#693). The
-    interface shows it alone, and the sentences after it under Findings."""
-    goal = plan_number(objective, noise)
-    if status == "feasible":
-        return f"The plan found reaches a goal of {goal} (status: feasible, not proven the best)."
-    return f"The best plan reaches a goal of {goal} (status: {status})."
+def _plan_text(summary: Mapping[str, Any], noise: float, *, has_goals: bool) -> str:
+    """The headline: the goal's value and whether it is proven, in one sentence with no ids
+    (#693). The interface shows it alone, and the sentences after it under Findings."""
+    goal, gap = plan_number(summary["objective"], noise), summary.get("gap")
+    alone = " for the first goal alone" if has_goals else ""
+    if summary["status"] != "feasible" and has_goals:
+        shows = "the trade-off shows what the other goals cost"
+        return f"The best plan{alone} reaches a goal of {goal}; {shows}."
+    if summary["status"] != "feasible":
+        return f"The best plan reaches a goal of {goal}; {PROVEN}"
+    if isinstance(gap, int | float) and gap > WIDE_GAP:
+        return f"Good plan found{alone}, not proven: it reaches a goal of {goal}."
+    return f"The plan found{alone} reaches a goal of {goal}, not proven the best."
 
 
+#: The most decisions a plan's result gives the values of (#595); more are in its table.
+FEW_DECISIONS = 5
 #: The most parts of a goal that its words name.
 PARTS = 4
 
@@ -1115,11 +1299,16 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     noise = noise_among(ordered.values())
     used = sum(1 for value in ordered.values() if abs(value) > noise)
     shares = []
-    if ordered:
+    listed = ""
+    if 0 < len(ordered) <= FEW_DECISIONS:
+        values = [f"{name} to {plan_number(value, noise)}" for name, value in ordered.items()]
+        listed = f" It sets {_listed(values)}."
+    elif ordered:
         shares.append(_count_text(used, len(ordered), "decision", "not at 0"))
     if constraints:
         shares.append(_count_text(len(tight), len(constraints), "limit", "fully used"))
-    text = _plan_text(status, summary["objective"], goal_noise(ordered.values()))
+    noise_of_goal = goal_noise(ordered.values())
+    text = _plan_text(summary, noise_of_goal, has_goals=_has_goals(model)) + listed
     if shares:
         text += f" {', and '.join(shares)}."
     evidence: dict[str, JsonValue] = {
@@ -1139,6 +1328,43 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 
 
+def _routes_answer(summary: Mapping[str, Any], key: KeyMeasure | None) -> list[Finding]:
+    """What a routing run answers, in its template's words; without them its result says it."""
+    if key is None or summary["status"] == "no_plan":
+        return []
+    routes = summary["routes"]
+    value = len(routes) if key.metric == "routes" else summary[key.metric]
+    text = f"{key.words.replace(BLANK, plan_number(value))} It is not proven the best."
+    return [Finding("answer", "info", None, None, text, {key.metric: value})]
+
+
+def _routes_result(summary: Mapping[str, Any]) -> list[Finding]:
+    """What a ``routing`` run found (``docs/specs/domains/routing.md`` "The answer"): never
+    that a plan is the best there is, nor that there is none."""
+    evidence: dict[str, JsonValue] = {
+        key: summary[key] for key in ("status", "objective", "distance", "time_s", "stops")
+    }
+    evidence |= {"routes": len(summary["routes"]), "stopped": summary["stopped"]}
+    timed = summary["stopped"] == "time_limit"
+    if summary["status"] == "no_plan":
+        text = "No plan was found that visits every stop within the limits. There may still be one."
+        if timed:
+            text += " The search ended by its time limit."
+        return [Finding("optimization_result", "warning", None, None, text, evidence)]
+    routes = _count_words(len(summary["routes"]), "route")
+    text = (
+        f"The best plan found visits {_count_words(summary['stops'], 'stop')} in {routes}, at a "
+        f"cost of {plan_number(summary['objective'])}. It is not proven the best."
+    )
+    if timed:
+        text += " The search ended by its time limit, so another run may find another plan."
+    return [Finding("optimization_result", "info", None, None, text, evidence)]
+
+
+def _count_words(count: int, noun: str) -> str:
+    return f"{count:,} {noun}{'' if count == 1 else 's'}"
+
+
 def _sketch_preview(summary: Mapping[str, Any]) -> list[Finding]:
     """A sketch run's preview finding (#253), whatever its numbers."""
     if summary.get("fidelity") != "sketch":
@@ -1156,20 +1382,34 @@ def _sketch_preview(summary: Mapping[str, Any]) -> list[Finding]:
 
 
 def find(
-    summary: Mapping[str, Any], model: Model, thresholds: Thresholds = DEFAULT_THRESHOLDS
+    summary: Mapping[str, Any],
+    model: Model,
+    thresholds: Thresholds = DEFAULT_THRESHOLDS,
+    key_measure: KeyMeasure | None = None,
 ) -> list[Finding]:
     """The findings of a finished run, from its ``summary.json`` and the model that ran, in
-    the fixed order of the module docstring. ``summary`` is read, never changed."""
+    the fixed order of the module docstring. ``key_measure`` is that of the template the model
+    was made from. ``summary`` is read, never changed."""
     found: list[Finding] = []
     if model.program is not None:
-        return _program_result(summary, model)
+        return _plan_answer(summary, model, key_measure) + _program_result(summary, model)
+    if model.domain == "routing":
+        return _routes_answer(summary, key_measure) + _routes_result(summary)
+    if solved_once(model):  # what its answer holds is its domain's
+        return []
     found += _sketch_preview(summary)
     units = _Units.of(summary)
-    found += _search_results(summary, model, units)
+    searched = _search_results(summary, model, units)
+    found += searched
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
+    if not searched:
+        for scenario, results in scenarios.items():
+            found += _answer(scenario, results["metrics"], model, units, key_measure)
+    overloaded: set[str] = set()
     for scenario, results in scenarios.items():
         unstable = _unstable(scenario, results, summary, model)
         found += unstable
+        overloaded |= {scenario for _ in unstable}
         found += _lost_items(scenario, results, _period(summary), model)
         found += _below_zero(scenario, results, model)
         found += _left_inside(scenario, results, summary, model, bool(unstable))
@@ -1178,6 +1418,8 @@ def find(
         found += _bottleneck(scenario, metrics, model, thresholds, units)
         found += _idle_capacity(scenario, metrics, model, thresholds)
         found += _pool_use(scenario, metrics, model, thresholds)
+        if scenario not in overloaded:
+            found += _the_busiest(scenario, metrics, model, thresholds)
         found += _not_enough_runs(scenario, metrics, model, thresholds, units)
     for pair in summary["differences"]:
         found += _cannot_tell_apart(pair, scenarios, model, thresholds)

@@ -7,8 +7,8 @@
  * the shown part of `.../tables/timeseries`. Everything shown is worked out from those answers for that run;
  * the view of one run is keyed by its id, so nothing outlives the run it came from.
  *
- * The order: the headline card (the first finding, which says why), the findings and the
- * thresholds' W220 issues, the charts of the run's kind each with a table, the key
+ * The order: the headline card (what the run answers, and why), what to watch out for (the
+ * caveats and the thresholds' W220 issues), the other findings, the charts of the run's kind each with a table, the key
  * numbers of the options side by side with their differences, the repeat runs' values, the "Tell us what you built" link and the footer. Exports: each table as CSV,
  * a PDF made here with the footer on every page, and the project zip.
  */
@@ -26,6 +26,7 @@ import {
   type SummaryBody,
   type TableRow,
 } from "../api/types";
+import { startedRuns } from "../app/RunChip";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
 import { undoSteps, useRunFeed, useSession } from "../canvas/useSession";
@@ -42,21 +43,25 @@ import { useSettings } from "../settings/SettingsContext";
 import { CompareRuns } from "./CompareRuns";
 import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOption } from "./charts";
 import { metricWords, UNDEFINED } from "./display";
+import { FindingList } from "./FindingList";
 import { KeyNumbers } from "./KeyNumbers";
 import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
-import { goalOf, Plans } from "./Plan";
+import { Answer, goalOf, Plans } from "./Plan";
 import { RepeatRuns } from "./RepeatRuns";
+import { RoutesFound } from "./RoutesFound";
 import { RunNews } from "./RunNews";
-import { findingText, headline, NO_FINDINGS_YET, ruleName } from "./report";
+import { furtherFindings, headline, noFindings } from "./report";
+import { routePlanOf } from "./routes";
 import { ShowAsTable } from "./ShowAsTable";
 import { SpreadTable } from "./SpreadTable";
+import { StatesOverTime } from "./StatesOverTime";
 import { StationTime } from "./StationTime";
 import { saveFile } from "./save";
 import {
-  dependsOnStep,
   differencesOf,
   footerOf,
+  isSimulation,
   kindOf,
   partialText,
   type Scenario,
@@ -68,6 +73,7 @@ import {
 } from "./summary";
 import { Front } from "./TradeOffFront";
 import { TrialsTable, trialEdits, trialSettingsText } from "./TrialsTable";
+import { WatchOut } from "./WatchOut";
 import "./results.css";
 
 /** Where "Tell us what you built" goes (spec 0 "Success measures"): it only opens the browser. */
@@ -127,13 +133,9 @@ function LatestDone({
     );
   }
   if (listed.kind !== "ok") return <ServiceProblem result={listed} />;
-  const last = listed.data.filter((run) => run.state === "done").at(-1);
-  // A model that ran in a chain is shown as the chain's, which is what the user started.
-  const chain = listed.data.find(
-    ({ state, chain }) =>
-      state === "done" && chain?.members.some(({ run_id }) => run_id === last?.run_id),
-  );
-  const done = chain ?? last;
+  const isDone = ({ state }: Run) => state === "done";
+  // What the user started comes first: a chain, and not one of its models while it goes on.
+  const done = startedRuns(listed.data).filter(isDone).at(-1) ?? listed.data.filter(isDone).at(-1);
   if (done === undefined) {
     return (
       <section className="results-screen" aria-labelledby="results-heading">
@@ -297,7 +299,9 @@ function Shown({
   const { summary, findings, issues } = body;
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
+  const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
   const kind = kindOf(summary);
+  const plan = useMemo(() => routePlanOf(summary), [summary]);
   const scenarios = useMemo(() => scenariosOf(summary), [summary]);
   const differences = useMemo(() => differencesOf(summary), [summary]);
   const units = useMemo(() => unitsOf(summary), [summary]);
@@ -310,7 +314,7 @@ function Shown({
   // Read after the rest is shown: the answer does not wait for a long table (issue 679).
   const [repeats, setRepeats] = useState<ApiResult<TableRow[]> | null>(null);
   const reading = useRef<Promise<ApiResult<TableRow[]>> | null>(null);
-  const isSimulated = kind !== "optimization";
+  const isSimulated = isSimulation(summary);
   useEffect(() => {
     if (!isSimulated) return;
     let open = true;
@@ -337,7 +341,8 @@ function Shown({
   const table = (name: string) =>
     exportWith(async () => {
       const result = await client.tableCsv(rid, name);
-      if (result.kind === "ok") saveFile(result.data.blob, `${rid}-${name}.csv`);
+      if (result.kind === "ok")
+        saveFile(result.data.blob, `${fileName(project)} ${rid}-${name}.csv`);
       return result;
     });
   const pdf = () =>
@@ -466,33 +471,21 @@ function Shown({
         />
       ) : null}
 
+      <WatchOut
+        {...{ client, project, run, summary, findings, issues, onGo }}
+        isOfChain={models !== null}
+      />
       <h2 className="heading" id="findings-heading">
         Findings
       </h2>
-      {dependsOnStep(summary) ? (
-        <p>{NO_FINDINGS_YET}</p>
-      ) : findings.length === 0 ? (
-        <p>No finding rule fired at the thresholds in Settings.</p>
-      ) : (
-        <ul className="findings" aria-labelledby="findings-heading">
-          {findings.map((finding, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: findings are in the rules' order
-            <li key={index} className={`finding finding-${finding.severity}`}>
-              <span className="finding-rule">{ruleName(finding.rule)}</span>
-              {scenarios.length > 1 && finding.scenario !== null ? (
-                <span className="finding-option">Option {finding.scenario}</span>
-              ) : null}
-              <span>{findingText(finding)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {issues.length > 0 ? (
-        <div className="problem">
-          <IssueList issues={issues} />
-        </div>
-      ) : null}
+      {further.length === 0 ? <p>{noFindings(summary, findings)}</p> : null}
+      <FindingList labelledBy="findings-heading" shown={further} {...{ summary, findings }} />
 
+      {plan !== null ? <RoutesFound plan={plan} /> : null}
+      {kind === "answer" && plan === null ? <Answer summary={summary} /> : null}
+      {isSimulated ? (
+        <StatesOverTime {...{ client, rid, summary, replications }} isReady={repeats !== null} />
+      ) : null}
       {kind === "optimization" ? (
         <Plans
           summary={summary}
@@ -514,6 +507,7 @@ function Shown({
           <OverTimeValues
             client={client}
             rid={rid}
+            summary={summary}
             replications={replications}
             isReady={repeats !== null}
           />
@@ -543,9 +537,13 @@ function Shown({
         </a>
       </p>
       <footer className="results-footer">
-        {footer.map((item) => (
-          <span key={item}>{item}</span>
-        ))}
+        {footer.map((item) => (isDetail(item) ? null : <span key={item}>{item}</span>))}
+        <details>
+          <summary>Details</summary>
+          {footer.filter(isDetail).map((item) => (
+            <p key={item}>{item}</p>
+          ))}
+        </details>
       </footer>
     </section>
   );
@@ -564,7 +562,10 @@ function ChainNote({ models, summary }: { models: ChainMember[]; summary: Summar
   );
 }
 
-/** A name for the zip from the project's name: letters, digits, space, `.`, `_` and `-`. */
+/** What of the footer only a report of a problem needs (issue 595); a PDF gives it all. */
+const isDetail = (item: string) => /^(Run|Engine): /.test(item);
+
+/** A name for the files from the project's name: letters, digits, space, `.`, `_` and `-`. */
 export function fileName(project: Project): string {
   const name = (project.name ?? "").replace(/[^A-Za-z0-9 ._-]/g, "_").trim();
   return name === "" ? "project" : name;

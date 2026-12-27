@@ -12,9 +12,10 @@ import { LOST_CONTACT } from "../components/ServiceProblem";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
-import { FakeService, SETTINGS } from "../test/fakes";
+import { FakeService, issue, SETTINGS } from "../test/fakes";
 import { aRun, lineSummary } from "../test/runs";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
+import { SPREAD } from "./notations/process/places";
 import { NO_ROWS } from "./rows";
 import type { SessionState } from "./session";
 import { EMPTY_MODEL } from "./Toolbar";
@@ -100,7 +101,7 @@ describe("the Canvas draws the model and nothing else", () => {
     for (const name of ["staff staffs pick", "shifts sets hours pick", "breaks breaks down till"]) {
       expect(screen.getByRole("img", { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole("img", { name: "Overview of the model" })).toBeInTheDocument();
+    expect(node("till")).toBeInTheDocument();
   });
 });
 
@@ -161,7 +162,11 @@ describe("adding a block", () => {
     const at = landing() as HTMLElement;
     expect(at).toHaveTextContent("Sink");
     expect(document.querySelector(".palette-ghost")).toBeNull();
-    const shown = { x: Number.parseFloat(at.style.left), y: Number.parseFloat(at.style.top) };
+    // The place in the model, which the drawing spreads.
+    const shown = {
+      x: Math.round((Number.parseFloat(at.style.left) / SPREAD.x) * 100) / 100,
+      y: Math.round((Number.parseFloat(at.style.top) / SPREAD.y) * 100) / 100,
+    };
     expect([shown.x % 8, shown.y % 8].map(Math.abs)).toEqual([0, 0]);
     fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
     // The click that ends a drag does not start placing.
@@ -216,6 +221,9 @@ describe("adding a block", () => {
         expect.objectContaining({ edit: "add_component", id: "queue_1", type: "queue" }),
         { edit: "connect", from: "arrivals.out", to: "queue_1.in" },
         { edit: "connect", from: "queue_1.out", to: "till.in" },
+        // The blocks after it make room.
+        { edit: "set_ui", id: "till", ui: { x: 448, y: 0 } },
+        { edit: "set_ui", id: "exit", ui: { x: 672, y: 0 } },
       ],
     ]);
     expect(screen.getByText("queue_1 now sits between arrivals.out and till.in.")).toBeVisible();
@@ -324,6 +332,9 @@ describe("adding a block", () => {
     const { toolbar, user } = renderCanvas();
     await settled(toolbar);
     const palette = screen.getByRole("complementary", { name: "Blocks" });
+    // The strip has an icon for each, with its name (issue 1064).
+    expect(within(palette).getByRole("button", { name: "Schedule" })).toHaveTextContent("");
+    await user.click(within(palette).getByRole("button", { name: "Show names" }));
     expect(
       within(palette)
         .getAllByRole("heading", { level: 3 })
@@ -498,7 +509,7 @@ describe("undo and redo", () => {
     await settled(toolbar);
     expect(within(toolbar).getByRole("button", { name: "Undo: label till" })).toBeEnabled();
     service.outsideWrite((model) => {
-      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 300 } });
+      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 200 } });
     });
     act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
     await drawn("queue_1");
@@ -694,37 +705,49 @@ describe("validation and Run", () => {
     screen.getByRole("button", { name: "Server" }).focus();
     await user.keyboard("{Enter}");
     await drawn("server_1");
-    await waitFor(() => expect(screen.getByText("1 error, 1 warning")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("1 to fill in, 1 warning")).toBeVisible());
     await waitFor(() =>
       expect(node("server_1")).toHaveAttribute(
         "aria-label",
-        "server_1, Server, 1 error, 1 warning",
+        "server_1, Server, 1 setting to fill in, 1 warning",
       ),
     );
-    expect(node("server_1").querySelector(".block")).toHaveClass("block-error");
+    // Asked for calmly, in words and not by colour alone (issue 600).
+    expect(node("server_1").querySelector(".block")).not.toHaveClass("block-error");
+    expect(node("server_1").querySelector(".badge")).toHaveTextContent("To fill in");
     expect(run).toHaveAttribute("aria-disabled", "true");
-    expect(run).toHaveAttribute("data-blocked", "errors");
-    const reason = within(toolbar).getByRole("button", { name: "1 error. Fix it to run." });
-    await user.click(reason);
-    expect(screen.getByRole("region", { name: "Problems" })).toHaveFocus();
-    // Errors first; the message and hint as the service wrote them, then its code, last and
-    // small, for a report (#91).
-    const rows = within(screen.getByRole("region", { name: "Problems" })).getAllByRole("button", {
-      name: /Error|Warning/,
+    expect(run).toHaveAttribute("data-blocked", "unset");
+    const reason = within(toolbar).getByRole("button", {
+      name: "1 setting to fill in before you can run.",
     });
-    expect(rows[0]).toHaveTextContent(/^Error server_1Component 'server_1' is missing/);
-    expect(rows[0]).toHaveTextContent("Add 'capacity' to the 'params' of 'server_1'.");
-    expect(rows[0]).toHaveTextContent(/Code E122$/);
+    await user.click(reason);
+    const capacity = await screen.findByRole("textbox", { name: "Capacity" });
+    await waitFor(() => expect(capacity).toHaveFocus());
+    expect(capacity).toBeRequired();
+    expect(capacity).toBeValid();
+    expect(capacity).toHaveAccessibleDescription(/To fill in/);
+    // Run is tried: the same, with the look of an error, until it is filled in.
+    await user.click(run);
+    expect(fake.requested("POST", `/v1/projects/${PID}/runs`)).toHaveLength(0);
+    await waitFor(() => expect(capacity).toBeInvalid());
+    expect(node("server_1").querySelector(".block")).toHaveClass("block-error");
+    // Errors first, in the interface's words; the code and the service's message are under
+    // "Details", for a report (issues 91, 596).
+    const rows = within(screen.getByRole("region", { name: "Problems" })).getAllByRole("button", {
+      name: /To fill in|Warning/,
+    });
+    expect(rows[0]).toHaveTextContent(/^To fill in server_1Give capacity of server_1 a value\.$/);
+    const details = rows[0]?.nextElementSibling;
+    expect(details).toHaveTextContent(/^DetailsE122 at \/components\/3\/params\/capacity/);
+    expect(details).toHaveTextContent("Add 'capacity' to the 'params' of 'server_1'.");
     expect(rows[1]).toHaveTextContent(/^Warning server_1/);
-    expect(rows[1]).toHaveTextContent(/Code W200$/);
+    expect(rows[1]).toHaveTextContent(/No item can reach server_1/);
     await user.click(rows[0] as HTMLElement);
     expect(await screen.findByRole("textbox", { name: "Id" })).toHaveValue("server_1");
-    // The field the issue names shows it.
-    expect(
-      screen.getByText("Component 'server_1' is missing the required setting 'capacity'.", {
-        selector: ".field-issue *",
-      }),
-    ).toBeVisible();
+    // Once beside its field, and not again at the top of the panel (issue 596).
+    const panel = screen.getByRole("complementary", { name: /settings$/ });
+    expect(within(panel).getAllByText("To fill in")).toHaveLength(1);
+    expect(panel).not.toHaveTextContent("Give capacity");
     await user.click(run);
     expect(sentEdits(fake)).toHaveLength(1);
   });
@@ -765,12 +788,14 @@ describe("validation and Run", () => {
     });
     fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(go).toHaveBeenCalledTimes(2));
+    await user.click(within(toolbar).getByRole("button", { name: "Run options" }));
     expect(within(toolbar).getByRole("combobox", { name: "Experiment" })).toHaveValue("base");
   });
 
   it("chooses the run's fidelity beside Run (issue 416)", async () => {
     const { fake, service, toolbar, user } = renderCanvas();
     await settled(toolbar);
+    await user.click(within(toolbar).getByRole("button", { name: "Run options" }));
     const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
     expect(fidelity).toHaveValue("standard");
     expect(
@@ -794,6 +819,7 @@ describe("validation and Run", () => {
     delete model.run;
     const { fake, toolbar, user } = renderCanvas({ model });
     await settled(toolbar);
+    await user.click(within(toolbar).getByRole("button", { name: "Run options" }));
     const fidelity = within(toolbar).getByRole("combobox", { name: "Fidelity" });
     expect(fidelity).toHaveValue("standard");
     await user.selectOptions(fidelity, "sketch");
@@ -836,9 +862,7 @@ describe("validation and Run", () => {
     await user.type(screen.getByRole("textbox", { name: "Label (optional)" }), "A{Enter}");
     expect(await screen.findByText(WAIT)).toBeVisible();
     release();
-    expect(
-      await screen.findByText("Component 'till' is missing the required setting 'service'."),
-    ).toBeVisible();
+    expect(await screen.findByText("Give service of till a value.")).toBeVisible();
     expect(fake.requested("POST", `/v1/projects/${PID}/runs`)).toHaveLength(1);
     expect(sentEdits(fake)).toHaveLength(0);
     expect(go).not.toHaveBeenCalled();
@@ -859,7 +883,7 @@ describe("validation and Run", () => {
     });
     await drawn("till");
     await settled(toolbar);
-    await user.click(screen.getByRole("button", { name: /E170/ }));
+    await user.click(screen.getByRole("button", { name: /replications below 2/ }));
     expect(go).toHaveBeenCalledWith({ screen: "experiment", projectId: PID });
   });
 });
@@ -1257,6 +1281,36 @@ describe("the properties panel", () => {
     await waitFor(() => expect(node("kit").querySelectorAll(".port.target")).toHaveLength(1));
   });
 
+  it("opens on the settings, and lists above them only what no field shows (issue 596)", async () => {
+    const model = coffeeShop();
+    model.components?.push({ id: "shelf", type: "store", params: {}, ui: { x: 0, y: 200 } });
+    const at = (model.components?.length ?? 0) - 1;
+    const validate = () => [
+      issue("E122", "Missing.", `/components/${at}/params/order_quantity`),
+      issue("E131", "The 'out' port of 'shelf' is not connected.", `/components/${at}`),
+    ];
+    const { user } = renderCanvas({ model, validate });
+    await screen.findAllByText(/^1 error, 1 to fill in/);
+    await select(user, "shelf");
+    const panel = screen.getByRole("complementary", { name: /settings$/ });
+    const quantity = await within(panel).findByRole("textbox", {
+      name: "Order quantity (or Order up to: one is needed)",
+    });
+    expect(
+      within(panel).getByRole("textbox", {
+        name: "Order up to (or Reorder point with Order quantity: one is needed)",
+      }),
+    ).toBeVisible();
+    const headings = within(panel)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual(["Settings", "Connections", "Name and place"]);
+    const listed = panel.querySelector(".issues");
+    expect(listed).toHaveTextContent(/^shelf leads nowhere/);
+    expect(listed).not.toHaveTextContent("orders");
+    expect(quantity.closest(".panel-field")).toHaveTextContent(/To fill in/);
+  });
+
   // Review of PR #373: an object with fixed fields (`arrival_rate`) has a field per key.
   it("edits a source's arrival rate, its period and its pieces, field by field", {
     timeout: 20_000,
@@ -1265,7 +1319,9 @@ describe("the properties panel", () => {
     model.components?.push({ id: "rush", type: "source", params: {}, ui: { x: 0, y: 200 } });
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "rush");
-    const group = screen.getByRole("group", { name: "Arrival rate (optional)" });
+    const group = screen.getByRole("group", {
+      name: "Arrival rate (or Interarrival: one is needed)",
+    });
     // Issue 424: one piece is "Piece 1"; the period's default, with no period set, in the
     // largest unit it reaches.
     expect(within(group).getByText("Default: 1 d")).toBeVisible();
@@ -1424,7 +1480,7 @@ describe("other screens and states", () => {
       for (const callback of frames.splice(0)) callback(0);
     });
     await fitted();
-    expect(view.style.transform).toBe("translate(172px, 268px) scale(1)");
+    expect(view.style.transform).toBe("translate(106.5px, 252px) scale(1)");
   });
 
   it("zooms with its buttons and keys, between 20% and 200%", async () => {
@@ -1802,7 +1858,7 @@ describe("reviewing an outside change (AKS-137)", () => {
     service.outsideWrite((model) => {
       const till = model.components?.find((item) => item.id === "till");
       if (till) till.params.capacity = 2;
-      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 300 } });
+      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 200 } });
       model.components = model.components?.filter((item) => item.id !== "exit");
       model.connections = model.connections?.filter((item) => item.to !== "exit.in");
     });
@@ -1982,7 +2038,7 @@ describe("reviewing an outside change (AKS-137)", () => {
       writes,
     );
     const back = coffeeShop();
-    back.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 300 } });
+    back.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 200 } });
     expect(service.model).toEqual(back);
     expect(within(toolbar).queryByRole("button", { name: /changes? to review/ })).toBeNull();
 
@@ -2052,7 +2108,7 @@ describe("reviewing an outside change (AKS-137)", () => {
 
   it("marks, rejects and accepts parameters named like Object.prototype's members (review of PR #46)", async () => {
     const model = coffeeShop();
-    model.components?.push({ id: "odd", type: "constructor", params: {}, ui: { x: 0, y: 300 } });
+    model.components?.push({ id: "odd", type: "constructor", params: {}, ui: { x: 0, y: 200 } });
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await settled(toolbar);
     expect(node("odd")).toHaveAttribute("aria-label", "odd, Constructor");

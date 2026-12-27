@@ -2,7 +2,8 @@
  * The Settings screen (spec 3 "Screens" 8 and "Run monitor, Results and Settings";
  * `docs/design/wireframes/07-settings.svg`).
  *
- * It reads `GET /v1/settings`, `GET /v1/system` and `GET /v1/engines` when it opens, and
+ * It reads `GET /v1/settings`, `GET /v1/system`, `GET /v1/engines` and
+ * `GET /v1/engines/problems` when it opens, and
  * writes every change with one `PUT /v1/settings`, one at a time: while a write awaits its
  * answer every control is inert and a change tried meanwhile is not sent, which a notice
  * says. A typed value is sent as a number when it follows spec 1's number grammar and as
@@ -18,6 +19,7 @@ import type {
   Engine,
   FindingThresholds,
   InterfacePreferences,
+  Issue,
   Motion,
   SettingsBody,
   SettingsChange,
@@ -101,6 +103,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
   const [answers, setAnswers] = useState(0);
   const [system, setSystem] = useState<ApiResult<SystemInfo> | null>(null);
   const [engines, setEngines] = useState<ApiResult<Engine[]> | null>(null);
+  const [problems, setProblems] = useState<ApiResult<Issue[]> | null>(null);
   const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
@@ -116,6 +119,9 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
     });
     void client.getEngines().then((result) => {
       if (open) setEngines(result);
+    });
+    void client.getEngineProblems().then((result) => {
+      if (open) setProblems(result);
     });
     return () => {
       open = false;
@@ -301,9 +307,14 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
             </tbody>
           </table>
         ) : null}
-        <p className="chart-caption">The engines are part of this version.</p>
+        <ServiceProblem result={problems} about="Engine extensions left out" />
+        {problems?.kind === "ok" && problems.data.length > 0 ? (
+          <section aria-label="Engine extensions left out">
+            <IssueList issues={problems.data} />
+          </section>
+        ) : null}
 
-        <h2 className="heading">Findings thresholds (proposals)</h2>
+        <h2 className="heading">When a result becomes a finding</h2>
         <div className="settings-fields">
           <NumberField
             key={`bottleneck ${answers}`}

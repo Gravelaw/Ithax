@@ -21,7 +21,14 @@ import {
 } from "../../model";
 import { own } from "../../own";
 
-/** A block's height at 100% text: a branch grows with its routes. */
+/**
+ * The places of models are for blocks of this size (`BLOCK_WIDTH`, `BLOCK_HEIGHT`), and all that is
+ * counted here and in `routes.ts` is in that size. The blocks are drawn larger, with room for
+ * their results (issue 1064), and so is all between them.
+ */
+export const SPREAD = { x: 1.2, y: 1.5 };
+
+/** A block's height in that size: a branch grows with its routes. */
 export const heightOf = (routes: number) => BLOCK_HEIGHT + Math.max(0, routes - 2) * ROUTE_HEIGHT;
 const ROUTE_HEIGHT = 20;
 
@@ -238,7 +245,7 @@ function cellsOf(model: Model): Map<string, Cell> {
 
 const boxes = new WeakMap<Model, ReadonlyMap<string, Box>>();
 
-/** The box of every block, at 100% text: where the model has it, or else where it is laid. */
+/** The box of every block, in the places of the model: where the model has it, or else where it is laid. */
 export function processBoxes(model: Model): ReadonlyMap<string, Box> {
   const known = boxes.get(model);
   if (known !== undefined) return known;

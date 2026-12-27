@@ -78,6 +78,27 @@ logged(
     await expect(block(page, "arrivals")).toContainText("Step 1 of 4");
     await expect(page.getByRole("textbox", { name: "Id" })).toHaveValue("arrivals");
     await accessible(page);
+    // The whole model is in view beside the panel, so no step moves it.
+    const panel = await page.locator(".side-sheet").boundingBox();
+    const last = await block(page, "exit").boundingBox();
+    expect((last?.x ?? 0) + (last?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
+    // Nor does a fit the canvas makes after one that was asked for put a block under it.
+    const size = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.getByRole("button", { name: "Fit the model in view" }).click();
+    await page.setViewportSize({ width: size.width - 40, height: size.height });
+    await expect
+      .poll(async () => {
+        const sheet = await page.locator(".side-sheet").boundingBox();
+        const end = await block(page, "exit").boundingBox();
+        return (sheet?.x ?? 0) - (end?.x ?? 0) - (end?.width ?? 0);
+      })
+      .toBeGreaterThanOrEqual(0);
+    await page.setViewportSize(size);
+    // The panel closes at the first press, and comes back with the lesson in it.
+    await page.getByRole("button", { name: "Close the side panel" }).click();
+    await expect(page.locator(".side-sheet")).toBeHidden();
+    await page.locator(".title-button").click();
+    await expect(card(page).getByRole("heading", { name: "Customers arrive" })).toBeVisible();
 
     // Steps 2 and 3, each ringing its block.
     for (const [heading, id] of [

@@ -52,7 +52,8 @@ function settingsService(initial: Settings = SETTINGS, issues: Issue[] = []) {
         licence: "MIT",
         invocation: "in-process",
       },
-    ]);
+    ])
+    .answer("GET /v1/engines/problems", []);
   fake.on("PUT /v1/settings", (body) => {
     const change = body as Record<string, unknown>;
     const bad = Object.entries(change).flatMap(([key, value]) => {
@@ -155,7 +156,24 @@ describe("Settings reads", () => {
     await open(fake);
     expect(await screen.findByText(W220.message)).toBeVisible();
     expect(await screen.findByText(/memory unknown, graphics: unknown/)).toBeVisible();
-    expect(await screen.findByText("The service failed.")).toBeVisible();
+    expect(await screen.findByText("Something went wrong inside Ithax.")).toBeVisible();
+  });
+
+  it("shows why an engine extension was left out", async () => {
+    const { fake } = settingsService();
+    const issue = {
+      code: "E103",
+      severity: "error",
+      component: null,
+      path: "",
+      message: "The engine extension 'tides' (tides 1.0, tides:Adapter) is left out.",
+      hint: "Update or uninstall the package, then start Ithax again.",
+    };
+    fake.answer("GET /v1/engines/problems", [issue]);
+    await open(fake);
+    const left = await screen.findByRole("region", { name: "Engine extensions left out" });
+    expect(within(left).getByText(issue.message, { exact: false })).toBeVisible();
+    expect(within(left).getByText(issue.hint)).toBeVisible();
   });
 
   it("says when the settings cannot be read again", async () => {
@@ -166,9 +184,10 @@ describe("Settings reads", () => {
         500,
       )
       .answer("GET /v1/system", { cores: 1, memory: 1, graphics: [], tier: "low", workers: 1 })
-      .answer("GET /v1/engines", []);
+      .answer("GET /v1/engines", [])
+      .answer("GET /v1/engines/problems", []);
     await open(fake);
-    expect(await screen.findByText("No settings.")).toBeVisible();
+    expect(await screen.findByText("Something went wrong inside Ithax.")).toBeVisible();
     expect(screen.getByText(/graphics: none/)).toBeVisible();
   });
 });
@@ -249,7 +268,11 @@ describe("Settings writes", () => {
     const again = screen.getByRole("textbox", { name: IDLE_LABEL });
     await user.clear(again);
     await user.type(again, "-1{Enter}");
-    expect(await screen.findByText(refusal.message)).toBeVisible();
+    expect(
+      await screen.findByText(
+        /^Idle timeout minutes must be a whole number of minutes from 1 to 10,080/,
+      ),
+    ).toBeVisible();
     expect(lastPut(fake)).toEqual({ idle_timeout_minutes: -1 });
     await waitFor(() => expect(screen.getByRole("textbox", { name: IDLE_LABEL })).toHaveValue("5"));
   });

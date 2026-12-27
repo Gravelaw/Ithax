@@ -45,7 +45,7 @@ import { type Category, shown, typeLine } from "../../model";
 import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import type { Change } from "../../review";
-import { heightOf } from "./places";
+import { heightOf, SPREAD } from "./places";
 
 export const ICONS: Record<string, Icon> = {
   source: SignInIcon,
@@ -108,7 +108,7 @@ export const portShare = (index: number, count: number) => (index + 1) / (count 
 /** The room a branch keeps for its routes: a line each, and the width of the longest name. */
 function routesStyle(routes: readonly string[]): CSSProperties {
   return {
-    ...(routes.length > 2 ? { minHeight: `${heightOf(routes.length) / 16}rem` } : {}),
+    ...(routes.length > 2 ? { minHeight: `${(heightOf(routes.length) * SPREAD.y) / 16}rem` } : {}),
     "--route-chars": Math.max(0, ...routes.map((route) => [...route].length)),
   } as CSSProperties;
 }

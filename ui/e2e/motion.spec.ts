@@ -104,7 +104,11 @@ test("Full: each moment moves what the table names, and nothing else", async ({
   expect(press(steps["dialog opens"])).toEqual(["dialog scale", "scrim opacity"]);
   expect(press(steps["dialog closes"])).toEqual(["scrim opacity"]);
   expect(steps["screen change"]).toContain("canvas-screen opacity");
-  expect(press(steps["new selection"])).toEqual(["panel-section opacity"]);
+  expect(press(steps["new selection"])).toEqual([
+    "panel-section opacity",
+    "side-sheet opacity",
+    "side-sheet translate",
+  ]);
   expect(press(steps.problems)).toEqual(["problem-rows opacity", "problem-rows translate"]);
 });
 
@@ -191,10 +195,10 @@ test("the side sheet slides, takes the focus at once and does not move the scree
   const sheet = page.locator(".side-sheet");
   await expect(sheet).toBeInViewport({ ratio: 1 });
   expect(await moved(page)).toEqual(expect.arrayContaining(["side-sheet translate"]));
-  await page.getByRole("button", { name: "Close the panel" }).click();
+  await page.getByRole("button", { name: "Close the side panel" }).click();
   await expect(sheet).toBeHidden();
   expect(await moved(page)).toEqual(expect.arrayContaining(["side-sheet visibility"]));
-  await page.locator(".topbar").getByRole("button", { name: "Show the panel" }).click();
+  await page.locator(".title-button").click();
   await expect(sheet).toBeInViewport({ ratio: 1 });
   expect(await page.locator(".main").evaluate((main) => main.scrollLeft)).toBe(0);
 });
@@ -251,9 +255,14 @@ test("a zoom or a centring that comes during a glide starts from where the glide
   const offCentre = async () => {
     const far = await page.locator('.react-flow__node[data-id="far"]').boundingBox();
     const area = await page.locator(".react-flow").boundingBox();
-    if (far === null || area === null) return Number.POSITIVE_INFINITY;
+    const strip = await page.locator(".palette").boundingBox();
+    const sheet = await page.locator(".side-sheet").boundingBox();
+    if (far === null || area === null || strip === null || sheet === null)
+      return Number.POSITIVE_INFINITY;
+    // Between the strip of block types and the side panel.
+    const left = strip.x + strip.width;
     return Math.max(
-      Math.abs(far.x + far.width / 2 - area.x - area.width / 2),
+      Math.abs(far.x + far.width / 2 - (left + sheet.x) / 2),
       Math.abs(far.y + far.height / 2 - area.y - area.height / 2),
     );
   };
@@ -291,7 +300,7 @@ test("a zoom or a centring that comes during a glide starts from where the glide
 test("a finished run's results arrive as a card", async ({ page, service }) => {
   await open(page, service, "full", { broken: false });
   await page.locator(".project").first().click();
-  const run = page.getByRole("banner").getByRole("button", { name: "Run" });
+  const run = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
   await expect(run).not.toHaveAttribute("aria-disabled", "true");
   await run.click();
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });

@@ -20,10 +20,11 @@ import {
   findingText,
   headline,
   keyMeasure,
-  NO_FINDING,
+  NO_ANSWER,
   NO_FINDINGS_YET,
   reportBlocks,
   ruleName,
+  SOLVED,
   STEP_TOO_LONG,
 } from "./report";
 
@@ -44,19 +45,39 @@ describe("the report", () => {
     expect(lines[0]).toBe("Results: Three-machine line");
     expect(lines[1]).toBe(LINE_FINDINGS[0]?.text);
     expect(lines.indexOf("Findings")).toBeLessThan(lines.indexOf("Key numbers: default"));
-    expect(lines).toContain(`Bottleneck: ${LINE_FINDINGS[0]?.text}`);
-    expect(lines).toContain("W220 The threshold 'x' is not one of the five.");
+    // The headline is not said again, and a caveat has a heading of its own (issue 595).
+    expect(lines.slice(2, 7)).toEqual([
+      "What to watch out for",
+      `Not enough runs: ${LINE_FINDINGS[1]?.text}`,
+      "The threshold 'x' is not one of the five. (W220)",
+      "Findings",
+      "None besides the answer above.",
+    ]);
     expect(lines).toContain(
       "weld: average wait: 15.7 min, likely range ± 2.09 min, 30 repeat runs",
     );
     expect(lines).toContain("whole model: average items in the system: 12.4, 30 repeat runs");
   });
 
+  it("says a warning in the screen's words, or as the service does where they need the model", () => {
+    const warning = { severity: "warning", component: "rota", path: "/components/5/params/x" };
+    const code = (id: string, message: string) => ({ ...warning, code: id, message, hint: "H." });
+    const warnings = [
+      code("W206", "One of the 'shifts' of schedule 'rota' asks for 2, but there is 1."),
+      code("W203", "The 'target' of failure 'jams' is 'till'."),
+    ];
+    const lines = texts(reportBlocks({ ...lineSummary(), warnings }, LINE_FINDINGS, []));
+    expect(lines.slice(1, 3)).toEqual([
+      "Warning: A shift of rota asks for more units than there are. Lower its capacity, or raise that of the block it is for. (W206)",
+      "Warning: The 'target' of failure 'jams' is 'till'. H. (W203)",
+    ]);
+  });
+
   it("gives the run's warnings first, and no verdict for a step that is too long (#1017)", () => {
     const warned = { ...lineSummary(), warnings: [STEP_WARNING] };
     const lines = texts(reportBlocks(warned, LINE_FINDINGS, []));
     expect(lines[1]).toBe(
-      "Warning W212: The results depend on the step (Euler, step 1/4 d). Divide the experiment's 'time_step' by 40.",
+      "Warning: The results depend on the step (Euler, step 1/4 d). Divide the experiment's Time step by 40. (W212)",
     );
     expect(lines[2]).toBe(STEP_TOO_LONG);
     expect(lines[lines.indexOf("Findings") + 1]).toBe(NO_FINDINGS_YET);
@@ -64,7 +85,7 @@ describe("the report", () => {
     expect(keyMeasure(warned)).toBeNull();
     const other = { ...lineSummary(), warnings: [{ ...STEP_WARNING, code: "W206", hint: null }] };
     expect(texts(reportBlocks(other, LINE_FINDINGS, [])).slice(1, 3)).toEqual([
-      "Warning W206: The results depend on the step (Euler, step 1/4 d).",
+      "Warning: The results depend on the step (Euler, step 1/4 d). (W206)",
       LINE_FINDINGS[0]?.text,
     ]);
   });
@@ -100,6 +121,20 @@ describe("the report", () => {
     );
   });
 
+  it("gives the whole answer of a model solved once that is no plan (issue 604)", () => {
+    const route = "stop ".repeat(100);
+    const lines = texts(reportBlocks({ status: "feasible", objective: 120, route }, [], []));
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "The answer",
+        "Status: feasible",
+        "objective: 120",
+        `route: ${route}`,
+      ]),
+    );
+    expect(lines).not.toContain("Limits");
+  });
+
   it("gives an optimization's plan and limits", () => {
     const lines = texts(reportBlocks(planSummary(), [], []));
     expect(lines).toEqual(
@@ -133,7 +168,9 @@ describe("the report", () => {
 
   it("leads a long plan with one sentence, and lists only the decisions not at 0 (issue 693)", () => {
     const lines = texts(reportBlocks(networkSummary(), PLAN_FINDINGS, []));
-    expect(lines).toContain("The best plan reaches a goal of 1,040,444.375 (status: optimal).");
+    expect(lines).toContain(
+      "The best plan reaches a goal of 1,040,444.375; no other plan within these limits does better, for the rules as entered.",
+    );
     expect(lines).toContain(
       "Optimization result: 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
     );
@@ -165,6 +202,8 @@ describe("the report", () => {
     const none = "No values meet every constraint: the problem is infeasible.";
     const infeasible = { ...plan, text: none };
     expect([headline([infeasible]), findingText(infeasible)]).toEqual([none, none]);
+    const answer = { ...plan, rule: "answer", text: "The plan earns £2,200." };
+    expect(findingText(plan, [answer, plan])).toBe(plan.text);
     const search = { ...plan, scenario: "default" };
     expect([headline([search]), findingText(search)]).toEqual([plan.text, plan.text]);
   });
@@ -174,7 +213,54 @@ describe("the report", () => {
     expect(ruleName("unstable")).toBe("Cannot keep up");
     expect(ruleName("something_new")).toBe("something_new");
     expect(ruleName("constructor")).toBe("constructor");
-    expect(headline([])).toBe(NO_FINDING);
+    expect(headline([])).toBe(NO_ANSWER);
+  });
+
+  it("leads with what the run answers and why, and never with a caveat (issue 595)", () => {
+    const [bottleneck, caveat] = LINE_FINDINGS;
+    if (bottleneck === undefined || caveat === undefined) throw new Error("two findings");
+    const answer = { ...bottleneck, rule: "answer", component: "exit", text: "Parts take 24 min." };
+    const pool = (share: number, idle: Record<string, number> = {}) => ({
+      ...bottleneck,
+      rule: "pool_use",
+      component: "crew",
+      text: "crew.",
+      evidence: { "crew.utilization": share, ...idle },
+    });
+    const said = (...others: Finding[]) => headline([caveat, answer, ...others]);
+    expect(said()).toBe("Parts take 24 min.");
+    expect(said(bottleneck)).toBe(`Parts take 24 min. ${bottleneck.text}`);
+    expect(said({ ...bottleneck, scenario: "other" })).toBe("Parts take 24 min.");
+    expect(said(pool(0.55, { "crew.idle": 0.45 }))).toBe("Parts take 24 min.");
+    expect(said(pool(0.45))).toBe("Parts take 24 min. crew.");
+    for (const rule of ["lost_items", "below_zero", "unfinished"]) {
+      const doubt: Finding = { ...bottleneck, rule, severity: "warning", text: "Look out." };
+      expect(said(doubt, bottleneck)).toBe("Parts take 24 min. Look out.");
+    }
+    const left: Finding = { ...bottleneck, rule: "unfinished", severity: "info" };
+    expect(said(left)).toBe("Parts take 24 min.");
+    expect(said(pool(0.9), bottleneck)).toBe("Parts take 24 min. crew.");
+    expect(headline([caveat])).toBe(NO_ANSWER);
+    expect(headline([], { engine: "x", total: 3 })).toBe(SOLVED);
+  });
+
+  it.each([
+    [
+      "The best plan found visits 2 stops in 1 route, at a cost of 25.5.",
+      "It is not proven the best.",
+    ],
+    ["No plan was found that visits every stop within the limits.", "There may still be one."],
+  ])("leads a model solved once with what its engine found: %s (issue 627)", (first, rest) => {
+    const found: Finding = {
+      rule: "optimization_result",
+      severity: "info",
+      scenario: null,
+      component: null,
+      text: `${first} ${rest}`,
+      evidence: {},
+    };
+    expect(headline([found], { engine: "pyvrp", stops: 2 })).toBe(first);
+    expect(findingText(found, [found])).toBe(rest);
   });
 });
 
@@ -188,7 +274,9 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
 
   it("names each finding's option in the report when the run compares options", () => {
     const lines = texts(reportBlocks(optionsSummary(), LINE_FINDINGS, []));
-    expect(lines).toContain(`Bottleneck (option default): ${LINE_FINDINGS[0]?.text}`);
+    expect(lines).toContain(`Not enough runs (option default): ${LINE_FINDINGS[1]?.text}`);
+    // The headline ends with the cause, which Findings does not say again (issue 595).
+    expect(lines.filter((line) => line.startsWith("Bottleneck"))).toEqual([]);
   });
 
   it("gives the change only when no finding names a cause in the first option", () => {

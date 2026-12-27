@@ -33,8 +33,8 @@ spec your issue names.
    GitHub issue before the work; a reversible reading is a record in `docs/decisions/` and is
    listed in one line under "Readings".
 5. A decision that departs from a spec changes the spec in the same PR, with a dated line
-   under "Unreleased" in its "Changes in this version"; only a milestone's closing PR
-   changes a version number. Never write to the owner's Claude Docs.
+   in `docs/specs/changes/<spec>/<issue>.md`; only a milestone's closing PR changes a version
+   number, folding those files in. Never write to the owner's Claude Docs.
 6. Wrap engines; never write a numerical solver. Calculators cite a formula and a published
    worked example.
 7. Work starts from a GitHub issue. PRs: one purpose, under about 400 changed lines of
@@ -87,7 +87,8 @@ spec your issue names.
 
 ## Where things are
 
-- `src/ithax/`: `model/` (schema, loading, validation, edits), `engines/` (adapter, plugins
+- `src/ithax/`: `model/` (schema, loading, validation, edits; `domains/`,
+  one `Domain` for each kind of model), `engines/` (adapter, plugins
   `process/` SimPy and `optimize/` HiGHS), `runs/`, `service/`, `mcp/`, `findings/`,
   `templates/`, `calculators/`, `launcher/`; `tests/` mirrors `src/`.
 - `ui/`: the interface (React, React Flow; its own `npm run check`). `desktop/`: the Tauri

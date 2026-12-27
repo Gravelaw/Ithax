@@ -75,7 +75,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 | Clear selection | Click empty canvas | Escape |
 | Find and select a block | | Ctrl+F opens "Find block": type part of an id, label or type; Enter selects the block and centres the view on it |
 
-- **Side panel follows the selection.** One block: its issues, id, label, position (x, y), settings form and connections. One connection: its `from` and `to`, with a "Disconnect" button. Several items: their count and a "Delete" button. Nothing: the model's name, question, run length, key measure and last answer (#845), then its parameters, with "Add a parameter", closed until it is wanted (`set_parameter`), 25 at a time with a filter by id when there are more (#752), and below them a table of every block with its type, connections and issue count, each row with a "Select" button. The table is the text alternative to the drawing (`accessibility.md`, "Screen readers").
+- **Side panel follows the selection.** One block: the issues that none of its fields shows, its settings form, connections, id, label and position (x, y) (#596). One connection: its `from` and `to`, with a "Disconnect" button. Several items: their count and a "Delete" button. Nothing (the panel is then closed, and the project's name in the top bar opens this; a project opened from the Build form starts with it, #1064): the model's name, question, run length, key measure and last answer (#845), then its parameters, with "Add a parameter", closed until it is wanted (`set_parameter`), 25 at a time with a filter by id when there are more (#752), and below them a table of every block with its type, connections and issue count, each row with a "Select" button. The table is the text alternative to the drawing (`accessibility.md`, "Screen readers").
 - **Selection is not a model edit** and is not saved. It is not undone by Undo.
 
 ## Moving
@@ -118,11 +118,13 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 | Put everything in order from left to right | "Tidy" button, one undo step (#817) | Tab to the button, Enter |
 | Zoom to 100% | Click the zoom percentage | Ctrl+1 |
 | Pan | Drag on empty canvas; or Space+drag anywhere; or drag in the minimap | Arrow keys when nothing is selected and no item was reached with Tab (40 px per press) |
-| Overview | Minimap at the bottom right: click or drag to move the view | |
+| Overview | Minimap at the bottom right while part of the drawing is outside the view: click or drag to move the view | |
 
 - **Range:** 20% to 200% (at larger text the least zoom is 20% divided by the text size, since the drawing grows with it) **(design choice; React Flow's default is 50% to 200%, too narrow to fit 200 blocks on one screen; `spec-3-node-editor-patterns.md`)**.
-- **One fit** (#753): the opening view, "Fit" and Ctrl+0 give the same view: the whole model, no larger than 100%, with no block under a notice, the zoom controls or the minimap. A canvas lower than 20 rem has no minimap (`docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
-- **On opening** a project the view fits the whole model. Zoom and pan are not saved in the model and are not undoable.
+- **One fit** (#753): "Fit" and Ctrl+0 give one view: the whole model, no larger than 100%, with no block under a pane or anything else over the drawing. The opening view is the same fit as far as its text stays readable (below). A canvas lower than 20 rem has no minimap (`docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
+- **On opening** a project the view fits the whole model as far as its text stays readable. Zoom and pan are not saved in the model and are not undoable.
+- **A readable opening view** (#1030). The opening view, and every fit the canvas makes by itself, stops at the zoom where the smallest text of the drawing is 11 px. A larger model then opens on the start of its flow: its left edge, and its top edge or its middle where the height fits. "N outside the view" beside the zoom controls counts the items not wholly in view and, when chosen, does what "Fit" and Ctrl+0 do: the whole model, however small.
+- **Fitted again** (#1030). While the view is the one a fit gave, a change of the window's or the canvas's size, or a notice, the answer card, the problems list or the names of the block types that would cover a block, fits it again by the same rule. The side panel never does ("Panes over the drawing"), though one that has been open from the start, as in a lesson, keeps its room in these fits until it is closed, and while one that opened later is open only a change of the canvas's size does: the selected item is moved clear of what comes. A view the user moved, by any pointer or key, stays until the next fit they ask for.
 - **Below 50%** blocks show only their stripe, icon and badges (`design-system.md`), so markers stay visible.
 
 ## Saving
@@ -136,8 +138,9 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 - **When.** 500 ms after the last edit (spec 3), the canvas calls `POST /v1/projects/{pid}/validate`. Each new edit restarts the 500 ms timer. A validation that was sent before a later edit is ignored when it returns; the later one replaces it. Validation also runs on opening the project.
 - **Markers on blocks.** An issue whose `component` names a block puts a badge on that block: a round "!" badge in `error` for errors, a triangular "!" badge in `warning` for warnings, each with a count (`design-system.md`). Errors also outline the block in `error`. Shapes differ as well as colours (WCAG 2.2 success criterion 1.4.1).
-- **The problems list** sits under the canvas: one row per issue, errors first, then warnings, each in model order. A row shows the severity icon and word, the component id, the `message`, the `hint`, and last and small the code ("Code E122"; spec 1 issue object; #91). The header shows the counts: "2 errors, 1 warning"; when the last issue counts others that are not listed (spec 1 "Validation", #702), "At least 2 errors, 1 warning". More than 25 issues are read a page at a time (#752).
-- **Selecting a list entry selects the block** (spec 3) and centres the view on it, and the side panel opens with the field named by the issue's `path` focused when the path points inside `params`. Entries without a component (for example E170 on an experiment, or E150 on a parameter) open the screen that edits that part: the Experiment screen for `/experiments/...`, the side panel's parameter list for `/parameters/...`, turned to the parameter, with the focus on the field the issue names (#752).
+- **To fill in** (#600). A required setting that was never given is not an error: its block has a pill with a pencil and "To fill in", its field the same words in place of a message, and the list its own rows between the errors and the warnings. After a press of Run the same ones have the look of errors, until each is filled in or the screen is loaded again.
+- **The problems list** lies over the bottom of the drawing, only while there are problems (the counts are still announced when there are none, #1064): one row per issue, errors first, then what is to fill in, then warnings, each in model order. A row shows the severity icon and word, the component id, the `message`, the `hint`, and last and small the code ("Code E122"; spec 1 issue object; #91). The header shows the counts: "2 errors, 1 warning"; when the last issue counts others that are not listed (spec 1 "Validation", #702), "At least 2 errors, 1 warning". More than 25 issues are read a page at a time (#752).
+- **Selecting a list entry selects the block** (spec 3) and centres the view on it, and the side panel opens at the block; the focus stays in the list, so that the problems can be gone through (`accessibility.md`). Entries without a component (for example E170 on an experiment, or E150 on a parameter) open the screen that edits that part: the Experiment screen for `/experiments/...`, the side panel's parameter list for `/parameters/...`, turned to the parameter, with the focus on the field the issue names (#752).
 - **From a block to its issues.** The selected block's issues are also listed at the top of its side panel, so they can be read without the list. Hovering a badge shows the messages as a tooltip, which also appears on keyboard focus (success criterion 1.4.13).
 - **Field errors.** When an issue's `path` points at a setting, that field in the side panel shows the message under it in `error`, with an icon (success criterion 3.3.1), and the hint as the suggestion (success criterion 3.3.3).
 - **Announcements.** When the counts change, a polite live region announces them: "2 errors, 1 warning." (success criterion 4.1.3).
@@ -145,13 +148,31 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 ## Running
 
-- **The Run button** is in the top bar, beside the experiment picker (the model's experiments by id; default `base` or the first). Ctrl+Enter does the same from anywhere in the project. It sends `POST /v1/projects/{pid}/runs` with `experiment_id`, then opens the Run monitor. For an optimization model there is no experiment picker and no `experiment_id` (spec 3).
+- **The Run button** is in the top bar, beside "Run options" (below), which has the experiment picker (the model's experiments by id; default `base` or the first). Ctrl+Enter does the same from anywhere in the project. It sends `POST /v1/projects/{pid}/runs` with `experiment_id`, then opens the Run monitor. For an optimization model there is no experiment picker and no `experiment_id` (spec 3).
 - **Disabled while errors exist, with the reason shown** (spec 3). Beside the disabled button a visible text says why: "2 errors. Fix them to run.", or "At least 2 errors. Fix them to run." for a list that was cut (#702). The text is a link that focuses the problems list. The reason is never only in a tooltip, because a disabled button cannot take keyboard focus.
+- **Something to fill in** also keeps Run waiting: "3 settings to fill in before you can run." The text leads to the field of the first, and so does Run (#600).
 - **Also disabled,** with its reason, while a write is unsaved ("Saving…") or while validation is pending ("Checking…"), so a run never starts on a model the user has not seen validated.
 - **Pointer over a disabled Run** **(owner review choice 9):** the "not allowed" pointer (a circle with a line through it) when errors block the run, with a tooltip repeating the reason; the "progress" pointer (arrow with a spinner) while saving or checking, since Run is about to be ready. The visible reason text stays, because keyboard and touch users never see the pointer.
 - **Changes to review do not disable Run.** When an outside change is still unreviewed, the top bar shows "N changes to review" beside Run (see "External edits").
 - **Warnings do not disable Run** (spec 1: "Errors block a run. Warnings do not").
 - **If the service refuses the run** with 422 (errors appeared since the last validation) or E172 (target unavailable), the issues go into the problems list and a one-line notice says the run did not start.
+
+- **Run options** (#1064). A button after Run, "Run options", opens the experiment, the fidelity and "Run on", each only where the domain has it (a plan has "Run on" alone, and a line that says it runs on this computer while there is no remote host); it closes with Escape, with a press outside it, as the focus leaves it, or by its button, and Escape gives the focus back. It is a caret of one size; what is not as usual (an experiment other than the default, a sketch, a remote host) stands in words before Undo, "Next run: rush, Sketch", so that no button moves.
+
+## Panes over the drawing
+
+The drawing has the whole screen and the panes lie over it (#1064); a plan and the outline have it too, but what they show with it takes its own room, since it would cover their rows. On a model drawn as a graph no pane that opens, closes or is resized changes the drawing's size.
+
+| Pane | Shown | Pointer | Keyboard |
+| --- | --- | --- | --- |
+| Block types | Always, as a strip of icons; the outline and the plan have none | "Show names" opens it to the filter, Kind, Order and names; the choice is remembered | F6 to it, arrows through the types, Enter adds; Tab to "Show names" |
+| Side panel, the selection | While something is selected, in a lesson and in a review | Select an item; Close, or a click on the empty canvas, clears the selection | Enter on an item; F6 to the panel; Escape clears the selection |
+| Side panel, the model | On demand | The project's name in the top bar, again to close | Tab to the name, Enter; Escape closes it and gives the focus back |
+| Problems list | While it has an entry: an error, a warning or a setting to fill in (#600) | As before | F6 to it, or "N errors" beside Run |
+| Minimap | While part of the drawing is outside a view the user did not fit whole | Click or drag | Not needed: the arrow keys pan |
+
+- **A selected or focused item is never left under a pane** (WCAG 2.2 success criterion 2.4.11). When a pane lies over it, the view moves sideways, or up or down, by just enough, at the same zoom, once the pointer is up; when the panel closes and the user has not moved the view since, it moves back.
+- **The panes keep clear of each other.** The notices, the zoom controls, the answer card and the problems list lie between the strip and the side panel, and narrow with them. The answer card stands above the problems list.
 
 ## Renaming
 
@@ -192,7 +213,7 @@ Added from the AI persona walkthroughs (`docs/research/spec-3-persona-walkthroug
 - **Edits sent, in one batch and one undo step:** `set_parameter` creating a parameter (named from the block and setting, such as `till_service_mean`, with the current value), `set_setting` linking the field to it (`{"$param": "..."}`), with `path` naming the field itself; for a distribution that is the field inside it, such as `/service/mean`, so the `dist` and its other fields stay as they are, and `set_scenario` on the selected experiment adding a scenario that sets the parameter to the tried value. If the field is already linked to a parameter, only the scenario is added.
 - **Keeping the baseline.** If the selected experiment has no scenarios of its own, it is running the implicit `default` scenario (spec 1 "Experiments"), and adding the tried option would replace it. So the same batch first adds a `set_scenario` with id `baseline`, an empty `set` and the name "Current model". If `baseline` is already taken, it uses `baseline_2`, then `baseline_3`. `default` is reserved and never used. The comparison then always has the current model on one side.
 - **Result:** the field shows "Uses parameter `till_service_mean`", and the Experiment screen lists the new option beside the others. The user never has to learn the word "parameter" to compare two options.
-- **As built (AKS-120; spec 3 "Canvas behaviour", Try a change).** "Try a change" is a link under each number or time field of the side panel (a distribution's fields too); its form asks "What value do you want to try?" (filled with the value now) and "Name for the option", and "Add the option" sends the one batch above to the experiment chosen in the top bar. The parameter's type is `quantity` for a time, `integer` for a whole-number setting and `number` otherwise; the option's id is its name made an identifier ("Faster coffee machine" is `faster_coffee_machine`, with `_2` when taken). The field then shows "= till_service_mean", as any field linked to a parameter does. The form is a draft: it closes whenever the model shown changes, and while a write awaits its answer "Add the option" is refused with the wait notice. With no experiment the form says so and sends nothing. The Experiment screen shows the options as rows of its scenarios table, a column per parameter.
+- **As built (AKS-120; spec 3 "Canvas behaviour", Try a change).** "Try a change" is a link under each number or time field of the side panel (a distribution's fields too); its form asks "What value do you want to try?" (filled with the value now) and "Name for the option", and "Add the option" sends the one batch above to the experiment chosen under "Run options". The parameter's type is `quantity` for a time, `integer` for a whole-number setting and `number` otherwise; the option's id is its name made an identifier ("Faster coffee machine" is `faster_coffee_machine`, with `_2` when taken). The field then shows "= till_service_mean", as any field linked to a parameter does. The form is a draft: it closes whenever the model shown changes, and while a write awaits its answer "Add the option" is refused with the wait notice. With no experiment the form says so and sends nothing. The Experiment screen shows the options as rows of its scenarios table, a column per parameter.
 
 ## Context menu
 
@@ -247,6 +268,7 @@ Layout: `wireframes/12-outline.svg`. The outline itself is read-only: no row or 
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
 | Select a row | Click it, or a name that links to it, or its problem in the problems list | Tab to it, Enter |
+| Let the row go, and close its details (#1064) | Close in the details | Escape, on the rows or in the details |
 | Run, Undo, Redo, review an outside change | As on every canvas | Same |
 
 ## Learn mode on the canvas

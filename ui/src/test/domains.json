@@ -1,0 +1,96 @@
+{
+  "process": {
+    "name": "process",
+    "words": "process",
+    "engine": "simpy",
+    "component_types": [
+      "source",
+      "server",
+      "delay",
+      "branch",
+      "queue",
+      "batch",
+      "unbatch",
+      "assemble",
+      "store",
+      "resource_pool",
+      "schedule",
+      "failure",
+      "sink"
+    ],
+    "experiment_kind": {
+      "new": {
+        "length": "8 h",
+        "warmup": "0 s",
+        "replications": 30
+      },
+      "stepped": false,
+      "deterministic": false,
+      "search": true
+    },
+    "keys": ["components", "connections", "experiments", "parameters", "objectives", "constraints"],
+    "model_measures": ["wip.mean", "wip.start", "wip.end"]
+  },
+  "optimization": {
+    "name": "optimization",
+    "words": "optimization",
+    "engine": "highs",
+    "component_types": [],
+    "experiment_kind": null,
+    "keys": [
+      "variables",
+      "objective",
+      "parameters",
+      "constraints",
+      "sets",
+      "tables",
+      "trade_off",
+      "solver"
+    ],
+    "model_measures": []
+  },
+  "system_dynamics": {
+    "name": "system_dynamics",
+    "words": "system dynamics",
+    "engine": "pysd",
+    "component_types": ["stock", "flow", "auxiliary"],
+    "experiment_kind": {
+      "new": {
+        "length": "100 d",
+        "time_step": "0.25 d"
+      },
+      "stepped": true,
+      "deterministic": true,
+      "search": false
+    },
+    "keys": ["components", "experiments", "time_unit", "parameters", "objectives", "constraints"],
+    "model_measures": []
+  },
+  "agent": {
+    "name": "agent",
+    "words": "agent",
+    "engine": "mesa",
+    "component_types": ["population", "transition"],
+    "experiment_kind": {
+      "new": {
+        "length": "100 d",
+        "time_step": "1 d",
+        "replications": 30
+      },
+      "stepped": true,
+      "deterministic": false,
+      "search": false
+    },
+    "keys": ["components", "experiments", "parameters", "objectives", "constraints"],
+    "model_measures": []
+  },
+  "routing": {
+    "name": "routing",
+    "words": "routing",
+    "engine": "pyvrp",
+    "component_types": ["depot", "stop", "vehicle"],
+    "experiment_kind": null,
+    "keys": ["components", "parameters"],
+    "model_measures": []
+  }
+}

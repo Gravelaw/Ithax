@@ -4,7 +4,7 @@ import { issue } from "../test/fakes";
 import { LOST_CONTACT, ServiceProblem } from "./ServiceProblem";
 
 describe("ServiceProblem", () => {
-  it("shows each issue as the service wrote it", () => {
+  it("shows each issue in the interface's words, and the service's own under Details", () => {
     render(
       <ServiceProblem
         result={{
@@ -19,10 +19,14 @@ describe("ServiceProblem", () => {
       />,
     );
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("E184 The request field 'name' is empty.");
-    expect(alert).toHaveTextContent("Give it a name.");
-    expect(alert).toHaveTextContent("at /name");
-    expect(alert).toHaveTextContent("E186 The folder is not empty.");
+    const shown = [...alert.querySelectorAll("li")].map((item) => item.textContent);
+    expect(shown).toEqual([
+      "Name is empty.Fill it in.DetailsE184 at /nameThe request field 'name' is empty.Give it a name.",
+      "The folder is not empty.DetailsE186",
+    ]);
+    const [details] = screen.getAllByText("Details");
+    expect(details).toHaveAccessibleDescription("Name is empty.");
+    expect(details?.closest("details")).not.toHaveAttribute("open");
     expect(alert).not.toHaveTextContent("two problems");
   });
 
@@ -37,7 +41,7 @@ describe("ServiceProblem", () => {
         }}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("E185 There is no folder '/x'.");
+    expect(screen.getByRole("alert")).toHaveTextContent("There is no folder '/x'.DetailsE185");
   });
 
   it("says contact was lost when the service did not answer, and nothing when all is well", () => {

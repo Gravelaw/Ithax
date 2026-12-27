@@ -40,7 +40,7 @@ import {
 import { ConnectionLine } from "./ConnectionLine";
 import { addEdits, canLink, deleteEdits, linkEdits, planDelete } from "./edits";
 import { BlankCanvas, BlockLanding, Fidelity, LinkDialog } from "./parts";
-import { processBoxes } from "./places";
+import { processBoxes, SPREAD } from "./places";
 import { REFERENCE_STYLE, ReferenceEdge } from "./ReferenceEdge";
 import { type PortAt, roundOf, turnsOf } from "./routes";
 
@@ -76,7 +76,13 @@ function buildNodes(
         connected[to[1]] = [...(connected[to[1]] ?? []), connection.from];
     }
     const data: BlockData = {
-      ...itemData(component, byBlock.get(component.id) ?? [], marks.live.get(component.id), learn),
+      ...itemData(
+        component,
+        byBlock.get(component.id) ?? [],
+        marks.live.get(component.id),
+        learn,
+        model,
+      ),
       category: categoryOf(component.type),
       inputs: ports.inputs,
       outputs: ports.outputs,
@@ -260,6 +266,8 @@ export const processGraph: GraphNotation = {
   moves: movesIn,
   placesOf: ({ id }) => [{ id, words: "Position" }],
   sizeOf: () => BLOCK,
+  spread: SPREAD,
+  leastText: 13,
   leadsTo: (model, component, types) =>
     portsOf(component, own(types, component.type)).outputs.length === 0
       ? null

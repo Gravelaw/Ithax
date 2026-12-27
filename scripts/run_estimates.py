@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.files import atomic_write
-from ithax.model.catalogue import DETERMINISTIC_DOMAINS
+from ithax.model.domain import domains
 from ithax.model.loading import load_document
 from ithax.runs.search import planned_replications
 from ithax.runs.targets import LocalTarget
@@ -174,7 +174,8 @@ def recorded(runs: Mapping[int, Sequence[Timed]]) -> dict[str, dict[str, Any]]:
 
 def measure_template(name: str, document: Mapping[str, Any], workers: int) -> dict[str, Any]:
     experiment = document["experiments"][0]["id"]
-    one = document.get("domain") in DETERMINISTIC_DOMAINS
+    domain = domains().get(document.get("domain", ""))
+    one = domain is not None and domain.deterministic
     counts = (1,) if one else COUNTS
     runs: dict[int, list[Timed]] = {count: [] for count in counts}
     # The counts in turn, so a slow minute of the machine falls on all of them.

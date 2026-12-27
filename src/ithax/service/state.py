@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from starlette.requests import HTTPConnection
 
 from ithax.engines.adapter import EngineAdapter
+from ithax.model.issues import Issue
 from ithax.service.config import ServiceConfig
 from ithax.service.data_store import DataStore
 from ithax.service.events import ProjectEvents
@@ -36,6 +37,8 @@ class ServiceState:
     hardware: Hardware
     tier: TierName
     adapters: Mapping[str, EngineAdapter]
+    #: Why each engine extension left out was refused (E103; #816).
+    engine_issues: tuple[Issue, ...]
     projects: ProjectRegistry
     models: ModelStore
     events: ProjectEvents

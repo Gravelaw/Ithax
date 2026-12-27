@@ -4,9 +4,11 @@
  *
  * This is the one place that names a domain. Every screen asks `notationOf` for what it needs
  * to know, and none compares `model.domain` with a name (`domainNames.test.ts`). A domain
- * that is not listed gets the fallback, so an engine installed later is never shown as
- * another domain's model.
+ * that is not listed gets the fallback, which reads the service's description of it
+ * (`learnDomains`; issue 604), so an engine installed later is never shown as another domain's
+ * model.
  */
+import type { Component, DomainDescription } from "../../api/types";
 import { own, record } from "../own";
 
 /** The part of the Canvas that draws the model; `CanvasScreen.tsx` has one screen for each. */
@@ -30,15 +32,30 @@ export interface Notation {
   /** Whether a run goes by a fixed `time_step` (spec 5 "Stepped domains"): its experiments
    *  hold one, and no `search`. */
   stepped: boolean;
+  /** Whether an experiment may hold a `search` (spec 2). */
+  searches: boolean;
+  /** Which of `objectives` and `constraints`, on what a run measures, the model may hold. */
+  goals: readonly string[];
+  /** Whether a run may be sent to a target: a chain takes none. */
+  hasTarget: boolean;
   /** Whether the model holds a `time_unit`, the unit of time in its expressions (spec 5). */
   hasTimeUnit: boolean;
   /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
   wholeModelMeasures: boolean;
+  /** The measures over time that a component adds to what the model is about, for the chart that
+   * opens its results, each with the state of the component it counts, or `null` where it is the
+   * component's own value (issue 595). */
+  states?: (component: Component) => { measure: string; state: string | null }[];
 }
+
+const GOALS = ["objectives", "constraints"] as const;
 
 const shared = {
   noExperiments: null,
   stepped: false,
+  searches: false,
+  goals: [],
+  hasTarget: true,
   hasTimeUnit: false,
   wholeModelMeasures: false,
 } as const;
@@ -65,6 +82,8 @@ export const NOTATIONS: readonly Notation[] = [
     canvas: "blocks",
     offer: { label: "Process (flows and queues)", hint: "Items move through steps." },
     nouns: COMPONENT_NOUNS,
+    searches: true,
+    goals: GOALS,
     wholeModelMeasures: true,
   },
   {
@@ -89,8 +108,10 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Stocks and flows", hint: "Amounts fill and drain over time." },
     first: "stock",
     stepped: true,
+    goals: GOALS,
     hasTimeUnit: true,
     nouns: ITEM_NOUNS,
+    states: ({ id, type }) => (type === "stock" ? [{ measure: `${id}.value`, state: null }] : []),
   },
   {
     ...shared,
@@ -100,33 +121,110 @@ export const NOTATIONS: readonly Notation[] = [
     offer: { label: "Agents (people and states)", hint: "People change from state to state." },
     first: "population",
     stepped: true,
+    goals: GOALS,
     nouns: ITEM_NOUNS,
+    states: ({ id, type, params }) => {
+      const states = type === "population" ? own(params, "states") : null;
+      if (!Array.isArray(states)) return [];
+      return states.flatMap((state) =>
+        typeof state === "string" ? [{ measure: `${id}.${state}`, state }] : [],
+      );
+    },
+  },
+  {
+    // Not offered yet: a new one could not be filled in (issue 627).
+    ...shared,
+    domain: "routing",
+    words: "routing",
+    canvas: "outline",
+    nouns: nouns({ components: "item", parameters: "parameter" }),
+    noExperiments:
+      "A routing model has no experiments: it is solved once, so it has no run length, repeat " +
+      "runs or scenarios.",
   },
   {
     ...shared,
     domain: "chain",
     words: "chain",
     canvas: "outline",
+    hasTarget: false,
     nouns: nouns({ models: "model", links: "link" }),
     noExperiments:
       "A chain has no experiments of its own: each of its models names the one it runs.",
   },
 ];
 
-/** The domains whose run has one replication (`ithax.model.catalogue.DETERMINISTIC_DOMAINS`,
+/** The domains whose run has one replication (`Domain.deterministic` in `ithax.model.domain`,
  * held equal by `tests/runs/test_search_run_counts.py`; spec 5): `replications` is not
  * allowed in them. */
 export const DETERMINISTIC_DOMAINS: readonly string[] = ["system_dynamics"];
 
 /** Whether every run of a model of this domain gives the same numbers. */
 export function isDeterministic(domain: unknown): boolean {
-  return DETERMINISTIC_DOMAINS.includes(notationOf(domain).domain);
+  const name = notationOf(domain).domain;
+  return DETERMINISTIC_DOMAINS.includes(name) || howItRuns(name)?.deterministic === true;
 }
 
-/** A domain without a notation: read-only, and called by its own name. */
+/** The domains, as the service describes them. */
+let described: Readonly<Record<string, DomainDescription>> = record();
+
+/** Keeps what `GET /v1/schema` says of the domains that an installed engine runs. */
+export function learnDomains(domains: Record<string, DomainDescription> | undefined): void {
+  described = Object.assign(record<DomainDescription>(), domains);
+}
+
+function hasNotation(name: string): boolean {
+  return NOTATIONS.some(({ domain }) => domain === name);
+}
+
+/** Whether a screen for a model of `domain` waits for the service's description of it. */
+export function isUnfamiliar(domain: unknown): boolean {
+  return typeof domain === "string" && !hasNotation(domain) && !Object.hasOwn(described, domain);
+}
+
+/** The engine that runs a model of `domain` that names none; `undefined` when not known. */
+export function defaultEngine(domain: unknown): string | undefined {
+  return own<DomainDescription>(described, String(domain ?? "process"))?.engine;
+}
+
+/** The domains a new empty project may have: those with a notation, then the others. */
+export function offeredDomains(): { domain: string; label: string; hint: string }[] {
+  const known = NOTATIONS.flatMap(({ domain, offer }) => (offer ? [{ domain, ...offer }] : []));
+  const added = Object.values(described).filter(({ name }) => !hasNotation(name));
+  const others = added.map(({ name, words }) => ({
+    domain: name,
+    label: words.charAt(0).toUpperCase() + words.slice(1),
+    hint: "From an installed extension. The Canvas lists its parts and cannot change them yet.",
+  }));
+  return [...known, ...others];
+}
+
+/** How the experiments of a domain without a notation run: `null` when it has none, and
+ * `undefined` before the service has said. */
+function howItRuns(domain: string): DomainDescription["experiment_kind"] | undefined {
+  return own<DomainDescription>(described, domain)?.experiment_kind;
+}
+
+/** A domain without a notation: read-only, and as the service describes it once that is read. */
 function fallback(domain: string): Notation {
-  const words = domain.replaceAll("_", " ");
-  return { ...shared, domain, words, canvas: "outline", nouns: COMPONENT_NOUNS };
+  const other = own<DomainDescription>(described, domain);
+  const runs = howItRuns(domain);
+  return {
+    ...shared,
+    domain,
+    words: other?.words ?? domain.replaceAll("_", " "),
+    canvas: "outline",
+    nouns: COMPONENT_NOUNS,
+    noExperiments:
+      runs === null
+        ? "A model of this kind has no experiments: it is solved once, as it is written."
+        : null,
+    stepped: runs?.stepped ?? false,
+    searches: runs?.search ?? false,
+    goals: runs ? GOALS.filter((key) => other?.keys.includes(key)) : [],
+    hasTimeUnit: other?.keys.includes("time_unit") ?? false,
+    wholeModelMeasures: (other?.model_measures.length ?? 0) > 0,
+  };
 }
 
 /** The notation of a model's `domain`; a model without one is a `process` model (spec 1). */

@@ -1,12 +1,14 @@
 import { ReactFlowProvider } from "@xyflow/react";
-import { useEffect, useState } from "react";
-import type { ApiClient, ApiResult } from "../api/client";
-import type { Project, SchemaBody } from "../api/types";
+import { useEffect } from "react";
+import type { ApiClient } from "../api/client";
+import type { Project } from "../api/types";
 import type { Route } from "../app/router";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
+import { IssueModel } from "../issues/IssueText";
 import { useSettings } from "../settings/SettingsContext";
 import { GraphCanvas } from "./graph/GraphCanvas";
+import { useSchema } from "./ModelFrame";
 import { agentsGraph } from "./notations/agents/graph";
 import { PlanScreen } from "./notations/plan/PlanScreen";
 import { processGraph } from "./notations/process/graph";
@@ -23,6 +25,8 @@ type CanvasProps = {
   /** The top bar's slot for the save state, undo, redo and Run. */
   toolbar: HTMLElement | null;
   onGo: (route: Route) => void;
+  /** Whether a graph starts with the model's facts and parameters shown. */
+  showsModel?: boolean;
 };
 
 /** The graphs, by the registry's kinds that are drawn as one. */
@@ -43,21 +47,13 @@ export function CanvasScreen(props: CanvasProps) {
   );
 }
 
-function useSchema(client: ApiClient): ApiResult<SchemaBody> | null {
-  const [schema, setSchema] = useState<ApiResult<SchemaBody> | null>(null);
-  useEffect(() => {
-    let live = true;
-    void client.getSchema().then((result) => {
-      if (live) setSchema(result);
-    });
-    return () => {
-      live = false;
-    };
-  }, [client]);
-  return schema;
-}
-
-function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { project: Project }) {
+function ProjectCanvas({
+  client,
+  project,
+  toolbar,
+  onGo,
+  showsModel = false,
+}: CanvasProps & { project: Project }) {
   const { settings } = useSettings();
   const [state, session] = useSession(client, project.id, undoSteps(settings));
   const schema = useSchema(client);
@@ -90,15 +86,17 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
   const { canvas } = notationOf(state.model.domain);
   if (canvas === "plan") {
     return (
-      <PlanScreen
-        client={client}
-        project={project}
-        toolbar={toolbar}
-        onGo={onGo}
-        state={state}
-        model={state.model}
-        session={session}
-      />
+      <IssueModel.Provider value={state.model}>
+        <PlanScreen
+          client={client}
+          project={project}
+          toolbar={toolbar}
+          onGo={onGo}
+          state={state}
+          model={state.model}
+          session={session}
+        />
+      </IssueModel.Provider>
     );
   }
   const types = schema.data["x-component-types"] ?? {};
@@ -117,17 +115,20 @@ function ProjectCanvas({ client, project, toolbar, onGo }: CanvasProps & { proje
     );
   }
   return (
-    <GraphCanvas
-      key={canvas}
-      graph={GRAPHS[canvas]}
-      client={client}
-      project={project}
-      toolbar={toolbar}
-      onGo={onGo}
-      state={state}
-      model={state.model}
-      session={session}
-      types={types}
-    />
+    <IssueModel.Provider value={state.model}>
+      <GraphCanvas
+        key={canvas}
+        graph={GRAPHS[canvas]}
+        client={client}
+        project={project}
+        toolbar={toolbar}
+        onGo={onGo}
+        state={state}
+        model={state.model}
+        session={session}
+        types={types}
+        showsModel={showsModel}
+      />
+    </IssueModel.Provider>
   );
 }

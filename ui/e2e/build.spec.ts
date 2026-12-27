@@ -96,6 +96,13 @@ logged(
     await page.getByRole("heading", { name: "Parameters" }).click();
     await settled(page);
     await expect(tills.getByRole("textbox", { name: "Value" })).toHaveValue("2");
+    // It started so once: a panel the user closed stays closed on coming back.
+    await page.getByRole("button", { name: "Close the side panel" }).click();
+    const rail = page.getByRole("navigation", { name: "Screens" });
+    await rail.getByRole("button", { name: "Settings" }).click();
+    await rail.getByRole("button", { name: "Model" }).click();
+    await settled(page);
+    await expect(page.locator(".side-sheet")).toBeHidden();
 
     // Only the parameter changed.
     const stored = (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
@@ -117,7 +124,7 @@ logged(
     expect((await service.api("GET", `/v1/projects/${pid}/data`)).body).toEqual([]);
 
     // Run, follow it to Done, then Results.
-    const run = page.getByRole("banner").getByRole("button", { name: "Run" });
+    const run = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
     await expect(run).not.toHaveAttribute("aria-disabled", "true");
     await run.click();
     await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();

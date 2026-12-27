@@ -74,6 +74,7 @@ One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart 
 | Bar | Solid series colour, no gradient, 4 px corners at the value end. A plan's chart draws the largest decisions that fit in 32 rem and says how many it left out (#693). A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
 | Reference line | Dashed `text-muted`, always labelled |
 | Limits of a control chart | As a reference line, a step where they change from point to point; one that stops before the last point has no word at its end, and the tooltip and the table name it; a point that signals has a larger diamond of the second series colour over its dot, named in the legend (#951) |
+| Routes on a plane | One scale both ways and no axes. A line for each route through its stops, a dot each, in the four series colours in turn, so the route's number stands in a ring at the stop furthest from its start; depots are squares in `text`. Names beside the stops up to 25 of them, where the plot is wide enough (440 px). The tooltip is that of the mark under the pointer, and the whole route lights up (#627) |
 | Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats a row of the table, never the only copy, so the table is the keyboard's way to it |
 | Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row. In a chart it is the row the tooltip says: the nearest along the axis. The focused row is lit again when the pointer leaves |
 | Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change, nor with Reduced or Off |
@@ -233,9 +234,9 @@ Fonts are bundled with the app and never downloaded at run time (owner review ch
 | --- | --- | --- | --- | --- | --- |
 | Title | Bricolage Grotesque | 24 px | 700 | 32 px | Screen titles, the results headline card, first-start notice heading |
 | Heading | Bricolage Grotesque | 20 px | 650 | 28 px | Panel and section headings |
-| Subheading | Atkinson Hyperlegible Next | 16 px | 700 | 24 px | Card titles, block-type names in the palette |
-| Body | Atkinson Hyperlegible Next | 14 px | 400 | 21 px | Forms, lists, findings, block titles (700) |
-| Small | Atkinson Hyperlegible Next | 12 px | 400 | 18 px | Block type line, port and line labels, results footer, table notes |
+| Subheading | Atkinson Hyperlegible Next | 16 px | 700 | 24 px | Card titles, block-type names in the palette, block titles |
+| Body | Atkinson Hyperlegible Next | 14 px | 400 | 21 px | Forms, lists, findings |
+| Small | Atkinson Hyperlegible Next | 12 px | 400 | 18 px | Results footer, table notes; at 13 px in a process drawing: block type line, port and line labels, chips |
 | Mono | JetBrains Mono | 13 px | 400 | 20 px | Component ids, run ids. Metric names are shown in words, the component's id then its statistic ("till: average wait"), with the name (`till.wait.mean`) on hover (#91, 2026-11-15) |
 
 - **Why these.** Bricolage Grotesque gives headings character without hurting reading. Atkinson Hyperlegible Next was designed for readers with low vision; its I, l and 1, and O and 0, are clearly different, which matters for ids such as `till_1`. JetBrains Mono lines up digits and separates similar characters.
@@ -268,33 +269,41 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Radius:** 8 px for controls, 14 px for work blocks and cards, full (pill) for primary buttons, chips and flow blocks.
 - **Elevation:** three levels, in `tokens.json` under `elevation`. *Raised* (cards, docked panels), *overlay* (menus, tooltips, the side panel when it lies over the canvas, notices over content) and *dialog*. In the dark theme overlay and dialog also have a 1 px `border` edge, since a shadow barely shows there. A page's background is `canvas` and its cards are `surface`, so a card separates by colour as well as shadow. No blur or glass effect: it costs frames on Linux and its text has no fixed contrast.
 - **Depth:** panels and cards sit on soft shadows instead of grey divider lines (light: `0 1px 2px` and `0 4px 14px` of `text` at 8 to 10%; dark: black at 35 to 40%). Dialogs sit on the scrim in `tokens.json` under `elevation`.
-- **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the side panel becomes an overlay that opens on selection, closes with its Close button and opens on the model's parameters from "Show the panel" in the top bar; the palette narrows to 11 rem. "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
+- **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the panes over the drawing have their smallest sizes (below). "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 - **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
+
+The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). A model drawn as a graph has the regions below. A plan and the outline are read in rows, which nothing should cover: they have all but the rail and the top bar, and what else they show takes its own room (the problems list and the answer card under them, a lesson or the details of the row selected beside them). On this screen:
+
+- **Below 64 rem** of the text size nothing changes place, since nothing docks. The side panel is as wide as its smallest size, or as the drawing less the strip where that is less; the answer card's buttons go under its text where the two do not fit side by side; the names of the block types close again once a type is chosen. The project's name opens the panel on the model.
+- **What gives way.** The answer card stands above the problems list when both are shown. The problems list takes at most half the drawing's height, each notice at most a third and the card at most half; each scrolls in itself, and the card's buttons stay in sight. Where they do not fit together the card and the list give up height first, and in a drawing under 17 rem high the card waits until the list is collapsed, and is then its buttons.
+- **The side panel** opens with a selection and closes with it, so it is not collapsed.
 
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | Home, the steps of the open project (Model, Data, Study, Results), then Calculators and Settings, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
-| Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, experiment selector, Run; what comes and goes stands before Undo, so that no button moves |
-| Palette | 208 px wide, resizable (Canvas screen only) | Block types in three groups, each with an icon disc, and a filter box |
+| Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, Run, "Run options" (a caret); "Next run: …" beside the save state when the next run is not as usual; what comes and goes stands before Undo, so that no button moves |
+| Drawing | All but the rail and the top bar: 1204 × 748 px, 88% of the window | The model; everything below lies over it, 16 px from its edges, at the *raised* level |
+| Block types | A strip 52 px wide; opened to names 208 px, resizable | One icon button a type, 40 px high, in three groups, with its name as accessible name and tooltip; opened, a filter box and each type with its icon disc and name |
+| Answer card | Along the bottom, as high as its text | After a run: the headline, the run and its option, "Hide the run", "See all results"; an `accent` stripe at the left |
 | Main area | The rest | The current screen |
-| Side panel | 320 px wide, right, resizable (Canvas screen only) | The selection's settings; or, when nothing is selected, the model's name, question, run length, key measure and last answer, then its parameters; or "Changes to review" |
-| Problems list | 160 px high, under the canvas, resizable; one line while there are none | Issues from the last validation |
+| Side panel, only while something is selected, or a lesson, a review or the model is open | 320 px wide, right, resizable (Canvas screen only) | The selection's settings; or, from the project's name, the model's name, question, run length, key measure and last answer, then its parameters; or "Changes to review" |
+| Problems list | 160 px high, resizable, over the bottom of the drawing; absent while there are none | Issues from the last validation |
 
 ### Panes
 
-Places are fixed and sizes are the user's. No pane docks elsewhere or floats. The canvas, and the middle column of Data and Experiment where the window allows it, keeps at least 24 rem: the side panel gives way first, then the palette, each down to its smallest, and has its size again when there is room.
+Places are fixed and sizes are the user's. No pane docks elsewhere or floats; on the Model screen every pane lies over the drawing at its fixed place (#1064). The middle column of Data and Experiment keeps at least 24 rem where the window allows it: a pane beside it gives way down to its smallest, and has its size again when there is room.
 
 | Pane | Default | Smallest | Largest | Collapses |
 | --- | --- | --- | --- | --- |
-| Palette | 13 rem | 11 rem | 20 rem | Yes |
-| Side panel | 20 rem | 17 rem | 30 rem | Yes; an overlay below 64 rem, as today |
-| Problems list | 10 rem | 6 rem | Half the centre column | Yes; one line, with no controls, while there are none |
+| Palette, opened to names | 13 rem | 11 rem | 20 rem | Yes, to the strip of icons, as it is at first ("Show names", "Hide names") |
+| Side panel | 20 rem | 17 rem | 30 rem | No: it opens and closes with what it shows |
+| Problems list | 10 rem | 6 rem | Half the centre column | Yes; it is absent while there are none |
 | Data: fit pane | 24 rem | 20 rem | 36 rem | No |
 | Experiment: search pane | 22 rem | 18 rem | 34 rem | Yes |
 
 - **Divider:** drawn 1 px, takes the pointer over 8 px, turns `accent` on hover, focus and drag. Drag resizes with no transition; past half the smallest size it collapses; a double-click restores the default; Escape during a drag puts it back.
 - **Without dragging:** each pane's header has a size menu (Narrow, Standard, Wide; Short, Standard, Tall for the problems list), and Collapse where the table says the pane collapses. The divider follows the ARIA window splitter pattern: arrows 1 rem, Shift with an arrow 4 rem, Home and End the limits, Enter collapses and restores.
-- **Collapsed,** a pane leaves its heading and an Expand button in its place, and keeps what was typed in it. A new selection does not open a collapsed side panel; a chosen problem, F2, the review list and a lesson's start do, and "N errors" beside Run opens the problems list.
+- **Collapsed,** a pane leaves its heading and an Expand button in its place, and keeps what was typed in it. "N errors" beside Run opens the problems list.
 - **Below 64 rem** a pane has no divider and no size menu; the palette and the search pane still collapse. Where the columns stack, a pane is as tall as what it holds.
 - **Remembered** per user in `settings.json`, in `rem`, never in the model (spec 3 "Service rules", Panes). Settings has "Reset layout".
 
@@ -344,9 +353,9 @@ A block draws one model component (spec 1 "Components and ports"). Each category
  [ (icon) Baristas         >       tag, dashed: resource
 ```
 
-- **Size.** About 176 × 64 px at 100% zoom; a `branch` with more than two routes grows by 20 px per extra route, and one whose routes have names longer than five characters by up to 24 px in width.
+- **Size.** 211 × 96 px at 100% zoom, with the title at 16 px, the type line at 13 px and a line for the block's own result (#1064). The places in a model file are for blocks of 176 × 64 px and stay as they are: the drawing spreads them by 1.2 across and 1.5 down. A `branch` with more than two routes grows by 30 px per extra route, and one whose routes have names longer than five characters by up to 24 px in width.
 - **Icon disc.** A 34 px circle at the left, filled with the category colour at 18% and holding the block's duotone icon in the category colour.
-- **Title.** The component's `label` when it has one, otherwise its `id` (Body, 700). When a label is shown, the id appears in Mono in the type line.
+- **Title.** The component's `label` when it has one, otherwise its `id` (Subheading). When a label is shown, the id appears in Mono in the type line.
 - **Type line.** The type in words and one key setting: "Server · capacity = tills", "Source · every 2 min" (#91), "Branch · shortest queue".
 - **Resource blocks each look different** (owner review choice 3): `resource_pool` shows a people icon and a count badge ("3 baristas"); `schedule` shows a calendar icon and a small strip of on and off hours; `failure` shows a wrench icon and a striped edge.
 
@@ -354,10 +363,10 @@ A block draws one model component (spec 1 "Components and ports"). Each category
 
 The canvas of a `process` model shows the project's newest finished run on the blocks, read from its `summary.json` (#269; `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`):
 
-- **Work blocks** show a ring with their busy share ("75%"), filled in proportion. On the block that the bottleneck finding names (spec 4) the ring is drawn in `error`, beside a "Bottleneck" chip with a warning icon.
-- **Queues and servers** show a chip with the average wait ("wait 4.5 min").
-- The marks stand in one row under the block, clear of its marks of review above it. From before a change of the model they are dashed, in `text-muted`.
-- A bar at the bottom right, above the overview, names the run shown ("Showing the run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), with its options and "Hide the run".
+- **Work blocks and pools** show a ring at the right with their busy share ("75%"), filled in proportion. On the block that the bottleneck finding names (spec 4) the ring is drawn in `error`, with a "Bottleneck" chip with a warning icon on the block's top edge.
+- **Queues and servers** show the average wait under their text ("average wait 4.5 min"), and a source and a sink the mean number of items ("2,880 arrived", "2,879 went out").
+- The marks stand inside the block (#1064). From before a change of the model they are in `text-muted`, and the chip is dashed.
+- **The answer card** (#1064), for every model drawn as a graph: the headline of Results as an H2, after the run's warnings; in Small the run ("Run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), its option where it has several and the choice changes what is shown; and the buttons "Hide the run" (secondary) and "See all results" (primary). It says only what a finding or a warning says. Hidden, it is one button at the bottom right, "Show the last run".
 - **Flow lines** with items moving along them (see "Motion"), and "Pause flow" with them, are not built.
 
 ### Block states
@@ -365,11 +374,12 @@ The canvas of a `process` model shows the project's newest finished run on the b
 | State | Shown by |
 | --- | --- |
 | Default | Outline as in the category table |
-| Hover | Outline 2 px |
+| Hover | The outline in `border-strong` and 1 px thicker, outwards so that nothing in the block moves; a dashed one only changes its colour |
 | Selected | 2.5 px `accent` outline, 3 px offset |
 | Keyboard focus | 2 px `focus` ring, 2 px outside the outline (with selection both show) |
-| Error | 2 px `error` outline and a 20 px round badge at the top right with "!" and the number of errors |
-| Warning (no errors) | A 20 px triangular badge at the top right with "!" and the number of warnings |
+| Error | `error` outline, 1 px thicker outwards, and a 20 px round badge at the top right with "!" and the number of errors |
+| To fill in (no errors; #600) | A pill at the top right with a pencil and "To fill in", `border-strong` on `surface`; after a press of Run the pill and the outline are in `error` |
+| Warning (nothing else) | A 20 px triangular badge at the top right with "!" and the number of warnings |
 | Learn highlight | 3 px `learn` ring and a tag above the block, "Step 2 of 5" |
 | Review: added | Dashed 2 px `success` box around the block and an "Added" chip |
 | Review: changed | Dashed 2 px `accent` box and a "Changed" chip; changed fields marked in the side panel with the old value beside the new |
@@ -464,8 +474,7 @@ Found by the design seat on 2026-12-26 (`docs/research/council-2026-12-26/ux.md`
 - A field for a time does not take a unit that is typed in it (#597).
 - Titles are not hidden below 50% zoom (#850).
 
-A larger change of the Model screen, with the drawing at about 88% of the window, is decided and planned in M21c
-(#1064; `docs/decisions/2026-12-26-the-drawing-takes-the-window.md`; mock in `preview/model-screen.html`).
+A larger change of the Model screen, with the drawing at about 88% of the window, waits for the owner.
 
 ## Changes
 
@@ -486,3 +495,7 @@ A larger change of the Model screen, with the drawing at about 88% of the window
 - 2026-12-25: "Notation styles" for stocks, flows, populations, states and transitions (#579); built with #585 and #586.
 - 2026-12-25: "Limits of a control chart" in the chart theme (#951).
 - 2026-12-26: the last run is shown on the canvas, and Results has a strip of the repeat runs (#269): "After a run" says what is built.
+- 2026-12-26: the Model screen's larger drawing is designed (#1064, #1030): what lies over the drawing, larger blocks with their own results, the answer card and a readable opening view; each part is marked until it is built.
+- 2026-12-26: on a drawn model the panes lie over the drawing, the block types are a strip, the side panel opens with what it shows, and the opening view stays readable (#1064, #1030).
+- 2026-12-27: "Routes on a plane" in the chart theme (#627).
+- 2026-12-27: a drawn model has all of it (#1064): the larger blocks hold their own results, and the answer card replaces the bar that named the run.

@@ -12,6 +12,7 @@
   ],
   "minutes": 20,
   "experiment": "base",
+  "key_measure": {"metric": "till.wait.mean", "words": "Customers wait … on average."},
   "origin": "Written for this project: the coffee shop (spec 1's example) with tills searched, as spec 2's machine-count benchmark (benchmarks/machine_count), with answers from Erlang C (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
   "exercise": {

@@ -10,12 +10,30 @@ import { timeseriesMetrics } from "./charts";
 import { metricWords, planNumber, UNDEFINED } from "./display";
 import { unitsOf } from "./measureUnits";
 import { goalOf } from "./Plan";
-import { type Block, makePdf, TEXT_WIDTH } from "./pdf";
+import { type Block, makePdf, type Picture, TEXT_WIDTH } from "./pdf";
 import { reportBlocks } from "./report";
-import { mainMeasures, type ReportChart, reportCharts, timeChart } from "./reportCharts";
+import {
+  mainMeasures,
+  type ReportChart,
+  reportCharts,
+  statesCharts,
+  timeChart,
+} from "./reportCharts";
 import { reportFaces } from "./reportFonts";
 import { FIRST_PAGE_OPTIONS, inputBlocks, modelledRows, type Ran } from "./reportInputs";
-import { dependsOnStep, footerOf, isPlan, noiseOf, scenariosOf, solutionOf } from "./summary";
+import { planTotals, routePlanOf } from "./routes";
+import { linePoints, MOST_STATES, mayHaveStates, readStates, statesOf } from "./states";
+import {
+  answerOf,
+  dependsOnStep,
+  footerOf,
+  isPlan,
+  isSimulation,
+  kindOf,
+  noiseOf,
+  scenariosOf,
+  solutionOf,
+} from "./summary";
 
 export interface Report {
   client: ApiClient;
@@ -41,23 +59,31 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
     model: answer.kind === "ok" ? answer.data.model : null,
     experiment: run.experiment_id,
   };
-  const drawn = async (chart: ReportChart, isFirst = false): Promise<Block[]> => {
-    const picture = await pictureOf(chart.draw, chart.rem, isColourBlindSafe);
-    const note = chart.note === null ? [] : [{ text: chart.note, size: 10, before: 2 }];
-    return [
-      { text: chart.title, size: 12, bold: true, before: 12, keep: true },
-      { ...picture, width: TEXT_WIDTH, before: 4, canShrink: isFirst, keep: chart.note !== null },
-      ...note,
-    ];
-  };
+  const drawn = async (chart: ReportChart, isFirst = false): Promise<Block[]> =>
+    chartBlocks(chart, await pictureOf(chart.draw, chart.rem, isColourBlindSafe), isFirst);
   const charts = reportCharts(summary, read?.kind === "ok" ? read.data : null);
-  if (charts.length === 0 && !isPlan(summary)) charts.push(...(await overTime(client, run.run_id)));
+  const states = ran.model === null || dependsOnStep(summary) ? [] : statesOf(ran.model);
+  const rest: Block[] = [];
+  const missing = (what: string) => rest.push({ text: `${what} here.`, size: 11, before: 4 });
+  if (ran.model === null && mayHaveStates(summary)) {
+    missing(
+      "The model that ran could not be read, so the chart of its stocks or states together is not",
+    );
+  }
+  if (states.length > 0) {
+    const rows = read?.kind === "ok" ? read.data : null;
+    const points = linePoints(summary, rows, Math.min(states.length, MOST_STATES));
+    const told = await readStates(client, run.run_id, states.slice(0, MOST_STATES), points);
+    if (told.kind === "ok") {
+      charts.unshift(...statesCharts(told.data, states, points, scenariosOf(summary)));
+    } else missing("The values over time could not be read, so their chart is not");
+  } else if (charts.length === 0 && isSimulation(summary)) {
+    charts.push(...(await overTime(client, run.run_id)));
+  }
   // Where the numbers hang on the simulation step the first page gives none (W212).
   const [first, ...others] = dependsOnStep(summary) ? [undefined, ...charts] : charts;
-  const rest: Block[] = [];
   if (read !== null && read.kind !== "ok") {
-    const text = "The repeat runs could not be read, so their chart is not here.";
-    rest.push({ text, size: 11, before: 4 });
+    missing("The repeat runs could not be read, so their chart is not");
   }
   for (const chart of others) if (chart !== undefined) rest.push(...(await drawn(chart)));
   const blocks = reportBlocks(summary, findings, issues, [
@@ -78,6 +104,20 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
   return { kind: "ok", status: 200, data: bytes };
 }
 
+/** A chart under its title, with its note, if it has one, on the same page. */
+export function chartBlocks(
+  { title, note }: ReportChart,
+  picture: Pick<Picture, "pixels" | "columns" | "lines">,
+  isFirst: boolean,
+): Block[] {
+  const notes = note === null ? [] : [{ text: note, size: 10, before: 2 }];
+  return [
+    { text: title, size: 12, bold: true, before: 12, keep: true },
+    { ...picture, width: TEXT_WIDTH, before: 4, canShrink: isFirst, keep: note !== null },
+    ...notes,
+  ];
+}
+
 /** The run's first value over time, as Results shows it first; none where it has no such table. */
 async function overTime(client: ApiClient, rid: string): Promise<ReportChart[]> {
   const names = await client.getTable(rid, "timeseries", { points: 1 });
@@ -92,6 +132,12 @@ export function mainNumbers({ summary, findings }: SummaryBody): Block[] {
   const heading = (text: string): Block => ({
     ...{ text, size: 14, bold: true, before: 12, keep: true },
   });
+  if (kindOf(summary) === "answer") {
+    const plan = routePlanOf(summary);
+    const answer = plan === null ? answerOf(summary) : planTotals(plan);
+    const rows = [...answer, ["Status", solutionOf(summary).status]];
+    return [heading("The answer"), { rows, before: 4 }];
+  }
   if (isPlan(summary)) {
     const solution = solutionOf(summary);
     const { objective, status } = solution;

@@ -1,26 +1,26 @@
 /**
  * What the side panel says of the model when nothing is selected (issue 845; spec 3 "Canvas
- * behaviour", The side panel): its name, its question, how long the experiment in the top bar
+ * behaviour", The side panel): its name, its question, how long the experiment chosen for Run
  * runs, the key measure and the answer of the last run that is done.
  *
  * The question is the model's description, of which the first sentence is shown and the rest on
- * asking. The key measure is the one a comparison's headline names first, until a template names
- * its own (`key_measure`, spec 4).
+ * asking. The key measure is the one the run's `answer` states (spec 4), a template's own first.
  */
-import { WarningIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, Run, SummaryBody } from "../api/types";
+import { startedRuns } from "../app/RunChip";
 import type { Route } from "../app/router";
 import { metricWords, whenText } from "../results/display";
-import { headline, keyMeasure, NO_FINDING } from "../results/report";
-import { warningsOf } from "../results/summary";
+import { headline, keyMeasure } from "../results/report";
+import { RunWarnings } from "./AnswerCard";
 import { shown } from "./model";
 import { own } from "./own";
 import { useRunFeed } from "./useSession";
 
 /** The last run that is done, with what it answered. */
 export interface LastAnswer {
+  /** The run the user started: a chain, whose answer is its last model's (issue 1027). */
   run: Run;
   body: SummaryBody;
 }
@@ -32,6 +32,9 @@ function endedLast(done: readonly Run[]): Run | undefined {
     undefined,
   );
 }
+
+/** The run whose summary is the answer of `run`: itself, or the run of a chain's last model. */
+const answersOf = (run: Run): string => run.chain?.members.at(-1)?.run_id ?? run.run_id;
 
 /** What is known of the project's `done` runs: "none" where no run is done, and `null` while it
  * is not known or could not be read. */
@@ -53,7 +56,7 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
   const { changes } = useRunFeed(client, pid);
   const [answer, setAnswer] = useState<LastAnswer | "none" | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
-  const held = answer === "none" ? undefined : answer?.run.run_id;
+  const held = answer === null || answer === "none" ? undefined : answersOf(answer.run);
   // The run and the revision that the answer shown was asked at.
   const asked = useRef({ run: "", revision });
   const latest = useRef(revision);
@@ -69,15 +72,27 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
       if (!open || listed.kind !== "ok") return;
       const done = listed.data.filter((each) => each.state === "done");
       setEnded(endedLast(done)?.run_id ?? "none");
-      const run = done.at(-1);
+      // A chain's models are runs too, and one of them is not the answer to what was asked.
+      const run = startedRuns(listed.data)
+        .filter(({ state }) => state === "done")
+        .at(-1);
       if (run === undefined) setAnswer("none");
-      if (run === undefined || run.run_id === held) return;
+      if (run === undefined) return;
+      if (answersOf(run) === held) {
+        // A chain that took its last model's run again is newer, with the same answer.
+        setAnswer((before) =>
+          before === null || before === "none" || before.run.run_id === run.run_id
+            ? before
+            : { ...before, run },
+        );
+        return;
+      }
       const before = latest.current;
-      const summary = await client.getSummary(run.run_id);
+      const summary = await client.getSummary(answersOf(run));
       if (!open) return;
       // An edit saved meanwhile is asked about below.
       if (summary.kind === "ok") {
-        asked.current = { run: run.run_id, revision: before };
+        asked.current = { run: answersOf(run), revision: before };
         setAnswer({ run, body: summary.data });
       } else setAnswer((before) => (before === "none" ? null : before));
     })();
@@ -101,7 +116,7 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
         return;
       }
       setAnswer((before) =>
-        before === null || before === "none" || before.run.run_id !== run
+        before === null || before === "none" || answersOf(before.run) !== run
           ? before
           : { ...before, body: { ...before.body, model_changed: summary.data.model_changed } },
       );
@@ -118,12 +133,6 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
 /** Text of the model file, which one edited by hand can hold as anything. */
 function textOf(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
-}
-
-/** What a run answered, in a line: Results' headline, or that nothing stands out. */
-function answerText({ body: { findings, summary } }: LastAnswer): string {
-  const text = headline(findings, summary);
-  return text === NO_FINDING ? "Nothing stands out." : text;
 }
 
 /** A description as its first sentence and the rest, which is empty where there is one. */
@@ -144,7 +153,7 @@ export function ModelAbout({
   model: Model;
   /** The project's name, for a model that has none. */
   fallback: string;
-  /** The experiment chosen in the top bar. */
+  /** The experiment chosen for Run. */
   experiment: Experiment | undefined;
   answer: LastAnswer | "none" | null;
   projectId: string;
@@ -154,8 +163,7 @@ export function ModelAbout({
   const [question, rest] = firstSentence(textOf(own(meta, "description")));
   const length = own(experiment, "length");
   const last = answer === "none" ? null : answer;
-  const warnings = last === null ? [] : warningsOf(last.body.summary);
-  const measure = last === null ? null : keyMeasure(last.body.summary);
+  const measure = last === null ? null : keyMeasure(last.body.summary, last.body.findings);
   return (
     <section className="panel-section model-about" aria-labelledby="model-heading">
       <h2 className="heading" id="model-heading">
@@ -187,16 +195,8 @@ export function ModelAbout({
         {answer === "none" ? <dd>None yet. Press Run to get one.</dd> : null}
         {last === null ? null : (
           <dd>
-            {warnings.map(({ code, path, message, hint }) => (
-              <p key={`${code} ${path} ${message}`} className="model-warning">
-                <WarningIcon aria-hidden="true" size={16} weight="fill" />
-                <span>
-                  <span className="mono">{code}</span> {message}
-                  {hint === null ? null : ` ${hint}`}
-                </span>
-              </p>
-            ))}
-            {answerText(last)}{" "}
+            <RunWarnings body={last.body} />
+            {headline(last.body.findings, last.body.summary)}{" "}
             <span className="muted">From the run of {whenText(last.run.created)}.</span>{" "}
             <button
               type="button"

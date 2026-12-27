@@ -18,7 +18,8 @@ import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import { type Change, changeKind } from "../../review";
 import type { RowKeys } from "../../rows";
-import { CommitInput, FieldIssues } from "../../SettingFields";
+import { CommitInput, FieldIssues, saidOf, unsetId } from "../../SettingFields";
+import { isToFillIn } from "../../toFillIn";
 import { type FieldName, type PlanRows, planField } from "../../waiting";
 import {
   addDecision,
@@ -41,6 +42,9 @@ import {
   textEdits,
   variablesOf,
 } from "./plan";
+
+/** The id of the button that adds a decision, where an empty plan starts. */
+export const ADD_DECISION = "add-decision";
 
 /** Builds one change's edits from the model shown; `null` or `[]` sends nothing. */
 export type Build = (model: Model) => Edit[] | null;
@@ -189,6 +193,7 @@ function Cell({
   edits,
   mono = true,
   blank,
+  asked,
 }: Place & {
   ctx: PlanContext;
   path: string;
@@ -197,7 +202,10 @@ function Cell({
   mono?: boolean;
   /** What an empty cell means, shown in it. */
   blank?: string;
+  /** The id of a mark that this cell answers too: a limit that counts no decision yet. */
+  asked?: string | undefined;
 }) {
+  const id = `plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`;
   const issues = at(ctx.issues, path);
   const field = planField(ctx.keys, path, label.replace(" (optional)", ""), rows);
   return (
@@ -207,13 +215,13 @@ function Cell({
       title={path.endsWith("/id") ? text(value) : undefined}
     >
       <CommitInput
-        id={`plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`}
+        id={id}
         value={text(value)}
         label={label}
         mono={mono}
         {...(blank === undefined ? {} : { placeholder: blank })}
         readOnly={ctx.readOnly}
-        invalid={issues.some((issue) => issue.severity === "error")}
+        said={saidOf(id, issues, ctx.model, asked)}
         keeps={field}
         onCommit={(typed) =>
           ctx.commit(field, typed, stepName(undo, typed), rows, (model, at) =>
@@ -221,7 +229,7 @@ function Cell({
           )
         }
       />
-      <FieldIssues issues={issues} />
+      <FieldIssues issues={issues} of={id} />
     </span>
   );
 }
@@ -251,17 +259,19 @@ function RemoveButton({
 }
 
 function AddButton({
+  id,
   label,
   onAdd,
   readOnly,
 }: {
+  id?: string;
   label: string;
   onAdd: () => void;
   readOnly: boolean;
 }) {
   const busy = useBusy();
   return (
-    <button type="button" className="secondary" {...lock(readOnly, busy)} onClick={onAdd}>
+    <button id={id} type="button" className="secondary" {...lock(readOnly, busy)} onClick={onAdd}>
       <PlusIcon aria-hidden="true" size={16} />
       {label}
     </button>
@@ -402,6 +412,7 @@ export function Decisions({ ctx }: { ctx: PlanContext }) {
         </table>
       </TableBox>
       <AddButton
+        id={ADD_DECISION}
         label="Add decision"
         readOnly={ctx.readOnly}
         onAdd={() => ctx.edit("add a decision", addDecision)}
@@ -664,6 +675,7 @@ function LimitRow({
   const id = text(item.id);
   const base = `/constraints/${index}`;
   const linear = linearOf(item);
+  const isAsked = at(ctx.issues, `${base}/linear`).some((issue) => isToFillIn(issue, ctx.model));
   const fields = [
     `${base}/id`,
     `${base}/op`,
@@ -693,6 +705,7 @@ function LimitRow({
               path={`${base}/linear${pointer([name])}`}
               label={`Coefficient of ${name} in ${id}`}
               value={own(linear, name)}
+              asked={isAsked ? unsetId(base) : undefined}
               rows={{ constraints: index, variables: decision }}
               undo={`set ${name} in ${id}`}
               edits={(model, value, at) =>
@@ -752,7 +765,7 @@ function LimitRow({
       {besides(ctx.issues, base, fields).length > 0 ? (
         <tr>
           <td colSpan={decisions.length + (ctx.readsAs ? 6 : 5)}>
-            <FieldIssues issues={besides(ctx.issues, base, fields)} />
+            <FieldIssues issues={besides(ctx.issues, base, fields)} of={base} />
           </td>
         </tr>
       ) : null}

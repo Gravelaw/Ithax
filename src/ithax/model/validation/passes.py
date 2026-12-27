@@ -1,23 +1,24 @@
 """The meaning pass as one table (#437): every group of checks, in the order it runs, and
-whether a model of a stepped domain (spec 5 ``system_dynamics``, ``agent``) runs it.
+whether a model of every domain runs it.
 
-A ``process`` or ``optimization`` model runs every row. A stepped model runs the rows
-marked ``APPLIED``; every other row gives the reason it does not apply, with the spec line
-that says so. A new group of checks is a new row here: ``tests/model/test_validation_passes.py``
-fails for a public ``*_issues`` function of ``ithax.model.validation`` that is in no row,
-and for an applied row that a stepped model does not run.
+A domain with ``every_check`` (``process``, ``optimization``) runs every row. A model of any
+other, a stepped one (spec 5) or an extension's, runs the rows marked ``APPLIED``; every other
+row gives the reason it does not apply, with the spec line that says so. A new group of checks
+is a new row here: ``tests/model/test_validation_passes.py`` fails for a public ``*_issues``
+function of ``ithax.model.validation`` that is in no row, and for an applied row that a
+stepped model does not run.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from ithax.model.data import DataIndex
+from ithax.model.domain import PRODUCT_DOMAINS, Check, Domain, domains
+from ithax.model.extensions import in_words
 from ithax.model.issues import Issue
 from ithax.model.model import Model
-from ithax.model.validation.agent_steps import agent_step_issues
-from ithax.model.validation.agents import agent_issues
 from ithax.model.validation.experiments import experiment_issues, metric_issues
 from ithax.model.validation.program import (
     bound_issues,
@@ -31,7 +32,6 @@ from ithax.model.validation.structure import (
     identifier_issues,
     setting_issues,
 )
-from ithax.model.validation.system_dynamics import system_dynamics_issues
 from ithax.model.validation.values import (
     data_issues,
     distribution_issues,
@@ -71,16 +71,67 @@ _NO_PROGRAM = "it reads an optimization model's program (spec 2), which a steppe
 @dataclass(frozen=True)
 class Pass:
     """One group of checks: its function's name, how to run it, ``APPLIED`` or the reason a
-    stepped model does not run it, and whether it reads the project's data index."""
+    stepped model does not run it, whether it reads the project's data index, and whether a
+    domain whose settings take distributions runs it all the same."""
 
     name: str
     check: Callable[[Model, DataIndex], list[Issue]]
     stepped: str
     reads_data: bool = False
+    reads_distributions: bool = False
+
+    def applies(self, domain: Domain) -> bool:
+        """Whether a model of ``domain`` runs it."""
+        return (
+            domain.every_check
+            or self.stepped == APPLIED
+            or (self.reads_distributions and domain.takes_distributions)
+        )
 
 
 def _row(check: Callable[[Model], list[Issue]], stepped: str) -> Pass:
     return Pass(check.__name__, lambda model, _data: check(model), stepped)
+
+
+def domain_issues(model: Model) -> list[Issue]:
+    """The domain's own checks (``Domain.checks``)."""
+    return _own(model, domains()[model.domain].checks)
+
+
+def domain_warnings(model: Model) -> list[Issue]:
+    """The domain's own warnings (``Domain.warnings``)."""
+    return _own(model, domains()[model.domain].warnings)
+
+
+def _own(model: Model, checks: Sequence[Check]) -> list[Issue]:
+    """What ``checks`` find. One of an extension that raises stops the model, not Ithax."""
+    own = model.domain in PRODUCT_DOMAINS
+    issues: list[Issue] = []
+    for check in checks:
+        try:
+            issues += check(model) if own else _issues_of(check(model))
+        except KeyboardInterrupt:  # the user's
+            raise
+        except BaseException as error:  # sys.exit() in a check, a panic in a Rust one
+            if own:
+                raise
+            issues.append(
+                Issue(
+                    "E104",
+                    None,
+                    "/domain",
+                    f"A check of the domain '{model.domain}' failed: {in_words(error)}.",
+                    "Update the package that brings the domain, and tell its author.",
+                )
+            )
+    return issues
+
+
+def _issues_of(found: object) -> list[Issue]:
+    """What an extension's check gave, when it is a list of issues; else ``TypeError``."""
+    if isinstance(found, list) and all(isinstance(issue, Issue) for issue in found):
+        return found
+    raise TypeError("it did not give a list of issues")
 
 
 PASSES: tuple[Pass, ...] = (
@@ -94,11 +145,21 @@ PASSES: tuple[Pass, ...] = (
     ),
     _row(parameter_issues, APPLIED),
     _row(reference_issues, APPLIED),
-    _row(system_dynamics_issues, APPLIED),
-    _row(agent_issues, APPLIED),
+    _row(domain_issues, APPLIED),
     _row(range_issues, APPLIED),
-    _row(distribution_issues, _NO_DISTRIBUTIONS),
-    Pass("data_issues", data_issues, _NO_DISTRIBUTIONS + " ('empirical' 'data')", reads_data=True),
+    Pass(
+        "distribution_issues",
+        lambda model, _data: distribution_issues(model),
+        _NO_DISTRIBUTIONS,
+        reads_distributions=True,
+    ),
+    Pass(
+        "data_issues",
+        data_issues,
+        _NO_DISTRIBUTIONS + " ('empirical' 'data')",
+        reads_data=True,
+        reads_distributions=True,
+    ),
     _row(experiment_issues, APPLIED),
     _row(metric_issues, APPLIED),
     _row(program_issues, _NO_PROGRAM),
@@ -116,7 +177,7 @@ PASSES: tuple[Pass, ...] = (
         "W204 is for a process model with no blocks (spec 1's W204 row; owner decision "
         "#188, option A)",
     ),
-    _row(agent_step_issues, APPLIED),
+    _row(domain_warnings, APPLIED),
     _row(unused_parameter_issues, APPLIED),
     _row(silent_source_issues, _NO_BLOCKS + "; W500 reads sources"),
     _row(unknown_attribute_issues, _NO_BLOCKS + "; W501 reads item attributes"),

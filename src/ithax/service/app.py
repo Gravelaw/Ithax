@@ -31,7 +31,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.routing import WebSocketRoute
 
 from ithax import __version__
-from ithax.engines.registry import installed_adapters
+from ithax.engines.registry import Discovery, installed
+from ithax.model.domain import installed as installed_domains
 from ithax.service import (
     calculators,
     data,
@@ -94,7 +95,8 @@ def create_app(config: ServiceConfig) -> FastAPI:
     """The service's application for ``config``."""
     hardware = config.hardware if config.hardware is not None else detect_hardware()
     lifetime = Lifetime(config.idle_timeout_s, config.clock)
-    adapters = installed_adapters() if config.adapters is None else config.adapters
+    engines = installed() if config.adapters is None else Discovery(config.adapters, ())
+    adapters = engines.adapters
     events = ProjectEvents()
     # A save a replay finishes is published as a write whose client is not known (#71).
     registry = ProjectRegistry(
@@ -110,6 +112,7 @@ def create_app(config: ServiceConfig) -> FastAPI:
         hardware=hardware,
         tier=tier,
         adapters=adapters,
+        engine_issues=(*installed_domains().issues, *engines.issues),
         projects=registry,
         models=model_store,
         events=events,
@@ -122,6 +125,7 @@ def create_app(config: ServiceConfig) -> FastAPI:
             settings=read_run_settings(config.config_dir),
             workers=tier_workers(tier, hardware.cores),
             config_dir=config.config_dir,
+            templates_dir=config.templates_dir,
         ),
         data=DataStore(model_store),
         settings=SettingsStore(config.config_dir, hardware),

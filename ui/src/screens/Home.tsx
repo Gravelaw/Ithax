@@ -291,6 +291,7 @@ export function Home({
       <Presence>
         {dialog === "new" ? (
           <NewProjectDialog
+            client={client}
             projects={actions.run}
             onCreated={actions.open}
             onCancel={() => setDialog(null)}

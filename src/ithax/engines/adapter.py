@@ -10,8 +10,8 @@ interface are defined here:
   "Engine licence rule");
 - ``Progress``: ``fraction`` from 0 to 1, a ``message``, and optionally the ``metrics`` of a
   replication that finished (``FinishedReplication``);
-- ``Results``: the tables an adapter collects, its warnings, and an optimization
-  adapter's ``solution`` (spec 1 "Division of labour").
+- ``Results``: the tables an adapter collects, its warnings, and the ``solution``
+  of a model solved once (spec 1 "Division of labour").
 
 ``CancelToken`` is supplied by the run target, never by the adapter: a
 ``multiprocessing.Event`` on the local target.
@@ -101,8 +101,9 @@ class Capabilities:
     ``distribution`` names the installed Python distribution that provides the engine, whose
     authors the licences page names (#89); empty when the engine is not one.
 
-    ``component_types`` is kept as a read-only copy. A word outside its list, or an empty
-    licence, raises ``ValueError``: the adapter is wrong, not the user's model.
+    ``component_types`` is kept as a read-only copy. A field of another kind, a word outside
+    its list, or an empty licence, raises ``ValueError``: the adapter is wrong, not the user's
+    model.
     """
 
     domains: tuple[str, ...]
@@ -116,6 +117,7 @@ class Capabilities:
     fidelities: tuple[str, ...] = ("standard",)
 
     def __post_init__(self) -> None:
+        self._read_kinds()
         unknown = [mode for mode in self.parallel_modes if mode not in PARALLEL_MODES]
         if unknown:
             raise ValueError(
@@ -128,6 +130,20 @@ class Capabilities:
         if not self.licence:
             raise ValueError("an engine's capabilities need its licence identifier")
         object.__setattr__(self, "component_types", MappingProxyType(dict(self.component_types)))
+
+    def _read_kinds(self) -> None:
+        """An extension is not type checked: ``("process")`` is one text, which reads as the
+        domains "p", "r", "o" and so on (#816). A list is taken as a tuple."""
+        for name in ("domains", "hardware", "parallel_modes", "fidelities"):
+            given: object = getattr(self, name)
+            if not (
+                isinstance(given, tuple | list) and all(isinstance(item, str) for item in given)
+            ):
+                raise ValueError(f"an engine's {name} are a tuple of texts, not {given!r}")
+            object.__setattr__(self, name, tuple(given))
+        for name in ("licence", "distribution"):
+            if not isinstance(getattr(self, name), str):
+                raise ValueError(f"an engine's {name} is a text, not {getattr(self, name)!r}")
 
 
 @dataclass(frozen=True)
@@ -166,8 +182,9 @@ class Results:
 
     ``tables`` are named as spec 1 "Run folder and results" names them (``replications``,
     ``timeseries``), in memory or read when asked for (``run_tables.RunTables``); ``warnings``
-    are issue objects; ``solution`` is set by optimization adapters only, in the
-    ``summary.json`` layout of spec 2 "Optimization model layout".
+    are issue objects; ``solution`` is set for a model solved once: an
+    optimization's in the ``summary.json`` layout of spec 2 "Optimization model layout", and
+    another domain's as its spec says.
     """
 
     tables: Mapping[str, Table]
@@ -206,7 +223,7 @@ class EngineAdapter(Protocol):
 
     ``name`` is the adapter name that ``run.engine`` refers to, equal to its entry-point
     name; ``version`` is the adapter's version. ``translate`` is given the id of the
-    experiment to run for a ``process`` model and ``None`` for an ``optimization`` model,
+    experiment to run for a model that has experiments and ``None`` for one solved once,
     which has no experiments (AKS-108).
     """
 

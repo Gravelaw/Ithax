@@ -110,7 +110,7 @@ test("a chain opens as an outline, read-only, and runs", async ({ page, service 
   // The panes' size menus are the only pickers.
   await expect(canvas.locator("select:not(.pane-sizes select)")).toHaveCount(0);
   await expect(page.locator(".palette, .react-flow")).toHaveCount(0);
-  await expect(page.locator(".canvas-tools .experiment-picker")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Run options/ })).toHaveCount(0);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     const { violations } = await new AxeBuilder({ page })
@@ -128,6 +128,13 @@ test("a chain opens as an outline, read-only, and runs", async ({ page, service 
     page.getByText(/^These are the results of .* the last model of the chain/),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Key numbers" })).toBeVisible();
+  // The outline gives the answer too (#1064).
+  const told = await page.locator(".headline-card").innerText();
+  await page.getByRole("navigation").getByRole("button", { name: "Model", exact: true }).click();
+  const answer = page.locator(".answer-card");
+  await expect(answer.getByRole("heading")).toHaveText(told);
+  await answer.getByRole("button", { name: "Hide the run" }).click();
+  await expect(answer.getByRole("button", { name: "Show the last run" })).toBeFocused();
 
   await page.close();
   const checked = spawnSync(
@@ -157,6 +164,14 @@ test("a name selects the row it names, and the details say what names it", async
   await details.getByRole("button", { name: "practice", exact: true }).press("Enter");
   await expect(page.locator(".outline-row.chosen .outline-name")).toBeFocused();
   await expect(page.locator(".outline-row.chosen .outline-name")).toHaveText("practice");
+  // The details go with the selection, and the keyboard stays on the row's name (#1064).
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(page.locator(".outline-name:focus")).toHaveText("practice");
+  await page.locator(".outline-name:focus").press("Enter");
+  await details.getByRole("button", { name: "Close the side panel" }).click();
+  await expect(details).toHaveCount(0);
+  await expect(page.locator(".outline-name:focus")).toHaveText("practice");
 });
 
 test("a problem inside a chain's model selects its row", async ({ page, service }) => {
@@ -206,7 +221,16 @@ test("in a narrow window the rows, the details and the problems stand one under 
   service,
 }) => {
   await page.setViewportSize({ width: 640, height: 800 });
-  await open(page, service, chain());
+  const model = chain();
+  const till = model.models?.[1]?.model.components[1];
+  if (till === undefined) throw new Error("the shop has no second component");
+  const id = await open(page, service, model);
+  // Without a problem there is no list to stand anywhere.
+  till.params.capacity = -1;
+  const put = await service.api("PUT", `/v1/projects/${id}/model`, model);
+  expect(put.status, JSON.stringify(put.body)).toBe(200);
+  await expect(page.locator(".problem-row").first()).toBeVisible();
+  await page.locator(".outline-name").first().click();
   const boxes = await Promise.all(
     [".outline-main", ".outline-side", ".problems"].map((part) => page.locator(part).boundingBox()),
   );

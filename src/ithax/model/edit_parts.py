@@ -130,8 +130,18 @@ class Place:
             holder[key] = renamed(value, old, new)
         elif self.how == "item":
             holder[key] = [new if entry == old else entry for entry in value]
+        elif self.how == "key":  # in its place among the keys; one that named nothing goes
+            kept = ((name, item) for name, item in value.items() if name != new)
+            holder[key] = {new if name == old else name: item for name, item in kept}
         else:
             holder[key] = new
+
+    def drop(self, name: str) -> None:
+        """Takes the entry for the component ``name`` out of an object keyed by components."""
+        holder = self.item
+        for step in self.path:
+            holder = holder[step]
+        del holder[name]
 
 
 class Uses:

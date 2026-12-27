@@ -50,7 +50,7 @@ Home -> Learn -> Pick a template -> Canvas with step card -> steps 1..n -> Exerc
 Notes:
 
 - **No dead ends.** The user can leave the lesson at any step ("Exit lesson" in the step card); the project stays and opens as an ordinary project. The lesson can be restarted from Home; the step reached is not stored, because the project folder holds only what spec 3 lists.
-- **No findings is a result too.** The coffee shop is the silent model for `bottleneck` and `not_enough_runs` (spec 4), so its Results may show no findings. The findings area then says "No findings for this run." and the key numbers follow.
+- **Every run answers.** The coffee shop is the silent model for `bottleneck` and `not_enough_runs` (spec 4); its headline still says how long customers wait and how busy the till is (#595).
 - **Run is available before the exercise.** The top bar's Run button works throughout, as in Build mode; the step card's Run is a shortcut to the same call.
 - **If validation shows errors** after the exercise change, the step card's Run is disabled with the same reason as the top bar (`canvas-interactions.md`, "Running").
 
@@ -70,7 +70,7 @@ Home -> Build -> Q1 "What do you want to find out?" -> (Q1b for the optimization
 | B2 | Build form | Answers "What do you want to find out?" with one of six answers (spec 4): how long will people or items wait; where is the bottleneck; how much does downtime cost; how many staff or machines do I need; how much stock should I hold; what mix, plan or rota is best. A seventh answer, "compare options (for example another person or a faster machine)", was approved in the owner design review and waits for a spec 4 change (see the note below) | Shows the template each answer opens beside the answer: Coffee shop, Three-machine line, Machine breakdowns, How many machines, Inventory reorder point, and for the last answer a second question | |
 | B2b | Build form | For "what mix, plan or rota is best", answers the second question: "a product mix", "a transport plan" or "a staff rota" | Selects Product mix, Transport plan or Staff rota (spec 4) | |
 | B3 | Build form | Names the project (default: the template title) and answers "Do you have data?" | | |
-| B4a | Canvas | Chose "No, I will estimate" | Creates the project from the template and opens the Canvas with nothing selected, so the side panel shows the model's parameters (spec 4: "Canvas with the template's parameters open") | `POST /v1/projects {name, template}` |
+| B4a | Canvas | Chose "No, I will estimate" | Creates the project from the template and opens the Canvas with the model shown in the side panel, its parameters among it (spec 4: "Canvas with the template's parameters open") | `POST /v1/projects {name, template}` |
 | B4b | Data | Chose "Yes, import a file" | Creates the project and opens the Data screen (`wireframes/03-data.svg`) | `POST /v1/projects` |
 | B5b | Data | Drops or picks a CSV, Excel or Parquet file | Uploads it; shows columns, types and a preview | `POST /v1/projects/{pid}/data` |
 | B6b | Data | Picks a column (for example "minutes between arrivals") and presses "Fit a distribution" | Lists candidate distributions with their fitted fields and fit score, best first | `POST .../data/{file}/fit {column}` |

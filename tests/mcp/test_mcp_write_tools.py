@@ -735,10 +735,10 @@ def test_get_results_returns_the_findings_of_the_service(
         assert not error
         assert results == {**http.get(f"/v1/runs/{rid}/summary").json(), "tables": {}}
         assert results["issues"] == []
-        bottleneck, not_enough = results["findings"]
+        answer, bottleneck, not_enough = results["findings"]
         example = tool_named("get_results").example_result
-        for finding in (bottleneck, not_enough):
-            # The description's worked example shows these two findings' text and keys.
+        for finding in (answer, bottleneck, not_enough):
+            # The description's worked example shows these findings' text and keys.
             assert json.dumps(finding["text"]) in example
             assert list(finding) == [
                 "rule",
@@ -758,7 +758,8 @@ def test_get_results_returns_the_findings_of_the_service(
         error, results = await call(mcp_client, "get_results", {"run_id": rid})
         assert not error
         assert [(item["rule"], item["component"]) for item in results["findings"]] == [
-            ("bottleneck", "weld")
+            ("answer", "exit"),
+            ("bottleneck", "weld"),
         ]
         assert [(item["code"], item["path"]) for item in results["issues"]] == [
             ("W220", "/finding_thresholds/bottleneck_utilization")
@@ -1324,6 +1325,92 @@ def test_a_note_names_only_what_was_cut() -> None:
         "note": "This answer holds the first 50 of 51 constraints, in the model's order. "
         "GET /v1/runs/r/summary and the project's export hold every value.",
     }
+
+
+def test_a_large_routing_answer_leaves_out_the_times_and_the_places() -> None:
+    from ithax.mcp.tools import _cut_routes
+
+    def summary(stops: int) -> dict[str, Any]:
+        visits = [{"stop": f"s{n}", "arrives_s": 1.0} for n in range(stops)]
+        routes = [{"vehicle": "van", "cost": 2.0, "visits": visits}]
+        return {"objective": 2.0, "stops": stops, "routes": routes, "places": {"s0": {"x": 1}}}
+
+    assert _cut_routes(summary(50), "/v1/runs/r") == summary(50)
+    no_plan = _cut_routes({**summary(51), "routes": []}, "/v1/runs/r")
+    assert "places" not in no_plan and no_plan["routes"] == []
+    cut = _cut_routes(summary(51), "/v1/runs/r")
+    names = [f"s{n}" for n in range(51)]
+    assert cut["routes"] == [{"vehicle": "van", "cost": 2.0, "stops": names}]
+    assert "places" not in cut and cut["objective"] == 2.0
+    assert "GET /v1/runs/r/summary" in cut["cut_short"]["note"]
+
+
+@pytest.mark.parametrize(
+    "routes",
+    [3, [3], [{}], [{"visits": None}], [{"visits": [1] * 60}], [{"visits": [{"place": 1}] * 60}]],
+)
+def test_routes_of_another_domain_are_left_as_they_are(routes: object) -> None:
+    from ithax.mcp.tools import _cut_routes
+
+    own = {"stops": 60, "places": {}, "routes": routes}
+    assert _cut_routes(own, "/v1/runs/r") == own
+
+
+def test_a_routing_model_answers_the_same_through_the_api_and_through_mcp(
+    client: ServiceClient, http: httpx2.Client
+) -> None:
+    """``docs/specs/domains/routing.md`` "Acceptance tests" (M33, #627): the same model made,
+    checked and run each way."""
+    van = {"start": "yard", "count": 2, "capacity": 2, "speed": "60 1/h", "fixed_cost": 5}
+    parts = [("yard", "depot", {"x": 0, "y": 0}), ("van", "vehicle", van)]
+    parts += [
+        (f"stop_{n}", "stop", {"x": x, "y": 3, "demand": 1, "service": "10 min"})
+        for n, x in enumerate((-4, 4, 5))
+    ]
+    edits = [
+        {"edit": "add_component", "id": ident, "type": kind, "params": params}
+        for ident, kind, params in parts
+    ]
+    made = {"name": "Round", "domain": "routing"}
+    late = {"edit": "set_setting", "id": "stop_0", "path": "/latest", "value": "-1 min"}
+
+    async def through_mcp(mcp_client: Client) -> tuple[Any, ...]:
+        _, project = await call(mcp_client, "create_model", made)
+        pid = {"project_id": project["id"]}
+        _, edited = await call(mcp_client, "edit_model", {**pid, "edits": edits})
+        _, checked = await call(mcp_client, "validate_model", pid)
+        error, started = await call(mcp_client, "run_model", pid)
+        assert not error, started
+        assert (await finished(mcp_client, started["run_id"]))["state"] == "done"
+        _, results = await call(mcp_client, "get_results", {"run_id": started["run_id"]})
+        assert results.pop("tables") == {}
+        refused = await call(mcp_client, "edit_model", {**pid, "edits": [late]})
+        return edited, checked, results, refused[1]["issues"]
+
+    def through_http() -> tuple[Any, ...]:
+        project = f"/v1/projects/{http.post('/v1/projects', json=made).json()['id']}"
+        edited = http.post(f"{project}/model/edits", json={"edits": edits}).json()
+        checked = http.post(f"{project}/validate").json()
+        rid = http.post(f"{project}/runs", json={}).json()["run_id"]
+        state = "queued"
+        while state in ("queued", "running"):  # bound: the run's own time limit
+            state = http.get(f"/v1/runs/{rid}").json()["state"]
+        assert state == "done"
+        results = http.get(f"/v1/runs/{rid}/summary").json()
+        refused = http.post(f"{project}/model/edits", json={"edits": [late]}).json()
+        return edited, checked, results, refused["issues"]
+
+    async def check(mcp_client: Client) -> None:
+        edited, checked, results, refused = await through_mcp(mcp_client)
+        assert (edited, checked, results, refused) == through_http()
+        assert edited["issues"] == checked["issues"] == []
+        assert refused[0]["path"] == "/components/2/params/latest"
+        summary = results["summary"]
+        assert (summary["status"], len(summary["routes"])) == ("feasible", 2)
+        assert summary["objective"] == pytest.approx(2 * 5 + 10 + 34**0.5 + 1 + 5)
+        assert "2 routes" in results["findings"][0]["text"]
+
+    run(check, client)
 
 
 def test_a_chain_of_a_system_dynamics_model_feeding_a_process_model_runs_from_one_file(

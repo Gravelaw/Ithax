@@ -6,6 +6,7 @@
   "concepts": ["failure and repair", "availability", "downtime", "waiting"],
   "minutes": 15,
   "experiment": "base",
+  "key_measure": {"metric": "machine.availability", "words": "The machine is available … of the time."},
   "origin": "Written for this project: one machine with random failures and repairs; answers from availability MTTF/(MTTF + MTTR) and utilization over available time (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
   "exercise": {

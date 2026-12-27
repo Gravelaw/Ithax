@@ -283,8 +283,9 @@ def test_an_optimization_model_runs_without_a_body_and_has_no_tables(
     assert finding["evidence"]["variables"] == {"chairs": 24.0, "tables": 14.0}
     assert finding["rule"] == "optimization_result"
     assert finding["text"] == (
-        "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are not at 0, "
-        "and 2 of 2 limits are fully used."
+        "The best plan reaches a goal of 2,200; no other plan within "
+        "these limits does better, for the rules as entered. It sets chairs to 24 and "
+        "tables to 14. 2 of 2 limits are fully used."
     )
     assert summary["issues"] == []
     for name in ("replications", "timeseries"):
@@ -611,13 +612,13 @@ def test_a_stream_opened_while_a_run_is_finishing_sends_done_exactly_once(
 def test_the_summary_is_summary_json_with_its_findings_and_issues(
     client: TestClient, done_run: str
 ) -> None:
-    """A run without findings: the gated run has one replication of one metric, so no rule
-    has anything to say (AKS-135; the runs with findings are in test_summary_findings.py)."""
+    """The gated run has one replication of one metric, so its answer is all there is to say
+    (AKS-135; the runs with more findings are in test_summary_findings.py)."""
     response = client.get(f"/v1/runs/{done_run}/summary")
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"summary", "findings", "issues", "model_changed"}
-    assert body["findings"] == []
+    assert [item["rule"] for item in body["findings"]] == ["answer"]
     assert body["issues"] == []
     assert body["summary"]["experiment"] == "base"
     assert body["summary"]["scenarios"]["default"]["metrics"]["till.wait.mean"]["n"] == 1

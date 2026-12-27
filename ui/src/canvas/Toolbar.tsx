@@ -4,15 +4,16 @@
  */
 
 import { CheckCircleIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, useCallback, useRef } from "react";
 import type { RunTarget } from "../api/types";
 import type { Route } from "../app/router";
 import { plural } from "../components/counts";
 import { useMounted } from "../components/useMounted";
 import { Seconds } from "../components/Waiting";
-import { components, issueCounts } from "./model";
+import { components } from "./model";
 import { notationOf } from "./notations/registry";
 import type { CanvasSession, SessionState } from "./session";
+import { byLook, hasNoDecisions, issueCounts, listed, unsetText } from "./toFillIn";
 
 export const NOTICE_MS = 8000;
 /** Said when a change is tried while a write awaits its answer: it is not made. */
@@ -34,19 +35,33 @@ export const EMPTY_MODEL = "Add a block to run the model.";
  */
 export function runBlocked(
   state: SessionState,
-): { reason: string; pointer: "errors" | "busy" | "empty" } | null {
+): { reason: string; pointer: "errors" | "unset" | "busy" | "empty" } | null {
   if (state.failing) {
     return { reason: "Not saved: the service is not answering. Retrying.", pointer: "busy" };
   }
   if (state.starting) return { reason: STARTING, pointer: "busy" };
   if (state.saving) return { reason: "Saving…", pointer: "busy" };
   if (state.checking) return { reason: "Checking…", pointer: "busy" };
-  const { errors, atLeast } = issueCounts(state.issues);
+  const issues = listed(state.issues, state.model);
+  const { errors, atLeast } = issueCounts(issues, state.model);
+  const { unset } = byLook(issues, state.model);
+  const least = atLeast ? "At least " : "";
   if (errors > 0) {
     const one = errors === 1 && !atLeast;
+    const fix = `${least}${plural(errors, "error")}`;
     return {
-      reason: `${atLeast ? "At least " : ""}${plural(errors, "error")}. Fix ${one ? "it" : "them"} to run.`,
+      reason:
+        unset.length === 0
+          ? `${fix}. Fix ${one ? "it" : "them"} to run.`
+          : `${fix} to fix and ${unsetText(unset)} to fill in before you can run.`,
       pointer: "errors",
+    };
+  }
+  if (hasNoDecisions(state.model)) return { reason: "Add a decision to run.", pointer: "unset" };
+  if (unset.length > 0) {
+    return {
+      reason: `${least}${unsetText(unset)} to fill in before you can run.`,
+      pointer: "unset",
     };
   }
   if (state.issues.some((issue) => issue.code === "W204")) {
@@ -57,6 +72,12 @@ export function runBlocked(
     return { reason: `Add a ${first} to run the model.`, pointer: "empty" };
   }
   return null;
+}
+
+/** A press of a button that runs, while the model waits for settings, is a try of Run: what is to
+ * fill in has the look of an error from then on (issue 600). */
+export function countAsTry(session: CanvasSession, blocked: ReturnType<typeof runBlocked>): void {
+  if (blocked?.pointer === "unset" || blocked?.pointer === "errors") session.tryRun();
 }
 
 /**
@@ -70,10 +91,19 @@ export function useRun(
   experiment: string | null,
   onGo: (route: Route) => void,
   target: RunTarget | null = null,
+  onUnset?: () => void,
 ): () => void {
+  // `onUnset` goes to the first setting to fill in, which a press of Run asks for.
   const mounted = useMounted();
+  const latest = useRef(onUnset);
+  latest.current = onUnset;
   return useCallback(() => {
-    if (runBlocked(session.getState()) !== null) return;
+    const blocked = runBlocked(session.getState());
+    if (blocked !== null) {
+      countAsTry(session, blocked);
+      if (blocked.pointer === "unset") latest.current?.();
+      return;
+    }
     void session.startRun(experiment, target).then((result) => {
       if (result?.kind === "ok" && mounted.current) {
         onGo({ screen: "monitor", projectId, runId: result.data.run_id });
@@ -85,15 +115,25 @@ export function useRun(
 /**
  * Why Run waits, which describes it. It comes and goes, and so does the save state: both stand
  * first in the bar, so that Undo and what follows it keep their places (issue 799), and Tab
- * visits it where it is drawn (WCAG 2.4.3). The count of errors goes to them where `onErrors` can.
+ * visits it where it is drawn (WCAG 2.4.3). The count of errors goes to them where `onErrors` can, and the settings to fill in to the first.
  */
-export function RunReason({ state, onErrors }: { state: SessionState; onErrors?: () => void }) {
+export function RunReason({
+  state,
+  onErrors,
+  onUnset,
+}: {
+  state: SessionState;
+  onErrors?: () => void;
+  /** Goes to the first setting to fill in. */
+  onUnset: () => void;
+}) {
   const blocked = runBlocked(state);
   if (blocked === null) return null;
   const error = blocked.pointer === "errors";
   const look = `run-reason${error ? " run-reason-error" : ""}`;
-  return error && onErrors !== undefined ? (
-    <button type="button" id="run-reason" className={`link ${look}`} onClick={onErrors}>
+  const go = error ? onErrors : blocked.pointer === "unset" ? onUnset : undefined;
+  return go !== undefined ? (
+    <button type="button" id="run-reason" className={`link ${look}`} onClick={go}>
       {blocked.reason}
     </button>
   ) : (
@@ -133,13 +173,7 @@ export function RunButton({
 }
 
 /** The start of a bar: why its Run waits, `null` in a bar without Run, then the save state. */
-export function SaveState({
-  state,
-  reason = <RunReason state={state} />,
-}: {
-  state: SessionState;
-  reason?: ReactNode;
-}) {
+export function SaveState({ state, reason }: { state: SessionState; reason: ReactNode }) {
   return (
     <>
       {reason}

@@ -8,7 +8,8 @@
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { plural } from "../components/counts";
-import { comparison } from "./comparison";
+import { wordsOf } from "../issues/issueWords";
+import { becauseOf, comparison } from "./comparison";
 import {
   figures,
   isDetail,
@@ -31,6 +32,7 @@ import { verdict } from "./sideBySide";
 import { spreadOf } from "./spread";
 import { stationRows } from "./stationShares";
 import {
+  answerOf,
   dependsOnStep,
   differencesOf,
   keyNumbersOf,
@@ -55,6 +57,8 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   not_enough_runs: "Not enough runs",
   optimization_result: "Optimization result",
   sketch_preview: "Sketch preview",
+  answer: "The answer",
+  busiest: "Busiest",
 };
 
 /** A finding's rule in plain words; an unknown rule as the service named it. */
@@ -62,8 +66,20 @@ export function ruleName(rule: string): string {
   return Object.hasOwn(RULE_NAMES, rule) ? (RULE_NAMES[rule] ?? rule) : rule;
 }
 
-/** The headline: the first finding, in the rules' order; or that none fired. */
-export const NO_FINDING = "No finding rule fired at the thresholds in Settings.";
+/** The headline of a run in which nothing could be measured. */
+export const NO_ANSWER = "This run measured nothing that has a value.";
+
+/** What to watch out for, which is never the answer (issue 595). */
+const CAVEATS: readonly string[] = ["sketch_preview", "not_enough_runs"];
+
+/** The findings that say why the answer is what it is; the first of its option follows it. */
+const REASONS: readonly string[] = [
+  ...["unstable", "lost_items", "below_zero", "unfinished"],
+  ...["bottleneck", "pool_use", "busiest"],
+];
+
+/** The headline of a model that is solved once, whose answer its domain lays out. */
+export const SOLVED = "The model is solved, and the results of this run hold its answer.";
 
 /** The headline of a run whose numbers change with its step (W212; issue 1017). */
 export const STEP_TOO_LONG =
@@ -75,13 +91,18 @@ export const NO_FINDINGS_YET = "None are made from numbers that depend on the le
 /** The measures the side panel names first, by the end of their name. */
 export const KEY_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
 
-/** The measure a model is about, with its value in the run's first option: the first of the
- * headline's measures it has, else its first; `null` for a plan, whose goal is the headline, and
+/** The measure a model is about, with its value in the run's first option: the one that its
+ * `answer` states, else the first of the headline's measures it has, else its first; `null` for a plan, whose goal is the headline, and
  * for a run whose numbers depend on its step. */
-export function keyMeasure(summary: Summary): { name: string; text: string } | null {
+export function keyMeasure(
+  summary: Summary,
+  findings: readonly Finding[] = [],
+): { name: string; text: string } | null {
   if (dependsOnStep(summary)) return null;
   const metrics = scenariosOf(summary)[0]?.metrics ?? [];
+  const answer = findings.find(({ rule }) => rule === "answer")?.evidence ?? {};
   const [name, estimate] =
+    metrics.find(([each]) => each in answer) ??
     KEY_MEASURES.map((end) => metrics.find(([each]) => each.endsWith(end))).find(
       (found) => found !== undefined,
     ) ??
@@ -92,15 +113,69 @@ export function keyMeasure(summary: Summary): { name: string; text: string } | n
 }
 
 /**
- * The headline (canvas-interactions.md "Results say why"; #94). With two options or more it is
- * what the change does (`comparison`); with one option the first finding, or that none fired. A
- * run whose numbers depend on its step gets no other verdict (W212).
+ * The headline (canvas-interactions.md "Results say why"; issues 94, 595). With two options or
+ * more it is what the change does (`comparison`); with one option the first finding that is no
+ * caveat, which is what the run answers, and the reason that another gives. A run whose numbers
+ * depend on its step gets no other verdict (W212).
  */
 export function headline(findings: readonly Finding[], summary?: Summary): string {
-  if (summary !== undefined && dependsOnStep(summary)) return STEP_TOO_LONG;
+  return leading(findings, summary).text;
+}
+
+/** The headline, and the findings that it says in full. */
+function leading(
+  findings: readonly Finding[],
+  summary?: Summary,
+): { text: string; said: readonly Finding[] } {
+  if (summary !== undefined && dependsOnStep(summary)) return { text: STEP_TOO_LONG, said: [] };
   const compared = summary === undefined ? null : comparison(summary, findings);
-  const [first] = findings;
-  return compared ?? (first === undefined ? NO_FINDING : (planSentences(first)?.[0] ?? first.text));
+  if (compared !== null) {
+    const cause = findings.find((finding) => compared.includes(becauseOf(finding)));
+    return { text: compared, said: cause === undefined ? [] : [cause] };
+  }
+  const first = findings.find(({ rule }) => !CAVEATS.includes(rule));
+  if (first === undefined) {
+    const isSolved = summary !== undefined && kindOf(summary) === "answer";
+    return { text: isSolved ? SOLVED : NO_ANSWER, said: [] };
+  }
+  if (first.rule !== "answer") {
+    const plan = planSentences(first);
+    return plan === null ? { text: first.text, said: [first] } : { text: plan[0], said: [] };
+  }
+  const reason = findings.find(
+    (finding) =>
+      REASONS.includes(finding.rule) &&
+      finding.scenario === first.scenario &&
+      !explainsNothing(finding),
+  );
+  if (reason === undefined) return { text: first.text, said: [first] };
+  return { text: `${first.text} ${reason.text}`, said: [first, reason] };
+}
+
+/** The findings to watch out for; none are made from numbers that depend on the step. */
+export function caveatsOf(summary: Summary, findings: readonly Finding[]): Finding[] {
+  if (dependsOnStep(summary)) return [];
+  return findings.filter(({ rule }) => CAVEATS.includes(rule));
+}
+
+/** The findings that Findings lists: neither a caveat nor in the headline (issue 595). */
+export function furtherFindings(summary: Summary, findings: readonly Finding[]): Finding[] {
+  if (dependsOnStep(summary)) return [];
+  const { said } = leading(findings, summary);
+  return findings.filter((each) => !CAVEATS.includes(each.rule) && !said.includes(each));
+}
+
+/** What stands under Findings where there is none to list. */
+export function noFindings(summary: Summary, findings: readonly Finding[]): string {
+  if (dependsOnStep(summary)) return NO_FINDINGS_YET;
+  return leading(findings, summary).said.length > 0 ? "None besides the answer above." : "None.";
+}
+
+/** A pool that is hardly used (`pool_use` tells of both ends), and items left inside that
+ * the service does not warn of. */
+function explainsNothing({ rule, severity, component, evidence }: Finding): boolean {
+  if (rule === "unfinished") return severity !== "warning";
+  return rule === "pool_use" && `${component}.idle` in evidence;
 }
 
 /**
@@ -114,9 +189,11 @@ function planSentences({ rule, scenario, text }: Finding): [string, string] | nu
   return end < 0 ? null : [text.slice(0, end + 1), text.slice(end + 2)];
 }
 
-/** A finding as Findings lists it: a plan's without the sentence that is the headline. */
-export function findingText(finding: Finding): string {
-  return planSentences(finding)?.[1] ?? finding.text;
+/** A finding as Findings lists it: a plan's without the sentence that is the headline, which
+ * it is where no `answer` leads. */
+export function findingText(finding: Finding, findings: readonly Finding[] = []): string {
+  const isHeadline = !findings.some(({ rule }) => rule === "answer");
+  return (isHeadline ? planSentences(finding)?.[1] : undefined) ?? finding.text;
 }
 
 const H1 = 18;
@@ -141,26 +218,41 @@ export function reportBlocks(
     bold: true,
     most: 3,
   });
-  for (const { code, message, hint } of warningsOf(summary)) {
-    line(`Warning ${code}: ${message}${hint === null ? "" : ` ${hint}`}`, 6);
+  for (const warning of warningsOf(summary)) {
+    const { text, hint } = wordsOf(warning, null);
+    line(`Warning: ${text}${hint === undefined ? "" : ` ${hint}`} (${warning.code})`, 6);
   }
   blocks.push({ text: headline(findings, summary), size: H2, bold: true, before: 10 });
 
   const stopped = partialText(summary);
   if (stopped !== null) line(stopped, 4);
 
-  heading("Findings");
-  const made = dependsOnStep(summary) ? [] : findings;
-  if (made.length === 0) line(dependsOnStep(summary) ? NO_FINDINGS_YET : "None.");
   const options = scenariosOf(summary).length > 1;
-  for (const finding of made) {
-    const option = options && finding.scenario !== null ? ` (option ${finding.scenario})` : "";
-    line(`${ruleName(finding.rule)}${option}: ${findingText(finding)}`, 4);
-  }
-  for (const issue of issues) line(`${issue.code} ${issue.message}`, 4);
+  const list = (shown: readonly Finding[]) => {
+    for (const finding of shown) {
+      const option = options && finding.scenario !== null ? ` (option ${finding.scenario})` : "";
+      line(`${ruleName(finding.rule)}${option}: ${findingText(finding, findings)}`, 4);
+    }
+  };
+  const caveats = caveatsOf(summary, findings);
+  if (caveats.length > 0 || issues.length > 0) heading("What to watch out for");
+  list(caveats);
+  for (const issue of issues) line(`${wordsOf(issue, null).text} (${issue.code})`, 4);
+  heading("Findings");
+  const further = furtherFindings(summary, findings);
+  if (further.length === 0) line(noFindings(summary, findings));
+  list(further);
   blocks.push(...between);
 
   const kind = kindOf(summary);
+  if (kind === "answer") {
+    heading("The answer");
+    line(`Status: ${solutionOf(summary).status}`);
+    for (const [name, value] of answerOf(summary, Number.POSITIVE_INFINITY)) {
+      line(`${name}: ${value}`);
+    }
+    return blocks;
+  }
   if (kind === "optimization") {
     const solution = solutionOf(summary);
     const noise = noiseOf(solution);

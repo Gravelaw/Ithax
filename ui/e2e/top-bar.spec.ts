@@ -25,9 +25,9 @@ async function broken(page: Page, service: Service, screen: string) {
   await expect(page.locator(".save-state")).toHaveText("Saved");
   await page.locator('.react-flow__node[data-id="till"]').click();
   await page.getByRole("combobox", { name: "Distribution" }).first().selectOption("weibull");
-  await expect(page.locator("#run-reason")).toContainText("Fix");
+  await expect(page.locator("#run-reason")).toContainText("to fill in");
   if (screen !== "canvas") await go(screen);
-  await expect(page.locator("#run-reason")).toContainText("Fix");
+  await expect(page.locator("#run-reason")).toContainText("to fill in");
   await expect(page.getByRole("button", { name: /^Undo:/ })).toBeEnabled();
 }
 
@@ -50,17 +50,21 @@ for (const screen of ["canvas", "experiment"]) {
               ? 1
               : one.at.left - other.at.left,
         )
-        .map(({ each }) => each.id || each.textContent),
+        .map(({ each }) => each.id || each.textContent || each.getAttribute("aria-label")),
     );
     expect(drawn.length).toBeGreaterThan(2);
     expect(drawn[0]).toBe("run-reason");
-    expect(drawn.at(-1)).toBe("Run");
+    expect(drawn.at(-1)).toBe(screen === "canvas" ? "Run options" : "Run");
     await page.locator("#run-reason").focus();
     const visited: string[] = [];
     for (const _ of drawn) {
       visited.push(
         await page.evaluate(
-          () => document.activeElement?.id || document.activeElement?.textContent || "",
+          () =>
+            document.activeElement?.id ||
+            document.activeElement?.textContent ||
+            document.activeElement?.getAttribute("aria-label") ||
+            "",
         ),
       );
       await page.keyboard.press("Tab");
@@ -69,7 +73,7 @@ for (const screen of ["canvas", "experiment"]) {
     // The last Tab left the bar.
     expect(await bar.evaluate((each) => each.contains(document.activeElement))).toBe(false);
     await expect(bar.getByRole("button", { name: "Run", exact: true })).toHaveAccessibleDescription(
-      /Fix/,
+      /to fill in/,
     );
   });
 }

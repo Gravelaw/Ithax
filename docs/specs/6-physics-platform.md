@@ -1,10 +1,10 @@
 # Spec 6: Physics Platform
 
-> Version 0.4 · detailed from the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.5 · detailed from the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 Phase 3 builds the shared services every physics solver needs once, then adds solver families one annex at a time. The shared services are the larger half of the work.
 
-> **Warning: proposed, not yet specified.** Version 0.4 is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
+> **Warning: proposed, not yet specified.** This version is detailed from the research notes `docs/research/spec-6-*.md`, their trial runs (`docs/research/spec-6-trials/`) and the council's review (`docs/research/spec-6-7-council.md`). Each section says its state:
 > - **Specified:** ready to build once its milestone starts. No section of this version is Specified.
 > - **Proposed:** detailed, with the defaults the research supports, but waiting on the owner decision it names ("Owner decisions" below). A default that applies unanswered makes a section Specified only once its Phase 3 milestone exists and the session starting that milestone has checked it against the code.
 > - **Open:** not yet detailed, because an engine has not run, a source has not been read, or an annex spec must define it.
@@ -110,7 +110,7 @@ A reading of 2026-12-04 (review of #319), not an owner decision. A spec 1 identi
 
 ## Model file for physics domains (Proposed framework, #313; vocabulary Open)
 
-Decided by #313 for its framework. The next free minor format version after spec 5's, additive: a file of an older version loads unchanged. A physics key in a file of an older minor is E100, with the hint to set `format_version`. Each physics domain gets fixtures under `tests/compat/models/<minor>/`, and a test shows every 0.1 and 0.2 fixture loads unchanged. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`. This section fixes the framework. Each annex spec fills in its vocabulary: load kinds, support kinds, physics settings, analysis kinds and measures.
+Decided by #313 for its framework. A minor format version by spec 1's rule ("Versioning"), additive: a file of an older version loads unchanged. A physics key in a file of an older minor is E100, with the hint to set `format_version`. Each physics domain gets fixtures under `tests/compat/models/<minor>/`, and a test shows every 0.1 and 0.2 fixture loads unchanged. Every rule of spec 1 holds unless this section says otherwise: identifiers, parameters and `$param`, quantities, unknown keys, `ui`, `run`. This section fixes the framework. Each annex spec fills in its vocabulary: load kinds, support kinds, physics settings, analysis kinds and measures.
 
 | Key | `solid`, `fluid`, `explicit`, `forming`, `electromagnetic`, `manufacturing` (annexes A to D, G, I) | `particles` (F) | `materials` (E) | `flowsheet` (H) |
 | --- | --- | --- | --- | --- |
@@ -170,7 +170,7 @@ The check comes from the CalculiX trial: a model with no supports ran to exit 0 
 
 Each edit lands with its milestone, with a compat test (`tests/compat/`):
 
-- "Top-level keys": the physics keys and domains above, in the next free minor format version.
+- "Top-level keys": the physics keys and domains above, in a minor format version by spec 1's rule ("Versioning").
 - "Validation issues": the `prepare` pass and E450 to E458, W460 to W463; the passes list gains `prepare` and `results`.
 - "Before a run exists" and "Where each method runs": the prepare job, its worker, cache and refusal as E172 is refused.
 - `run.fidelity`: `sketch`, `standard` and `detailed` for physics domains; E173 reads the chosen adapter's `Capabilities.fidelities` instead of a constant.
@@ -536,12 +536,12 @@ The order "each annex passes its benchmarks before the next annex's work starts"
 
 ## Changes in this version
 
-Unreleased:
+2026-12-27, version 0.5, M35 closed (#901):
 
-- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): the guide's milestones replace #315's placeholders, and M51 may start before the Phase 2 release.
-- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
 - 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "WSL 2" says that the physics engines stay on WSL 2 on Windows for now, while Ithax itself runs natively.
 - 2026-12-25 (expert council, `docs/research/council-2026-12-25/README.md`, PHY-1, PHY-2): "Fidelity ladder" refuses linear tetrahedra for solids and proposes a mesh check before a result is called Standard. The council's other physics points are on #322, for the owner's order of Phase 3 (#315).
+- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): the guide's milestones replace #315's placeholders, and M51 may start before the Phase 2 release.
+- 2026-12-25, the expert council's second round (`docs/decisions/2026-12-25-every-domain-planned.md`): the acceptance rows name the build guide's milestones in place of #315's placeholders; "Engine installation" points to spec 9.
 
 2026-12-26, version 0.4, M37 closed (#992):
 

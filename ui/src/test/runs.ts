@@ -67,7 +67,7 @@ export const LINE_FINDINGS: Finding[] = [
     severity: "warning",
     component: null,
     scenario: "default",
-    text: "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is 15.7 min plus or minus 2.09 min. About 60 replications would be needed for a 10% interval.",
+    text: "The estimate of the average wait at weld is still uncertain: 15.7 min plus or minus 2.09 min. About 60 repeat runs would be needed for a 10% interval.",
     evidence: {},
   },
 ];
@@ -212,7 +212,7 @@ export const PLAN_FINDINGS: Finding[] = [
     severity: "info",
     component: null,
     scenario: null,
-    text: "The best plan reaches a goal of 1,040,444.375 (status: optimal). 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
+    text: "The best plan reaches a goal of 1,040,444.375; no other plan within these limits does better, for the rules as entered. 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
     evidence: {},
   },
 ];

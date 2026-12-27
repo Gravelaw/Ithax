@@ -36,6 +36,7 @@ __all__ = [
     "ScenarioDifference",
     "across_replications",
     "estimate",
+    "paired",
     "paired_differences",
     "t_quantile",
 ]
@@ -67,8 +68,14 @@ class Estimate:
         return abs(self.mean) > self.half_width
 
 
+#: The share of a number that the last binary figures of its calculation can take.
+ROUNDING = 1e-12
+
+
 def estimate(values: Iterable[float], confidence: float) -> Estimate:
-    """The mean of ``values`` and its half-width at ``confidence``, NaN values left out."""
+    """The mean of ``values`` and its half-width at ``confidence``, NaN values left out. A
+    half-width that is only a rounding of the mean is 0 (#1056): no larger one, so that what is
+    not separated never becomes so."""
     kept = [value for value in values if not math.isnan(value)]
     n = len(kept)
     if n == 0:
@@ -77,7 +84,21 @@ def estimate(values: Iterable[float], confidence: float) -> Estimate:
     if n == 1:
         return Estimate(mean, None, 1)
     half_width = t_quantile(confidence, n) * statistics.stdev(kept) / math.sqrt(n)
-    return Estimate(mean, half_width, n)
+    return Estimate(mean, 0.0 if half_width <= ROUNDING * abs(mean) else half_width, n)
+
+
+def paired(after: Mapping[int, float], before: Mapping[int, float], confidence: float) -> Estimate:
+    """The mean of ``after`` minus ``before`` over the replications where both hold a number
+    (spec 2 "Between scenarios"). Two that differ by a rounding only are equal (#1056)."""
+    differences: list[float] = []
+    for rep in sorted(after.keys() & before.keys()):
+        one, two = after[rep], before[rep]
+        if math.isnan(one) or math.isnan(two):
+            continue
+        larger = max(abs(one), abs(two))
+        is_equal = math.isfinite(larger) and abs(one - two) <= ROUNDING * larger
+        differences.append(0.0 if is_equal else one - two)
+    return estimate(differences, confidence)
 
 
 @dataclass(frozen=True)
@@ -168,12 +189,7 @@ def paired_differences(
             for metric, (unit, before) in earlier.items():
                 if metric not in later:
                     continue
-                after = later[metric][1]
-                differences = [
-                    after[rep] - before[rep]
-                    for rep in sorted(before.keys() & after.keys())
-                    if not math.isnan(before[rep]) and not math.isnan(after[rep])
-                ]
-                metrics[metric] = MetricEstimate(estimate(differences, confidence), unit)
+                found = paired(later[metric][1], before, confidence)
+                metrics[metric] = MetricEstimate(found, unit)
             pairs.append(ScenarioDifference(scenario, against, metrics))
     return pairs

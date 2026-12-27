@@ -16,17 +16,19 @@
   overflow-y: auto;
 }
 
+/* Where the window is low the rows keep some of it from what stands under them, and all scrolls. */
 .outline-screen {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .outline-body {
   display: flex;
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 14rem;
 }
 
 .outline-main {
@@ -147,8 +149,12 @@
   padding: var(--space-2) 0 var(--space-2) var(--space-4);
 }
 
-/* A narrow window: the details under the rows (WCAG 1.4.10). */
+/* A narrow window: the details under the rows (WCAG 1.4.10), and the whole screen scrolls. */
 @container window (width < 64rem) {
+  .main.main-canvas:has(> .model-screen > .outline-screen) {
+    overflow: auto;
+  }
+
   .model-screen:has(> .outline-screen) {
     height: auto;
   }

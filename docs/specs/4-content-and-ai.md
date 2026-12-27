@@ -1,12 +1,12 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.25 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.27 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
 > **Warning: partly tested.** The MCP tools have run against one real assistant, Claude Code with Claude Opus 5.5 (M7, `docs/research/spec-4-mcp-trial-2026-11-08.md`), which changed two descriptions, and at M10 built and ran each of the ten templates' problems from a text description (`docs/research/mcp/`), which changed two more; other assistants may still find names, inputs or descriptions to change.
 > The finding thresholds (0.85, 0.30, 10%) were checked at M8 on the coffee shop and the three-machine line, on their fixtures (AKS-117) and end to end through the service (AKS-135), and at M10 on all ten templates and their exercises, and kept (AKS-125, owner to confirm); the user can change them in `settings.json` (spec 3).
-> All twelve templates are written; Home lists them all, since the Canvas draws the domain of each (#538).
+> All thirteen templates are written; Home lists all but the routing one, whose Model screen is M33's next part (#627), since the Canvas draws the domain of each other (#538).
 > The ten of Phase 1 (coffee shop, three-machine line and machine breakdowns, AKS-122; clinic patient flow, warehouse pick and pack and inventory reorder point, AKS-139; transport plan, AKS-123; product mix, staff rota and how many machines, AKS-140) and spec 5's two (drug infusion and epidemic among people, #442) are each checked by the template test; Learn mode and the Build form are built in the interface (AKS-124), checked end to end against the coffee shop and the product mix only, and no outside user has tried them yet.
 > Verify each at its milestone and update this spec.
 > See "Known gaps" in the Build guide.
@@ -35,6 +35,7 @@ Each template is a model file, a short lesson, the expected results and one exer
 | How many machines? | Simulation-based optimization | Both | simulation-based search | machines |
 | Drug infusion | Stocks, flows, steady state (system dynamics) | Students | stock, flow | materials as stock |
 | Epidemic among people | Agents, contacts, R0, final size (agents) | Students | population, transition | people |
+| A day of deliveries | Vehicle routing: capacity, time windows (#627) | Business | depot, stop, vehicle | movement |
 
 Phase 1 covers machines and people as resources, materials as stock, and movement as transport time.
 Physical movement, material behaviour and physics arrive in Phases 2 and 3.
@@ -75,7 +76,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
   "Make the change" sends those edits as one batch, one undo step, under the Canvas's Save rule: the same change the template test makes.
   The change counts as made when the model shown holds every value the edits set (`set_parameter`, `set_setting` and `set_path` are compared by value; an edit of another kind counts once "Make the change" has been accepted), so a change made by hand counts and an undo takes it back.
   "What do you think will happen?" lists the choices of `### Prediction`, one to pick, in the file's order.
-  The card's Run is available once the change is made, a choice is picked and the Canvas's Run rule allows a run; it runs the template's `experiment` (none for an `optimization` model), whatever the top bar's picker shows, and opens the Run monitor.
+  The card's Run is available once the change is made, a choice is picked and the Canvas's Run rule allows a run; it runs the template's `experiment` (none for an `optimization` model), whatever "Run options" shows, and opens the Run monitor.
 - **After the run.** Results of that run show, above the headline card, the choice picked when the run was started ("You predicted: …"), whether it is the right one or which one is, and the `### Explanation` text, with "Try another lesson" (Home, ending the lesson) and "Back to the canvas".
   The right choice is shown only there, after the run.
 - **Run it** (planned for M21c; `docs/decisions/2026-12-17-ux-redesigns.md`).
@@ -169,9 +170,9 @@ The templates live in `templates/<template_id>/` at the repository root; the loa
 A package is accepted only when every rule below holds; each problem is an issue (spec 1), E195 for the package, and the model's own issues with their own codes, their `path` a JSON Pointer into the package whose first segment is the file's name (`/template.json/minutes`, `/model.json/experiments/0/warmup`, `/lesson.md/steps/2`, `/expected.json/3/source`).
 A package with any issue, error or warning, is not offered.
 
-- **`template.json`** is one JSON object with exactly these keys: `id` (the folder's name, an identifier as spec 1 defines it), `title` (non-empty text), `summary` (non-empty text, one or two sentences), `audience` (`"Students"`, `"Business"` or `"Both"`, the "For" column of "Template library"), `concepts` (an array of one or more non-empty texts), `minutes` (the estimated minutes, a whole number from 1 to 120), `experiment` (for a `process` model, and for a `system_dynamics` or `agent` model of spec 5 (#442), the id of the experiment the lesson and the template test run, which must set a `seed`, so its results repeat; `null` for an `optimization` model), `origin` (non-empty text: where the problem comes from), `licence` (an SPDX identifier: `AGPL-3.0-only` for a problem written for this project, else the source's, which must permit reuse; spec 0 "Risks") and `exercise`, an object `{edits}` whose `edits` is a non-empty array of spec 3 model edits ("Model edits") that make the exercise's change; the changed model must load with no error.
-- **Keys from M21c** (`docs/decisions/2026-12-17-ux-redesigns.md`): `template.json` gains three keys, served with the others by `GET /v1/templates/{tid}`; a package without them is refused (E195) once the twelve templates hold them, and until then they are optional.
-  - `key_measure`: `{"metric", "words"}`, a metric id of the template's `expected.json` or of the run's summary (for an `optimization` model `objective` or a variable) and the words that name it in a sentence ("customers wait", "stockouts", "the machine is available").
+- **`template.json`** is one JSON object with exactly these keys, and `key_measure` below: `id` (the folder's name, an identifier as spec 1 defines it), `title` (non-empty text), `summary` (non-empty text, one or two sentences), `audience` (`"Students"`, `"Business"` or `"Both"`, the "For" column of "Template library"), `concepts` (an array of one or more non-empty texts), `minutes` (the estimated minutes, a whole number from 1 to 120), `experiment` (for a `process` model, and for a `system_dynamics` or `agent` model of spec 5 (#442), the id of the experiment the lesson and the template test run, which must set a `seed`, so its results repeat; `null` for an `optimization` or a `routing` model), `origin` (non-empty text: where the problem comes from), `licence` (an SPDX identifier: `AGPL-3.0-only` for a problem written for this project, else the source's, which must permit reuse; spec 0 "Risks") and `exercise`, an object `{edits}` whose `edits` is a non-empty array of spec 3 model edits ("Model edits") that make the exercise's change; the changed model must load with no error.
+- **Keys from M21c** (`docs/decisions/2026-12-17-ux-redesigns.md`): `template.json` gains three keys, served with the others by `GET /v1/templates/{tid}`; `key_measure` is built (#595) and a package without it is refused (E195); the other two are planned, and refused as unknown until then.
+  - `key_measure`: `{"metric", "words"}`, a metric that a run of the template's model reports (for an `optimization` model `objective` or a variable, `variables.<id>`; for a `routing` model `objective`, `distance` or `routes`), and the sentence that states it, with one "…" where its value goes ("Customers wait … on average.").
     The `answer` finding leads with it ("Finding rules").
   - `inputs`: an array of three to six objects `{"label", "place", "help"?}`: `label` is the input in plain words with its blank ("A customer arrives every … minutes", "Reorder when stock falls to …"); `place` is one spec 3 model edit without its value, a `set_parameter` (`id`), a `set_setting` (`id`, `path`) or a `set_path` (`path`), naming a place the template's model holds; `help` is at most 30 words.
     The loader refuses a place the model does not hold, a place named twice, and a place whose value is not a number, a quantity or a distribution with one number to set (E195).
@@ -211,6 +212,11 @@ The Phase 1 templates (AKS-122, AKS-139, AKS-123, AKS-140), each problem written
 | `product_mix` | Spec 2's product mix, `benchmarks/product_mix` with a name and description: chairs (profit 45) and tables (80), wood 5 and 20 of 400, labour 10 and 15 of 450 (format 0.1, flat) | `experiment` `null`: one solve | Profit 2,200 at 24 chairs and 14 tables (`benchmarks/product_mix`, the vertex enumeration of spec 2) | The table's profit 80 to 100: the same plan, profit 2,480 (`theory`: dual prices 2.6 and 3.2, both positive, so the plan stays optimal and unique) |
 | `staff_rota` | A shop open seven days needing 6, 5, 5, 5, 7, 8 and 8 staff from Monday; seven patterns of five days in a row then two off; `staff` a whole number per pattern (`integer`, over `patterns`), the limit `cover` for `days` with the table `works`, minimize the people hired (format 0.2, indexed) | `experiment` `null`: one solve | 9 people (`theory`: the 44 person-days need at least 44/5 = 8.8 people, so 9 whole people, and a rota of 9 meets every day; see below) | `staff` made `continuous`: 8.8 (`theory`: the same bound, met exactly by a rota of fractions) |
 | `how_many_machines` | `benchmarks/machine_count` with a name and description: the coffee shop with `tills` 1 to 5 searched, objective `wait` (minimize `till.wait.mean`), constraint `busy` (`till.utilization` ≥ 0.35), search budget 10 (the exhaustive path) | `base`: 30 replications (10 a candidate at the search stage), `length` 200 h including 10 h of warm-up, so 190 h measured, seed 12345 | `search.best.tills` 2, and the best's confirmed wait 162/11 s and utilization 0.375 (`benchmarks/machine_count`, Erlang C) | `busy` 0.35 to 0.2: best 3 tills, wait 30/17 s, utilization 0.25 (`theory`, Erlang C) |
+
+How the delivery day reads (#627): `delivery_day` is a bakery with six stops, two of them with a time window, and three vans that hold 10 trays, cost £40 for the day and £1 a km, and leave at 7:00 or later.
+Its rows are `sig_figs_4` on the measures of a routing run, `objective`, `distance` and `routes` (how many it has): £185.79, 65.79 km and 3 routes, and for the exercise, vans of 12 trays, £141.45, 61.45 km and 2.
+They are `theory`: a test counts every plan there is, without the engine (`tests/templates/test_delivery_day.py`).
+The `key_measure` is the `objective`, "The day's deliveries cost £….", and it holds for the user's own stops and vehicles too, as long as some vehicle has a price other than 0; without one the cost of a routing model is its distance.
 
 How the transport plan reads (AKS-123, owner to confirm): an optimization template's rows are `sig_figs_4` on `objective` and `variables.<expanded name>`; its `benchmark` rows cite `benchmarks/transport`, whose optimum is proved by the duality certificate of spec 2 "Benchmark definitions" rather than published elsewhere, since the problem is written for this project; its exercise's rows are `theory`, the same certificate with centre's supply 210 (the dual prices stay feasible and the amounts stay non-negative, so the plan stays optimal and unique).
 Lesson steps name declared ids (`ship`, `supply`, `demand`, `objective`) or expanded names.
@@ -261,7 +267,7 @@ How the form works (AKS-124, owner to confirm):
   Nothing is preselected.
   Continue is available once every question shown is answered and the name is not empty, and says what is missing otherwise; Back returns to Home.
   No other answer is offered: the seventh, "compare options", waits for this spec (`docs/design/flows.md` "Build mode").
-- **Continue** creates the project with `POST /v1/projects` `{name, template}`, nothing else, and opens it: "Yes, import a file" on the Data screen; "No, I will estimate" on the Canvas with nothing selected, so the side panel shows the model's parameters (a `process` model) or the Table view shows the plan's decisions, goal and limits (an `optimization` model).
+- **Continue** creates the project with `POST /v1/projects` `{name, template}`, nothing else, and opens it: "Yes, import a file" on the Data screen; "No, I will estimate" on the Canvas with the model shown in the side panel, its parameters among it (a `process` model; spec 3 "Canvas behaviour", Views) or the Table view shows the plan's decisions, goal and limits (an `optimization` model).
   A refusal is shown on the form as the service's issues, and the form keeps its answers.
   An answer that arrives after the form was left opens nothing (review of PR #55).
 - **Your numbers** (planned for M21c; `docs/decisions/2026-12-17-ux-redesigns.md`; spec 3 "Screens", Your numbers).
@@ -287,24 +293,29 @@ Thresholds are defaults, checked on the ten templates at M10 and kept (AKS-125, 
 | `below_zero` | A stock of a `system_dynamics` run is below zero at some step, by more than rounding, and is not marked `can_be_negative` (spec 5; #818); judged for each scenario | "{stock} falls below zero after {time} and goes as low as {lowest}. If that cannot happen, limit what flows out of it; if it can, set 'Can be negative' on it." ("is below zero from the start" when it begins there) |
 | `idle_capacity` | A server's utilization (relative to available capacity) is below 0.30 and the server has no `schedule` | "{server} is idle {idle} of the time." |
 | `pool_use` | A resource pool's utilization (relative to its available capacity, spec 2) is at least 0.85, the `bottleneck` threshold; or it is below 0.30, the `idle_capacity` threshold, and the pool has no `schedule`. Each pool is judged on its own, in each scenario (M8-5, M10-67; M19, #257) | "{pool} is busy {utilization} of the time: {servers} wait for its units." ("{server} waits" when one server uses the pool; #425) or "{pool} is idle {idle} of the time." |
-| `not_enough_runs` | For each key metric (every metric named in an objective or constraint, every `<sink>.throughput` and `<sink>.cycle_time.mean`, and `<server>.wait.mean` for the server that works the largest share of its available time, as `bottleneck` measures it): the half-width exceeds 10% of the mean and the mean is at least 60 s (time metrics) or 1 per hour (throughput). One finding per run and scenario, listing the metrics. When two scenarios are compared, it also fires for a key metric whose paired-difference interval includes zero and has a half-width above 10% of the smaller mean | "The estimates for {metrics} are still uncertain: {metric} is {mean} plus or minus {half_width}. About {n_required} replications would be needed for a 10% interval." or "{scenario_a} and {scenario_b} cannot be told apart on {metric} yet." |
+| `not_enough_runs` | For each key metric (every metric named in an objective or constraint, every `<sink>.throughput` and `<sink>.cycle_time.mean`, and `<server>.wait.mean` for the server that works the largest share of its available time, as `bottleneck` measures it): the half-width exceeds 10% of the mean and the mean is at least 60 s (time metrics) or 1 per hour (throughput). One finding per run and scenario, listing the metrics. When two scenarios are compared, it also fires for a key metric whose paired-difference interval includes zero and has a half-width above 10% of the smaller mean | "The estimate of {metric in words} is still uncertain: {mean} plus or minus {half_width}. About {n_required} repeat runs would be needed for a 10% interval; {n} other measures are uncertain too." (the last clause where it lists more than one; #595) or "{scenario_a} and {scenario_b} cannot be told apart on {metric in words} yet." |
+| `answer` | Every scenario of a simulation, and a plan that was solved or a routing run with a plan, when its template has words for its goal ("What a run answers" below; #595) | The template's words with the value, "Customers wait {value} on average."; else "An item spends {value} in the system on average." or "{Metric in words}: {value}." |
+| `busiest` | No `bottleneck`, `unstable` or busy `pool_use` names a server or pool in the scenario, and the one with the largest share of its available time worked is at least at the `idle_capacity` threshold (#595) | "{name} is the busiest: busy {utilization} of the time."; "{name} is busy {utilization} of the time." where the model has no other |
 | `sketch_preview` | The run is at `sketch` fidelity (spec 2 "Fidelity for process models"; #253), always, whatever its numbers; it comes first | "A sketch preview: {n} replications of the {requested} asked for, so these numbers are rough. Run at Standard fidelity for the answer." |
 | `optimization_result` | An optimization finishes | "Best found: {settings}. {metric} improved from {before} to {after}." where {before} is the baseline candidate's confirmed objective, and {metric} is the objective's metric in words as Results names it, "the average wait at till" ("The average wait at till" to start a sentence; #419) |
 
-From M21c (`docs/decisions/2026-12-17-ux-redesigns.md`; not built yet, so the table above is the built behaviour until then):
+What a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-it-answers.md`, readings):
 
-- **`answer`** fires once for every run and scenario, after `sketch_preview` and before every other rule.
-  It states the model's key measure and its value: the `key_measure` of the template the model was made from (`meta.template`, when that template is installed and the run's summary holds the metric), in the template's words; else the first objective's metric; else, for a `process` model, the mean time in the system at the sink with the highest throughput and the utilization of the busiest server; else the first metric of the summary.
-  Wording: "{words} {value} on average", or "{words} is {value}" for a count or a share; a second measure follows after a semicolon.
-  A measure is named by its component's label where it has one.
-- **`busiest`** fires when no `bottleneck`, `unstable` or `pool_use` finding fired for the scenario: it names the server or pool with the highest utilization, when that is at least the `idle_capacity` threshold.
-  "{name} is the busiest: busy {utilization} of the time."
-  On the clinic template it names the nurses (0.80), which no rule named.
-  Its threshold is checked on the twelve templates and their exercises when it is built, as M10 checked the others.
+- **`answer`** comes after `sketch_preview` and before every other finding of its scenario.
+  It states the model's key measure and its value: the `key_measure` of the template the model was made from (`meta.template`), in the template's words, when that template is installed, the run has a value for the metric and the model is still the template's but for its numbers: the same blocks, connections and transitions, with an availability the same capacity too, and for a plan the same sense of its goal and a value of 0 or more (a routing model may have any stops and vehicles, as long as some vehicle has a price); else the first objective's metric; else, for a `process` model, the average time in the system at the sink most items leave through; else the first metric of the summary that has a value.
+  A stock "ends at {value}" and a population "ends with {value} {state}".
+  A component goes by its label where it has one, here and in `busiest`.
+- A search's `optimization_result` says what the run answers, so its scenarios have no `answer`; so does that of a plan or a routing run, unless its template has words for the goal.
+  Then `answer` comes first and adds "No other plan within these limits does better, for the rules as entered." for an `optimal` plan and "It is not proven the best." for a `feasible` one and for every routing run.
+- **`busiest`** reads a server by `utilization.working`, as `bottleneck` does, and a pool by its `utilization`; of a server and its pool that are equal it names the server, and stations that are equally busy it names all ("a and b are the busiest: each busy 50% of the time.").
+  On the clinic template it names the nurses (0.80).
 - **`not_enough_runs`** is a caveat: it is never a run's first finding and never the headline (spec 3 "The answer first").
-  Its text names a metric in words ("the average time in the system", not `sold.cycle_time.mean`) and says "repeat runs": "The estimate of {metric in words} is still uncertain: {mean} plus or minus {half_width}. About {n_required} repeat runs would be needed for a 10% interval."
-- **`optimization_result`** says "fully used" where it said "tight", lists every decision of a plan with five or fewer, and for an infeasible plan says that no plan meets every limit, naming the limits the solver reports in conflict where it reports them.
-- Each of these is additive on `/v1`: a new `rule` value in `summary.json`'s findings and in `get_results`, with its fixtures.
+  It names the metric whose half-width is the largest share of its mean, and `n_required` is that of all it lists.
+- **`optimization_result` of a routing model** (#627) says "The best plan found visits N stops in M routes, at a cost of X. It is not proven the best.", or that no plan was found; its evidence has the stops, the routes used and the cost.
+- An idle pool's `pool_use` has its idle share in `evidence` as `{pool}.idle`, a busy one's has not.
+- Both rules and that key are additive on `/v1` and in `get_results`.
+
+Planned for M21c: for an infeasible plan `optimization_result` says that no plan meets every limit, naming the limits in conflict (#826).
 
 n_required = n × (half_width / (0.1 × mean))², rounded up to the next 10.
 Findings carry a `scenario` field.
@@ -348,10 +359,10 @@ Each finding is one object; the three-machine line's, evidence rounded here:
 
 How the rules read this table (AKS-117, research note `docs/research/spec-4-findings-wording.md`; each a proposed default, owner to confirm):
 
-- **Input and output.** `ithax.findings.find(summary, model, thresholds)` reads a finished run's `summary.json` and the model that ran, and computes nothing from the replications: every number is the summary's.
+- **Input and output.** `ithax.findings.find(summary, model, thresholds, key_measure)` reads a finished run's `summary.json`, the model that ran and its template's key measure, and computes nothing from the replications: every number is the summary's.
   It is a pure function (no run, file, network, solver, model or random number).
-  Findings come in a fixed order: `optimization_result`, `unstable`, `lost_items`, `below_zero` and `unfinished` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order) and `not_enough_runs`, then the scenario pairs.
-  `severity` is `info` for `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `lost_items`, `below_zero`, `not_enough_runs` and an optimization without one; `pool_use` is `info`, and `unfinished` is `warning` when it says that the number was growing, else `info`.
+  Findings come in a fixed order: `sketch_preview`, `optimization_result` (after a plan's `answer`), `answer` for each scenario, `unstable`, `lost_items`, `below_zero` and `unfinished` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order), `busiest` and `not_enough_runs`, then the scenario pairs.
+  `severity` is `info` for `answer`, `busiest`, `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `lost_items`, `below_zero`, `not_enough_runs` and an optimization without one; `pool_use` is `info`, and `unfinished` is `warning` when it says that the number was growing, else `info`.
   `component` and `scenario` are `null` when a finding is not about one.
 - **Thresholds** are an input with the defaults above: the two utilizations from 0 to 1, the share above 0 and at most 1, the floors (60 s, 1 per hour) at least 0.
   The service takes them from `settings.json` and refuses a value outside these ranges there, as W220, before the rules see it (AKS-135).
@@ -385,12 +396,16 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   (spec 2: the result states whether the best is separated).
   For a search whose `method` is `optuna`, or `pymoo` for several objectives (#401), which samples settings and proves nothing of those untried, the text ends with "It is the best of {tried} settings tried, not a proven optimum.", or, when the search is infeasible, "{tried} settings were tried, not every one."
   (#85, M5-23); an exhaustive search ran every setting and adds neither.
-  For a mathematical optimization, which has no starting point, the text's first sentence states the goal's value and the status and names no id: "The best plan reaches a goal of {objective} (status: optimal).", or for a `feasible` answer (#347) "The plan found reaches a goal of {objective} (status: feasible, not proven the best)."
-  Then come the counts, "{k} of {n} decisions are not at 0, and {t} of {m} limits are fully used.", without the part a model has none of (#693; it replaces the lists of #82 and AKS-125, `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`).
+  For a mathematical optimization, which has no starting point, the text's first sentence states the goal's value and the status and names no id: "The best plan reaches a goal of {objective}; no other plan within these limits does better, for the rules as entered.", or for a `feasible` answer (#347) "The plan found reaches a goal of {objective}, not proven the best.", or, with a gap above 50%, "Good plan found, not proven: it reaches a goal of {objective}."
+  (#596) A plan with several goals has its result for the first one alone, so it says "The best plan for the first goal alone reaches a goal of {objective}; the trade-off shows what the other goals cost.", and its `answer` adds "It is the best for the first goal alone."
+  (#596) A plan of at most five decisions then gives each its value, "It sets chairs to 24 and tables to 14."
+  (#595), and "{t} of {m} limits are fully used."
+  For a larger one come the counts, "{k} of {n} decisions are not at 0, and {t} of {m} limits are fully used.", without the part a model has none of (#693; it replaces the lists of #82 and AKS-125, `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`).
   The names and values are in the evidence, which holds every value as the run stored it.
   A `feasible` answer adds "The solve stopped at its limit; the best possible goal may be better than this one by up to {gap}%."
   (the gap to three significant figures, taken exactly, so a gap beyond the largest float once made a percentage is still written in full (review of PR #375); when it is not known, "The solve stopped at its limit; how much better the best possible plan is, is not known."), with `gap` in its evidence.
-  Without a plan the text is "No values meet every constraint: the problem is infeasible." or "The objective can be improved without limit: a bound or a constraint is missing."
+  With a gap above 50% its number says nothing of the plan, so the sentence is "The solve stopped at its limit, too early to say how near the best plan is."
+  (#596) Without a plan the text is "No values meet every constraint: the problem is infeasible." or "The objective can be improved without limit: a bound or a constraint is missing."
   When the summary's `warnings` hold W211 (spec 2, alternate optima; #176, owner option B), an optimal plan's text adds "Other plans reach the same goal; this is one of them." and its evidence `alternate`: true; the staff rota's does.
 - **Display units.** Times in the largest Phase 1 unit they reach and rates per hour, or per day in a run longer than a day (#593), to three significant figures, a half-width in its mean's unit, the averages of one metric in a run in one unit, as Results shows them (spec 3 "Results"; #593); utilizations as percentages (whole in `bottleneck` and `idle_capacity`).
   A mathematical optimization's numbers have three decimals, or six significant figures where that is more, and at most 15, so that a goal can be checked against a published optimum or a ledger (1040444.375 is "1,040,444.375"; #693).
@@ -415,7 +430,7 @@ Inputs and outputs are JSON.
 | `get_model` | `project_id` | `{model, revision}`: the model file and its revision | `GET /v1/projects/{pid}/model` |
 | `edit_model` | `project_id`, `edits` as in spec 3, optional `base_revision` | `{model, revision, issues}`; E181 is returned as data | `POST /v1/projects/{pid}/model/edits` |
 | `validate_model` | `project_id` | `{revision, issues}` | `POST /v1/projects/{pid}/validate` |
-| `run_model` | `project_id`, optional `experiment_id` (required for a process model, absent for an optimization model or a chain, as spec 3 defines), optional `target` (local or remote, replacing the model's run.target for this run; M22) | `{run_id}` | `POST /v1/projects/{pid}/runs` |
+| `run_model` | `project_id`, optional `experiment_id` (required for a model that has experiments, absent for one solved once, as an optimization model, or a chain, as spec 3 defines), optional `target` (local or remote, replacing the model's run.target for this run; M22) | `{run_id}` | `POST /v1/projects/{pid}/runs` |
 | `get_run_status` | `run_id` | The run as spec 3 shows it, without its `host`: `{run_id, project_id, experiment_id, engine, target, state, fraction, message, created, started, ended, replicating, partial, size, error, chain, time_limit_s}`, `replicating` saying when its replications ran and how many can run at once and at most (#739, #821), `partial` how many replications a stopped run had finished and keeps the results of (#813), `size` how many scenarios and replications it has (#592), `chain` listing a chain run's members (#444), `time_limit_s` the time limit of a run that has not ended (#799) | `GET /v1/runs/{rid}` |
 | `get_results` | `run_id`, optional `tables` | `{summary, findings, issues, model_changed, tables}`: `summary`, `findings`, `issues` and `model_changed` as `GET .../summary` gives them, and `tables` an object mapping each requested table name to its rows | `GET /v1/runs/{rid}/summary` plus one `GET /v1/runs/{rid}/tables/{name}?format=json` per requested table |
 | `list_engines` | none | Installed adapters and capabilities | `GET /v1/engines` |
@@ -448,6 +463,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
   Its `summary` holds the first 50 `variables`, and the first 50 `constraints` and `duals`, in the model's order.
   It adds `cut_short`: `{variables?: {shown, total}, constraints?: {shown, total}, note}`, where the note says `GET .../summary` and the project's export hold every value.
   The `optimization_result` finding's evidence holds the first 50 `tight` constraints and, of more than 50 `variables`, the first 50 that are not at 0, since its text names none (#693), with `cut_short` giving their totals and, for the variables, `not_at_zero`, how many are not at 0.
+  A routing result of more than 50 stops (#627) keeps every route with the order of its stops, without the times at each and without `places`; `cut_short` says so.
   `summary.json` and `GET .../summary` stay complete.
   A response with a status of 400 or above is a result marked `isError` holding the service's body unchanged (`{error: {code, message}, issues, ...}`, spec 3 "Status codes and errors").
   `edit_model`'s result is also marked `isError` when the batch was saved but its `issues` include an error, since that model cannot run as saved; the body is the same `{model, revision, issues}` (#98, Reviewer B finding 8).
@@ -552,7 +568,7 @@ If a finding contradicts this spec, update the spec first.
 | A Build-mode user without data reaches a completed run changing only parameters | M9/M10 | agent via the end-to-end test | `ui/e2e/build.spec.ts`, "a Build-mode user without data reaches a completed run changing only parameters" (AKS-124): the form's first answer and "No, I will estimate" make the coffee shop, the parameter `tills` is the only change (the saved model equals the template's except `meta` and that value), the run is done and Results shown, and the service's request log holds only documented `/v1` routes, none refused (`tests/service/request_log.py`). At M9, `ui/e2e/pointer-only.spec.ts` reached a completed run of the coffee shop by pointer, without data, from a new project (spec 3 acceptance, AKS-121) |
 | Every template's package holds `key_measure`, `inputs` and `next`; each input's place is in its model; the template test still reproduces every expected value | M21c | agent; `tests/templates/test_template_package.py` and `tests/templates/test_templates.py` | |
 | Each lesson has the learner run the starting model before the exercise, and Results of the exercise show the key measure before and after | M21c | agent; `tests/templates/test_lesson.py` and `ui/e2e/learn.spec.ts` | |
-| `answer` fires on every fixture run; `busiest` fires on its `_fires` fixture and is silent on its `_silent` fixture; no run's first finding is `not_enough_runs` | M21c | agent; `tests/findings/test_rules.py` over the fixtures in `tests/findings/fixtures/` | |
+| Every fixture run says first what it answers: by `answer`, or a search's or a plan's by `optimization_result`; `busiest` names the clinic's nurses and is silent where `bottleneck` fires; no run's first finding is `not_enough_runs` (#595) | M21c | agent; `tests/findings/test_answer.py` and `tests/findings/test_rules.py` over the fixtures in `tests/findings/fixtures/` | |
 | The scripted MCP case passes | M7 | agent | `tests/mcp/test_coffee_shop_scripted.py` |
 | A real-assistant transcript meets the acceptance case | M7 | owner, or agent if an MCP-capable assistant is available | `docs/research/spec-4-mcp-trial-<date>.md`; met by the agent in `docs/research/spec-4-mcp-trial-2026-11-08.md` |
 | A trial with an assistant other than the previous phase's meets the acceptance case, after MCP hardening (C6) | The last or second-to-last milestone of every phase | owner, or agent if a different MCP-capable assistant is available | A transcript under `docs/research/mcp/`, named for the assistant and date; for Phase 1, check 6 of `docs/release/v0.1.0-owner-checks.md` |
@@ -560,13 +576,11 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-Unreleased:
+2026-12-27, version 1.27, M35 closed (#901):
 
-- 2026-12-26, a plan's goal and a rate's unit (#593, M21a; `docs/decisions/2026-12-26-one-table-for-the-options.md`): "Finding rules" gives `optimization_result` its `goal`, and "Display units" shows rates per day in a run longer than one.
-- 2026-12-26, the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): "Finding rules" adds `unfinished`, with its place in the order.
-- 2026-12-26, the bottleneck of a blocked line (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Finding rules" takes the time that a server is blocked from its busy time, and the evidence then holds its shares of time.
-- 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
-- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "MCP tools": `get_run_status` gives `size` and `get_results` gives `model_changed`.
+- 2026-12-27, one `Domain` object for each domain (#604, M35): `run_model` takes an `experiment_id` for a model that has experiments, whatever its domain.
+- 2026-12-26, "Run options" (#1064, M21c): a lesson's Run takes the template's experiment whatever "Run options" shows.
+- 2026-12-26, the larger drawing (#1064, M21c; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`, a reading): "Build mode", Continue, names the side panel's model view, since the panel is closed with nothing selected.
 - 2026-12-25, native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "MCP tools", Starting the service, points to the exception of spec 3 "Lifetime".
 
 2026-11-05, version 0.3, spec review council:
@@ -734,3 +748,13 @@ Unreleased:
   Version 1.25.
 - 2026-12-26, a run that finished its work, and items lost (#1022, M23f; `docs/decisions/2026-12-26-a-finding-needs-the-runs-word.md`): "Finding rules": `unstable` also needs unfinished work at the end of the run; the new rule `lost_items` comes before `bottleneck`.
   Version 1.25.
+- 2026-12-26, which run is shown (#592, M21a; `docs/decisions/2026-12-26-when-a-model-has-changed-since-a-run.md`): "MCP tools": `get_run_status` gives `size` and `get_results` gives `model_changed`.
+  Version 1.26.
+- 2026-12-26, a stopped run's results (#813, M21a; `docs/decisions/2026-12-26-a-stopped-run-keeps-what-had-finished.md`): "MCP tools": `get_run_status` gives `partial`, and `get_results` answers for a run that has it.
+  Version 1.26.
+- 2026-12-26, the bottleneck of a blocked line (#820, M21a; `docs/decisions/2026-12-26-how-a-station-spends-its-time.md`, a reading): "Finding rules" takes the time that a server is blocked from its busy time, and the evidence then holds its shares of time.
+  Version 1.26.
+- 2026-12-26, the items left inside (#819, M21a; `docs/decisions/2026-12-26-percentiles-and-unfinished-items.md`, a reading): "Finding rules" adds `unfinished`, with its place in the order.
+  Version 1.26.
+- 2026-12-26, a plan's goal and a rate's unit (#593, M21a; `docs/decisions/2026-12-26-one-table-for-the-options.md`): "Finding rules" gives `optimization_result` its `goal`, and "Display units" shows rates per day in a run longer than one.
+  Version 1.26.

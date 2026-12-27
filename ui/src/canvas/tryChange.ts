@@ -2,7 +2,7 @@
  * "Try a change" (`docs/design/canvas-interactions.md` "Trying a change"; AKS-136 reading 17,
  * built at AKS-120): beside a number or time field in the side panel, one action makes the
  * field a parameter and adds a scenario that sets the parameter to the value tried, on the
- * experiment chosen in the top bar. It is one batch of edits, so one write and one undo
+ * experiment chosen for Run. It is one batch of edits, so one write and one undo
  * step under the one-write rule, built from the model shown:
  *
  * 1. `set_parameter` creating a parameter named from the block and the field

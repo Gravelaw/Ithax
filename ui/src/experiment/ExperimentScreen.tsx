@@ -131,11 +131,19 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
       project={project}
       toolbar={toolbar}
       heading="Study"
-      reason={(state) =>
+      byDomain
+      reason={(state, session) =>
         project === null ||
         state.model === null ||
         shownExperiment(state.model, chosen) === undefined ? null : (
-          <RunReason state={state} onErrors={onCanvas} />
+          <RunReason
+            state={state}
+            onErrors={onCanvas}
+            onUnset={() => {
+              session.wantFirst();
+              onCanvas();
+            }}
+          />
         )
       }
       tools={({ state, session, writes }) => {
@@ -214,7 +222,10 @@ function RunExperiment({
 }) {
   const { model } = state;
   const target = model === null ? null : targetSent(where, model);
-  const run = useRun(session, projectId, experiment, onGo, target);
+  const run = useRun(session, projectId, experiment, onGo, target, () => {
+    session.wantFirst();
+    onGo({ screen: "canvas", projectId });
+  });
   const wait = () => {
     const lost = [...unsaved.current.values()].some((until) => until > Date.now());
     writes.say(lost ? `${WAIT_MODEL} ${RUN_WAIT}` : RUN_WAIT);
@@ -324,9 +335,17 @@ function Experiments({
       ) : (
         <ExperimentForm {...parts} experiment={experiment} reader={reader} onCanvas={onCanvas} />
       )}
-      <Optimization {...parts} experiment={experiment} types={types} />
+      {offersOptimization(model) ? (
+        <Optimization {...parts} experiment={experiment} types={types} />
+      ) : null}
     </div>
   );
+}
+
+/** Whether the model may hold a goal, a limit on a measure, or a search. */
+function offersOptimization(model: Model): boolean {
+  const { goals, searches } = notationOf(model.domain);
+  return searches || goals.length > 0;
 }
 
 function ExperimentForm({
@@ -348,7 +367,7 @@ function ExperimentForm({
   const shownHere = [
     ...fields.map((field) => `${at}/${field.key}`),
     `${at}/scenarios`,
-    ...(notationOf(model.domain).stepped ? [] : [`${at}/search`]),
+    ...(notationOf(model.domain).searches ? [`${at}/search`] : []),
   ];
   const other = issuesAt(issues, at).filter(
     (issue) => !shownHere.some((path) => issue.path === path || issue.path.startsWith(`${path}/`)),
@@ -826,6 +845,7 @@ function Optimization({
 }: Parts & { experiment: Experiment | undefined; types: Record<string, ComponentType> }) {
   const busy = useBusy();
   const metrics = metricNames(model, types).map((name) => [name, metricWords(name)] as const);
+  const { goals } = notationOf(model.domain);
   const objectives = listOf<MetricObjective>(model, "objectives");
   const constraints = listOf<MetricConstraint>(model, "constraints");
   const path = (key: string, index: number, field: string) => `/${key}/${index}/${field}`;
@@ -845,177 +865,186 @@ function Optimization({
         </h2>
       }
     >
-      <h3 className="subheading" id="objectives-heading">
-        Objectives
-      </h3>
-      <FieldIssues issues={issues.filter((issue) => issue.path === "/objectives")} />
-      {objectives.length === 0 ? <p className="muted">No objectives.</p> : null}
-      <ul className="rows" aria-labelledby="objectives-heading">
-        {objectives.map((item, index) => {
-          const name = shown(item?.id);
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
-            <li key={index} className="row">
-              <NameInput
-                id={`objective-${index}-id`}
-                what="objective"
-                label={`Name of objective ${index + 1}`}
-                value={name}
-                taken={idsOf(model, "objectives").filter((id) => id !== name)}
-                readOnly={readOnly}
-                onRename={(text) =>
-                  void writes.edit(`rename objective ${name}`, renameObjectivePlan(index, text))
-                }
-              />
-              <Choice
-                label={`Metric of objective ${name}`}
-                value={item?.metric}
-                options={metrics}
-                readOnly={readOnly}
-                onChoose={(value) =>
-                  setAt(`set metric of ${name}`, path("objectives", index, "metric"), value)
-                }
-              />
-              <Choice
-                label={`Goal of objective ${name}`}
-                value={item?.sense}
-                options={SENSES}
-                readOnly={readOnly}
-                onChoose={(value) =>
-                  setAt(`set goal of ${name}`, path("objectives", index, "sense"), value)
-                }
-              />
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`Remove objective ${name}`}
-                title={`Remove objective ${name}`}
-                {...lock(readOnly, busy)}
-                onClick={() =>
-                  void writes.edit(`remove objective ${name}`, [
-                    { edit: "remove_path", path: `/objectives/${index}` },
-                  ])
-                }
-              >
-                <MinusCircleIcon aria-hidden="true" size={16} />
-              </button>
-              <FieldIssues issues={issuesAt(issues, `/objectives/${index}`)} />
-            </li>
-          );
-        })}
-      </ul>
-      <button
-        type="button"
-        className="secondary small-button"
-        {...lock(readOnly, busy)}
-        onClick={() =>
-          void writes.edit("add an objective", (current) =>
-            appendPlan("objectives", {
-              id: nextName(idsOf(current, "objectives"), "objective"),
-              metric: metrics[0]?.[0] ?? "",
-              sense: "minimize",
-            })(current),
-          )
-        }
-      >
-        <PlusIcon aria-hidden="true" size={14} />
-        Add objective
-      </button>
-
-      <h3 className="subheading" id="constraints-heading">
-        Constraints
-      </h3>
-      <FieldIssues issues={issues.filter((issue) => issue.path === "/constraints")} />
-      {constraints.length === 0 ? <p className="muted">No constraints.</p> : null}
-      <ul className="rows" aria-labelledby="constraints-heading">
-        {constraints.map((item, index) => {
-          const name = shown(item?.id);
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
-            <li key={index} className="row">
-              <NameInput
-                id={`constraint-${index}-id`}
-                what="constraint"
-                label={`Name of constraint ${index + 1}`}
-                value={name}
-                taken={idsOf(model, "constraints").filter((id) => id !== name)}
-                readOnly={readOnly}
-                onRename={(text) =>
-                  setAt(`rename constraint ${name}`, path("constraints", index, "id"), text)
-                }
-              />
-              <Choice
-                label={`Metric of constraint ${name}`}
-                value={item?.metric}
-                options={metrics}
-                readOnly={readOnly}
-                onChoose={(value) =>
-                  setAt(`set metric of ${name}`, path("constraints", index, "metric"), value)
-                }
-              />
-              <Choice
-                label={`Must be, for constraint ${name}`}
-                value={item?.op}
-                options={OPS}
-                readOnly={readOnly}
-                onChoose={(value) =>
-                  setAt(`set the limit of ${name}`, path("constraints", index, "op"), value)
-                }
-              />
-              <CommitInput
-                id={`constraint-${index}-value`}
-                label={`Value of constraint ${name}`}
-                value={shown(item?.value)}
-                readOnly={readOnly}
-                onCommit={(text) =>
-                  setAt(
-                    `set the value of ${name}`,
-                    path("constraints", index, "value"),
-                    /^\S+ (s|min|h|d)$/.test(text.trim())
-                      ? text.trim()
-                      : typedValue("number", text),
-                  )
-                }
-              />
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`Remove constraint ${name}`}
-                title={`Remove constraint ${name}`}
-                {...lock(readOnly, busy)}
-                onClick={() =>
-                  void writes.edit(`remove constraint ${name}`, [
-                    { edit: "remove_path", path: `/constraints/${index}` },
-                  ])
-                }
-              >
-                <MinusCircleIcon aria-hidden="true" size={16} />
-              </button>
-              <FieldIssues issues={issuesAt(issues, `/constraints/${index}`)} />
-            </li>
-          );
-        })}
-      </ul>
-      <button
-        type="button"
-        className="secondary small-button"
-        {...lock(readOnly, busy)}
-        onClick={() =>
-          void writes.edit("add a constraint", (current) =>
-            appendPlan("constraints", {
-              id: nextName(idsOf(current, "constraints"), "constraint"),
-              metric: metrics[0]?.[0] ?? "",
-              op: "<=",
-              value: 0,
-            })(current),
-          )
-        }
-      >
-        <PlusIcon aria-hidden="true" size={14} />
-        Add constraint
-      </button>
-      <p className="hint">The metrics to choose from are those the model's blocks report.</p>
-      {experiment === undefined ? null : notationOf(model.domain).stepped ? (
+      {goals.includes("objectives") ? (
+        <>
+          <h3 className="subheading" id="objectives-heading">
+            Objectives
+          </h3>
+          <FieldIssues issues={issues.filter((issue) => issue.path === "/objectives")} />
+          {objectives.length === 0 ? <p className="muted">No objectives.</p> : null}
+          <ul className="rows" aria-labelledby="objectives-heading">
+            {objectives.map((item, index) => {
+              const name = shown(item?.id);
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
+                <li key={index} className="row">
+                  <NameInput
+                    id={`objective-${index}-id`}
+                    what="objective"
+                    label={`Name of objective ${index + 1}`}
+                    value={name}
+                    taken={idsOf(model, "objectives").filter((id) => id !== name)}
+                    readOnly={readOnly}
+                    onRename={(text) =>
+                      void writes.edit(`rename objective ${name}`, renameObjectivePlan(index, text))
+                    }
+                  />
+                  <Choice
+                    label={`Metric of objective ${name}`}
+                    value={item?.metric}
+                    options={metrics}
+                    readOnly={readOnly}
+                    onChoose={(value) =>
+                      setAt(`set metric of ${name}`, path("objectives", index, "metric"), value)
+                    }
+                  />
+                  <Choice
+                    label={`Goal of objective ${name}`}
+                    value={item?.sense}
+                    options={SENSES}
+                    readOnly={readOnly}
+                    onChoose={(value) =>
+                      setAt(`set goal of ${name}`, path("objectives", index, "sense"), value)
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Remove objective ${name}`}
+                    title={`Remove objective ${name}`}
+                    {...lock(readOnly, busy)}
+                    onClick={() =>
+                      void writes.edit(`remove objective ${name}`, [
+                        { edit: "remove_path", path: `/objectives/${index}` },
+                      ])
+                    }
+                  >
+                    <MinusCircleIcon aria-hidden="true" size={16} />
+                  </button>
+                  <FieldIssues issues={issuesAt(issues, `/objectives/${index}`)} />
+                </li>
+              );
+            })}
+          </ul>
+          <button
+            type="button"
+            className="secondary small-button"
+            {...lock(readOnly, busy)}
+            onClick={() =>
+              void writes.edit("add an objective", (current) =>
+                appendPlan("objectives", {
+                  id: nextName(idsOf(current, "objectives"), "objective"),
+                  metric: metrics[0]?.[0] ?? "",
+                  sense: "minimize",
+                })(current),
+              )
+            }
+          >
+            <PlusIcon aria-hidden="true" size={14} />
+            Add objective
+          </button>
+        </>
+      ) : null}
+      {goals.includes("constraints") ? (
+        <>
+          <h3 className="subheading" id="constraints-heading">
+            Constraints
+          </h3>
+          <FieldIssues issues={issues.filter((issue) => issue.path === "/constraints")} />
+          {constraints.length === 0 ? <p className="muted">No constraints.</p> : null}
+          <ul className="rows" aria-labelledby="constraints-heading">
+            {constraints.map((item, index) => {
+              const name = shown(item?.id);
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
+                <li key={index} className="row">
+                  <NameInput
+                    id={`constraint-${index}-id`}
+                    what="constraint"
+                    label={`Name of constraint ${index + 1}`}
+                    value={name}
+                    taken={idsOf(model, "constraints").filter((id) => id !== name)}
+                    readOnly={readOnly}
+                    onRename={(text) =>
+                      setAt(`rename constraint ${name}`, path("constraints", index, "id"), text)
+                    }
+                  />
+                  <Choice
+                    label={`Metric of constraint ${name}`}
+                    value={item?.metric}
+                    options={metrics}
+                    readOnly={readOnly}
+                    onChoose={(value) =>
+                      setAt(`set metric of ${name}`, path("constraints", index, "metric"), value)
+                    }
+                  />
+                  <Choice
+                    label={`Must be, for constraint ${name}`}
+                    value={item?.op}
+                    options={OPS}
+                    readOnly={readOnly}
+                    onChoose={(value) =>
+                      setAt(`set the limit of ${name}`, path("constraints", index, "op"), value)
+                    }
+                  />
+                  <CommitInput
+                    id={`constraint-${index}-value`}
+                    label={`Value of constraint ${name}`}
+                    value={shown(item?.value)}
+                    readOnly={readOnly}
+                    onCommit={(text) =>
+                      setAt(
+                        `set the value of ${name}`,
+                        path("constraints", index, "value"),
+                        /^\S+ (s|min|h|d)$/.test(text.trim())
+                          ? text.trim()
+                          : typedValue("number", text),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Remove constraint ${name}`}
+                    title={`Remove constraint ${name}`}
+                    {...lock(readOnly, busy)}
+                    onClick={() =>
+                      void writes.edit(`remove constraint ${name}`, [
+                        { edit: "remove_path", path: `/constraints/${index}` },
+                      ])
+                    }
+                  >
+                    <MinusCircleIcon aria-hidden="true" size={16} />
+                  </button>
+                  <FieldIssues issues={issuesAt(issues, `/constraints/${index}`)} />
+                </li>
+              );
+            })}
+          </ul>
+          <button
+            type="button"
+            className="secondary small-button"
+            {...lock(readOnly, busy)}
+            onClick={() =>
+              void writes.edit("add a constraint", (current) =>
+                appendPlan("constraints", {
+                  id: nextName(idsOf(current, "constraints"), "constraint"),
+                  metric: metrics[0]?.[0] ?? "",
+                  op: "<=",
+                  value: 0,
+                })(current),
+              )
+            }
+          >
+            <PlusIcon aria-hidden="true" size={14} />
+            Add constraint
+          </button>
+        </>
+      ) : null}
+      {goals.length > 0 ? (
+        <p className="hint">The metrics to choose from are those the model's blocks report.</p>
+      ) : null}
+      {experiment === undefined ? null : !notationOf(model.domain).searches ? (
         <p className="muted">
           An experiment of this kind of model cannot search. Compare scenarios instead.
         </p>

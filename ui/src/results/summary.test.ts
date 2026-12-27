@@ -12,6 +12,7 @@ import {
   searchSummary,
 } from "../test/runs";
 import {
+  answerOf,
   differencesOf,
   estimateOf,
   footerOf,
@@ -43,6 +44,23 @@ describe("the run's warnings (issue 1017)", () => {
       ],
     });
     expect(found).toEqual([STEP_WARNING, { ...bare, path: "", hint: null }]);
+  });
+});
+
+describe("the answer of a model solved once that is no plan (issue 604)", () => {
+  it("is every key its engine gave, as text, and none for a plan", () => {
+    const depots = { model: "D", status: "feasible", depot: "b", total_distance: 4, warnings: [] };
+    expect(kindOf(depots)).toBe("answer");
+    expect(answerOf(depots)).toEqual([
+      ["depot", "b"],
+      ["total distance", "4"],
+    ]);
+    const long = { ...depots, objective: 4, stops: "x".repeat(400) };
+    expect(kindOf(long)).toBe("answer");
+    expect(answerOf(long).at(-1)?.[1]).toHaveLength(301);
+    expect(answerOf(long, 400).at(-1)?.[1]).toHaveLength(400);
+    expect(kindOf({ ...planSummary(), status: "infeasible" })).toBe("optimization");
+    expect(kindOf({ status: "infeasible" })).toBe("optimization");
   });
 });
 

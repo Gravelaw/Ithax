@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect } from "./fixtures";
-import { settled } from "./palette";
+import { settled, showModel } from "./palette";
 import { python, REPOSITORY_ROOT, type Service } from "./service";
 
 interface Written {
@@ -29,11 +29,12 @@ export async function openEmpty(page: Page, service: Service, template: Written)
   return id;
 }
 
-/** Adds a parameter in the side panel, which has nothing selected. */
+/** Adds a parameter in the side panel, which the project's name opens on the model. */
 export async function addParameter(
   page: Page,
   values: { Id: string; Type: string; Value: string; "Unit (optional)"?: string },
 ): Promise<void> {
+  await showModel(page);
   const form = page.getByRole("form", { name: "Add parameter" });
   if (!(await form.isVisible())) await page.getByText("Add a parameter", { exact: true }).click();
   const { Type, ...typed } = values;
@@ -76,7 +77,7 @@ export async function isTemplate(page: Page, service: Service, id: string, templ
   const validated = await service.api("POST", `/v1/projects/${id}/validate`);
   expect((validated.body as { issues: unknown[] }).issues).toEqual([]);
 
-  await page.getByRole("banner").getByRole("button", { name: "Run" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toBeVisible();

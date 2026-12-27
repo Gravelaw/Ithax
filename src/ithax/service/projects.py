@@ -16,11 +16,12 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic_core import PydanticCustomError
 
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.service.errors import NOT_ALLOWED, ServiceError, malformed
 from ithax.service.paths import canonical, fully_qualified
-from ithax.service.projects_store import Domain
 from ithax.service.state import ServiceState, service_state
 from ithax.service.templates import find_template
 from ithax.strict_json import MAX_WHOLE, unicode_text
@@ -32,6 +33,11 @@ router = APIRouter(prefix="/v1/projects")
 State = Annotated[ServiceState, Depends(service_state)]
 
 
+def _domain_names() -> str:
+    """The domains a new project may have, as a message lists them."""
+    return ", ".join(f"'{name}'" for name in domains()) + " or 'chain'"
+
+
 class CreateProject(BaseModel):
     """The body of ``POST /v1/projects``."""
 
@@ -39,10 +45,18 @@ class CreateProject(BaseModel):
 
     name: str = Field(min_length=1)
     template: str | None = None
-    domain: Domain | None = None
+    domain: str | None = None
     path: str | None = None
 
     _writable = field_validator("name", "template", "path")(lambda value: unicode_text(value))
+
+    @field_validator("domain")
+    @classmethod
+    def _known(cls, value: str | None) -> str | None:
+        """An installed domain (``ithax.model.domain``), or ``chain``."""
+        if value is None or value in (*domains(), "chain"):
+            return value
+        raise PydanticCustomError("literal_error", "unknown domain", {"expected": _domain_names()})
 
 
 class OpenProject(BaseModel):
@@ -149,8 +163,7 @@ def create_project(body: CreateProject, state: State) -> dict[str, Any]:
                     component=None,
                     path="/domain",
                     message="The request field 'domain' is null, which is not a domain.",
-                    hint="Give 'process', 'optimization', 'system_dynamics', 'agent' or "
-                    "'chain', or leave 'domain' out.",
+                    hint=f"Give {_domain_names()}, or leave 'domain' out.",
                 )
             ]
         )

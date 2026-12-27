@@ -112,6 +112,23 @@ def test_scip_refuses_a_trade_off_rather_than_dropping_it() -> None:
     assert "'highs'" in issues[0].hint
 
 
+@pytest.mark.parametrize("engine", sorted(SUPPORTED))
+def test_a_formula_with_several_goals_is_sent_to_no_engine(engine: str) -> None:
+    """#596 (FRM-7): HiGHS said to use SCIP, and SCIP said to use HiGHS."""
+    document = case("trade_off")
+    document["objective"] = {"sense": "minimize", "expression": {"variable": "x"}}
+    issues = [
+        issue
+        for issue in installed_adapters()[engine].validate(load(document))
+        if issue.code == "E523"
+    ]
+    assert len(issues) == 1
+    other = {"highs": "a 'trade_off' of several objectives", "scip": "a nonlinear 'expression'"}
+    assert issues[0].hint == f"No engine solves it together with {other[engine]} yet: " + (
+        "remove one of them."
+    )
+
+
 def test_every_key_of_an_optimization_model_is_core_or_a_feature() -> None:
     schema = model_schema()
     keys = set(schema["properties"]) - PROCESS_ONLY

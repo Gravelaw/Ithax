@@ -1,0 +1,62 @@
+"""A domain whose models are solved once, from a package that is no part of Ithax (#604): the
+depot that is nearest to all the others. ``tests/engines/test_domain_extension.py`` installs it."""
+
+import json
+
+from ithax.engines.adapter import Capabilities, Progress, Results
+from ithax.model.catalogue import BlockType, SettingKind, SettingSpec
+from ithax.model.domain import Domain
+from ithax.model.units import Dimension
+
+DEPOT = BlockType(
+    name="site",
+    inputs=(),
+    outputs=(),
+    outputs_from=None,
+    settings=(
+        SettingSpec("at", SettingKind.NUMBER, True),
+        SettingSpec("handling", SettingKind.DISTRIBUTION, False, Dimension.TIME),
+    ),
+    metrics=(),
+    description="A place on a line, 'at' from its start.",
+)
+DOMAIN = Domain(
+    name="depots",
+    words="depot",
+    default_engine="nearest",
+    component_types={"site": DEPOT},
+    required=("components",),
+    allowed=("parameters",),
+    experiments=None,
+    new_model={"components": []},
+)
+
+
+class Nearest:
+    name = "nearest"
+    version = "1.0"
+
+    def capabilities(self):
+        return Capabilities(("depots",), {"site": DEPOT}, (), (), "MIT", "in-process")
+
+    def validate(self, model):
+        return []
+
+    def translate(self, model, experiment_id, workdir):
+        assert experiment_id is None
+        folder = workdir / "engine"
+        folder.mkdir(exist_ok=True)
+        places = {depot.id: depot.settings["at"] for depot in model.components}
+        (folder / "places.json").write_text(json.dumps(places), encoding="utf-8")
+
+    def run(self, workdir, on_progress, cancel, workers):
+        places = json.loads((workdir / "engine" / "places.json").read_text(encoding="utf-8"))
+        far = {name: sum(abs(at - to) for to in places.values()) for name, at in places.items()}
+        best = min(far, key=far.get)
+        answer = {"status": "feasible", "depot": best, "distance": far[best]}
+        (workdir / "engine" / "answer.json").write_text(json.dumps(answer), encoding="utf-8")
+        on_progress(Progress(1.0, "Chosen"))
+
+    def collect(self, workdir):
+        text = (workdir / "engine" / "answer.json").read_text(encoding="utf-8")
+        return Results({}, [], solution=json.loads(text))

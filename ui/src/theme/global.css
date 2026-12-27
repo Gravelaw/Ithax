@@ -199,6 +199,23 @@ a {
   font-weight: 700;
 }
 
+/* The name on the Model screen, which opens the model's facts and parameters. */
+.title-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .topbar-runs {
   margin-right: auto;
 }
@@ -412,6 +429,24 @@ button {
 
 .problem.caution :is(svg, .hint) {
   color: var(--color-warning);
+}
+
+/* An issue's code, path and the service's own message, folded (issue 596). */
+
+.issue-details > summary {
+  width: fit-content;
+  min-height: 24px;
+  color: var(--color-text);
+  font-size: 0.75rem;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.issue-details > p {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 .issues {

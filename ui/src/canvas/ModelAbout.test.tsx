@@ -89,14 +89,14 @@ describe("the model in the side panel", () => {
     expect(screen.queryByText(/^None yet/)).toBeNull();
   });
 
-  it("says that nothing stands out when no finding rule fired", async () => {
+  it("says so when the run measured nothing", async () => {
     const fake = answered().answer(`GET /v1/runs/${RID}/summary`, {
       summary: lineSummary(),
       findings: [],
       issues: [],
     });
     render(<About client={fake.client()} model={MODEL} />);
-    expect(await screen.findByText(/^Nothing stands out\./)).toBeVisible();
+    expect(await screen.findByText(/^This run measured nothing/)).toBeVisible();
   });
 
   it("reads a file whose name and description are no text", () => {
@@ -123,6 +123,43 @@ describe("the model in the side panel", () => {
     await waitFor(() => expect(changed()).toBe(true), { timeout: 3000 });
     // The two changes, close together, asked once.
     expect(fake.requested("GET", path)).toHaveLength(2);
+  });
+
+  it("gives a chain's last model as the answer, and never another of its models", async () => {
+    const member = (id: string, run_id: string) => ({
+      id,
+      run_id,
+      experiment_id: "base",
+      reused: false,
+    });
+    const chain = (run_id: string, state: "done" | "running", first: string, last: string) =>
+      aRun({ run_id, state, chain: { members: [member("one", first), member("two", last)] } });
+    const summary = { summary: lineSummary(), findings: [], issues: [] };
+    // The second chain is still at its last model, so its first one is the newest run done.
+    const fake = new FakeService()
+      .answer(RUNS, [
+        chain("c1", "done", "a1", "b1"),
+        aRun({ run_id: "a1" }),
+        aRun({ run_id: "b1" }),
+        chain("c2", "running", "a2", "b2"),
+        aRun({ run_id: "a2" }),
+        aRun({ run_id: "b2", state: "running" }),
+      ])
+      .answer("GET /v1/runs/b1/summary", summary);
+    const client = fake.client();
+    const { result } = renderHook(() => useLastDone(client, "p1"));
+    await waitFor(() => expect(result.current.answer).not.toBeNull());
+    expect(result.current.answer).toMatchObject({ run: { run_id: "c1" } });
+    expect(fake.requested("GET", "/v1/runs/a2/summary")).toHaveLength(0);
+    // A newer chain that took the last model's run again has the same answer, asked once.
+    fake.answer(RUNS, [
+      chain("c1", "done", "a1", "b1"),
+      aRun({ run_id: "b1" }),
+      chain("c3", "done", "a3", "b1"),
+    ]);
+    await act(async () => fake.sockets[0]?.emit({ type: "run", run_id: "c3", state: "done" }));
+    await waitFor(() => expect(result.current.answer).toMatchObject({ run: { run_id: "c3" } }));
+    expect(fake.requested("GET", "/v1/runs/b1/summary")).toHaveLength(1);
   });
 
   it("asks again when the question whether the model has changed fails (review)", async () => {

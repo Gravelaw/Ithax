@@ -7,8 +7,9 @@
 import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
 import { useLayoutEffect, useRef } from "react";
 import { whenSettled } from "../theme/motion";
-import { useTextScale } from "./graph/textScale";
+import { stretchOf, useTextScale } from "./graph/textScale";
 import { linePath } from "./notations/process/ConnectionLine";
+import { SPREAD } from "./notations/process/places";
 import type { Turn } from "./notations/process/routes";
 
 type NewLineEdge = Edge<{ index: number; turn?: Turn; onDrawn?: () => void }, "new">;
@@ -17,8 +18,8 @@ export function NewLine(props: EdgeProps<NewLineEdge>) {
   const line = useRef<SVGGElement>(null);
   const onDrawn = props.data?.onDrawn;
   useLayoutEffect(() => whenSettled(line.current, () => onDrawn?.()), [onDrawn]);
-  const scale = useTextScale();
-  const [path] = linePath(props, props.data?.turn, scale);
+  const stretch = stretchOf(useTextScale(), SPREAD);
+  const [path] = linePath(props, props.data?.turn, stretch);
   return (
     <g ref={line} className="new-line">
       <BaseEdge

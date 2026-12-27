@@ -13,6 +13,7 @@ from ithax.model.migration import FORMAT_VERSION
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import reflow_specs  # noqa: E402
+import spec_changes  # noqa: E402
 
 CLAUDE_MD = ROOT / "CLAUDE.md"
 BUILD_GUIDE = ROOT / "docs" / "specs" / "build-guide.md"
@@ -128,8 +129,9 @@ def test_spec_1_lists_the_49_schema_and_meaning_codes() -> None:
     shifts that do not match) and #787 W520 (numbers too far apart for a solver), so there
     are 48; #806 adds W207 (an agent step long for its rates), so there are 49;
     #809 adds W208 (a stop that never comes), so there are 50; #887 adds W209 (a scenario
-    that changes a parameter no block uses), so there are 51."""
-    assert len(spec_1_issue_codes()) == 51
+    that changes a parameter no block uses), so there are 51; #627 adds E550 to E553 and W550
+    (a routing model that cannot be planned), so there are 56."""
+    assert len(spec_1_issue_codes()) == 56
     assert ("E175", "meaning") in spec_1_issue_codes()
 
 
@@ -307,6 +309,18 @@ def repeated_openings(text: str) -> list[str]:
                 found.append(lead.group(0))
             lead_ins.add(lead.group(1))
     return found
+
+
+def test_the_change_notes_of_the_specs_are_in_order() -> None:
+    """A note is a file of its own, never a line in the spec's list, where each conflicts (#902)."""
+    assert spec_changes.problems(SPECS) == []
+
+
+def test_a_spec_gives_its_version_once() -> None:
+    """The closing PR's script raises the line under the title, and no other (#902)."""
+    for spec in spec_changes.specs(SPECS).values():
+        head = spec.read_text(encoding="utf-8").split("\n## ", 1)[0]
+        assert len(re.findall(r"\bVersion \d", head)) <= 1, spec.name
 
 
 @pytest.mark.parametrize("spec", sorted(SPECS.glob("*.md")), ids=lambda path: path.name)

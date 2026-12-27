@@ -20,6 +20,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { readPdf } from "../src/test/readPdf";
 import { expect, test } from "./fixtures";
+import { showModel } from "./palette";
 import { python, type Service } from "./service";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -55,7 +56,7 @@ async function openProject(
 
 /** Presses Run once it is free, and returns the run id the monitor opens at. */
 async function run(page: Page): Promise<string> {
-  const button = page.getByRole("banner").getByRole("button", { name: "Run" });
+  const button = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
   await expect(button).not.toHaveAttribute("aria-disabled", "true");
   await button.click();
   await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
@@ -138,7 +139,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   expect(chartChunks).toEqual([]);
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toHaveText(
-    "No finding rule fired at the thresholds in Settings.",
+    "An item spends 5.96 min in the system on average. till is busy 75% of the time.",
   );
   await expect(page.locator(".chart svg").first()).toBeAttached();
   expect(chartChunks).toHaveLength(1);
@@ -166,7 +167,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 
   const csv = await saved(page, "Export repeat runs (CSV)");
-  expect(csv.name).toBe(`${rid}-replications.csv`);
+  expect(csv.name).toBe(`Coffee shop ${rid}-replications.csv`);
   expect(readFileSync(csv.path, "utf8").split("\r\n")[0]).toBe(
     "scenario,replication,metric,value,unit",
   );
@@ -219,7 +220,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   }
 });
 
-test("the three-machine line shows its bottleneck and not-enough-runs findings before its charts", async ({
+test("the three-machine line leads with its bottleneck, and its not-enough-runs caveat runs it again", async ({
   page,
   service,
 }) => {
@@ -232,13 +233,15 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   await run(page);
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
-  const findings = page.getByRole("list", { name: "Findings" }).getByRole("listitem");
-  await expect(findings).toHaveCount(2);
-  await expect(findings.nth(0)).toContainText("Bottleneck");
-  await expect(findings.nth(0)).toContainText("weld is the bottleneck: busy 90% of the time");
-  await expect(findings.nth(1)).toContainText("Not enough runs");
-  await expect(findings.nth(1)).toContainText("15.7 min plus or minus 2.09 min");
-  await expect(page.locator(".headline-card")).toContainText("weld is the bottleneck");
+  await expect(page.locator(".headline-card")).toContainText(
+    "weld is the bottleneck: busy 90% of the time",
+  );
+  const caveats = page.getByRole("list", { name: "What to watch out for" }).getByRole("listitem");
+  await expect(caveats).toHaveCount(1);
+  await expect(caveats).toContainText("Not enough runs");
+  await expect(caveats).toContainText("15.7 min plus or minus 2.09 min");
+  // The answer is not said twice (issue 595).
+  await expect(page.getByText("None besides the answer above.")).toBeVisible();
   const before = await page.evaluate(() => {
     const list = document.querySelector(".findings");
     const chart = document.querySelector(".result-chart");
@@ -247,6 +250,15 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   expect(before).toBe(true);
   await expect(page.getByRole("img", { name: /^Over time: / })).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  // The caveat's own way out: the repeat runs it asks for, in the model and run (issue 595).
+  const again = page.getByRole("button", { name: /^Run again with \d+ repeat runs$/ });
+  const count = /\d+/.exec((await again.textContent()) ?? "")?.[0];
+  await expect(caveats).toContainText(`About ${count} repeat runs`);
+  await again.click();
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.locator(".results-footer")).toContainText(`Replications: ${count}`);
 });
 
 test("a blocked station is told from a working one, and a batch from its items (issue 820)", async ({
@@ -508,6 +520,15 @@ test("each repeat run is a dot, and the range narrows to the key number's (issue
   }
 });
 
+/** The blocks that the answer card lies over. */
+const under = (page: Page) =>
+  page.evaluate(() => {
+    const top = document.querySelector(".answer-card")?.getBoundingClientRect().top ?? 0;
+    return [...document.querySelectorAll<HTMLElement>(".react-flow__node")]
+      .filter((node) => node.getBoundingClientRect().bottom > top + 1)
+      .map((node) => node.dataset.id);
+  });
+
 test("the canvas shows the last run on its blocks, and says when the model has changed (issue 269)", async ({
   page,
   service,
@@ -515,19 +536,47 @@ test("the canvas shows the last run on its blocks, and says when the model has c
   await page.setViewportSize({ width: 1440, height: 900 });
   const model = example("examples", "three_machine_line.json");
   const pid = await openProject(page, service, "Marks of a run", model);
-  await expect(page.locator(".after-run")).toHaveCount(0);
+  await expect(page.locator(".answer-card")).toHaveCount(0);
   await run(page);
   await done(page);
   await page.evaluate((hash) => {
     window.location.hash = hash;
   }, `#/canvas/${pid}`);
   const weld = page.locator('.react-flow__node[data-id="weld"]');
-  await expect(weld.locator(".block-ran")).toHaveText(/^90.1%wait 15.7 minBottleneck$/);
+  await expect(weld.locator(".block-ran")).toHaveText(/^90%average wait 15.7 minBottleneck$/);
+  await expect(page.locator('.react-flow__node[data-id="exit"]')).toContainText(/[\d,]+ went out/);
+  // The marks stand inside the block (#1064), which is drawn as large as the design system says.
+  const inside = await weld.evaluate((node) => {
+    const zoom = new DOMMatrix(getComputedStyle(node.parentElement as Element).transform).a;
+    const box = node.getBoundingClientRect();
+    const out = [...node.querySelectorAll(".block-ran > :not(.ran-tag)")].filter((mark) => {
+      const at = mark.getBoundingClientRect();
+      return at.left < box.left || at.right > box.right || at.bottom > box.bottom;
+    });
+    return { out: out.length, width: box.width / zoom, height: box.height / zoom };
+  });
+  expect(inside.out).toBe(0);
+  expect(inside.width).toBeCloseTo(211.2, 0);
+  expect(inside.height).toBeCloseTo(96, 0);
+  // The pointer on it moves nothing in it.
+  const places = () =>
+    weld.evaluate((node) =>
+      [node, ...node.querySelectorAll(".block-text, .ran-busy, .ran-wait")].map((part) => {
+        const { x, y, width, height } = part.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    );
+  const before = await places();
+  await weld.hover();
+  expect(await places()).toEqual(before);
   await expect(weld).toHaveAccessibleName(
     /in the last run, busy 90.1%, average wait 15.7 min, the bottleneck$/,
   );
-  const bar = page.locator(".after-run");
-  await expect(bar).toContainText("Showing the run of");
+  const bar = page.locator(".answer-card");
+  await expect(bar).toContainText("Run of");
+  // The card gives the headline that Results gives (#1064), clear of every block.
+  const told = await bar.getByRole("heading").innerText();
+  await expect.poll(() => under(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("after-run.png") });
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 
@@ -544,6 +593,8 @@ test("the canvas shows the last run on its blocks, and says when the model has c
   await expect(page.locator(".block-ran")).toHaveCount(0);
   await page.getByRole("button", { name: "Show the last run" }).click();
   await expect(weld.locator(".block-ran")).toBeVisible();
+  await bar.getByRole("button", { name: "See all results" }).click();
+  await expect(page.locator(".headline-card")).toHaveText(told);
 });
 
 test("the report of a model over time has its chart over time (issue 270)", async ({
@@ -552,15 +603,38 @@ test("the report of a model over time has its chart over time (issue 270)", asyn
 }) => {
   const drug = example("templates", "drug_infusion", "model.json");
   await openProject(page, service, "Drug infusion", drug);
-  await page.getByRole("banner").getByRole("button", { name: "Run" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
   const pdf = await saved(page, "Export PDF");
   const pages = await readPdf(readFileSync(pdf.path));
-  expect(pages[0]?.text).toContain("Over time: ");
+  // The three stocks on one chart, on the screen and in the report (issue 595).
+  const together = "bag, body and eliminated over time";
+  expect(pages[0]?.text).toContain(together);
+  const charts = page.locator(".result-chart .subheading");
+  await expect(charts.first()).toHaveText(together);
+  await expect(
+    page.getByRole("img", { name: `${together}. Show as table gives the numbers.` }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: `Show as table: ${together}` }).click();
+  const last = page.getByRole("table", { name: together }).getByRole("row").last();
+  await expect(last).toHaveText("252050430");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   expect(pages[0]?.pictures).toHaveLength(1);
   const told = pages.map(({ text }) => text).join(" ");
   expect(told).toContain("infusion_rate 10 any not given");
+
+  // A refusal is said in the report, not passed over.
+  const issue = { code: "E185", message: "Other files are being read." };
+  await page.route(/tables\/timeseries/, (route) =>
+    route.fulfill({ status: 503, json: { error: issue, issues: [] } }),
+  );
+  const without = await saved(page, "Export PDF");
+  const plain = await readPdf(readFileSync(without.path));
+  expect(plain[0]?.pictures).toHaveLength(0);
+  expect(plain.map(({ text }) => text).join(" ")).toContain(
+    "The values over time could not be read, so their chart is not here.",
+  );
 });
 
 test("an optimization model's run shows the best plan", async ({ page, service }) => {
@@ -623,7 +697,7 @@ test("a plan of 800 decisions is read on a short page (issue 693)", async ({ pag
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toHaveText(
-    /^The best plan reaches a goal of [\d,.]+ \(status: optimal\)\.$/,
+    /^The best plan reaches a goal of [\d,.]+; no other plan within these limits does better, for the rules as entered\.$/,
   );
   // Every customer takes the same, so those left out are not smaller.
   await expect(
@@ -899,6 +973,7 @@ for (const [code, model] of warned()) {
     await page.evaluate((hash) => {
       window.location.hash = hash;
     }, `#/canvas/${pid}`);
+    await showModel(page);
     const about = page.locator(".model-about");
     for (const { message } of summary.warnings) await expect(about).toContainText(message);
   });

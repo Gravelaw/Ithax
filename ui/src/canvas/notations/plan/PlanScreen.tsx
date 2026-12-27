@@ -19,19 +19,24 @@ import type { Model, Project } from "../../../api/types";
 import type { Route } from "../../../app/router";
 import { useLessonFor } from "../../../learn/LearnContext";
 import { StepCard } from "../../../learn/StepCard";
+import { LastAnswerCard } from "../../AnswerCard";
 import { hasExpression } from "../../expression";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../../frame";
+import { pointer } from "../../model";
 import { useModelKeys } from "../../modelKeys";
 import { ProblemsList } from "../../ProblemsList";
 import { editsWrite } from "../../plans";
 import { ReviewList } from "../../ReviewParts";
-import { RunTargetPicker, targetSent, useRunTarget } from "../../RunTarget";
+import { NextRun, RunOptions } from "../../RunOptions";
+import { targetSent, useRunTarget } from "../../RunTarget";
 import { type CanvasSession, marksOf, type SessionState } from "../../session";
-import { RunButton, useRun, WAIT } from "../../Toolbar";
+import { RunButton, RunReason, useRun, WAIT } from "../../Toolbar";
+import { byLook, hasNoDecisions, listed } from "../../toFillIn";
 import { planCommit } from "../../waiting";
 import { Diagram } from "./Diagram";
 import { constraintsOf, isIndexed, variablesOf } from "./plan";
 import {
+  ADD_DECISION,
   type Build,
   Decisions,
   declared,
@@ -40,9 +45,22 @@ import {
   type PlanContext,
   SolverLimits,
 } from "./Table";
-import { everyNothingToDecide, WarningMark } from "./warnings";
 
 type View = "table" | "diagram";
+
+/** The blank plan's guide to its first decision (spec 3 "An empty plan"). */
+function EmptyPlan() {
+  return (
+    <div className="plan-empty" role="note" aria-label="An empty plan">
+      <p className="subheading">Start with a decision</p>
+      <p>
+        A decision is something you can choose, such as how many tables to make. Add one, say in the
+        goal what it is worth, then add the limits that hold you back.
+      </p>
+      <p className="muted small">Or start from a template on Home.</p>
+    </div>
+  );
+}
 
 export function PlanScreen({
   client,
@@ -141,7 +159,19 @@ export function PlanScreen({
 
   // An optimization model's run takes no experiment (spec 3 `POST .../runs`).
   const where = useRunTarget(client);
-  const run = useRun(session, project.id, null, onGo, targetSent(where, model));
+  const issues = listed(state.issues, model);
+  // The first thing to fill in: a limit's first number, or a plan's first decision.
+  const [first] = byLook(issues, model).unset;
+  const toFirst = () => {
+    const [decision] = variablesOf(model);
+    if (decision === undefined) {
+      setView("table");
+      requestAnimationFrame(() => document.getElementById(ADD_DECISION)?.focus());
+    } else if (first !== undefined) {
+      open(`${first.path}${pointer([String(decision.item.id)])}`);
+    }
+  };
+  const run = useRun(session, project.id, null, onGo, targetSent(where, model), toFirst);
   const undo = useCallback(() => {
     if (!locked) void session.undo();
   }, [session, locked]);
@@ -159,6 +189,12 @@ export function PlanScreen({
   const tools = (
     <ModelTools
       state={state}
+      reason={
+        <>
+          <RunReason state={state} onUnset={toFirst} />
+          <NextRun model={model} where={where} />
+        </>
+      }
       changes={marks.length}
       onReview={() => {
         requestAnimationFrame(() => document.getElementById("review-heading")?.focus());
@@ -167,8 +203,8 @@ export function PlanScreen({
       redo={redo}
       keys
     >
-      <RunTargetPicker choice={where} model={model} />
       <RunButton state={state} onRun={run} />
+      <RunOptions model={model} where={where} />
     </ModelTools>
   );
 
@@ -178,7 +214,7 @@ export function PlanScreen({
     model,
     indexed,
     readsAs: indexed || nonlinear,
-    issues: state.issues,
+    issues,
     readOnly,
     marks,
     edit,
@@ -203,7 +239,7 @@ export function PlanScreen({
       </div>
     ) : (
       <div className="plan-diagram-box">
-        <Diagram model={model} issues={state.issues} onOpen={open} />
+        <Diagram model={model} issues={issues} onOpen={open} />
       </div>
     );
 
@@ -226,7 +262,6 @@ export function PlanScreen({
               <h2 className="title" id="plan-heading">
                 Plan: decisions, a goal and limits
               </h2>
-              <WarningMark messages={everyNothingToDecide(state.issues)} />
               <fieldset className="view-switch">
                 <legend className="visually-hidden">View</legend>
                 <button
@@ -280,11 +315,19 @@ export function PlanScreen({
                 }
               }}
             />
+            {hasNoDecisions(model) ? <EmptyPlan /> : null}
             {views}
           </section>
+          <LastAnswerCard
+            client={client}
+            projectId={project.id}
+            revision={state.revision}
+            onGo={onGo}
+            region="plan"
+          />
           <ProblemsList
             model={model}
-            issues={state.issues}
+            issues={issues}
             checking={state.checking}
             onChoose={(issue) => open(issue.path)}
           />

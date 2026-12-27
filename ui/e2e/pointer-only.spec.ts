@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { test as base, expect } from "./fixtures";
-import { block, drop, settled } from "./palette";
+import { block, drop, settled, showModel } from "./palette";
 import { python, REPOSITORY_ROOT, type Service, startService } from "./service";
 
 const test = base.extend<{ service: Service }>({
@@ -180,12 +180,13 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   const pid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
 
   // The Canvas: three blocks, the parameter, the settings and two connections.
-  await drop(page, "source", 140, 160, "source_1");
-  await drop(page, "server", 380, 160, "server_1");
-  await drop(page, "sink", 620, 160, "sink_1");
+  await drop(page, "source", 190, 160, "source_1");
+  await drop(page, "server", 455, 160, "server_1");
+  await drop(page, "sink", 720, 160, "sink_1");
   await rename(page, "source_1", "arrivals");
   await exponential(page, "Interarrival", "2");
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+  await showModel(page);
   await page.getByText("Add a parameter", { exact: true }).click();
   const parameter = page.getByRole("form", { name: "Add parameter" });
   await parameter.getByRole("textbox", { name: "Id" }).fill("tills");
@@ -227,7 +228,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await rail(page, "Model").click();
   await settled(page);
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
-  const run = page.getByRole("banner").getByRole("button", { name: "Run" });
+  const run = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
   await expect(run).not.toHaveAttribute("aria-disabled", "true");
   await run.click();
   await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
@@ -237,7 +238,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toHaveText(
-    "No finding rule fired at the thresholds in Settings.",
+    "An item spends 5.96 min in the system on average. till is busy 75% of the time.",
   );
   const footer = page.locator(".results-footer");
   for (const item of [
@@ -260,9 +261,9 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
       confidence: number;
       scenarios: Record<string, { metrics: Record<string, Metric> }>;
     };
-    findings: unknown[];
+    findings: { rule: string }[];
   };
-  expect(answer.findings).toEqual([]);
+  expect(answer.findings.map(({ rule }) => rule)).toEqual(["answer", "busiest"]);
   expect(answer.summary.confidence).toBe(0.95);
   const wait = answer.summary.scenarios.default?.metrics["till.wait.mean"];
   expect(wait).toBeDefined();

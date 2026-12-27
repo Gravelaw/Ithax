@@ -56,7 +56,7 @@ from typing import IO, Any
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines
-from ithax.findings import find
+from ithax.findings import KeyMeasure, find
 from ithax.model.data import read_data_index
 from ithax.model.issues import Issue
 from ithax.model.loading import build_document, load_text
@@ -101,6 +101,7 @@ from ithax.service.run_settings import RunSettings
 from ithax.service.run_table import CONVERGENCE, UnreadableTable, read_run_table, write_run_csv
 from ithax.service.table_query import asked_part
 from ithax.strict_json import MAX_WHOLE, is_number, read_json, read_json_file, whole_in
+from ithax.templates import key_measure
 
 __all__ = ["STOP_WAIT_S", "RunService"]
 
@@ -140,11 +141,11 @@ def _not_allowed(message: str) -> ServiceError:
 
 def _experiment_issue(error: ExperimentChoiceError, experiment_id: str | None) -> ServiceError:
     if error.reason == "missing":
-        message = "The request has no 'experiment_id'; a process model runs one of its experiments."
+        message = "The request has no 'experiment_id'; this model runs one of its experiments."
         hint = 'Send the id of one of the model\'s experiments, such as {"experiment_id": "base"}.'
     elif error.reason == "unwanted":
         message = (
-            f"The request names the experiment '{experiment_id}', but an optimization model "
+            f"The request names the experiment '{experiment_id}', but this model "
             "has no experiments."
         )
         hint = "Leave 'experiment_id' out."
@@ -314,6 +315,7 @@ class RunService:
         settings: RunSettings,
         workers: int,
         config_dir: Path,
+        templates_dir: Path | None = None,
     ) -> None:
         self.projects = projects
         self.models = models
@@ -323,6 +325,7 @@ class RunService:
         self.settings = settings
         self.workers = workers
         self.config_dir = config_dir
+        self.templates_dir = templates_dir
         #: The service's own, not a project's: a project folder may come from someone else.
         self.host_folders = HostFolders(config_dir / HOST_FOLDERS)
         self.host_checks = HostChecks()
@@ -818,6 +821,14 @@ class RunService:
         except (OSError, ValueError):  # the strict reader's refusal is a ValueError
             raise _not_found(f"The {SUMMARY_FILE} of the run '{rid}' cannot be read.") from None
 
+    def _key_measure(self, model: Model) -> KeyMeasure | None:
+        """What the template that the model was made from says it is about (#595)."""
+        tid = model.meta.template
+        if self.templates_dir is None or not isinstance(tid, str):
+            return None
+        found = key_measure(self.templates_dir, tid, model)
+        return None if found is None else KeyMeasure(*found)
+
     def summary(self, rid: str) -> dict[str, Any]:
         """``{summary, findings, issues, model_changed}`` of run ``rid``: ``summary.json``, the
         findings of ``ithax.findings`` for it and the model that ran, at the thresholds of
@@ -834,7 +845,7 @@ class RunService:
         if not isinstance(summary, dict):
             raise not_results
         try:
-            findings = find(summary, model, settings.thresholds)
+            findings = find(summary, model, settings.thresholds, self._key_measure(model))
         except Exception:
             # The rules read a summary.json the product wrote; one changed outside it into
             # JSON of another layout cannot be read, which is E185, never a 500. The

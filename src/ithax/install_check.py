@@ -40,6 +40,7 @@ ENGINE_MODULES = {
     "highs": ("ithax.engines.optimize.solver", "highspy"),
     "mesa": ("ithax.engines.agent.wellmixed",),
     "pysd": ("pysd",),
+    "pyvrp": ("ithax.engines.routing.solver",),
     "simpy": ("ithax.engines.process.runner", "ithax.engines.process.writer"),
 }
 

@@ -1,8 +1,8 @@
 /**
  * What the screens say holds no code of the project's own: no issue code, spec number or
- * issue number (issue 695, "E174 otherwise"). An issue the service sends is shown with its
- * code beside it; those codes come from the service, and are in no source file but where a
- * code is compared with one.
+ * issue number (issue 695, "E174 otherwise"). An issue the service sends has its code under
+ * "Details" (issue 596); those codes come from the service, and are in no source file but where a
+ * code is compared with one, or keys the sentence that says it.
  */
 import { describe, expect, it } from "vitest";
 
@@ -11,14 +11,14 @@ const SOURCES = import.meta.glob<string>("../**/*.{ts,tsx}", {
   import: "default",
   eager: true,
 });
-const CODE = /\b[EW]\d{3}\b|\b(?:build )?spec \d|\bAKS-\d|\bissue \d|#\d{2,}\b/i;
+const CODE = /\b[EW]\d{3}\b|\(proposals?\)|\b(?:build )?spec \d|\bAKS-\d|\bissue \d|#\d{2,}\b/i;
 
 /** The lines of `source` that say a code outside a comment. */
 function codesIn(source: string): string[] {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("\n")
-    .map((line) => line.replace(/(^|\s)\/\/.*$/, "").replace(/"[EW]\d{3}"/g, ""))
+    .map((line) => line.replace(/(^|\s)\/\/.*$/, "").replace(/"[EW]\d{3}"|^\s*[EW]\d{3}: /g, ""))
     .filter((line) => CODE.test(line));
 }
 

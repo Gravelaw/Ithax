@@ -99,7 +99,7 @@ TABLE_LIMITS = ChildLimits(
 
 #: The refusals whose cause is known (review of PR #678): nothing is wrong with a table that
 #: was never written, or that no process began to read.
-NO_TABLE = "The run has no file for this table; an optimization run writes none."
+NO_TABLE = "The run has no file for this table; a run of a model solved once writes none."
 NOT_STARTED = (
     "Ithax could not start the process that reads the table. Close other programs and try "
     "again; if that does not help, restart Ithax."

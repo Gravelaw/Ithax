@@ -37,6 +37,7 @@
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .save-state {
@@ -91,6 +92,46 @@
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+}
+
+/* The run's options lie under their button, over the drawing and its panes. */
+.run-options {
+  position: relative;
+}
+
+.run-options-button {
+  min-width: 2.25rem;
+  justify-content: center;
+}
+
+.next-run {
+  max-width: 14rem;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-options-list {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-4);
+  outline: none;
+  border: 1px solid var(--overlay-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+}
+
+.run-options-list .experiment-picker {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
 }
 
 .primary.run[aria-disabled="true"] {
@@ -177,6 +218,51 @@
 
 .palette > .pane-bar {
   padding: var(--space-3) var(--space-2) var(--space-1) var(--space-3);
+}
+
+/* The strip: an icon a type, with a line between the kinds. */
+.palette.pane-collapsed {
+  width: 3.25rem;
+  align-items: center;
+}
+
+.palette.pane-collapsed > .pane-bar {
+  padding: var(--space-1) 0 0;
+}
+
+.palette-strip {
+  min-height: 0;
+  padding: 0 0.375rem var(--space-2);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.palette-strip > section + section {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.palette-strip .palette-item {
+  justify-content: center;
+  width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+}
+
+/* Beside the strip, so that no icon moves; the drawing under it still takes the click. */
+.palette-strip > .palette-next {
+  position: absolute;
+  /* Under the line that a notice takes. */
+  top: 3.75rem;
+  left: calc(100% + var(--space-2));
+  width: max-content;
+  max-width: 16rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
 }
 
 .palette > .pane-body {
@@ -317,55 +403,114 @@
 
 /* The canvas and the problems list. */
 
-/* The canvas keeps at least 24 rem: the panes beside it give way (`panes.css`). */
+/*
+ * The drawing has the whole screen, and everything else lies over it (issue 1064): the block
+ * types at the left, the side panel at the right, and between them a column with the notices and
+ * the zoom controls at its top, and the overview, the last run and the problems at its bottom.
+ * The column takes no pointer where it is empty.
+ */
+.canvas-graph {
+  position: relative;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.canvas-graph > .canvas-flow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Its hint, beside it, stands before the notices. */
+.canvas-graph > .palette {
+  z-index: 2;
+}
+
+.canvas-graph > :is(.side-sheet, .canvas-centre) {
+  z-index: 1;
+}
+
+.canvas-graph > .palette,
+.canvas-graph > .side-sheet > .side-pane {
+  align-self: flex-start;
+  max-height: 100%;
+  border-radius: var(--radius-card);
+}
+
+.canvas-graph > .palette > .pane-divider::after {
+  inset-block: var(--radius-card);
+}
+
 .canvas-centre {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1 0 24rem;
+  gap: var(--space-2);
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
+  container: canvas / size;
+  pointer-events: none;
 }
 
-.canvas-centre > .canvas-flow {
-  flex: 1 1 0;
+.canvas-centre > .problems,
+:is(.canvas-top, .canvas-low) > :not(.canvas-notices) {
+  pointer-events: auto;
+}
+
+.canvas-top {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.canvas-low {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: auto;
+}
+
+.canvas-low > .react-flow__minimap {
+  flex: none;
+  position: static;
+  margin: 0;
 }
 
 .canvas-notices {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: 0 var(--space-3);
-}
-
-.canvas-notices:not(:empty) {
-  padding: var(--space-2) var(--space-3);
 }
 
 .canvas-notices .problem {
   margin-top: 0;
 }
 
-/* Over the graph's canvas they float, so that a notice never moves the drawing. */
-.canvas-centre > .canvas-notices {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 5;
+.canvas-top > .canvas-notices {
+  flex: 1 1 16rem;
   align-items: center;
-  pointer-events: none;
+  min-width: 0;
 }
 
-.canvas-centre > .canvas-notices > * {
+.canvas-top > .canvas-notices > * {
   width: fit-content;
   max-width: min(44rem, 100%);
+  max-height: 30cqh;
+  overflow-y: auto;
   box-shadow: var(--shadow-overlay);
 }
 
-.canvas-centre > .canvas-notices > :not(.leaving) {
+.canvas-top > .canvas-notices > :not(.leaving) {
   pointer-events: auto;
 }
 
-.canvas-centre > .canvas-notices > .notice {
+.canvas-top > .canvas-notices > .notice {
   background: var(--color-surface-overlay);
 }
 
@@ -401,11 +546,6 @@
 @container canvas (height < 20rem) {
   .react-flow__minimap {
     display: none;
-  }
-
-  /* What stands above the overview, then stands above the zoom controls. */
-  .after-run.after-run {
-    bottom: 3.5rem;
   }
 }
 
@@ -463,6 +603,9 @@
 
 .zoom-controls {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
   gap: var(--space-1);
   align-items: center;
   padding: var(--space-1);
@@ -503,14 +646,18 @@
   outline-offset: 7px;
 }
 
+/* A block's size is that of its places in the model times `SPREAD` (`process/places.ts`). Its disc,
+   its text and its busy share stand in a row, and under them what else the last run says of it. */
 .block {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
-  gap: var(--space-2);
-  width: 11rem;
-  min-height: 4rem;
-  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  gap: 0 0.375rem;
+  width: 13.2rem;
+  min-height: 6rem;
+  padding: 0.125rem 0.75rem 0.125rem var(--space-3);
   border: 1.5px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-text);
@@ -537,8 +684,13 @@
   border-color: var(--color-edge);
 }
 
+/* Thicker around the outside, so that nothing in the block moves; a dashed outline stays dashed. */
 .block:hover {
-  border-width: 2px;
+  border-color: var(--color-border-strong);
+}
+
+.block:hover:not(.block-learn, .block-resource, .block-ghost) {
+  box-shadow: 0 0 0 1px var(--color-border-strong);
 }
 
 .block-selected {
@@ -547,7 +699,11 @@
 }
 
 .block.block-error {
-  border: 2px solid var(--color-error);
+  border: 1.5px solid var(--color-error);
+}
+
+.block.block-error:not(.block-learn) {
+  box-shadow: 0 0 0 1px var(--color-error);
 }
 
 /* From the end chosen first to the pointer. */
@@ -595,6 +751,8 @@
 }
 
 .block-title {
+  font-size: 1rem;
+  line-height: 1.25rem;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -602,6 +760,7 @@
 .block-type {
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .badge {
@@ -623,18 +782,54 @@
   color: var(--color-warning);
 }
 
-/* The plan's own warning (#80, D2) sits beside its heading, not on a corner, with what is
-   missing in words, since the mark alone says nothing (issue 799). */
-.plan-head .badge::after {
-  content: attr(title);
-  font-weight: 400;
-  white-space: pre-line;
+/* What is to fill in (issue 600): calm, and with the look of an error once Run was pressed. */
+.unset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: fit-content;
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.75rem;
 }
 
-.plan-head .badge {
-  position: static;
-  flex: 1 1 16rem;
-  gap: var(--space-2);
+.badge.unset {
+  padding: 0 0.375rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+
+.unset.unset-tried {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.problem-row.unset {
+  display: flex;
+  width: 100%;
+  background: var(--color-surface-alt);
+  font-size: inherit;
+}
+
+.problem-row.unset-tried {
+  background: var(--color-error-bg);
+}
+
+/* The guide of a plan with nothing in it. */
+.plan-empty {
+  max-width: 40rem;
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.plan-empty p {
+  margin: 0 0 var(--space-2);
 }
 
 .badge-count {
@@ -723,12 +918,26 @@
   box-shadow: 0 0 0 2px var(--color-accent);
 }
 
+/* The smallest text of a `process` drawing (`leastText` in `process/graph.ts`). */
+.react-flow__node-block .small,
+.react-flow__node-ghost .small,
+.react-flow__node-block .badge,
+.item-landing .small,
+.reference-chip.small,
+.react-flow__node-block .mark-chip,
+.react-flow__node-ghost .mark-chip,
+.react-flow__node-block .small-button,
+.react-flow__node-ghost .small-button,
+.react-flow__edge-text {
+  font-size: 0.8125rem;
+}
+
 .port-label {
   position: absolute;
   right: 1rem;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--color-text-muted);
   pointer-events: none;
 }
@@ -736,8 +945,8 @@
 /* A branch keeps its text clear of its routes' names, and is wider for long ones, up to what
    the gap to the next block takes; a longer name ends in dots, and its port's title has it all. */
 .block-routes {
-  --route-width: min(var(--route-chars) * 0.45rem, 4.75rem);
-  width: calc(11rem + clamp(0rem, var(--route-width) - 2.25rem, 1.5rem));
+  --route-width: min(var(--route-chars) * 0.49rem, 5.15rem);
+  width: calc(13.2rem + clamp(0rem, var(--route-width) - 2.25rem, 1.5rem));
   padding-right: calc(var(--route-width) + 0.875rem);
 }
 
@@ -795,6 +1004,26 @@
 
 .problems > .pane-body {
   overflow-y: auto;
+}
+
+/* Without a problem it is only heard. */
+.pane.problems.problems-none {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* It gives up height before what stands above it leaves the window. */
+.canvas-centre > .problems {
+  flex-shrink: 1;
+  border-radius: var(--radius-card);
+}
+
+.canvas-centre > .problems:not(.pane-collapsed, .problems-none) {
+  min-height: min(6rem, 25%);
 }
 
 .problem-rows {
@@ -1100,54 +1329,35 @@ li[data-held] {
   background: var(--color-surface-alt);
 }
 
-/*
- * Narrow (below 64 rem of the root's size: 1,024 px at 100% text, 2,048 px at 200%; #93,
- * WCAG 1.4.10): the palette narrows and the side panel becomes an overlay over the canvas,
- * opened on selection (design-system.md "Spacing and layout"; `SideSheet.tsx`).
- */
-.canvas-screen.narrow {
-  position: relative;
-}
-
-.canvas-screen.narrow > .palette:not(.pane-collapsed) {
+/* Narrow (below 64 rem of the root's size: 1,024 px at 100% text, 2,048 px at 200%; #93, WCAG
+ * 1.4.10): the panes have their smallest sizes. */
+.canvas-graph.narrow > .palette:not(.pane-collapsed) {
   flex: none;
   width: 11rem;
 }
 
-.canvas-screen.narrow > .canvas-centre {
-  flex: 1 1 0;
-}
-
-/* At the designed width the wrapper adds no box: the pane is the canvas's neighbour. */
+/* The side panel, as wide as its pane; closed, it takes no room while it leaves (`motion.css`). */
 .side-sheet {
-  display: contents;
+  display: flex;
+  flex: 0 0 auto;
+  max-width: 100%;
 }
 
-.side-sheet.narrow {
+.side-sheet.closed {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  width: min(20rem, 90%);
-  border-left: 1px solid var(--overlay-border);
-  background: var(--color-surface);
+  inset: var(--space-4) var(--space-4) var(--space-4) auto;
+}
+
+.side-sheet > .side-pane {
+  flex: none;
+  width: var(--pane-size);
+  min-width: 0;
+  max-width: 100%;
   box-shadow: var(--shadow-overlay);
 }
 
-.side-sheet-bar {
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--space-1) var(--space-2) 0;
-}
-
-.side-sheet.narrow > .side-pane {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  box-shadow: none;
+.canvas-graph.narrow > .side-sheet > .side-pane {
+  width: var(--pane-min);
 }
 
 .react-flow__minimap-svg {
@@ -1320,15 +1530,18 @@ li[data-held] {
   height: 100%;
 }
 
+/* Where the window is low the rows keep some of it from what stands under them, and all scrolls. */
 .plan-centre {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .plan-main {
   flex: 1 1 0;
+  min-height: 14rem;
   overflow: auto;
   /* Its tables are never taller than it is, so their headers stay in view. */
   container: plan / size;
@@ -1804,36 +2017,40 @@ li[data-held] {
   min-width: 0;
 }
 
-/* What the last run says of a block (issue 269): under it, clear of its ports and marks. */
+/* What the last run says of a block (issues 269, 1064), in it: the busy share in a ring at its
+   right, and the wait or the count of items under its text. */
 .block-ran {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  display: flex;
-  gap: var(--space-1);
-  white-space: nowrap;
-  pointer-events: none;
+  display: contents;
 }
 
-.block-learn .block-ran {
-  top: calc(100% + 2rem);
-}
-
-.block-ran > span {
+.ran-busy {
+  position: relative;
+  grid-row: 1;
+  grid-column: 3;
   display: inline-flex;
-  /* What a mark says stands in its tooltip. */
-  pointer-events: auto;
   align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--color-surface);
-  box-shadow: 0 0 0 1px var(--color-border);
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
-.block-ran circle {
+.ran-busy svg {
+  position: absolute;
+  inset: 0;
+}
+
+.ran-busy circle {
   fill: none;
-  stroke-width: 3;
+  stroke-width: 3.5;
+}
+
+.ran-wait,
+.ran-items {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  white-space: nowrap;
 }
 
 .ring-track {
@@ -1848,29 +2065,129 @@ li[data-held] {
   stroke: var(--color-error);
 }
 
-.block-ran .ran-tag {
-  color: var(--color-error);
+/* On the top edge, beside where the count of issues stands. */
+.ran-tag {
+  position: absolute;
+  top: -0.75rem;
+  right: 3rem;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--color-error);
+  color: var(--color-surface);
   font-weight: 700;
+  line-height: 1.5rem;
 }
 
-/* From before the model changed: the bar says so, and the numbers look aside. */
+.block:has(.ran-tag) .block-review-mark {
+  bottom: calc(100% + 1rem);
+}
+
+/* From before the model changed: the card says so, and the numbers look aside. */
 .ran-old > span {
   color: var(--color-text-muted);
-  box-shadow: none;
-  outline: 1px dashed var(--color-border-strong);
-  outline-offset: -1px;
 }
 
-/* Above the overview; the notices take the top of the canvas. */
-.after-run {
-  bottom: 7rem;
+.ran-old .ring-share {
+  stroke: var(--color-text-muted);
+}
+
+.ran-old > .ran-tag {
+  outline: 1px dashed var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+/* Along the bottom of the drawing. Its text scrolls where there is little room, and its buttons
+   stay in sight. Hidden, it is a button at the right. */
+.answer-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  max-width: calc(100% - 2 * var(--space-4));
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-control);
+  gap: 0 var(--space-4);
+  box-sizing: border-box;
+  border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
+}
+
+.answer-card:not(.hidden-run) {
+  align-self: stretch;
+  min-height: 3.5rem;
+  max-height: max(30cqh, min(50cqh, 13rem));
+  overflow: auto;
+  /* What takes the keyboard focus stops above the buttons. */
+  scroll-padding-bottom: 6rem;
+  padding-inline: var(--space-4);
+  border-left: 5px solid var(--color-accent);
+}
+
+.answer-card.hidden-run {
+  flex: none;
+  border-radius: 999px;
+}
+
+/* Where the drawing is too low for both, the open problems list goes first, and over a closed one
+   the card is its buttons. */
+@container canvas (max-height: 17rem) {
+  .canvas-low:has(+ .problems:not(.problems-none, .pane-collapsed)) > .answer-card,
+  .canvas-low:has(+ .problems:not(.problems-none)) .answer-text {
+    display: none;
+  }
+
+  .canvas-low:has(+ .problems:not(.problems-none)) {
+    flex: none;
+  }
+
+  .canvas-top:has(~ .problems:not(.problems-none)) {
+    margin-bottom: calc(-1 * var(--space-2));
+  }
+
+  .canvas-low:has(+ .problems:not(.problems-none)) > .answer-card:not(.hidden-run) {
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .canvas-low:has(+ .problems:not(.problems-none)) .answer-card:not(.hidden-run) > .answer-buttons {
+    padding-block: 0;
+  }
+}
+
+/* Under a plan or an outline, which scroll above it. */
+:is(.plan-centre, .outline-screen) > .answer-card {
+  flex: none;
+  margin: var(--space-2) var(--space-4);
+}
+
+:is(.plan-centre, .outline-screen) > .answer-card.hidden-run {
+  align-self: flex-end;
+}
+
+.answer-text {
+  flex: 1 1 20rem;
+  min-width: 0;
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.answer-text .small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  color: var(--color-text-muted);
+}
+
+.answer-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.answer-card:not(.hidden-run) > .answer-buttons {
+  position: sticky;
+  bottom: 0;
+  padding-block: var(--space-2);
+  background: var(--color-surface);
 }

@@ -35,7 +35,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ithax.model.catalogue import STEPPED_DOMAINS, BlockType
+from ithax.model.catalogue import BlockType
+from ithax.model.domain import domains
 from ithax.model.edit_index import WHOLE, Batch
 from ithax.model.edit_parts import SchemaProblems, Segment
 from ithax.model.issues import Issue, pointer
@@ -44,7 +45,6 @@ from ithax.strict_json import is_unicode
 
 __all__ = [
     "EDIT_KINDS",
-    "NEW_EXPERIMENT",
     "EditOutcome",
     "apply_edits",
     "check_edits",
@@ -139,21 +139,9 @@ def edit_schemas() -> list[dict[str, Any]]:
     return schemas
 
 
-#: Spec 3 `set_experiment`: what an experiment of each domain starts from, which is also the
-#: `base` experiment of a new project.
-NEW_EXPERIMENT: Mapping[str, Mapping[str, Any]] = {
-    "process": {"length": "8 h", "warmup": "0 s", "replications": 30},
-    "system_dynamics": {"length": "100 d", "time_step": "0.25 d"},
-    "agent": {"length": "100 d", "time_step": "1 d", "replications": 30},
-}
-
-# The top-level keys `set_path` and `remove_path` reach, and those they reach only in an
-# `optimization` or a `system_dynamics` model; `/experiments/<n>/search` is reached too.
+# The top-level keys `set_path` and `remove_path` reach in every model, beside those of its
+# domain (`Domain.editable`); `/experiments/<n>/search` is reached too.
 _REACHED = ("meta", "run", "objectives", "constraints")
-_REACHED_IN: Mapping[object, tuple[str, ...]] = {
-    "optimization": ("variables", "objective", "sets", "tables", "solver"),
-    "system_dynamics": ("time_unit",),
-}
 
 _INDEX = re.compile(r"0|[1-9][0-9]*")
 _ESCAPE = re.compile(r"~(?![01])")
@@ -514,7 +502,7 @@ def _reached(model: Model, segments: Sequence[str]) -> bool:
     if head in _REACHED:
         return True
     domain = model.get("domain")
-    if isinstance(domain, str) and head in _REACHED_IN.get(domain, ()):
+    if isinstance(domain, str) and domain in domains() and head in domains()[domain].editable:
         return True
     return head == "experiments" and len(segments) >= 3 and segments[2] == "search"
 
@@ -567,12 +555,15 @@ def _add_component(batch: Batch, edit: Mapping[str, Any], types: Mapping[str, Bl
     batch.append(_list(batch, "components"), copy.deepcopy(added))
 
 
-def _remove_component(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_component(
+    batch: Batch, edit: Mapping[str, Any], types: Mapping[str, BlockType]
+) -> None:
     ident = edit["id"]
     _component(batch, ident)
     batch.remove_first(batch.model["components"], ident)
     if "connections" in batch.model:
         batch.disconnect_component(_list(batch, "connections"), ident)
+    batch.drop_keys(ident, types)
 
 
 def _rename_component(
@@ -695,16 +686,18 @@ def _remove_parameter(
 
 
 def _new_experiment(batch: Batch) -> dict[str, Any]:
-    """The fields a new experiment starts with: its domain's (``NEW_EXPERIMENT``), but in a
+    """The fields a new experiment starts with: its domain's (``Experiments.new``), but in a
     stepped domain the ``length`` and ``time_step`` of the model's first experiment, so that a
     step the user has repaired is kept (#807)."""
     domain = batch.model.get("domain")
-    known = domain if isinstance(domain, str) and domain in NEW_EXPERIMENT else "process"
-    fields = dict(NEW_EXPERIMENT[known])
+    known = domains().get(domain) if isinstance(domain, str) else None
+    kind = (known and known.experiments) or domains()["process"].experiments
+    assert kind is not None  # a process model has experiments
+    fields = dict(kind.new)
     experiments = batch.model.get("experiments")
     at = batch.position(experiments, 0)  # past those that this batch has removed
     first = experiments[at] if isinstance(experiments, list) and at is not None else None
-    if known in STEPPED_DOMAINS and isinstance(first, dict):
+    if kind.stepped and isinstance(first, dict):
         pair = {name: first[name] for name in ("length", "time_step") if name in first}
         fields.update(copy.deepcopy(pair) if len(pair) == 2 else {})
     return fields

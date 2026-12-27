@@ -5,7 +5,7 @@
 import type { Summary, TableRow } from "../api/types";
 import { rowsHeight, rowsThatFit } from "../charts/names";
 import type { Draw } from "../charts/theme";
-import { counted } from "../components/counts";
+import { counted, plural } from "../components/counts";
 import {
   type BarGroup,
   barGroups,
@@ -22,8 +22,20 @@ import {
 import { metricWords } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
 import { KEY_MEASURES } from "./report";
+import { FIRST_PAGE_OPTIONS } from "./reportInputs";
+import { MAP_NOTE, routePlanOf, routesOption } from "./routes";
 import { stripOf, stripOption } from "./runCharts";
-import { isPlan, rateUnitOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
+import { MOST_STATES, type State, statesCaption, statesOverTime, statesTitle } from "./states";
+import {
+  isPlan,
+  isSimulation,
+  rateUnitOf,
+  type Scenario,
+  scenariosOf,
+  searchesOf,
+  solutionOf,
+  tradeOffOf,
+} from "./summary";
 
 export interface ReportChart {
   title: string;
@@ -53,6 +65,7 @@ export function mainMeasures(summary: Summary): string[] {
 /** The charts of a run, its answer's first; `repeats` are the rows of its `replications`. */
 export function reportCharts(summary: Summary, repeats: readonly TableRow[] | null): ReportChart[] {
   if (isPlan(summary)) return planCharts(summary);
+  if (!isSimulation(summary)) return routesChart(summary);
   const units = unitsOf(summary);
   const scenarios = scenariosOf(summary);
   const searches = searchesOf(summary).flatMap(({ scenario, search }): ReportChart[] => {
@@ -70,6 +83,14 @@ export function reportCharts(summary: Summary, repeats: readonly TableRow[] | nu
   return [...searches, ...bars, ...stripChart(summary, repeats, units)];
 }
 
+function routesChart(summary: Summary): ReportChart[] {
+  const plan = routePlanOf(summary);
+  const draw = plan === null ? null : routesOption(plan);
+  return draw === null
+    ? []
+    : [{ title: "The routes on the ground", note: MAP_NOTE, draw, rem: 28 }];
+}
+
 /** `metric` over time, averaged over the repeat runs: the chart of a run with no other. */
 export function timeChart(rows: readonly TableRow[], metric: string): ReportChart {
   return {
@@ -78,6 +99,32 @@ export function timeChart(rows: readonly TableRow[], metric: string): ReportChar
     draw: overTimeOption(overTime(rows, metric)),
     rem: FLAT,
   };
+}
+
+/** Where a reader of the report finds each value over time: the report has no chart of each. */
+const ON_PAGE = '"Over time" on the Results page';
+
+/** The states of a model that runs in steps, a chart for each of the first options. */
+export function statesCharts(
+  rows: readonly TableRow[],
+  states: readonly State[],
+  points: number,
+  options: readonly Scenario[],
+): ReportChart[] {
+  const drawn = states.slice(0, MOST_STATES);
+  const charts = options.slice(0, FIRST_PAGE_OPTIONS).flatMap(({ id }): ReportChart[] => {
+    const data = statesOverTime(rows, drawn, id);
+    if (data.lines.length === 0) return [];
+    const title = `${statesTitle(drawn)}${options.length > 1 ? `, option ${id}` : ""}`;
+    const note = statesCaption(data, points, states, ON_PAGE);
+    return [{ title, note, draw: overTimeOption(data), rem: FLAT }];
+  });
+  const last = charts.at(-1);
+  const left = options.length - FIRST_PAGE_OPTIONS;
+  if (last !== undefined && left > 0) {
+    last.note = `${last.note} ${plural(left, "more option is", "more options are")} not drawn here.`;
+  }
+  return charts;
 }
 
 function planCharts(summary: Summary): ReportChart[] {

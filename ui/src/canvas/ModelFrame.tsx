@@ -28,11 +28,13 @@ import { BusyContext, RevisionContext } from "./busy";
 export { useDraft } from "./busy";
 
 import { ModelNotices, ModelTools, useFrame } from "./frame";
+import { isUnfamiliar, learnDomains } from "./notations/registry";
 import { type EditPlan, editsWrite } from "./plans";
 import { ReviewContext, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
 import { type CanvasSession, marksOf, type SessionState } from "./session";
 import "./screens.css";
+import { IssueModel } from "../issues/IssueText";
 import { undoSteps, useSession } from "./useSession";
 
 /** Said when a change is tried while a write awaits its answer: it is not made. */
@@ -48,12 +50,13 @@ export interface ModelWrites {
   say(text: string): void;
 }
 
-/** `GET /v1/schema`, once per screen. */
+/** `GET /v1/schema`, once per screen, and what it says of the domains without a notation. */
 export function useSchema(client: ApiClient): ApiResult<SchemaBody> | null {
   const [schema, setSchema] = useState<ApiResult<SchemaBody> | null>(null);
   useEffect(() => {
     let live = true;
     void client.getSchema().then((result) => {
+      if (result.kind === "ok") learnDomains(result.data["x-domains"]);
       if (live) setSchema(result);
     });
     return () => {
@@ -72,9 +75,12 @@ export interface ModelScreenProps {
 
 /** What a screen gives the frame round it. */
 interface FrameParts {
+  /** Whether what it shows depends on the domain, so that it waits for the service to describe
+   * one that the interface has no notation for. */
+  byDomain?: boolean;
   heading: string;
   /** Why the screen's Run waits, first in the top bar; none for a screen without Run. */
-  reason?: (state: SessionState) => ReactNode;
+  reason?: (state: SessionState, session: CanvasSession) => ReactNode;
   /** What the screen adds to the top bar, after Undo and Redo. */
   tools?: (parts: {
     state: SessionState;
@@ -100,6 +106,7 @@ export function ModelScreen({
   heading,
   reason,
   tools,
+  byDomain,
   children,
 }: ModelScreenProps & FrameParts) {
   if (project === null) {
@@ -118,6 +125,7 @@ export function ModelScreen({
       heading={heading}
       reason={reason}
       tools={tools}
+      byDomain={byDomain}
     >
       {children}
     </SessionFrame>
@@ -131,6 +139,7 @@ function SessionFrame({
   heading,
   reason,
   tools: added,
+  byDomain = false,
   children,
 }: Omit<Parameters<typeof ModelScreen>[0], "project"> & { project: Project }) {
   const { settings } = useSettings();
@@ -149,6 +158,16 @@ function SessionFrame({
   }
   if (state.model === null || session === null) {
     return <Waiting why="A large model takes a few seconds.">Loading the model…</Waiting>;
+  }
+  if (byDomain && isUnfamiliar(state.model.domain) && schema?.kind !== "ok") {
+    // What the model may hold is the service's to say; nothing is shown on a guess.
+    return schema === null ? (
+      <Waiting why="The service says what a model of this kind holds.">Loading the model…</Waiting>
+    ) : (
+      <div className="screen-message">
+        <ServiceProblem result={schema} />
+      </div>
+    );
   }
   return (
     <ModelFrame
@@ -217,7 +236,7 @@ export function ModelFrame({
   const tools = (
     <ModelTools
       state={state}
-      reason={reason?.(state) ?? null}
+      reason={reason?.(state, session) ?? null}
       changes={marks.length}
       onReview={() => setOpenReview((count) => count + 1)}
       undo={() => {
@@ -232,32 +251,34 @@ export function ModelFrame({
   );
 
   return (
-    <BusyContext.Provider value={busy}>
-      <RevisionContext.Provider value={state.revision}>
-        <ReviewContext.Provider value={frame.review}>
-          <div className="model-screen" aria-busy={busy}>
-            {toolbar ? createPortal(tools, toolbar) : tools}
-            <h1 className="visually-hidden">{heading}</h1>
-            <div className="screen-notices" aria-live="polite">
-              <ModelNotices
-                {...{ state, session, frame }}
-                reloaded="The model has been reloaded; undo history was cleared."
-              />
-            </div>
-            {marks.length > 0 ? (
-              <div className="screen-review">
-                <ReviewList
-                  marks={marks}
-                  model={model}
-                  {...(onShow ? { onShow } : {})}
-                  {...(shows ? { shows } : {})}
+    <IssueModel.Provider value={model}>
+      <BusyContext.Provider value={busy}>
+        <RevisionContext.Provider value={state.revision}>
+          <ReviewContext.Provider value={frame.review}>
+            <div className="model-screen" aria-busy={busy}>
+              {toolbar ? createPortal(tools, toolbar) : tools}
+              <h1 className="visually-hidden">{heading}</h1>
+              <div className="screen-notices" aria-live="polite">
+                <ModelNotices
+                  {...{ state, session, frame }}
+                  reloaded="The model has been reloaded; undo history was cleared."
                 />
               </div>
-            ) : null}
-            {children({ state, model, session, writes })}
-          </div>
-        </ReviewContext.Provider>
-      </RevisionContext.Provider>
-    </BusyContext.Provider>
+              {marks.length > 0 ? (
+                <div className="screen-review">
+                  <ReviewList
+                    marks={marks}
+                    model={model}
+                    {...(onShow ? { onShow } : {})}
+                    {...(shows ? { shows } : {})}
+                  />
+                </div>
+              ) : null}
+              {children({ state, model, session, writes })}
+            </div>
+          </ReviewContext.Provider>
+        </RevisionContext.Provider>
+      </BusyContext.Provider>
+    </IssueModel.Provider>
   );
 }

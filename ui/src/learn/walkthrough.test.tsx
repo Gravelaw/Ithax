@@ -139,6 +139,7 @@ describe("Learn mode on the Canvas", () => {
       "me@build-1",
     );
     await settled(toolbar);
+    await user.click(within(toolbar).getByRole("button", { name: "Run options" }));
     await user.selectOptions(
       await within(toolbar).findByRole("combobox", { name: "Run on" }),
       "remote",

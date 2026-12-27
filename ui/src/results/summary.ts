@@ -9,6 +9,7 @@ import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
 import { confidenceText, isDetail, metricWords, NOISE, noiseAmong, type RateUnit } from "./display";
+import { planTotals, routeLines, routePlanOf } from "./routes";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
@@ -17,7 +18,7 @@ export const NO_WARRANTY = "Simulation results are estimates and carry no warran
 export const PLAN_NO_WARRANTY =
   "Results are the solver's answer to the model as written and carry no warranty.";
 
-export type RunKind = "process" | "search" | "optimization";
+export type RunKind = "process" | "search" | "optimization" | "answer";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -89,13 +90,28 @@ export function metricsOf(value: unknown): [string, Estimate][] {
   return found;
 }
 
+/** What every summary of a model solved once holds, and what every plan's does. */
+const OF_EVERY_ANSWER = ["model", "status", "fidelity_label", "warnings"];
+const OF_A_PLAN = ["objective", "variables", "constraints"];
+
+const answerKeys = (summary: Summary): string[] =>
+  Object.keys(summary).filter((key) => !OF_EVERY_ANSWER.includes(key));
+
 /** A search run holds `search`, or `searches` within scenarios (issue 254); a process run
- * `scenarios`; an optimization neither. */
+ * `scenarios`; an optimization all the keys of a plan; and a model of another domain that is
+ * solved once whatever its engine gives (issue 604). */
 export function kindOf(summary: Summary): RunKind {
   if (isRecord(summary.search) || isRecord(summary.searches)) return "search";
   if (isRecord(summary.scenarios)) return "process";
-  return "optimization";
+  const isPlan =
+    OF_A_PLAN.every((key) => hasOwn(summary, key)) ||
+    answerKeys(summary).every((key) => OF_A_PLAN.includes(key));
+  return isPlan ? "optimization" : "answer";
 }
+
+/** Whether the run was simulated, so that it has measures and repeat runs. */
+export const isSimulation = (summary: Summary): boolean =>
+  ["search", "process"].includes(kindOf(summary));
 
 export const isPlan = (summary: Summary): boolean => kindOf(summary) === "optimization";
 
@@ -441,6 +457,27 @@ export function solutionOf(summary: Summary): Solution {
   };
 }
 
+/** The most of a value of an answer that a screen shows; the report has it whole. */
+const MOST_ANSWER = 300;
+
+/** What the engine of a model solved once gave (`answer` of `kindOf`): each key, and its value as
+ * text of at most `most` letters, an object's keys sorted, so that equal answers read alike. The
+ * routes of a routing model are told in words. */
+export function answerOf(summary: Summary, most = MOST_ANSWER): [name: string, value: string][] {
+  const cut = (text: string) => (text.length <= most ? text : `${text.slice(0, most)}…`);
+  const plan = routePlanOf(summary);
+  if (plan !== null) {
+    return [
+      ...planTotals(plan),
+      ...routeLines(plan).map(([name, text]): [string, string] => [name, cut(text)]),
+    ];
+  }
+  return answerKeys(summary).map((key) => {
+    const value = summary[key];
+    return [key.replaceAll("_", " "), cut(typeof value === "string" ? value : canonical(value))];
+  });
+}
+
 /**
  * The sizes up to which a solution's decisions, duals and goal read as 0 (issue 693). The engine
  * took away what is noise beside the goal's own terms, so the goal is 0 only when it is, or when
@@ -559,7 +596,7 @@ export function footerOf(summary: Summary, run: Run): string[] {
     `Fidelity: ${fidelity}`,
     replicated,
     `Engine: ${engine}`,
-    kindOf(summary) === "optimization" ? PLAN_NO_WARRANTY : NO_WARRANTY,
+    isSimulation(summary) ? NO_WARRANTY : PLAN_NO_WARRANTY,
   ];
 }
 

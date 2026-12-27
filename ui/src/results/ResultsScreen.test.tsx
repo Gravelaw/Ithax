@@ -5,13 +5,15 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Finding, Project, Summary } from "../api/types";
+import type { Finding, Model, Project, Summary } from "../api/types";
+import { CanvasSession } from "../canvas/session";
 import type { Draw } from "../charts/theme";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { fetchFont } from "../test/faces";
 import { coffeeShop, ModelService } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { readPdf } from "../test/readPdf";
+import routingSummary from "../test/routing-summary.json";
 import {
   aRun,
   frontSummary,
@@ -27,11 +29,12 @@ import {
   STEP_WARNING,
   searchSummary,
 } from "../test/runs";
-import { linePoints } from "./OverTimeValues";
 import { AT_BEST, planHeading } from "./Plan";
 import { neededText } from "./RepeatRuns";
 import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
+import { linePoints } from "./states";
 import { NO_WARRANTY } from "./summary";
+import { runsNeeded } from "./WatchOut";
 
 vi.mock("../charts/Chart", async () => {
   const { chartTheme } = await import("../charts/theme");
@@ -70,6 +73,8 @@ const PROJECT: Project = {
   lesson_step: null,
   edited: null,
 };
+
+const PEOPLE = { id: "people", type: "population" };
 
 /** What ends every chart's name. */
 const AS_TABLE = ". Show as table gives the numbers.";
@@ -146,20 +151,22 @@ describe("a run's results", () => {
     const firstChart = screen.getAllByRole("img")[0];
     const keyNumbers = screen.getByRole("heading", { name: "Key numbers" });
     const tables = screen.getByRole("heading", { name: "Repeat runs" });
-    const order = [card, findings, firstChart, keyNumbers, tables];
+    const caveats = screen.getByRole("heading", { name: "What to watch out for" });
+    const order = [card, caveats, findings, firstChart, keyNumbers, tables];
     for (let index = 1; index < order.length; index += 1) {
       const earlier = order[index - 1] as Node;
       expect(
         earlier.compareDocumentPosition(order[index] as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
-    const list = screen.getByRole("list", { name: "Findings" });
-    expect(
-      within(list)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([`Bottleneck${LINE_FINDINGS[0]?.text}`, `Not enough runs${LINE_FINDINGS[1]?.text}`]);
-    expect(within(list).getAllByRole("listitem")[1]).toHaveClass("finding-warning");
+    // The headline is not said again under Findings (issue 595).
+    expect(screen.queryByRole("list", { name: "Findings" })).toBeNull();
+    expect(screen.getByText("None besides the answer above.")).toBeVisible();
+    const list = screen.getByRole("list", { name: "What to watch out for" });
+    const [caveat, ...others] = within(list).getAllByRole("listitem");
+    expect(others).toEqual([]);
+    expect(caveat).toHaveTextContent(`Not enough runs${LINE_FINDINGS[1]?.text}`);
+    expect(caveat).toHaveClass("finding-warning");
     const row = screen.getByRole("rowheader", { name: "weld: average wait" }).closest("tr");
     expect(row).toHaveTextContent("15.7 min ± 2.09 min");
     expect(
@@ -189,7 +196,7 @@ describe("a run's results", () => {
   it("shows the run's warnings before the headline (issue 1017)", async () => {
     show(service({ ...lineSummary(), warnings: [{ ...STEP_WARNING, code: "W206" }] }));
     const warnings = await screen.findByRole("region", { name: "Warnings of this run" });
-    expect(warnings).toHaveTextContent("W206 The results depend on the step");
+    expect(warnings).toHaveTextContent("The results depend on the step");
     expect(warnings).toHaveTextContent("Divide the experiment's 'time_step' by 40.");
     const [card] = screen.getAllByText(LINE_FINDINGS[0]?.text ?? "");
     expect(warnings.compareDocumentPosition(card as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -232,7 +239,7 @@ describe("a run's results", () => {
     });
     show(fake);
     expect(
-      await screen.findByText("No finding rule fired at the thresholds in Settings.", {
+      await screen.findByText("This run measured nothing that has a value.", {
         selector: ".headline-card",
       }),
     ).toBeVisible();
@@ -248,8 +255,148 @@ describe("a run's results", () => {
         selector: ".headline-card",
       }),
     ).toBeVisible();
-    const findings = screen.getByRole("list", { name: "Findings" });
-    expect(within(findings).getAllByText("Option default")).toHaveLength(LINE_FINDINGS.length);
+    const list = screen.getByRole("list", { name: "What to watch out for" });
+    expect(within(list).getAllByText("Option default")).toHaveLength(1);
+    // The headline ends with the bottleneck's finding, which is not said again (issue 595).
+    expect(screen.getByText("None besides the answer above.")).toBeVisible();
+  });
+
+  describe("Run again with the repeat runs a run needs (issue 595)", () => {
+    const [bottleneck, uncertain] = LINE_FINDINGS as [Finding, Finding];
+    const asks = (count: number, scenario = "default"): Finding => {
+      return { ...uncertain, scenario, evidence: { n_required: count } };
+    };
+    const line = (replications = 30) => {
+      const model = coffeeShop();
+      model.experiments = [{ id: "base", length: "8 h", replications }];
+      return model;
+    };
+    const again = (count: number) =>
+      screen.findByRole("button", { name: `Run again with ${count} repeat runs` });
+    const free = (button: HTMLElement) =>
+      waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+
+    it("sets the experiment's repeat runs, then starts the run and opens it", async () => {
+      const fake = service(lineSummary(), [bottleneck, asks(60), asks(75, "faster")]);
+      fake.answer("POST /v1/projects/p1/runs", { run_id: "20261108T110000-BBBBBB" }, 202);
+      const model = new ModelService(fake, { model: line(), revision: 3 });
+      const { go, user } = show(fake);
+      const button = await again(75);
+      await free(button);
+      await user.click(button);
+      const runId = "20261108T110000-BBBBBB";
+      await waitFor(() =>
+        expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: "p1", runId }),
+      );
+      expect(model.model.experiments?.[0]).toMatchObject({ replications: 75 });
+      expect(fake.requested("POST", "/v1/projects/p1/runs").at(-1)?.body).toMatchObject({
+        experiment_id: "base",
+      });
+    });
+
+    it("writes nothing where the model asks for them already, and says a refusal", async () => {
+      const fake = service(lineSummary(), [asks(60)]);
+      const refused = errorBody("E173", "The run was refused.");
+      fake.on("POST /v1/projects/p1/runs", () => ({ status: 422, body: refused }));
+      new ModelService(fake, { model: line(60), revision: 3 });
+      const { go, user } = show(fake);
+      const button = await again(60);
+      await free(button);
+      await user.click(button);
+      expect(await screen.findByText(/cannot run at the chosen fidelity/)).toBeVisible();
+      expect(fake.requested("POST", "/v1/projects/p1/model/edits")).toEqual([]);
+      expect(go).not.toHaveBeenCalled();
+    });
+
+    it("never asks for fewer than the model does now, and starts one run at a double press", async () => {
+      const fake = service(lineSummary(), [asks(60)]);
+      fake.answer("POST /v1/projects/p1/runs", { run_id: "20261108T110000-BBBBBB" }, 202);
+      new ModelService(fake, { model: line(200), revision: 3 });
+      const { go } = show(fake);
+      const button = await again(200);
+      await free(button);
+      act(() => {
+        button.click();
+        button.click();
+      });
+      await waitFor(() => expect(go).toHaveBeenCalled());
+      expect(fake.requested("POST", "/v1/projects/p1/model/edits")).toEqual([]);
+      expect(fake.requested("POST", "/v1/projects/p1/runs")).toHaveLength(1);
+    });
+
+    it("says that the model was changed where the run then was not started", async () => {
+      const fake = service(lineSummary(), [asks(60)]);
+      new ModelService(fake, { model: line(), revision: 3 });
+      const { user } = show(fake);
+      const button = await again(60);
+      await free(button);
+      const untaken = vi.spyOn(CanvasSession.prototype, "startRun").mockResolvedValueOnce(null);
+      await user.click(button);
+      expect(
+        await screen.findByText(
+          "The model now asks for 60 repeat runs, but the run was not started. Press it again.",
+        ),
+      ).toBeVisible();
+      untaken.mockRestore();
+      vi.spyOn(CanvasSession.prototype, "write").mockResolvedValueOnce(null);
+      const next = service(lineSummary(), [asks(60)]);
+      new ModelService(next, { model: line(), revision: 3 });
+      cleanup();
+      show(next);
+      const other = await again(60);
+      await free(other);
+      await user.click(other);
+      expect(await screen.findByText("The run was not started. Press it again.")).toBeVisible();
+      expect(next.requested("POST", "/v1/projects/p1/runs")).toEqual([]);
+    });
+
+    it("goes to the model where errors keep it from running", async () => {
+      const fake = service(lineSummary(), [asks(60)]);
+      const wrong = { code: "E170", severity: "error" as const, component: null };
+      const validate = () => [{ ...wrong, path: "/run", message: "Wrong.", hint: null }];
+      new ModelService(fake, { model: line(), revision: 3, validate });
+      const { go, user } = show(fake);
+      await user.click(await screen.findByRole("button", { name: "1 error. Fix it to run." }));
+      expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: "p1" });
+      await user.click(await again(60));
+      expect(fake.requested("POST", "/v1/projects/p1/model/edits")).toEqual([]);
+    });
+
+    it.each([
+      ["a chain", (model: Model) => Object.assign(model, { domain: "chain", experiments: [] })],
+      ["a sketch", (model: Model) => Object.assign(model, { run: { fidelity: "sketch" } })],
+      ["a search", (model: Model) => Object.assign(model.experiments?.[0] ?? {}, { search: {} })],
+    ])("is not offered when the model is now %s", async (_, change) => {
+      const fake = service(lineSummary(), [asks(60)]);
+      const model = line();
+      change(model);
+      new ModelService(fake, { model, revision: 3 });
+      show(fake);
+      await screen.findByRole("heading", { name: "What to watch out for" });
+      await waitFor(() => expect(fake.requested("GET", "/v1/projects/p1/model")).not.toEqual([]));
+      await screen.findByRole("heading", { name: "Repeat runs" });
+      expect(screen.queryByRole("button", { name: /^Run again/ })).toBeNull();
+      expect(screen.queryByText(/is no longer in the model/)).toBeNull();
+    });
+
+    it("says that the experiment is gone", async () => {
+      const fake = service(lineSummary(), [asks(60)]);
+      const model = line();
+      model.experiments = [];
+      new ModelService(fake, { model, revision: 3 });
+      show(fake);
+      expect(await screen.findByText(/is no longer in the model/)).toBeVisible();
+    });
+
+    it("is not offered where more would not help", () => {
+      const run = aRun();
+      const summary = lineSummary();
+      expect(runsNeeded(run, summary, [asks(60)])?.count).toBe(60);
+      expect(runsNeeded(run, summary, [bottleneck])).toBeNull();
+      expect(runsNeeded(run, { ...summary, fidelity: "sketch" }, [asks(60)])).toBeNull();
+      expect(runsNeeded({ ...run, experiment_id: null }, summary, [asks(60)])).toBeNull();
+      expect(runsNeeded(run, searchSummary(), [asks(60)])).toBeNull();
+    });
   });
 
   it("names no option for a run of one (#94)", async () => {
@@ -530,6 +677,43 @@ describe("a run's results", () => {
     expect(screen.queryByRole("heading", { name: "The best plan" })).toBeNull();
   });
 
+  it("lists the answer of a model solved once that is no plan (issue 604)", async () => {
+    show(service({ model: "D", status: "feasible", depot: "middle", distance: 10 }, []));
+    expect(await screen.findByRole("heading", { name: "The answer" })).toBeVisible();
+    expect(screen.getAllByRole("definition").map((item) => item.textContent)).toEqual(
+      expect.arrayContaining(["middle", "10", "feasible"]),
+    );
+    expect(screen.queryByText(/^Goal/)).toBeNull();
+  });
+
+  it("shows a routing model's plan: totals, the plot, the routes and the stops (issue 627)", async () => {
+    show(service(routingSummary, []));
+    expect(await screen.findByRole("heading", { name: "The routes found" })).toBeVisible();
+    expect(screen.getByRole("img", { name: /^Each route as a line/ })).toBeVisible();
+    const routes = screen.getByRole("table", { name: "The routes, one for each vehicle used" });
+    expect(within(routes).getAllByRole("row")).toHaveLength(routingSummary.routes.length + 1);
+    const stops = screen.getByRole("table", { name: "The stops, in the order of each route" });
+    expect(within(stops).getAllByRole("row")).toHaveLength(routingSummary.stops + 1);
+    expect(screen.queryByRole("heading", { name: "The answer" })).toBeNull();
+  });
+
+  it("says that no routes were found, and of places that they are not known", async () => {
+    const none = {
+      ...routingSummary,
+      status: "no_plan",
+      routes: [],
+      objective: null,
+      distance: null,
+      time_s: null,
+    };
+    const { view } = show(service(none, []));
+    expect(await screen.findByRole("heading", { name: "No plan was found" })).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    view.unmount();
+    show(service({ ...routingSummary, places: {} }, []));
+    expect(await screen.findByText(/^The model does not say where every place is/)).toBeVisible();
+  });
+
   it("shows an optimization's plan and limits, without simulation tables", async () => {
     const fake = service(planSummary(), []);
     show(fake);
@@ -558,7 +742,8 @@ describe("a run's results", () => {
 
   it("states a long plan's goal once, with the ids and zeros left to the table (issue 693)", async () => {
     const { user } = show(service(networkSummary(), PLAN_FINDINGS));
-    const answer = "The best plan reaches a goal of 1,040,444.375 (status: optimal).";
+    const answer =
+      "The best plan reaches a goal of 1,040,444.375; no other plan within these limits does better, for the rules as entered.";
     expect(await screen.findByText(answer)).toHaveClass("headline-card");
     expect(screen.getByRole("list", { name: "Findings" })).toHaveTextContent(
       "Optimization result67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
@@ -810,6 +995,15 @@ describe("the repeat runs (issue 269)", () => {
       ])
       .on(`GET ${TABLE}`, convergence);
 
+  it("opens on the measure that the answer states (issue 595)", async () => {
+    const answer = { rule: "answer", severity: "info", component: "cut", scenario: "default" };
+    const said = { ...answer, text: "Cutting.", evidence: { "cut.wait.mean": 30 } };
+    const body = { summary: lineSummary(), findings: [said], issues: [] };
+    show(repeated().answer(`GET /v1/runs/${RID}/summary`, body));
+    const measure = await screen.findByRole("combobox", { name: "Measure" });
+    expect(measure).toHaveValue("cut.wait.mean");
+  });
+
   it("shows each and how the range narrows, for the measure picked", async () => {
     const fake = repeated();
     const { user } = show(fake);
@@ -858,7 +1052,7 @@ describe("the repeat runs (issue 269)", () => {
       evidence: { "weld.wait.mean": {}, n_required: 1600 },
     };
     expect(neededText([finding], "weld.wait.mean", false)).toBe(
-      " To be sure enough takes about 1,600 repeat runs (see Findings).",
+      " To be sure enough takes about 1,600 repeat runs (see What to watch out for).",
     );
     expect(neededText([finding], "weld.wait.mean", true)).toContain(
       "about 1,600 repeat runs for default",
@@ -867,7 +1061,7 @@ describe("the repeat runs (issue 269)", () => {
     // The number is for all the measures that the finding names (review).
     const more = { ...finding, evidence: { ...finding.evidence, "cut.wait.mean": {} } };
     expect(neededText([more], "cut.wait.mean", false)).toBe(
-      " To be sure enough of every measure that needs more takes about 1,600 repeat runs (see Findings).",
+      " To be sure enough of every measure that needs more takes about 1,600 repeat runs (see What to watch out for).",
     );
   });
 
@@ -929,6 +1123,81 @@ describe("the values over time", () => {
     expect(screen.getByRole("heading", { name: "Repeat runs" })).toBeVisible();
     release();
     expect(await screen.findByRole("img", { name: /^Over time/ })).toBeVisible();
+  });
+
+  it("opens a run in steps with its states on one chart, an option at a time (issue 595)", async () => {
+    const end = { mean: 1, half_width: 0, unit: "1", n: 2 };
+    const names = ["a", "b", "c", "d", "e"].map((state) => `people.${state}`);
+    const metrics = Object.fromEntries(names.map((name) => [`${name}.final`, end]));
+    const scenarios = { default: { set: {}, metrics }, faster: { set: {}, metrics } };
+    const fake = service({ ...lineSummary(), scenarios }, []);
+    let isBusy = true;
+    fake.on(`GET ${TABLE}`, (_, url) => {
+      const metric = url.searchParams.get("metric");
+      if (isBusy && metric === "people.b") {
+        const error = { code: "E185", message: "Other files are being read." };
+        return { status: 503, body: { error, issues: [] } };
+      }
+      const row = { replication: 0, metric, time_s: 0, unit: "1" };
+      const rows = [
+        { ...row, scenario: "default", value: 7 },
+        { ...row, scenario: "faster", value: 8 },
+      ];
+      return { status: 200, body: metric === null ? [] : rows };
+    });
+    const params = { count: 10, states: names.map((name) => name.split(".")[1]) };
+    fake.answer(`GET /v1/runs/${RID}/model`, {
+      model: { ...coffeeShop(), domain: "agent", components: [{ ...PEOPLE, params }] },
+    });
+    const { user } = show(fake);
+    expect(await screen.findByText("Other files are being read.")).toBeVisible();
+    // It stops at the first refusal, and the keyboard's place stays at the chart.
+    const read = fake.requested("GET", TABLE).map(({ search }) => search);
+    expect(read.filter((url) => url.includes("people.c"))).toEqual([]);
+    isBusy = false;
+    const again = "Read the values again: a, b, c and d over time";
+    await user.click(screen.getByRole("button", { name: again }));
+    expect(screen.getByRole("figure", { name: "a, b, c and d over time" })).toHaveFocus();
+    const chart = (option: string) =>
+      screen.findByRole("img", { name: `a, b, c and d over time, option ${option}${AS_TABLE}` });
+    expect(await chart("default")).toHaveAttribute("data-series", "a,b,c,d");
+    expect(screen.getAllByRole("img")[0]).toBe(await chart("default"));
+    expect(screen.getByText(/These are the first 4 of 5; "Over time" has each\./)).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Option" }), "faster");
+    await user.click(screen.getByRole("button", { name: /^Show as table: a, b, c and d/ }));
+    expect(await chart("faster")).toBeVisible();
+    const table = screen.getByRole("table", { name: "a, b, c and d over time, option faster" });
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("08888");
+  });
+
+  it("says when the model that ran cannot be read, and reads it again (issue 595)", async () => {
+    const end = { mean: 1, half_width: 0, unit: "1", n: 2 };
+    const metrics = { "a.value.final": end, "b.value.final": end };
+    const summary = { ...lineSummary(), scenarios: { default: { set: {}, metrics } } };
+    const fake = service(summary, []);
+    const error = { code: "E185", message: "The model is being read." };
+    fake.answer(`GET /v1/runs/${RID}/model`, { error, issues: [] }, 503);
+    const { user } = show(fake);
+    expect(await screen.findByText("The model is being read.")).toBeVisible();
+    const stocks = ["a", "b"].map((id) => ({ id, type: "stock" }));
+    fake.answer(`GET /v1/runs/${RID}/model`, {
+      model: { ...coffeeShop(), domain: "system_dynamics", components: stocks },
+    });
+    const again = "Read the values again: the values on one chart";
+    await user.click(screen.getByRole("button", { name: again }));
+    expect(document.body).not.toHaveFocus();
+    expect(await screen.findByRole("figure", { name: "a and b over time" })).toBeVisible();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it("draws no states from numbers that hang on the step (W212)", async () => {
+    const end = { mean: 1, half_width: 0, unit: "1", n: 2 };
+    const metrics = { "a.value.final": end, "b.value.final": end };
+    const summary = { ...lineSummary(), scenarios: { default: { set: {}, metrics } } };
+    const fake = service({ ...summary, warnings: [STEP_WARNING] }, []);
+    show(fake);
+    await screen.findByRole("img", { name: /^Over time/ });
+    expect(fake.requested("GET", `/v1/runs/${RID}/model`)).toEqual([]);
   });
 
   it("shows a refusal of one value, and lets another be chosen", async () => {
@@ -1010,10 +1279,11 @@ describe("the values over time", () => {
   it("asks for fewer points of each of many repeat runs", () => {
     const runs = (count: number) =>
       Array.from({ length: count }, (_, replication) => ({ scenario: "a", replication }));
-    expect(linePoints(null)).toBe(400);
-    expect(linePoints(runs(30))).toBe(400);
-    expect(linePoints(runs(20_000))).toBe(50);
-    expect(linePoints(runs(600_000))).toBe(2);
+    const summary = { scenarios: { a: {} } } as unknown as Summary;
+    expect(linePoints(summary, null)).toBe(400);
+    expect(linePoints(summary, runs(30))).toBe(400);
+    expect(linePoints(summary, runs(20_000))).toBe(50);
+    expect(linePoints(summary, runs(600_000))).toBe(2);
   });
 });
 
@@ -1132,7 +1402,7 @@ describe("exports", () => {
     const { user } = show(fake);
     await user.click(await screen.findByRole("button", { name: "Export repeat runs (CSV)" }));
     await waitFor(() =>
-      expect(saved.map((file) => file.name)).toEqual([`${RID}-replications.csv`]),
+      expect(saved.map((file) => file.name)).toEqual([`Line _ 2 ${RID}-replications.csv`]),
     );
     expect(
       fake.requested("GET", `/v1/runs/${RID}/tables/replications`).map(({ search }) => search),
@@ -1269,6 +1539,26 @@ describe("a chain's results (issue 1027)", () => {
       .answer("GET /v1/runs/chain", chain);
     show(fake, null);
     expect(await screen.findByText(/^These are the results of/)).toBeVisible();
+  });
+
+  it("stay shown for the project while a newer chain goes on", async () => {
+    const next = [
+      { id: "arrivals", experiment_id: "base", run_id: "again", reused: false },
+      { id: "shop", experiment_id: "base", run_id: "later", reused: false },
+    ];
+    const fake = service()
+      .answer("GET /v1/projects/p1/runs", [
+        chain,
+        aRun({ run_id: "first" }),
+        aRun(),
+        aRun({ ...chain, run_id: "chain2", state: "running", chain: { members: next } }),
+        aRun({ run_id: "again" }),
+        aRun({ run_id: "later", state: "running" }),
+      ])
+      .answer("GET /v1/runs/chain", chain);
+    show(fake, null);
+    expect(await screen.findByText(/^These are the results of/)).toBeVisible();
+    expect(fake.requested("GET", "/v1/runs/again/summary")).toHaveLength(0);
   });
 });
 
@@ -1413,6 +1703,39 @@ describe("another run beside the one shown (issue 800)", () => {
     await user.click(screen.getByRole("button", { name: "Close the comparison" }));
     expect(screen.getByRole("button", { name: "Compare with another run" })).toHaveFocus();
     expect(screen.queryByRole("table", { name: /^The chosen measures/ })).toBeNull();
+  });
+
+  it("sets the answers of two models solved once side by side (issue 604)", async () => {
+    const answer = (depot: string) => ({
+      model: "D",
+      status: "feasible",
+      depot,
+      route: `${"stop ".repeat(100)}${depot}`,
+      objective: 4,
+      // Equal, though its keys come in another order.
+      loads: depot === "east" ? { b: 2, a: 1 } : { a: 1, b: 2 },
+      warnings: depot === "east" ? [STEP_WARNING] : [],
+    });
+    const fake = other(answer("west"), [], { experiment_id: null }).answer(
+      "GET /v1/runs/before/summary",
+      {
+        summary: answer("east"),
+        findings: [],
+        issues: [],
+      },
+    );
+    await pick(fake);
+    const table = await screen.findByRole("table", { name: "The answers of the two runs" });
+    expect(within(table).getByRole("row", { name: /^depot/ })).toHaveTextContent(
+      "depotwesteastdiffers",
+    );
+    // Cut before they differ, and still said to differ.
+    expect(within(table).getByRole("row", { name: /^route/ })).toHaveTextContent(/differs$/);
+    expect(within(table).getByRole("row", { name: /^loads/ })).toHaveTextContent(/the same$/);
+    expect(within(table).getByRole("row", { name: /^objective/ })).toHaveTextContent(/the same$/);
+    expect(screen.getByRole("region", { name: "Warnings of the other run" })).toHaveTextContent(
+      "The results depend on the step",
+    );
   });
 
   it("says when another project has no run to compare with", async () => {
