@@ -98,7 +98,7 @@ BLOCK_MILESTONES = (
         block: "M4"
         for block in ("queue", "batch", "unbatch", "store", "resource_pool", "schedule", "failure")
     }
-    | {"assemble": "M19"}
+    | {"assemble": "M19", "opening_hours": "M21"}
 )
 
 # Spec 2 "Benchmark definitions": "Stochastic cases use 100 replications of 200 hours with
@@ -109,6 +109,7 @@ STATED_SETTINGS = {
     "store_deterministic": (2, 1000, 100),
     "store_backlog": (2, 1000, 100),
     "schedule_deterministic": (2, 204, 12),
+    "opening_hours": (2, 240, 24),
     "blocked_line": (2, 6, 1),
     # "Overloaded day" (#819).
     "overloaded_day": (2, 24, 0),

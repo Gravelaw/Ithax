@@ -50,7 +50,10 @@ export function clockAt(component: Component, segments: Segments): Clock | null 
  * change. */
 function hasHours(model: Model): boolean {
   return components(model).some(
-    ({ type, params }) => type === "schedule" || valueAt(params, ["arrival_rate"]) !== undefined,
+    ({ type, params }) =>
+      type === "schedule" ||
+      type === "opening_hours" ||
+      valueAt(params, ["arrival_rate"]) !== undefined,
   );
 }
 

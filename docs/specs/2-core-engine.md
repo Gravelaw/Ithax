@@ -122,6 +122,7 @@ Where they differ from the summary above, these win.
 | `store` | `in`, `out` | `initial`, `reorder_point`, `order_quantity` (integers), `lead_time` (distribution); from format 0.15 optional `review_period` (time above 0), `order_up_to` (integer at least 1) and `multiples` (true or false), which choose the policy (see "Store"; #355) | Each item arriving at `in` takes one unit of stock and leaves by `out` at once. If stock is zero the item waits, first in first out, until a delivery; each such item counts as a stock-out. When the inventory position (stock on hand plus on order minus the items waiting for stock) falls to `reorder_point`, an order of `order_quantity` is placed and arrives after `lead_time` (a distribution) |
 | `resource_pool` | none | `capacity` (integer), optional `absenteeism` (`{probability, shift}`, format 0.20, see "Absenteeism") | Shared staff or tools; servers name it in their `pool` setting |
 | `schedule` | none | `target`, `shifts`, optional `period` (time quantity, default 24 h) | Changes the capacity of a server or pool over time |
+| `opening_hours` | none | `targets` (array of identifiers, at least one), `hours` (array of `{start, end}`, at least one), optional `period` (time quantity, default 24 h); format 0.23, see "Opening hours" | Opens and closes several sources, servers and pools at the same hours |
 | `failure` | none | `target`, `time_to_failure`, `time_to_repair`, optional `per_unit` (true or false) and `preventive` (`{age, duration}`), both format 0.13, and `speed` (a number at least 0 and below 1, format 0.14), `crew` (`moves`, the default, or `stays`) and `stop_at_failed` (a whole number of at least 1), both format 0.21 (see "Failure") | Takes a server out of service at random and returns it after repair |
 | `sink` | `in` | optional `time_target` (time above 0, format 0.23, see "Percentiles") | Removes the item and records its statistics |
 
@@ -261,6 +262,13 @@ Rules that apply across blocks:
   The draw at time 0 comes before any other event.
   A change of capacity acts as "Schedule" says: a unit in use when a shift starts with fewer units finishes its item and is counted against the units there, and waiting items start at the instant a shift brings more.
   The mean available capacity is the scheduled capacity × (1 − p).
+- **Opening hours** (#823, M21c; `docs/decisions/2026-12-27-one-setting-for-opening-hours.md`).
+  An `opening_hours` block names the `targets` that open together, each a `source`, a `server` or a `resource_pool` (E124), and the `hours` they are open: `{start, end}` within `period`, which do not overlap (E198), repeating every `period`.
+  For a server or a pool they are a schedule with one shift for each of the `hours`, of the target's own `capacity`: "Schedule" holds in all else, also that a unit finishes the item it has at closing time.
+  For a source, `first_arrival` and each interarrival time pass only while it is open: an item due 20 min after closing time comes 20 min after the next opening, and one due exactly at closing time comes at the next opening.
+  So a source without `first_arrival` creates its first item at the first opening, and over a day it creates as many items, on average, as its interarrival time gives for the hours it is open.
+  Closing does not send items away: those that wait when a server closes are served after the next opening.
+  A source with an `arrival_rate` has its hours there and may not be a target (E123).
 - **Failure.** One `failure` block is one alternating process on its target: it draws a `time_to_failure` from its own stream at time 0, and when that has passed one unit of the target fails and it draws a `time_to_repair`; when that has passed the unit is repaired and it draws the next `time_to_failure`.
   So at most one unit of the target is failed at a time (W203, spec 1, warns of this on a target of capacity above 1; `per_unit` runs one process per unit, "Failure per unit and preventive replacement" below, owner decision D13), and the time to failure runs on calendar time from each repair, whether the units are busy, idle or off shift.
   The crew on shift moves to units that work: the available capacity is the smaller of the scheduled capacity and the units that have not failed (`crew` `moves`, the default; owner decision #809).
@@ -306,7 +314,7 @@ Defaults chosen by the review council, built as written and confirmed for Phase 
   Built at M4 as "Batch and unbatch" above says (AKS-105); the batch and unbatch benchmark has no timeout, so the timeout is checked by unit tests only.
 - **Pool.** A server with `pool` seizes its own capacity first, then one pool unit; service, and therefore the end of the item's wait, begins only when both are held, and both are released after service; pool units are granted first come, first served across servers.
   Built at M4 as "Pool" above says, and checked by the resource pool benchmark (AKS-107).
-- **Targets.** A server may be the target of at most one `schedule` and one `failure` (E125).
+- **Targets.** A server may be the target of at most one `schedule` or `opening_hours`, and of one `failure`; a pool or a source has at most one such block too, and `opening_hours` names each target once (E125).
   Built at M1 (AKS-89) and checked against running models at M4 (AKS-107).
 
 The prototype exercised `source`, `server`, `delay`, `branch` with the `probability` rule, and `sink`.
@@ -450,6 +458,7 @@ Each engine's answer is also checked against its own model, with no known answer
 | Resource pool | The M/M/1 model with server capacity 2 and `pool` naming a pool of capacity 1 | Wait 4.500 min; with pool capacity 2 and the M/M/2 arrivals, 1.929 min | M4 |
 | Failure | The M/M/1 server with `time_to_failure` exponential mean 100 min, `time_to_repair` exponential mean 25 min | Availability 0.800 | M4 |
 | Schedule, deterministic | Arrivals constant every 8 h, first at 1 h; service constant 1 h; shift capacity 1 from 0 h to 8 h each day, 0 otherwise; 2 replications of 204 h with 12 h warm-up, so that the observed period is exactly eight whole days | `wait.mean` 8.000 h exactly (steady-state waits 15, 8, 1 h); utilization 0.3750 (24 h busy over 64 h available); `scheduled_fraction` 0.3333 (64 h over 192 h) | M4 |
+| Opening hours | Two sources, constant every 2 h, and one server of capacity 1, constant service 45 min, all open from 8 h to 12 h and from 13 h to 17 h; 2 replications of 240 h with 24 h warm-up | Each source creates 4 items a day; mean wait 22.5 min; utilization 0.750; `scheduled_fraction` 1/3 | M21c |
 | Queue, loss | Arrivals 30/h → queue capacity 2 → server capacity 1, `queue_capacity` 0, exponential mean 1.5 min | Throughput 25.37/h (M/M/1/3 loss 0.1543); `source.discarded` 4.63/h | M4 |
 | Store, deterministic | Arrivals constant every 6 min → store initial 100, `reorder_point` 30, `order_quantity` 100, `lead_time` constant 123 min (chosen so a delivery never coincides with a demand) → sink; 2 replications of 1,000 h, warm-up 100 h | `stock.mean` 60.0; orders 0.100/h; stockouts 0 | M4 |
 | Store with a backlog | Arrivals constant every 6 min → store initial 15, `reorder_point` 5, `order_quantity` 10, `lead_time` constant 63 min (a delivery 3 min after a demand) → sink; 2 replications of 1,000 h, warm-up 100 h | `stock.mean` 1.25; orders 1.000/h; stockouts 4,500 | M13 |
@@ -575,6 +584,12 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
   No service crosses the shift end at 24d + 8.
   The observed period [12 h, 204 h) holds the eight shifts of days 1 to 8 and no part of day 0's: 24 service starts with waits 15, 8 and 1 h, mean 8 h; 3 h busy a day, 24 h, over 8 × 8 = 64 h available, 0.375; and 64 h of scheduled capacity over 1 × 192 h, 1/3.
   The engine's estimates equal these values exactly.
+
+- **Opening hours** (#823).
+  `benchmarks/opening_hours` (seed 1823, which nothing draws from): sources `walk_ins` and `calls`, server `desk`, sink `exit` and an `opening_hours` `day` naming the first three.
+  Every row is `exact`: `walk_ins.created` 36, `desk.wait.mean` 1,350 s, `desk.utilization` 0.75 and `desk.scheduled_fraction` 1/3.
+  Event by event: 2 h apart in open time are 8, 10, 13 (the fifth hour open begins at 13 h) and 15 h, and the next, due at closing time, comes at 8 h the day after.
+  At each of them two items come together: one is served at once and the other after 45 min, and both are done after 90 min, before the next two and before closing time.
 
 How the M5 optimization benchmark files read the table (AKS-108, proposed default, owner to confirm):
 

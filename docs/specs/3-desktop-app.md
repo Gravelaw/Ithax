@@ -636,7 +636,7 @@ How edits are written and applied (AKS-111, owner to confirm):
 | --- | --- |
 | `add_component` | `id`, `type`, `params`, optional `ui` |
 | `remove_component` | `id`; its connections are removed with it, and the ways to it from other places (`distance_to`, `time_to`; `domains/routing.md`) |
-| `rename_component` | `id`, `new_id`; rewrites connections, `schedule` and `failure` targets, `pool` references, objectives and constraints |
+| `rename_component` | `id`, `new_id`; rewrites connections, `schedule`, `opening_hours` and `failure` targets, `pool` references, objectives and constraints |
 | `set_setting` | `id`, `path`, `value`; `path` is a JSON Pointer relative to the component's `params`, for example `/service/mean`; the last segment may be new, every earlier one must exist |
 | `remove_setting` | `id`, `path`; removes the value at `path`, a JSON Pointer relative to the component's `params` as for `set_setting`, which must exist; an array item closes the gap. A required setting may be removed: validation afterwards reports it, as for any value it refuses (#262) |
 | `connect` | `from`, `to`; if `from` is already connected, the old connection is replaced |
@@ -812,7 +812,7 @@ Each notation has its own rule below.
   A node that is not a component (an agent state, the cloud at a flow's open end) has its place under the `ui` of the component it belongs to (spec 1 "Components and ports"; owner decision, `docs/decisions/2026-12-17-canvas-notations.md`).
   A model whose components hold no place is laid out by its notation: the same model always gives the same picture, no two nodes share a place, and nothing is written until the user moves a node, which then writes that node's place only.
   The layout is a layered placement the interface holds itself (ranks from the flows or transitions, order from the model); no layout library is added.
-  In a `process` model a pool, schedule or failure stands under or over the block it serves, and a line of more than five blocks goes on in the next row.
+  In a `process` model a pool, schedule, opening-hours block or failure stands under or over the block it serves (the first of several), and a line of more than five blocks goes on in the next row.
   "Tidy", beside "Fit", moves every item to its place in that layout, in one undo step (#817; `docs/decisions/2026-12-25-places-and-tidy.md`).
   A `process` line that a block stands in the way of turns beside that block, and one that leads back runs under or over the blocks it passes (#817).
 - **View.** The "Fit" button and Ctrl+0 are one fit: the whole model, no larger than 100%, with no block under what lies over the drawing, as far as the canvas has the room (M23i, #753; `docs/decisions/2026-12-25-one-fit-for-the-canvas.md`).
@@ -944,7 +944,7 @@ Each notation has its own rule below.
   After an import, a removal or a unit change, in this window or another (a `data` event), the model is validated again, since `data` references read the column index (AKS-120, owner to confirm; #266).
 - **References.** A setting that names another component, which `GET /v1/schema` marks with `refers_to`, is drawn as a line between the two when both exist.
   It is not a connection: it is set in the side panel, or by dragging where the notation says so, with `set_setting`, and cleared with `remove_setting`, or with `set_setting` to `null` where the schema marks the setting `nullable`.
-  In a `process` model, blocks without ports (`resource_pool`, `schedule`, `failure`) are placed like any block, and their `pool` and `target` settings are drawn as reference lines that differ by kind in pattern, icon and word.
+  In a `process` model, blocks without ports (`resource_pool`, `schedule`, `opening_hours`, `failure`) are placed like any block, and their `pool`, `target` and `targets` settings are drawn as reference lines that differ by kind in pattern, icon and word.
   A screen reader hears each as its two blocks and that word, such as "nurses staffs exam_rooms".
   A setting that names a component the model does not have draws no line; the block shows the service's issue (E124).
 - **System dynamics models** (#538; built, #585; spec 5 "System dynamics").
@@ -1055,11 +1055,14 @@ Each says its milestone where it is not built yet, and until then the screens do
   When a plan's result is that the goal can be improved without limit, Results name each decision that has no lower or no upper bound, read from the model.
   They also name the decisions that a plan puts below 0 and that have no lower bound (spec 4 "Finding rules").
 - **Times of day** (#823, M21c).
-  A run starts at midnight, so the `start` and the `end` of a shift, and of a piece of an `arrival_rate`, are shown and typed as times of day on the Model screen: "8 h" is 8:00, and 8, 8:00 and 8:30 may be typed.
+  A run starts at midnight, so the `start` and the `end` of a shift, of opening hours and of a piece of an `arrival_rate`, are shown and typed as times of day on the Model screen: "8 h" is 8:00, and 8, 8:00 and 8:30 may be typed.
   Where the list repeats after several days they say the day too, as "day 2, 8:00"; where it repeats after no whole number of days, or after a parameter, they stay a number with a unit.
   What cannot be read as a time of day is sent as it was typed, and a time that is no whole number of minutes is shown as the file has it.
-  Study says under the run length what the results cover on the clock, as "results from day 1, 6:00 to day 2, 6:00", for a model with a schedule or an `arrival_rate`.
+  Study says under the run length what the results cover on the clock, as "results from day 1, 6:00 to day 2, 6:00", for a model with a schedule, opening hours or an `arrival_rate`.
   A new project runs for a whole day, 24 h, so that a shift added to it counts whole; spec 1's W214 says so when a run does not.
+- **Opening hours** (#823, M21c).
+  The `targets` of an `opening_hours` block are ticked, not typed: a tick box for each block of the model that may be named, and for each name in the file that is no such block, so that it can be taken out.
+  The block's card says how many blocks it opens, and a "sets hours" line leads to each.
 - **A form saves only when it is complete** (#597, M21c; the product review's "nothing invalid is saved by a single click (Search, Add objective)").
   The rule is for the two forms that set up a search or an objective.
   It is not for Add: a dropped block saves `params` `{}` and the model then holds E122, which #600 keeps and "To fill in" presents.
@@ -1352,6 +1355,7 @@ If a finding contradicts this spec, update the spec first.
 | A new plan with two decisions, a goal to maximize and one limit runs to a finite answer with no bound typed: each decision's lower bound is 0 | M23f | agent; `ui/e2e/plan.spec.ts` | `ui/e2e/plan.spec.ts`, "the product mix entered by pointer validates with no issues and equals the benchmark" |
 | The Build form ends on "Your numbers": every input of the template is changed there, Run starts a run, and the saved model differs from the template's only at the places the inputs name | M21c | agent; `ui/e2e/build.spec.ts` | "a Build-mode user without data reaches a completed run changing only the numbers asked for" |
 | With a shift in the model a new project's run is whole days, one that is not is flagged with the length that would be, and the shift's times are shown and typed as times of day | M21c | agent; `tests/model/test_run_length.py`, `ui/src/canvas/clock.test.ts` | `test_a_new_project_runs_for_a_whole_day`; `ui/src/canvas/CanvasScreen.test.tsx`, "edits a branch's routes and weights, a pool reference and a schedule's shifts" |
+| One opening-hours block closes a source and several servers and pools at the same hours, and the blocks it opens are ticked on the Model screen | M21c | agent; `tests/engines/process/test_opening_hours.py`, `tests/model/test_hours.py`, `benchmarks/opening_hours` | `test_one_block_opens_the_source_the_server_and_the_pool`; `ui/src/canvas/CanvasScreen.test.tsx`, "ticks the blocks that open at the same hours" |
 | The Run monitor shows the time taken and, for a run of replications, the time left, which is within a factor of two of the truth at half way on a 60 s run | M21a | agent; `ui/e2e/run-monitor.spec.ts`, and a unit test of the estimate, `ui/src/monitor/timeLeft.test.ts` | `a run tells the time taken and left, and the list is newest first`; `ui/src/monitor/timeLeft.test.ts` |
 | While a process run goes on, the Run monitor shows each scenario's key numbers from its finished repeat runs with "from n of N"; the last ones equal the summary's averages and ranges, none of one scenario comes within 2 s of the one before but the last, a reload shows them again, a cancelled run stops sending them and a remote run sends them too; a search lists each candidate once, in order (#116) | M21a | agent; `ui/e2e/run-monitor.spec.ts` and tests under `tests/runs/` and `tests/service/` | `tests/runs/test_live_numbers.py`, `tests/service/test_run_feed.py`, `ui/src/monitor/LiveNumbers.test.tsx`; `a run shows each option's numbers so far, and a reload shows them again` and `a search lists its trials as they finish` |
 | Results says when the model has changed since the run shown and when a newer run goes on, with a way to it; runs are listed newest first by time, experiment and repeat runs (#592) | M21a | agent; `ui/e2e/run-monitor.spec.ts` | `Results says when the model has changed and when a newer run goes on`; `tests/service/test_model_changed.py`, `ui/src/results/RunNews.test.tsx` |

@@ -628,6 +628,37 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 description=("Changes the capacity of a server or pool over time."),
             ),
             BlockType(
+                "opening_hours",
+                inputs=(),
+                outputs=(),
+                outputs_from=None,
+                settings=(
+                    SettingSpec(
+                        "targets",
+                        SettingKind.IDENTIFIER,
+                        True,
+                        many=True,
+                        min_items=1,
+                        refers_to=("source", "server", "resource_pool"),
+                    ),
+                    SettingSpec(
+                        "hours",
+                        SettingKind.OBJECT,
+                        True,
+                        many=True,
+                        min_items=1,
+                        fields=(_time("start"), _time("end")),
+                    ),
+                    _time("period", required=False, default=_DAY, above_zero=True),
+                ),
+                metrics=(),
+                description=(
+                    "Opens and closes several blocks at the same hours: outside them a source "
+                    "creates no items and a server or pool starts no work."
+                ),
+                since="23",
+            ),
+            BlockType(
                 "failure",
                 inputs=(),
                 outputs=(),

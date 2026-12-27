@@ -1,0 +1,30 @@
+[
+  {
+    "metric": "walk_ins.created",
+    "value": 36.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): 4 items on each of the 9 days observed, none while closed",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.wait.mean",
+    "value": 1350.0,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): of the two items that come together one waits 0 and the other 45 min: mean 22.5 min",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.utilization",
+    "value": 0.75,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): 8 items of 45 min, 6 h, in the 8 h that the desk is open each day; none runs past closing time",
+    "milestone": "M21"
+  },
+  {
+    "metric": "desk.scheduled_fraction",
+    "value": 0.3333333333333333,
+    "method": "exact",
+    "source": "Event-by-event calculation (spec 2 \"Benchmark definitions\"): 8 h of each 24 h",
+    "milestone": "M21"
+  }
+]

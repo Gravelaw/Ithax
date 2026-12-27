@@ -87,6 +87,7 @@ from ithax.findings.display import (
 )
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.domain import solved_once
+from ithax.model.hours import OPENING_HOURS, schedules
 from ithax.model.model import (
     Component,
     IndexedProgram,
@@ -264,9 +265,14 @@ def _targets(model: Model, kind: str) -> set[str]:
     }
 
 
+def _hours_set(model: Model) -> set[str]:
+    """What a ``schedule`` or an ``opening_hours`` opens and closes."""
+    return {str(schedule.settings.get("target")) for schedule in schedules(model.components)}
+
+
 def _scheduled(model: Model) -> set[str]:
     """Servers a ``schedule`` changes: on the server, or on the pool the server names."""
-    targets = _targets(model, "schedule")
+    targets = _hours_set(model)
     return {
         component.id
         for component in model.components
@@ -697,12 +703,13 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
 
 
 def _repeats(model: Model, values: Mapping[str, ParameterValue]) -> float:
-    """The seconds after which the load repeats: the longest period of a ``schedule`` or an
-    ``arrival_rate`` table, a day where none is written; 0 for a load that is always the same."""
+    """The seconds after which the load repeats: the longest period of a ``schedule``, an
+    ``opening_hours`` or an ``arrival_rate`` table, a day where none is written; 0 for a
+    load that is always the same."""
     periods = [0.0]
     for item in model.components:
         rates = item.settings.get("arrival_rate")
-        if item.type == "schedule" or isinstance(rates, Mapping):
+        if item.type in ("schedule", OPENING_HOURS) or isinstance(rates, Mapping):
             settings = rates if isinstance(rates, Mapping) else item.settings
             periods.append(_ran(settings.get("period"), model, values, 86400.0))
     return max(periods)
@@ -796,7 +803,7 @@ def _idle_capacity(
 def _varying_pools(model: Model) -> set[str]:
     """Pools whose available units vary: scheduled, or with an ``absenteeism``."""
     pools = [item for item in model.components if item.type == "resource_pool"]
-    return _targets(model, "schedule") | {i.id for i in pools if "absenteeism" in i.settings}
+    return _hours_set(model) | {i.id for i in pools if "absenteeism" in i.settings}
 
 
 def _pool_use(
@@ -805,7 +812,7 @@ def _pool_use(
     """Each pool at least ``bottleneck_utilization`` busy, or below ``idle_utilization``
     with no ``schedule`` on it (spec 4 "Finding rules"; M8-5, M10-67, #257). A pool with
     ``absenteeism`` is judged, over the units that came (#782)."""
-    scheduled = _targets(model, "schedule")
+    scheduled = _hours_set(model)
     pools = [item for item in model.components if item.type == "resource_pool"]
     varying = _varying_pools(model)
     found: list[Finding] = []

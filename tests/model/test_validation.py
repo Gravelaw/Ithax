@@ -587,7 +587,7 @@ def test_two_schedules_on_one_server_are_e125() -> None:
     assert [issue.component for issue in issues] == ["night", "weekend"]
     assert issues[0].message == (
         "The 'target' of 'night' is 'till', which the schedule 'day' already targets; a "
-        "server or resource pool may have only one schedule."
+        "block may have only one schedule or opening hours."
     )
     assert issues[0].hint == "Combine them into 'day', or remove 'night'."
 

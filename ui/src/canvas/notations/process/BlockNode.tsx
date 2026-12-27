@@ -15,6 +15,7 @@ import {
   BoxArrowUpIcon,
   CalendarDotsIcon,
   CircleIcon,
+  ClockIcon,
   CubeIcon,
   type Icon,
   PipeIcon,
@@ -60,6 +61,7 @@ export const ICONS: Record<string, Icon> = {
   store: WarehouseIcon,
   resource_pool: UsersThreeIcon,
   schedule: CalendarDotsIcon,
+  opening_hours: ClockIcon,
   failure: WrenchIcon,
   stock: RectangleIcon,
   flow: PipeIcon,
@@ -120,7 +122,9 @@ function ResourceMark({ component }: { component: Component }) {
       <span className="resource-count small">{shown(capacity)}</span>
     );
   }
-  if (component.type === "schedule") return <span className="resource-strip" aria-hidden="true" />;
+  if (component.type === "schedule" || component.type === "opening_hours") {
+    return <span className="resource-strip" aria-hidden="true" />;
+  }
   if (component.type === "failure") return <span className="resource-stripes" aria-hidden="true" />;
   return null;
 }

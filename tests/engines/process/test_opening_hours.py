@@ -1,0 +1,142 @@
+"""The ``opening_hours`` block (spec 2 "Opening hours"; #823): several blocks open at the same
+hours. A server or pool has all its units inside them and none outside, as with a schedule; a
+source's interarrival time stands still while it is closed. Times are worked out by hand."""
+
+import math
+from fractions import Fraction
+from typing import Any
+
+import pytest
+from conftest import ContextMaker, ModelMaker, constant, metrics_of_model, recorder
+
+from ithax.engines.process.arrivals import OpenClock
+from ithax.engines.process.blocks import BLOCK_TYPES, OpeningHours, Source
+from ithax.model.catalogue import PROCESS_TYPES
+from ithax.model.streams import generator_for
+
+LINE = [("arrivals.out", "till.in"), ("till.out", "exit.in")]
+#: Open from 100 to 200 s and from 250 to 300 s of every 400 s.
+SPLIT = [{"start": "100 s", "end": "200 s"}, {"start": "250 s", "end": "300 s"}]
+
+
+def test_the_type_is_registered_without_metrics() -> None:
+    assert BLOCK_TYPES["opening_hours"] is OpeningHours
+    assert PROCESS_TYPES["opening_hours"].metrics == ()
+
+
+def created(make_context: ContextMaker, until: float, **settings: Any) -> list[float]:
+    """When a source open from 100 to 200 s and from 250 to 300 s of every 400 s creates."""
+    context = make_context(0.0, until)
+    block = Source("calls", settings, context, generator_for(7, 0, "calls"))
+    hours = OpeningHours(
+        "open",
+        {
+            "targets": ["calls"],
+            "period": 400.0,
+            "hours": [{"start": 100.0, "end": 200.0}, {"start": 250.0, "end": 300.0}],
+        },
+        context,
+        generator_for(7, 0, "open"),
+    )
+    sink = recorder(context)
+    block.connect("out", sink)
+    hours.bind({"calls": block})
+    block.start()
+    hours.start()
+    context.env.run(until=until)
+    return sink.times
+
+
+def every(seconds: float) -> dict[str, Any]:
+    return {"dist": "constant", "value": seconds}
+
+
+def test_an_interarrival_time_stands_still_while_the_source_is_closed(
+    make_context: ContextMaker,
+) -> None:
+    """Open times 0, 40, 80, 120, 160, 200: the fourth is 20 s into the second opening, and the
+    fifth 10 s into the next day's first."""
+    found = created(make_context, 640.0, interarrival=every(40.0))
+    assert found == [100.0, 140.0, 180.0, 270.0, 510.0, 550.0, 590.0]
+
+
+def test_an_item_due_at_closing_time_comes_at_the_next_opening(make_context: ContextMaker) -> None:
+    found = created(make_context, 700.0, interarrival=every(50.0))
+    assert found == [100.0, 150.0, 250.0, 500.0, 550.0, 650.0]
+
+
+def test_first_arrival_counts_from_the_first_opening_and_max_items_ends_it(
+    make_context: ContextMaker,
+) -> None:
+    settings = {"interarrival": every(50.0), "first_arrival": 30.0, "max_items": 4}
+    assert created(make_context, 5000.0, **settings) == [130.0, 180.0, 280.0, 530.0]
+
+
+def test_the_clock_is_exact_where_a_float_would_round_to_the_wrong_opening() -> None:
+    """Ten times 0.1 s, summed exactly, is just over the second that the source is open, and so
+    just after the next opening; and a time beyond the floats is never reached."""
+    clock = OpenClock([(0.0, 1.0)], 10.0)
+    assert clock.time_of(Fraction(1)) == 10.0
+    assert clock.time_of(Fraction(0.1) * 10) == 10.0
+    assert clock.time_of(Fraction(1) - Fraction(1, 2**50)) < 1.0
+    assert clock.time_of(Fraction(10) ** 400) == math.inf
+
+
+def line(changer: dict[str, Any], **till: Any) -> list[dict[str, Any]]:
+    exponential = {"dist": "exponential", "mean": "60 s"}
+    return [
+        {"id": "arrivals", "type": "source", "params": {"interarrival": exponential}},
+        {
+            "id": "till",
+            "type": "server",
+            "params": {"capacity": 2, "service": exponential, **till},
+        },
+        {"id": "exit", "type": "sink", "params": {}},
+        {"id": "staff", "type": "resource_pool", "params": {"capacity": 2}},
+        {"id": "open", **changer},
+    ]
+
+
+@pytest.mark.parametrize("target", ["till", "staff"])
+def test_a_server_or_a_pool_works_as_under_a_schedule_of_all_its_units(
+    make_model: ModelMaker, target: str
+) -> None:
+    pool = {"pool": "staff"} if target == "staff" else {}
+    shifts = [{**span, "capacity": 2} for span in SPLIT]
+    schedule = {
+        "type": "schedule",
+        "params": {"target": target, "period": "400 s", "shifts": shifts},
+    }
+    hours = {
+        "type": "opening_hours",
+        "params": {"targets": [target], "period": "400 s", "hours": SPLIT},
+    }
+    settings = {"length": "40000 s", "format_version": "0.23"}
+    expected = metrics_of_model(make_model(line(schedule, **pool), LINE, **settings))
+    found = metrics_of_model(make_model(line(hours, **pool), LINE, **settings))
+    assert found == expected
+    assert found["exit.count"] > 100
+    if target == "till":
+        assert found["till.scheduled_fraction"] == pytest.approx(150 / 400)
+
+
+def test_one_block_opens_the_source_the_server_and_the_pool(make_model: ModelMaker) -> None:
+    """Items at 100, 150 and 250 s of each 400 s, 30 s of service each: nobody waits, and the
+    units are busy 90 of the 150 s that they are there."""
+    components = line(
+        {
+            "type": "opening_hours",
+            "params": {"targets": ["arrivals", "till", "staff"], "period": "400 s", "hours": SPLIT},
+        },
+        pool="staff",
+        capacity=1,
+        service=constant("30 s"),
+    )
+    components[0]["params"] = {"interarrival": constant("50 s")}
+    components[3]["params"]["capacity"] = 1
+    model = make_model(components, LINE, length="4000 s", format_version="0.23")
+    metrics = metrics_of_model(model)
+    assert metrics["arrivals.created"] == 30.0
+    assert metrics["till.wait.mean"] == 0.0
+    assert metrics["till.utilization"] == pytest.approx(0.6)
+    assert metrics["staff.utilization"] == pytest.approx(0.6)

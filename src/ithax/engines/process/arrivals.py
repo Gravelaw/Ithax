@@ -11,16 +11,17 @@ exponential(1) draws. This is a closed-form inverse, not an iteration.
 
 from __future__ import annotations
 
+import bisect
 import math
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from typing import Any
 
 from ithax.engines.process.clock import exact
 from ithax.model.exact import piece_mass, reported
 
-__all__ = ["DEFAULT_PERIOD_S", "RateSchedule"]
+__all__ = ["DEFAULT_PERIOD_S", "OpenClock", "RateSchedule"]
 
 #: Beyond 2**53 periods a float cannot tell one period's start from the next.
 _EXACT_CYCLES = 2.0**53
@@ -110,6 +111,28 @@ class RateSchedule:
         start, rate, before = next(piece for piece in reversed(self._exact) if piece[2] < rest)
         # Beyond the floats is infinity: never reached in a run.
         return _floated(cycles * exact(self.period) + start + (rest - before) / rate)
+
+
+class OpenClock:
+    """The time of the run at which a source has been open for a given time, for one that
+    ``opening_hours`` open and close (spec 2 "Opening hours"; #823). Exact, so that an item due
+    just at closing time comes at the next opening whatever a float would round it to."""
+
+    def __init__(self, hours: Sequence[tuple[float, float]], period: float) -> None:
+        self.period = exact(period)
+        self.spans: list[tuple[Fraction, Fraction]] = []  # (opens, open time before it)
+        self.open = Fraction(0)
+        for start, end in sorted(hours):
+            self.spans.append((exact(start), self.open))
+            self.open += exact(end) - exact(start)
+
+    def time_of(self, passed: Fraction) -> float:
+        """The run's time once the source has been open for ``passed``; infinity beyond the
+        floats."""
+        cycles, rest = divmod(passed, self.open)
+        at = bisect.bisect_right(self.spans, rest, key=lambda span: span[1]) - 1
+        opens, before = self.spans[at]
+        return _floated(cycles * self.period + opens + (rest - before))
 
 
 def _floated(exact: Fraction) -> float:

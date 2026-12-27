@@ -136,11 +136,14 @@ describe("reading a model for the canvas", () => {
       { id: "shifts", type: "schedule", params: { target: "staff" } },
       { id: "breaks", type: "failure", params: { target: "pick" } },
       { id: "odd", type: "queue", params: { pool: "staff", target: "pick" } },
+      { id: "day", type: "opening_hours", params: { targets: ["pick", "gone", "staff", "pick"] } },
     );
     expect(references(model)).toEqual([
       { from: "staff", to: "pick", kind: "pool" },
       { from: "shifts", to: "staff", kind: "schedule" },
       { from: "breaks", to: "pick", kind: "failure" },
+      { from: "day", to: "pick", kind: "schedule" },
+      { from: "day", to: "staff", kind: "schedule" },
     ]);
   });
 
@@ -281,6 +284,10 @@ describe("building setting edits", () => {
     expect(
       typeLine({ id: "s", type: "source", params: { interarrival: { dist: "uniform" } } }),
     ).toBe("Source · uniform");
+    const hours = (targets: unknown) => ({ id: "h", type: "opening_hours", params: { targets } });
+    expect(typeLine(hours(["till", "arrivals"]))).toBe("Opening hours · 2 blocks");
+    expect(typeLine(hours(["till"]))).toBe("Opening hours · 1 block");
+    expect(typeLine(hours("till"))).toBe("Opening hours");
   });
 
   it("names a block type in words (#91)", () => {
@@ -349,6 +356,7 @@ describe("a setting in plain words (issue 264)", () => {
     expect(
       ["pieces", "classes", "probabilities", "boxes", "matches", "weights", "s"].map(singular),
     ).toEqual(["piece", "class", "probability", "box", "match", "weight", "s"]);
+    expect(["hours", "Hours"].map(singular)).toEqual(["opening", "Opening"]);
     expect(["cases", "sizes", "series", "species", "class"].map(singular)).toEqual([
       "case",
       "size",

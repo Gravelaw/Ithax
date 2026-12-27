@@ -95,8 +95,8 @@ E124 /components/5/params/target
   service: The 'target' setting of 'rota' names 'exit', which is a sink; it must name a server or a resource_pool.
   screen:  Target of rota names exit, which it cannot use. Choose one from its list.
 E125 /components/7/params/target
-  service: The 'target' of 'night' is 'till', which the schedule 'rota' already targets; a server or resource pool may have only one schedule.
-  screen:  night is the second of its kind for till, which can have only one. Put both in one, or remove one.
+  service: The 'target' of 'night' is 'till', which the schedule 'rota' already targets; a block may have only one schedule or opening hours.
+  screen:  night is the second block to set this for till, which can have only one. Put both in one, or remove one.
 E130 /connections/0/to
   service: The 'to' end of connection 1 is 'tll.in', but no component has the id 'tll'.
   screen:  The line from arrivals to tll starts or ends where there is no block or no such side of it. Remove the line and draw it again.
@@ -508,6 +508,21 @@ W214 /experiments/0/length
 W214 /experiments/0/length
   service: The 'length' of experiment 'base' gives results over 1.1574074074074075e+303 d, but the 'arrival_rate' of 'arrivals' repeats every 1.0995370370370369e+303 d: some of its hours count more often than others.
   screen:  The results of base cover 1.1574074074074075e+303 d, but the arrivals at arrivals repeat every 1.0995370370370369e+303 d, so some hours count more often than others. Give a Run length that covers whole repeats of them.
+E125 /components/7/params/targets/1
+  service: The 'targets' of 'day' name 'arrivals' twice.
+  screen:  day names arrivals twice. Take one of them out.
+W214 /experiments/0/length
+  service: The 'length' of experiment 'base' gives results over 8 h, but opening-hours block 'day' repeats every 1 d: some of its hours count more often than others.
+  screen:  The results of base cover 8 h, but the hours of day repeat every 1 d, so some hours count more often than others. Set the Run length to 1 d, so that every hour counts equally.
+E125 /components/7/params/targets/0
+  service: One of the 'targets' of 'day' is 'till', which the schedule 'rota' already targets; a block may have only one schedule or opening hours.
+  screen:  day is the second block to set this for till, which can have only one. Put both in one, or remove one.
+W214 /experiments/0/length
+  service: The 'length' of experiment 'base' gives results over 8 h, but opening-hours block 'day' repeats every 7 d: some of its hours count more often than others.
+  screen:  The results of base cover 8 h, but the hours of day repeat every 7 d, so some hours count more often than others. Set the Run length to 7 d, so that every hour counts equally.
+E198 /components/7/params/hours/1/start
+  service: In the 'hours' setting of 'day', item 2 ('start' 4 h, 'end' 8 h) overlaps item 1 ('start' 0 s, 'end' 5 h); openings must not overlap.
+  screen:  Opening 2 of day overlaps another. Move or shorten one of them.
 E550 /components
   service: There is nothing to plan yet: 'components' needs a depot, a stop and a vehicle.
   screen:  There is nothing to plan yet: add a depot, a stop and a vehicle.

@@ -1151,6 +1151,37 @@ describe("the properties panel", () => {
 
   // Many user events through three property panels: near the default 5 s on a loaded
   // machine, so it timed out on CI (PR #50) and locally while the Python gate ran.
+  it("ticks the blocks that open at the same hours (issue 823)", { timeout: 20_000 }, async () => {
+    const model = coffeeShop();
+    model.components?.push(
+      { id: "staff", type: "resource_pool", params: { capacity: 2 }, ui: { x: 240, y: 200 } },
+      { id: "day", type: "opening_hours", params: { targets: ["gone"] }, ui: { x: 480, y: 200 } },
+    );
+    const { service, toolbar, user } = renderCanvas({ model });
+    await select(user, "day");
+    const targets = () => within(screen.getByRole("group", { name: "Targets" }));
+    const held = () => service.component("day")?.params.targets;
+    // The blocks that can close, and the name in the file that is no block, to take out.
+    expect(targets().getAllByRole("checkbox")).toHaveLength(4);
+    expect(targets().queryByRole("checkbox", { name: "exit" })).toBeNull();
+    await user.click(targets().getByRole("checkbox", { name: "arrivals" }));
+    await settled(toolbar);
+    expect(held()).toEqual(["gone", "arrivals"]);
+    await user.click(targets().getByRole("checkbox", { name: "till" }));
+    await settled(toolbar);
+    await user.click(targets().getByRole("checkbox", { name: "gone" }));
+    await settled(toolbar);
+    expect(held()).toEqual(["arrivals", "till"]);
+    expect(targets().getAllByRole("checkbox")).toHaveLength(3);
+    expect(node("day")).toHaveTextContent("Opening hours · 2 blocks");
+    await user.click(screen.getByRole("button", { name: "Add an opening" }));
+    await settled(toolbar);
+    const first = within(screen.getByRole("group", { name: "Opening 1" }));
+    await user.type(first.getByRole("textbox", { name: "Start" }), "8:30{Enter}");
+    await settled(toolbar);
+    expect(service.component("day")?.params.hours).toEqual([{ start: "510 min" }]);
+  });
+
   it("edits a branch's routes and weights, a pool reference and a schedule's shifts", {
     timeout: 20_000,
   }, async () => {

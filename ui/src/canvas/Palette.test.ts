@@ -14,20 +14,22 @@ describe("the palette's groups", () => {
     expect(shown({})).toEqual([
       ["Flow", ["source", "sink", "delay", "branch"]],
       ["Work", ["server", "queue", "batch", "unbatch", "assemble", "store"]],
-      ["Resources", ["resource_pool", "schedule", "failure"]],
+      ["Resources", ["resource_pool", "schedule", "opening_hours", "failure"]],
     ]);
   });
 
   it("filters by kind", () => {
     expect(shown({ kind: "resource" })).toEqual([
-      ["Resources", ["resource_pool", "schedule", "failure"]],
+      ["Resources", ["resource_pool", "schedule", "opening_hours", "failure"]],
     ]);
     expect(shown({ kind: "other" })).toEqual([]);
   });
 
   it("filters by text in the name, the id or the description", () => {
-    // A schedule's description speaks of pools, so it is found too.
-    expect(shown({ filter: "pool" })).toEqual([["Resources", ["resource_pool", "schedule"]]]);
+    // The descriptions of a schedule and of opening hours speak of pools, so they are found too.
+    expect(shown({ filter: "pool" })).toEqual([
+      ["Resources", ["resource_pool", "schedule", "opening_hours"]],
+    ]);
     expect(shown({ filter: "Resource pool" })).toEqual([["Resources", ["resource_pool"]]]);
     // The store's description speaks of stock; its name does not.
     expect(shown({ filter: "stock" }).flatMap(([, types]) => types)).toContain("store");
@@ -43,7 +45,7 @@ describe("the palette's groups", () => {
     if (byName === undefined) throw new Error("no list");
     expect(byName.label).toBe("A to Z");
     expect(byName.types.slice(0, 3)).toEqual(["assemble", "batch", "branch"]);
-    expect(byName.types).toHaveLength(13);
+    expect(byName.types).toHaveLength(14);
     const counts = { server: 2, sink: 1, source: 1 };
     const [used] = paletteGroups(TYPES, { ...ALL, order: "used", counts });
     if (used === undefined) throw new Error("no list");

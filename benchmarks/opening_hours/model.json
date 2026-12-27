@@ -1,0 +1,94 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Opening hours, deterministic benchmark",
+    "description": "Spec 2 benchmark opening hours: two sources and a desk that are all open from 8 h to 12 h and from 13 h to 17 h. Each source creates an item every 2 h that it is open, so both at 8, 10, 13 and 15 h, and the desk serves the two one after the other, 45 min each."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "walk_ins",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "2 h"
+        }
+      }
+    },
+    {
+      "id": "calls",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "2 h"
+        }
+      }
+    },
+    {
+      "id": "desk",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "45 min"
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "day",
+      "type": "opening_hours",
+      "params": {
+        "targets": [
+          "walk_ins",
+          "calls",
+          "desk"
+        ],
+        "hours": [
+          {
+            "start": "8 h",
+            "end": "12 h"
+          },
+          {
+            "start": "13 h",
+            "end": "17 h"
+          }
+        ]
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "walk_ins.out",
+      "to": "desk.in"
+    },
+    {
+      "from": "calls.out",
+      "to": "desk.in"
+    },
+    {
+      "from": "desk.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "240 h",
+      "warmup": "24 h",
+      "replications": 2,
+      "seed": 1823
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

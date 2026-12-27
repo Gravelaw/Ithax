@@ -39,6 +39,7 @@ TYPES = [
     "store",
     "resource_pool",
     "schedule",
+    "opening_hours",
     "failure",
     "sink",
 ]
@@ -80,9 +81,10 @@ def test_the_catalogue_holds_the_block_types_in_spec_order() -> None:
         ("batch", ("in",), ("out",), None),
         ("unbatch", ("in",), ("out",), None),
         ("store", ("in",), ("out",), None),
-        # Spec 2 "Block reference": `resource_pool`, `schedule` and `failure` have none.
+        # Spec 2 "Block reference": the blocks that no item flows through have none.
         ("resource_pool", (), (), None),
         ("schedule", (), (), None),
+        ("opening_hours", (), (), None),
         ("failure", (), (), None),
         ("sink", ("in",), (), None),
     ],
@@ -154,6 +156,9 @@ SETTINGS = [
     ("schedule", "target", SettingKind.IDENTIFIER, True),
     ("schedule", "shifts", SettingKind.OBJECT, True),
     ("schedule", "period", SettingKind.QUANTITY, False),
+    ("opening_hours", "targets", SettingKind.IDENTIFIER, True),
+    ("opening_hours", "hours", SettingKind.OBJECT, True),
+    ("opening_hours", "period", SettingKind.QUANTITY, False),
     ("failure", "target", SettingKind.IDENTIFIER, True),
     ("failure", "time_to_failure", SettingKind.DISTRIBUTION, True),
     ("failure", "time_to_repair", SettingKind.DISTRIBUTION, True),
@@ -240,6 +245,7 @@ MINIMUMS = [
     ("store", "order_up_to", 1, False),
     ("resource_pool", "capacity", 1, False),
     ("schedule", "period", 0, True),
+    ("opening_hours", "period", 0, True),
     ("failure", "stop_at_failed", 1, False),
 ]
 
@@ -292,6 +298,7 @@ def test_word_settings_list_their_choices_and_defaults() -> None:
 
 def test_schedule_period_defaults_to_24_h() -> None:
     assert spec("schedule", "period").default == Quantity(86_400.0, TIME)
+    assert spec("opening_hours", "period").default == Quantity(86_400.0, TIME)
 
 
 def test_component_references_name_their_target_types() -> None:
@@ -299,6 +306,8 @@ def test_component_references_name_their_target_types() -> None:
     # a server (spec 1 E124: "names an unknown component or one of the wrong type").
     assert spec("server", "pool").refers_to == ("resource_pool",)
     assert spec("schedule", "target").refers_to == ("server", "resource_pool")
+    # Spec 2 "Opening hours" (#823).
+    assert spec("opening_hours", "targets").refers_to == ("source", "server", "resource_pool")
     assert spec("failure", "target").refers_to == ("server",)
     assert spec("server", "discipline").refers_to == ()
 
@@ -377,6 +386,7 @@ def spread(name: str) -> tuple[str, ...]:
         ("branch", ()),
         ("unbatch", ()),
         ("schedule", ()),
+        ("opening_hours", ()),
         ("failure", ()),
     ],
 )

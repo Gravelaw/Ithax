@@ -225,6 +225,28 @@ def _one_crew(count: int) -> bytes:
     return as_json(model)
 
 
+def _open_hours(count: int) -> bytes:
+    """One ``opening_hours`` block with as many openings as blocks that it opens (#823)."""
+    model = _valid("model text")
+    service = {"dist": "exponential", "mean": "1 min"}
+    server = {"type": "server", "params": {"capacity": 1, "service": service}}
+    feeder = {"type": "source", "params": {"interarrival": {**service, "mean": "9 min"}}}
+    hours = [{"start": f"{2 * n} h", "end": f"{2 * n + 1} h"} for n in range(count)]
+    targets = [f"{letter}{n}" for n in range(count) for letter in "sa"]
+    params = {"targets": targets, "period": f"{2 * count} h", "hours": hours}
+    model["format_version"] = "0.23"
+    model["components"] += [
+        *({"id": f"s{n}", **server} for n in range(count)),
+        *({"id": f"a{n}", **feeder} for n in range(count)),
+        {"id": "day", "type": "opening_hours", "params": params},
+    ]
+    model["connections"] += [
+        *({"from": f"a{n}.out", "to": f"s{n}.in"} for n in range(count)),
+        *({"from": f"s{n}.out", "to": "exit.in"} for n in range(count)),
+    ]
+    return as_json(model)
+
+
 _SHIFT = {"start": "0 h", "end": "8 h", "capacity": -1}
 _PIECE = {"start": "0 h", "end": "8 h", "rate": "-1 1/h"}
 _schedules = _components("schedule", {"target": "till", "period": "24 h", "shifts": [_SHIFT]})
@@ -453,6 +475,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
         "one long expression": (_long_expression, 200),
         "repeated keys": (_repeated_keys, 200),
         "servers with one pool": (_one_crew, 100),
+        "blocks that open at the same hours": (_open_hours, 60),
         "a branch's connected routes": (functools.partial(_branch, connected=True), 60),
         "a branch's open routes": (functools.partial(_branch, connected=False), 60),
         "a branch's unknown weights": (

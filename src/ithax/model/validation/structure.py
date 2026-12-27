@@ -10,6 +10,7 @@ from functools import cached_property
 
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.domain import domains
+from ithax.model.hours import OPENING_HOURS, schedules
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -316,26 +317,23 @@ def _reserved(entries: Sequence[_Entry], reserved: dict[str, str]) -> list[Issue
 def absenteeism_issues(model: Model) -> list[Issue]:
     """E123 for the ``shift`` of a pool's ``absenteeism`` when a schedule targets the pool:
     its shifts are then the schedule's, and the length would be read by nothing (#782)."""
-    schedules = {
-        component.settings.get("target"): component.id
-        for component in reversed(model.components)
-        if component.type == "schedule"
-    }
+    of_pools = {each.settings.get("target"): each for each in schedules(model.components)}
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
         absence = component.settings.get("absenteeism")
         if not isinstance(absence, Mapping) or "shift" not in absence:
             continue
-        schedule = schedules.get(component.id)
-        if schedule is None:
+        found = of_pools.get(component.id)
+        if found is None:
             continue
+        schedule = f"{found.type.replace('_', ' ')} {_quote(found.id)}"
         issues.append(
             _issue(
                 "E123",
                 ("components", index, "params", "absenteeism", "shift"),
                 f"{_quote(component.id)} has a 'shift' in its 'absenteeism' and is the target "
-                f"of the schedule {_quote(schedule)}, whose shifts are the pool's shifts.",
-                f"Remove 'shift', or remove the schedule {_quote(schedule)}.",
+                f"of the {schedule}, whose shifts are the pool's shifts.",
+                f"Remove 'shift', or remove the {schedule}.",
                 component.id,
             )
         )
@@ -346,22 +344,23 @@ def setting_issues(model: Model) -> list[Issue]:
     """Settings that name other components or other settings' entries.
 
     - E124: a setting that names a component (``pool`` of a server, ``target`` of a
-      schedule or failure) names an unknown id, or a component of a type the setting does
-      not take (spec 2 "Block reference").
-    - E125: a server or pool is the ``target`` of more than one ``schedule``, or a server
-      of more than one ``failure`` (spec 2 "Targets"); reported at each later one.
+      schedule or failure, the ``targets`` of opening hours) names an unknown id, or a
+      component of a type the setting does not take (spec 2 "Block reference").
+    - E125: a block is the target of more than one ``schedule`` or ``opening_hours``, or a
+      server of more than one ``failure`` (spec 2 "Targets"); reported at each later one.
+    - E123: ``opening_hours`` name a source with an ``arrival_rate`` (#823).
     - E121 for a ``weights`` key that is not one of the branch's ``routes``, and E122 for
       a route without a weight (spec 2: ``weights`` is an object keyed by route).
     """
     issues: list[Issue] = []
     by_id = _first_by_id(model.components)
     domain = domains()[model.domain]
-    # (type of the naming block, target id) -> the first component naming it.
-    targeted: dict[tuple[str, str], Component] = {}
+    # (kind of the naming block, target id) -> the first place naming it.
+    targeted: dict[tuple[str, str], tuple[Reference, Component]] = {}
     # The components each setting names, read by the one reference walker (#485).
     named: dict[tuple[Segment, ...], list[Reference]] = {}
     for ref in model_references(model):
-        if ref.kind == "component" and ref.how in ("text", "key"):
+        if ref.kind == "component" and ref.how in ("text", "item", "key"):
             named.setdefault(ref.path[:4], []).append(ref)
     for index, component in enumerate(model.components):
         block = domain.component_types[component.type]
@@ -373,24 +372,53 @@ def setting_issues(model: Model) -> list[Issue]:
                 if wrong is not None:
                     issues.append(wrong)
                     continue
-                if component.type in _ONE_PER_TARGET and spec.name == "target":
-                    earlier = targeted.setdefault((component.type, name), component)
-                    if earlier is not component:
-                        issues.append(
-                            _issue(
-                                "E125",
-                                at,
-                                f"The 'target' of {_quote(component.id)} is {_quote(name)}, "
-                                f"which the {component.type} {_quote(earlier.id)} already "
-                                f"targets; {_ONE_PER_TARGET[component.type]}.",
-                                f"Combine them into {_quote(earlier.id)}, or remove "
-                                f"{_quote(component.id)}.",
-                                component.id,
-                            )
-                        )
+                issues += _target_issues(ref, spec.name, component, by_id[name], targeted)
             if spec.keyed_by is not None:
                 issues += _keyed_issues(index, component, spec.name, spec.keyed_by)
     return issues
+
+
+def _target_issues(
+    ref: Reference,
+    setting: str,
+    component: Component,
+    target: Component,
+    targeted: dict[tuple[str, str], tuple[Reference, Component]],
+) -> list[Issue]:
+    """E125 for a target that an earlier setting has (``targeted``, by the kind of block that
+    names it), and E123 for opening hours on a source with an ``arrival_rate``."""
+    kind, name, rule = _ONE_PER_TARGET.get(component.type, ("", "", ""))
+    if setting != name:
+        return []
+    is_list = component.type == OPENING_HOURS
+    says = "One of the 'targets'" if is_list else "The 'target'"
+    if is_list and "arrival_rate" in target.settings:
+        return [
+            _issue(
+                "E123",
+                ref.path,
+                f"{says} of {_quote(component.id)} is {_quote(target.id)}, whose 'arrival_rate' "
+                "says already at which hours items arrive.",
+                f"Take {_quote(target.id)} out of the 'targets', or give it an 'interarrival' in "
+                "place of its 'arrival_rate'.",
+                component.id,
+            )
+        ]
+    earlier, by = targeted.setdefault((kind, target.id), (ref, component))
+    if earlier is ref:
+        return []
+    if by is component:
+        message = f"The 'targets' of {_quote(component.id)} name {_quote(target.id)} twice."
+        hint = "Remove one of them."
+    else:
+        message = (
+            f"{says} of {_quote(component.id)} is {_quote(target.id)}, which the "
+            f"{by.type.replace('_', ' ')} {_quote(by.id)} already targets; {rule}."
+        )
+        hint = f"Combine them into {_quote(by.id)}, or remove {_quote(component.id)}."
+        if is_list:
+            hint = f"Take {_quote(target.id)} out of the 'targets' of one of the two."
+    return [_issue("E125", ref.path, message, hint, component.id)]
 
 
 def _name_issue(
