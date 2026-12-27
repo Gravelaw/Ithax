@@ -1,0 +1,78 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "A day shift in a run of 40 hours"
+  },
+  "domain": "process",
+  "parameters": {},
+  "components": [
+    {
+      "id": "calls",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "30 min"
+        }
+      }
+    },
+    {
+      "id": "desk",
+      "type": "server",
+      "params": {
+        "capacity": 2,
+        "service": {
+          "dist": "exponential",
+          "mean": "10 min"
+        }
+      }
+    },
+    {
+      "id": "done",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "rota",
+      "type": "schedule",
+      "params": {
+        "target": "desk",
+        "shifts": [
+          {
+            "start": "6 h",
+            "end": "14 h",
+            "capacity": 2
+          },
+          {
+            "start": "14 h",
+            "end": "22 h",
+            "capacity": 1
+          }
+        ]
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "calls.out",
+      "to": "desk.in"
+    },
+    {
+      "from": "desk.out",
+      "to": "done.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "40 h",
+      "warmup": "4 h",
+      "replications": 30,
+      "seed": 12345
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

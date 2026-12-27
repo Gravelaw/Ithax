@@ -639,7 +639,7 @@ def test_set_experiment_with_a_new_id_starts_from_the_base_defaults() -> None:
     }
     assert applied(shop(), {"edit": "set_experiment", "id": "plain"})["experiments"][1] == {
         "id": "plain",
-        "length": "8 h",
+        "length": "24 h",
         "warmup": "0 s",
         "replications": 30,
     }

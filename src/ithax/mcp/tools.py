@@ -470,7 +470,7 @@ GET_MODEL = ToolSpec(
         + FORMAT_VERSION
         + '", "meta": {"name": "Coffee shop"}, "domain": '
         '"process", "parameters": {}, "components": [...], "connections": [...], '
-        '"experiments": [{"id": "base", "length": "8 h", "warmup": "0 s", "replications": '
+        '"experiments": [{"id": "base", "length": "24 h", "warmup": "0 s", "replications": '
         '30}], "run": {"target": "local", "fidelity": "standard"}}, "revision": 3}'
     ),
     calls=_get_model,
@@ -707,7 +707,7 @@ CREATE_MODEL = ToolSpec(
         "template the model is a copy of the template's, named after the project, with its "
         "components, parameters and experiments; leave domain out, since the template sets "
         "it (a different domain is refused, E184). Without a "
-        "template the model is empty: no components and one experiment, base (length 8 h, "
+        "template the model is empty: no components and one experiment, base (length 24 h, "
         "warmup 0 s, 30 replications); an experiment's length includes the warmup, so "
         "results are measured over length minus warmup. domain is 'process' (the default, "
         "simulation) or "
@@ -748,8 +748,8 @@ CREATE_MODEL = ToolSpec(
 
 #: The worked example of edit_model: two servers sharing a pool of staff, on a daily rota
 #: whose night shift is split at the period end (``docs/research/spec-2-prior-art.md``).
-#: Their load, 20/75 + 25/75 = 0.6, is below the rota's mean of 1 over a day and of 0.75
-#: over a new project's 8 h run, so it loads with no W201 (#73).
+#: Their load, 20/75 + 25/75 = 0.6, is below the rota's mean of 1 over a day,
+#: which is a new project's run, so it loads with no W201 (#73) and no W214 (#823).
 _EXAMPLE_EDITS: list[dict[str, Any]] = [
     {
         "edit": "add_component",
@@ -862,7 +862,7 @@ EDIT_MODEL = ToolSpec(
         '"process", "parameters": {}, "components": [{"id": "arrivals", "type": "source", '
         '...}, {"id": "staff", "type": "resource_pool", "params": {"capacity": 2}}, ...], '
         '"connections": [{"from": "arrivals.out", "to": "cutting.in"}, ...], "experiments": '
-        '[{"id": "base", "length": "8 h", "warmup": "0 s", "replications": 30}], "run": '
+        '[{"id": "base", "length": "24 h", "warmup": "0 s", "replications": 30}], "run": '
         '{"target": "local", "fidelity": "standard"}}, "revision": 1, "issues": []}'
     ),
     calls=_edit_model,

@@ -22,6 +22,7 @@ def case() -> dict[str, Any]:
     path = ROOT / "benchmarks" / "absenteeism" / "model.json"
     document = json.loads(path.read_text("utf-8"))
     assert isinstance(document, dict)
+    document["experiments"][0]["length"] = "202 h"  # whole days after the warm-up: no W214
     return document
 
 

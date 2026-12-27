@@ -155,7 +155,7 @@ def test_the_coffee_shop_raises_no_warning(group: Callable[[Model], list[Issue]]
 
 
 @pytest.mark.parametrize(
-    "code", ["W200", "W201", "W202", "W203", "W204", "W206", "W208", "W209", "W213"]
+    "code", ["W200", "W201", "W202", "W203", "W204", "W206", "W208", "W209", "W213", "W214"]
 )
 def test_a_warning_fixture_loads_with_its_warning_and_no_error(code: str) -> None:
     """Spec 1 "Validation issues": warnings do not block a run, so the model loads."""

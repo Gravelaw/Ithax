@@ -80,7 +80,7 @@ Two passes, both run before any engine starts:
 
 The JSON Schema checks only the top-level keys, the JSON type of each top-level value, and that every component, connection, parameter and experiment entry is an object with its required keys of the right JSON type.
 Identifiers and names (`domain`, a component's `type`, `metric`, `run.engine`) are typed as plain strings and component settings (`params`) as a plain object, with no patterns and no per-type required lists; quantities, plain numbers and the enumerated words (a parameter's or variable's `type`, `sense`, `op`, `run.target` and `run.fidelity`) may be any JSON value in the schema.
-This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206 to W209, W213, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
+This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206 to W209, W213, W214, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
 The schema is `src/ithax/model/schema.json` with the part of each installed domain added ("Domains"); `GET /v1/schema` serves it (spec 3).
 Component type descriptions (settings, ports) come from the adapter's `Capabilities`; the model layer carries a type catalogue for each domain that has components (`process` from spec 2's block reference, the others from spec 5), and the adapter's `capabilities()` must equal it (tested).
 Flow rates for W201 are propagated from sources: a probability branch multiplies by weight/total, a batch divides by `size`, an unbatch multiplies by it, merges add; where a rate cannot be propagated (shortest-queue branches, stores, timeouts, and loss points: a `queue` with `on_full: discard`, or a source whose next block has a finite capacity, since either admits less than the offered rate) the check is skipped for every server downstream.
@@ -89,7 +89,7 @@ A block no source reaches gets rate zero, and a server or pool that no item reac
 Only the first connection from an output port, with both ends valid, carries items.
 The mean of a distribution is its theoretical mean from the sampling test under "Distributions", except that a `normal` is sampled clipped at zero, so its mean is mean·Φ(mean/sd) + sd·φ(mean/sd), which equals `mean` to within one part in 10⁷ when `mean` ≥ 5 `sd`.
 Rates are compared with the capacity exactly.
-The warnings W201, W202, W206, W208 and W213 are checked with each parameter at its `value` and in each scenario, and name the first case that fails; not at `min` and `max`, since a search tries values the modeller may expect to be poor.
+The warnings W201, W202, W206, W208, W213 and W214 are checked with each parameter at its `value` and in each scenario (W214 in those of its own experiment), and name the first case that fails; not at `min` and `max`, since a search tries values the modeller may expect to be poor.
 
 Errors name the component and the key, in plain language.
 
@@ -392,7 +392,7 @@ A `{"$param": "id"}` object may appear anywhere a component setting takes a numb
 - A setting or distribution field that refers to a parameter is checked, by the error rules for that setting or field, against every value the model gives the parameter: its `value`, its `min` and `max` (the range a search explores), and each scenario's value.
   Where several parameters feed one check (two weights, a `min` and a `max`), every combination of their bounds is also checked, since a search varies them together.
   An issue names the first case that fails.
-  Warnings W201, W202, W206, W208 and W213 are checked only at the `value` and each scenario's value (see "Validation").
+  Warnings W201, W202, W206, W208, W213 and W214 are checked only at the `value` and each scenario's value (see "Validation").
 
 ### Components and ports
 
@@ -614,6 +614,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W211 | run | An optimization's plan is one of several that reach the same objective: the HiGHS adapter found a second (spec 2 "Mathematical optimization in the model file", alternate optima; #176, owner option B) |
 | W212 | run | A `system_dynamics` run repeated at half its step moved a key number by more than 1% of its measure's size, or stopped, or no step falls in a stretch of time that an expression gives a value of its own (#1024): the step is too long, at `/experiments/<n>/time_step`; both values, or the two times, are given (spec 5 "System dynamics", Steps that are too long; #805). Or an `agent` run, with chance left out, moved one by more than 3% (spec 5 "Agent-based models", Steps that are too long; #1033) |
 | W213 | meaning | A pool can lock the model for ever (#810): a server keeps its unit of the pool while a finished item waits for room, and a later server that needs the same pool is reached only through blocks that can refuse an item (a blocking `queue`, or a server with a `queue_capacity`, neither with a `patience` that empties its line). Silent when the pool has enough units: one more than the servers that can keep them have, or, in a plain line, where one block alone feeds each block on the way, less than that by the units of the smallest server waited for; units are the `capacity`, or the fullest shift's when that is fewer. It can warn of a line of several servers whose times never bring the lock about, and it looks at most 50 blocks on; one for each pool, at the first such server's `pool` |
+| W214 | meaning | An experiment does not measure whole repeats (#823): the time it observes, its `length` less its `warmup`, is not whole periods of a `schedule` or of a source's `arrival_rate`, so some hours of the day count more often in the results than others; at the experiment's `length`, with the shortest longer one that covers whole periods of them all (of the one, when that would be over 366 d). Silent when the schedule or the rate stays level all the time, and when what the run leaves out is only time with no capacity or no arrivals, each shift or piece being covered whole and as often as the others |
 | W220 | service | A finding threshold in `settings.json` cannot be used: a value that is not a number in its range, a key that is not one of the five thresholds, `finding_thresholds` that is not an object, or a `settings.json` that is not a JSON object the service can read; or the idle timeout `idle_timeout_minutes` cannot be used: a value that is not a whole number from 1 to 10,080 (M11, AKS-141). The default is used for what is refused, and `GET /v1/settings` lists the issue in `issues`, as `GET .../summary` does for a threshold, with `path` the place in `settings.json` (spec 3 "Service rules"; AKS-135, AKS-119, owner to confirm) |
 | W500 | meaning | A source's `arrival_rate` has every `rate` 0, so it creates no items (#352; judge decision on #359) |
 | W501 | meaning | No source gives the attribute that a `priority_attribute` or a branch's `attribute` names, so every item reads it as 0 (#358, M19's block); at that setting |
@@ -764,7 +765,7 @@ How the experiment manager fills `summary.json` for a process run (AKS-102, prop
 - **Differences.** `differences` holds the paired scenario differences of spec 2 "Between scenarios": one entry for each pair of scenarios, in the experiment's order (the first with the second, the first with the third and so on, then the second with the third), written `{"scenario": <later id>, "against": <earlier id>, "metrics": {<metric>: {mean, half_width, unit, n, separated}}}`.
   Each difference is `scenario` minus `against`; `separated` is `true` when the interval excludes zero.
   With one scenario, `differences` is empty.
-- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206 to W209, W213, W500 and W520; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
+- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206 to W209, W213, W214, W500 and W520; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
 - **Fidelity label.** "<fidelity, capitalised>: <replications> replications of <length>, <confidence × 100>% confidence".
   The length is written as a whole number in the largest Phase 1 time unit that gives one (`d`, `h`, `min`, `s`), and otherwise in seconds; `200 h` is "200 h" and `48 h` is "2 d".
   The percentage drops a trailing `.0` ("95%", "97.5%").

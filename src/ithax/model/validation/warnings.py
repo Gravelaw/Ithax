@@ -28,7 +28,6 @@ from ithax.model.model import (
     Model,
     ParameterValue,
     ParamRef,
-    Scalar,
     SettingValue,
 )
 from ithax.model.references import model_references
@@ -37,13 +36,13 @@ from ithax.model.validation._common import (
     Expects,
     _Case,
     _duration,
+    _exact,
     _figures,
     _first_by_id,
-    _fits,
     _issue,
     _quote,
     _rate_text,
-    _resolve,
+    _scalar,
     _setting_values,
     _Use,
 )
@@ -143,16 +142,6 @@ def ran_case(values: Mapping[str, ParameterValue], length: Fraction | None) -> _
     """The case of a run of ``length`` seconds that has ended, with ``values`` in place of the
     written ones."""
     return _Case(values, " with the values that ran" if values else "", length)
-
-
-def _exact(
-    model: Model, value: Scalar, expects: Expects, case: _Case, dimension: Dimension | None
-) -> Fraction | None:
-    """``value`` in the case, as an exact fraction; ``None`` for a reference with E150 or
-    E152. ``dimension`` is what a quantity is (``_fits``), ``None`` for a number."""
-    if not _fits(model, value, expects, dimension):
-        return None
-    return Fraction(_resolve(model, value, case))
 
 
 def _field_expects(distribution: Distribution, name: str, dimension: Dimension) -> Expects:
@@ -507,11 +496,6 @@ def silent_source_issues(model: Model) -> list[Issue]:
             )
         )
     return issues
-
-
-def _scalar(value: SettingValue) -> Scalar:
-    assert isinstance(value, int | float | Quantity | ParamRef)
-    return value
 
 
 def _branch_outputs(

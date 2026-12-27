@@ -104,7 +104,7 @@ def test_the_default_process_model_is_spec_3s_and_validates(client: TestClient) 
         "parameters": {},
         "components": [],
         "connections": [],
-        "experiments": [{"id": "base", "length": "8 h", "warmup": "0 s", "replications": 30}],
+        "experiments": [{"id": "base", "length": "24 h", "warmup": "0 s", "replications": 30}],
         "run": {"target": "local", "fidelity": "standard"},
     }
     # No error, so it can be edited and saved; W204 says it has nothing to run yet (#95;
