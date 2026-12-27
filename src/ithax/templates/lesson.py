@@ -158,9 +158,7 @@ class _Parser:
                 f"Shorten it to {limit:,} words or fewer.",
             )
 
-    def component(
-        self, index: int, section: _Section
-    ) -> tuple[str | None, str | None, list[str]]:
+    def component(self, index: int, section: _Section) -> tuple[str | None, str | None, list[str]]:
         """The step's component, the setting it names, and the lines after both."""
         lines = section.lines
         first = next((at for at, line in enumerate(lines) if line.strip()), None)
