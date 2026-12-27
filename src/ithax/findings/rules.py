@@ -1304,6 +1304,16 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 
 
+def _routes_answer(summary: Mapping[str, Any], key: KeyMeasure | None) -> list[Finding]:
+    """What a routing run answers, in its template's words; without them its result says it."""
+    if key is None or summary["status"] == "no_plan":
+        return []
+    routes = summary["routes"]
+    value = len(routes) if key.metric == "routes" else summary[key.metric]
+    text = f"{key.words.replace(BLANK, plan_number(value))} It is not proven the best."
+    return [Finding("answer", "info", None, None, text, {key.metric: value})]
+
+
 def _routes_result(summary: Mapping[str, Any]) -> list[Finding]:
     """What a ``routing`` run found (``docs/specs/domains/routing.md`` "The answer"): never
     that a plan is the best there is, nor that there is none."""
@@ -1360,7 +1370,7 @@ def find(
     if model.program is not None:
         return _plan_answer(summary, key_measure) + _program_result(summary, model)
     if model.domain == "routing":
-        return _routes_result(summary)
+        return _routes_answer(summary, key_measure) + _routes_result(summary)
     if solved_once(model):  # what its answer holds is its domain's
         return []
     found += _sketch_preview(summary)

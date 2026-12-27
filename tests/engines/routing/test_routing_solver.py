@@ -14,6 +14,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from ithax.engines.routing import solver
 from ithax.engines.routing.plan import PlanBroken, plan_of
 from ithax.engines.routing.problem import LARGEST, SMALLEST, Depot, Problem, Stop, Table, Vehicle
 from ithax.engines.routing.solver import UNLIMITED, Outcome, _Until, solve, solver_version
@@ -387,6 +388,25 @@ def test_a_first_search_that_the_clock_ended_is_not_forgotten(
     monkeypatch.setattr(_Until, "start", start)
     outcome = solve(nearly_two_in_a_shift(), patience=300)
     assert outcome.stopped == "time_limit" and outcome.plan is not None
+
+
+def test_with_a_plan_the_searches_that_follow_may_use_all_the_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Half of it is kept only for a search that has yet to find one."""
+    begin, waits = _Until.start, list[bool]()
+
+    def start(until: _Until, *, last: bool) -> None:
+        waits.append(not last)
+        begin(until, last=last)
+
+    monkeypatch.setattr(_Until, "start", start)
+    # Few stops can always be counted finely enough, so this counts 30 as few.
+    monkeypatch.setattr(solver, "FEW", 30)
+    monkeypatch.setattr(solver, "AGAIN", 2)
+    assert solve(nearly_two_in_a_shift(), patience=300).plan is not None
+    # The rule begins one of its own; the first search finds none, and all after it may run on.
+    assert waits == [False, True, False, False, False]
 
 
 @pytest.mark.parametrize("day", [0, 5, 59])
