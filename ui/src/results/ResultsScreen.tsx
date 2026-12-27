@@ -49,8 +49,10 @@ import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
 import { Answer, goalOf, Plans } from "./Plan";
 import { RepeatRuns } from "./RepeatRuns";
+import { RoutesFound } from "./RoutesFound";
 import { RunNews } from "./RunNews";
 import { furtherFindings, headline, noFindings } from "./report";
+import { routePlanOf } from "./routes";
 import { ShowAsTable } from "./ShowAsTable";
 import { SpreadTable } from "./SpreadTable";
 import { StatesOverTime } from "./StatesOverTime";
@@ -299,6 +301,7 @@ function Shown({
   const warnings = warningsOf(summary);
   const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
   const kind = kindOf(summary);
+  const plan = useMemo(() => routePlanOf(summary), [summary]);
   const scenarios = useMemo(() => scenariosOf(summary), [summary]);
   const differences = useMemo(() => differencesOf(summary), [summary]);
   const units = useMemo(() => unitsOf(summary), [summary]);
@@ -478,10 +481,11 @@ function Shown({
       {further.length === 0 ? <p>{noFindings(summary, findings)}</p> : null}
       <FindingList labelledBy="findings-heading" shown={further} {...{ summary, findings }} />
 
+      {plan !== null ? <RoutesFound plan={plan} /> : null}
+      {kind === "answer" && plan === null ? <Answer summary={summary} /> : null}
       {isSimulated ? (
         <StatesOverTime {...{ client, rid, summary, replications }} isReady={repeats !== null} />
       ) : null}
-      {kind === "answer" ? <Answer summary={summary} /> : null}
       {kind === "optimization" ? (
         <Plans
           summary={summary}

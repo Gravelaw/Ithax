@@ -147,7 +147,15 @@ describe("a chart and its table", () => {
     events.get("updateAxisPointer")?.({ seriesIndex: 0, dataIndex: 1, axesInfo: [{}] });
     events.get("globalout")?.({});
     expect(one).not.toHaveAttribute("data-lit");
-    expect(events.has("mouseover")).toBe(false);
+    // A mark under the pointer says nothing itself, but on a map, where it says its route.
+    events.get("mouseover")?.({ data: { row: 1 } });
+    expect(one).not.toHaveAttribute("data-lit");
+    events.get("mouseover")?.({ data: { route: 1 } });
+    expect(one).toHaveAttribute("data-lit");
+    events.get("mouseout")?.({ data: { row: 1 } });
+    expect(one).toHaveAttribute("data-lit");
+    events.get("mouseout")?.({ data: { route: 1 } });
+    expect(one).not.toHaveAttribute("data-lit");
   });
 
   it("go back to the row that holds the focus when the pointer leaves, and to the pointer's", async () => {

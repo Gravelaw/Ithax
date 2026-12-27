@@ -13,6 +13,7 @@ import { fetchFont } from "../test/faces";
 import { coffeeShop, ModelService } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { readPdf } from "../test/readPdf";
+import routingSummary from "../test/routing-summary.json";
 import {
   aRun,
   frontSummary,
@@ -683,6 +684,34 @@ describe("a run's results", () => {
       expect.arrayContaining(["middle", "10", "feasible"]),
     );
     expect(screen.queryByText(/^Goal/)).toBeNull();
+  });
+
+  it("shows a routing model's plan: totals, the plot, the routes and the stops (issue 627)", async () => {
+    show(service(routingSummary, []));
+    expect(await screen.findByRole("heading", { name: "The routes found" })).toBeVisible();
+    expect(screen.getByRole("img", { name: /^Each route as a line/ })).toBeVisible();
+    const routes = screen.getByRole("table", { name: "The routes, one for each vehicle used" });
+    expect(within(routes).getAllByRole("row")).toHaveLength(routingSummary.routes.length + 1);
+    const stops = screen.getByRole("table", { name: "The stops, in the order of each route" });
+    expect(within(stops).getAllByRole("row")).toHaveLength(routingSummary.stops + 1);
+    expect(screen.queryByRole("heading", { name: "The answer" })).toBeNull();
+  });
+
+  it("says that no routes were found, and of places that they are not known", async () => {
+    const none = {
+      ...routingSummary,
+      status: "no_plan",
+      routes: [],
+      objective: null,
+      distance: null,
+      time_s: null,
+    };
+    const { view } = show(service(none, []));
+    expect(await screen.findByRole("heading", { name: "No plan was found" })).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    view.unmount();
+    show(service({ ...routingSummary, places: {} }, []));
+    expect(await screen.findByText(/^The model does not say where every place is/)).toBeVisible();
   });
 
   it("shows an optimization's plan and limits, without simulation tables", async () => {

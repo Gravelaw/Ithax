@@ -52,6 +52,21 @@ export interface Item {
   row: number;
 }
 
+/** A route on a map: its places in order, from where it leaves to where it ends. */
+export interface MapRoute {
+  row: number;
+  path: readonly (readonly [x: number, y: number])[];
+  tip: Tip;
+}
+
+/** A place on a map, with the row of its route; `null` for a depot. */
+export interface MapMark {
+  row: number | null;
+  at: readonly [x: number, y: number];
+  name: string;
+  tip: Tip;
+}
+
 interface ValueAxis {
   /** Written flat above or below the chart; without one the ticks' unit says enough. */
   name?: string;
@@ -82,6 +97,33 @@ const GLYPHS = ["●", "■", "▲", "◆"] as const;
 const FADED = 0.35;
 const BAND = 0.3;
 const GOLDEN = 0.618034;
+
+/** Where a map's places are drawn: to one scale both ways, in the middle of the box. */
+export function toScale(
+  points: readonly (readonly [number, number])[],
+  box: { x: number; y: number; width: number; height: number },
+  edge: number,
+): (point: readonly [number, number]) => [number, number] {
+  const ends = (axis: 0 | 1) => {
+    let [least, most] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    for (const point of points) {
+      least = Math.min(least, point[axis]);
+      most = Math.max(most, point[axis]);
+    }
+    return [(least + most) / 2, most - least] as const;
+  };
+  const [[midX, wide], [midY, high]] = [ends(0), ends(1)];
+  const room = (length: number) => Math.max(length - 2 * edge, 1);
+  const scale = Math.min(
+    wide > 0 ? room(box.width) / wide : Number.POSITIVE_INFINITY,
+    high > 0 ? room(box.height) / high : Number.POSITIVE_INFINITY,
+  );
+  const step = Number.isFinite(scale) ? scale : 0; // every place is the same one
+  return ([x, y]) => [
+    box.x + box.width / 2 + (x - midX) * step,
+    box.y + box.height / 2 - (y - midY) * step,
+  ];
+}
 
 type Place = {
   value(dimension: number): number;
@@ -588,6 +630,140 @@ export function chartTheme(look: ChartLook) {
           textBorderColor: look.surface,
           textBorderWidth: 3,
         },
+      };
+    },
+
+    /**
+     * Routes on a plane, to scale: a line each through its stops, with its number in a ring at
+     * the stop furthest from its start, and the depots as squares. A route is one mark, so that
+     * it lights up whole; clear circles over the stops say what each one is.
+     */
+    map({
+      routes,
+      stops,
+      depots,
+      isNamed,
+    }: {
+      routes: readonly MapRoute[];
+      stops: readonly MapMark[];
+      depots: readonly MapMark[];
+      /** Whether each stop's name stands beside it. */
+      isNamed: boolean;
+    }): Part {
+      const all = [...routes.flatMap(({ path }) => path), ...depots.map(({ at }) => at)];
+      type Frame = { coordSys: Parameters<typeof toScale>[1]; dataIndex: number };
+      const place = ({ coordSys }: Frame) => toScale(all, coordSys, px(isNamed ? 48 : 20));
+      const words = (text: string, x: number, y: number, size: number, part: Part = {}): Part => ({
+        type: "text",
+        silent: true,
+        ...marked({
+          text,
+          x,
+          y,
+          fill: look.text,
+          font: `${px(size)}px ${look.font}`,
+          stroke: look.surface,
+          lineWidth: 3,
+          verticalAlign: "middle",
+          ...part,
+        }),
+      });
+      const dot = (cx: number, cy: number, r: number, style: Part): Part => ({
+        type: "circle",
+        shape: { cx, cy, r: px(r) },
+        ...marked(style),
+      });
+      const route = ({ row, path }: MapRoute, frame: Frame): Part => {
+        const [ink, points] = [colour(row), path.map(place(frame))];
+        const [fromX, fromY] = points[0] ?? [0, 0];
+        const ways = points.map(([x, y]) => Math.hypot(x - fromX, y - fromY)).slice(0, -1);
+        const furthest = Math.max(1, ways.indexOf(Math.max(...ways)));
+        const [x, y] = points[furthest] ?? [0, 0];
+        return {
+          type: "group",
+          focus: "self",
+          blurScope: "series",
+          children: [
+            {
+              type: "polyline",
+              shape: { points },
+              ...marked({ stroke: ink, lineWidth: 2.5, fill: "none", lineJoin: "round" }),
+            },
+            ...points.flatMap(([cx, cy], at) =>
+              at === 0 || at === points.length - 1 || at === furthest
+                ? []
+                : [dot(cx, cy, 5, { fill: ink, stroke: look.surface, lineWidth: 1 })],
+            ),
+            dot(x, y, 10, { fill: look.surface, stroke: ink, lineWidth: 2 }),
+            words(String(row + 1), x, y, 11, { align: "center", lineWidth: 0 }),
+          ],
+        };
+      };
+      /** The name beside a mark, on its left near the right edge, where it would be cut. */
+      const named = ({ name }: MapMark, x: number, y: number, { coordSys }: Frame) => {
+        const text = nameLines(name, 20);
+        const wide = Math.max(...text.split("\n").map((line) => [...line].length)) * px(7);
+        const [left, right] = [x - coordSys.x, coordSys.x + coordSys.width - x];
+        const isLeft = right < wide + px(13) && left > right;
+        const align = isLeft ? "right" : "left";
+        return words(text, x + px(isLeft ? -13 : 13), y, 12, { align });
+      };
+      /** Marks of single places, which stay as they are while a route is pointed at. */
+      const places = (
+        id: string,
+        marks: readonly MapMark[],
+        draw: (mark: MapMark, x: number, y: number, frame: Frame) => Part[],
+      ): Part => ({
+        id,
+        type: "custom",
+        data: marks.map(({ row, tip }) => ({
+          value: [0, 0],
+          tip,
+          ...(row === null ? {} : { route: row }),
+        })),
+        renderItem: (frame: Frame) => {
+          const mark = marks[frame.dataIndex];
+          if (mark === undefined) return null;
+          const [x, y] = place(frame)(mark.at);
+          return { type: "group", children: draw(mark, x, y, frame) };
+        },
+      });
+      const hidden = { type: "value", show: false, min: 0, max: 1 };
+      const chart = this.chart({ tip: () => null, xAxis: hidden, yAxis: hidden, series: [] });
+      return {
+        ...chart,
+        // Its axes say nothing of the pointer: that would put out the route that a mark lights.
+        axisPointer: { ...(chart.axisPointer as Part), triggerOn: "none" },
+        tooltip: {
+          ...(chart.tooltip as Part),
+          trigger: "item",
+          formatter: (params: { data?: { tip?: Tip } }) =>
+            params.data?.tip === undefined ? "" : tipElement(params.data.tip),
+        },
+        series: [
+          {
+            id: "routes",
+            type: "custom",
+            data: routes.map(({ row, tip }) => ({ value: [0, 0], row, route: row, tip })),
+            renderItem: (frame: Frame) => {
+              const found = routes[frame.dataIndex];
+              return found === undefined ? null : route(found, frame);
+            },
+          },
+          places("depots", depots, (mark, x, y, frame) => [
+            {
+              type: "rect",
+              shape: { x: x - px(7), y: y - px(7), width: px(14), height: px(14), r: 2 },
+              ...marked({ fill: look.text, stroke: look.surface, lineWidth: 2 }),
+            },
+            named(mark, x, y, frame),
+          ]),
+          places("stops", stops, (mark, x, y, frame) => [
+            dot(x, y, 11, { fill: "transparent" }),
+            // On a narrow page they would lie over each other.
+            ...(isNamed && frame.coordSys.width >= px(440) ? [named(mark, x, y, frame)] : []),
+          ]),
+        ],
       };
     },
 

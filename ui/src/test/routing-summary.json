@@ -1,0 +1,207 @@
+{
+  "model": "Deliveries",
+  "warnings": [],
+  "fidelity_label": "standard",
+  "status": "feasible",
+  "objective": 92.95890000747349,
+  "distance": 87.95890000747349,
+  "time_s": 11516.55667829997,
+  "stops": 12,
+  "vehicles": 5,
+  "stopped": "patience",
+  "steps": 10002,
+  "routes": [
+    {
+      "vehicle": "van",
+      "start": "yard",
+      "end": "yard",
+      "leaves_s": 28509.1935483871,
+      "returns_s": 29390.798899585265,
+      "distance": 6.4621977685614045,
+      "load": 4.0,
+      "cost": 6.4621977685614045,
+      "visits": [
+        {
+          "stop": "shop_4",
+          "arrives_s": 28799.992447972363,
+          "starts_s": 28800.0,
+          "leaves_s": 29100.0
+        }
+      ]
+    },
+    {
+      "vehicle": "van",
+      "start": "yard",
+      "end": "yard",
+      "leaves_s": 28087.137096774193,
+      "returns_s": 30641.892554733935,
+      "distance": 21.71903343317686,
+      "load": 7.0,
+      "cost": 21.71903343317686,
+      "visits": [
+        {
+          "stop": "shop_3",
+          "arrives_s": 28799.957551026175,
+          "starts_s": 28800.0,
+          "leaves_s": 29100.0
+        },
+        {
+          "stop": "shop_8",
+          "arrives_s": 29484.48016853929,
+          "starts_s": 29484.48016853929,
+          "leaves_s": 29784.48016853929
+        }
+      ]
+    },
+    {
+      "vehicle": "van",
+      "start": "yard",
+      "end": "yard",
+      "leaves_s": 28111.572580645163,
+      "returns_s": 32605.71114992971,
+      "distance": 33.26688829899633,
+      "load": 7.0,
+      "cost": 33.26688829899633,
+      "visits": [
+        {
+          "stop": "shop_11",
+          "arrives_s": 28799.881377625123,
+          "starts_s": 28800.0,
+          "leaves_s": 29100.0
+        },
+        {
+          "stop": "shop_6",
+          "arrives_s": 29488.566596608613,
+          "starts_s": 29488.566596608613,
+          "leaves_s": 29788.566596608613
+        },
+        {
+          "stop": "shop_1",
+          "arrives_s": 29950.81640400449,
+          "starts_s": 29950.81640400449,
+          "leaves_s": 30250.81640400449
+        },
+        {
+          "stop": "shop_7",
+          "arrives_s": 31244.898895551345,
+          "starts_s": 31244.898895551345,
+          "leaves_s": 31544.898895551345
+        },
+        {
+          "stop": "shop_5",
+          "arrives_s": 31718.017352106388,
+          "starts_s": 31718.017352106388,
+          "leaves_s": 32018.017352106388
+        }
+      ]
+    },
+    {
+      "vehicle": "truck",
+      "start": "north",
+      "end": "yard",
+      "leaves_s": 28668.870967741936,
+      "returns_s": 32254.92826759945,
+      "distance": 26.510780506738893,
+      "load": 15.0,
+      "cost": 31.510780506738893,
+      "visits": [
+        {
+          "stop": "shop_10",
+          "arrives_s": 28799.912945748983,
+          "starts_s": 28800.0,
+          "leaves_s": 29100.0
+        },
+        {
+          "stop": "shop_2",
+          "arrives_s": 29388.561951753865,
+          "starts_s": 29388.561951753865,
+          "leaves_s": 29688.561951753865
+        },
+        {
+          "stop": "shop_9",
+          "arrives_s": 30185.11406382268,
+          "starts_s": 30185.11406382268,
+          "leaves_s": 30485.11406382268
+        },
+        {
+          "stop": "shop_0",
+          "arrives_s": 31197.53669120056,
+          "starts_s": 31197.53669120056,
+          "leaves_s": 31497.53669120056
+        }
+      ]
+    }
+  ],
+  "places": {
+    "yard": {
+      "type": "depot",
+      "x": 0,
+      "y": 0
+    },
+    "north": {
+      "type": "depot",
+      "x": 6,
+      "y": 9
+    },
+    "shop_0": {
+      "type": "stop",
+      "x": -7.9,
+      "y": 2.9
+    },
+    "shop_1": {
+      "type": "stop",
+      "x": 12.5,
+      "y": 1.5
+    },
+    "shop_2": {
+      "type": "stop",
+      "x": 3.2,
+      "y": 10.2
+    },
+    "shop_3": {
+      "type": "stop",
+      "x": -7.2,
+      "y": -3.3
+    },
+    "shop_4": {
+      "type": "stop",
+      "x": 1.2,
+      "y": 3.0
+    },
+    "shop_5": {
+      "type": "stop",
+      "x": 4.2,
+      "y": -5.0
+    },
+    "shop_6": {
+      "type": "stop",
+      "x": 11.0,
+      "y": 2.5
+    },
+    "shop_7": {
+      "type": "stop",
+      "x": 5.1,
+      "y": -6.7
+    },
+    "shop_8": {
+      "type": "stop",
+      "x": -6.0,
+      "y": -7.4
+    },
+    "shop_9": {
+      "type": "stop",
+      "x": -0.8,
+      "y": 6.4
+    },
+    "shop_10": {
+      "type": "stop",
+      "x": 6.4,
+      "y": 10.4
+    },
+    "shop_11": {
+      "type": "stop",
+      "x": 6.8,
+      "y": 3.5
+    }
+  }
+}
