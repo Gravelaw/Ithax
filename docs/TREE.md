@@ -157,14 +157,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
-    - **M21c First use: the answer, the words and the starting state** (open; 16 open, 2 closed issues)
-      - Decisions and change requests (1 open, 0 closed)
-        - [ ] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
-      - Features (12 open, 1 closed)
+    - **M21c First use: the answer, the words and the starting state** (open; 12 open, 6 closed issues)
+      - Decisions and change requests (0 open, 1 closed)
+        - [x] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
+      - Features (9 open, 4 closed)
         - [ ] #555 M21c: First use: the answer, the words and the starting state (parent)
-        - [ ] #595 The Results headline often misses the point of the model
-        - [ ] #596 Error and guidance text speaks the file format
-        - [ ] #597 A new block or decision starts broken, and the defaults mislead
         - [ ] #598 Lessons are read, not done
         - [ ] #599 Build mode does not help a business user build
         - [ ] #822 Paste a block of spreadsheet cells into the plan table
@@ -173,6 +170,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #826 Say why a plan is impossible: name the limits in conflict and the smallest change
         - [ ] #827 Shortest queue, as a customer sees it
         - [ ] #1035 "Try a change" on a station under a shift raises both numbers
+        - [x] #595 The Results headline often misses the point of the model
+        - [x] #596 Error and guidance text speaks the file format
+        - [x] #597 A new block or decision starts broken, and the defaults mislead
         - [x] #1064 Canvas: the drawing takes nearly the whole window and gives the answer
       - Fixes and bugs (3 open, 1 closed)
         - [ ] #810 Warn when a shared pool can lock a process model for ever
@@ -398,25 +398,28 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M32 Planning: larger indexed models** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #626 M32: Larger indexed models: sets of pairs, lags and tables from data files
-    - **M33 Planning: routing** (open; 1 open, 0 closed issues)
+    - **M33 Planning: routing** (open; 2 open, 1 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #627 M33: Routing: a `routing` domain on PyVRP, with a route plot
+      - Other (1 open, 1 closed)
+        - [ ] #1096 M33 stabilisation
+        - [x] #1085 Routing: a problem of a few stops can get a plan far from the best
     - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
   - **Later phases**
-    - **M35 A new domain is a folder** (open; 2 open, 5 closed issues)
+    - **M35 A new domain is a folder** (closed; 0 open, 7 closed issues)
       - Chores (0 open, 3 closed)
         - [x] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
         - [x] #902 Change notes in files, so spec changes stop conflicting
         - [x] #903 One format number for each pre-release, not one for each setting
       - Decisions and change requests (0 open, 1 closed)
         - [x] #942 Owner decision: is the plan for every domain accepted, and when does it start?
-      - Features (1 open, 1 closed)
-        - [ ] #901 M35: A new domain is a folder (parent)
+      - Features (0 open, 2 closed)
         - [x] #816 Refuse a broken engine extension when it is found, not when a model loads
-      - Other (1 open, 0 closed)
-        - [ ] #1077 M35: Stabilisation (fix-only)
+        - [x] #901 M35: A new domain is a folder (parent)
+      - Other (0 open, 1 closed)
+        - [x] #1077 M35: Stabilisation (fix-only)
     - **M36 Statistics, quality and money** (closed; 0 open, 7 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #952 M36: Stabilisation (fix-only)
@@ -484,7 +487,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 12 open, 0 closed issues)
+    - **Later: not placed yet** (open; 13 open, 0 closed issues)
       - Features (7 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
@@ -495,13 +498,14 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #1032 Calculators: say when an answer is outside its method
-      - Other (3 open, 0 closed)
+      - Other (4 open, 0 closed)
         - [ ] #1059 The Canvas shows items moving along its lines after a run
         - [ ] #1060 The PDF report shows a picture of the model
         - [ ] #1078 A run with no randomness says that more repeat runs would tell its options apart
+        - [ ] #1093 Routing: bring in stops and a table of distances from CSV or Excel
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (28 open issues with no milestone)
+  - **Backlog** (29 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -525,13 +529,14 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (6 open, 0 closed)
+    - Other (7 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
       - [ ] #982 More statistics calculators: X̄ and s charts, paired measurements, logistic regression
       - [ ] #983 Life data from one column of times and one that says failed or running
       - [ ] #984 Control chart drawing: test the shape of the mark, and a limit at a single point
       - [ ] #1008 More machine calculators: strip tension, roll-bite film, bearings, springs, belts, US units
       - [ ] #1011 Nightly: a performance, package or benchmark run failed
+      - [ ] #1098 Fuzz: a property test failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
