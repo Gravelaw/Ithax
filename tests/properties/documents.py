@@ -1086,7 +1086,13 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "manifest.json of a copy": DocumentKind(
         _in_folder(_copied_manifest),
-        _always({**MANIFEST, "chain": {"members": [{"run_id": COPIED_RUN}, {"run_id": "r-1"}]}}),
+        _always(
+            {
+                **MANIFEST,
+                "chain": {"members": [{"run_id": COPIED_RUN}, {"run_id": "r-1"}]},
+                "chain_inputs": [{"run_id": "r-1"}],
+            }
+        ),
         (f"{_SERVICE}.project_copy:_runs",),
     ),
     "commit record": DocumentKind(

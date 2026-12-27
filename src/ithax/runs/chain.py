@@ -51,7 +51,7 @@ from ithax.runs.manifest import (
 )
 from ithax.runs.run_log import RunLog
 from ithax.runs.states import FINAL_STATES, JobState, check_move
-from ithax.runs.tables import SUMMARY_FILE
+from ithax.runs.tables import MAX_SUMMARY_BYTES, SUMMARY_FILE
 from ithax.runs.targets import RunRefused
 from ithax.strict_json import encode_json, read_json, read_json_object_file, real_in
 
@@ -376,7 +376,7 @@ class ChainRun:
             try:
                 same = read_model_file(folder / _MODEL_FILE) == model_file
                 if same:  # results that cannot be read are made again (#1019)
-                    read_json_object_file(folder / SUMMARY_FILE)
+                    read_json_object_file(folder / SUMMARY_FILE, MAX_SUMMARY_BYTES)
             except (OSError, ValueError):  # UnreadableJSON and ModelFileTooLarge are
                 continue
             if same:
@@ -428,7 +428,7 @@ class ChainRun:
             values[member] = {
                 "run_id": run.run_id,
                 "model_sha256": hashlib.sha256(ran).hexdigest(),
-                "summary": read_json_object_file(run.folder / SUMMARY_FILE),
+                "summary": read_json_object_file(run.folder / SUMMARY_FILE, MAX_SUMMARY_BYTES),
             }
         except (OSError, ValueError):  # UnreadableJSON and ModelFileTooLarge are
             if any(link.source == member for link in self._chain.links):

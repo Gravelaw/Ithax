@@ -74,7 +74,7 @@ from ithax.runs.queue import RunQueue
 from ithax.runs.remote import KILL_WAIT_S, HostChecks, RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES, JobState
-from ithax.runs.tables import SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
+from ithax.runs.tables import MAX_SUMMARY_BYTES, SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
 from ithax.runs.targets import (
     MODEL_FILE,
     LocalRun,
@@ -833,9 +833,12 @@ class RunService:
 
     def _summary_file(self, rid: str, folder: Path) -> object:
         try:
-            return read_json_file(folder / SUMMARY_FILE)
+            return read_json_file(folder / SUMMARY_FILE, MAX_SUMMARY_BYTES)
         except (OSError, ValueError):  # the strict reader's refusal is a ValueError
-            raise _not_found(f"The {SUMMARY_FILE} of the run '{rid}' cannot be read.") from None
+            raise _not_found(
+                f"The {SUMMARY_FILE} of the run '{rid}' cannot be read, or holds more than "
+                f"{MAX_SUMMARY_BYTES // 2**20} MiB."
+            ) from None
 
     def _key_measure(self, model: Model) -> KeyMeasure | None:
         """What the template that the model was made from says it is about (#595)."""

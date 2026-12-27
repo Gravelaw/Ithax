@@ -42,7 +42,12 @@ from ithax.runs.manifest import MANIFEST_FILE
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.service.commit import RECORD
 from ithax.service.errors import PROJECT_FOLDER, ServiceError
-from ithax.service.projects_store import PROJECT_FILE, ProjectRecord, project_record
+from ithax.service.projects_store import (
+    MAX_RECORD_BYTES,
+    PROJECT_FILE,
+    ProjectRecord,
+    project_record,
+)
 from ithax.strict_json import read_json
 
 __all__ = [
@@ -69,8 +74,6 @@ MAX_DEPTH = 16
 MAX_READ_WHOLE_BYTES = 32 * 2**20
 #: The most its directory, which is read whole, may hold (proposed).
 MAX_DIRECTORY_BYTES = 16 * 2**20
-#: The most ``project.json`` may hold.
-_MAX_RECORD_BYTES = 2**20
 _WINDOWS = os.name == "nt"
 _CHUNK = 2**20
 
@@ -234,8 +237,8 @@ def packed(file: IO[bytes]) -> Iterator[Packed]:
         record = next(info for info, path in files if str(path) == PROJECT_FILE)
         try:
             with archive.open(record) as source:
-                text = source.read(_MAX_RECORD_BYTES + 1)
-            read = project_record(read_json(text)) if len(text) <= _MAX_RECORD_BYTES else None
+                text = source.read(MAX_RECORD_BYTES + 1)
+            read = project_record(read_json(text)) if len(text) <= MAX_RECORD_BYTES else None
         except _UNREADABLE:
             read = None
         if read is None:

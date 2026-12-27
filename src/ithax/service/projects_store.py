@@ -74,6 +74,8 @@ __all__ = [
 _log = logging.getLogger(__name__)
 
 PROJECT_FILE = "project.json"
+#: The most ``project.json`` may hold to be read (proposed; it holds about 300 bytes).
+MAX_RECORD_BYTES = 2**20
 MODEL_FILE = "model.json"
 PROJECTS_FILE = "projects.json"
 #: What the interface keeps about each registered project (#97): when it was last opened,
@@ -163,7 +165,7 @@ def read_project(folder: Path) -> ProjectRecord | None:
     ``model_sha256`` that is not a digest is read as absent. A file the
     service could not write back (``ithax.strict_json.read_json``) cannot be read."""
     try:
-        return project_record(read_json_file(folder / PROJECT_FILE))
+        return project_record(read_json_file(folder / PROJECT_FILE, MAX_RECORD_BYTES))
     except (OSError, ValueError):  # also a file that could not be written back (PR #36)
         return None
 

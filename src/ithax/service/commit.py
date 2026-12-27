@@ -64,6 +64,8 @@ __all__ = [
 
 #: The commit record in the folder of a commit's files, while its renames are under way.
 RECORD = ".ithax-commit.json"
+#: The most it may hold to be read: it names a few files.
+_MAX_BYTES = 2**20
 
 _log = logging.getLogger(__name__)
 
@@ -181,7 +183,7 @@ def _renames(record: Path) -> list[tuple[str, str]] | None:
     """The record's renames, or ``None`` when it cannot be read as one: a list of pairs
     of plain file names."""
     try:
-        document = read_json_object_file(record)
+        document = read_json_object_file(record, _MAX_BYTES)
     except FILE_ERRORS:
         return None
     renames = document.get("renames")
