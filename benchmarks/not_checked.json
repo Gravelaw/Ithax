@@ -25,6 +25,7 @@
   "mm1": "Shifts, failures, pools and limits on the queue; other distributions than the exponential.",
   "mm1_reneging": "Waits of the items that stay; reneging from a queue, or beside a failure or a shift.",
   "mm2": "Shifts, failures, pools and limits on the queue, for more than one unit.",
+  "opening_hours": "Random arrivals; a pool; a job that runs past closing time; a failure or absences beside the hours.",
   "overloaded_day": "Percentiles after warm-up or of random times, which mm1 checks; more than one unit.",
   "pareto_tills": "More than two goals; a front with more than one parameter.",
   "priority_mm1": "Priorities with more than one unit, a pool, a shift or a failure.",
