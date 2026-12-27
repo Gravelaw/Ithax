@@ -1,6 +1,6 @@
 # Ithax project tree
 
-Generated on 2026-12-26 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
+Generated on 2026-12-27 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
 do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-guide.md`.
 
 - **Ithax**
@@ -118,15 +118,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Research (0 open, 2 closed)
         - [x] #579 Canvas step 0: decisions, spec 3 text, wireframes and the research note
         - [x] #590 Decide whether an edit answers with the whole model; cache the last load
-    - **M21a Run monitor, results and the remote target in the app** (open; 2 open, 18 closed issues)
+    - **M21a Run monitor, results and the remote target in the app** (closed; 0 open, 20 closed issues)
       - Decisions and change requests (0 open, 2 closed)
         - [x] #545 Owner decision: which live numbers the Run monitor shows during a run (#116, D4)
         - [x] #548 Owner decision: where the interval-shrinkage chart gets its numbers (#269)
-      - Features (1 open, 11 closed)
-        - [ ] #553 M21a: Run monitor, results and the remote target in the app (parent)
+      - Features (0 open, 12 closed)
         - [x] #116 Live key numbers on the Run monitor
         - [x] #269 M21: The dot strip, the interval-shrinkage chart and the canvas overlay
         - [x] #270 M21: Embedded fonts and charts in the PDF report
+        - [x] #553 M21a: Run monitor, results and the remote target in the app (parent)
         - [x] #591 The remote target cannot be set or chosen in the app
         - [x] #592 Run monitor and Results: elapsed and remaining time, a running mark, and which run is shown
         - [x] #593 Results page: one comparison table, quiet trivial numbers, consistent units
@@ -140,9 +140,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #814 A plan that runs out of time is lost, though the solver had found one
         - [x] #1026 A trade-off never shows the decisions behind its plans
         - [x] #1027 A finished chain opens an error page instead of results
-      - Other (1 open, 1 closed)
-        - [ ] #1056 M21a: Stabilisation (fix-only)
+      - Other (0 open, 2 closed)
         - [x] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
+        - [x] #1056 M21a: Stabilisation (fix-only)
     - **M21b Editing indexed models, and the review follow-ups** (open; 9 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
@@ -157,10 +157,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
-    - **M21c First use: the answer, the words and the starting state** (open; 18 open, 0 closed issues)
+    - **M21c First use: the answer, the words and the starting state** (open; 16 open, 2 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
-      - Features (13 open, 0 closed)
+      - Features (12 open, 1 closed)
         - [ ] #555 M21c: First use: the answer, the words and the starting state (parent)
         - [ ] #595 The Results headline often misses the point of the model
         - [ ] #596 Error and guidance text speaks the file format
@@ -173,12 +173,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #826 Say why a plan is impossible: name the limits in conflict and the smallest change
         - [ ] #827 Shortest queue, as a customer sees it
         - [ ] #1035 "Try a change" on a station under a shift raises both numbers
-        - [ ] #1064 Canvas: the drawing takes nearly the whole window and gives the answer
-      - Fixes and bugs (4 open, 0 closed)
+        - [x] #1064 Canvas: the drawing takes nearly the whole window and gives the answer
+      - Fixes and bugs (3 open, 1 closed)
         - [ ] #810 Warn when a shared pool can lock a process model for ever
         - [ ] #824 A template's hidden search silently replaces the options the user adds
-        - [ ] #1030 Canvas: text of 5 to 8 px when a model opens, and a drawing that is not fitted again when the window changes
         - [ ] #1031 Calculators: typed numbers vanish, and the worked example mixes with them
+        - [x] #1030 Canvas: text of 5 to 8 px when a model opens, and a drawing that is not fitted again when the window changes
     - **Beta checkpoint v0.2.0-beta.1** (open; 18 open, 2 closed issues)
       - Chores (6 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
@@ -239,7 +239,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #1042 Agents: a population of 10^13 ends a run with a memory error instead of a message
         - [ ] #1044 Agents: the step check runs before the replications on one core, without a word
-    - **M25 Spec 5: physical models** (open; 5 open, 0 closed issues)
+    - **M25 Spec 5: physical models** (open; 6 open, 0 closed issues)
+      - Chores (1 open, 0 closed)
+        - [ ] #605 A SteppedAdapter base for the stepped engines
       - Features (5 open, 0 closed)
         - [ ] #287 M25: Spec 5 physical and multibody models
         - [ ] #932 Physical models: inputs that change with time, and degrees Celsius
@@ -403,17 +405,18 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
   - **Later phases**
-    - **M35 A new domain is a folder** (open; 6 open, 1 closed issues)
-      - Chores (4 open, 0 closed)
-        - [ ] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
-        - [ ] #605 A SteppedAdapter base for the stepped engines
-        - [ ] #902 Change notes in files, so spec changes stop conflicting
-        - [ ] #903 One format number for each pre-release, not one for each setting
+    - **M35 A new domain is a folder** (open; 2 open, 5 closed issues)
+      - Chores (0 open, 3 closed)
+        - [x] #604 A Domain object per domain, so that a new domain is a package and not edits to the model layer
+        - [x] #902 Change notes in files, so spec changes stop conflicting
+        - [x] #903 One format number for each pre-release, not one for each setting
       - Decisions and change requests (0 open, 1 closed)
         - [x] #942 Owner decision: is the plan for every domain accepted, and when does it start?
-      - Features (2 open, 0 closed)
-        - [ ] #816 Refuse a broken engine extension when it is found, not when a model loads
+      - Features (1 open, 1 closed)
         - [ ] #901 M35: A new domain is a folder (parent)
+        - [x] #816 Refuse a broken engine extension when it is found, not when a model loads
+      - Other (1 open, 0 closed)
+        - [ ] #1077 M35: Stabilisation (fix-only)
     - **M36 Statistics, quality and money** (closed; 0 open, 7 closed issues)
       - Chores (0 open, 1 closed)
         - [x] #952 M36: Stabilisation (fix-only)
@@ -481,7 +484,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 11 open, 0 closed issues)
+    - **Later: not placed yet** (open; 12 open, 0 closed issues)
       - Features (7 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
@@ -492,9 +495,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
       - Fixes and bugs (1 open, 0 closed)
         - [ ] #1032 Calculators: say when an answer is outside its method
-      - Other (2 open, 0 closed)
+      - Other (3 open, 0 closed)
         - [ ] #1059 The Canvas shows items moving along its lines after a run
         - [ ] #1060 The PDF report shows a picture of the model
+        - [ ] #1078 A run with no randomness says that more repeat runs would tell its options apart
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
   - **Backlog** (28 open issues with no milestone)

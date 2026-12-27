@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.55 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.56 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -920,6 +920,14 @@ If a finding contradicts this spec, update the spec first.
 | A test-only migration rewrites a 0.1 file to a test version and back; the first real format change replaces it with the real migration and a 0.1 fixture that must still open | M1 | agent | `tests/model/test_migration.py`; the 0.2 minor (AKS-123, M10), which needs no migration: the 0.1 examples and benchmarks still open under the 0.2 reader, and a 0.1 file holding a 0.2 key is E100 (`tests/model/test_migration.py`, `tests/model/test_indexed.py`) |
 
 ## Changes in this version
+
+2026-12-27, version 1.56, M35 closed (#901):
+
+- 2026-12-26, one `Domain` object for each domain (#604, M35; `docs/decisions/2026-12-26-one-domain-object.md`): "Domains" is new; "Top-level keys" says that the caller gives the loader its engines; "Validation issues" adds E104 and widens E103 to domains.
+  No format change.
+- 2026-12-26, a broken engine extension (#816, M35): "Engine contract" refuses an extension with a product engine's name, an unknown domain or type, or a type described otherwise, as the new E103; "Top-level keys" gives every domain a default engine.
+- 2026-12-26, one minor for each pre-release (#903, M35; `docs/decisions/2026-12-26-one-format-number-for-each-pre-release.md`): "Versioning" says that the first addition after a pre-release takes the next minor and later ones share it.
+- 2026-12-25, runs on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "How the `local` target runs a run", E192 and Watching and stopping the worker, say that the memory limit holds there and that a job object ends the worker with what it started.
 
 2026-11-05, version 0.3, spec review council:
 

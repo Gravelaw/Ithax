@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.51 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.52 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -1347,6 +1347,23 @@ If a finding contradicts this spec, update the spec first.
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container; the owner's low-tier measurement is listed, not gated (#102) | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). Not yet measured on the low tier |
 
 ## Changes in this version
+
+2026-12-27, version 1.52, M35 closed (#901):
+
+- 2026-12-27, the plan and the outline (#1064, M21c): "Canvas behaviour" (Views, After a run) says that both have the whole Model screen and the answer card, and that the outline's details show only while a row is selected; an outline in a narrow window scrolls again.
+  The 85% of the window holds for the two until a run is done, their rows keep 14 rem, and a chain's answer is its last model's, by name.
+  The panel of a block goes at once with its choice; it no longer shows the model for a moment first.
+- 2026-12-27, one `Domain` object for each domain (#604, M35): "Compare with another run" also sets two answers of models solved once that are no plans side by side.
+- 2026-12-26, the answer card (#1064, M21c): "Canvas behaviour" (After a run) says what the card over the drawing holds, for every model drawn as a graph; it replaces the bar that named the run; and "View" says that what comes over a block fits the drawing again beside a side panel that was open from the start.
+- 2026-12-26, blocks with their own results (#1064, M21c): "Canvas behaviour" (After a run, View) say what a block shows of the last run, a source's and a sink's items with it, and that a fit stays beside a side panel that was open from the start.
+- 2026-12-26, "Run options" (#1064, M21c): "Canvas behaviour" (Views, Run) and "Run monitor, Results and Settings" say that the experiment, the fidelity and "Run on" are chosen beside Run, and that the bar says what is not as usual.
+- 2026-12-26, the larger drawing is built for a drawn model (#1064, #1030, M21c): "Canvas behaviour" (Views, View) say what is built, and that what comes over the drawing while the side panel is open does not fit it again; "Acceptance tests" names the tests.
+- 2026-12-26, how the drawing takes the window (#1064, #1030, M21c; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`, a reading; built by the pull requests after it): "Canvas behaviour" says what lies over the drawing and when (Views), what the answer card holds (After a run) and how small the opening view's text may be (View); "Acceptance tests" adds three rows.
+- 2026-12-26, one `Domain` object for each domain (#604, M35): `GET /v1/schema` adds `x-domains`; `POST /v1/projects` takes a domain that an extension adds, and "New empty project" offers it; `GET /v1/engines/problems` and Settings > Engines list domains that are left out too.
+- 2026-12-26, a broken engine extension (#816, M35): "Endpoints" adds `GET /v1/engines/problems`, which Settings > Engines shows.
+- 2026-12-25, the Windows preview's wheel (#833; `docs/decisions/2026-12-25-windows-preview-wheel.md`): "Packaging" says what the wheel carries, how it is installed and what CI checks; "Endpoints" where the service finds its parts.
+- 2026-12-25, limits on native Windows (#833; `docs/decisions/2026-12-25-windows-limits.md`): "Service rules" says how a decode worker and a run are bounded and ended there, and "Lifetime" when an assistant ends the service it started.
+- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): "Architecture", "Packaging", the desktop shell, the M27 research item and the Windows acceptance row say that Windows runs natively, with WSL 2 as the fallback.
 
 2026-11-05, version 0.3, spec review council:
 
