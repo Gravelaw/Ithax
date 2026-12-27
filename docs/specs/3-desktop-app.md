@@ -122,6 +122,7 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
 - **Your numbers** (#599, M21c; spec 4 "Build mode").
   The Build form's Continue opens the "Your numbers" sheet of the project (`#/numbers/<pid>`, the navigation rail showing Model as current): the template's inputs in plain words, each with its unit, "Use my data" where a file can give it, Run and "Open the model".
   It is reached again from the Model screen's top bar while the model still holds the places its inputs name.
+  In a window narrower than 64rem, which large text also makes, Undo, Redo and this button show their pictures alone, so that the bar takes no line more from the drawing.
   Run pressed right after a number is typed waits until the model is saved and checked, and starts nothing when the number was refused.
 - **The Build form** is a screen of its own (`#/build`, the navigation rail showing Home as current; the top bar says "Build a model"), so the browser's Back leaves it.
   It sends nothing until Continue.
