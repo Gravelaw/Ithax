@@ -26,6 +26,7 @@ import {
   type SummaryBody,
   type TableRow,
 } from "../api/types";
+import type { ProjectActions } from "../app/projectActions";
 import { startedRuns } from "../app/RunChip";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
@@ -86,12 +87,14 @@ const SAMPLED_METHODS = ["optuna", "pymoo"];
 
 interface Props {
   client: ApiClient;
+  /** Starts the lesson that follows the one shown. */
+  projects: ProjectActions;
   project: Project | null;
   runId: string | undefined;
   onGo: (route: Route) => void;
 }
 
-export function ResultsScreen({ client, project, runId, onGo }: Props) {
+export function ResultsScreen({ client, projects, project, runId, onGo }: Props) {
   if (project === null) {
     return (
       <p className="screen-message" role="status">
@@ -100,18 +103,37 @@ export function ResultsScreen({ client, project, runId, onGo }: Props) {
     );
   }
   if (runId !== undefined) {
-    return <RunResults key={runId} client={client} project={project} rid={runId} onGo={onGo} />;
+    return (
+      <RunResults
+        key={runId}
+        client={client}
+        projects={projects}
+        project={project}
+        rid={runId}
+        onGo={onGo}
+      />
+    );
   }
-  return <LatestDone key={project.id} client={client} project={project} onGo={onGo} />;
+  return (
+    <LatestDone
+      key={project.id}
+      client={client}
+      projects={projects}
+      project={project}
+      onGo={onGo}
+    />
+  );
 }
 
 /** The project's most recent `done` run, read when the screen opens. */
 function LatestDone({
   client,
+  projects,
   project,
   onGo,
 }: {
   client: ApiClient;
+  projects: ProjectActions;
   project: Project;
   onGo: (route: Route) => void;
 }) {
@@ -154,7 +176,14 @@ function LatestDone({
     );
   }
   return (
-    <RunResults key={done.run_id} client={client} project={project} rid={done.run_id} onGo={onGo} />
+    <RunResults
+      key={done.run_id}
+      client={client}
+      projects={projects}
+      project={project}
+      rid={done.run_id}
+      onGo={onGo}
+    />
   );
 }
 
@@ -176,11 +205,13 @@ async function shownRun(client: ApiClient, run: Run): Promise<ApiResult<Run>> {
 /** One run's results; `key` it by the run id. */
 function RunResults({
   client,
+  projects,
   project,
   rid,
   onGo,
 }: {
   client: ApiClient;
+  projects: ProjectActions;
   project: Project;
   rid: string;
   onGo: (route: Route) => void;
@@ -270,7 +301,15 @@ function RunResults({
     );
   }
   return (
-    <Shown client={client} project={project} opened={rid} loaded={loaded} feed={feed} onGo={onGo} />
+    <Shown
+      client={client}
+      project={project}
+      projects={projects}
+      opened={rid}
+      loaded={loaded}
+      feed={feed}
+      onGo={onGo}
+    />
   );
 }
 
@@ -280,10 +319,12 @@ function Shown({
   opened,
   loaded,
   feed,
+  projects,
   onGo,
 }: {
   client: ApiClient;
   project: Project;
+  projects: ProjectActions;
   /** The run the address names: the one shown, or the chain it is the last model of. */
   opened: string;
   loaded: Loaded;
@@ -437,7 +478,14 @@ function Shown({
       </div>
       <ServiceProblem result={exportProblem} />
       {learning !== null && learning.runId === rid ? (
-        <LessonResult client={client} after={body} learning={learning} onGo={onGo} onExit={exit} />
+        <LessonResult
+          client={client}
+          projects={projects}
+          after={body}
+          learning={learning}
+          onGo={onGo}
+          onExit={exit}
+        />
       ) : null}
       <RunNews
         client={client}

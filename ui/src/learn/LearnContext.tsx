@@ -28,6 +28,8 @@ export interface Learning {
   firstRun: string | null;
   /** What the model was when that run was started. */
   firstOf: Version;
+  /** That model itself, where it was not the lesson's own. */
+  firstModel: Model | null;
   /** The exercise's run, once started, and the choice picked when it was started. */
   runId: string | null;
   predicted: number | null;
@@ -108,6 +110,7 @@ export function newLearning(
     sent: false,
     firstRun: null,
     firstOf: "original",
+    firstModel: null,
     runId: null,
     predicted: null,
   };

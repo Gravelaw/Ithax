@@ -3,6 +3,7 @@
 ## The infusion bag
 
 Component: `bag`
+Setting: `/initial`
 
 A bag holds 1000 mg of a drug. A stock is an amount that builds up or drains away, like water in a bathtub. The drip moves 10 mg an hour out of the bag at a steady rate, so after 48 hours the bag holds 1000 - 480 = 520 mg.
 
@@ -15,12 +16,14 @@ The drug enters the body through the drip and leaves as the body clears it. Clea
 ## The body clears it
 
 Component: `elimination_flow`
+Setting: `/rate`
 
 This flow carries the drug from the body to the eliminated stock at 0.2 times the amount in the body. Every milligram that left the bag is either still in the body or eliminated: after 48 hours, 50 mg in the body and 430 mg cleared.
 
 ## Exercise: double the drip
 
 Component: `infusion`
+Setting: `/rate`
 
 ### Change
 

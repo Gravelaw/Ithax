@@ -15,6 +15,7 @@ import { SettingsProvider } from "../settings/SettingsContext";
 import { settled } from "../test/canvas";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
+import { testActions } from "../test/projects";
 import { aRun, lineSummary } from "../test/runs";
 import { type Learning, LearnProvider, newLearning, useLearning } from "./LearnContext";
 import { parseLesson } from "./lesson";
@@ -307,7 +308,15 @@ describe("Learn mode on the Canvas", () => {
 
   it("offers the first run again once the model is no longer the version that ran", async () => {
     const { learning } = packageOf("coffee_shop");
-    const ran = { ...learning, step: 3, firstRun: "r1", firstOf: "exercised" as const };
+    const firstModel = structuredClone(learning.original);
+    firstModel.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
+    const ran = {
+      ...learning,
+      step: 3,
+      firstRun: "r1",
+      firstOf: "exercised" as const,
+      firstModel,
+    };
     const { fake, toolbar } = renderLesson(learning.original, ran);
     fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(14.6));
     await settled(toolbar);
@@ -316,6 +325,67 @@ describe("Learn mode on the Canvas", () => {
     expect(within(stepCard()).getByRole("button", { name: "Next" })).not.toHaveAttribute(
       "aria-disabled",
     );
+  });
+
+  it("offers no first run again once the exercise's change is made", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const firstModel = structuredClone(learning.original);
+    firstModel.parameters = { tills: { value: 3, type: "integer", min: 1, max: 5 } };
+    const model = structuredClone(learning.original);
+    model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
+    const ran = { ...learning, step: 3, firstRun: "r1", firstOf: "own" as const, firstModel };
+    const { fake, toolbar } = renderLesson(model, ran);
+    fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(14.6));
+    await settled(toolbar);
+    await waitFor(() => expect(stepCard()).toHaveTextContent("Your run: Customers wait"));
+    expect(within(stepCard()).queryByRole("button", { name: "Run it again" })).toBeNull();
+  });
+
+  it("opens the panel at the setting a step is about, and folds the name and place", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const seen = vi.fn();
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () {
+      seen(this.closest("[data-setting]")?.getAttribute("data-setting"));
+    };
+    try {
+      const { toolbar, user } = renderLesson(coffeeTemplateModel(), learning);
+      await settled(toolbar);
+      await waitFor(() => expect(seen).toHaveBeenCalledWith("interarrival"));
+      const folded = () => screen.getByText("Name and place").closest("details");
+      expect(folded()).not.toHaveAttribute("open");
+      // Once for each step, though its block is chosen again.
+      const times = seen.mock.calls.length;
+      for (const id of ["till", "arrivals"]) {
+        fireEvent.click(block(id) as HTMLElement);
+        await waitFor(() => expect(document.querySelector("#block-id")).toHaveValue(id));
+      }
+      expect(seen.mock.calls).toHaveLength(times);
+      // F2 renames, and unfolds what it needs.
+      block("arrivals")?.closest<HTMLElement>(".react-flow__node")?.focus();
+      await user.keyboard("{F2}");
+      await waitFor(() => expect(document.querySelector("#block-id")).toHaveFocus());
+      expect(folded()).toHaveAttribute("open");
+      // Under its new id the block is still the step's: its field and the focus stay.
+      for (const name of ["people", "customers"]) {
+        await user.clear(document.querySelector("#block-id") as Element);
+        await user.keyboard(`${name}{Enter}`);
+        await waitFor(() => expect(block(name)).not.toBeNull());
+        await waitFor(() => expect(document.querySelector("#block-id")).toHaveValue(name));
+        expect(document.querySelector("#block-id")).toHaveFocus();
+        expect(folded()).toHaveAttribute("open");
+      }
+      await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
+      await waitFor(() => expect(seen).toHaveBeenCalledWith("service"));
+      // The focus stays on the card.
+      expect(within(stepCard()).getByRole("button", { name: "Next" })).toHaveFocus();
+      // The last step names no setting.
+      await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
+      await waitFor(() => expect(block("exit")).toHaveClass("block-learn"));
+      await waitFor(() => expect(folded()).toBeNull());
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
   });
 
   it("selects the step's block again on the way back from Run it", async () => {
@@ -565,15 +635,23 @@ describe("Results of the exercise's run", () => {
         .answer(`GET /v1/runs/${id}/summary`, summary);
     }
     const go = vi.fn();
-    render(
-      <SettingsProvider client={fake.client()} initial={SETTINGS} root={document.documentElement}>
+    const lesson = vi.fn();
+    const client = fake.client();
+    const { unmount } = render(
+      <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
         <LearnProvider initial={learning}>
-          <ResultsScreen client={fake.client()} project={PROJECT} runId={rid} onGo={go} />
+          <ResultsScreen
+            client={client}
+            projects={testActions(client, { lesson })}
+            project={PROJECT}
+            runId={rid}
+            onGo={go}
+          />
           <Probe />
         </LearnProvider>
       </SettingsProvider>,
     );
-    return { go, fake, user: userEvent.setup() };
+    return { go, fake, lesson, leave: unmount, user: userEvent.setup() };
   }
 
   it("shows the prediction, that it is right, and the explanation, first", async () => {
@@ -597,11 +675,77 @@ describe("Results of the exercise's run", () => {
     expect(
       answer.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    await user.click(within(answer).getByRole("button", { name: "Back to the model" }));
-    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+    // The lesson that follows is not one this service has.
+    expect(within(answer).queryByRole("button", { name: /^Next lesson/ })).toBeNull();
     await user.click(within(answer).getByRole("button", { name: "Try another lesson" }));
     expect(go).toHaveBeenCalledWith({ screen: "home", projectId: null });
     expect(screen.getByTestId("probe")).toHaveTextContent("none");
+  });
+
+  it("ends the lesson and opens the model to change it (issue 598)", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const { go, user } = renderResults({ ...learning, step: 4, runId: "r1", predicted: 1 });
+    await user.click(await screen.findByRole("button", { name: "Change it yourself" }));
+    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+    expect(screen.getByTestId("probe")).toHaveTextContent("none");
+  });
+
+  it("leads on to the lesson the template names, and lets go of this one (issue 598)", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const after = packageOf("how_many_machines");
+    const text = readFileSync(
+      join(__dirname, "..", "..", "..", "templates", "how_many_machines", "lesson.md"),
+      "utf8",
+    );
+    const { fake, lesson, user } = renderResults({
+      ...learning,
+      step: 4,
+      runId: "r1",
+      predicted: 1,
+    });
+    fake
+      .answer("GET /v1/templates/how_many_machines", {
+        template: after.template,
+        lesson: text,
+        expected: [],
+        model: after.learning.original,
+      })
+      .answer("GET /v1/projects", [])
+      .answer("POST /v1/projects", { ...PROJECT, id: "p2" }, 201);
+    const next = await screen.findByRole("button", { name: "Next lesson: How many machines?" });
+    await user.click(next);
+    await waitFor(() => expect(lesson).toHaveBeenCalledTimes(1));
+    expect(fake.requested("POST", "/v1/projects")[0]?.body).toEqual({
+      name: "How many machines?",
+      template: "how_many_machines",
+    });
+    expect(lesson.mock.calls[0]?.[0]).toMatchObject({ id: "p2" });
+    expect(lesson.mock.calls[0]?.slice(3)).toEqual([0, PID]);
+  });
+
+  it("starts no next lesson once Results was left before its answer (issue 598)", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const done = { ...learning, step: 4, runId: "r1", predicted: 1 };
+    const { fake, lesson, user, leave } = renderResults(done);
+    const { template, learning: following } = packageOf("how_many_machines");
+    fake.answer("GET /v1/templates/how_many_machines", {
+      template,
+      lesson: readFileSync(
+        join(__dirname, "..", "..", "..", "templates", "how_many_machines", "lesson.md"),
+        "utf8",
+      ),
+      expected: [],
+      model: following.original,
+    });
+    const next = await screen.findByRole("button", { name: "Next lesson: How many machines?" });
+    const release = fake.hold("GET /v1/templates/how_many_machines");
+    await user.click(next);
+    await waitFor(() => expect(fake.heldOn("GET /v1/templates/how_many_machines")).toBe(1));
+    leave();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
+    expect(lesson).not.toHaveBeenCalled();
   });
 
   it("shows the key measure before and after, from the two runs (issue 598)", async () => {

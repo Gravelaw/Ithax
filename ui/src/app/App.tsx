@@ -54,12 +54,7 @@ export function App({ client }: { client: ApiClient }) {
   // checks this when it runs, so nothing is sent to a removed project (review of pull
   // request 201). Opening a project, as from its folder again, takes it off.
   const removed = useRef(new Set<string>());
-  const forgetLesson = useLessonStep(
-    run,
-    keep,
-    learning?.projectId ?? null,
-    learning?.step ?? null,
-  );
+  const lessonSteps = useLessonStep(run, keep, learning?.projectId ?? null, learning?.step ?? null);
   const [noticeOpen, setNoticeOpen] = useState(!settings.interface.first_start_seen);
   const [saveProblem, setSaveProblem] = useState<ApiResult<SettingsBody> | null>(null);
   const [project, setProject] = useState<Project | null>(null);
@@ -137,7 +132,8 @@ export function App({ client }: { client: ApiClient }) {
       setBuilt(null);
       return open(api, opened);
     },
-    lesson: (api, made, { template, model }, lesson, step) => {
+    lesson: (api, made, { template, model }, lesson, step, after) => {
+      if (after !== undefined) lessonSteps.clear(after);
       startLesson({ ...newLearning(made.id, template, lesson, model), step });
       return open(api, made);
     },
@@ -155,7 +151,7 @@ export function App({ client }: { client: ApiClient }) {
         setProject((current) => (current?.id === target.id ? null : current));
         // Nothing more is written to, or tried again for, the project the service no longer
         // lists, whichever lesson is open (review of pull request 201).
-        forgetLesson(target.id);
+        lessonSteps.forget(target.id);
         forgetWrites(target.id);
         if (currentLearning()?.projectId === target.id) exitLesson();
       }
@@ -254,7 +250,13 @@ export function App({ client }: { client: ApiClient }) {
               <RunMonitor client={client} project={shownProject} runId={route.runId} onGo={go} />
             ) : null}
             {route.screen === "results" ? (
-              <ResultsScreen client={client} project={shownProject} runId={route.runId} onGo={go} />
+              <ResultsScreen
+                client={client}
+                projects={projects}
+                project={shownProject}
+                runId={route.runId}
+                onGo={go}
+              />
             ) : null}
             {route.screen === "calculators" ? <CalculatorsScreen client={client} /> : null}
             {route.screen === "settings" ? <SettingsScreen client={client} /> : null}
@@ -278,7 +280,7 @@ function useLessonStep(
   keep: KeepWrite,
   projectId: string | null,
   step: number | null,
-): (pid: string) => void {
+): { clear: (pid: string) => void; forget: (pid: string) => void } {
   // The project whose step was last kept, and the step wanted for each project. Each write
   // is an action of App's queue and sends the step wanted when it runs, not when it was
   // queued, so a write queued earlier, or "Try again" on one that failed, never saves an
@@ -295,11 +297,14 @@ function useLessonStep(
       }),
     [run, keep],
   );
-  useEffect(() => {
-    const send = (pid: string, value: number | null) => {
+  const send = useCallback(
+    (pid: string, value: number | null) => {
       wanted.current[pid] = value;
       write(pid);
-    };
+    },
+    [write],
+  );
+  useEffect(() => {
     if (projectId !== null && step !== null) {
       send(projectId, step);
       last.current = projectId;
@@ -307,10 +312,13 @@ function useLessonStep(
       send(last.current, null);
       last.current = null;
     }
-  }, [write, projectId, step]);
-  // A removed project's step is not cleared, nor tried again: the service no longer lists it.
-  return (pid: string) => {
-    if (last.current === pid) last.current = null;
-    delete wanted.current[pid];
+  }, [send, projectId, step]);
+  return {
+    clear: (pid) => send(pid, null),
+    // A removed project's step is not cleared, nor tried again: the service no longer lists it.
+    forget: (pid) => {
+      if (last.current === pid) last.current = null;
+      delete wanted.current[pid];
+    },
   };
 }

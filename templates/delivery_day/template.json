@@ -9,10 +9,11 @@
     "time windows",
     "best plan found"
   ],
-  "minutes": 15,
+  "minutes": 8,
   "experiment": null,
   "key_measure": {"metric": "objective", "words": "The day's deliveries cost £…."},
   "origin": "Written for this project; every possible plan was counted to find the cheapest (docs/research/spec-4-template-sources.md).",
+  "next": null,
   "licence": "AGPL-3.0-only",
   "exercise": {
     "edits": [

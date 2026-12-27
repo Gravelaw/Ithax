@@ -20,6 +20,8 @@ $[].key_measure.metric string
 $[].key_measure.words string
 $[].licence string
 $[].minutes number
+$[].next null
+$[].next string
 $[].origin string
 $[].summary string
 $[].title string

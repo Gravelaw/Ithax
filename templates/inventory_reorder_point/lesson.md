@@ -3,18 +3,21 @@
 ## Customers arrive
 
 Component: `customers`
+Setting: `/interarrival`
 
 Customers come at random to buy one spare part, 4 a day on average. The run is 1,000 days long, and the first 50 days are warm-up, so the results cover the remaining 950 days: about 3,800 customers.
 
 ## The stock rule
 
 Component: `stock`
+Setting: `/reorder_point`
 
 The store follows a reorder point rule: when the parts on the shelf plus those on order fall to 20, it orders 50 more, which arrive exactly 5 days later. Every 50 parts sold bring one order: 4 ÷ 50 = 0.08 orders a day, one every 12.5 days.
 
 ## Why 20 is tight
 
 Component: `stock`
+Setting: `/lead_time`
 
 In 5 days customers take 20 parts on average, so an order placed at 20 should arrive just as the shelf empties. But demand is random: in almost half of the lead times more than 20 customers come, and the shelf is empty before the delivery.
 
@@ -33,6 +36,7 @@ Every customer is served in the end, so 4 parts a day are sold. Averaged over ev
 ## Exercise: safety stock
 
 Component: `stock`
+Setting: `/reorder_point`
 
 ### Change
 

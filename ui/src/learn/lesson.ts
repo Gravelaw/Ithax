@@ -4,7 +4,7 @@
  *
  * `parseLesson` reads `lesson.md` by the rules `ithax.templates.lesson` checks: a first
  * line `# <title>`, one `## <heading>` section per step, each starting with
- * ``Component: `<id>` ``, and a last step whose text is the three parts `### Change`,
+ * ``Component: `<id>` `` and perhaps ``Setting: `<path>` `` (issue 598), and a last step whose text is the three parts `### Change`,
  * `### Prediction` (choices `- [ ] <text>` and one `- [x] <text>`) and `### Explanation`.
  * The service serves only packages that keep these rules, so a lesson it serves always
  * reads; anything else gives `null`. Word limits are the loader's to check, not the
@@ -24,6 +24,8 @@ export interface LessonStep {
   heading: string;
   /** What the step highlights: a component, or a variable, a constraint or `objective`. */
   component: string;
+  /** The path of the component's setting that the step is about, if it names one. */
+  setting: string | null;
   text: string;
 }
 
@@ -49,6 +51,7 @@ export interface Lesson {
 export const RUN_IT = {
   heading: "Run it",
   component: null,
+  setting: null,
   text: "Run the model as it is before you change it, so that you have an answer to compare with.",
 } as const;
 
@@ -63,6 +66,7 @@ export function stepAt(lesson: Lesson, step: number): LessonStep | typeof RUN_IT
 }
 
 const COMPONENT = /^Component: `([^`]+)`$/;
+const SETTING = /^Setting: `([^`]+)`$/;
 const CHOICE = /^- \[( |x)\] (\S.*)$/;
 const PARTS = ["Change", "Prediction", "Explanation"] as const;
 
@@ -87,13 +91,19 @@ function joined(lines: readonly string[]): string {
   return lines.join("\n").trim();
 }
 
-/** The step's component and the lines after its `Component:` line; `null` without one. */
-function component(section: Section): [string, string[]] | null {
+/** The step's component, the setting it names, and the lines after both; `null` without a
+ * component. */
+function component(section: Section): [string, string[], string | null] | null {
   const first = section.lines.findIndex((line) => line.trim() !== "");
   if (first < 0) return null;
   const match = COMPONENT.exec(section.lines[first]?.trim() ?? "");
   if (match === null || match[1] === undefined) return null;
-  return [match[1], section.lines.slice(first + 1)];
+  const rest = section.lines.slice(first + 1);
+  const second = rest.findIndex((line) => line.trim() !== "");
+  const setting = SETTING.exec(rest[second]?.trim() ?? "")?.[1];
+  return setting === undefined
+    ? [match[1], rest, null]
+    : [match[1], rest.slice(second + 1), setting];
 }
 
 export function parseLesson(text: string): Lesson | null {
@@ -107,7 +117,12 @@ export function parseLesson(text: string): Lesson | null {
   for (const section of steps.slice(0, -1)) {
     const found = component(section);
     if (found === null || found[1].some((line) => line.startsWith("### "))) return null;
-    read.push({ heading: section.heading, component: found[0], text: joined(found[1]) });
+    read.push({
+      heading: section.heading,
+      component: found[0],
+      setting: found[2],
+      text: joined(found[1]),
+    });
   }
   const last = steps[steps.length - 1] as Section;
   const found = component(last);
@@ -131,6 +146,7 @@ export function parseLesson(text: string): Lesson | null {
     exercise: {
       heading: last.heading,
       component: found[0],
+      setting: found[2],
       text: "",
       change: joined(parts[0]?.lines ?? []),
       choices,

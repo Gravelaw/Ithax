@@ -68,6 +68,7 @@ $.template.key_measure.metric string
 $.template.key_measure.words string
 $.template.licence string
 $.template.minutes number
+$.template.next string
 $.template.origin string
 $.template.summary string
 $.template.title string

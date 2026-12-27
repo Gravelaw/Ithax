@@ -20,6 +20,8 @@ describe("parseLesson", () => {
       ["One till serves them", "till"],
       ["Customers leave", "exit"],
     ]);
+    expect(lesson?.steps.map((step) => step.setting)).toEqual(["/interarrival", "/service", null]);
+    expect(lesson?.exercise.setting).toBe("/capacity");
     expect(lesson?.steps[0]?.text).toMatch(/^Customers arrive at random/);
     expect(lesson?.exercise.heading).toBe("Exercise: open a second till");
     expect(lesson?.exercise.component).toBe("till");

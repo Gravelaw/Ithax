@@ -3,12 +3,14 @@
 ## Customers arrive
 
 Component: `arrivals`
+Setting: `/interarrival`
 
 This is the coffee shop again: customers arrive at random, one every 2 minutes on average. The question is how many tills to open. Each choice is run 200 hours, and the first 10 hours are warm-up, so the results cover the remaining 190 hours. Instead of trying each choice by hand, the experiment `base` runs a search that tries them for us.
 
 ## The till is the machine to count
 
 Component: `till`
+Setting: `/capacity`
 
 The till's capacity is the parameter `tills`, which may be 1 to 5. The search's objective is the shortest mean wait at the till. Its constraint, `busy`, says each till must be busy at least 35% of the time, so the shop does not pay for idle tills. More tills always cut the wait, so the constraint decides where to stop.
 

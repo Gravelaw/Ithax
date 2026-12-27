@@ -2,6 +2,7 @@
  * The Results screen (spec 3 "Screens" 6 and "Run monitor, Results and Settings"; spec 4
  * "Findings in plain language") against a fake service.
  */
+
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import { SettingsProvider } from "../settings/SettingsContext";
 import { fetchFont } from "../test/faces";
 import { coffeeShop, ModelService } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
+import { testActions } from "../test/projects";
 import { readPdf } from "../test/readPdf";
 import routingSummary from "../test/routing-summary.json";
 import {
@@ -128,7 +130,13 @@ function show(fake: FakeService, runId: string | null = RID) {
   const client = fake.client();
   const view = render(
     <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
-      <ResultsScreen client={client} project={PROJECT} runId={runId ?? undefined} onGo={go} />
+      <ResultsScreen
+        client={client}
+        projects={testActions(client)}
+        project={PROJECT}
+        runId={runId ?? undefined}
+        onGo={go}
+      />
     </SettingsProvider>,
   );
   return { go, user: userEvent.setup(), view };
@@ -1367,12 +1375,24 @@ describe("which run", () => {
     const client = fake.client();
     const { rerender } = render(
       <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
-        <ResultsScreen client={client} project={PROJECT} runId={RID} onGo={go} />
+        <ResultsScreen
+          client={client}
+          projects={testActions(client)}
+          project={PROJECT}
+          runId={RID}
+          onGo={go}
+        />
       </SettingsProvider>,
     );
     rerender(
       <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
-        <ResultsScreen client={client} project={null} runId={RID} onGo={go} />
+        <ResultsScreen
+          client={client}
+          projects={testActions(client)}
+          project={null}
+          runId={RID}
+          onGo={go}
+        />
       </SettingsProvider>,
     );
     expect(await screen.findByText("Opening the project…")).toBeVisible();
@@ -1490,7 +1510,13 @@ describe("exports", () => {
     });
     render(
       <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
-        <ResultsScreen client={client} project={PROJECT} runId={RID} onGo={vi.fn()} />
+        <ResultsScreen
+          client={client}
+          projects={testActions(client)}
+          project={PROJECT}
+          runId={RID}
+          onGo={vi.fn()}
+        />
       </SettingsProvider>,
     );
     const user = userEvent.setup();

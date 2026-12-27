@@ -13,7 +13,7 @@
  * model) and opens the Run monitor. The right choice is not shown here.
  */
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosphor-icons/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Model, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
@@ -175,11 +175,12 @@ export function StepCard({
   const reason = missing ?? blocked?.reason ?? null;
   const answered = first?.body != null;
   // An answer of the lesson's own model is not run for again, which could only lose it. One of
-  // another version is, once the model shown is no longer that version.
+  // another version is, once the model shown is no longer that version, unless it has the
+  // exercise's change: that run would be no "before".
   const isBefore =
     isRunIt &&
     (!answered ||
-      (learning.firstOf !== "original" && versionOf(learning, model) !== learning.firstOf));
+      (!made && learning.firstModel !== null && isOwnVersion(learning.firstModel, model)));
   const waits = isRunIt && !answered ? RUN_FIRST : null;
   const next = useRef<HTMLButtonElement>(null);
   // The button that ran the model goes when the answer comes; the focus goes on to Next.
@@ -189,6 +190,14 @@ export function StepCard({
     pressed.current = false;
     if (document.activeElement === document.body) next.current?.focus();
   }, [answered]);
+
+  // Where the card scrolls with what is below it, a step is read from its start.
+  const card = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: for each step
+  useLayoutEffect(() => {
+    const column = card.current?.closest(".side-column");
+    if (column) column.scrollTop = 0;
+  }, [step]);
 
   const go = (to: number) => {
     setNotice(null);
@@ -219,7 +228,12 @@ export function StepCard({
       if (result?.kind !== "ok") return;
       // The learner may have gone to another screen: the run is the lesson's all the same.
       if (isRunIt) {
-        keep(learning, { firstRun: result.data.run_id, firstOf: versionOf(learning, ran) });
+        const firstOf = versionOf(learning, ran);
+        keep(learning, {
+          firstRun: result.data.run_id,
+          firstOf,
+          firstModel: firstOf === "original" ? null : ran,
+        });
         return;
       }
       keep(learning, { runId: result.data.run_id, predicted: learning.prediction });
@@ -242,6 +256,7 @@ export function StepCard({
 
   return (
     <section
+      ref={card}
       className={exercise ? "step-card step-exercise" : "step-card"}
       aria-labelledby="step-heading"
       data-region="lesson"

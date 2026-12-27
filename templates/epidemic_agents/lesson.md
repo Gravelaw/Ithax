@@ -3,24 +3,28 @@
 ## The people
 
 Component: `people`
+Setting: `/states`
 
 1,000 people, each in one state: susceptible, infected or recovered. At the start 10 are infected. Each run follows every person, step by step, a tenth of a day at a time, so two runs differ by chance, and the results average 30 runs.
 
 ## Catching it
 
 Component: `infection`
+Setting: `/rate`
 
 A susceptible person catches the infection through contact with infected people: the more of them, the likelier. Each infected person passes it on at 0.5 a day and stays infected for 4 days on average, so passes it to about 2 others while nearly everyone is still susceptible. That number, 2, is R0.
 
 ## Recovering
 
 Component: `recovery`
+Setting: `/rate`
 
 An infected person recovers at 0.25 a day, so after 4 days on average, and cannot catch it again. The epidemic ends when no one is infected. Theory says about 200 of the 1,000 are never infected: the infection runs out of people to reach before everyone has had it.
 
 ## Exercise: fewer contacts
 
 Component: `infection`
+Setting: `/rate`
 
 ### Change
 

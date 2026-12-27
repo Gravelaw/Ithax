@@ -9,9 +9,10 @@
     "feedback",
     "steady state"
   ],
-  "minutes": 10,
+  "minutes": 7,
   "experiment": "base",
   "key_measure": {"metric": "body.value.final", "words": "The body holds … mg of the drug at the end."},
+  "next": "epidemic_agents",
   "origin": "Written for this project: a one-compartment pharmacokinetic model with zero-order infusion and first-order elimination, whose steady state is the infusion rate over the elimination rate constant (Rowland and Tozer, Clinical Pharmacokinetics and Pharmacodynamics, 4th ed. (2011), chapter 10).",
   "licence": "AGPL-3.0-only",
   "exercise": {
