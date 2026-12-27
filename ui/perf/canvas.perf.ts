@@ -7,8 +7,8 @@
  *
  * The model is the one `models.ts` gives for `ITHAX_PERF_DOMAIN`, written by API with
  * `PUT .../model`: for `process` a source, 198 servers in a line and a sink (as spec 3's
- * validation target measures). The Canvas opens on it, Ctrl+0 fits all of it to the view and
- * the mouse moves onto it; then each of 12 drawn items, spread over those whose centre can be
+ * validation target measures). The Canvas opens on it, "Fit the model in view" shows all that
+ * the smallest zoom can, and the mouse moves onto it; then each of 12 drawn items, spread over those whose centre can be
  * pressed, is clicked in turn. One selection's time runs from the
  * `pointerdown` event's time stamp to the first frame painted after the block is drawn
  * selected and the side panel names it: the frame's `requestAnimationFrame` callback, then a
@@ -118,8 +118,9 @@ test("selecting an item on a 200-component canvas paints within 100 ms", async (
   // them are drawn for the measurement, as many as a fit can hold.
   const flow = page.locator(".canvas-flow");
   await expect(flow).toHaveAttribute("data-fitted", "true");
-  await flow.focus();
-  await page.keyboard.press("Control+0");
+  // With the button: a key says that the page is not moved by a pointer (`src/theme/motion.ts`), and
+  // the first click would then pay for restyling all of it.
+  await page.getByRole("button", { name: "Fit the model in view" }).click();
   await expect.poll(async () => (await pressable(page)).length).toBeGreaterThanOrEqual(ENOUGH);
   await still(page);
   const drawn = await pressable(page);
@@ -208,6 +209,8 @@ test("selecting an item on a 200-component canvas paints within 100 ms", async (
     [canvas.y + EDGE, canvas.y + canvas.height - EDGE],
   );
   for (let index = 0; index < DRAGS; index++) {
+    // A drag can move the view, and an item with it.
+    await still(page);
     const id = movable[Math.floor((index * movable.length) / DRAGS)] ?? "";
     const box = await page.locator(`.react-flow__node[data-id="${id}"]`).boundingBox();
     if (box === null) continue;
