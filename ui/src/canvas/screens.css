@@ -230,6 +230,58 @@
 }
 
 /* A name the model would refuse, said under the box it was typed in (issue 798). */
+/* The forms that save only when they are complete (issue 597). */
+
+.complete-form {
+  max-width: 32rem;
+  margin: var(--space-3) 0;
+}
+
+.complete-form > * + *,
+.complete-form > .group + *,
+.complete-form fieldset > select + * {
+  margin-top: var(--space-3);
+}
+
+/* A fieldset is as wide as its longest choice unless told otherwise. */
+.complete-form fieldset {
+  min-width: 0;
+}
+
+.complete-form select {
+  max-width: 100%;
+}
+
+.range-row,
+.range-end,
+.limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.range-row + .range-row {
+  margin-top: var(--space-2);
+}
+
+.range-end input,
+.limit-row input {
+  width: 6rem;
+}
+
+.complete-form .missing {
+  display: flex;
+  gap: var(--space-1);
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+}
+
+.complete-form .missing svg {
+  flex: none;
+  margin-top: 0.2em;
+}
+
 .name-refused {
   max-width: 28rem;
   margin-top: var(--space-1);

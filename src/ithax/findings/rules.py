@@ -91,6 +91,7 @@ from ithax.model.model import (
     Component,
     IndexedProgram,
     JsonValue,
+    LinearProgram,
     Model,
     ParameterType,
     ParameterValue,
@@ -1285,8 +1286,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         text = "No values meet every constraint: the problem is infeasible."
         return [Finding("optimization_result", "warning", None, None, text, {"status": status})]
     if status == "unbounded":
-        text = "The objective can be improved without limit: a bound or a constraint is missing."
-        return [Finding("optimization_result", "warning", None, None, text, {"status": status})]
+        return [_no_limit(model)]
     assert model.program is not None and model.declared is not None
     variables = summary["variables"]
     ordered = {
@@ -1325,7 +1325,41 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     if any(issue.get("code") == "W211" for issue in summary["warnings"]):
         text += " Other plans reach the same goal; this is one of them."
         evidence["alternate"] = True
+    below = _below_unset(model.program, ordered, noise)
+    if below:
+        have = "it has" if len(below) == 1 else "they have"
+        text += f" The plan puts {_some(below)} below 0: {have} no lower bound."
+        evidence["below_zero"] = len(below)
     return [Finding("optimization_result", "info", None, None, text, evidence)]
+
+
+def _no_limit(model: Model) -> Finding:
+    """An unbounded plan, with the decisions that have no upper or no lower bound (#597). The
+    bounds of a ``binary`` decision are 0 and 1, whatever the file holds."""
+    assert model.declared is not None
+    text = "The goal can be improved without limit: a bound or a limit is missing."
+    evidence: dict[str, JsonValue] = {"status": "unbounded"}
+    counted = [item for item in model.declared.variables if item.type != "binary"]
+    for bound in ("upper", "lower"):
+        names = [item.id for item in counted if getattr(item, bound) is None]
+        if names:
+            have = "has" if len(names) == 1 else "have"
+            text += f" {_some(names)} {have} no {bound} bound."
+            evidence[f"no_{bound}"] = list(names)
+    return Finding("optimization_result", "warning", None, None, text, evidence)
+
+
+def _below_unset(program: LinearProgram, values: Mapping[str, float], noise: float) -> list[str]:
+    """The decisions a plan puts below 0 that no lower bound was given for (#597)."""
+    unset = [item.id for item in program.variables if item.lower is None]
+    return [name for name in unset if values.get(name, 0.0) < -noise]
+
+
+def _some(names: Sequence[str]) -> str:
+    """The names, or the first few and how many others."""
+    if len(names) <= FEW_DECISIONS:
+        return _listed(names)
+    return f"{', '.join(names[:FEW_DECISIONS])} and {len(names) - FEW_DECISIONS:,} more"
 
 
 def _routes_answer(summary: Mapping[str, Any], key: KeyMeasure | None) -> list[Finding]:

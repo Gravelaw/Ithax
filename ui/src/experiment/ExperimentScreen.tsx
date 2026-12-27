@@ -34,6 +34,7 @@ import {
   splitQuantity,
   TIME_UNITS,
   timeUnit,
+  typedQuantity,
 } from "../canvas/model";
 import { isDeterministic, notationOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
@@ -44,6 +45,7 @@ import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from ".
 import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
+import { Choice, OPS, SENSES } from "./Choice";
 import {
   addExperimentPlan,
   addScenarioPlan,
@@ -81,6 +83,7 @@ import {
 } from "./experiment";
 import { AddForm, NameInput } from "./Names";
 import { RunCount } from "./RunCount";
+import { GoalForm, SearchForm } from "./SearchForm";
 
 /** The issues at `path` or inside it. */
 export function issuesAt(issues: readonly Issue[], path: string): Issue[] {
@@ -492,6 +495,7 @@ function ExperimentFieldInput({
           readOnly={readOnly}
           onSet={set}
           onClear={clear}
+          offered={splitQuantity(experiment.length)?.unit ?? "min"}
         />
       ) : (
         <CommitInput
@@ -527,6 +531,7 @@ function QuantityInput({
   readOnly,
   onSet,
   onClear,
+  offered,
 }: {
   id: string;
   label: string;
@@ -536,10 +541,12 @@ function QuantityInput({
   readOnly: boolean;
   onSet: (value: string) => void;
   onClear: () => boolean;
+  /** The unit an empty field offers. */
+  offered: string;
 }) {
   const busy = useBusy();
   const split = splitQuantity(value);
-  const [draftUnit, setDraftUnit] = useDraft("s");
+  const [draftUnit, setDraftUnit] = useDraft(offered);
   const unit = split?.unit ?? draftUnit;
   if (value !== undefined && split === null) {
     return (
@@ -549,7 +556,9 @@ function QuantityInput({
         readOnly={readOnly}
         describedBy={describedBy}
         invalid={invalid}
-        onCommit={(text) => (text.trim() === "" ? onClear() : onSet(text.trim()))}
+        onCommit={(text) =>
+          text.trim() === "" ? onClear() : onSet(typedQuantity(text, unit, TIME_UNITS))
+        }
       />
     );
   }
@@ -561,7 +570,9 @@ function QuantityInput({
         readOnly={readOnly}
         describedBy={describedBy}
         invalid={invalid}
-        onCommit={(text) => (text.trim() === "" ? onClear() : onSet(`${text.trim()} ${unit}`))}
+        onCommit={(text) =>
+          text.trim() === "" ? onClear() : onSet(typedQuantity(text, unit, TIME_UNITS))
+        }
       />
       <select
         aria-label={`Unit of ${label}`}
@@ -787,52 +798,15 @@ function Scenarios({
   );
 }
 
-const SENSES = [
-  ["minimize", "Make it smaller (minimize)"],
-  ["maximize", "Make it larger (maximize)"],
-] as const;
-
-const OPS = [
-  ["<=", "at most (≤)"],
-  [">=", "at least (≥)"],
-] as const;
-
-/** A picker whose saved value it does not list still shows that value. */
-function Choice({
-  label,
-  value,
-  options,
-  readOnly,
-  onChoose,
-  mono,
-}: {
-  label: string;
-  value: unknown;
-  options: readonly (readonly [string, string])[];
-  readOnly: boolean;
-  onChoose: (value: string) => void;
-  mono?: boolean;
-}) {
-  const busy = useBusy();
-  const current = typeof value === "string" ? value : shown(value);
-  return (
-    <select
-      aria-label={label}
-      className={mono ? "mono" : undefined}
-      value={current}
-      {...lock(readOnly, busy)}
-      onChange={(event) => onChoose(event.target.value)}
-    >
-      {options.some(([option]) => option === current) ? null : (
-        <option value={current}>{current === "" ? "Choose" : current}</option>
-      )}
-      {options.map(([option, words]) => (
-        <option key={option} value={option}>
-          {words}
-        </option>
-      ))}
-    </select>
-  );
+/** A form that opens under the control named, which has the focus again once it is done. */
+function useForm<Control extends HTMLElement>() {
+  const button = useRef<Control>(null);
+  const [open, set] = useState(false);
+  const done = () => {
+    set(false);
+    button.current?.focus();
+  };
+  return { button, open, set, done };
 }
 
 function Optimization({
@@ -846,6 +820,7 @@ function Optimization({
   const busy = useBusy();
   const metrics = metricNames(model, types).map((name) => [name, metricWords(name)] as const);
   const { goals } = notationOf(model.domain);
+  const adding = useForm<HTMLButtonElement>();
   const objectives = listOf<MetricObjective>(model, "objectives");
   const constraints = listOf<MetricConstraint>(model, "constraints");
   const path = (key: string, index: number, field: string) => `/${key}/${index}/${field}`;
@@ -927,22 +902,22 @@ function Optimization({
             })}
           </ul>
           <button
+            ref={adding.button}
             type="button"
             className="secondary small-button"
+            aria-expanded={adding.open}
             {...lock(readOnly, busy)}
-            onClick={() =>
-              void writes.edit("add an objective", (current) =>
-                appendPlan("objectives", {
-                  id: nextName(idsOf(current, "objectives"), "objective"),
-                  metric: metrics[0]?.[0] ?? "",
-                  sense: "minimize",
-                })(current),
-              )
-            }
+            onClick={() => {
+              if (busy) writes.free();
+              else adding.set(!adding.open);
+            }}
           >
             <PlusIcon aria-hidden="true" size={14} />
             Add objective
           </button>
+          {adding.open && !readOnly ? (
+            <GoalForm metrics={metrics} writes={writes} onDone={adding.done} />
+          ) : null}
         </>
       ) : null}
       {goals.includes("constraints") ? (
@@ -1050,6 +1025,8 @@ function Optimization({
         </p>
       ) : (
         <Search
+          key={experiment.id}
+          metrics={metrics}
           model={model}
           issues={issues}
           readOnly={readOnly}
@@ -1067,10 +1044,13 @@ function Search({
   readOnly,
   writes,
   experiment,
+  metrics,
 }: Parts & {
   experiment: Experiment;
+  metrics: readonly (readonly [string, string])[];
 }) {
   const busy = useBusy();
+  const form = useForm<HTMLInputElement>();
   const at = experimentPointer(model, experiment.id) ?? "";
   const search = own<Record<string, unknown>>(experiment, "search");
   const on = search !== undefined;
@@ -1117,18 +1097,26 @@ function Search({
       <label className="tick">
         <input
           type="checkbox"
-          checked={on}
+          ref={form.button}
+          checked={on || form.open}
           {...lock(readOnly, busy)}
-          onChange={(event) =>
-            set(
-              event.target.checked ? "turn the search on" : "turn the search off",
-              [],
-              event.target.checked ? { objective: objectives[0] ?? "" } : undefined,
-            )
-          }
+          onChange={() => {
+            if (on) set("turn the search off", [], undefined);
+            else if (busy) writes.free();
+            else form.set(!form.open);
+          }}
         />
         Search for the best parameter values
       </label>
+      {form.open && !on && !readOnly ? (
+        <SearchForm
+          model={model}
+          metrics={metrics}
+          writes={writes}
+          experiment={experiment}
+          onDone={form.done}
+        />
+      ) : null}
       {on ? (
         <>
           <FieldIssues

@@ -14,6 +14,7 @@ import {
   issueSetting,
   moveEdit,
   nextId,
+  offeredTimeUnit,
   parameterNames,
   parameterOf,
   parameters,
@@ -31,6 +32,8 @@ import {
   singular,
   splitEnd,
   splitQuantity,
+  TIME_UNITS,
+  typedQuantity,
   typeLine,
   typeName,
   unitLabel,
@@ -207,6 +210,51 @@ describe("building setting edits", () => {
     expect(splitQuantity("75 1/h 2", RATE_UNITS)).toBeNull();
     expect(unitLabel("1/min")).toBe("per minute");
     expect(unitLabel("h")).toBe("h");
+  });
+
+  it.each([
+    ["3", "3 min"],
+    [" 3 min ", "3 min"],
+    ["3min", "3 min"],
+    ["1.5 Minutes", "1.5 min"],
+    ["2 hrs", "2 h"],
+    ["1e3s", "1e3 s"],
+    ["1e3", "1e3 min"],
+    ["2.5e-1", "2.5e-1 min"],
+    // What cannot be read is sent as it was typed, so the service says what is wrong.
+    ["3 fortnights", "3 fortnights"],
+    ["30/h", "30/h"],
+    ["abc", "abc min"],
+    ["1,5", "1,5 min"],
+  ])("reads the unit typed with a time: %j (issue 597)", (text, written) => {
+    expect(typedQuantity(text, "min", TIME_UNITS)).toBe(written);
+  });
+
+  it.each([
+    ["30", "30 1/h"],
+    ["1e3", "1e3 1/h"],
+    ["30/min", "30 1/min"],
+    ["30 1/d", "30 1/d"],
+    ["30 per hour", "30 1/h"],
+    ["30 / hr", "30 1/h"],
+    ["30 min", "30 min"],
+  ])("reads the unit typed with a rate: %j (issue 597)", (text, written) => {
+    expect(typedQuantity(text, "1/h", RATE_UNITS)).toBe(written);
+  });
+
+  it("offers the unit of the last time in the model, or minutes (issue 597)", () => {
+    const block = (id: string, params: Record<string, unknown>) => ({ id, type: "server", params });
+    const model = coffeeShop();
+    model.components = [];
+    expect(offeredTimeUnit(null)).toBe("min");
+    expect(offeredTimeUnit(model)).toBe("min");
+    model.components = [
+      block("a", { service: { dist: "constant", value: "2 h" } }),
+      block("b", { service: { dist: "uniform", min: "1 d", max: "3 s" }, capacity: 2 }),
+      block("c", { note: "lane d" }),
+    ];
+    expect(offeredTimeUnit(model)).toBe("s");
+    expect(offeredTimeUnit(model)).toBe("s");
   });
 
   it("shows values and parameters as text", () => {

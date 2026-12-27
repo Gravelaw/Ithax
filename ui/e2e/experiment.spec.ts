@@ -336,3 +336,79 @@ for (const [template, domain, repeats, step] of [
     await expect(page.locator("#main, main").first()).not.toContainText("NaN");
   });
 }
+
+test("the search is a form that saves nothing until it is complete (#597)", async ({
+  page,
+  service,
+}) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  const made = await service.api("POST", "/v1/projects", { name: "Shop", template: "coffee_shop" });
+  const pid = encodeURIComponent((made.body as { id: string }).id);
+  const read = async () =>
+    (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+      model: Record<string, unknown> & { experiments: { id: string; search?: unknown }[] };
+      model_hash: string;
+    };
+  const first = await read();
+  const added = await service.api("POST", `/v1/projects/${pid}/model/edits`, {
+    base_hash: first.model_hash,
+    edits: [
+      { edit: "set_parameter", id: "tills", value: 2, type: "integer", min: 1, max: 5 },
+      {
+        edit: "set_scenario",
+        experiment_id: first.model.experiments[0]?.id,
+        id: "busy",
+        set: { tills: 3 },
+      },
+    ],
+  });
+  expect(added.status).toBe(200);
+  const before = await read();
+  await page.goto(service.url);
+  await expect(page.locator("#home-heading")).toBeVisible();
+  await page.evaluate((id) => {
+    window.location.hash = `#/experiment/${id}`;
+  }, pid);
+  const tick = page.getByRole("checkbox", { name: "Search for the best parameter values" });
+  await tick.click();
+  const form = page.getByRole("form", { name: "Search for the best parameter values" });
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Choose what should be best.");
+  await expect(form.getByRole("combobox", { name: "What should be best" })).toBeFocused();
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  }
+  // Leaving the form writes nothing.
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(tick).not.toBeChecked();
+  expect((await read()).model_hash).toBe(before.model_hash);
+
+  await tick.click();
+  await form
+    .getByRole("combobox", { name: "What should be best" })
+    .selectOption({ label: "till: average wait" });
+  await form.getByRole("combobox", { name: "Smaller or larger" }).selectOption("minimize");
+  // A parameter with a Min and a Max comes ticked.
+  await form.getByRole("checkbox", { name: "tills" }).uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Tick what may change.");
+  await form.getByRole("textbox", { name: "Max of tills" }).fill("4");
+  await expect(form.getByText(/^Scenario busy sets tills, which the search changes/)).toBeVisible();
+  await form.getByRole("button", { name: "Save" }).click();
+  await settled(page);
+  await expect(form).toHaveCount(0);
+  await expect(page.getByText("tills from 1 to 4")).toBeVisible();
+  const saved = (await read()).model;
+  expect(saved.objectives).toMatchObject([{ id: "objective_1", sense: "minimize" }]);
+  expect(saved.experiments[0]?.search).toEqual({ objective: "objective_1", variables: ["tills"] });
+  const checked = await service.api("POST", `/v1/projects/${pid}/validate`);
+  const { issues } = checked.body as { issues: { code: string }[] };
+  expect(issues.filter(({ code }) => code.startsWith("E"))).toEqual([]);
+
+  // One batch, one undo step.
+  await page.getByRole("button", { name: "Undo: set up the search" }).click();
+  await settled(page);
+  const undone = (await read()).model;
+  expect(undone).toEqual(before.model);
+});

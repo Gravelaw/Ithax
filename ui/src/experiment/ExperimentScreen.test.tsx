@@ -715,8 +715,36 @@ describe("objectives, constraints and the search", () => {
     const { fake, service, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });
     await settled(toolbar);
-    await user.click(screen.getByRole("button", { name: "Add objective" }));
+    const add = screen.getByRole("button", { name: "Add objective" });
+    await user.click(add);
+    const form = screen.getByRole("form", { name: "New objective" });
+    // Nothing is sent until the form is complete; "Save" says what is missing (issue 597).
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("Choose what should be best.");
+    expect(picker("What should be best")).toHaveFocus();
+    expect(picker("What should be best")).toBeInvalid();
+    expect(picker("What should be best")).toHaveAccessibleDescription(
+      "Choose what should be best.",
+    );
+    await user.selectOptions(picker("What should be best"), "arrivals.created");
+    expect(within(form).getByRole("alert")).toHaveTextContent("smaller or larger");
+    await user.selectOptions(picker("Smaller or larger"), "minimize");
+    expect(within(form).queryByRole("alert")).toBeNull();
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    // A save on its way is not called back: the form stays until its answer.
+    const release = fake.holdWrites();
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(toolbar).getByRole("status")).toHaveTextContent("Saving"));
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    await user.click(add);
+    expect(screen.getByText(WAIT_MODEL)).toBeVisible();
+    await user.selectOptions(picker("Smaller or larger"), "maximize");
+    expect(picker("Smaller or larger")).toHaveValue("minimize");
+    expect(form).toBeInTheDocument();
+    release();
     await settled(toolbar);
+    expect(form).not.toBeInTheDocument();
+    expect(add).toHaveFocus();
     expect(lastEdits(fake)).toEqual([
       {
         edit: "set_path",
@@ -834,17 +862,32 @@ describe("objectives, constraints and the search", () => {
     await user.click(
       screen.getByRole("checkbox", { name: "Search for the best parameter values" }),
     );
+    const form = screen.getByRole("form", { name: "Search for the best parameter values" });
+    expect(picker("Objective of the search")).toHaveValue("wait");
+    expect(within(form).getByText("now 1")).toBeVisible();
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    // Cancel leaves the model as it was, and Save sends one batch.
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    const tick = screen.getByRole("checkbox", { name: "Search for the best parameter values" });
+    expect(tick).not.toBeChecked();
+    expect(tick).toHaveFocus();
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    await user.click(tick);
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await settled(toolbar);
+    expect(tick).toBeChecked();
     expect(lastEdits(fake)).toEqual([
-      { edit: "set_path", path: "/experiments/0/search", value: { objective: "wait" } },
+      {
+        edit: "set_path",
+        path: "/experiments/0/search",
+        value: { objective: "wait", variables: ["tills"] },
+      },
     ]);
     await user.selectOptions(picker("Objective of the search"), "busy");
     await settled(toolbar);
     await user.type(box("Budget"), "20{Enter}");
     await settled(toolbar);
     await user.type(box("Repeat runs each"), "5{Enter}");
-    await settled(toolbar);
-    await user.click(screen.getByRole("checkbox", { name: /tills from 1 to 5/ }));
     await settled(toolbar);
     expect(service.model.experiments?.[0]?.search).toEqual({
       objective: "busy",

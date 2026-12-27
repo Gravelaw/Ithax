@@ -315,6 +315,12 @@ What a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-i
 - An idle pool's `pool_use` has its idle share in `evidence` as `{pool}.idle`, a busy one's has not.
 - Both rules and that key are additive on `/v1` and in `get_results`.
 
+A plan's bounds (#597, M21c):
+
+- Where the goal can be improved without limit, `optimization_result` says "The goal can be improved without limit: a bound or a limit is missing." and names the decisions that have no upper bound and those that have no lower bound, five of each at most and then how many more.
+  Its evidence lists them all, as the model declares them, in `no_upper` and `no_lower`; a `binary` decision is never among them.
+- Where a plan puts a decision that has no lower bound below 0, it adds "The plan puts chairs below 0: it has no lower bound.", with their number in `below_zero`: a file may leave the bound out by mistake.
+
 Planned for M21c: for an infeasible plan `optimization_result` says that no plan meets every limit, naming the limits in conflict (#826).
 
 n_required = n × (half_width / (0.1 × mean))², rounded up to the next 10.
