@@ -39,6 +39,7 @@ import {
   farEnd,
   fieldOf,
   isRequired,
+  offeredTimeUnit,
   parameterOf,
   parameters,
   paramOf,
@@ -52,6 +53,7 @@ import {
   splitQuantity,
   TIME_UNITS,
   timeUnit,
+  typedQuantity,
   unitLabel,
   valueAt,
   words,
@@ -539,7 +541,8 @@ function ValueField({
           ? RATE_UNITS
           : null;
   const split = units === null ? null : splitQuantity(value, units);
-  const [unit, setUnit] = useState(split?.unit ?? units?.[0] ?? "s");
+  const [picked, setUnit] = useState(split?.unit);
+  const unit = picked ?? (time ? offeredTimeUnit(ctx.model) : (units?.[0] ?? "s"));
   const savedUnit = split?.unit;
   useEffect(() => {
     if (savedUnit !== undefined) setUnit(savedUnit);
@@ -552,8 +555,9 @@ function ValueField({
       if (!required) clear(ctx, segments);
       return;
     }
-    if (units !== null && (split !== null || value === undefined))
-      write(ctx, segments, `${text.trim()} ${unit}`);
+    // A value whose unit could not be read is typed again as an unset one is.
+    if (units !== null && (split !== null || value === undefined || typeof value === "string"))
+      write(ctx, segments, typedQuantity(text, unit, units));
     else if (setting.kind === "number") write(ctx, segments, readNumber(text));
     else write(ctx, segments, text);
   };
@@ -1022,9 +1026,9 @@ function KeyedField({
 
 /** What a new entry of a named object starts as: 1 for a count such as a part's, and a
  * constant 1, a time or a plain number by its dimension, for a distribution (issue 358). */
-function firstValue(values: SettingDescription): unknown {
+function firstValue(values: SettingDescription, model: Model): unknown {
   if (values.kind !== "distribution") return 1;
-  return { dist: "constant", value: fieldIsTime(values, true) ? "1 s" : 1 };
+  return { dist: "constant", value: fieldIsTime(values, true) ? `1 ${offeredTimeUnit(model)}` : 1 };
 }
 
 /** An object whose keys the user names, such as an assemble's `parts` (issue 354). */
@@ -1089,7 +1093,7 @@ function NamedField({
           onCommit={(text) => {
             const key = text.trim();
             if (key !== "" && !keys.includes(key))
-              write(ctx, [...segments, key], firstValue(values));
+              write(ctx, [...segments, key], firstValue(values, ctx.model));
           }}
         />
       </Field>

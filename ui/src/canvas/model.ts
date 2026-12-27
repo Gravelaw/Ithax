@@ -483,6 +483,56 @@ export function unitLabel(unit: string): string {
   return of === undefined ? unit : `per ${of}`;
 }
 
+/** What a unit is typed as, beside its symbol, for a time; a rate is "per" or "/" one. */
+const TYPED_UNITS: Readonly<Record<string, string>> = {
+  s: "s sec secs second seconds",
+  min: "min mins minute minutes",
+  h: "h hr hrs hour hours",
+  d: "d day days",
+};
+
+/** A typed number, then what is written after it: a word, or `/h` or `1/h` for a rate. */
+const TYPED_QUANTITY = /^([+-]?\d*\.?\d+(?:e[+-]?\d+)?)\s*((?:(?:1\s*)?\/|[a-z]).*)$/i;
+
+/**
+ * What a field with a unit menu writes for the text typed in it (issue 597): "3" takes the
+ * menu's unit, and "3 min", "3min", "3 minutes" and "30 per hour" their own. A unit that is not
+ * one of `units` is sent as it was typed, so that the service says what is wrong.
+ */
+export function typedQuantity(text: string, unit: string, units: readonly string[]): string {
+  const typed = text.trim();
+  const found = TYPED_QUANTITY.exec(typed);
+  if (found === null) return `${typed} ${unit}`;
+  const said = (found[2] ?? "").toLowerCase();
+  const rate = /^(?:(?:1\s*)?\/|per\s)\s*(.*)$/.exec(said);
+  const word = rate?.[1] ?? said;
+  const symbol = TIME_UNITS.find((name) => TYPED_UNITS[name]?.split(" ").includes(word));
+  const own = rate === null ? symbol : `1/${symbol}`;
+  return own !== undefined && units.includes(own) ? `${found[1]} ${own}` : typed;
+}
+
+/**
+ * The unit a time that has no value is offered in (issue 597): that of the last time in the
+ * list of the model's blocks, or minutes.
+ */
+export function offeredTimeUnit(model: Model | null): string {
+  for (const component of [...components(model)].reverse()) {
+    const unit = lastTimeUnit(component.params);
+    if (unit !== null) return unit;
+  }
+  return "min";
+}
+
+function lastTimeUnit(value: unknown): string | null {
+  if (typeof value === "string") return splitQuantity(value)?.unit ?? null;
+  if (typeof value !== "object" || value === null) return null;
+  for (const held of Object.values(value).reverse()) {
+    const unit = lastTimeUnit(held);
+    if (unit !== null) return unit;
+  }
+  return null;
+}
+
 /** `{"$param": id}`'s id, or null. */
 export function paramOf(value: unknown): string | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;

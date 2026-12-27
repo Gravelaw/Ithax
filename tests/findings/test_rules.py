@@ -1268,22 +1268,77 @@ def test_a_mathematical_optimization_without_constraints() -> None:
     )
 
 
+NO_PLAN = {"objective": None, "variables": {}, "constraints": {}}
+
+
+def test_a_mathematical_optimization_that_no_plan_meets() -> None:
+    run = read_run("optimization_result_program")
+    run[0].update({"status": "infeasible", **NO_PLAN})
+    found = program_finding(run[0], run)
+    text = "No values meet every constraint: the problem is infeasible."
+    assert (found.severity, found.text) == ("warning", text)
+    assert found.evidence == {"status": "infeasible"}
+
+
 @pytest.mark.parametrize(
-    ("status", "text"),
+    ("bounds", "said", "evidence"),
     [
-        ("infeasible", "No values meet every constraint: the problem is infeasible."),
         (
-            "unbounded",
-            "The objective can be improved without limit: a bound or a constraint is missing.",
+            [{"lower": 0}, {"lower": 0}],
+            " x0 and x1 have no upper bound.",
+            {"no_upper": ["x0", "x1"]},
+        ),
+        (
+            [{}, {"lower": 0, "upper": 5}],
+            " x0 has no upper bound. x0 has no lower bound.",
+            {"no_upper": ["x0"], "no_lower": ["x0"]},
+        ),
+        ([{"lower": 0, "upper": 1}, {"type": "binary"}], "", {}),
+        (
+            [{"lower": 0}] * 7,
+            " x0, x1, x2, x3, x4 and 2 more have no upper bound.",
+            {"no_upper": [f"x{at}" for at in range(7)]},
         ),
     ],
 )
-def test_a_mathematical_optimization_with_no_optimum(status: str, text: str) -> None:
-    run = read_run("optimization_result_program")
-    run[0].update({"status": status, "objective": None, "variables": {}, "constraints": {}})
+def test_a_goal_without_limit_names_the_decisions_without_a_bound(
+    bounds: list[dict[str, Any]], said: str, evidence: dict[str, Any]
+) -> None:
+    """#597: "unbounded" alone does not say which decision to give a bound."""
+
+    def change(document: dict[str, Any]) -> None:
+        document["variables"] = [
+            {"id": f"x{at}", "type": "continuous", **bound} for at, bound in enumerate(bounds)
+        ]
+        document["objective"] = {"sense": "maximize", "linear": {"x0": 1}}
+        document["constraints"] = []
+
+    run = read_run("optimization_result_program", change)
+    run[0].update({"status": "unbounded", **NO_PLAN})
     found = program_finding(run[0], run)
-    assert (found.severity, found.text) == ("warning", text)
-    assert found.evidence == {"status": status}
+    opening = "The goal can be improved without limit: a bound or a limit is missing."
+    assert (found.severity, found.text) == ("warning", opening + said)
+    assert found.evidence == {"status": "unbounded", **evidence}
+
+
+def test_a_decision_below_0_without_a_lower_bound_is_said() -> None:
+    """#597: a plan that makes -24 chairs is right by the model and wrong for its maker."""
+
+    def change(document: dict[str, Any]) -> None:
+        for item in document["variables"]:
+            item.pop("lower", None)
+
+    run = read_run("optimization_result_program", change)
+    run[0]["variables"] = {"chairs": -24.0, "tables": 14.0}
+    found = program_finding(run[0], run)
+    assert found.text.endswith(" The plan puts chairs below 0: it has no lower bound.")
+    assert found.evidence["below_zero"] == 1
+    # Not where the file gives a bound below 0, nor for a value that is noise.
+    given = read_run("optimization_result_program")
+    given[0]["variables"] = {"chairs": -24.0, "tables": 14.0}
+    assert "below_zero" not in program_finding(given[0], given).evidence
+    run[0]["variables"] = {"chairs": -4e-12, "tables": 14.0}
+    assert "below_zero" not in program_finding(run[0], run).evidence
 
 
 def test_a_feasible_answer_says_it_stopped_within_its_gap() -> None:

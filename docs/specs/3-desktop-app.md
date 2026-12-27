@@ -1042,15 +1042,20 @@ Each says its milestone where it is not built yet, and until then the screens do
 - **To fill in**: "Canvas behaviour" holds the rule (owner decision #600).
   A required setting that is absent is shown as "To fill in", not as an error, until the first Run attempt.
 - **An empty plan** (#597) shows a short guide to the first decision, as the blank process canvas does to the first block, and no error; its issues are listed only once the first decision exists or Run is tried.
-- **Starting values** (the first built in M23f, #1020; the rest planned for M21c).
+- **Starting values** (the first built in M23f, #1020; the rest in M21c, #597).
   A new decision of a plan is added with a lower bound of 0.
   An empty bound reads "no limit".
-  A time field with no value yet offers minutes, or the unit last chosen in this model; it no longer starts at seconds.
+  A time field with no value yet offers the unit of the last time in the list of the model's blocks, or minutes; on Study, that of the experiment's run length.
+  A unit typed with the number is read and the menu follows it: "3 min", "3min" and "3 minutes" are 3 min, and "30 per hour" and "30/h" are 30 per hour.
+  A unit that the field does not offer is sent as it was typed, and the service says what is wrong.
   When a plan's result is that the goal can be improved without limit, Results name each decision that has no lower or no upper bound, read from the model.
-- **A form saves only when it is complete** (planned for M21c; the product review's "nothing invalid is saved by a single click (Search, Add objective)").
+  They also name the decisions that a plan puts below 0 and that have no lower bound (spec 4 "Finding rules").
+- **A form saves only when it is complete** (#597, M21c; the product review's "nothing invalid is saved by a single click (Search, Add objective)").
   The rule is for the two forms that set up a search or an objective.
   It is not for Add: a dropped block saves `params` `{}` and the model then holds E122, which #600 keeps and "To fill in" presents.
   "Search for the best parameter values" opens a form and writes nothing until it is complete: what should be best (a metric, and smaller or larger), which makes the objective if the model has none; what may change (parameters ticked, each with its Min and Max in the same form); and any limit.
+  A model that has objectives offers those, the first one chosen, and a parameter that has a Min and a Max comes ticked.
+  "Save" says the first thing that is missing and puts the focus on it; a Min that is not below its Max, and a range that leaves out the parameter's own value or a scenario's, are missing things too.
   Its Save sends one batch (`set_path` for the objective and the `search`, `set_parameter` for each Min and Max), one undo step.
   Cancel leaves the model as it was.
   "Add objective" opens the same kind of form and saves nothing by default.
