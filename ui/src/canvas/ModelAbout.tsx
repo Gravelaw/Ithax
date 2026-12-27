@@ -7,14 +7,13 @@
  * asking. The key measure is the one a comparison's headline names first, until a template names
  * its own (`key_measure`, spec 4).
  */
-import { WarningIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, Run, SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
 import { metricWords, whenText } from "../results/display";
-import { headline, keyMeasure, NO_FINDING } from "../results/report";
-import { warningsOf } from "../results/summary";
+import { keyMeasure } from "../results/report";
+import { answerText, RunWarnings } from "./AnswerCard";
 import { shown } from "./model";
 import { own } from "./own";
 import { useRunFeed } from "./useSession";
@@ -120,12 +119,6 @@ function textOf(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** What a run answered, in a line: Results' headline, or that nothing stands out. */
-function answerText({ body: { findings, summary } }: LastAnswer): string {
-  const text = headline(findings, summary);
-  return text === NO_FINDING ? "Nothing stands out." : text;
-}
-
 /** A description as its first sentence and the rest, which is empty where there is one. */
 export function firstSentence(text: string): [string, string] {
   const end = /[.?!](?=\s+[\p{Lu}\d])/u.exec(text);
@@ -154,7 +147,6 @@ export function ModelAbout({
   const [question, rest] = firstSentence(textOf(own(meta, "description")));
   const length = own(experiment, "length");
   const last = answer === "none" ? null : answer;
-  const warnings = last === null ? [] : warningsOf(last.body.summary);
   const measure = last === null ? null : keyMeasure(last.body.summary);
   return (
     <section className="panel-section model-about" aria-labelledby="model-heading">
@@ -187,16 +179,8 @@ export function ModelAbout({
         {answer === "none" ? <dd>None yet. Press Run to get one.</dd> : null}
         {last === null ? null : (
           <dd>
-            {warnings.map(({ code, path, message, hint }) => (
-              <p key={`${code} ${path} ${message}`} className="model-warning">
-                <WarningIcon aria-hidden="true" size={16} weight="fill" />
-                <span>
-                  <span className="mono">{code}</span> {message}
-                  {hint === null ? null : ` ${hint}`}
-                </span>
-              </p>
-            ))}
-            {answerText(last)}{" "}
+            <RunWarnings body={last.body} />
+            {answerText(last.body)}{" "}
             <span className="muted">From the run of {whenText(last.run.created)}.</span>{" "}
             <button
               type="button"

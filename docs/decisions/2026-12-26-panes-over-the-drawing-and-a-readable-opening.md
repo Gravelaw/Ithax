@@ -61,3 +61,10 @@ None.
 - **The least text of a process drawing is 13 px,** in place of 12, so the floor of 11 px lets it open smaller.
 - **A panel that is open from the start,** as in a lesson, takes its room in the fits the canvas makes by itself, at any
   zoom above the floor, until it is closed. A panel that opens later still changes no zoom.
+
+### Added on 2026-12-27, the answer card
+
+- **Beside a panel that was open from the start,** as in a lesson, what comes over a block does fit the drawing again, for
+  the answer card comes after the opening. The rule above holds for a panel that opened later.
+- **The card scrolls, and its buttons stay in sight.** In a drawing under 17 rem high an open problems list goes first,
+  and over a collapsed one the card is its buttons.

@@ -41,3 +41,9 @@ None.
 Point 3 is replaced: the blocks are larger, so the marks stand inside them, the "Bottleneck" chip on the top edge, and a
 source and a sink show their items (`2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`). Of point 4, the marks
 of a run from before a change are muted, and only the chip is dashed.
+
+### Added on 2026-12-26, the answer card (#1064)
+
+The bar is replaced by the answer card, which stands on the drawings without marks as well: stocks and flows and agents
+have an answer too. It has no next step, since no finding names the setting to change; the side panel's own "Last answer"
+stays for the reader who opened the model there.

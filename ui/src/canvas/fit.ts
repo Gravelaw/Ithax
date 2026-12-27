@@ -208,7 +208,7 @@ export function roomOf(canvas: HTMLElement, list = 0, isSelecting = false): Room
     right: width - left - right < width / 4 ? 0 : right,
     over: [
       ...boxes(".zoom-controls, .canvas-notices > *").map((box) => ({ edge: "top", box }) as const),
-      ...boxes(".after-run, .problems:not(.problems-none)").map(
+      ...boxes(".answer-card, .problems:not(.problems-none)").map(
         (box) => ({ edge: "bottom", box }) as const,
       ),
     ],

@@ -471,10 +471,13 @@
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-2);
+  flex: 0 1 auto;
+  min-height: 0;
   margin-top: auto;
 }
 
 .canvas-low > .react-flow__minimap {
+  flex: none;
   position: static;
   margin: 0;
 }
@@ -2043,7 +2046,7 @@ li[data-held] {
   bottom: calc(100% + 1rem);
 }
 
-/* From before the model changed: the bar says so, and the numbers look aside. */
+/* From before the model changed: the card says so, and the numbers look aside. */
 .ran-old > span {
   color: var(--color-text-muted);
 }
@@ -2057,15 +2060,85 @@ li[data-held] {
   background: var(--color-surface);
 }
 
-/* Above the overview; the notices take the top of the canvas. */
-.after-run {
+/* Along the bottom of the drawing. Its text scrolls where there is little room, and its buttons
+   stay in sight. Hidden, it is a button at the right. */
+.answer-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  max-width: calc(100% - 2 * var(--space-4));
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-control);
+  gap: 0 var(--space-4);
+  box-sizing: border-box;
+  border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
+}
+
+.answer-card:not(.hidden-run) {
+  align-self: stretch;
+  min-height: 3.5rem;
+  max-height: max(30cqh, min(50cqh, 13rem));
+  overflow: auto;
+  /* What takes the keyboard focus stops above the buttons. */
+  scroll-padding-bottom: 6rem;
+  padding-inline: var(--space-4);
+  border-left: 5px solid var(--color-accent);
+}
+
+.answer-card.hidden-run {
+  flex: none;
+  border-radius: 999px;
+}
+
+/* Where the drawing is too low for both, the open problems list goes first, and over a closed one
+   the card is its buttons. */
+@container canvas (max-height: 17rem) {
+  .canvas-low:has(+ .problems:not(.problems-none, .pane-collapsed)) > .answer-card,
+  .canvas-low:has(+ .problems:not(.problems-none)) .answer-text {
+    display: none;
+  }
+
+  .canvas-low:has(+ .problems:not(.problems-none)) {
+    flex: none;
+  }
+
+  .canvas-top:has(~ .problems:not(.problems-none)) {
+    margin-bottom: calc(-1 * var(--space-2));
+  }
+
+  .canvas-low:has(+ .problems:not(.problems-none)) > .answer-card:not(.hidden-run) {
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .canvas-low:has(+ .problems:not(.problems-none)) .answer-card:not(.hidden-run) > .answer-buttons {
+    padding-block: 0;
+  }
+}
+
+.answer-text {
+  flex: 1 1 20rem;
+  min-width: 0;
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.answer-text .small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  color: var(--color-text-muted);
+}
+
+.answer-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.answer-card:not(.hidden-run) > .answer-buttons {
+  position: sticky;
+  bottom: 0;
+  padding-block: var(--space-2);
+  background: var(--color-surface);
 }

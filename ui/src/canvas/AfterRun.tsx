@@ -2,11 +2,10 @@
  * The last run on the canvas (spec 3 "Canvas behaviour", After a run;
  * `docs/design/design-system.md` "After a run"; issues 269, 1064): in each block that has them, a
  * ring with its busy share, a line with its average wait or the items that arrived or went out, and
- * a chip on the edge of the bottleneck; and a bar that says of which run and option they are, and that they are old once the model changed.
+ * a chip on the edge of the bottleneck. The card that says which run they are of: `AnswerCard`.
  */
 import { WarningIcon } from "@phosphor-icons/react";
 import type { Finding } from "../api/types";
-import { whenText } from "../results/display";
 import { unitsOf } from "../results/measureUnits";
 import { dependsOnStep, scenariosOf } from "../results/summary";
 import type { LastAnswer } from "./ModelAbout";
@@ -118,49 +117,5 @@ export function RunMarks({ mark }: { mark: RanMark }) {
         </span>
       ) : null}
     </span>
-  );
-}
-
-/** Which run the marks are of, with its options, and a way to hide them. */
-export function AfterRunBar({
-  answer,
-  options,
-  option,
-  isShown,
-  onOption,
-  onShow,
-}: {
-  answer: LastAnswer;
-  options: readonly string[];
-  option: string;
-  isShown: boolean;
-  onOption: (option: string) => void;
-  onShow: (isShown: boolean) => void;
-}) {
-  return (
-    <div className={isShown ? "after-run small" : "after-run"}>
-      {isShown ? (
-        <span>
-          {answer.body.model_changed === true
-            ? "The model has changed since the run of"
-            : "Showing the run of"}{" "}
-          {whenText(answer.run.created)}
-        </span>
-      ) : null}
-      {isShown && options.length > 1 ? (
-        <label className="inline-field">
-          <span>Option</span>
-          <select value={option} onChange={(event) => onOption(event.target.value)}>
-            {options.map((id) => (
-              <option key={id}>{id}</option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {/* One button for both, so that it keeps the focus when it is pressed. */}
-      <button type="button" className="link" onClick={() => onShow(!isShown)}>
-        {isShown ? "Hide the run" : "Show the last run"}
-      </button>
-    </div>
   );
 }
