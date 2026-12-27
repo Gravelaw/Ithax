@@ -1,0 +1,47 @@
+[
+  {
+    "metric": "objective",
+    "value": 185.7871,
+    "method": "sig_figs_4",
+    "source": "theory",
+    "reference": "every plan counted: each way to share the six stops among at most three vans, in every order, with the capacity, the two windows and the 7:00 start (tests/templates/test_delivery_day.py); the next cheapest costs 187.29"
+  },
+  {
+    "metric": "distance",
+    "value": 65.7871,
+    "method": "sig_figs_4",
+    "source": "theory",
+    "reference": "every plan counted: each way to share the six stops among at most three vans, in every order, with the capacity, the two windows and the 7:00 start (tests/templates/test_delivery_day.py); the cheapest plan's"
+  },
+  {
+    "metric": "routes",
+    "value": 3.0,
+    "method": "sig_figs_4",
+    "source": "theory",
+    "reference": "every plan counted: each way to share the six stops among at most three vans, in every order, with the capacity, the two windows and the 7:00 start (tests/templates/test_delivery_day.py); 22 trays do not fit two vans of 10"
+  },
+  {
+    "metric": "objective",
+    "value": 141.45,
+    "method": "sig_figs_4",
+    "source": "theory",
+    "reference": "every plan counted: each way to share the six stops among at most three vans, in every order, with the capacity, the two windows and the 7:00 start (tests/templates/test_delivery_day.py); with capacity 12, the next cheapest costs 142.12",
+    "run": "exercise"
+  },
+  {
+    "metric": "distance",
+    "value": 61.45,
+    "method": "sig_figs_4",
+    "source": "theory",
+    "reference": "every plan counted: each way to share the six stops among at most three vans, in every order, with the capacity, the two windows and the 7:00 start (tests/templates/test_delivery_day.py); the cheapest plan's with capacity 12",
+    "run": "exercise"
+  },
+  {
+    "metric": "routes",
+    "value": 2.0,
+    "method": "sig_figs_4",
+    "source": "theory",
+    "reference": "every plan counted: each way to share the six stops among at most three vans, in every order, with the capacity, the two windows and the 7:00 start (tests/templates/test_delivery_day.py); 22 trays fit two vans of 12",
+    "run": "exercise"
+  }
+]

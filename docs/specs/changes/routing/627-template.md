@@ -1,0 +1,1 @@
+- 2026-12-27, the template "A day of deliveries" (#627, M33): "In the app" no longer lists it as not built, and "The run and its summary" says that the finding `answer` comes first for a model made from it.

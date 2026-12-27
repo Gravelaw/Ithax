@@ -23,7 +23,7 @@ from pyvrp import (
     SolveParams,
     VehicleType,
 )
-from pyvrp import solve as search
+from pyvrp import solve as run_search
 from pyvrp.exceptions import PenaltyBoundWarning
 
 from ithax.engines.routing.plan import Plan, plan_of
@@ -37,6 +37,9 @@ __all__ = ["PATIENCE", "TIME_LIMIT", "Outcome", "Stopped", "solve", "solver_vers
 PATIENCE = 10_000
 #: The seconds after which it ends in any case.
 TIME_LIMIT = 30.0
+#: A problem of at most ``FEW`` stops is searched ``AGAIN`` more times, each from a seed of its
+#: own and with ``SHORT`` for its patience.
+FEW, AGAIN, SHORT = 10, 40, 300
 #: What PyVRP takes for no limit.
 UNLIMITED = 2**63 - 1
 
@@ -63,8 +66,13 @@ class _Until:
         self._half, self._ends = now + time_limit / 2, now + time_limit
         self.start(last=True)
 
+    def shorten(self) -> None:
+        """The searches that follow are short ones."""
+        self._patience = min(self._patience, SHORT)
+
     def start(self, *, last: bool) -> None:
-        """A search begins. One that is not the ``last`` has half of the time to find a plan."""
+        """A search begins. One that is not the ``last`` has half of the time to find a
+        plan, so that another can follow; once there is a plan none has to."""
         self.reason, self._last = None, last
         self._best, self._idle = float("inf"), 0
 
@@ -137,7 +145,7 @@ def _search(problem: Problem, numbers: Whole, until: _Until, seed: int) -> Resul
     with warnings.catch_warnings():
         # It has met its greatest penalty with no plan yet, which the outcome says.
         warnings.simplefilter("ignore", PenaltyBoundWarning)
-        return search(
+        return run_search(
             _data(problem, numbers),
             until,
             seed=seed,
@@ -157,6 +165,40 @@ def _plan(problem: Problem, numbers: Whole, result: Result) -> Plan:
     return plan_of(problem, routes)
 
 
+class _Search:
+    """The searches of one answer: the best plan so far, the steps of all, and whether the
+    clock ended any."""
+
+    def __init__(self, problem: Problem, until: _Until) -> None:
+        self.plan: Plan | None = None
+        self.steps, self.timed = 0, False
+        self._problem, self._until = problem, until
+        self._numbers = whole(problem)
+
+    @property
+    def possible(self) -> bool:
+        """Whether any shift is long enough to plan with."""
+        return bool(self._numbers.vehicles)
+
+    def run(self, seed: int) -> None:
+        """One search, and with firm limits (``whole``) a second one when it finds no plan."""
+        if not self._try(seed) and not self._numbers.firm and self._until.reason != "cancelled":
+            self._numbers = whole(self._problem, firm=True)
+            self._try(seed)
+
+    def _try(self, seed: int) -> bool:
+        self._until.start(last=self._numbers.firm or self.plan is not None)
+        result = _search(self._problem, self._numbers, self._until, seed)
+        self.steps += result.num_iterations
+        self.timed |= self._until.reason == "time_limit"
+        if not result.is_feasible():
+            return False
+        plan = _plan(self._problem, self._numbers, result)
+        if self.plan is None or plan.cost < self.plan.cost:
+            self.plan = plan
+        return True
+
+
 def solve(
     problem: Problem,
     *,
@@ -168,26 +210,23 @@ def solve(
     """The best plan PyVRP finds for ``problem``. The same ``seed`` gives the same plan when the
     search ends by ``patience``. ``cancelled`` is asked at the start and before every step; at
     1,000 stops the first step comes within about a second, the others about 0.2 s apart at most.
-    A search that finds no plan is followed by one with firm limits (``whole``), in the same time.
+    One search of a few stops can keep to a plan far from the best, however long it is, so
+    others from other seeds follow it in the same time (#1085).
     ``PlanBroken`` when the plan breaks the problem's own limits."""
     until = _Until(patience, time_limit, cancelled)
     if cancelled():
         return Outcome(None, "cancelled", 0)
-    numbers = whole(problem)
-    if not numbers.vehicles:  # no shift is long enough to plan with: there is nothing to try
+    search = _Search(problem, until)
+    if not search.possible:
         return Outcome(None, "patience", 0)
-    drawn = int(optimizer_generator(seed).integers(0, 2**32))
-    until.start(last=numbers.firm)
-    result = _search(problem, numbers, until, drawn)
-    steps = result.num_iterations
-    timed = until.reason == "time_limit"
-    if not (result.is_feasible() or numbers.firm or until.reason == "cancelled"):
-        numbers = whole(problem, firm=True)
-        until.start(last=True)
-        result = _search(problem, numbers, until, drawn)
-        steps += result.num_iterations
-    assert until.reason is not None  # only ``until`` ends the search
-    # The clock decided how far the first search came, however the second ended.
-    stopped: Stopped = "time_limit" if timed and until.reason == "patience" else until.reason
-    plan = _plan(problem, numbers, result) if result.is_feasible() else None
-    return Outcome(plan, stopped, steps)
+    again = AGAIN if len(problem.stops) <= FEW else 0
+    for drawn in optimizer_generator(seed).integers(0, 2**32, size=1 + again):
+        search.run(int(drawn))
+        if search.timed or until.reason == "cancelled":
+            break
+        until.shorten()
+    # The clock decided how far a search came, however a later one ended.
+    stopped: Stopped = "time_limit" if search.timed else "patience"
+    return Outcome(
+        search.plan, "cancelled" if until.reason == "cancelled" else stopped, search.steps
+    )
