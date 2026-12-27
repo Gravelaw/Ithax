@@ -29,7 +29,7 @@ import { usePendingRequest } from "../components/usePendingRequest";
 import { controlChart } from "./controlChart";
 import { copyOf, type InputsFrom } from "./copied";
 import { cellText, domainWords, type Fields, fieldsOf, headed, inputsOf, placeOf } from "./draft";
-import { type Cleared, changeAlone, putBack } from "./example";
+import { type Cleared, changeAlone, keepsList, putBack } from "./example";
 import { FillFromFile } from "./FillFromFile";
 import { FieldList, IssuesAt } from "./fields";
 import "../canvas/screens.css";
@@ -43,6 +43,8 @@ interface Work {
   from: InputsFrom;
   /** What the first change to the example cleared, until it is put back or the form refilled. */
   cleared: Cleared | null;
+  /** The example as it stood before that change, to see whether a list still holds some of it. */
+  example: Fields | null;
 }
 
 /** What the app keeps of this screen: the calculator chosen, and the work in each. */
@@ -58,6 +60,7 @@ const opened = (calculator: Calculator): Work => ({
   result: null,
   from: "example",
   cleared: null,
+  example: null,
 });
 
 export function CalculatorsScreen({
@@ -178,14 +181,33 @@ function CalculatorForm({
       result: null,
       from: whose,
       cleared: null,
+      example: null,
     });
+  const whoseNow = (example: Fields, fields: Fields): InputsFrom =>
+    keepsList(calculator.inputs, example, fields) ? "mixed" : "user";
+  // Once a list of the example has gone, what comes in its place is the user's.
+  const whose = (fields: Fields): InputsFrom =>
+    from === "mixed" && work.example !== null ? whoseNow(work.example, fields) : from;
   const edit = (whole: Fields) => {
-    if (from !== "example") return onWork({ ...work, fields: whole, result: null });
-    const alone = changeAlone(calculator.inputs, work.fields, whole);
+    if (from !== "example") {
+      return onWork({ ...work, fields: whole, result: null, from: whose(whole) });
+    }
+    const example = work.fields;
+    const alone = changeAlone(calculator.inputs, example, whole);
     const same = sameValue(sentOf(whole), sentOf(alone));
     const cleared = same ? null : { whole, alone };
-    onWork({ fields: alone, result: null, from: "user", cleared });
+    onWork({ fields: alone, result: null, from: whoseNow(example, alone), cleared, example });
   };
+
+  // A file clears what is still the example's as a whole, not a part of it that was changed.
+  const fill = (fields: Fields) =>
+    onWork({
+      ...work,
+      fields,
+      result: null,
+      from: from === "example" ? "user" : whose(fields),
+      cleared: null,
+    });
 
   const calculate = () => {
     const asked = work.fields;
@@ -211,12 +233,7 @@ function CalculatorForm({
           calculate();
         }}
       >
-        <FillFromFile
-          client={client}
-          calculator={calculator}
-          fields={work.fields}
-          onFill={(fields) => onWork({ fields, result: null, from: "user", cleared: null })}
-        />
+        <FillFromFile client={client} calculator={calculator} fields={work.fields} onFill={fill} />
         <WhoseInputs
           from={from}
           onPutBack={
@@ -228,6 +245,7 @@ function CalculatorForm({
                     result: null,
                     from: "mixed",
                     cleared: null,
+                    example: null,
                   })
           }
         />
@@ -281,17 +299,22 @@ function CalculatorForm({
   );
 }
 
+function whoseWords(from: InputsFrom, cleared: boolean): string {
+  if (from === "example")
+    return "These are the published worked example's inputs. Change one and the others are cleared, so that no answer mixes them with yours.";
+  if (from === "mixed")
+    return cleared
+      ? "The worked example's other inputs were cleared, but a list that you changed still holds some of its entries."
+      : "These are the published worked example's inputs with your changes.";
+  return cleared
+    ? "The worked example's other inputs were cleared, so that no answer mixes them with yours."
+    : "These are your inputs.";
+}
+
 /** Whose the inputs are, always in the same place, so that a change moves nothing. */
 function WhoseInputs({ from, onPutBack }: { from: InputsFrom; onPutBack: (() => void) | null }) {
   const line = useRef<HTMLParagraphElement>(null);
-  const words =
-    from === "example"
-      ? "These are the published worked example's inputs. Change one and the others are cleared, so that no answer mixes them with yours."
-      : from === "mixed"
-        ? "These are the published worked example's inputs with your changes."
-        : onPutBack === null
-          ? "These are your inputs."
-          : "The worked example's other inputs were cleared, so that no answer mixes them with yours.";
+  const words = whoseWords(from, onPutBack !== null);
   return (
     <p className="hint calculator-whose" ref={line} tabIndex={-1}>
       <span role="status">{words}</span>{" "}

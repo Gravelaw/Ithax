@@ -379,6 +379,27 @@ describe("Calculators", () => {
     expect(screen.getByRole("textbox", { name: "Name 2" })).toHaveValue("");
   });
 
+  it("does not call a list the user's while it holds some of the example's (issue 1031)", async () => {
+    const fake = new FakeService().answer("POST /v1/calculators/stock", answer("stock"));
+    const user = await shown(fake);
+    const demand = screen.getByRole("textbox", { name: "Demand" });
+    await user.type(demand, " 60");
+    expect(screen.getByText(/a list that you changed still holds some/)).toBeVisible();
+    await user.type(screen.getByRole("textbox", { name: "Cost" }), "2");
+    await calculate(user);
+    await user.click(await screen.findByRole("button", { name: "Copy the answer" }));
+    expect(await navigator.clipboard.readText()).toContain("example, changed)\nCost\t2\n");
+    // Once it was emptied, what is typed is the user's, the same number or not.
+    await user.clear(demand);
+    await user.type(demand, "90");
+    expect(screen.getByText(/so that no answer mixes them with yours\.$/)).toBeVisible();
+    // What was typed and erased again counts as untouched.
+    await user.clear(screen.getByRole("textbox", { name: "Cost" }));
+    await putBack(user);
+    expect(screen.getByRole("textbox", { name: "Cost" })).toHaveValue("8.5");
+    expect(demand).toHaveValue("90");
+  });
+
   it("keeps what was typed after a look at another screen (issue 1031)", async () => {
     const fake = new FakeService()
       .answer("GET /v1/calculators", [STOCK, TREE])

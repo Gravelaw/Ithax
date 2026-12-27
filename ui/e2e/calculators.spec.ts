@@ -50,6 +50,8 @@ test("a problem shows at its field, and the corrected form answers", async ({ pa
   await choose(page, "Economic order quantity");
   const demand = page.getByRole("textbox", { name: "Demand per period" });
   await demand.fill("a few");
+  // One number of the example is varied: its others are put back (issue 1031).
+  await page.getByRole("button", { name: "Put them back" }).click();
   await page.getByRole("button", { name: "Calculate" }).click();
   await expect(demand).toHaveAccessibleDescription(/must be a number/);
   await demand.fill("1300");
@@ -59,8 +61,43 @@ test("a problem shows at its field, and the corrected form answers", async ({ pa
   // A row's cell, in a calculator with lists.
   await choose(page, "Fault tree");
   await page.getByRole("button", { name: "Add a row to Basic events" }).click();
+  await page.getByRole("button", { name: "Put them back" }).click();
   await page.getByRole("button", { name: "Calculate" }).click();
   await expect(page.getByRole("textbox", { name: "Name 7" })).toHaveAccessibleDescription(/needs/);
+});
+
+test("typed numbers stay apart from the example, outlast a look at Home, and copy with the answer (issue 1031)", async ({
+  page,
+  service,
+}) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, service);
+  await choose(page, "Economic order quantity");
+  const demand = page.getByRole("textbox", { name: "Demand per period" });
+  const line = page.getByText(/^These are the published worked example's inputs/);
+  await expect(line).toBeVisible();
+  const at = (await demand.boundingBox())?.y;
+  await demand.fill("2600");
+  await expect(page.getByText(/other inputs were cleared/)).toBeVisible();
+  expect((await demand.boundingBox())?.y).toBe(at);
+  await expect(page.getByRole("textbox", { name: "Holding cost" })).toHaveValue("");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: "Put them back" }).click();
+  await page.getByRole("button", { name: "Calculate" }).click();
+  await page.getByRole("button", { name: "Copy the answer" }).click();
+  await expect(page.getByText("Copied, with its inputs and source.")).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toMatch(
+    /^Economic order quantity\n\nInputs \(the published worked example, changed\)/,
+  );
+  expect(copied).toMatch(/Demand per period[^\n]*\t2600\n/);
+  expect(copied).toContain("\nSource\nFormula\t");
+  const screens = page.getByRole("navigation", { name: "Screens" });
+  await screens.getByRole("button", { name: "Home" }).click();
+  await expect(demand).toHaveCount(0);
+  await screens.getByRole("button", { name: "Calculators" }).click();
+  await expect(demand).toHaveValue("2600");
+  await expect(page.getByRole("region", { name: "Answer" })).toBeVisible();
 });
 
 test("a problem of a whole row reads across, not one letter to a line", async ({
@@ -70,6 +107,7 @@ test("a problem of a whole row reads across, not one letter to a line", async ({
   await open(page, service);
   await choose(page, "Reliability block diagram");
   await page.getByRole("textbox", { name: "Reliability 1" }).fill("");
+  await page.getByRole("button", { name: "Put them back" }).click();
   await page.getByRole("button", { name: "Calculate" }).click();
   const message = page.getByText("needs a 'reliability', or both");
   await expect(message).toBeVisible();

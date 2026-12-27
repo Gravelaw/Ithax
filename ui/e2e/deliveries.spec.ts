@@ -69,5 +69,5 @@ test("a day of deliveries is learnt, changed, run and typed in", async ({ page, 
 
   // The numbers that its template asks for are one press away, as on every Model screen.
   await page.getByRole("button", { name: "Your numbers" }).click();
-  await expect(page.getByRole("heading", { name: "Your numbers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your numbers", level: 2 })).toBeVisible();
 });

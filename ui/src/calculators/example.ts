@@ -3,7 +3,7 @@
  * the example clears its other entries, and they can be put back beside what was typed since.
  */
 import type { CalculatorSchema } from "../api/types";
-import { type Draft, type DraftRow, type Fields, fieldsOf } from "./draft";
+import { type Draft, type DraftRow, type Fields, fieldsOf, kindOf } from "./draft";
 
 /** The form on both sides of the clearing: the example with the change, and the change alone. */
 export interface Cleared {
@@ -40,6 +40,39 @@ function draftAlone(schema: CalculatorSchema, was: Draft, now: Draft): Draft {
   return { is: "rows", rows };
 }
 
+/** Whether nothing is entered in it: a part ticked and left empty counts as one not ticked. */
+function isBlank(draft: Draft): boolean {
+  if (draft.is === "part") return Object.values(draft.fields ?? {}).every(isBlank);
+  if (draft.is === "rows") return draft.rows.length === 0;
+  return draft.is === "text" && draft.text.trim() === "";
+}
+
+/**
+ * Whether a list in one box, which is changed a number at a time, still has the example's first
+ * or last entry. A list typed or pasted in its place has neither, short of a chance.
+ */
+export function keepsList(schema: CalculatorSchema, example: Fields, now: Fields): boolean {
+  return Object.entries(schema.properties ?? {}).some(([name, field]) => {
+    const [was, draft] = [example[name], now[name]];
+    if (was?.is === "text" && draft?.is === "text") {
+      if (kindOf(field) !== "names" && kindOf(field) !== "numbers") return false;
+      const [before, after] = [entriesOf(was.text), entriesOf(draft.text)];
+      if (after.length === 0) return false;
+      return before[0] === after[0] || before.at(-1) === after.at(-1);
+    }
+    if (was?.is === "part" && draft?.is === "part") {
+      return keepsList(field, was.fields ?? {}, draft.fields ?? {});
+    }
+    if (was?.is !== "rows" || draft?.is !== "rows") return false;
+    const before = byKey(was.rows);
+    return draft.rows.some((row) =>
+      keepsList(field.items ?? {}, before.get(row.key)?.fields ?? {}, row.fields),
+    );
+  });
+}
+
+const entriesOf = (text: string) => text.split(/[\s,;]+/).filter((entry) => entry !== "");
+
 const byKey = (rows: DraftRow[]) => new Map(rows.map((row) => [row.key, row]));
 
 /** `now` with the example's entries put back where nothing was entered since they were cleared. */
@@ -54,7 +87,7 @@ export function putBack(now: Fields, { whole, alone }: Cleared): Fields {
 }
 
 function draftBack(now: Draft, whole: Draft, alone: Draft): Draft {
-  if (now === alone) return whole;
+  if (isBlank(now) ? isBlank(alone) : now === alone) return whole;
   if (now.is === "part" && whole.is === "part" && alone.is === "part") {
     if (now.fields === null || whole.fields === null || alone.fields === null) return now;
     return {
