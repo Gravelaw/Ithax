@@ -11,7 +11,7 @@
  * request outside an action cannot be written.
  */
 import type { ApiClient, ApiResult } from "../api/client";
-import type { ChangeProject, CreateProject, Project, TemplateBody } from "../api/types";
+import type { ChangeProject, CopyWay, CreateProject, Project, TemplateBody } from "../api/types";
 import type { Lesson } from "../learn/lesson";
 
 /** The project requests, for use inside an action only. */
@@ -19,7 +19,8 @@ export interface ProjectApi {
   list(): Promise<ApiResult<Project[]>>;
   template(tid: string): Promise<ApiResult<TemplateBody>>;
   create(project: CreateProject): Promise<ApiResult<Project>>;
-  openFolder(path: string): Promise<ApiResult<Project>>;
+  openFolder(path: string, as?: CopyWay): Promise<ApiResult<Project>>;
+  openZip(file: Blob, as?: CopyWay): Promise<ApiResult<Project>>;
   change(pid: string, change: ChangeProject): Promise<ApiResult<Project>>;
   remove(pid: string): Promise<ApiResult<{ id: string; path: string }>>;
 }
@@ -29,7 +30,8 @@ export function projectApi(client: ApiClient): ProjectApi {
     list: () => client.listProjects(),
     template: (tid) => client.getTemplate(tid),
     create: (project) => client.createProject(project),
-    openFolder: (path) => client.openProject(path),
+    openFolder: (path, as) => client.openProject(path, as),
+    openZip: (file, as) => client.importProject(file, as),
     change: (pid, change) => client.changeProject(pid, change),
     remove: (pid) => client.removeProject(pid),
   };

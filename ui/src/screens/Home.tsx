@@ -2,7 +2,7 @@
  * Home (spec 3 "Screens" 1; `docs/design/flows.md` "Shared start" step 4;
  * `docs/design/wireframes/02-home.svg` and `02c-new-project.svg`): the Learn and Build
  * entries, the template gallery (`GET /v1/templates`, served since AKS-122), recent projects
- * (`GET /v1/projects`), "New empty project" and "Open a project folder".
+ * (`GET /v1/projects`), "New empty project" and "Open a project".
  *
  * Readings (AKS-119, `docs/DECISIONS.md`): recent projects are listed newest registered
  * first, since the service keeps no last-edited time; Learn moves to the gallery, ordered
@@ -30,7 +30,7 @@ import { LESSON_UNREADABLE, lessonProjectIn, useStartLesson } from "./useStartLe
 
 export const EMPTY_GALLERY = "No templates are installed yet.";
 export { REMOVED_KEEPS_FILES } from "./RecentProjects";
-export const NO_PROJECTS = "No projects yet. Create one, or open a project folder.";
+export const NO_PROJECTS = "No projects yet. Create one, or open one from its zip or folder.";
 export const BUILD_UNAVAILABLE = "The Build form needs the templates, and none are installed yet.";
 /** Said while a project action is pending; the actions that conflict wait (review of pull request 201). */
 export const PROJECTS_BUSY =
@@ -239,6 +239,7 @@ export function Home({
           <p className="empty">{NO_PROJECTS}</p>
         ) : (
           <RecentProjects
+            client={client}
             projects={projects.data}
             actions={actions}
             onChanged={() => void load()}
@@ -251,7 +252,7 @@ export function Home({
           </button>
           <button type="button" className="link" onClick={() => setDialog("open")}>
             <FolderOpenIcon aria-hidden="true" size={18} />
-            Open a project folder
+            Open a project
           </button>
         </div>
       </section>

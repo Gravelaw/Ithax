@@ -35,12 +35,14 @@ import { undoSteps, useRunFeed, useSession } from "../canvas/useSession";
 import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
+import { Presence } from "../components/Presence";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { Waiting } from "../components/Waiting";
 import { useLessonFor } from "../learn/LearnContext";
 import { LessonResult } from "../learn/LessonResult";
 import { hasResults } from "../monitor/RunMonitor";
+import { ExportProjectDialog } from "../screens/ExportProjectDialog";
 import { useSettings } from "../settings/SettingsContext";
 import { CompareRuns } from "./CompareRuns";
 import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOption } from "./charts";
@@ -59,7 +61,7 @@ import { ShowAsTable } from "./ShowAsTable";
 import { SpreadTable } from "./SpreadTable";
 import { StatesOverTime } from "./StatesOverTime";
 import { StationTime } from "./StationTime";
-import { saveFile } from "./save";
+import { fileName, saveFile } from "./save";
 import {
   differencesOf,
   footerOf,
@@ -405,12 +407,8 @@ function Shown({
       }
       return result;
     });
-  const zip = () =>
-    exportWith(async () => {
-      const result = await client.exportProject(project.id);
-      if (result.kind === "ok") saveFile(result.data.blob, `${fileName(project)}.zip`);
-      return result;
-    });
+  /** Whether the project's zip is being asked about (issue 825). */
+  const [isZipping, setIsZipping] = useState(false);
 
   return (
     <section className="results-screen" aria-labelledby="results-heading">
@@ -467,12 +465,7 @@ function Shown({
             <DownloadSimpleIcon aria-hidden="true" size={16} />
             Export PDF
           </button>
-          <button
-            type="button"
-            className="secondary"
-            aria-disabled={exports.busy || undefined}
-            onClick={zip}
-          >
+          <button type="button" className="secondary" onClick={() => setIsZipping(true)}>
             <DownloadSimpleIcon aria-hidden="true" size={16} />
             Export project (zip)
           </button>
@@ -482,6 +475,15 @@ function Shown({
         {notice !== null ? <p className="notice">{notice}</p> : null}
       </div>
       <ServiceProblem result={exportProblem} />
+      <Presence>
+        {isZipping ? (
+          <ExportProjectDialog
+            client={client}
+            project={project}
+            onClose={() => setIsZipping(false)}
+          />
+        ) : null}
+      </Presence>
       {learning !== null && learning.runId === rid ? (
         <LessonResult
           client={client}
@@ -622,12 +624,6 @@ function ChainNote({ models, summary }: { models: ChainMember[]; summary: Summar
 
 /** What of the footer only a report of a problem needs (issue 595); a PDF gives it all. */
 const isDetail = (item: string) => /^(Run|Engine): /.test(item);
-
-/** A name for the files from the project's name: letters, digits, space, `.`, `_` and `-`. */
-export function fileName(project: Project): string {
-  const name = (project.name ?? "").replace(/[^A-Za-z0-9 ._-]/g, "_").trim();
-  return name === "" ? "project" : name;
-}
 
 function Bars({ scenarios, units }: { scenarios: readonly Scenario[]; units: Units }) {
   const groups = useMemo(() => barGroups(scenarios, units), [scenarios, units]);

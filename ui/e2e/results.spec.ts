@@ -72,7 +72,7 @@ async function done(page: Page): Promise<void> {
 async function saved(page: Page, button: string): Promise<{ name: string; path: string }> {
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: button }).click(),
+    page.getByRole("button", { name: button, exact: true }).click(),
   ]);
   return { name: download.suggestedFilename(), path: await download.path() };
 }
@@ -189,7 +189,10 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   expect(pages[0]).toContain("The main numbers");
   expect(pages[0]).toContain("What was modelled Run length 8.75 d, of which the first 10 h settle");
   expect(pages.at(-1)).toContain("till Server Capacity tills Service exponential, mean 1.5 min");
-  const zip = await saved(page, "Export project (zip)");
+  await page.getByRole("button", { name: "Export project (zip)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Export project" });
+  await expect(dialog.getByRole("checkbox")).toHaveAccessibleName(/^Past runs/);
+  const zip = await saved(page, "Export");
   expect(zip.name).toBe("Coffee shop.zip");
   const names = execFileSync(
     python(),

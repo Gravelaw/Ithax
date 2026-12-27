@@ -70,7 +70,7 @@ const created = {
 
 describe.each([
   ["New empty project", "Create", "Name"],
-  ["Open a project folder", "Open", "Folder"],
+  ["Open a project", "Open", "Or its folder"],
 ] as const)("the %s dialog while its request is pending", (_title, submit, field) => {
   function show(client: ApiClient, onDone: () => void, onCancel: () => void) {
     return submit === "Create"

@@ -506,8 +506,8 @@ describe("Home", () => {
       },
     });
     renderHome(client);
-    await userEvent.click(await screen.findByRole("button", { name: "Open a project folder" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Folder" }), "/x");
+    await userEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Or its folder" }), "/x");
     const open = screen.getByRole("button", { name: "Open" });
     await userEvent.click(open);
     await userEvent.click(open);
@@ -562,8 +562,8 @@ describe("Home", () => {
     const opened = project("o", "Opened");
     const fake = service().answer("POST /v1/projects/open", opened);
     renderHome(fake.client(), { open: onOpen });
-    await userEvent.click(await screen.findByRole("button", { name: "Open a project folder" }));
-    const field = screen.getByRole("textbox", { name: "Folder" });
+    await userEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    const field = screen.getByRole("textbox", { name: "Or its folder" });
     expect(field).toHaveAccessibleDescription(
       "The full path of a folder that holds a project.json.",
     );
@@ -580,11 +580,64 @@ describe("Home", () => {
       404,
     );
     renderHome(fake.client());
-    await userEvent.click(await screen.findByRole("button", { name: "Open a project folder" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Folder" }), "/nowhere");
+    await userEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Or its folder" }), "/nowhere");
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("There is no folder '/nowhere'.");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  const COPY = errorBody("E186", "The project 'Shop' in the zip is a copy.", [
+    issue("E186", "The project 'Shop' in the zip is a copy.", "/as", "Send 'as'."),
+  ]);
+  const zipFile = () => new File(["zip"], "shop.zip", { type: "application/zip" });
+  const parts = (body: unknown) => Object.fromEntries((body as FormData).entries());
+
+  it("opens a project from its zip", async () => {
+    const onOpen = vi.fn();
+    const opened = project("o", "Opened");
+    const fake = service().answer("POST /v1/projects/import", opened);
+    renderHome(fake.client(), { open: onOpen });
+    await userEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Or its folder" }), "/x");
+    await userEvent.upload(screen.getByLabelText("Project zip"), zipFile());
+    expect(screen.getByRole("textbox", { name: "Or its folder" })).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith(opened));
+    expect(parts(fake.requested("POST", "/v1/projects/import")[0]?.body)).toHaveProperty("file");
+  });
+
+  it.each([
+    ["Open it as a separate copy", "copy"],
+    ["Put it in the place of the one in the list", "replace"],
+  ])("asks what a copy is, and can %s", async (label, as) => {
+    const onOpen = vi.fn();
+    const fake = service().answer("POST /v1/projects/import", COPY, 400);
+    renderHome(fake.client(), { open: onOpen });
+    await userEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    await userEvent.upload(screen.getByLabelText("Project zip"), zipFile());
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    const asked = await screen.findByRole("group", { name: /How should it open\?/ });
+    expect(asked).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: new RegExp(label) }));
+    fake.answer("POST /v1/projects/import", project("o", "Opened"));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalled());
+    const sent = fake.requested("POST", "/v1/projects/import");
+    expect(parts(sent[0]?.body)).not.toHaveProperty("as");
+    expect(parts(sent[1]?.body)).toHaveProperty("as", as);
+  });
+
+  it("asks nothing any more once another folder is typed", async () => {
+    const fake = service().answer("POST /v1/projects/open", COPY, 400);
+    renderHome(fake.client());
+    await userEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    const field = screen.getByRole("textbox", { name: "Or its folder" });
+    await userEvent.type(field, "/copy{Enter}");
+    await screen.findByRole("group", { name: /How should it open\?/ });
+    await userEvent.type(field, "2");
+    expect(screen.queryByRole("group", { name: /How should it open\?/ })).toBeNull();
   });
 });

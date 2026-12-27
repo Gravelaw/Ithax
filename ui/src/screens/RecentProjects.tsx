@@ -3,16 +3,18 @@
  * when it was last opened and when its model was last edited (issue 265; a project with neither
  * after the ones with one, newest registered first among them), each with when it was last
  * edited and opened, or made, a rename in place, and "Remove from the list", which keeps the
- * project's folder (`POST /v1/projects/{pid}/remove`; "Open a project folder" lists it
- * again). Opening one notes the time (`PATCH /v1/projects/{pid}` `{opened: true}`).
+ * project's folder (`POST /v1/projects/{pid}/remove`; "Open a project" lists it
+ * again), and an export of its zip (issue 825). Opening one notes the time (`PATCH /v1/projects/{pid}` `{opened: true}`).
  */
-import { PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { DownloadSimpleIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import type { ApiResult } from "../api/client";
+import type { ApiClient, ApiResult } from "../api/client";
 import type { Project } from "../api/types";
 import type { ProjectActions } from "../app/projectActions";
+import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { dateText, whenText } from "../results/display";
+import { ExportProjectDialog } from "./ExportProjectDialog";
 
 export const REMOVED_KEEPS_FILES =
   "Taken off the list. Its folder and files are kept: open the folder to list it again.";
@@ -52,10 +54,12 @@ function when(project: Project): string {
 }
 
 export function RecentProjects({
+  client,
   projects,
   actions,
   onChanged,
 }: {
+  client: ApiClient;
   projects: readonly Project[];
   /** The application's, which also updates the open project (review of pull request 201). */
   actions: ProjectActions;
@@ -65,6 +69,7 @@ export function RecentProjects({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [problem, setProblem] = useState<ApiResult<unknown> | null>(null);
   const [removed, setRemoved] = useState(false);
+  const [exporting, setExporting] = useState<Project | null>(null);
 
   const rename = async (project: Project, name: string) => {
     setRenaming(null);
@@ -131,6 +136,17 @@ export function RecentProjects({
                     <PencilSimpleIcon aria-hidden="true" size={16} />
                   </button>
                 ) : null}
+                {project.available ? (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Export ${name}`}
+                    title="Export as a zip file"
+                    onClick={() => setExporting(project)}
+                  >
+                    <DownloadSimpleIcon aria-hidden="true" size={16} />
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="icon-button"
@@ -155,6 +171,15 @@ export function RecentProjects({
         </p>
       ) : null}
       <ServiceProblem result={problem} />
+      <Presence>
+        {exporting !== null ? (
+          <ExportProjectDialog
+            client={client}
+            project={exporting}
+            onClose={() => setExporting(null)}
+          />
+        ) : null}
+      </Presence>
     </>
   );
 }

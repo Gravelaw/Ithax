@@ -26,7 +26,7 @@ Install -> Start the app -> [Service starts] -> First-start notice -> Home
    - where the licence is: "This is free software under the GNU AGPL version 3. Read the licence any time in Settings, About."
    One button, "Continue". The notice is not shown again; Settings, About repeats its text.
 3. **The service detects the hardware** on its first start and sets the tier (spec 3 "Hardware tiers"); nothing is asked of the user. Settings shows it.
-4. **Home** (`wireframes/02-home.svg`): two large entries, "Learn" and "Build"; below them the template gallery (`GET /v1/templates`) and recent projects (`GET /v1/projects`). Secondary links: "New empty project" and "Open a project folder" (`POST /v1/projects/open`).
+4. **Home** (`wireframes/02-home.svg`): two large entries, "Learn" and "Build"; below them the template gallery (`GET /v1/templates`) and recent projects (`GET /v1/projects`). Secondary links: "New empty project" and "Open a project", from its zip or its folder (`POST /v1/projects/import`, `POST /v1/projects/open`).
 
 ## Learn mode
 

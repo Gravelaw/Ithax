@@ -109,13 +109,13 @@ test("Home opens a project folder, and shows the service's refusal", async ({ pa
   const made = await service.api("POST", "/v1/projects", { name: "Line" });
   const folder = (made.body as { path: string }).path;
   await home(page, service);
-  await page.getByRole("button", { name: "Open a project folder" }).click();
-  const dialog = page.getByRole("dialog", { name: "Open a project folder" });
-  await dialog.getByRole("textbox", { name: "Folder" }).fill(`${folder}-missing`);
+  await page.getByRole("button", { name: "Open a project" }).click();
+  const dialog = page.getByRole("dialog", { name: "Open a project" });
+  await dialog.getByRole("textbox", { name: "Or its folder" }).fill(`${folder}-missing`);
   await dialog.getByRole("button", { name: "Open" }).click();
   // The service's own issue, as it wrote it.
   await expect(dialog.getByRole("alert")).toContainText("E185");
-  await dialog.getByRole("textbox", { name: "Folder" }).fill(folder);
+  await dialog.getByRole("textbox", { name: "Or its folder" }).fill(folder);
   await dialog.getByRole("button", { name: "Open" }).click();
   await expect(page.locator(".save-state")).toHaveText("Saved");
   await expect(page.getByRole("banner")).toContainText("Line");
