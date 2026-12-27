@@ -221,6 +221,25 @@ describe("the report", () => {
     expect(headline([caveat])).toBe(NO_ANSWER);
     expect(headline([], { engine: "x", total: 3 })).toBe(SOLVED);
   });
+
+  it.each([
+    [
+      "The best plan found visits 2 stops in 1 route, at a cost of 25.5.",
+      "It is not proven the best.",
+    ],
+    ["No plan was found that visits every stop within the limits.", "There may still be one."],
+  ])("leads a model solved once with what its engine found: %s (issue 627)", (first, rest) => {
+    const found: Finding = {
+      rule: "optimization_result",
+      severity: "info",
+      scenario: null,
+      component: null,
+      text: `${first} ${rest}`,
+      evidence: {},
+    };
+    expect(headline([found], { engine: "pyvrp", stops: 2 })).toBe(first);
+    expect(findingText(found, [found])).toBe(rest);
+  });
 });
 
 describe('the comparison headline (#94; canvas-interactions.md "Results say why")', () => {

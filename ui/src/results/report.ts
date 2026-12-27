@@ -121,9 +121,10 @@ export function headline(findings: readonly Finding[], summary?: Summary): strin
   if (summary !== undefined && dependsOnStep(summary)) return STEP_TOO_LONG;
   const compared = summary === undefined ? null : comparison(summary, findings);
   if (compared !== null) return compared;
-  if (summary !== undefined && kindOf(summary) === "answer") return SOLVED;
   const first = findings.find(({ rule }) => !CAVEATS.includes(rule));
-  if (first === undefined) return NO_ANSWER;
+  if (first === undefined) {
+    return summary !== undefined && kindOf(summary) === "answer" ? SOLVED : NO_ANSWER;
+  }
   if (first.rule !== "answer") return planSentences(first)?.[0] ?? first.text;
   const reason = findings.find(
     (finding) =>
