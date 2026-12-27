@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.28 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.29 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -599,6 +599,18 @@ If a finding contradicts this spec, update the spec first.
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+2026-12-27, version 1.29, M21c closed (#1107):
+
+- 2026-12-27, plans without a bound (#597, M21c): "Finding rules": `optimization_result` names the decisions that have no upper or no lower bound where the goal can be improved without limit, and those that a plan puts below 0 without a lower bound.
+- 2026-12-27, what a lesson leads to (#598, M21c; `docs/decisions/2026-12-27-what-a-lesson-leads-to.md`): "Learn and Build modes": "The setting a step is about" and "What next" are built; "Template package": `next` and a step's `Setting` line are read and checked, and `minutes` follows a rule.
+- 2026-12-27, a lesson is run, not only read (#598, M21c): "Learn and Build modes": "Run it" and "Before and after" are built, with what they do when a run ends without an answer, what the card and Results say of a first run whose model is not the lesson's own, and when that run is offered again.
+- 2026-12-27, "Your numbers" (#599, M21c; `docs/decisions/2026-12-27-the-numbers-a-template-asks-for.md`): "Build mode": both answers of step 2 lead to the sheet, which is built, with what it does with a parameter, a moved row and a value that is no one number.
+- 2026-12-27, the numbers a template asks for (#599, M21c; `docs/decisions/2026-12-27-the-numbers-a-template-asks-for.md`): "Template package": `inputs` is built, two to six of them, and an input names a parameter where its setting uses one; "MCP tools": an assistant lists them with `list_templates` and sets them with `edit_model`.
+- 2026-12-27, opening hours (#823, M21c): "Finding rules" reads `opening_hours` as a schedule in `idle_capacity`.
+- 2026-12-27, a search names its limits (#824, M21c; AJRN-3 of the adversarial council): `optimization_result` of a search names each limit that the starting values break, and the limit that kept a better setting from being the answer, with its value and what was reached.
+- 2026-12-27, open and export a project's zip (#825, M21c): "Learn and Build modes" names "Open a project" by its new name.
+- 2026-12-27, why there is no plan (#826, M21c; `docs/decisions/2026-12-27-why-there-is-no-plan.md`, a reading): "Finding rules" has "Why there is no plan"; the text of an infeasible plan begins "No plan keeps every limit.".
 
 2026-12-27, version 1.28, M33 closed (#627):
 

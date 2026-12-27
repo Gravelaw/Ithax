@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.29 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.30 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Three engine adapters, all in Python: discrete-event simulation on SimPy, optimization on HiGHS and, from M20, nonlinear optimization on SCIP; Optuna and pymoo are search drivers inside the experiment manager, not adapters.
 The first two, with the experiment manager, made Phase 1 a complete product.
@@ -1030,6 +1030,14 @@ If a finding contradicts this spec, update the spec first.
 | The machine-count test finds `tills` = 2 and equals the enumerated best | M5 | agent | `tests/runs/test_search.py`: `test_the_machine_count_search_finds_2_tills_equal_to_the_enumerated_best` (budget 10, the exhaustive path, against all five `tills` run as scenarios) and `test_the_machine_count_search_on_the_optuna_path_is_feasible_and_repeats` (budget 3); `benchmarks/machine_count` (AKS-109) |
 
 ## Changes in this version
+
+2026-12-27, version 1.30, M21c closed (#1107):
+
+- 2026-12-27 (#810): "Pool" says that a pool can lock the model for ever, which spec 1's W213 warns of; how a pool works is unchanged.
+- 2026-12-27, opening hours (#823, M21c; `docs/decisions/2026-12-27-one-setting-for-opening-hours.md`): "Block reference" and the new rule "Opening hours" add the block `opening_hours`, format 0.23, which opens several sources, servers and pools at the same hours; "Targets" counts it with a schedule; "Benchmark definitions" adds the opening hours case.
+- 2026-12-27, compare or search (#824, M21c): "Scenarios" of "Simulation-based optimization" says that a scenario setting a search variable shows the best value found; what runs is unchanged.
+- 2026-12-27, why there is no plan (#826, M21c; `docs/decisions/2026-12-27-why-there-is-no-plan.md`, a reading): "Mathematical optimization in the model file" has "No plan": `why` in `summary.json`.
+- 2026-12-27, the rule `least_busy` (#827, M21c; `docs/decisions/2026-12-27-a-rule-that-counts-items-in-service.md`, a reading): "Block reference" and "Branch rules" have it.
 
 2026-12-27, version 1.29, M33 closed (#627):
 

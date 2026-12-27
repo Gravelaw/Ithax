@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.53 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.54 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -1429,6 +1429,23 @@ If a finding contradicts this spec, update the spec first.
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container; the owner's low-tier measurement is listed, not gated (#102) | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). Not yet measured on the low tier |
 
 ## Changes in this version
+
+2026-12-27, version 1.54, M21c closed (#1107):
+
+- 2026-12-27, a calculator's inputs (#1031, M21c; a reading): "Screens" item 7 says that the first change to the worked example clears its other entries, which can be put back, that typed numbers are kept while the app is open, and that an answer copies with its inputs and source; "Acceptance tests" has a row.
+- 2026-12-27, a capacity under a shift (#1035, M21c; a reading): "Canvas behaviour", Try a change, says that an option raises a block's capacity and its fullest shifts together, and when it does not; "Acceptance tests" has a row.
+- 2026-12-27, starting values and forms (#597, M21c): a time with no value offers the unit in use in the model, or minutes, and a unit typed with a number is read; "Search for the best parameter values" and "Add objective" are forms that save only when complete.
+- 2026-12-27, a lesson is run, not only read (#598, M21c): the learner runs the starting model before the exercise, and Results show before and after (spec 4 "Learn and Build modes").
+  `GET /v1/templates/{tid}` adds the template's `model`, by which the lesson tells the learner's own version from its own.
+- 2026-12-27, "Your numbers" (#599, M21c; `docs/decisions/2026-12-27-the-numbers-a-template-asks-for.md`): "Screens": the sheet is built, with when its Run starts; "Canvas behaviour", Views: "Open the model" on it shows the model in the side panel.
+- 2026-12-27, cells pasted into a plan (#822, M21c; a reading): "Canvas behaviour", Optimization models, says what a block of spreadsheet cells does, "Data and Experiment screens" that a plan has no fit, and "Acceptance tests" has a row.
+- 2026-12-27, whole days and times of day (#823, M21c; `docs/decisions/2026-12-27-runs-of-whole-days.md`): "Words, starting state and layout" says how the times of shifts and arrivals are shown and typed; a new project's experiment has a `length` of 24 h, not 8 h ("Endpoints", "Model edits").
+- 2026-12-27, opening hours (#823, M21c): "Words, starting state and layout" says how the blocks that open together are chosen and drawn, and the acceptance table has a row for it.
+- 2026-12-27, compare or search (#824, M21c; amendment of `docs/decisions/2026-12-04-search-within-each-scenario.md`): "Words, starting state and layout" says what the Study screen asks where an option sets a parameter the search varies, "Canvas behaviour" what "Try a change" does to such a search, "Screens" 6 (Results) how an option whose values were replaced is named, and the acceptance table has a row for it.
+- 2026-12-27, open and export a project's zip, the interface (#825, M21c): Home ("How Home leads to the two modes") says what "Open a project" takes and asks and what "Export project" says first; the acceptance table has a row for the whole.
+- 2026-12-27, open and export a project's zip, the service (#825, M21c; `docs/decisions/2026-12-27-opening-a-copy-of-a-project.md`, a reading): "Endpoints" adds `POST /v1/projects/import`, `as` for `POST /v1/projects/open`, `data` and `runs` for `GET .../export`, and `GET .../export/contents`; a folder whose `data` or `runs` leads out of it is refused.
+- 2026-12-27, why there is no plan (#826, M21c; `docs/decisions/2026-12-27-why-there-is-no-plan.md`, a reading): "Run monitor, Results and Settings" shows why there is no plan in tables.
+- 2026-12-27, a new branch's rule (#827, M21c; `docs/decisions/2026-12-27-a-rule-that-counts-items-in-service.md`, a reading): "Canvas behaviour" gives a new branch `least_busy`, and "Acceptance tests" has a row for it.
 
 2026-12-27, version 1.53, M33 closed (#627):
 
