@@ -853,7 +853,7 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 An optimization adapter never drops a part of a model it does not solve (review of PR #381: SCIP solved a `trade_off`'s first objective alone and reported success).
 `ithax.engines.features` lists the features a model may use beyond a linear program of continuous variables (`integer`, `indexed`, `expression`, `trade_off`, `solver`) and the features each optimization engine solves: HiGHS all but `expression`, SCIP all but `trade_off`.
 An indexed model reaches both expanded, and SCIP takes the `solver` settings as `limits/time` and `limits/gap` and reports them under `settings` as HiGHS does.
-An adapter's `validate` refuses every other feature the model uses with E523 (spec 1) at the feature's first place, its hint naming an engine that solves it.
+An adapter's `validate` refuses every other feature the model uses with E523 (spec 1) at the feature's first place, its hint naming an engine that solves it, or, where none solves it together with what else the model uses, saying which two do not go together (#596).
 `tests/engines/test_features.py` walks every feature against every optimization adapter, and checks that every key the schema allows an `optimization` model is either a core key or brings a listed feature, so a feature added later must be listed.
 
 ### Simulation-based optimization

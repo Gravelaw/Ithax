@@ -28,6 +28,7 @@ import {
 } from "react";
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
+import { useClaim } from "../issues/claims";
 import { IssueText } from "../issues/IssueText";
 import { figures, inUnit, quantity } from "../results/display";
 import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
@@ -87,12 +88,15 @@ export interface FieldContext {
   issues: Map<string, Issue[]>;
   readOnly: boolean;
   actions: FieldActions;
+  /** Every setting of the block's type, for the ones that stand in each other's place. */
+  settings?: readonly SettingDescription[];
 }
 
 type Segments = readonly (string | number)[];
 
-export function FieldIssues({ issues }: { issues: Issue[] | undefined }) {
-  if (!issues || issues.length === 0) return null;
+export function FieldIssues({ issues = [] }: { issues?: Issue[] | undefined }) {
+  useClaim(issues);
+  if (issues.length === 0) return null;
   return (
     <ul className="field-issues">
       {issues.map((issue) => (
@@ -311,8 +315,17 @@ function Field({
   );
 }
 
-function labelOf(setting: SettingDescription, required: boolean): string {
-  return required ? nameOf(setting) : `${nameOf(setting)} (optional)`;
+/** "(optional)" where the block is valid without the setting; and where another setting may stand
+ * in its place, or it in theirs, which (spec 3 "Optional means optional"). */
+function labelOf(ctx: FieldContext, setting: SettingDescription, required: boolean): string {
+  const name = nameOf(setting);
+  const { required_unless: other } = setting;
+  const instead =
+    other === undefined
+      ? (ctx.settings ?? []).filter((one) => one.required_unless === setting.name).map(nameOf)
+      : [nameOf({ name: other })];
+  if (instead.length > 0) return `${name} (or ${instead.join(" with ")}: one is needed)`;
+  return required ? name : `${name} (optional)`;
 }
 
 /** Settings and choices whose own names say too little beside a field (issue 809). */
@@ -325,7 +338,7 @@ const CHOICES: ReadonlyMap<string, string> = new Map([
   ["stays", "stays with its own units"],
 ]);
 
-function nameOf(setting: SettingDescription): string {
+function nameOf(setting: Pick<SettingDescription, "name">): string {
   return NAMES.get(setting.name) ?? words(setting.name);
 }
 
@@ -508,7 +521,7 @@ function ValueField({
       return parameter !== undefined ? [settingEdit(component, segments, parameter.value)] : null;
     });
   };
-  const title = label ?? labelOf(setting, required);
+  const title = label ?? labelOf(ctx, setting, required);
   const name = label ?? nameOf(setting);
   return (
     <Field
@@ -758,7 +771,7 @@ function DistributionField({
   };
   return (
     <fieldset className="distribution">
-      <legend className="field-label">{label ?? labelOf(setting, required)}</legend>
+      <legend className="field-label">{label ?? labelOf(ctx, setting, required)}</legend>
       <Field label="Distribution" htmlFor={id} issues={ctx.issues.get(pointer(segments))}>
         <select
           id={id}
@@ -832,7 +845,7 @@ function ChoiceField({
   const isOutside = setting.nullable === true && value === null;
   return (
     <Field
-      label={labelOf(setting, required)}
+      label={labelOf(ctx, setting, required)}
       htmlFor={id}
       issues={ctx.issues.get(pointer(segments))}
     >
@@ -930,7 +943,7 @@ function KeyedField({
   const values = setting.values ?? PLAIN;
   return (
     <fieldset className="group">
-      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} />
       {listed.length === 0 ? (
         <p className="hint">One entry for each of {words(setting.keyed_by ?? "")}; none yet.</p>
@@ -978,7 +991,7 @@ function NamedField({
   const name = words(setting.name).toLowerCase();
   return (
     <fieldset className="group">
-      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} />
       {keys.map((key) => (
         <div key={key} className="row-group">
@@ -1057,7 +1070,7 @@ function RowsField({
   };
   return (
     <fieldset className="group">
-      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} />
       {rows.map((_, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
@@ -1115,7 +1128,7 @@ function GroupField({
   const value = valueAt(ctx.component.params, segments);
   return (
     <fieldset className="group">
-      <legend className="field-label">{labelOf(setting, required)}</legend>
+      <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} />
       {(setting.fields ?? []).map((field) => (
         <SettingField
@@ -1304,7 +1317,7 @@ function ExpressionField({
   const unit = setting.name === "rate" ? timeUnit(ctx.model) : null;
   const hint = unit === null ? {} : { hint: `per ${unit}`, hintId: `${id}-unit` };
   return (
-    <Field label={labelOf(setting, required)} htmlFor={id} issues={issues} {...hint}>
+    <Field label={labelOf(ctx, setting, required)} htmlFor={id} issues={issues} {...hint}>
       <span className="expression" data-draft ref={field}>
         <CommitInput
           id={id}
@@ -1380,7 +1393,7 @@ function TextSetting({
   const value = valueAt(ctx.component.params, segments);
   return (
     <Field
-      label={labelOf(setting, required)}
+      label={labelOf(ctx, setting, required)}
       htmlFor={id}
       issues={ctx.issues.get(pointer(segments))}
     >

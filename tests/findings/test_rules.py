@@ -23,9 +23,11 @@ from findings_support import Run, read_run
 from ithax.engines.optimize.adapter import ALTERNATE_OPTIMA, HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
 from ithax.findings import (
+    BLANK,
     DEFAULT_THRESHOLDS,
     RULES,
     Finding,
+    KeyMeasure,
     Thresholds,
     find,
     n_required,
@@ -1079,7 +1081,8 @@ def test_optimization_result_of_a_mathematical_optimization() -> None:
         "severity": "info",
         "component": None,
         "scenario": None,
-        "text": "The best plan reaches a goal of 2,200 (status: optimal). It sets chairs to 24 and "
+        "text": "The best plan reaches a goal of 2,200; no other plan within "
+        "these limits does better, for the rules as entered. It sets chairs to 24 and "
         "tables to 14. 2 of 2 limits are fully used.",
         "evidence": {
             "status": "optimal",
@@ -1148,7 +1151,8 @@ def test_a_mathematical_optimization_with_alternate_optima_says_so() -> None:
     summary["warnings"].append(ALTERNATE_OPTIMA.as_dict())
     found = program_finding(summary, run)
     assert found.text == (
-        "The best plan reaches a goal of 2,200 (status: optimal). It sets chairs to 24 and "
+        "The best plan reaches a goal of 2,200; no other plan within "
+        "these limits does better, for the rules as entered. It sets chairs to 24 and "
         "tables to 14. 2 of 2 limits are fully used. Other plans reach the same goal; this is one "
         "of them."
     )
@@ -1179,13 +1183,25 @@ def test_a_plans_text_counts_a_decision_that_is_noise_beside_the_others_as_0() -
 @pytest.mark.parametrize(
     ("sense", "costs", "rows", "headline"),
     [
-        ("minimize", [5e9], [([1e9], ">=", 100)], "500 (status: optimal). It sets"),
-        ("maximize", [8e-7], [([1], "<=", 2e9)], "1,600 (status: optimal). It sets"),
+        (
+            "minimize",
+            [5e9],
+            [([1e9], ">=", 100)],
+            "500; no other plan within these limits does better, for the rules as entered. It sets",
+        ),
+        (
+            "maximize",
+            [8e-7],
+            [([1], "<=", 2e9)],
+            "1,600; no other plan within "
+            "these limits does better, for the rules as entered. It sets",
+        ),
         (
             "minimize",
             [3, 4],
             [([1e6, 2e6], ">=", 0.2), ([3e6, 1e6], ">=", 0.3)],
-            "0.00000048 (status: optimal). It sets",
+            "0.00000048; no other plan within "
+            "these limits does better, for the rules as entered. It sets",
         ),
     ],
 )
@@ -1226,7 +1242,8 @@ def test_a_plans_goal_has_the_figures_of_a_published_optimum() -> None:
     run[0]["objective"] = 1040444.375
     found = program_finding(run[0], run)
     assert found.text.startswith(
-        "The best plan reaches a goal of 1,040,444.375 (status: optimal). "
+        "The best plan reaches a goal of 1,040,444.375; no other plan within "
+        "these limits does better, for the rules as entered. "
     )
     assert found.evidence["objective"] == 1040444.375
 
@@ -1238,14 +1255,16 @@ def test_a_mathematical_optimization_without_constraints() -> None:
     run = read_run("optimization_result_program", no_constraints)
     run[0]["constraints"] = {}
     assert program_finding(run[0], run).text == (
-        "The best plan reaches a goal of 2,200 (status: optimal). It sets chairs to 24 "
+        "The best plan reaches a goal of 2,200; no other plan within "
+        "these limits does better, for the rules as entered. It sets chairs to 24 "
         "and tables to 14."
     )
     del run[0]["variables"]["tables"]
     assert program_finding(run[0], run).text.endswith(" It sets chairs to 24.")
     run[0]["variables"] = {}
     assert program_finding(run[0], run).text == (
-        "The best plan reaches a goal of 2,200 (status: optimal)."
+        "The best plan reaches a goal of 2,200; no other plan within "
+        "these limits does better, for the rules as entered."
     )
 
 
@@ -1273,14 +1292,53 @@ def test_a_feasible_answer_says_it_stopped_within_its_gap() -> None:
     run[0].update({"status": "feasible", "gap": 0.0123})
     found = program_finding(run[0], run)
     assert found.severity == "info"
-    assert found.text.startswith(
-        "The plan found reaches a goal of 2,200 (status: feasible, not proven the best). "
-    )
+    assert found.text.startswith("The plan found reaches a goal of 2,200, not proven the best. ")
     assert found.text.endswith(
         " The solve stopped at its limit; the best possible goal may be better than this one "
         "by up to 1.23%."
     )
     assert found.evidence["status"] == "feasible" and found.evidence["gap"] == 0.0123
+
+
+@pytest.mark.parametrize("gap", [0.51, 24.2, 1e307])
+def test_a_plan_far_from_proven_gives_no_percentage(gap: float) -> None:
+    # #596 (FRM-5): one recipe was "within 2,420% of the best possible".
+    run = read_run("optimization_result_program")
+    run[0].update({"status": "feasible", "gap": gap})
+    found = program_finding(run[0], run)
+    assert found.text.startswith("Good plan found, not proven: it reaches a goal of 2,200. ")
+    assert found.text.endswith(
+        " The solve stopped at its limit, too early to say how near the best plan is."
+    )
+    assert "%" not in found.text and found.evidence["gap"] == gap
+
+
+def test_a_plan_with_several_goals_is_the_best_for_the_first_alone() -> None:
+    # #596: its status and value are of the first goal, and the trade-off has better ones for
+    # the others, so "no other plan does better" would be untrue.
+    path = Path(__file__).parents[2] / "benchmarks" / "trade_off" / "model.json"
+    model = load_document(json.loads(path.read_text("utf-8"))).model
+    assert model is not None
+    summary = read_run("optimization_result_program")[0]
+
+    def said() -> list[str]:
+        key = KeyMeasure("objective", f"It costs {BLANK}.")
+        return [item.text for item in find(summary, model, key_measure=key)]
+
+    answer, result = said()
+    assert answer == "It costs 2,200. It is the best for the first goal alone."
+    assert result.startswith(
+        "The best plan for the first goal alone reaches a goal of 2,200; the trade-off shows "
+        "what the other goals cost. "
+    )
+    summary.update({"status": "feasible", "gap": 0.01})
+    assert said()[1].startswith(
+        "The plan found for the first goal alone reaches a goal of 2,200, not proven the best. "
+    )
+    summary["gap"] = 24.2
+    assert said()[1].startswith(
+        "Good plan found for the first goal alone, not proven: it reaches a goal of 2,200. "
+    )
 
 
 def test_a_feasible_answer_without_a_gap_says_so() -> None:
@@ -1356,7 +1414,8 @@ def test_an_18000_variable_optimization_gives_a_short_finding_without_ids() -> N
     run[0]["variables"].update({f"v{n:05d}": float(n % 7) for n in range(18_000)})
     found = program_finding(run[0], run)
     assert found.text == (
-        "The best plan reaches a goal of 2,200 (status: optimal). 15,430 of 18,002 decisions are "
+        "The best plan reaches a goal of 2,200; no other plan within "
+        "these limits does better, for the rules as entered. 15,430 of 18,002 decisions are "
         "not at 0, and 2 of 2 limits are fully used."
     )
     variables = found.evidence["variables"]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Issue, Model } from "../api/types";
+import type { Issue, Model, SettingDescription } from "../api/types";
+import componentTypes from "../test/component-types.json";
 import { issue } from "../test/fakes";
 import worded from "../test/worded-issues.json";
 import { issueWords, ONE_OF_TWO, WORDED, type Words, wordsOf } from "./issueWords";
@@ -104,11 +105,13 @@ describe("an issue in the screen's words", () => {
     expect(issueWords(kept)?.text).toMatch(/^No item can reach exit:/);
   });
 
-  it("asks for one of two settings by both their names", () => {
-    expect([...ONE_OF_TWO].map(([name, { other }]) => [name, other])).toEqual([
-      ["interarrival", "arrival_rate"],
-      ["reorder_point", "order_up_to"],
-    ]);
+  it("asks for each setting that another may stand in for by both their names", () => {
+    const types = Object.values(componentTypes) as { settings: SettingDescription[] }[];
+    const pairs = types.flatMap(({ settings }) =>
+      settings.flatMap(({ name, required_unless: other }) => (other ? [[name, other]] : [])),
+    );
+    expect(pairs.length).toBeGreaterThan(2);
+    expect([...ONE_OF_TWO].map(([name, { other }]) => [name, other])).toEqual(pairs);
   });
 });
 

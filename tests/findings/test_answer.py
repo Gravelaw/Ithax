@@ -109,7 +109,10 @@ def test_a_plan_has_its_template_s_words_before_its_result(metric: str, shown: s
     key = KeyMeasure(metric, f"The plan gives {BLANK}.")
     found = find(summary, model, key_measure=key)
     assert [item.rule for item in found] == ["answer", "optimization_result"]
-    assert found[0].text == f"The plan gives {shown}. No plan within the limits does better."
+    assert found[0].text == (
+        f"The plan gives {shown}. No other plan within these limits does better, for the rules "
+        "as entered."
+    )
     summary["status"] = "feasible"
     assert find(summary, model, key_measure=key)[0].text == (
         f"The plan gives {shown}. It is not proven the best."

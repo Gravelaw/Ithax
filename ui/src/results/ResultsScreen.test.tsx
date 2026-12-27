@@ -742,7 +742,8 @@ describe("a run's results", () => {
 
   it("states a long plan's goal once, with the ids and zeros left to the table (issue 693)", async () => {
     const { user } = show(service(networkSummary(), PLAN_FINDINGS));
-    const answer = "The best plan reaches a goal of 1,040,444.375 (status: optimal).";
+    const answer =
+      "The best plan reaches a goal of 1,040,444.375; no other plan within these limits does better, for the rules as entered.";
     expect(await screen.findByText(answer)).toHaveClass("headline-card");
     expect(screen.getByRole("list", { name: "Findings" })).toHaveTextContent(
       "Optimization result67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
