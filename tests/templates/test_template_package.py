@@ -14,11 +14,13 @@ import pytest
 
 from ithax.model.domain import domains
 from ithax.model.loading import load_document
+from ithax.model.model import Model
 from ithax.templates import load_package, package_folders
-from ithax.templates.package import model_metrics
+from ithax.templates.package import key_measure, model_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
-COFFEE_SHOP = ROOT / "templates" / "coffee_shop"
+TEMPLATES = ROOT / "templates"
+COFFEE_SHOP = TEMPLATES / "coffee_shop"
 CASES = frozenset({"mm1", "machine_count", "failure", "product_mix"})
 
 Document = dict[str, Any]
@@ -94,6 +96,14 @@ def test_the_folder_name_is_the_template_id(tmp_path: Path) -> None:
         (lambda t: t.update(concepts=[]), "/template.json/concepts"),
         (lambda t: t.update(concepts=["a", ""]), "/template.json/concepts"),
         (lambda t: t.update(minutes=0), "/template.json/minutes"),
+        (lambda t: t.pop("key_measure"), "/template.json/key_measure"),
+        (lambda t: t.update(key_measure="till.wait.mean"), "/template.json/key_measure"),
+        (lambda t: t["key_measure"].update(words="They wait."), "/template.json/key_measure"),
+        (lambda t: t["key_measure"].update(unit="s"), "/template.json/key_measure"),
+        (
+            lambda t: t["key_measure"].update(metric="desk.wait.mean"),
+            "/template.json/key_measure/metric",
+        ),
         (lambda t: t.update(minutes=121), "/template.json/minutes"),
         (lambda t: t.update(minutes=True), "/template.json/minutes"),
         (lambda t: t.update(experiment=5), "/template.json/experiment"),
@@ -431,6 +441,10 @@ def optimization_package(tmp_path: Path, experiment: object = None) -> Path:
             "concepts": ["linear programming"],
             "minutes": 10,
             "experiment": experiment,
+            "key_measure": {
+                "metric": "objective",
+                "words": "The mix earns \N{HORIZONTAL ELLIPSIS}.",
+            },
             "origin": "Spec 2's product mix.",
             "licence": "AGPL-3.0-only",
             "exercise": {
@@ -536,3 +550,48 @@ def test_only_a_process_model_reports_the_whole_model_metrics() -> None:
         assert not any(name.startswith("model.") for name in model_metrics(model, "base"))
     assert domains()["process"].model_measures == ("wip.mean", "wip.start", "wip.end")
     assert domains()["agent"].model_measures == domains()["system_dynamics"].model_measures == ()
+
+
+def _made_from(tid: str, change: Callable[[dict[str, Any]], object]) -> Model:
+    document = json.loads((TEMPLATES / tid / "model.json").read_text(encoding="utf-8"))
+    change(document)
+    model = load_document(document).model
+    assert model is not None
+    return model
+
+
+@pytest.mark.parametrize("tid", sorted(path.name for path in TEMPLATES.iterdir() if path.is_dir()))
+def test_a_template_s_own_model_has_its_words(tid: str) -> None:
+    assert key_measure(TEMPLATES, tid, _made_from(tid, lambda model: None)) is not None
+
+
+def _second_station(model: dict[str, Any]) -> None:
+    till = next(item for item in model["components"] if item["id"] == "till")
+    model["components"].append({**till, "id": "oven"})
+    link = next(item for item in model["connections"] if item["from"].startswith("till"))
+    model["connections"].append({"from": "oven.out", "to": link["to"]})
+    link["to"] = "oven.in"
+
+
+@pytest.mark.parametrize(
+    ("tid", "change", "is_kept"),
+    [
+        # More tills or another pace: customers still wait at the till.
+        ("coffee_shop", lambda m: m["parameters"]["tills"].update(value=2), True),
+        ("coffee_shop", _second_station, False),
+        ("machine_breakdowns", lambda m: m["components"][1]["params"].update(capacity=2), False),
+        ("epidemic_agents", lambda m: m["components"][2]["params"].update(to="susceptible"), False),
+        ("product_mix", lambda m: m["objective"].update(sense="minimize"), False),
+    ],
+)
+def test_the_words_are_for_the_model_the_template_holds(
+    tid: str, change: Callable[[dict[str, Any]], object], is_kept: bool
+) -> None:
+    """#595: the numbers may change; a model that has become another one has no key measure."""
+    assert (key_measure(TEMPLATES, tid, _made_from(tid, change)) is not None) is is_kept
+
+
+def test_a_template_that_is_gone_has_no_words(tmp_path: Path) -> None:
+    model = _made_from("coffee_shop", lambda model: None)
+    assert key_measure(tmp_path, "coffee_shop", model) is None
+    assert key_measure(tmp_path, "../coffee_shop", model) is None

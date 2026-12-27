@@ -283,7 +283,7 @@ The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes
 | Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, Run, "Run options" (a caret); "Next run: …" beside the save state when the next run is not as usual; what comes and goes stands before Undo, so that no button moves |
 | Drawing | All but the rail and the top bar: 1204 × 748 px, 88% of the window | The model; everything below lies over it, 16 px from its edges, at the *raised* level |
 | Block types | A strip 52 px wide; opened to names 208 px, resizable | One icon button a type, 40 px high, in three groups, with its name as accessible name and tooltip; opened, a filter box and each type with its icon disc and name |
-| Answer card | Along the bottom, as high as its text | After a run: the headline, the run, its option and, where nothing stands out, the key measure, "Hide the run", "See all results"; an `accent` stripe at the left |
+| Answer card | Along the bottom, as high as its text | After a run: the headline, the run and its option, "Hide the run", "See all results"; an `accent` stripe at the left |
 | Main area | The rest | The current screen |
 | Side panel, only while something is selected, or a lesson, a review or the model is open | 320 px wide, right, resizable (Canvas screen only) | The selection's settings; or, from the project's name, the model's name, question, run length, key measure and last answer, then its parameters; or "Changes to review" |
 | Problems list | 160 px high, resizable, over the bottom of the drawing; absent while there are none | Issues from the last validation |
@@ -365,7 +365,7 @@ The canvas of a `process` model shows the project's newest finished run on the b
 - **Work blocks and pools** show a ring at the right with their busy share ("75%"), filled in proportion. On the block that the bottleneck finding names (spec 4) the ring is drawn in `error`, with a "Bottleneck" chip with a warning icon on the block's top edge.
 - **Queues and servers** show the average wait under their text ("average wait 4.5 min"), and a source and a sink the mean number of items ("2,880 arrived", "2,879 went out").
 - The marks stand inside the block (#1064). From before a change of the model they are in `text-muted`, and the chip is dashed.
-- **The answer card** (#1064), for every model drawn as a graph: the headline of Results as an H2, after the run's warnings; in Small the run ("Run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), its option where it has several and the choice changes what is shown, and the key measure where nothing stands out; and the buttons "Hide the run" (secondary) and "See all results" (primary). It says only what a finding, a warning or the key measure says. Hidden, it is one button at the bottom right, "Show the last run".
+- **The answer card** (#1064), for every model drawn as a graph: the headline of Results as an H2, after the run's warnings; in Small the run ("Run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), its option where it has several and the choice changes what is shown; and the buttons "Hide the run" (secondary) and "See all results" (primary). It says only what a finding or a warning says. Hidden, it is one button at the bottom right, "Show the last run".
 - **Flow lines** with items moving along them (see "Motion"), and "Pause flow" with them, are not built.
 
 ### Block states

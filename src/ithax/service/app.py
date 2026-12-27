@@ -125,6 +125,7 @@ def create_app(config: ServiceConfig) -> FastAPI:
             settings=read_run_settings(config.config_dir),
             workers=tier_workers(tier, hardware.cores),
             config_dir=config.config_dir,
+            templates_dir=config.templates_dir,
         ),
         data=DataStore(model_store),
         settings=SettingsStore(config.config_dir, hardware),

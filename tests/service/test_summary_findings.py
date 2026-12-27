@@ -31,8 +31,8 @@ TIMEOUT_S = 300.0
 
 WELD_BOTTLENECK = "weld is the bottleneck: busy 90% of the time, with an average wait of 15.7 min."
 WELD_NOT_ENOUGH_RUNS = (
-    "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is 15.7 min plus or "
-    "minus 2.09 min. About 60 replications would be needed for a 10% interval."
+    "The estimate of the average wait at weld is still uncertain: 15.7 min plus or minus "
+    "2.09 min. About 60 repeat runs would be needed for a 10% interval."
 )
 
 
@@ -73,7 +73,12 @@ def summary(client: TestClient, rid: str) -> Json:
 
 
 def rules(body: Json) -> list[tuple[str, str | None]]:
-    return [(item["rule"], item["component"]) for item in body["findings"]]
+    """Each finding besides ``answer`` and ``busiest``, which nearly every run has."""
+    return [(item["rule"], item["component"]) for item in others(body)]
+
+
+def others(body: Json) -> list[Json]:
+    return [item for item in body["findings"] if item["rule"] not in ("answer", "busiest")]
 
 
 def set_thresholds(config: ServiceConfig, thresholds: object | None) -> None:
@@ -105,7 +110,7 @@ def test_the_three_machine_line_fires_bottleneck_and_not_enough_runs(
     body = summary(client, rid)
     assert body["issues"] == []
     assert rules(body) == [("bottleneck", "weld"), ("not_enough_runs", None)]
-    bottleneck, not_enough = body["findings"]
+    bottleneck, not_enough = others(body)
     metrics = body["summary"]["scenarios"]["default"]["metrics"]
     weld_utilization = metrics["weld.utilization"]["mean"]
     wait = metrics["weld.wait.mean"]
@@ -144,7 +149,7 @@ def test_the_three_machine_line_fires_bottleneck_and_not_enough_runs(
     set_thresholds(config, {"relative_half_width": 0.15})
     assert rules(summary(client, rid)) == [("bottleneck", "weld")]
     set_thresholds(config, {"bottleneck_utilization": 0.95, "relative_half_width": 0.15})
-    assert summary(client, rid)["findings"] == []
+    assert others(summary(client, rid)) == []
     set_thresholds(config, {"idle_utilization": 0.5})
     assert rules(summary(client, rid)) == [
         ("bottleneck", "weld"),
@@ -152,8 +157,8 @@ def test_the_three_machine_line_fires_bottleneck_and_not_enough_runs(
         ("not_enough_runs", None),
     ]
     set_thresholds(config, {"relative_half_width": 0.05})
-    narrower = summary(client, rid)["findings"][1]
-    assert narrower["text"].endswith("would be needed for a 5% interval.")
+    narrower = others(summary(client, rid))[1]
+    assert "would be needed for a 5% interval" in narrower["text"]
     # Removing the thresholds gives the defaults again.
     set_thresholds(config, None)
     assert summary(client, rid) == body
@@ -164,7 +169,7 @@ def test_the_coffee_shop_fires_neither_and_its_findings_read_the_run_s_model(
 ) -> None:
     pid, rid = run_example(client, "coffee_shop")
     body = summary(client, rid)
-    assert body["findings"] == [] and body["issues"] == []
+    assert others(body) == [] and body["issues"] == []
     metrics = body["summary"]["scenarios"]["default"]["metrics"]
     wait = metrics["till.wait.mean"]
     # The measured values of the DECISIONS #86 entry (seed 12345, 30 replications of 210 h
@@ -177,7 +182,7 @@ def test_the_coffee_shop_fires_neither_and_its_findings_read_the_run_s_model(
     set_thresholds(config, {"bottleneck_utilization": 0.7})
     fired = summary(client, rid)
     assert rules(fired) == [("bottleneck", "till")]
-    assert fired["findings"][0]["text"] == (
+    assert others(fired)[0]["text"] == (
         "till is the bottleneck: busy 75% of the time, with an average wait of 4.46 min."
     )
     set_thresholds(config, {"relative_half_width": 0.03})

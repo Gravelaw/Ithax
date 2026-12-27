@@ -6,6 +6,7 @@
   "concepts": ["routing", "shared staff", "resource pools", "Erlang C", "Little's law"],
   "minutes": 15,
   "experiment": "base",
+  "key_measure": {"metric": "home.cycle_time.mean", "words": "Patients spend … at the clinic on average."},
   "origin": "Written for this project: a clinic with two kinds of room sharing a pool of nurses; answers from the branch split, utilization = arrival rate x mean service time / capacity, Erlang C and Little's law (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
   "exercise": {

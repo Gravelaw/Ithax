@@ -37,13 +37,27 @@ from ithax.model.validation import load_issues
 from ithax.runs.manager import run_experiment
 
 LINE_WAIT = (
-    "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is 15.7 min plus or "
-    "minus 2.09 min. About 60 replications would be needed for a 10% interval."
+    "The estimate of the average wait at weld is still uncertain: 15.7 min plus or minus "
+    "2.09 min. About 60 repeat runs would be needed for a 10% interval."
 )
 
 
 def rules_of(found: list[Finding]) -> list[str]:
     return [item.rule for item in found]
+
+
+def besides(found: list[Finding]) -> list[Finding]:
+    """The findings besides ``answer`` and ``busiest``, which nearly every run has."""
+    return [item for item in found if item.rule not in ("answer", "busiest")]
+
+
+#: The fixtures of a rule that has none of its own: other rules' runs show it.
+FIXTURES = {
+    "answer_fires": "bottleneck_silent",
+    "answer_silent": "optimization_result_fires",
+    "busiest_fires": "pool_use_silent",
+    "busiest_silent": "bottleneck_fires",
+}
 
 
 def texts(found: list[Finding], rule: str) -> list[str]:
@@ -55,13 +69,13 @@ def texts(found: list[Finding], rule: str) -> list[str]:
 
 @pytest.mark.parametrize("rule", RULES)
 def test_each_rule_fires_on_its_fires_fixture(rule: str) -> None:
-    summary, model = read_run(f"{rule}_fires")
+    summary, model = read_run(FIXTURES.get(f"{rule}_fires", f"{rule}_fires"))
     assert rule in rules_of(find(summary, model))
 
 
 @pytest.mark.parametrize("rule", RULES)
 def test_each_rule_is_silent_on_its_silent_fixture(rule: str) -> None:
-    summary, model = read_run(f"{rule}_silent")
+    summary, model = read_run(FIXTURES.get(f"{rule}_silent", f"{rule}_silent"))
     assert rule not in rules_of(find(summary, model))
 
 
@@ -77,12 +91,14 @@ def test_the_rules_are_those_of_spec_4() -> None:
         "not_enough_runs",
         "optimization_result",
         "sketch_preview",
+        "answer",
+        "busiest",
     )
 
 
 def test_the_three_machine_line_fires_bottleneck_and_not_enough_runs() -> None:
     summary, model = read_run("bottleneck_fires")
-    found = find(summary, model)
+    found = besides(find(summary, model))
     assert [item.as_dict() for item in found] == [
         {
             "rule": "bottleneck",
@@ -114,9 +130,9 @@ def test_the_three_machine_line_fires_bottleneck_and_not_enough_runs() -> None:
     ]
 
 
-def test_the_coffee_shop_fires_nothing() -> None:
+def test_the_coffee_shop_fires_nothing_more_than_its_answer() -> None:
     summary, model = read_run("bottleneck_silent")
-    assert find(summary, model) == []
+    assert besides(find(summary, model)) == []
 
 
 def test_the_fixtures_hold_the_measured_values_logged_in_decisions() -> None:
@@ -600,7 +616,7 @@ def test_lost_items_comes_before_the_bottleneck_and_names_each_way() -> None:
     metrics["till.reneged"]["mean"] = metrics["arrivals.created"]["mean"] / (
         summary["length"] - summary["warmup"]
     )
-    found = find(summary, model)
+    found = besides(find(summary, model))
     assert rules_of(found)[:2] == ["lost_items", "bottleneck"]
     assert found[0].text.startswith(
         "58% of the items were lost: turned away at arrivals or gave up waiting at till."
@@ -634,7 +650,7 @@ def test_lost_items_says_nothing_without_counts() -> None:
 
 def test_below_zero_names_the_stock_the_time_and_how_low_it_goes() -> None:
     summary, model = read_run("below_zero_fires")
-    [found] = find(summary, model)
+    [found] = besides(find(summary, model))
     assert (found.severity, found.component, found.scenario) == ("warning", "warehouse", "default")
     assert found.text == (
         "warehouse falls below zero after 6.75 d and goes as low as -350. If that cannot "
@@ -645,7 +661,9 @@ def test_below_zero_names_the_stock_the_time_and_how_low_it_goes() -> None:
         "warehouse.value.min": -350.0,
     }
     summary["scenarios"]["default"]["below_zero"]["warehouse"] = 0.0
-    assert find(summary, model)[0].text.startswith("warehouse is below zero from the start and")
+    assert besides(find(summary, model))[0].text.startswith(
+        "warehouse is below zero from the start and"
+    )
 
 
 def test_idle_capacity_says_how_idle_the_server_is() -> None:
@@ -729,9 +747,9 @@ def test_not_enough_runs_lists_every_uncertain_metric_and_names_the_widest() -> 
     found = [item for item in find(summary, model) if item.rule == "not_enough_runs"]
     assert len(found) == 1
     assert found[0].text == (
-        "The estimates for exit.throughput, exit.cycle_time.mean and weld.wait.mean are still "
-        "uncertain: exit.throughput is 30 per hour plus or minus 6.3 per hour. About 90 "
-        "replications would be needed for a 10% interval."
+        "The estimate of the throughput at exit is still uncertain: 30 per hour plus or minus "
+        "6.3 per hour. About 90 repeat runs would be needed for a 10% interval; 2 other "
+        "measures are uncertain too."
     )
     assert found[0].evidence["n_required"] == 90
     assert list(found[0].evidence) == [
@@ -748,11 +766,11 @@ def test_the_largest_n_required_is_reported_even_when_the_widest_has_fewer_value
     metrics["exit.cycle_time.mean"]["half_width"] = 0.13 * metrics["exit.cycle_time.mean"]["mean"]
     metrics["exit.cycle_time.mean"]["n"] = 100
     found = [item for item in find(summary, model) if item.rule == "not_enough_runs"]
-    assert "weld.wait.mean is 15.7 min" in found[0].text
+    assert "the average wait at weld is still uncertain: 15.7 min" in found[0].text
     assert found[0].evidence["n_required"] == n_required(
         100, metrics["exit.cycle_time.mean"]["half_width"], metrics["exit.cycle_time.mean"]["mean"]
     )
-    assert "About 170 replications" in found[0].text
+    assert "About 170 repeat runs" in found[0].text
 
 
 def test_not_enough_runs_ignores_small_means_and_undefined_values() -> None:
@@ -766,9 +784,8 @@ def test_not_enough_runs_ignores_small_means_and_undefined_values() -> None:
     assert "not_enough_runs" not in rules_of(find(summary, model))
     metrics["exit.throughput"]["mean"] = 1 / 3600
     assert texts(find(summary, model), "not_enough_runs") == [
-        "The estimates for exit.throughput are still uncertain: exit.throughput is 1 per hour "
-        "plus or minus 0.5 per hour. About 750 replications would be needed for a 10% "
-        "interval."
+        "The estimate of the throughput at exit is still uncertain: 1 per hour plus or minus "
+        "0.5 per hour. About 750 repeat runs would be needed for a 10% interval."
     ]
 
 
@@ -777,8 +794,8 @@ def test_a_key_metric_in_another_unit_has_no_floor() -> None:
     metrics = summary["scenarios"]["default"]["metrics"]
     metrics["till.utilization"]["half_width"] = 0.05
     assert texts(find(summary, model), "not_enough_runs") == [
-        "The estimates for till.utilization are still uncertain: till.utilization is 37.4% "
-        "plus or minus 5%. About 60 replications would be needed for a 10% interval."
+        "The estimate of the busy share at till is still uncertain: 37.4% plus or minus 5%. "
+        "About 60 repeat runs would be needed for a 10% interval."
     ]
     metrics["till.utilization"]["mean"] = 0.0
     assert "not_enough_runs" not in rules_of(find(summary, model))
@@ -788,9 +805,9 @@ def test_the_interval_named_follows_the_threshold() -> None:
     summary, model = read_run("not_enough_runs_silent")
     found = texts(find(summary, model, Thresholds(relative_half_width=0.025)), "not_enough_runs")
     assert found == [
-        "The estimates for exit.cycle_time.mean and till.wait.mean are still uncertain: "
-        "till.wait.mean is 4.46 min plus or minus 0.151 min. About 60 replications would be needed "
-        "for a 2.5% interval."
+        "The estimate of the average wait at till is still uncertain: 4.46 min plus or minus "
+        "0.151 min. About 60 repeat runs would be needed for a 2.5% interval; 1 other measure is "
+        "uncertain too."
     ]
 
 
@@ -798,7 +815,7 @@ def test_one_finding_per_scenario() -> None:
     summary, model = read_run("not_enough_runs_scenarios")
     found = [item for item in find(summary, model) if item.rule == "not_enough_runs"]
     assert [item.scenario for item in found] == ["now", "slower"]
-    assert all("till.wait.mean" in item.text for item in found)
+    assert all("the average wait at till" in item.text for item in found)
 
 
 def test_common_random_numbers_separate_the_close_scenarios_so_the_pair_is_silent() -> None:
@@ -826,7 +843,7 @@ def test_two_scenarios_that_cannot_be_told_apart() -> None:
             "severity": "warning",
             "component": None,
             "scenario": "slower",
-            "text": "now and slower cannot be told apart on till.wait.mean yet.",
+            "text": "now and slower cannot be told apart on the average wait at till yet.",
             "evidence": {
                 "scenarios": ["now", "slower"],
                 "till.wait.mean": summary["differences"][0]["metrics"]["till.wait.mean"],
@@ -836,7 +853,8 @@ def test_two_scenarios_that_cannot_be_told_apart() -> None:
     unseparated(summary, "exit.cycle_time.mean", 40.0)
     found = [item for item in find(summary, model) if "cannot be told apart" in item.text]
     assert found[0].text == (
-        "now and slower cannot be told apart on exit.cycle_time.mean and till.wait.mean yet."
+        "now and slower cannot be told apart on the average time in the system at exit and the "
+        "average wait at till yet."
     )
 
 
@@ -1285,12 +1303,16 @@ def test_same_input_same_findings_in_a_fixed_order() -> None:
 
 def test_the_order_is_optimization_then_unstable_then_each_scenario() -> None:
     summary, model = read_run("unstable_fires")
-    assert rules_of(find(summary, model)) == ["unstable", "bottleneck"]
+    assert rules_of(find(summary, model)) == ["answer", "unstable", "bottleneck"]
     summary, model = read_run("not_enough_runs_scenarios")
     unseparated(summary, "till.wait.mean", 40.0)
     found = find(summary, model)
     assert [(item.rule, item.scenario) for item in found] == [
+        ("answer", "now"),
+        ("answer", "slower"),
+        ("busiest", "now"),
         ("not_enough_runs", "now"),
+        ("busiest", "slower"),
         ("not_enough_runs", "slower"),
         ("not_enough_runs", "slower"),
     ]
@@ -1422,7 +1444,12 @@ def test_a_pool_without_a_utilization_is_not_judged() -> None:
 
 def test_pool_use_comes_after_idle_capacity() -> None:
     summary, model = read_run("pool_use_fires")
-    assert rules_of(find(summary, model)) == ["idle_capacity", "pool_use", "not_enough_runs"]
+    assert rules_of(find(summary, model)) == [
+        "answer",
+        "idle_capacity",
+        "pool_use",
+        "not_enough_runs",
+    ]
 
 
 def test_the_bottleneck_is_the_station_that_works_most_not_a_blocked_one() -> None:

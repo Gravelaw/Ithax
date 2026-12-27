@@ -132,9 +132,7 @@ test("a chain opens as an outline, read-only, and runs", async ({ page, service 
   const told = await page.locator(".headline-card").innerText();
   await page.getByRole("navigation").getByRole("button", { name: "Model", exact: true }).click();
   const answer = page.locator(".answer-card");
-  await expect(answer.getByRole("heading")).toHaveText(
-    told.startsWith("No finding") ? "Nothing stands out." : told,
-  );
+  await expect(answer.getByRole("heading")).toHaveText(told);
   await answer.getByRole("button", { name: "Hide the run" }).click();
   await expect(answer.getByRole("button", { name: "Show the last run" })).toBeFocused();
 

@@ -11,6 +11,7 @@ from ithax.templates.package import (
     TEMPLATE_ISSUE,
     PackageResult,
     TemplatePackage,
+    key_measure,
     load_package,
     package_folders,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "PackageResult",
     "TemplatePackage",
     "judge",
+    "key_measure",
     "load_package",
     "package_folders",
     "parse_lesson",

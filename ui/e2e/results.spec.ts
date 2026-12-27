@@ -139,7 +139,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   expect(chartChunks).toEqual([]);
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toHaveText(
-    "No finding rule fired at the thresholds in Settings.",
+    "An item spends 5.96 min in the system on average. till is busy 75% of the time.",
   );
   await expect(page.locator(".chart svg").first()).toBeAttached();
   expect(chartChunks).toHaveLength(1);
@@ -234,11 +234,11 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
   const findings = page.getByRole("list", { name: "Findings" }).getByRole("listitem");
-  await expect(findings).toHaveCount(2);
-  await expect(findings.nth(0)).toContainText("Bottleneck");
-  await expect(findings.nth(0)).toContainText("weld is the bottleneck: busy 90% of the time");
-  await expect(findings.nth(1)).toContainText("Not enough runs");
-  await expect(findings.nth(1)).toContainText("15.7 min plus or minus 2.09 min");
+  await expect(findings).toHaveCount(3);
+  await expect(findings.nth(1)).toContainText("Bottleneck");
+  await expect(findings.nth(1)).toContainText("weld is the bottleneck: busy 90% of the time");
+  await expect(findings.nth(2)).toContainText("Not enough runs");
+  await expect(findings.nth(2)).toContainText("15.7 min plus or minus 2.09 min");
   await expect(page.locator(".headline-card")).toContainText("weld is the bottleneck");
   const before = await page.evaluate(() => {
     const list = document.querySelector(".findings");
