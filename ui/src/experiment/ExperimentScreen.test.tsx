@@ -208,6 +208,18 @@ describe("the run settings of an experiment", () => {
     );
   });
 
+  it("says what the results cover on the clock, for a model with shifts", async () => {
+    const model = coffeeShop();
+    model.experiments = [{ id: "base", length: "30 h", warmup: "6 h" }];
+    model.components?.push({ id: "rota", type: "schedule", params: { target: "till" } });
+    const { toolbar } = renderScreen(model);
+    expect(await screen.findByRole("heading", { name: "base" })).toBeVisible();
+    await settled(toolbar);
+    expect(box("Run length")).toHaveAccessibleDescription(
+      /On the clock: results from day 1, 6:00 to day 2, 6:00$/,
+    );
+  });
+
   it("shows a time of another form as text, and the service's issues at the field", async () => {
     const model = coffeeShop();
     model.experiments = [{ id: "base", length: "8 hours", replications: 1 }];

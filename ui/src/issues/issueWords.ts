@@ -626,6 +626,18 @@ const SENTENCES: Readonly<Record<string, Write>> = {
       hint: `Clear the Queue capacity of ${after}, so that items can always wait there, or raise the Capacity of ${value}${more}${shifts === undefined ? "" : ", and that of its shifts"}.`,
     };
   },
+  W214: ({ owner, issue }) => {
+    const found = / over (\S+ [a-z]+).*? but (.*) repeats every (\S+ [a-z]+):/.exec(issue.message);
+    const length = /to (\S+ [a-z]+),/.exec(issue.hint ?? "")?.[1];
+    if (found === null || length === undefined) return null;
+    const [, over, what = "", every] = found;
+    const name = /'([^']*)'$/.exec(what)?.[1];
+    const who = what.startsWith("schedule") ? `the shifts of ${name}` : `the arrivals at ${name}`;
+    return {
+      text: `The results of ${owner} cover ${over}, but ${who} repeat every ${every}, so some hours count more often than others.`,
+      hint: `Set the Run length to ${length}, so that every hour counts equally.`,
+    };
+  },
   W211: () => ({
     text: "Other plans are just as good; this is one of them.",
     hint: "To prefer one, add a small cost or a limit that tells them apart.",

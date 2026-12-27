@@ -1,7 +1,7 @@
 /**
  * The Experiment screen against a real service (AKS-120; the AKS-121 gate).
  *
- * A Process project made on Home has the `base` experiment of a new project (8 h, 0 s, 30
+ * A Process project made on Home has the `base` experiment of a new project (24 h, 0 s, 30
  * repeat runs). Set by pointer on the Experiment screen (pickers, and typing into fields
  * that are committed by clicking elsewhere), the coffee shop's `base` experiment (210 h,
  * 10 h warm-up, so 200 h measured, 30 replications, seed 12345) is saved equal to `examples/coffee_shop.json`'s

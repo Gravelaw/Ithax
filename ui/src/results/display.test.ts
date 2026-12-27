@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clockText,
+  clockValue,
   confidenceText,
   dateText,
   dayTimeText,
@@ -12,6 +13,7 @@ import {
   meanText,
   metricWords,
   noiseAmong,
+  onDay,
   percent,
   planNumber,
   quantity,
@@ -270,4 +272,30 @@ it.each([
 ])("a time of day typed as %s is %s in the file, shown as %s", (typed, written, text) => {
   expect(dayTimeValue(typed)).toBe(written);
   expect(dayTimeText(written)).toBe(text);
+});
+
+describe("clockValue", () => {
+  it.each([
+    ["8", "8 h"],
+    ["08:00", "8 h"],
+    ["8:30", "510 min"],
+    ["24:00", "24 h"],
+    ["0:00", "0 h"],
+    ["day 2, 8:00", "32 h"],
+    ["Day 2 8:30", "1950 min"],
+    // The service says what is wrong with anything else.
+    ["8 h", "8 h"],
+    ["0830", "0830"],
+    ["8:60", "8:60"],
+    ["day 0, 8:00", "day 0, 8:00"],
+    ["", ""],
+  ])("reads %j as %j", (typed, written) => {
+    expect(clockValue(typed)).toBe(written);
+  });
+});
+
+describe("onDay", () => {
+  it("rounds to a whole minute", () => {
+    expect(onDay(86_400 + 90)).toBe("day 2, 0:02");
+  });
 });

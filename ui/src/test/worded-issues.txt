@@ -496,6 +496,12 @@ W213 /components/1/params/pool
 W206 /components/5/params/shifts
   service: The 'capacity' of 'clerk' is 2, but the 'shifts' of schedule 'rota' put at most 1 to work, so the rest never work.
   screen:  The shifts of rota never put every unit to work. Raise their capacity, or lower that of the block they are for.
+W214 /experiments/0/length
+  service: The 'length' of experiment 'base' gives results over 10 h after its 'warmup', but schedule 'rota' repeats every 8 h: some of its hours count more often than others.
+  screen:  The results of base cover 10 h, but the shifts of rota repeat every 8 h, so some hours count more often than others. Set the Run length to 17 h, so that every hour counts equally.
+W214 /experiments/0/length
+  service: The 'length' of experiment 'base' gives results over 11 h, but the 'arrival_rate' of 'arrivals' repeats every 1 d: some of its hours count more often than others.
+  screen:  The results of base cover 11 h, but the arrivals at arrivals repeat every 1 d, so some hours count more often than others. Set the Run length to 1 d, so that every hour counts equally.
 E550 /components
   service: There is nothing to plan yet: 'components' needs a depot, a stop and a vehicle.
   screen:  There is nothing to plan yet: add a depot, a stop and a vehicle.

@@ -438,3 +438,24 @@ export function dayTimeValue(typed: string): string {
   const [, hours, minutes] = /^(\d{1,9}):([0-5]\d)$/.exec(typed) ?? [];
   return hours === undefined ? typed : `${Number(hours) * 60 + Number(minutes)} min`;
 }
+
+/** Seconds of a day. */
+export const DAY = 86_400;
+
+/** A time of a run on the clock, "day 2, 8:00". One that `ends` something at midnight ends the
+ * day before it, "day 1, 24:00". */
+export function onDay(seconds: number, ends = false): string {
+  const isMidnight = ends && seconds > 0 && seconds % DAY === 0;
+  const day = Math.floor(seconds / DAY) - (isMidnight ? 1 : 0);
+  return `day ${day + 1}, ${dayTime(seconds - day * DAY)}`;
+}
+
+/** What the model file takes for a typed time of day: "8 h" for "8:00" or "8", "510 min" for
+ * "8:30", "32 h" for "day 2, 8:00". Anything else stays as typed. */
+export function clockValue(typed: string): string {
+  const [, day = "1", hours, minutes = "00"] =
+    /^(?:day ([1-9]\d{0,3}),? )?(\d{1,3})(?::([0-5]\d))?$/i.exec(typed.trim()) ?? [];
+  if (hours === undefined) return typed;
+  const whole = (Number(day) - 1) * 24 + Number(hours);
+  return minutes === "00" ? `${whole} h` : `${whole * 60 + Number(minutes)} min`;
+}

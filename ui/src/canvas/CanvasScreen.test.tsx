@@ -1218,6 +1218,18 @@ describe("the properties panel", () => {
     await user.click(screen.getByRole("button", { name: "Remove shift 2" }));
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }]);
+    // Its times are times of day (issue 823).
+    const start = () => within(first).getByRole("textbox", { name: "Start" });
+    expect(start()).toHaveAttribute("placeholder", "8:00");
+    await user.type(start(), "6{Enter}");
+    await settled(toolbar);
+    expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2, start: "6 h" }]);
+    expect(start()).toHaveValue("6:00");
+    // One that repeats after no whole days goes by the time from its own start.
+    await user.type(screen.getByRole("textbox", { name: /^Period/ }), "8{Enter}");
+    await settled(toolbar);
+    expect(start()).toHaveValue("6");
+    expect(within(first).getByRole("combobox", { name: /^Unit of Start/ })).toHaveValue("h");
   });
   it("ticks a failure's per-unit box, and unticks it to clear it", async () => {
     const model = coffeeShop();
