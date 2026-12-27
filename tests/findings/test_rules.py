@@ -929,6 +929,17 @@ def without_ruled_out(run: Run) -> Run:
     return run
 
 
+def test_a_ruled_out_setting_better_by_chance_does_not_hide_one_that_is_clearly_better() -> None:
+    """Review of #824: those within chance are left out before the best of the rest is taken."""
+    run = read_run("optimization_result_fires")
+    ruled_out = [item for item in run[0]["search"]["candidates"][1:] if not item["feasible"]]
+    best = min(ruled_out, key=lambda item: item["metrics"]["till.wait.mean"]["mean"])
+    best["metrics"]["till.wait.mean"]["half_width"] = 1000.0
+    text = search_finding(run[0], run).text
+    assert "came from tills = 5" not in text
+    assert "A better value of" in text
+
+
 def test_optimization_result_of_a_search() -> None:
     run = read_run("optimization_result_fires")
     summary = run[0]

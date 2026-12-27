@@ -1229,28 +1229,30 @@ def _ruled_out_text(
     being the answer (#824): without this sentence the answer reads as the best there is."""
     metric, after = search["objective"]["metric"], search["objective"]["after"]
     sign = 1 if _search_sense(summary, model) == "minimize" else -1
-    values = [
-        (sign * mean, at)
-        for at, candidate in enumerate(search["candidates"])
-        if at > 0
-        and not candidate["feasible"]
-        and (mean := candidate["metrics"].get(metric, {}).get("mean")) is not None
-    ]
-    if after is None or not values:
+    if after is None:
         return ""
-    value, at = min(values)
-    candidate = search["candidates"][at]
-    measured = [candidate] + [
-        item for item in search["candidates"] if item["set"] == search["best"]["set"]
-    ]
-    chance = sum(item["metrics"][metric]["half_width"] or 0.0 for item in measured)
-    if value + chance >= sign * after:  # no better, or perhaps by chance alone
+    chosen = sum(
+        item["metrics"][metric]["half_width"] or 0.0
+        for item in search["candidates"]
+        if item["set"] == search["best"]["set"]
+    )
+    better = []
+    for at, candidate in enumerate(search["candidates"]):
+        found = candidate["metrics"].get(metric, {})
+        if at == 0 or candidate["feasible"] or found.get("mean") is None:
+            continue
+        # Better by more than chance alone may make it.
+        if sign * found["mean"] + chosen + (found["half_width"] or 0.0) < sign * after:
+            better.append((sign * found["mean"], at))
+    if not better:
         return ""
+    candidate = search["candidates"][min(better)[1]]
+    found = candidate["metrics"][metric]
     broken = _broken_limits(candidate, model, units)
     if not broken:
         return ""
     rules = "; ".join(f"{rule}, and there it was {reached}" for rule, reached in broken)
-    shown = units.text(metric, sign * value, candidate["metrics"][metric]["unit"])
+    shown = units.text(metric, found["mean"], found["unit"])
     return (
         f" A better value of {metric_phrase(metric)}, {shown}, came from "
         f"{_settings_text(candidate['set'], model)}, which breaks a limit: {rules}."
