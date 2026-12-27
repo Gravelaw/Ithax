@@ -426,9 +426,12 @@ const WRITTEN_TIME = /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)? (?:s|min|h|d)$/
  * time, or no whole number of minutes. */
 export function dayTimeText(written: string): string {
   const seconds = WRITTEN_TIME.test(written) ? timeSeconds(written) : null;
-  if (seconds === null) return written;
-  const minutes = Math.round(seconds / 60);
-  return Math.abs(seconds - minutes * 60) < 1e-6 ? dayTime(minutes * 60) : written;
+  return seconds !== null && isWholeMinutes(seconds) ? dayTime(seconds) : written;
+}
+
+/** Whether a time is whole minutes, as 8.2 h is, though a float holds it a little off. */
+export function isWholeMinutes(seconds: number): boolean {
+  return Math.abs(seconds - Math.round(seconds / 60) * 60) < 1e-6;
 }
 
 /** What the model file takes for a typed time of day: "485 min" for "8:05", and "8 h" for "8".

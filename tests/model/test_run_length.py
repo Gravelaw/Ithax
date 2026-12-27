@@ -29,14 +29,15 @@ def rota(document: dict[str, Any], *shifts: tuple[str, str, int], **others: Any)
     return document
 
 
+def rates(*pieces: tuple[str, str, str], **others: Any) -> dict[str, Any]:
+    table = [{"start": start, "end": end, "rate": rate} for start, end, rate in pieces]
+    return {"arrival_rate": {"pieces": table, **others}}
+
+
 def rated(document: dict[str, Any], *pieces: tuple[str, str, str], **others: Any) -> dict[str, Any]:
     """The desk without a rota, and with arrivals that change over the day."""
     del document["components"][ROTA]
-    table = {
-        "pieces": [{"start": start, "end": end, "rate": rate} for start, end, rate in pieces],
-        **others,
-    }
-    document["components"][CALLS]["params"] = {"arrival_rate": table}
+    document["components"][CALLS]["params"] = rates(*pieces, **others)
     return document
 
 
@@ -77,9 +78,26 @@ def test_whole_days_are_silent_wherever_they_start(length: str, warmup: str) -> 
 @pytest.mark.parametrize(
     ("length", "warmup"), [("22 h", "0 s"), ("22 h", "6 h"), ("46 h", "2 h"), ("30 h", "4 h")]
 )
-def test_leaving_out_hours_off_shift_is_silent(length: str, warmup: str) -> None:
-    """The run starts or ends within the night, so each shift counts whole and as often."""
-    assert warned(desk(length, warmup)) == []
+def test_leaving_out_hours_in_which_all_is_closed_is_silent(length: str, warmup: str) -> None:
+    """The run starts or ends within the night, when nobody works and nobody calls."""
+    document = desk(length, warmup)
+    pieces = ("6 h", "9 h", "8 1/h"), ("9 h", "21 h", "4 1/h")
+    document["components"][CALLS]["params"] = rates(*pieces)
+    assert warned(document) == []
+    # Calls that go on through the night wait for the morning, so the nights count too.
+    document["components"][CALLS]["params"] = rates(
+        *pieces, ("0 h", "5 h", "1 1/h"), ("22 h", "24 h", "1 1/h")
+    )
+    assert len(warned(document)) == 1
+    assert len(warned(desk(length, warmup))) == 1
+    # And nor is the model closed with a second source that never stops.
+    document["components"][CALLS]["params"] = rates(*pieces)
+    always = {"interarrival": {"dist": "constant", "value": "1 h"}}
+    document["components"].append({"id": "mail", "type": "source", "params": always})
+    document["connections"].append({"from": "mail.out", "to": "desk.in"})
+    assert len(warned(document)) == 1
+    document["components"][-1]["params"] = rates(("0 h", "24 h", "1 1/h"))
+    assert len(warned(document)) == 1
 
 
 @pytest.mark.parametrize(
@@ -116,7 +134,7 @@ def test_arrivals_that_change_over_the_day_count_too() -> None:
     assert warned(rated(desk("8 h", "0 s"), ("0 h", "24 h", "4 1/h"))) == []
 
 
-def test_two_repeats_are_covered_together_where_a_year_holds_both() -> None:
+def test_two_repeats_are_covered_together_where_a_year_can_hold_both() -> None:
     pieces = (("0 h", "1 h", "4 1/h"), ("1 h", "10 h", "1 1/h"))
     both = desk("24 h", "0 s")
     shifts = both["components"][ROTA]
@@ -124,7 +142,26 @@ def test_two_repeats_are_covered_together_where_a_year_holds_both() -> None:
     both["components"].append(shifts)
     assert warned(both) == to("5 d")
     both["components"][CALLS]["params"]["arrival_rate"]["period"] = "10.0001 h"
-    assert warned(both) == to("108001.08 s")
+    assert [hint for _, hint in warned(both)] == [
+        "Set 'length' to 108001.08 s to cover whole repeats of it; no length of up to a year does "
+        "so for everything in the model that repeats."
+    ]
+
+
+@pytest.mark.parametrize(("length", "warmup"), [("24.001 h", "0.001 h"), ("86400.1 s", "0.1 s")])
+def test_a_day_is_whole_though_a_float_rounds_its_ends(length: str, warmup: str) -> None:
+    assert warned(desk(length, warmup)) == []
+
+
+@pytest.mark.parametrize(
+    ("length", "warmup", "period"),
+    [("1e308 s", "0 s", "9.5e307 s"), ("1.7e308 s", "1e308 s", "9e307 s")],
+)
+def test_a_length_beyond_the_floats_is_not_given(length: str, warmup: str, period: str) -> None:
+    document = rota(desk(length, warmup), ("0 s", "8e307 s", 2), period=period)
+    assert [hint for _, hint in warned(document)] == [
+        "Give a 'length' that covers whole repeats of it."
+    ]
 
 
 def test_each_experiment_is_checked_with_its_own_scenarios() -> None:

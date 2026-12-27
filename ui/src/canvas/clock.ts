@@ -3,7 +3,7 @@
  * a shift from "8 h" to "16 h" reads and is typed "8:00" to "16:00".
  */
 import type { Component, Model } from "../api/types";
-import { clockValue, DAY, dayTime, onDay, timeSeconds } from "../results/display";
+import { clockValue, DAY, dayTime, isWholeMinutes, onDay, timeSeconds } from "../results/display";
 import { components, valueAt } from "./model";
 import { own } from "./own";
 
@@ -26,7 +26,7 @@ function clockOf(days: number, ends: boolean): Clock {
     example: days > 1 ? "day 1, 8:00" : "8:00",
     text: (written) => {
       const seconds = timeSeconds(written);
-      if (seconds === null || seconds < 0 || seconds % 60 !== 0) return written;
+      if (seconds === null || seconds < 0 || !isWholeMinutes(seconds)) return written;
       return days > 1 ? onDay(seconds, ends) : dayTime(seconds);
     },
     value: clockValue,

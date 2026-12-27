@@ -19,6 +19,7 @@ describe("clockAt", () => {
       ["510 min", "8:30"],
       ["1 d", "24:00"],
       ["30 h", "30:00"],
+      ["8.2 h", "8:12"],
     ] as const) {
       expect(clock?.text(written)).toBe(text);
       expect(clock?.text(clockValue(text))).toBe(text);
