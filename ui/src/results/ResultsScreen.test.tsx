@@ -1426,11 +1426,14 @@ describe("another run beside the one shown (issue 800)", () => {
 
   it("sets the answers of two models solved once side by side (issue 604)", async () => {
     const answer = (depot: string) => ({ model: "D", status: "feasible", depot, objective: 4 });
-    const fake = other(answer("west"), [], { experiment_id: null }).answer("GET /v1/runs/before/summary", {
-      summary: answer("east"),
-      findings: [],
-      issues: [],
-    });
+    const fake = other(answer("west"), [], { experiment_id: null }).answer(
+      "GET /v1/runs/before/summary",
+      {
+        summary: answer("east"),
+        findings: [],
+        issues: [],
+      },
+    );
     await pick(fake);
     const table = await screen.findByRole("table", { name: "The answers of the two runs" });
     expect(within(table).getByRole("row", { name: /^depot/ })).toHaveTextContent("depotwesteast");
