@@ -1,6 +1,7 @@
 /** What is to fill in and what is wrong (spec 3 "To fill in"; issue 600, checks 1, 3, 4 and 5). */
 import { describe, expect, it } from "vitest";
 import type { ComponentType, Issue, Model } from "../api/types";
+import { foundIn } from "../issues/issueWords";
 import types from "../test/component-types.json";
 import worded from "../test/worded-issues.json";
 import {
@@ -8,9 +9,9 @@ import {
   countsText,
   isToFillIn,
   isTried,
-  KEYED_BY_ROUTES,
   listed,
   RunTried,
+  TABLES,
   unsetText,
 } from "./toFillIn";
 
@@ -35,6 +36,7 @@ const line = {
     block("till", "server", { capacity: 0 }),
     block("split", "branch", { routes: ["a", "b"], rule: "probability", weights: { a: 1 } }),
     block("rota", "schedule", { shifts: [{}] }),
+    block("depot", "depot", { distance_to: { north: "3 km" }, time_to: {} }),
   ],
 } as unknown as Model;
 const plan = (variables: unknown[], constraints: unknown[] = []) =>
@@ -54,6 +56,7 @@ describe("what is to fill in", () => {
     ["a value that is there", "/components/1/params/capacity", "E122"],
     ["a route with no weight", "/components/2/params/weights/b", "E122"],
     ["a distribution's value out of range", "/components/0/params/interarrival/dist", "E160"],
+    ["a way with no time", "/components/4/params/time_to/north", "E122"],
     ["a key of the model itself", "/experiments", "E100"],
   ])("is not %s", (_, path, code) => {
     expect(isToFillIn(issue(path, code), line)).toBe(false);
@@ -63,7 +66,9 @@ describe("what is to fill in", () => {
     const keyed = Object.values(types as unknown as Record<string, ComponentType>).flatMap(
       ({ settings }) => settings.flatMap((one) => (one.keyed_by ? [one.name] : [])),
     );
-    expect(new Set(keyed)).toEqual(KEYED_BY_ROUTES);
+    expect(keyed.length).toBeGreaterThan(0);
+    // The ways between places of a routing model are tables too, keyed by the model's own items.
+    expect(new Set([...keyed, "distance_to", "time_to"])).toEqual(TABLES);
   });
 
   it("tells the service's own issues apart", () => {
@@ -95,6 +100,13 @@ describe("a plan", () => {
     expect(listed([limit], model)).toEqual([limit]);
     expect(isToFillIn(limit, model)).toBe(true);
     expect(unsetText([limit])).toBe("1 limit");
+    expect(unsetText([empty, limit])).toBe("1 limit");
+    expect(unsetText([empty])).toBe("1 decision");
+  });
+
+  it("does not list a lack of decisions once there is one, while that is checked", () => {
+    foundIn(plan([]), [empty]);
+    expect(listed([empty], plan([{ id: "x" }]))).toEqual([]);
   });
 });
 
@@ -102,6 +114,20 @@ describe("after a press of Run", () => {
   const service = issue("/components/1/params/service", "E122");
   const mean = issue("/components/0/params/interarrival/mean", "E160");
   const wrong = issue("/components/1/params/capacity");
+
+  it("stays with a block that is renamed", () => {
+    const tried = new RunTried();
+    tried.press([service], line);
+    const renamed = structuredClone(line);
+    Object.assign(renamed.components?.[1] ?? {}, { id: "counter" });
+    expect(tried.mark([service], renamed).some(isTried)).toBe(true);
+    expect(tried.mark([service], renamed).some(isTried)).toBe(true);
+    // Another block in the place of one that is still there is not it.
+    const swapped = { ...line, components: [...(line.components ?? [])] } as Model;
+    swapped.components?.splice(1, 0, block("new", "server") as never);
+    tried.press([service], line);
+    expect(tried.mark([service], swapped).some(isTried)).toBe(false);
+  });
 
   it("shows what was to fill in as errors until it is filled in, and nothing newer", () => {
     const tried = new RunTried();
@@ -147,5 +173,8 @@ describe("the counts", () => {
     expect(countsText([...many, rest("E199", "error")], null)).toBe("At least 5,873 errors");
     // Two keys the file lacks are both at the whole file, and nothing is left out.
     expect(countsText([rest("E100", "error"), rest("E100", "error")], null)).toBe("2 errors");
+    // What ends a cut list is no error beside what is only to fill in.
+    const unset = issue("/components/1/params/service", "E122");
+    expect(countsText([unset, rest("E199", "error")], line)).toBe("At least 1 to fill in");
   });
 });

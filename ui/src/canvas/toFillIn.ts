@@ -14,14 +14,20 @@ import { valueAt } from "./model";
 
 export const TO_FILL_IN = "To fill in";
 
-/** The settings with an entry for each route of a branch: one that lacks a route's is wrong. */
-export const KEYED_BY_ROUTES: ReadonlySet<string> = new Set(["weights", "matches"]);
+/** The settings with an entry for each route of a branch, or for each place that a depot or a
+ * customer has a way to: a table that was given and lacks an entry is wrong. */
+export const TABLES: ReadonlySet<string> = new Set([
+  "weights",
+  "matches",
+  "distance_to",
+  "time_to",
+]);
 
 /** A setting of a block, or a required key of one, that the file does not hold. */
 function isAbsent(parts: readonly string[], model: Model): boolean {
   const [list, , part, setting = "", key] = parts;
   if (list !== "components" || part !== "params" || setting === "") return false;
-  if (KEYED_BY_ROUTES.has(setting) && key !== undefined) return false;
+  if (TABLES.has(setting) && key !== undefined) return false;
   return valueAt(model, parts) === undefined;
 }
 
@@ -55,9 +61,12 @@ export function byLook(issues: readonly Issue[], model: Model | null): Record<Lo
   return found;
 }
 
-/** "3 settings", or "1 limit" of a plan. */
+/** "3 settings", or "1 limit" or "1 decision" of a plan. */
 export function unsetText(unset: readonly Issue[]): string {
-  return plural(unset.length, unset.every(({ code }) => code === "E179") ? "limit" : "setting");
+  const limits = unset.filter(({ code, path }) => code === "E179" && path !== "/variables");
+  if (limits.length > 0) return plural(limits.length, "limit");
+  const isPlan = unset.some(({ code }) => code === "E179");
+  return plural(unset.length, isPlan ? "decision" : "setting");
 }
 
 /** Whether the last issue counts others that are not listed (spec 1 "Validation": E199, W205,
@@ -75,11 +84,14 @@ export function issueCounts(
   model: Model | null,
 ): { errors: number; warnings: number; unset: number; atLeast: boolean } {
   const { error, warning, unset } = byLook(issues, model);
+  const atLeast = moreThanListed(issues);
+  // The issue that ends a cut list is no error of the model beside what is only to fill in.
+  const isOnlyCut = atLeast && unset.length > 0 && error.length === 1 && error[0]?.path === "";
   return {
-    errors: error.length,
+    errors: isOnlyCut ? 0 : error.length,
     warnings: warning.length,
     unset: unset.length,
-    atLeast: moreThanListed(issues),
+    atLeast,
   };
 }
 
@@ -100,36 +112,58 @@ const TRIED = new WeakSet<Issue>();
 export const isTried = (issue: Issue): boolean => TRIED.has(issue);
 
 /** What an issue is about, by names, which stay as others are added and removed. */
-function keyOf(issue: Issue, model: Model | null): string {
+interface About {
+  path: string;
+  id: string | null;
+  rest: string;
+}
+
+function aboutOf(issue: Issue, model: Model | null): About {
   const [list = "", index = "", ...rest] = partsOf(issue.path);
   const id = valueAt(model, [list, index, "id"]);
-  return JSON.stringify([list, typeof id === "string" ? id : index, ...rest]);
+  return {
+    path: issue.path,
+    id: typeof id === "string" ? id : null,
+    rest: JSON.stringify([list, ...rest]),
+  };
+}
+
+/** Whether the model's list that `path` is in has an entry called `id`. */
+function has(model: Model | null, path: string, id: string | null): boolean {
+  const entries = valueAt(model, partsOf(path).slice(0, 1));
+  return Array.isArray(entries) && entries.some((one) => valueAt(one, ["id"]) === id);
 }
 
 /** What was to fill in when Run was pressed: one for each session. */
 export class RunTried {
-  private keys: ReadonlySet<string> = new Set();
+  private pressed: readonly About[] = [];
 
   /** Run was pressed: the issues, to be shown again with the look of errors. */
   press(issues: readonly Issue[], model: Model | null): Issue[] {
-    const { unset } = byLook(issues, model);
-    this.keys = new Set(unset.map((issue) => keyOf(issue, model)));
+    this.pressed = byLook(issues, model).unset.map((issue) => aboutOf(issue, model));
     return this.mark(issues, model);
   }
 
   /** The issues of a new validation. One that is filled in is forgotten. */
   mark(issues: readonly Issue[], model: Model | null): Issue[] {
-    const left = new Set<string>();
+    const left: About[] = [];
     const marked = issues.map((issue) => {
-      const key = isToFillIn(issue, model) ? keyOf(issue, model) : null;
-      if (key === null || !this.keys.has(key)) return issue;
-      left.add(key);
+      if (this.pressed.length === 0 || !isToFillIn(issue, model)) return issue;
+      const now = aboutOf(issue, model);
+      const isPressed = this.pressed.some(
+        ({ path, id, rest }) =>
+          rest === now.rest &&
+          // Its own name, or the same place when that name has gone: it was renamed.
+          (id === now.id || (path === now.path && !has(model, path, id))),
+      );
+      if (!isPressed) return issue;
+      left.push(now);
       // A copy, so that what shows it is drawn again.
       const [copy = issue] = foundIn(modelOf(issue) ?? model, [{ ...issue }]);
       TRIED.add(copy);
       return copy;
     });
-    this.keys = left;
+    this.pressed = left;
     return marked;
   }
 }
@@ -139,8 +173,11 @@ export function hasNoDecisions(model: Model | null): boolean {
   return Array.isArray(model?.variables) && model.variables.length === 0;
 }
 
-/** The issues that a screen lists: none that an empty plan's guide stands for. */
+/** The issues that a screen lists: none that an empty plan's guide stands for. They are of the
+ * model that was checked, which had no decision yet for a moment after the first is added. */
 export function listed(issues: Issue[], model: Model | null): Issue[] {
-  if (!hasNoDecisions(model)) return issues;
-  return issues.filter((issue) => !isToFillIn(issue, model) || isTried(issue));
+  return issues.filter(
+    (issue) =>
+      isTried(issue) || !hasNoDecisions(modelOf(issue) ?? model) || !isToFillIn(issue, model),
+  );
 }

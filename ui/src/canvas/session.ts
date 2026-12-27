@@ -508,6 +508,20 @@ export class CanvasSession {
     this.set({ issues: this.tried.press(this.state.issues, this.state.model) });
   }
 
+  private isFirstWanted = false;
+
+  /** The Model screen is to open at the first setting to fill in (`takeFirst`). */
+  wantFirst(): void {
+    this.isFirstWanted = true;
+  }
+
+  /** Whether it was asked to, once. */
+  takeFirst(): boolean {
+    const isWanted = this.isFirstWanted;
+    this.isFirstWanted = false;
+    return isWanted;
+  }
+
   /** The issues of the last validation. */
   private found(issues: Issue[]): void {
     const { model } = this.state;

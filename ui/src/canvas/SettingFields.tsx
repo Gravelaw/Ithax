@@ -129,7 +129,7 @@ export function FieldIssues({
 }
 
 /** The id of the mark beside the control `id`, which describes it. */
-const unsetId = (id: string) => `${id}-unset`;
+export const unsetId = (id: string) => `${id}-unset`;
 
 /** What a control says of its issues: that it is wrong, or needed and not yet set. */
 export function saidOf(

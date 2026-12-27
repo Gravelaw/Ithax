@@ -1089,9 +1089,7 @@ export function GraphCanvas({
   const chooseProblem = (issue: Issue, component: string | null) => {
     if (component !== null && components(model).some((item) => item.id === component)) {
       centreOn(component);
-      // The kind of a distribution is chosen in the field of the whole.
-      const setting = issueSetting(issue)?.replace(/\/dist$/, "");
-      reveal(setting === undefined ? undefined : `${fieldOf(component, [])}${setting}`);
+      reveal();
     } else if (issue.path.startsWith("/experiments")) {
       onGo({ screen: "experiment", projectId: project.id });
     } else {
@@ -1107,8 +1105,17 @@ export function GraphCanvas({
     const [first] = byLook(state.issues, model).unset;
     const component = first === undefined ? null : issueComponent(first, model);
     if (first === undefined || component === null) return;
-    chooseProblem(first, component);
+    centreOn(component);
+    // The kind of a distribution is chosen in the field of the whole.
+    const setting = issueSetting(first)?.replace(/\/dist$/, "") ?? "";
+    reveal(`${fieldOf(component, [])}${setting}`);
   };
+
+  // Asked for on another screen, whose Run waits for it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the drawing is ready
+  useEffect(() => {
+    if (fitted && session.takeFirst()) toFirst();
+  }, [fitted, session]);
 
   /** A row of the changes list selects its block, when the change is a block's. */
   const showChange = (item: Change) => {

@@ -18,7 +18,8 @@ import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import { type Change, changeKind } from "../../review";
 import type { RowKeys } from "../../rows";
-import { CommitInput, FieldIssues, saidOf } from "../../SettingFields";
+import { CommitInput, FieldIssues, saidOf, unsetId } from "../../SettingFields";
+import { isToFillIn } from "../../toFillIn";
 import { type FieldName, type PlanRows, planField } from "../../waiting";
 import {
   addDecision,
@@ -192,6 +193,7 @@ function Cell({
   edits,
   mono = true,
   blank,
+  asked,
 }: Place & {
   ctx: PlanContext;
   path: string;
@@ -200,6 +202,8 @@ function Cell({
   mono?: boolean;
   /** What an empty cell means, shown in it. */
   blank?: string;
+  /** The id of a mark that this cell answers too: a limit that counts no decision yet. */
+  asked?: string | undefined;
 }) {
   const id = `plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`;
   const issues = at(ctx.issues, path);
@@ -217,7 +221,7 @@ function Cell({
         mono={mono}
         {...(blank === undefined ? {} : { placeholder: blank })}
         readOnly={ctx.readOnly}
-        said={saidOf(id, issues, ctx.model)}
+        said={saidOf(id, issues, ctx.model, asked)}
         keeps={field}
         onCommit={(typed) =>
           ctx.commit(field, typed, stepName(undo, typed), rows, (model, at) =>
@@ -671,6 +675,7 @@ function LimitRow({
   const id = text(item.id);
   const base = `/constraints/${index}`;
   const linear = linearOf(item);
+  const isAsked = at(ctx.issues, `${base}/linear`).some((issue) => isToFillIn(issue, ctx.model));
   const fields = [
     `${base}/id`,
     `${base}/op`,
@@ -700,6 +705,7 @@ function LimitRow({
               path={`${base}/linear${pointer([name])}`}
               label={`Coefficient of ${name} in ${id}`}
               value={own(linear, name)}
+              asked={isAsked ? unsetId(base) : undefined}
               rows={{ constraints: index, variables: decision }}
               undo={`set ${name} in ${id}`}
               edits={(model, value, at) =>
@@ -759,7 +765,7 @@ function LimitRow({
       {besides(ctx.issues, base, fields).length > 0 ? (
         <tr>
           <td colSpan={decisions.length + (ctx.readsAs ? 6 : 5)}>
-            <FieldIssues issues={besides(ctx.issues, base, fields)} />
+            <FieldIssues issues={besides(ctx.issues, base, fields)} of={base} />
           </td>
         </tr>
       ) : null}

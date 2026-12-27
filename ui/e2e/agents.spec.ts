@@ -180,6 +180,29 @@ test("a state is moved under its own name, and joins no transition to itself", a
   await expect(page.getByRole("button", { name: "Undo: move recovered" })).toBeVisible();
 });
 
+test("the reason Run waits leads to how many start in a new state (#600)", async ({
+  page,
+  service,
+}) => {
+  await openEmpty(page, service, epidemic());
+  await palette(page, "Population").focus();
+  await page.keyboard.press("Enter");
+  const people = node(page, "population_1");
+  await expect(people).toBeVisible();
+  await saved(page);
+  await people.click({ position: { x: 20, y: 12 } });
+  const count = page.locator(".side-panel").getByRole("textbox", { name: /^Count/ });
+  await count.fill("1000");
+  await count.press("Enter");
+  await saved(page);
+  await people.getByRole("button", { name: "Add state" }).click();
+  await saved(page);
+  await page.getByRole("button", { name: /to fill in before you can run/ }).click();
+  const states = page.locator(".side-panel .ag-states");
+  await expect(states).toBeFocused();
+  await expect(states).toHaveAccessibleDescription("To fill in");
+});
+
 test("the template is built by pointer, and runs", async ({ page, service }) => {
   const id = await openEmpty(page, service, epidemic());
   const unit = "Unit (optional)";

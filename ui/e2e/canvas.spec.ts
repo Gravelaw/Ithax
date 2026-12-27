@@ -248,6 +248,16 @@ test("new blocks ask calmly for what they need, and Run leads to it (#600)", asy
   await page.reload();
   await expect(block(page, "server_1").locator(".badge")).toHaveText("To fill in");
   await expect(wrong).toHaveCount(0);
+
+  // From Study too, the reason leads to the setting.
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: "Study" })
+    .click();
+  await expect(page.getByRole("heading", { name: "base", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "1 setting to fill in before you can run." }).click();
+  const times = page.getByRole("group", { name: "Service", exact: true });
+  await expect(times.getByRole("textbox", { name: "Mean", exact: true })).toBeFocused();
 });
 
 test("a renamed branch route can be connected by pointer, and its line is drawn", async ({

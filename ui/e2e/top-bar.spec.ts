@@ -25,9 +25,9 @@ async function broken(page: Page, service: Service, screen: string) {
   await expect(page.locator(".save-state")).toHaveText("Saved");
   await page.locator('.react-flow__node[data-id="till"]').click();
   await page.getByRole("combobox", { name: "Distribution" }).first().selectOption("weibull");
-  await expect(page.locator("#run-reason")).toContainText("Fix");
+  await expect(page.locator("#run-reason")).toContainText("to fill in");
   if (screen !== "canvas") await go(screen);
-  await expect(page.locator("#run-reason")).toContainText("Fix");
+  await expect(page.locator("#run-reason")).toContainText("to fill in");
   await expect(page.getByRole("button", { name: /^Undo:/ })).toBeEnabled();
 }
 
@@ -73,7 +73,7 @@ for (const screen of ["canvas", "experiment"]) {
     // The last Tab left the bar.
     expect(await bar.evaluate((each) => each.contains(document.activeElement))).toBe(false);
     await expect(bar.getByRole("button", { name: "Run", exact: true })).toHaveAccessibleDescription(
-      /Fix/,
+      /to fill in/,
     );
   });
 }

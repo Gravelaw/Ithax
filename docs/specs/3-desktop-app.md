@@ -793,7 +793,7 @@ Each notation has its own rule below.
   Interface only: Add, `add_component`, the validation codes and messages of `/v1` and MCP, and the model file are unchanged, and nothing about the state is saved.
   It is derived from the last validation by one helper with one list of codes: an issue is "to fill in" when it is E122 and its path names a setting, or a required key of an object setting, that the file does not hold.
   So is E160 for a key of a distribution that the file does not hold, as the mean of one just chosen, and in a plan E179 for a limit that counts no decision.
-  E122 for a branch route with no weight is not: that, and every other code, is an error.
+  E122 for an entry missing from a table that is there (a branch route with no weight or match, a place with a distance and no time) is not: that, and every other code, is an error.
   So it holds for any model that validates so, a reloaded project or an outside edit among them, not only for a block just added.
   Such an issue is shown with no error styling and no error text: the field and the block each carry a text label "To fill in" and an icon, not colour alone, and a screen reader hears the field as required and not yet set; Problems lists these items in a group of their own below the errors, each once.
   A value the user typed that is wrong is an error at once.

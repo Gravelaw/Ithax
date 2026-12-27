@@ -109,11 +109,19 @@ export function StatesField({ ctx, actions }: OwnFieldProps) {
   const busy = useBusy();
   const { component, issues, readOnly } = ctx;
   const states = statesOf(component);
+  const id = fieldOf(component.id, ["states"]);
+  const mine = [...issuesIn(issues, "states"), ...issuesIn(issues, "initial")];
+  const { "aria-describedby": described } = saidOf(id, mine, ctx.model);
   return (
-    <fieldset className="group" id={fieldOf(component.id, ["states"])} tabIndex={-1}>
+    <fieldset className="group" id={id} tabIndex={-1} aria-describedby={described}>
       <legend className="field-label">States and how many start there</legend>
       {states.length === 0 ? <p className="muted">No states yet.</p> : null}
-      <ul className="ag-states">
+      <ul
+        className="ag-states"
+        id={fieldOf(component.id, ["initial"])}
+        tabIndex={-1}
+        aria-describedby={described}
+      >
         {states.map((state) => (
           <StateRow key={state.index} {...{ state, readOnly, actions }} />
         ))}
@@ -132,7 +140,7 @@ export function StatesField({ ctx, actions }: OwnFieldProps) {
         <PlusIcon aria-hidden="true" size={16} />
         Add state
       </button>
-      <FieldIssues issues={[...issuesIn(issues, "states"), ...issuesIn(issues, "initial")]} />
+      <FieldIssues issues={mine} of={id} />
     </fieldset>
   );
 }
