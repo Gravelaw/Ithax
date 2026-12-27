@@ -523,7 +523,32 @@ test("the canvas shows the last run on its blocks, and says when the model has c
     window.location.hash = hash;
   }, `#/canvas/${pid}`);
   const weld = page.locator('.react-flow__node[data-id="weld"]');
-  await expect(weld.locator(".block-ran")).toHaveText(/^90.1%wait 15.7 minBottleneck$/);
+  await expect(weld.locator(".block-ran")).toHaveText(/^90%average wait 15.7 minBottleneck$/);
+  await expect(page.locator('.react-flow__node[data-id="exit"]')).toContainText(/[\d,]+ went out/);
+  // The marks stand inside the block (#1064), which is drawn as large as the design system says.
+  const inside = await weld.evaluate((node) => {
+    const zoom = new DOMMatrix(getComputedStyle(node.parentElement as Element).transform).a;
+    const box = node.getBoundingClientRect();
+    const out = [...node.querySelectorAll(".block-ran > :not(.ran-tag)")].filter((mark) => {
+      const at = mark.getBoundingClientRect();
+      return at.left < box.left || at.right > box.right || at.bottom > box.bottom;
+    });
+    return { out: out.length, width: box.width / zoom, height: box.height / zoom };
+  });
+  expect(inside.out).toBe(0);
+  expect(inside.width).toBeCloseTo(211.2, 0);
+  expect(inside.height).toBeCloseTo(96, 0);
+  // The pointer on it moves nothing in it.
+  const places = () =>
+    weld.evaluate((node) =>
+      [node, ...node.querySelectorAll(".block-text, .ran-busy, .ran-wait")].map((part) => {
+        const { x, y, width, height } = part.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    );
+  const before = await places();
+  await weld.hover();
+  expect(await places()).toEqual(before);
   await expect(weld).toHaveAccessibleName(
     /in the last run, busy 90.1%, average wait 15.7 min, the bottleneck$/,
   );

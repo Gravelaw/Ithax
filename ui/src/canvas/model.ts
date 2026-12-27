@@ -36,7 +36,7 @@ export function categoryOf(type: string): Category {
   return GROUPS.find((group) => group.types.includes(type))?.category ?? "other";
 }
 
-/** Block size at 100% zoom, for placing (`design-system.md`: about 176 × 64 px). */
+/** The block size that the places in a model are for; the drawing may be larger (`GraphNotation.spread`). */
 export const BLOCK_WIDTH = 176;
 export const BLOCK_HEIGHT = 64;
 export const GRID = 8;

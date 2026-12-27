@@ -15,6 +15,7 @@ import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
 import { aRun, lineSummary } from "../test/runs";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
+import { SPREAD } from "./notations/process/places";
 import { NO_ROWS } from "./rows";
 import type { SessionState } from "./session";
 import { EMPTY_MODEL } from "./Toolbar";
@@ -161,7 +162,11 @@ describe("adding a block", () => {
     const at = landing() as HTMLElement;
     expect(at).toHaveTextContent("Sink");
     expect(document.querySelector(".palette-ghost")).toBeNull();
-    const shown = { x: Number.parseFloat(at.style.left), y: Number.parseFloat(at.style.top) };
+    // The place in the model, which the drawing spreads.
+    const shown = {
+      x: Math.round((Number.parseFloat(at.style.left) / SPREAD.x) * 100) / 100,
+      y: Math.round((Number.parseFloat(at.style.top) / SPREAD.y) * 100) / 100,
+    };
     expect([shown.x % 8, shown.y % 8].map(Math.abs)).toEqual([0, 0]);
     fireEvent.pointerUp(item, { ...MOUSE, clientX: 300, clientY: 200 });
     // The click that ends a drag does not start placing.
@@ -216,6 +221,9 @@ describe("adding a block", () => {
         expect.objectContaining({ edit: "add_component", id: "queue_1", type: "queue" }),
         { edit: "connect", from: "arrivals.out", to: "queue_1.in" },
         { edit: "connect", from: "queue_1.out", to: "till.in" },
+        // The blocks after it make room.
+        { edit: "set_ui", id: "till", ui: { x: 448, y: 0 } },
+        { edit: "set_ui", id: "exit", ui: { x: 672, y: 0 } },
       ],
     ]);
     expect(screen.getByText("queue_1 now sits between arrivals.out and till.in.")).toBeVisible();
@@ -501,7 +509,7 @@ describe("undo and redo", () => {
     await settled(toolbar);
     expect(within(toolbar).getByRole("button", { name: "Undo: label till" })).toBeEnabled();
     service.outsideWrite((model) => {
-      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 300 } });
+      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 200 } });
     });
     act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
     await drawn("queue_1");
@@ -1430,7 +1438,7 @@ describe("other screens and states", () => {
       for (const callback of frames.splice(0)) callback(0);
     });
     await fitted();
-    expect(view.style.transform).toBe("translate(172px, 268px) scale(1)");
+    expect(view.style.transform).toBe("translate(106.5px, 252px) scale(1)");
   });
 
   it("zooms with its buttons and keys, between 20% and 200%", async () => {
@@ -1808,7 +1816,7 @@ describe("reviewing an outside change (AKS-137)", () => {
     service.outsideWrite((model) => {
       const till = model.components?.find((item) => item.id === "till");
       if (till) till.params.capacity = 2;
-      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 300 } });
+      model.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 200 } });
       model.components = model.components?.filter((item) => item.id !== "exit");
       model.connections = model.connections?.filter((item) => item.to !== "exit.in");
     });
@@ -1988,7 +1996,7 @@ describe("reviewing an outside change (AKS-137)", () => {
       writes,
     );
     const back = coffeeShop();
-    back.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 300 } });
+    back.components?.push({ id: "queue_1", type: "queue", params: {}, ui: { x: 0, y: 200 } });
     expect(service.model).toEqual(back);
     expect(within(toolbar).queryByRole("button", { name: /changes? to review/ })).toBeNull();
 
@@ -2058,7 +2066,7 @@ describe("reviewing an outside change (AKS-137)", () => {
 
   it("marks, rejects and accepts parameters named like Object.prototype's members (review of PR #46)", async () => {
     const model = coffeeShop();
-    model.components?.push({ id: "odd", type: "constructor", params: {}, ui: { x: 0, y: 300 } });
+    model.components?.push({ id: "odd", type: "constructor", params: {}, ui: { x: 0, y: 200 } });
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await settled(toolbar);
     expect(node("odd")).toHaveAttribute("aria-label", "odd, Constructor");

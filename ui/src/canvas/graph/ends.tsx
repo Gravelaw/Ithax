@@ -8,7 +8,7 @@ import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Model } from "../../api/types";
 import { onCanvas } from "../Landing";
 import type { Point } from "../model";
-import { placeOf } from "./textScale";
+import { placeOf, type Stretch } from "./textScale";
 import type { Between, End, Ends } from "./types";
 
 /** Less than this is a click with an unsteady hand. */
@@ -17,8 +17,8 @@ const DRAG_PX = 4;
 interface Asked {
   between: Between | undefined;
   model: Model;
-  /** How large the drawing is for the text size. */
-  scale: number;
+  /** How far places lie apart in the drawing. */
+  stretch: Stretch;
   /** Whether a type of `between` is chosen in the palette. */
   choosing: boolean;
   locked: boolean;
@@ -36,7 +36,7 @@ type Held = { from: End } | { id: string; end: keyof Ends };
 export function useEnds({
   between,
   model,
-  scale,
+  stretch,
   choosing,
   locked,
   onAdd,
@@ -80,7 +80,7 @@ export function useEnds({
     const id = itemAt(x, y);
     if (id !== undefined && between?.takes(model, id, other)) return { item: id };
     if (id !== undefined || !between?.outside || !onCanvas(x, y)) return null;
-    return { at: placeOf(point(x, y), scale) };
+    return { at: placeOf(point(x, y), stretch) };
   };
 
   const begin = (event: PointerEvent, next: Held, isFirst: boolean) => {

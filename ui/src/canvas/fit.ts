@@ -17,7 +17,8 @@ const MARGIN = 1 / 22;
 /** The least height what lies over leaves: a notice not shown yet gives up its room first. */
 const LEAST_PX = 64;
 const GAP_PX = 8;
-/** The least size of the drawing's text at opening, and its smallest text at 100% zoom. */
+/** The least size of the drawing's text at opening, and its smallest text at 100% zoom, where the
+ * notation says no other (`GraphNotation.leastText`). */
 const READABLE_PX = 11;
 const SMALL_TEXT_PX = 12;
 
@@ -31,6 +32,8 @@ export interface Over {
 export interface Room {
   width: number;
   height: number;
+  /** The drawing's smallest text at 100% zoom. */
+  leastText?: number;
   /** What the panes at the sides take. */
   left: number;
   right: number;
@@ -125,7 +128,7 @@ export function fitView(blocks: readonly Rect[], room: Room, isWhole = true): Vi
   const bounds = boundsOf(blocks);
   const left = Math.max(width * MARGIN, room.left + GAP_PX * 2);
   const right = Math.max(width * MARGIN, room.right + GAP_PX * 2);
-  const readable = READABLE_PX / (SMALL_TEXT_PX * scale);
+  const readable = READABLE_PX / ((room.leastText ?? SMALL_TEXT_PX) * scale);
   let top = height * MARGIN;
   let bottom = top;
   const view = (): Viewport => {
@@ -199,6 +202,7 @@ export function roomOf(canvas: HTMLElement, list = 0, isSelecting = false): Room
   return {
     width,
     height,
+    leastText: Number(canvas.dataset.leastText) || SMALL_TEXT_PX,
     left,
     // Where the panel leaves too little beside it, the drawing goes on under it.
     right: width - left - right < width / 4 ? 0 : right,

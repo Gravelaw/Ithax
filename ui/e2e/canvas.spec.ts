@@ -95,9 +95,9 @@ test("a coffee shop built by pointer equals the example except ui", async ({
 }) => {
   const pid = await openCanvas(page, service, "Coffee shop");
 
-  await drop(page, "source", 140, 160, "source_1");
-  await drop(page, "server", 380, 160, "server_1");
-  await drop(page, "sink", 620, 160, "sink_1");
+  await drop(page, "source", 190, 160, "source_1");
+  await drop(page, "server", 455, 160, "server_1");
+  await drop(page, "sink", 720, 160, "sink_1");
   // A new block holds only what the model needs: no settings until the user sets them.
   expect((await model(service, pid)).components.map((item) => item.params)).toEqual([{}, {}, {}]);
 

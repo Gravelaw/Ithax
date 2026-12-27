@@ -233,9 +233,9 @@ Fonts are bundled with the app and never downloaded at run time (owner review ch
 | --- | --- | --- | --- | --- | --- |
 | Title | Bricolage Grotesque | 24 px | 700 | 32 px | Screen titles, the results headline card, first-start notice heading |
 | Heading | Bricolage Grotesque | 20 px | 650 | 28 px | Panel and section headings |
-| Subheading | Atkinson Hyperlegible Next | 16 px | 700 | 24 px | Card titles, block-type names in the palette |
-| Body | Atkinson Hyperlegible Next | 14 px | 400 | 21 px | Forms, lists, findings, block titles (700) |
-| Small | Atkinson Hyperlegible Next | 12 px | 400 | 18 px | Block type line, port and line labels, results footer, table notes |
+| Subheading | Atkinson Hyperlegible Next | 16 px | 700 | 24 px | Card titles, block-type names in the palette, block titles |
+| Body | Atkinson Hyperlegible Next | 14 px | 400 | 21 px | Forms, lists, findings |
+| Small | Atkinson Hyperlegible Next | 12 px | 400 | 18 px | Results footer, table notes; at 13 px in a process drawing: block type line, port and line labels, chips |
 | Mono | JetBrains Mono | 13 px | 400 | 20 px | Component ids, run ids. Metric names are shown in words, the component's id then its statistic ("till: average wait"), with the name (`till.wait.mean`) on hover (#91, 2026-11-15) |
 
 - **Why these.** Bricolage Grotesque gives headings character without hurting reading. Atkinson Hyperlegible Next was designed for readers with low vision; its I, l and 1, and O and 0, are clearly different, which matters for ids such as `till_1`. JetBrains Mono lines up digits and separates similar characters.
@@ -271,7 +271,7 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the panes over the drawing have their smallest sizes (below). "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 - **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
 
-The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). A model drawn as a graph has it, but for the larger blocks and the answer card; until each of those is built, the rows below marked *until M21c* hold. The plan and the outline still have their panes beside the main view. On this screen:
+The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). A model drawn as a graph has it, but for the answer card; until each of those is built, the rows below marked *until M21c* hold. The plan and the outline still have their panes beside the main view. On this screen:
 
 - **Below 64 rem** of the text size nothing changes place, since nothing docks. The side panel is as wide as its smallest size, or as the drawing less the strip where that is less; the answer card's buttons go under its text; the names of the block types close again once a type is chosen. The project's name opens the panel on the model.
 - **What gives way.** The answer card stands above the problems list when both are shown. The problems list takes at most half the drawing's height, and the notices, the card and the list scroll in themselves before they cover more than two thirds of it.
@@ -352,9 +352,9 @@ A block draws one model component (spec 1 "Components and ports"). Each category
  [ (icon) Baristas         >       tag, dashed: resource
 ```
 
-- **Size.** From M21c 212 × 96 px, with the title at 16 px, the type line at 13 px and a line for the block's own result (#1064); the places in the model file stay as they are, and the drawing spreads them by 1.2 across and 1.5 down. Until then about 176 × 64 px at 100% zoom; a `branch` with more than two routes grows by 20 px per extra route, and one whose routes have names longer than five characters by up to 24 px in width.
+- **Size.** 211 × 96 px at 100% zoom, with the title at 16 px, the type line at 13 px and a line for the block's own result (#1064). The places in a model file are for blocks of 176 × 64 px and stay as they are: the drawing spreads them by 1.2 across and 1.5 down. A `branch` with more than two routes grows by 30 px per extra route, and one whose routes have names longer than five characters by up to 24 px in width.
 - **Icon disc.** A 34 px circle at the left, filled with the category colour at 18% and holding the block's duotone icon in the category colour.
-- **Title.** The component's `label` when it has one, otherwise its `id` (Body, 700). When a label is shown, the id appears in Mono in the type line.
+- **Title.** The component's `label` when it has one, otherwise its `id` (Subheading). When a label is shown, the id appears in Mono in the type line.
 - **Type line.** The type in words and one key setting: "Server · capacity = tills", "Source · every 2 min" (#91), "Branch · shortest queue".
 - **Resource blocks each look different** (owner review choice 3): `resource_pool` shows a people icon and a count badge ("3 baristas"); `schedule` shows a calendar icon and a small strip of on and off hours; `failure` shows a wrench icon and a striped edge.
 
@@ -362,22 +362,22 @@ A block draws one model component (spec 1 "Components and ports"). Each category
 
 The canvas of a `process` model shows the project's newest finished run on the blocks, read from its `summary.json` (#269; `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`):
 
-- **Work blocks** show a ring with their busy share ("75%"), filled in proportion. On the block that the bottleneck finding names (spec 4) the ring is drawn in `error`, beside a "Bottleneck" chip with a warning icon.
-- **Queues and servers** show a chip with the average wait ("wait 4.5 min").
-- The marks stand in one row under the block, clear of its marks of review above it. From before a change of the model they are dashed, in `text-muted`.
+- **Work blocks and pools** show a ring at the right with their busy share ("75%"), filled in proportion. On the block that the bottleneck finding names (spec 4) the ring is drawn in `error`, with a "Bottleneck" chip with a warning icon on the block's top edge.
+- **Queues and servers** show the average wait under their text ("average wait 4.5 min"), and a source and a sink the mean number of items ("2,880 arrived", "2,879 went out").
+- The marks stand inside the block (#1064). From before a change of the model they are in `text-muted`, and the chip is dashed.
 - A bar at the bottom right, above the overview, names the run shown ("Showing the run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), with its options and "Hide the run".
 - **Flow lines** with items moving along them (see "Motion"), and "Pause flow" with them, are not built.
-- **From M21c** (#1064) the ring and the wait stand inside the block, a source and a sink show how many items came in and went out, the "Bottleneck" chip stands on the block's top edge, and the bar becomes the answer card: the headline of Results as an H2, the run and its option in Small, and the two buttons. The card says only what a finding or the key measure says.
+- **From M21c** (#1064) the bar becomes the answer card: the headline of Results as an H2, the run and its option in Small, and the two buttons. The card says only what a finding or the key measure says.
 
 ### Block states
 
 | State | Shown by |
 | --- | --- |
 | Default | Outline as in the category table |
-| Hover | Outline 2 px |
+| Hover | The outline in `border-strong` and 1 px thicker, outwards so that nothing in the block moves; a dashed one only changes its colour |
 | Selected | 2.5 px `accent` outline, 3 px offset |
 | Keyboard focus | 2 px `focus` ring, 2 px outside the outline (with selection both show) |
-| Error | 2 px `error` outline and a 20 px round badge at the top right with "!" and the number of errors |
+| Error | `error` outline, 1 px thicker outwards, and a 20 px round badge at the top right with "!" and the number of errors |
 | Warning (no errors) | A 20 px triangular badge at the top right with "!" and the number of warnings |
 | Learn highlight | 3 px `learn` ring and a tag above the block, "Step 2 of 5" |
 | Review: added | Dashed 2 px `success` box around the block and an "Added" chip |

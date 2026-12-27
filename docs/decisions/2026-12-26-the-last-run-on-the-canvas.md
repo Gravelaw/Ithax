@@ -35,3 +35,9 @@ share or wait of a block.
 ## Dependencies added
 
 None.
+
+### Added on 2026-12-26, inside the block (#1064)
+
+Point 3 is replaced: the blocks are larger, so the marks stand inside them, the "Bottleneck" chip on the top edge, and a
+source and a sink show their items (`2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`). Of point 4, the marks
+of a run from before a change are muted, and only the chip is dashed.

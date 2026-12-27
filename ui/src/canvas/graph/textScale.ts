@@ -1,7 +1,8 @@
 /**
  * How large the drawing is for the text-size setting. The places a model holds are for 100% text
  * and an item's size is in rem, so a drawing grows as a whole with its text: a place is drawn at
- * its number times this, and a point of the drawing is a place once divided by it.
+ * its number times the stretch, which is the text size times the notation's spread, and a point of
+ * the drawing is a place once divided by it.
  */
 import { useEffect, useState } from "react";
 import type { Point } from "../model";
@@ -24,8 +25,20 @@ export function useTextScale(): number {
   return scale;
 }
 
+/**
+ * How far places lie apart in the drawing: a notation whose items are larger than the places of
+ * its models were made for spreads them (`GraphNotation.spread`), times the text size.
+ */
+export type Stretch = Point;
+
+/** The stretch of a notation at a text size. */
+export const stretchOf = (scale: number, spread: Point = { x: 1, y: 1 }): Stretch => ({
+  x: scale * spread.x,
+  y: scale * spread.y,
+});
+
 /** Where a place is drawn. */
-export const drawnAt = ({ x, y }: Point, scale: number): Point => ({ x: x * scale, y: y * scale });
+export const drawnAt = ({ x, y }: Point, by: Stretch): Point => ({ x: x * by.x, y: y * by.y });
 
 /** The place that is drawn at a point. */
-export const placeOf = ({ x, y }: Point, scale: number): Point => ({ x: x / scale, y: y / scale });
+export const placeOf = ({ x, y }: Point, by: Stretch): Point => ({ x: x / by.x, y: y / by.y });

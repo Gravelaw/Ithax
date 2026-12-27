@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { ComponentType, Connection } from "../api/types";
 import type { Carried } from "./carry";
+import type { Stretch } from "./graph/textScale";
 import type { GraphNotation } from "./graph/types";
 import { categoryOf, type Point, portsOf, typeName } from "./model";
 import { iconOf } from "./notations/process/BlockNode";
@@ -148,7 +149,7 @@ export function throughPorts(
 export function Landing({
   carried,
   place,
-  scale,
+  stretch,
   nodes,
   edges,
   onRedrawn,
@@ -156,8 +157,8 @@ export function Landing({
 }: {
   carried: Carried;
   place: LandingPlace | null;
-  /** How large the drawing is for the text size. */
-  scale: number;
+  /** How far places lie apart in the drawing. */
+  stretch: Stretch;
   nodes: readonly Node[];
   edges: readonly Edge[];
   /** What lies under a still pointer may be another now: the place is to be found again. */
@@ -195,7 +196,7 @@ export function Landing({
     <ViewportPortal>
       <div
         className="item-landing"
-        style={{ left: place.at.x * scale, top: place.at.y * scale }}
+        style={{ left: place.at.x * stretch.x, top: place.at.y * stretch.y }}
         aria-hidden="true"
       >
         <Item type={carried.type} joins={place.joins !== null} />

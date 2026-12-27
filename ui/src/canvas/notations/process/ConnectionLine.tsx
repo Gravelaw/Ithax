@@ -1,10 +1,11 @@
 /**
  * A connection: React Flow's stepped line, which turns where `routes.ts` says when a block
- * stands in its way. The place it says is for 100% text, as every place is.
+ * stands in its way. The place it says is drawn as every place is.
  */
 import { BaseEdge, type Edge, type EdgeProps, getSmoothStepPath } from "@xyflow/react";
 import { memo } from "react";
-import { useTextScale } from "../../graph/textScale";
+import { type Stretch, stretchOf, useTextScale } from "../../graph/textScale";
+import { SPREAD } from "./places";
 import type { Turn } from "./routes";
 
 /** Drawn over another client's review: the ends of a removed line may be ghosts, without a turn. */
@@ -13,11 +14,11 @@ export type ConnectionEdge = Edge<{ index?: number; turn?: Turn }, "smoothstep">
 type Ends = Parameters<typeof getSmoothStepPath>[0];
 
 /** The path of a line and the middle of it, where its words stand. */
-export function linePath(ends: Ends, turn: Turn | undefined, scale: number) {
+export function linePath(ends: Ends, turn: Turn | undefined, by: Stretch) {
   if (turn === undefined) return getSmoothStepPath(ends);
-  if ("x" in turn) return getSmoothStepPath({ ...ends, centerX: turn.x * scale });
+  if ("x" in turn) return getSmoothStepPath({ ...ends, centerX: turn.x * by.x });
   const { sourceX, sourceY, targetX, targetY } = ends;
-  const [y, stub] = [turn.y * scale, turn.stub * scale];
+  const [y, stub] = [turn.y * by.y, turn.stub * by.x];
   const [out, into] = [sourceX + stub, targetX - stub];
   const path = `M${sourceX},${sourceY}${corners([
     [sourceX, sourceY],
@@ -55,8 +56,8 @@ function towards([x, y]: At, [toX, toY]: At): At {
 
 function ConnectionLineView(props: EdgeProps<ConnectionEdge>) {
   const { id, data, label, style, markerEnd } = props;
-  const scale = useTextScale();
-  const [path, labelX, labelY] = linePath(props, data?.turn, scale);
+  const stretch = stretchOf(useTextScale(), SPREAD);
+  const [path, labelX, labelY] = linePath(props, data?.turn, stretch);
   return (
     <BaseEdge
       id={id}
