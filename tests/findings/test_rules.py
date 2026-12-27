@@ -1268,7 +1268,7 @@ def test_a_mathematical_optimization_without_constraints() -> None:
     )
 
 
-NO_PLAN = {"objective": None, "variables": {}, "constraints": {}}
+NO_PLAN: dict[str, Any] = {"objective": None, "variables": {}, "constraints": {}}
 
 
 def test_a_mathematical_optimization_that_no_plan_meets() -> None:
