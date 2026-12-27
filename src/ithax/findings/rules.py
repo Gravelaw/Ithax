@@ -39,7 +39,7 @@ The rules, in spec 4's order (``RULES``):
 - ``sketch_preview``: a run at ``sketch`` fidelity, always: it ran fewer replications than
   asked, so its numbers are a preview (#253; judge decision on #364).
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
-  optimization") or a mathematical optimization's solution.
+  optimization"), a mathematical optimization's solution or a routing model's plan.
 
 - ``unfinished``: in each scenario, the items still inside at the end are more than the servers
   had in service on average and the batches hold, and at least 5% of those inside after the
@@ -1140,6 +1140,33 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 
 
+def _routes_result(summary: Mapping[str, Any]) -> list[Finding]:
+    """What a ``routing`` run found (``docs/specs/domains/routing.md`` "The answer"): never
+    that a plan is the best there is, nor that there is none."""
+    evidence: dict[str, JsonValue] = {
+        key: summary[key] for key in ("status", "objective", "distance", "time_s", "stops")
+    }
+    evidence |= {"routes": len(summary["routes"]), "stopped": summary["stopped"]}
+    timed = summary["stopped"] == "time_limit"
+    if summary["status"] == "no_plan":
+        text = "No plan was found that visits every stop within the limits. There may still be one."
+        if timed:
+            text += " The search ended by its time limit."
+        return [Finding("optimization_result", "warning", None, None, text, evidence)]
+    routes = _count_words(len(summary["routes"]), "route")
+    text = (
+        f"The best plan found visits {_count_words(summary['stops'], 'stop')} in {routes}, at a "
+        f"cost of {plan_number(summary['objective'])}. It is not proven the best."
+    )
+    if timed:
+        text += " The search ended by its time limit, so another run may find another plan."
+    return [Finding("optimization_result", "info", None, None, text, evidence)]
+
+
+def _count_words(count: int, noun: str) -> str:
+    return f"{count:,} {noun}{'' if count == 1 else 's'}"
+
+
 def _sketch_preview(summary: Mapping[str, Any]) -> list[Finding]:
     """A sketch run's preview finding (#253), whatever its numbers."""
     if summary.get("fidelity") != "sketch":
@@ -1164,6 +1191,8 @@ def find(
     found: list[Finding] = []
     if model.program is not None:
         return _program_result(summary, model)
+    if model.domain == "routing":
+        return _routes_result(summary)
     if solved_once(model):  # what its answer holds is its domain's
         return []
     found += _sketch_preview(summary)

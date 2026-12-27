@@ -1,8 +1,8 @@
 """What a routing problem asks (``docs/specs/domains/routing.md`` "The problem").
 
 Every number is in base units: metres, seconds, and any one unit for demand and for money. A
-``Problem`` that cannot be meant raises ``ValueError``: the model layer, which will refuse such
-a model with an issue, is the one that speaks to the user."""
+``Problem`` that cannot be meant raises ``ValueError``: the model layer refuses such a model with
+an issue first (``ithax.model.validation.routing``)."""
 
 from __future__ import annotations
 
@@ -12,12 +12,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
-__all__ = ["LARGEST", "MAX_STOPS", "SMALLEST", "Depot", "Problem", "Stop", "Vehicle"]
+from ithax.model.validation.routing import LARGEST, MAX_STOPS, SMALLEST
 
-#: The most stops of the published problems the engine is judged by (CVRPLIB, set X).
-MAX_STOPS = 1_000
-#: The sizes a number other than 0 may have, so that no sum or product of them leaves the floats.
-SMALLEST, LARGEST = 1e-9, 1e12
+__all__ = ["LARGEST", "MAX_STOPS", "SMALLEST", "Depot", "Problem", "Stop", "Vehicle"]
 
 
 @dataclass(frozen=True)

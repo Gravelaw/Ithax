@@ -555,12 +555,15 @@ def _add_component(batch: Batch, edit: Mapping[str, Any], types: Mapping[str, Bl
     batch.append(_list(batch, "components"), copy.deepcopy(added))
 
 
-def _remove_component(batch: Batch, edit: Mapping[str, Any], _types: object) -> None:
+def _remove_component(
+    batch: Batch, edit: Mapping[str, Any], types: Mapping[str, BlockType]
+) -> None:
     ident = edit["id"]
     _component(batch, ident)
     batch.remove_first(batch.model["components"], ident)
     if "connections" in batch.model:
         batch.disconnect_component(_list(batch, "connections"), ident)
+    batch.drop_keys(ident, types)
 
 
 def _rename_component(

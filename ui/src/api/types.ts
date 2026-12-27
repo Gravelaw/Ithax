@@ -290,6 +290,8 @@ export interface SettingDescription {
   many?: boolean;
   choices?: string[];
   refers_to?: string[];
+  /** The component types that the keys of an object setting name (a place's `distance_to`). */
+  keys_refer_to?: string[];
   fields?: SettingDescription[];
   keyed_by?: string;
   values?: SettingDescription;

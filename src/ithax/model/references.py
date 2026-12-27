@@ -6,6 +6,7 @@ each place that names a component or a parameter:
 
 - a component setting the catalogue marks ``refers_to`` (a server's ``pool``, a flow's
   ``to``), as text or a list of texts;
+- each key of an object setting marked ``keys_refer_to`` (a place's ``distance_to``);
 - a ``{"$param": id}`` anywhere in a component's settings;
 - an expression setting (``SettingKind.EXPRESSION``, spec 5 "System dynamics"): each
   component it names and each ``$parameter``, read by ``ithax.model.sd_expressions``, the
@@ -42,9 +43,9 @@ class Reference:
     it: ``"text"`` (the whole value), ``"item"`` (an entry of a list value), ``"param"``
     (a ``{"$param": id}`` object), ``"expression"`` (inside an expression), ``"end"`` (a
     connection end, ``<id>.<port>``), ``"metric"`` (``<id>.<measure>``) or ``"key"`` (a
-    key of a scenario's ``set``); ``where`` says the place in plain language. ``allowed``
-    is the component types the place may name, for a setting that names a component (a
-    server's ``pool``: a pool), and empty where any component may be named."""
+    key of a scenario's ``set``, or of an object setting); ``where`` says the place in plain
+    language. ``allowed`` is the component types the place may name, for a setting that names
+    a component (a server's ``pool``: a pool), and empty where any component may be named."""
 
     kind: Kind
     target: str
@@ -130,6 +131,9 @@ def _setting_references(
                 for n, entry in enumerate(value):
                     if isinstance(entry, str):
                         yield Reference("component", entry, (*at, n), "item", where, spec.refers_to)
+        if spec is not None and spec.keys_refer_to and isinstance(value, Mapping):
+            for name in value:
+                yield Reference("component", name, (*at, name), "key", where, spec.keys_refer_to)
         yield from _param_objects(value, at, where)
 
 

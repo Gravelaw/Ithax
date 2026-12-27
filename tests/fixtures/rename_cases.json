@@ -382,6 +382,210 @@
           "required": false
         }
       ]
+    },
+    "depot": {
+      "settings": [
+        {
+          "name": "x",
+          "kind": "number",
+          "required": false
+        },
+        {
+          "name": "y",
+          "kind": "number",
+          "required": false
+        },
+        {
+          "name": "distance_to",
+          "kind": "object",
+          "required": false,
+          "keys_refer_to": [
+            "depot",
+            "stop"
+          ],
+          "values": {
+            "name": "distance",
+            "kind": "number",
+            "required": true,
+            "minimum": 0
+          }
+        },
+        {
+          "name": "time_to",
+          "kind": "object",
+          "required": false,
+          "keys_refer_to": [
+            "depot",
+            "stop"
+          ],
+          "values": {
+            "name": "time",
+            "kind": "quantity",
+            "required": true,
+            "dimension": "time",
+            "minimum": 0
+          }
+        }
+      ]
+    },
+    "stop": {
+      "settings": [
+        {
+          "name": "x",
+          "kind": "number",
+          "required": false
+        },
+        {
+          "name": "y",
+          "kind": "number",
+          "required": false
+        },
+        {
+          "name": "distance_to",
+          "kind": "object",
+          "required": false,
+          "keys_refer_to": [
+            "depot",
+            "stop"
+          ],
+          "values": {
+            "name": "distance",
+            "kind": "number",
+            "required": true,
+            "minimum": 0
+          }
+        },
+        {
+          "name": "time_to",
+          "kind": "object",
+          "required": false,
+          "keys_refer_to": [
+            "depot",
+            "stop"
+          ],
+          "values": {
+            "name": "time",
+            "kind": "quantity",
+            "required": true,
+            "dimension": "time",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "demand",
+          "kind": "number",
+          "required": false,
+          "minimum": 0
+        },
+        {
+          "name": "service",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0
+        },
+        {
+          "name": "earliest",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0
+        },
+        {
+          "name": "latest",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0
+        }
+      ]
+    },
+    "vehicle": {
+      "settings": [
+        {
+          "name": "start",
+          "kind": "identifier",
+          "required": true,
+          "refers_to": [
+            "depot"
+          ]
+        },
+        {
+          "name": "end",
+          "kind": "identifier",
+          "required": false,
+          "refers_to": [
+            "depot"
+          ]
+        },
+        {
+          "name": "count",
+          "kind": "number",
+          "required": false,
+          "integer": true,
+          "minimum": 1
+        },
+        {
+          "name": "capacity",
+          "kind": "number",
+          "required": false,
+          "minimum": 0
+        },
+        {
+          "name": "earliest",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0
+        },
+        {
+          "name": "latest",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0
+        },
+        {
+          "name": "max_distance",
+          "kind": "number",
+          "required": false,
+          "minimum": 0
+        },
+        {
+          "name": "max_time",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "time",
+          "minimum": 0
+        },
+        {
+          "name": "speed",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "rate",
+          "minimum": 0,
+          "exclusive_minimum": true
+        },
+        {
+          "name": "fixed_cost",
+          "kind": "number",
+          "required": false,
+          "minimum": 0
+        },
+        {
+          "name": "distance_cost",
+          "kind": "number",
+          "required": false,
+          "minimum": 0
+        },
+        {
+          "name": "time_cost",
+          "kind": "quantity",
+          "required": false,
+          "dimension": "rate",
+          "minimum": 0
+        }
+      ]
     }
   },
   "cases": [
@@ -2040,6 +2244,103 @@
             "id": "base",
             "length": "10 d",
             "time_step": "1 d"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the ways to a place, which are keys",
+      "old": "bakery",
+      "new": "baker",
+      "before": {
+        "format_version": "0.23",
+        "meta": {
+          "name": "Round"
+        },
+        "domain": "routing",
+        "components": [
+          {
+            "id": "yard",
+            "type": "depot",
+            "params": {
+              "distance_to": {
+                "bakery": 5,
+                "school": 7
+              }
+            }
+          },
+          {
+            "id": "bakery",
+            "type": "stop",
+            "params": {
+              "distance_to": {
+                "yard": 5,
+                "school": 3
+              }
+            }
+          },
+          {
+            "id": "school",
+            "type": "stop",
+            "params": {
+              "distance_to": {
+                "yard": 7,
+                "bakery": 4
+              }
+            }
+          },
+          {
+            "id": "van",
+            "type": "vehicle",
+            "params": {
+              "start": "yard"
+            }
+          }
+        ]
+      },
+      "after": {
+        "format_version": "0.23",
+        "meta": {
+          "name": "Round"
+        },
+        "domain": "routing",
+        "components": [
+          {
+            "id": "yard",
+            "type": "depot",
+            "params": {
+              "distance_to": {
+                "baker": 5,
+                "school": 7
+              }
+            }
+          },
+          {
+            "id": "baker",
+            "type": "stop",
+            "params": {
+              "distance_to": {
+                "yard": 5,
+                "school": 3
+              }
+            }
+          },
+          {
+            "id": "school",
+            "type": "stop",
+            "params": {
+              "distance_to": {
+                "yard": 7,
+                "baker": 4
+              }
+            }
+          },
+          {
+            "id": "van",
+            "type": "vehicle",
+            "params": {
+              "start": "yard"
+            }
           }
         ]
       }

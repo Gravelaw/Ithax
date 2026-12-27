@@ -209,6 +209,49 @@ def agent_model_or_issue(document: object) -> bool:
     return model_or_issue(load_document(document, engines=AGENT_ENGINES))
 
 
+#: A routing model (``docs/specs/domains/routing.md``; #627), and one with its tables.
+ROUTING_ENGINES = (InstalledEngine("pyvrp", ("routing",)),)
+ROUTING: dict[str, Any] = {
+    "format_version": "0.23",
+    "meta": {"name": "Round"},
+    "domain": "routing",
+    "parameters": {"vans": {"type": "integer", "value": 2}},
+    "components": [
+        {"id": "yard", "type": "depot", "params": {"x": 0, "y": 0}},
+        {
+            "id": "shop",
+            "type": "stop",
+            "params": {"x": 3, "y": 4, "demand": 2, "service": "5 min", "latest": "2 h"},
+        },
+        {
+            "id": "van",
+            "type": "vehicle",
+            "params": {
+                "start": "yard",
+                "count": {"$param": "vans"},
+                "capacity": 5,
+                "speed": "50 1/h",
+            },
+        },
+    ],
+}
+ROUTING_TABLE: dict[str, Any] = {
+    **ROUTING,
+    "components": [
+        {
+            "id": "yard",
+            "type": "depot",
+            "params": {"distance_to": {"shop": 5}, "time_to": {"shop": "6 min"}},
+        },
+        {
+            "id": "shop",
+            "type": "stop",
+            "params": {"distance_to": {"yard": 5}, "time_to": {"yard": "7 min"}},
+        },
+        ROUTING["components"][2],
+    ],
+}
+
 #: An agent model (spec 5 "Agent-based models"; #439).
 AGENT: dict[str, Any] = {
     "format_version": "0.17",
@@ -930,6 +973,10 @@ KINDS: dict[str, DocumentKind] = {
     "agent model": DocumentKind(
         lambda raw: model_or_issue(load_text(raw, engines=AGENT_ENGINES)), _always(AGENT)
     ),
+    "routing model": DocumentKind(
+        lambda raw: model_or_issue(load_text(raw, engines=ROUTING_ENGINES)),
+        _always(ROUTING, ROUTING_TABLE),
+    ),
     "indexed model": DocumentKind(lambda raw: model_or_issue(load_text(raw)), _always(INDEXED)),
     "stored model": DocumentKind(
         _in_folder(_stored_model), _models, (f"{_SERVICE}.model_store:ModelStore._parse",)
@@ -1097,7 +1144,14 @@ MAY_LACK: dict[str, dict[str, str]] = {
         "scenarios.default.below_zero": _FINDINGS,
     },
     **dict.fromkeys(
-        ("model text", "agent model", "indexed model", "model that ran", "template's model.json"),
+        (
+            "model text",
+            "agent model",
+            "routing model",
+            "indexed model",
+            "model that ran",
+            "template's model.json",
+        ),
         _MODEL,
     ),
 }
@@ -1127,6 +1181,7 @@ EXEMPT: dict[str, str] = {
             "ithax.engines.agent.adapter:_input",
             "ithax.engines.nonlinear.adapter:ScipAdapter._solved",
             "ithax.engines.nonlinear.adapter:ScipAdapter.run",
+            "ithax.engines.routing.adapter:PyvrpAdapter.run",
             "ithax.engines.stepped_adapter:SteppedAdapter.run",
         ),
         _WORKER,
@@ -1135,6 +1190,7 @@ EXEMPT: dict[str, str] = {
         (
             "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
             "ithax.engines.optimize.adapter:HighsAdapter.collect",
+            "ithax.engines.routing.adapter:PyvrpAdapter.collect",
             "ithax.engines.run_tables:read_run_table",
             "ithax.engines.run_tables:RunTables.parts",
             "ithax.engines.stepped_adapter:SteppedAdapter.collect",
@@ -1146,6 +1202,7 @@ EXEMPT: dict[str, str] = {
             "ithax.engines.nonlinear.adapter:_timed",
             "ithax.engines.optimize.translate:read_input",
             "ithax.engines.process.translate:read_input",
+            "ithax.engines.routing.translate:read_input",
             "ithax.engines.time_limit:read_time_limit",
         ),
         "the engine's input this product wrote; read by the adapter's run in the worker, whose "

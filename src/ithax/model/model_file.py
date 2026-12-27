@@ -55,7 +55,8 @@ def too_large_to_write(data: bytes) -> Issue | None:
         path="",
         message="The model cannot be stored: as model.json it would hold more than "
         f"{MAX_MODEL_BYTES // 2**20} MiB.",
-        hint="Make the model smaller, such as by moving a large table into a data file.",
+        hint="Make the model smaller, such as by moving a large table into a data file, or, for "
+        "routing, by giving only the ways between neighbours.",
     )
 
 

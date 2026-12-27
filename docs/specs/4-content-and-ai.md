@@ -304,6 +304,7 @@ From M21c (`docs/decisions/2026-12-17-ux-redesigns.md`; not built yet, so the ta
 - **`not_enough_runs`** is a caveat: it is never a run's first finding and never the headline (spec 3 "The answer first").
   Its text names a metric in words ("the average time in the system", not `sold.cycle_time.mean`) and says "repeat runs": "The estimate of {metric in words} is still uncertain: {mean} plus or minus {half_width}. About {n_required} repeat runs would be needed for a 10% interval."
 - **`optimization_result`** says "fully used" where it said "tight", lists every decision of a plan with five or fewer, and for an infeasible plan says that no plan meets every limit, naming the limits the solver reports in conflict where it reports them.
+- **`optimization_result` of a routing model** (#627) says "The best plan found visits N stops in M routes, at a cost of X. It is not proven the best.", or that no plan was found; its evidence has the stops, the routes used and the cost.
 - Each of these is additive on `/v1`: a new `rule` value in `summary.json`'s findings and in `get_results`, with its fixtures.
 
 n_required = n × (half_width / (0.1 × mean))², rounded up to the next 10.
@@ -448,6 +449,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
   Its `summary` holds the first 50 `variables`, and the first 50 `constraints` and `duals`, in the model's order.
   It adds `cut_short`: `{variables?: {shown, total}, constraints?: {shown, total}, note}`, where the note says `GET .../summary` and the project's export hold every value.
   The `optimization_result` finding's evidence holds the first 50 `tight` constraints and, of more than 50 `variables`, the first 50 that are not at 0, since its text names none (#693), with `cut_short` giving their totals and, for the variables, `not_at_zero`, how many are not at 0.
+  A routing result of more than 50 stops (#627) keeps every route with the order of its stops, without the times at each and without `places`; `cut_short` says so.
   `summary.json` and `GET .../summary` stay complete.
   A response with a status of 400 or above is a result marked `isError` holding the service's body unchanged (`{error: {code, message}, issues, ...}`, spec 3 "Status codes and errors").
   `edit_model`'s result is also marked `isError` when the batch was saved but its `issues` include an error, since that model cannot run as saved; the body is the same `{model, revision, issues}` (#98, Reviewer B finding 8).
