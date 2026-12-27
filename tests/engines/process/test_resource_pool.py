@@ -494,3 +494,39 @@ def test_staff_kept_off_by_their_shifts_do_not_count(make_model: ModelMaker) -> 
     assert left(1) == (True, 0)
     warned, count = left(2)
     assert not warned and count > 1000
+
+
+def test_two_lines_that_join_on_the_way_lock_a_pool(make_model: ModelMaker) -> None:
+    """#810 (review): the desk's items take the staff while a room that opens goes to one that
+    waited in the hall, which holds no staff and asks after them."""
+
+    def left(staff: int) -> tuple[bool, float]:
+        parts = [
+            source(),
+            source("others"),
+            server("triage", 1, pool="staff"),
+            {"id": "hall", "type": "queue", "params": {"capacity": 2}},
+            server("desk", 2, pool="staff"),
+            server("exam", 2, pool="staff", queue_capacity=0),
+            pool(staff),
+            sink(),
+        ]
+        for part in parts:
+            if part["type"] == "server":
+                part["params"]["service"] = EXPONENTIAL
+            if part["type"] == "source":
+                part["params"]["interarrival"] = {**EXPONENTIAL, "mean": "8 min"}
+        line = [
+            ("arrivals.out", "triage.in"),
+            ("triage.out", "hall.in"),
+            ("hall.out", "exam.in"),
+            ("others.out", "desk.in"),
+            ("desk.out", "exam.in"),
+            ("exam.out", "exit.in"),
+        ]
+        model = make_model(parts, line, length="3000 h", warmup="2500 h")
+        return bool(locking_pool_issues(model)), metrics_of_model(model)["exit.count"]
+
+    assert left(2) == (True, 0)
+    warned, count = left(4)
+    assert not warned and count > 1000

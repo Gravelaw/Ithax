@@ -1386,15 +1386,14 @@ def _enough(
 ) -> Fraction:
     """How many units of a pool cannot all be kept: one more than its ``keepers`` have.
 
-    Fewer do where every item on the way comes from a keeper. Items ask for a unit in the order
-    they move, and each that a keeper serves then moves on into a room, so the servers waited for
-    must fill up too: their units, the smallest server's, count for the pool. An item from
-    elsewhere fills a room without that.
+    Fewer do in a plain line, where one block alone feeds each block on the way. Items ask for a
+    unit in the order they move, and each that a keeper serves then moves on into a room, so the
+    servers waited for must fill up too: the units of the smallest of them count for the pool.
+    Where ways join, an item from another way can fill a room without that.
     """
     ways = {block.id for keeper in keepers for block in keeper.way}
-    own = ways | {keeper.server.id for keeper in keepers}
-    is_closed = all(feeders[name] <= own for name in ways)
-    return sum(held, Fraction(1)) - (min(needed) if is_closed else 0)
+    is_line = all(len(feeders[name]) == 1 for name in ways)
+    return sum(held, Fraction(1)) - (min(needed) if is_line else 0)
 
 
 def _lock_issue(
@@ -1416,15 +1415,16 @@ def _lock_issue(
         return None  # a pool without a unit at work is W201's and W206's
     index, server, after = keepers[0].index, keepers[0].server, _quote(keepers[0].after.id)
     every = "the pool's one unit is" if given == 1 else f"all {_figures(given, 15)} units are"
-    on_shift = " on shift" if graph.schedules.get(pool) else ""
+    cure = f"give {_quote(pool)} a 'capacity' of {_figures(enough, 15)} or more"
+    if graph.schedules.get(pool):
+        cure += ", its shifts too"
     return _issue(
         "W213",
         ("components", index, "params", "pool"),
         f"A finished item at {_quote(server.id)} keeps its unit of {_quote(pool)}, its 'pool', "
         f"until there is room at the next block, and {after}, which can be full, needs a unit of "
         f"the same pool: once {every} kept like this{case.text}, no item moves again.",
-        f"Remove the 'queue_capacity' of {after}, so that items can always wait there, or give "
-        f"{_quote(pool)} a 'capacity' of {_figures(enough, 15)} or more{on_shift}.",
+        f"Remove the 'queue_capacity' of {after}, so that items can always wait there, or {cure}.",
         server.id,
     )
 
