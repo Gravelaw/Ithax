@@ -12,6 +12,12 @@
   "minutes": 8,
   "experiment": null,
   "key_measure": {"metric": "objective", "words": "The day's deliveries cost £…."},
+  "inputs": [
+    {"label": "There are … vans", "place": {"edit": "set_setting", "id": "van", "path": "/count"}, "help": "All alike. One that is not needed stays at home and costs nothing."},
+    {"label": "A van holds … trays", "place": {"edit": "set_setting", "id": "van", "path": "/capacity"}},
+    {"label": "A van that goes out costs £… for the day", "place": {"edit": "set_setting", "id": "van", "path": "/fixed_cost"}},
+    {"label": "Each km costs £…", "place": {"edit": "set_setting", "id": "van", "path": "/distance_cost"}, "help": "The customers, with their places, times and trays, are stops of the model."}
+  ],
   "origin": "Written for this project; every possible plan was counted to find the cheapest (docs/research/spec-4-template-sources.md).",
   "next": null,
   "licence": "AGPL-3.0-only",

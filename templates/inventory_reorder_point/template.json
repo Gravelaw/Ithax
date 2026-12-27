@@ -7,6 +7,12 @@
   "minutes": 8,
   "experiment": "base",
   "key_measure": {"metric": "stock.stockouts", "words": "Customers find the shelf empty … times in a run on average."},
+  "inputs": [
+    {"label": "A part is sold every …", "place": {"edit": "set_setting", "id": "customers", "path": "/interarrival"}, "help": "On average, counting day and night: 4 a day is one every 6 hours."},
+    {"label": "Reorder when stock falls to …", "place": {"edit": "set_setting", "id": "stock", "path": "/reorder_point"}, "help": "Counts the parts on the shelf and those already on order."},
+    {"label": "Each order is for … parts", "place": {"edit": "set_setting", "id": "stock", "path": "/order_quantity"}},
+    {"label": "An order arrives after …", "place": {"edit": "set_setting", "id": "stock", "path": "/lead_time"}, "help": "From placing the order to having the parts on the shelf."}
+  ],
   "next": "warehouse_pick_pack",
   "origin": "Written for this project: one store with a reorder point, an order quantity and a fixed lead time; answers from the (R, Q) policy with Poisson demand and flow conservation (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",

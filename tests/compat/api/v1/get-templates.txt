@@ -15,6 +15,14 @@ $[].exercise.edits[].value string
 $[].experiment null
 $[].experiment string
 $[].id string
+$[].inputs array
+$[].inputs[] object
+$[].inputs[].help string
+$[].inputs[].label string
+$[].inputs[].place object
+$[].inputs[].place.edit string
+$[].inputs[].place.id string
+$[].inputs[].place.path string
 $[].key_measure object
 $[].key_measure.metric string
 $[].key_measure.words string

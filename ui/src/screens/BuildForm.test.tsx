@@ -95,8 +95,8 @@ describe("the Build form", () => {
         .getAllByRole("radio")
         .map((radio) => radio.closest("label")?.textContent),
     ).toEqual([
-      "Yes, import a fileOpens the Data screen (CSV, Excel or Parquet)",
-      "No, I will estimateOpens the canvas with the parameters",
+      "Yes, import a fileCSV, Excel or Parquet, for one of the numbers",
+      "No, I will estimateType your numbers over the example's",
     ]);
     expect(screen.queryByRole("group", { name: "Which of these?" })).toBeNull();
     expect(screen.getByText("Build mode never requires a data file.")).toBeVisible();
@@ -182,7 +182,7 @@ describe("the Build form", () => {
     });
   });
 
-  it("opens the Data screen with data, under the name typed", async () => {
+  it("says that there is a file, and makes the project under the name typed", async () => {
     const { user, fake, onCreated } = setup();
     await user.click(await screen.findByRole("radio", { name: /What mix, plan or rota/ }));
     await user.click(screen.getByRole("radio", { name: /A transport plan/ }));

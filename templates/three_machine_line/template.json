@@ -7,6 +7,13 @@
   "minutes": 10,
   "experiment": "base",
   "key_measure": {"metric": "exit.cycle_time.mean", "words": "A part spends … on the line on average."},
+  "inputs": [
+    {"label": "A part arrives every …", "place": {"edit": "set_setting", "id": "arrivals", "path": "/interarrival"}, "help": "On average."},
+    {"label": "Cutting one part takes …", "place": {"edit": "set_setting", "id": "cut", "path": "/service"}, "help": "On average."},
+    {"label": "Welding one part takes …", "place": {"edit": "set_setting", "id": "weld", "path": "/service"}, "help": "On average."},
+    {"label": "Painting one part takes …", "place": {"edit": "set_setting", "id": "paint", "path": "/service"}, "help": "On average."},
+    {"label": "… parts fit between cutting and welding", "place": {"edit": "set_setting", "id": "buffer", "path": "/capacity"}, "help": "When it is full, cutting stops until welding takes the next part."}
+  ],
   "next": "machine_breakdowns",
   "origin": "Written for this project: the three-machine line example (examples/three_machine_line.json, written at M1) with a buffer of 10 places in front of the weld station; answers from flow conservation and utilization = arrival rate x mean service time (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",

@@ -39,6 +39,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 /** The place a screen that is not on the rail belongs to (spec 3 "Screens" 1, 6 and 8). */
 const WITHIN: Partial<Record<Screen, Screen>> = {
   build: "home",
+  numbers: "canvas",
   monitor: "results",
   help: "settings",
 };

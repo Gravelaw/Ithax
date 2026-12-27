@@ -105,6 +105,9 @@ def test_the_folder_name_is_the_template_id(tmp_path: Path) -> None:
             lambda t: t["key_measure"].update(metric="desk.wait.mean"),
             "/template.json/key_measure/metric",
         ),
+        (lambda t: t.pop("inputs"), "/template.json/inputs"),
+        (lambda t: t.update(inputs=[]), "/template.json/inputs"),
+        (lambda t: t["inputs"][1]["place"].update(id="desk"), "/template.json/inputs/1/place"),
         (lambda t: t.pop("next"), "/template.json/next"),
         (lambda t: t.update(next=""), "/template.json/next"),
         (lambda t: t.update(next="../clinic"), "/template.json/next"),
@@ -488,6 +491,13 @@ def optimization_package(tmp_path: Path, experiment: object = None) -> Path:
                 "metric": "objective",
                 "words": "The mix earns \N{HORIZONTAL ELLIPSIS}.",
             },
+            "inputs": [
+                {
+                    "label": f"There are \N{HORIZONTAL ELLIPSIS} units of {name}",
+                    "place": {"edit": "set_path", "path": f"/constraints/{index}/rhs"},
+                }
+                for index, name in enumerate(("wood", "labour"))
+            ],
             "origin": "Spec 2's product mix.",
             "next": None,
             "licence": "AGPL-3.0-only",

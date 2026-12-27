@@ -41,6 +41,7 @@ from ithax.mcp.tools import MAX_DEPTH, TOOLS, check_arguments, run_tool, tool_na
 from ithax.model.edits import EDIT_KINDS
 from ithax.service.discovery import ServiceInfo
 from overlap import Overlap
+from template_names import TEMPLATE_IDS
 
 FINAL = ("done", "failed", "cancelled")
 
@@ -1484,5 +1485,41 @@ def test_each_calculator_answers_the_same_through_the_route_and_through_mcp(
                 body = http.post(route, json={"inputs": inputs}).json()
                 unanswered = body["answer"] is None  # told to the assistant as an error
                 assert await call(mcp_client, "calculate", sent) == (unanswered, body), sent
+
+    run(check, client)
+
+
+def _with(place: dict[str, str], model: dict[str, Any]) -> Any:
+    """The value the model holds at an input's place."""
+    if place["edit"] == "set_parameter":
+        return model["parameters"][place["id"]]["value"]
+    value: Any = model
+    if place["edit"] == "set_setting":
+        value = next(c for c in model["components"] if c["id"] == place["id"])["params"]
+    for part in place["path"].split("/")[1:]:
+        value = value[int(part)] if isinstance(value, list) else value[part]
+    return value
+
+
+@pytest.mark.parametrize("tid", TEMPLATE_IDS)
+def test_an_assistant_sets_each_number_a_template_asks_for(client: ServiceClient, tid: str) -> None:
+    """#599: what the sheet "Your numbers" does, by list_templates, get_model and edit_model."""
+
+    async def check(mcp_client: Client) -> None:
+        error, listed = await call(mcp_client, "list_templates", {})
+        assert not error
+        inputs = next(item for item in listed if item["id"] == tid)["inputs"]
+        error, project = await call(
+            mcp_client, "create_model", {"name": "Mine", "template_id": tid}
+        )
+        assert not error, project
+        pid = project["id"]
+        _, held = await call(mcp_client, "get_model", {"project_id": pid})
+        edits = [{**item["place"], "value": _with(item["place"], held["model"])} for item in inputs]
+        error, edited = await call(mcp_client, "edit_model", {"project_id": pid, "edits": edits})
+        assert not error, edited
+        assert edited["issues"] == []
+        for item, edit in zip(inputs, edits, strict=True):
+            assert _with(item["place"], edited["model"]) == edit["value"]
 
     run(check, client)

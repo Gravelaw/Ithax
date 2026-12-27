@@ -7,6 +7,14 @@
   "minutes": 9,
   "experiment": "base",
   "key_measure": {"metric": "home.cycle_time.mean", "words": "Patients spend … at the clinic on average."},
+  "inputs": [
+    {"label": "A patient arrives every …", "place": {"edit": "set_setting", "id": "patients", "path": "/interarrival"}, "help": "On average."},
+    {"label": "A check-up takes …", "place": {"edit": "set_setting", "id": "exam_rooms", "path": "/service"}, "help": "On average, with a nurse in the room."},
+    {"label": "Changing a dressing takes …", "place": {"edit": "set_setting", "id": "treatment_rooms", "path": "/service"}, "help": "On average, with a nurse in the room."},
+    {"label": "… nurses are on duty", "place": {"edit": "set_setting", "id": "nurses", "path": "/capacity"}, "help": "They are shared by both kinds of room."},
+    {"label": "There are … exam rooms", "place": {"edit": "set_setting", "id": "exam_rooms", "path": "/capacity"}},
+    {"label": "There are … treatment rooms", "place": {"edit": "set_setting", "id": "treatment_rooms", "path": "/capacity"}}
+  ],
   "next": "inventory_reorder_point",
   "origin": "Written for this project: a clinic with two kinds of room sharing a pool of nurses; answers from the branch split, utilization = arrival rate x mean service time / capacity, Erlang C and Little's law (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",

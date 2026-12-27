@@ -66,4 +66,8 @@ test("a day of deliveries is learnt, changed, run and typed in", async ({ page, 
   await expect(page.getByRole("textbox", { name: "Name of stop_1" })).toBeFocused();
   await expect(page.locator(".problems")).toContainText("stop_1");
   await check(page, "typed");
+
+  // The numbers that its template asks for are one press away, as on every Model screen.
+  await page.getByRole("button", { name: "Your numbers" }).click();
+  await expect(page.getByRole("heading", { name: "Your numbers" })).toBeVisible();
 });

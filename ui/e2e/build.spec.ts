@@ -4,11 +4,11 @@
  *
  * From the first start: Home's Build opens the form; the first answer, "How long will
  * people or items wait?", and "No, I will estimate" make the coffee shop from its template
- * and open the Canvas with its parameters; the parameter `tills` goes from 1 to 2, the only
- * change; Run, the Run monitor to Done, and Results. Then:
+ * and open "Your numbers" (issue 599), where every number is changed; Run, the Run monitor to
+ * Done, and Results. Then:
  *
  * - the saved model equals the template's `model.json` except `meta` (the project's name
- *   and template of origin) and `parameters.tills.value`, and no data file was imported;
+ *   and template of origin) and the places those numbers name, and no data file was imported;
  * - the service's own request log (`tests/service/logged_service.py`) holds only routes of
  *   spec 3's endpoint table, none refused (`tests/service/request_log.py`), as for the
  *   pointer-only test; the page sent nothing but `/v1` requests to the service.
@@ -41,7 +41,18 @@ const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 type Model = Record<string, unknown> & {
   meta: Record<string, unknown>;
   parameters: Record<string, { value: unknown }>;
+  components: { id: string; params: Record<string, unknown> }[];
 };
+
+const EVERY = "A customer arrives every …";
+const SERVING = "Serving one customer takes …";
+const TILLS = "… tills are open";
+
+function setIn(model: Model, id: string, setting: string, value: unknown): void {
+  const found = model.components.find((component) => component.id === id);
+  if (found === undefined) throw new Error(`no ${id}`);
+  found.params[setting] = value;
+}
 
 const template = JSON.parse(
   readFileSync(join(REPOSITORY_ROOT, "templates", "coffee_shop", "model.json"), "utf8"),
@@ -59,7 +70,7 @@ async function settled(page: Page): Promise<void> {
 logged.setTimeout(240_000);
 
 logged(
-  "a Build-mode user without data reaches a completed run changing only parameters",
+  "a Build-mode user without data reaches a completed run changing only the numbers asked for",
   async ({ page, service, sent, outside }) => {
     const requests: string[] = [];
     page.on("request", (request) => requests.push(request.url()));
@@ -84,50 +95,50 @@ logged(
     );
     await page.getByRole("button", { name: "Continue" }).click();
 
-    // The Canvas, nothing selected: the side panel shows the template's parameters.
+    // "Your numbers": each number the template asks for, in a sentence.
+    await expect(page.getByRole("heading", { name: "Your numbers", level: 2 })).toBeFocused();
+    const pid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
+    expect(new URL(page.url()).hash).toBe(`#/numbers/${pid}`);
+    const field = (name: string) => page.getByRole("textbox", { name });
+    await expect(field(EVERY)).toHaveValue("2");
+    await expect(field(SERVING)).toHaveValue("1.5");
+    await expect(field(TILLS)).toHaveValue("1");
+    await accessible(page);
+    // Its model opens with the parameters shown, once: a panel closed stays so on coming back.
+    await page.getByRole("button", { name: "Open the model" }).click();
     await expect(page.getByRole("heading", { name: "Model" })).toBeAttached();
     await settled(page);
     await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
     await expect(page.getByRole("heading", { name: "Parameters" })).toBeVisible();
-    const pid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
-    const tills = page.getByRole("group", { name: "tills" });
-    await expect(tills.getByRole("textbox", { name: "Value" })).toHaveValue("1");
-    await tills.getByRole("textbox", { name: "Value" }).fill("2");
-    await page.getByRole("heading", { name: "Parameters" }).click();
-    await settled(page);
-    await expect(tills.getByRole("textbox", { name: "Value" })).toHaveValue("2");
-    // It started so once: a panel the user closed stays closed on coming back.
     await page.getByRole("button", { name: "Close the side panel" }).click();
     const rail = page.getByRole("navigation", { name: "Screens" });
     await rail.getByRole("button", { name: "Settings" }).click();
     await rail.getByRole("button", { name: "Model" }).click();
     await settled(page);
     await expect(page.locator(".side-sheet")).toBeHidden();
+    await page.getByRole("banner").getByRole("button", { name: "Your numbers" }).click();
 
-    // Only the parameter changed.
+    // Every number is changed, the last one with Run pressed straight after.
+    await field(EVERY).fill("3");
+    await field(SERVING).fill("2 minutes");
+    await field(TILLS).fill("2");
+    const run = page.getByRole("main").getByRole("button", { name: "Run", exact: true });
+    await run.click();
+    await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
+
+    // Only the places the inputs name changed.
     const stored = (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
       model: Model;
     };
-    expect(stored.model.meta).toEqual({
-      ...template.meta,
-      name: "Coffee shop queue",
-      template: "coffee_shop",
-    });
-    expect(stored.model.parameters.tills?.value).toBe(2);
-    const { meta: _m, parameters: _p, ...rest } = stored.model;
-    const { meta: _tm, parameters: _tp, ...expected } = template;
-    expect(rest).toEqual(expected);
-    expect(stored.model.parameters).toEqual({
-      ...template.parameters,
-      tills: { ...template.parameters.tills, value: 2 },
-    });
+    const wanted = structuredClone(template);
+    wanted.meta = { ...template.meta, name: "Coffee shop queue", template: "coffee_shop" };
+    setIn(wanted, "arrivals", "interarrival", { dist: "exponential", mean: "3 min" });
+    setIn(wanted, "till", "service", { dist: "exponential", mean: "2 min" });
+    wanted.parameters.tills = { ...template.parameters.tills, value: 2 };
+    expect(stored.model).toEqual(wanted);
     expect((await service.api("GET", `/v1/projects/${pid}/data`)).body).toEqual([]);
 
-    // Run, follow it to Done, then Results.
-    const run = page.getByRole("banner").getByRole("button", { name: "Run", exact: true });
-    await expect(run).not.toHaveAttribute("aria-disabled", "true");
-    await run.click();
-    await expect(page.getByRole("heading", { name: "Runs", level: 1, exact: true })).toBeVisible();
+    // Follow it to Done, then Results.
     await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
     await page.getByRole("button", { name: "See the results" }).click();
     await expect(page.locator(".headline-card")).toBeVisible();
@@ -177,6 +188,49 @@ logged(
   },
 );
 
+base("a Build-mode user with a file fills in a number from it", async ({ page, service }) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  await page.goto(service.url);
+  await page.getByRole("button", { name: /^Build/ }).click();
+  await page.getByRole("radio", { name: /How long will people or items wait\?/ }).check();
+  await page.getByRole("radio", { name: /Yes, import a file/ }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText(/It fills in/)).toContainText(EVERY);
+  const gaps = Array.from({ length: 60 }, (_, at) => (-3 * Math.log((at + 0.5) / 60)).toFixed(3));
+  await page.getByLabel("Import CSV, Excel or Parquet").setInputFiles({
+    name: "gaps.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`gap\n${gaps.join("\n")}\n`),
+  });
+  await page.getByRole("button", { name: "Fit a distribution" }).click();
+  await page.getByRole("combobox", { name: "What gap is in" }).selectOption("min");
+  await expect(page.getByRole("combobox", { name: "Block setting" })).toHaveValue(
+    "arrivals/interarrival",
+  );
+  await page.getByRole("radio", { name: /Use the data as it is/ }).check();
+  await page.getByRole("button", { name: "Use it" }).click();
+  // Back, with the column in the sentence's blank.
+  await expect(page.getByRole("heading", { name: "Your numbers", level: 2 })).toBeVisible();
+  await expect(page.locator(".number-line").first()).toContainText("as in gap of gaps.csv");
+  await accessible(page);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
+});
+
+base("a plan's numbers do not come from a file, which is said", async ({ page, service }) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  await page.goto(service.url);
+  await page.getByRole("button", { name: /^Build/ }).click();
+  await page.getByRole("radio", { name: /What mix, plan or rota is best\?/ }).check();
+  await page.getByRole("radio", { name: /A product mix/ }).check();
+  await page.getByRole("radio", { name: /Yes, import a file/ }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText(/do not come from a file/)).toBeVisible();
+  await page.getByRole("textbox", { name: "A chair earns £…" }).fill("50");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
+});
+
 for (const scheme of ["light", "dark"] as const) {
   base(`the Build form meets WCAG 2.2 AA in the ${scheme} theme`, async ({ page, service }) => {
     await page.emulateMedia({ colorScheme: scheme });
@@ -220,6 +274,17 @@ base("the Build form works from the keyboard alone", async ({ page, service }) =
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Continue" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  // "Your numbers", from its heading to its last button.
+  await expect(page.getByRole("heading", { name: "Your numbers", level: 2 })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("textbox", { name: "A chair earns £…" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Run", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   // A plan opens in the Table view: its decisions, goal and limits are its parameters.
   await expect(page.getByRole("textbox", { name: "Name of decision 1" })).toHaveValue("chairs");

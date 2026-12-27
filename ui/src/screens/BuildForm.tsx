@@ -7,8 +7,8 @@
  * "Which of these?"; step 2, "Do you have data?", and the project's name, which starts as
  * the chosen template's title. Nothing is preselected and nothing is sent until Continue,
  * which creates the project from the template (`POST /v1/projects` `{name, template}`) and
- * opens it: on the Data screen for "Yes, import a file", on the Canvas with nothing
- * selected for "No, I will estimate". Build mode never requires a data file.
+ * opens its "Your numbers" (issue 599), which asks for the file at once for "Yes, import a
+ * file". Build mode never requires a data file.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
@@ -190,7 +190,7 @@ export function BuildForm({
           />
           <span>
             <span>Yes, import a file</span>
-            <span className="small muted">Opens the Data screen (CSV, Excel or Parquet)</span>
+            <span className="small muted">CSV, Excel or Parquet, for one of the numbers</span>
           </span>
         </label>
         <label className="choice">
@@ -202,7 +202,7 @@ export function BuildForm({
           />
           <span>
             <span>No, I will estimate</span>
-            <span className="small muted">Opens the canvas with the parameters</span>
+            <span className="small muted">Type your numbers over the example's</span>
           </span>
         </label>
       </fieldset>

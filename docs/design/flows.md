@@ -61,8 +61,8 @@ Build mode is a fixed form, not a conversation (spec 4 "Build mode").
 
 ```text
 Home -> Build -> Q1 "What do you want to find out?" -> (Q1b for the optimization answer) -> Q2 "Do you have data?"
-   -> "No, I will estimate" -> Canvas with the template's parameters open -> edit numbers -> Run -> Run monitor -> Results
-   -> "Yes, import a file"  -> Data -> import, map, fit -> Canvas -> Run -> Run monitor -> Results
+   -> "No, I will estimate" -> Your numbers -> edit numbers -> Run -> Run monitor -> Results
+   -> "Yes, import a file"  -> Data -> import, fit, use it -> Your numbers -> Run -> Run monitor -> Results
 ```
 
 | # | Screen | User does | System does | API |
@@ -71,8 +71,8 @@ Home -> Build -> Q1 "What do you want to find out?" -> (Q1b for the optimization
 | B2 | Build form | Answers "What do you want to find out?" with one of six answers (spec 4): how long will people or items wait; where is the bottleneck; how much does downtime cost; how many staff or machines do I need; how much stock should I hold; what mix, plan or rota is best. A seventh answer, "compare options (for example another person or a faster machine)", was approved in the owner design review and waits for a spec 4 change (see the note below) | Shows the template each answer opens beside the answer: Coffee shop, Three-machine line, Machine breakdowns, How many machines, Inventory reorder point, and for the last answer a second question | |
 | B2b | Build form | For "what mix, plan or rota is best", answers the second question: "a product mix", "a transport plan" or "a staff rota" | Selects Product mix, Transport plan or Staff rota (spec 4) | |
 | B3 | Build form | Names the project (default: the template title) and answers "Do you have data?" | | |
-| B4a | Canvas | Chose "No, I will estimate" | Creates the project from the template and opens the Canvas with the model shown in the side panel, its parameters among it (spec 4: "Canvas with the template's parameters open") | `POST /v1/projects {name, template}` |
-| B4b | Data | Chose "Yes, import a file" | Creates the project and opens the Data screen (`wireframes/03-data.svg`) | `POST /v1/projects` |
+| B4a | Your numbers | Chose "No, I will estimate" | Creates the project from the template and opens "Your numbers" (#599): each number the template asks for, in a sentence, with its unit. A change is one model edit; Run starts the run and "Open the model" shows the Canvas with the model in the side panel | `POST /v1/projects {name, template}`, `GET /v1/templates/{tid}`, `POST /v1/projects/{pid}/model/edits` |
+| B4b | Data | Chose "Yes, import a file", or "Use my data" beside a number | Opens the Data screen (`wireframes/03-data.svg`) for that number; "Use it" comes back to "Your numbers". A template whose numbers no file gives (a plan) stays on "Your numbers" and says so | `POST /v1/projects` |
 | B5b | Data | Drops or picks a CSV, Excel or Parquet file | Uploads it; shows columns, types and a preview | `POST /v1/projects/{pid}/data` |
 | B6b | Data | Picks a column (for example "minutes between arrivals") and presses "Fit a distribution" | Lists candidate distributions with their fitted fields and fit score, best first | `POST .../data/{file}/fit {column}` |
 | B7b | Data | Picks a candidate and "Use for…" a block setting, for example `arrivals` interarrival | When the setting is a service or process time, first asks "Does this column include time spent waiting?" with Yes, No and "Not sure". Yes or Not sure shows a warning: "Service time must not include waiting, or the model counts the wait twice. Use a column that measures only the work, or estimate it." and does not set the field until the user confirms. Then sets that setting to the fitted distribution, or to `empirical` with a data reference if the user chooses "Use the data as it is" | `POST .../model/edits` (`set_setting`) |
@@ -86,8 +86,8 @@ Notes:
 
 - **Compare options (pending spec 4).** The owner approved a seventh Build answer for "Is option A or B better?" questions (persona walkthrough, business problem 4). Proposed behaviour: the form asks which template is closest to the user's process, opens it, and points to "Try a change" (`canvas-interactions.md`) to add each option as a scenario. Spec 4 "Build mode" lists six answers, so this answer and the coffee shop's audience change from "Students" to "Both" wait for the spec 4 update the owner scheduled after the design review; until then the form shows the six.
 - **Plain words.** The form, the Data screen and Results use everyday words with the technical term on hover (`design-system.md` "Type", Plain words): "how well the pattern fits" for fit score, "repeat runs" for replications.
-- **Build mode never requires a data file** (spec 4). Path B4a reaches a result changing only parameters, which is the spec 4 acceptance row "A Build-mode user without data reaches a completed run changing only parameters".
-- **The data path rejoins the canvas.** After B7b the Data screen offers "Go to the canvas"; the user can import more files first.
+- **Build mode never requires a data file** (spec 4). Path B4a reaches a result changing only the numbers that the template asks for, which is the spec 4 acceptance row "A Build-mode user without data reaches a completed run changing only parameters".
+- **The data path comes back to "Your numbers".** "Use it" goes back there, and so does "Back to your numbers"; the Canvas is one click from it (B8).
 - **Optimization answers** (Product mix, Transport plan, Staff rota) open an optimization model. Its Canvas screen is the variables, objective and constraints form (`canvas-interactions.md`, "The model and the canvas"); Run sends no `experiment_id`; Results shows the variable values, the objective and which constraints are tight (spec 2), with the `optimization_result` finding first.
 - **"How many machines?"** opens a process model whose experiment has a `search` (spec 2 "Simulation-based optimization"); the Run monitor shows the progress messages the service sends, and Results leads with the `optimization_result` finding.
 

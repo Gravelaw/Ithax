@@ -59,6 +59,7 @@ import { runsText } from "../../experiment/runCount";
 import { useLessonFor } from "../../learn/LearnContext";
 import { stepAt, stepsOf } from "../../learn/lesson";
 import { StepCard } from "../../learn/StepCard";
+import { NumbersLink } from "../../numbers/NumbersLink";
 import { expanded, limitsOf } from "../../panes/sizes";
 import { scenariosOf } from "../../results/summary";
 import { useSettings } from "../../settings/SettingsContext";
@@ -1209,6 +1210,7 @@ export function GraphCanvas({
       undo={undo}
       redo={redo}
       keys
+      link={<NumbersLink {...{ client, project, model, onGo }} />}
     >
       <RunButton
         state={state}

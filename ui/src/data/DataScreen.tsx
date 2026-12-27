@@ -110,6 +110,13 @@ export interface Target {
   dimension: string;
 }
 
+/** The setting that "Your numbers" asks the data for, and its sentence (issue 599). */
+export interface Filling {
+  /** The `Target`'s key. */
+  key: string;
+  label: string;
+}
+
 /** Whether a column fits a target: one with a time unit fits a time, one of plain numbers
  * a dimensionless setting, as the service's check of a data reference (E162) says. */
 export function columnFits(target: Target, unit: string | null): boolean {
@@ -168,11 +175,14 @@ export function DataScreen({
   project,
   toolbar,
   onGo,
+  filling = null,
 }: {
   client: ApiClient;
   project: Project | null;
   toolbar: HTMLElement | null;
   onGo: (route: Route) => void;
+  /** Whether one setting is asked for: it is chosen, and "Your numbers" comes back once set. */
+  filling?: Filling | null;
 }) {
   const schema = useSchema(client);
   const types = schema?.kind === "ok" ? (schema.data["x-component-types"] ?? {}) : {};
@@ -190,7 +200,10 @@ export function DataScreen({
             session={session}
             writes={writes}
             types={types}
-            onCanvas={() => onGo({ screen: "canvas", projectId: project.id })}
+            filling={filling}
+            onDone={() =>
+              onGo({ screen: filling === null ? "canvas" : "numbers", projectId: project.id })
+            }
           />
         )
       }
@@ -219,7 +232,8 @@ function DataParts({
   session,
   writes,
   types,
-  onCanvas,
+  filling,
+  onDone,
 }: {
   client: ApiClient;
   pid: string;
@@ -230,9 +244,16 @@ function DataParts({
   session: CanvasSession;
   writes: ModelWrites;
   types: Record<string, ComponentType>;
-  onCanvas: () => void;
+  filling: Filling | null;
+  /** Goes to the model, or back to "Your numbers". */
+  onDone: () => void;
 }) {
   const { busy: acting, act, read } = useRequestOrder();
+  // "Your numbers" gave way to this screen: the focus goes to what it asks for.
+  const asked = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    asked.current?.focus();
+  }, []);
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [listProblem, setListProblem] = useState<ApiResult<unknown> | null>(null);
   const [problem, setProblem] = useState<FileProblem | null>(null);
@@ -621,6 +642,12 @@ function DataParts({
         ) : null}
       </nav>
       <section className="data-main" aria-labelledby="file-heading">
+        {filling === null ? null : (
+          <p ref={asked} tabIndex={-1}>
+            Import a file with what you measured, fit the column, then press Use it. It fills in:{" "}
+            <strong>{filling.label}</strong>
+          </p>
+        )}
         <ServiceProblem result={problem?.result ?? null} about={problemWords(problem)} />
         {unread === null ? null : unread.value.sheets !== null ? (
           <SheetChoice
@@ -772,10 +799,12 @@ function DataParts({
             types={types}
             fitting={acting}
             onUnit={(unit) => refitIn(file, shownFit.column, unit)}
+            filling={filling}
+            onDone={onDone}
           />
         ) : null}
-        <button type="button" className="link" onClick={onCanvas}>
-          Go to the model
+        <button type="button" className="link" onClick={onDone}>
+          {filling === null ? "Go to the model" : "Back to your numbers"}
         </button>
       </Pane>
       <Presence>
@@ -1078,6 +1107,8 @@ interface FitParts {
   fitting: boolean;
   /** Changes the column's unit and fits it again. */
   onUnit: (unit: string) => void;
+  filling: Filling | null;
+  onDone: () => void;
 }
 
 function FitResult(parts: FitParts) {
@@ -1268,6 +1299,8 @@ function UseFor({
   types,
   fitting,
   onUnit,
+  filling,
+  onDone,
 }: FitParts & {
   distribution: Record<string, unknown> | null;
   name: string;
@@ -1284,7 +1317,7 @@ function UseFor({
     offered.current = offers;
   }, [offers]);
   // Drafts of this action: they go whenever the model shown changes (rule 3).
-  const [targetKey, setTargetKey] = useDraft<string>("");
+  const [targetKey, setTargetKey] = useDraft<string>(filling?.key ?? "");
   const [choice, setChoice] = useDraft<"fitted" | "data">("fitted");
   const [answer, setAnswer] = useDraft<Answer>(null);
   const [applied, setApplied] = useState<Applied | null>(null);
@@ -1312,6 +1345,10 @@ function UseFor({
       })
       .then((result) => {
         if (result?.kind !== "ok") return;
+        if (filling?.key === target.key) {
+          onDone();
+          return;
+        }
         setApplied({
           id,
           path,

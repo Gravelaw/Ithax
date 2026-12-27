@@ -7,6 +7,12 @@
   "minutes": 8,
   "experiment": "base",
   "key_measure": {"metric": "machine.availability", "words": "The machine is available … of the time."},
+  "inputs": [
+    {"label": "A job arrives every …", "place": {"edit": "set_setting", "id": "arrivals", "path": "/interarrival"}, "help": "On average."},
+    {"label": "One job takes …", "place": {"edit": "set_setting", "id": "machine", "path": "/service"}, "help": "On average, while the machine works."},
+    {"label": "The machine breaks down every …", "place": {"edit": "set_setting", "id": "breakdown", "path": "/time_to_failure"}, "help": "On average, from the end of one repair to the next breakdown."},
+    {"label": "A repair takes …", "place": {"edit": "set_setting", "id": "breakdown", "path": "/time_to_repair"}, "help": "On average, with the wait for whoever repairs it."}
+  ],
   "next": "clinic_patient_flow",
   "origin": "Written for this project: one machine with random failures and repairs; answers from availability MTTF/(MTTF + MTTR) and utilization over available time (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",

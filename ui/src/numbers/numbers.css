@@ -1,0 +1,33 @@
+/* "Your numbers" (issue 599): one sentence a row, its field in the blank. */
+
+.numbers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 44rem;
+}
+
+.numbers-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.number-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.number-line input {
+  width: 7rem;
+}
+
+/* Its unit is a word or two, and the row's end is for "Use my data". */
+.number-line > .small-button {
+  margin-left: auto;
+}
