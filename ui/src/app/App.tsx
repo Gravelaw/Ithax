@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, SettingsBody } from "../api/types";
-import { CalculatorsScreen } from "../calculators/CalculatorsScreen";
+import { CalculatorsScreen, NOTHING_KEPT } from "../calculators/CalculatorsScreen";
 import { CanvasLoader } from "../canvas/CanvasLoader";
 import { ProjectSession, undoSteps } from "../canvas/useSession";
 import { Presence } from "../components/Presence";
@@ -59,6 +59,7 @@ export function App({ client }: { client: ApiClient }) {
   const [noticeOpen, setNoticeOpen] = useState(!settings.interface.first_start_seen);
   const [saveProblem, setSaveProblem] = useState<ApiResult<SettingsBody> | null>(null);
   const [project, setProject] = useState<Project | null>(null);
+  const [calculators, setCalculators] = useState(NOTHING_KEPT);
   // The project whose numbers were last shown: its Canvas starts on the model's parameters.
   const [built, setBuilt] = useState<string | null>(null);
   const shown = useRef(route.screen);
@@ -293,7 +294,9 @@ export function App({ client }: { client: ApiClient }) {
                 onGo={go}
               />
             ) : null}
-            {route.screen === "calculators" ? <CalculatorsScreen client={client} /> : null}
+            {route.screen === "calculators" ? (
+              <CalculatorsScreen client={client} kept={calculators} onKeep={setCalculators} />
+            ) : null}
             {route.screen === "settings" ? <SettingsScreen client={client} /> : null}
             {route.screen === "help" ? <HelpScreen client={client} /> : null}
           </ScreenBoundary>

@@ -2,9 +2,17 @@
  * Calculators (`#/calculators`, issue 783; spec 5 "Service and MCP", Calculators): each formula
  * the service lists, by its domain. A calculator opens filled in from its published worked
  * example, answers on the service, and shows the source of its formula. Nothing is stored: what
- * was typed is kept while the screen is open.
+ * was typed is kept while the app is open (issue 1031), so the app holds it.
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type {
   Calculated,
@@ -13,32 +21,56 @@ import type {
   CalculatorCitation,
   Issue,
 } from "../api/types";
+import { sameValue } from "../canvas/review";
 import { Chart } from "../charts/Chart";
 import { type RowLight, useRowLight } from "../charts/RowLight";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { controlChart } from "./controlChart";
+import { copyOf, type InputsFrom } from "./copied";
 import { cellText, domainWords, type Fields, fieldsOf, headed, inputsOf, placeOf } from "./draft";
+import { type Cleared, changeAlone, putBack } from "./example";
 import { FillFromFile } from "./FillFromFile";
 import { FieldList, IssuesAt } from "./fields";
 import "../canvas/screens.css";
 import "./calculators.css";
 
-/** The form and the last answer to it, by calculator. */
+/** A calculator's form and the last answer to it. */
 interface Work {
   fields: Fields;
   result: ApiResult<Calculated> | null;
+  /** Whose the inputs are: the worked example's, both, or the user's. */
+  from: InputsFrom;
+  /** What the first change to the example cleared, until it is put back or the form refilled. */
+  cleared: Cleared | null;
 }
+
+/** What the app keeps of this screen: the calculator chosen, and the work in each. */
+export interface CalculatorsKept {
+  kind: string | null;
+  work: Record<string, Work>;
+}
+
+export const NOTHING_KEPT: CalculatorsKept = { kind: null, work: {} };
 
 const opened = (calculator: Calculator): Work => ({
   fields: fieldsOf(calculator.inputs, calculator.example),
   result: null,
+  from: "example",
+  cleared: null,
 });
 
-export function CalculatorsScreen({ client }: { client: ApiClient }) {
+export function CalculatorsScreen({
+  client,
+  kept,
+  onKeep,
+}: {
+  client: ApiClient;
+  kept: CalculatorsKept;
+  onKeep: Dispatch<SetStateAction<CalculatorsKept>>;
+}) {
   const [listed, setListed] = useState<ApiResult<Calculator[]> | null>(null);
-  const [kind, setKind] = useState<string | null>(null);
-  const [work, setWork] = useState<Record<string, Work>>({});
+  const { kind, work } = kept;
 
   useEffect(() => {
     let open = true;
@@ -46,13 +78,18 @@ export function CalculatorsScreen({ client }: { client: ApiClient }) {
       if (!open) return;
       setListed(result);
       if (result.kind === "ok") {
-        setWork(Object.fromEntries(result.data.map((item) => [item.kind, opened(item)])));
+        onKeep((now) => ({
+          ...now,
+          work: Object.fromEntries(
+            result.data.map((item) => [item.kind, now.work[item.kind] ?? opened(item)]),
+          ),
+        }));
       }
     });
     return () => {
       open = false;
     };
-  }, [client]);
+  }, [client, onKeep]);
 
   const calculators = listed?.kind === "ok" ? listed.data : [];
   const chosen = calculators.find((item) => item.kind === kind) ?? calculators[0];
@@ -79,7 +116,7 @@ export function CalculatorsScreen({ client }: { client: ApiClient }) {
                           type="button"
                           className="list-item"
                           aria-current={item === chosen ? "true" : undefined}
-                          onClick={() => setKind(item.kind)}
+                          onClick={() => onKeep((now) => ({ ...now, kind: item.kind }))}
                         >
                           {item.title}
                         </button>
@@ -94,7 +131,9 @@ export function CalculatorsScreen({ client }: { client: ApiClient }) {
             client={client}
             calculator={chosen}
             work={chosenWork}
-            onWork={(next) => setWork((now) => ({ ...now, [chosen.kind]: next }))}
+            onWork={(next) =>
+              onKeep((now) => ({ ...now, work: { ...now.work, [chosen.kind]: next } }))
+            }
           />
         </>
       )}
@@ -131,14 +170,29 @@ function CalculatorForm({
   const places = useMemo(() => issuesByPlace(calculator, work), [calculator, work]);
   const general = places.get("/inputs") ?? [];
   const beside = [...places].filter(([place]) => place !== "/inputs").length;
-  const edit = (fields: Fields) => onWork({ fields, result: null });
+  const { from, cleared } = work;
+  const sentOf = (fields: Fields) => inputsOf(calculator.inputs, fields);
+  const refill = (inputs: unknown, whose: InputsFrom) =>
+    onWork({
+      fields: fieldsOf(calculator.inputs, inputs),
+      result: null,
+      from: whose,
+      cleared: null,
+    });
+  const edit = (whole: Fields) => {
+    if (from !== "example") return onWork({ ...work, fields: whole, result: null });
+    const alone = changeAlone(calculator.inputs, work.fields, whole);
+    const same = sameValue(sentOf(whole), sentOf(alone));
+    const cleared = same ? null : { whole, alone };
+    onWork({ fields: alone, result: null, from: "user", cleared });
+  };
 
   const calculate = () => {
     const asked = work.fields;
     void run(
-      () => client.calculate(calculator.kind, inputsOf(calculator.inputs, asked)),
+      () => client.calculate(calculator.kind, sentOf(asked)),
       (result) => {
-        if (shown.current === asked) onWork({ fields: asked, result });
+        if (shown.current === asked) onWork({ ...work, fields: asked, result });
       },
     );
   };
@@ -157,7 +211,26 @@ function CalculatorForm({
           calculate();
         }}
       >
-        <FillFromFile client={client} calculator={calculator} fields={work.fields} onFill={edit} />
+        <FillFromFile
+          client={client}
+          calculator={calculator}
+          fields={work.fields}
+          onFill={(fields) => onWork({ fields, result: null, from: "user", cleared: null })}
+        />
+        <WhoseInputs
+          from={from}
+          onPutBack={
+            cleared === null
+              ? null
+              : () =>
+                  onWork({
+                    fields: putBack(work.fields, cleared),
+                    result: null,
+                    from: "mixed",
+                    cleared: null,
+                  })
+          }
+        />
         <IssuesAt value={places}>
           <FieldList
             schema={calculator.inputs}
@@ -173,15 +246,11 @@ function CalculatorForm({
           <button
             type="button"
             className="secondary"
-            onClick={() => edit(fieldsOf(calculator.inputs, calculator.example))}
+            onClick={() => refill(calculator.example, "example")}
           >
             Use the worked example
           </button>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => edit(fieldsOf(calculator.inputs, {}))}
-          >
+          <button type="button" className="secondary" onClick={() => refill({}, "user")}>
             Clear
           </button>
         </div>
@@ -204,7 +273,81 @@ function CalculatorForm({
           <Answer title={calculator.title} answer={result.data.answer} />
         ) : null}
       </div>
+      {result?.kind === "ok" && result.data.answer !== null ? (
+        <CopyAnswer text={copyOf(calculator, work.fields, from, result.data.answer)} />
+      ) : null}
       <Source citation={calculator.citation} />
+    </div>
+  );
+}
+
+/** Whose the inputs are, always in the same place, so that a change moves nothing. */
+function WhoseInputs({ from, onPutBack }: { from: InputsFrom; onPutBack: (() => void) | null }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  const words =
+    from === "example"
+      ? "These are the published worked example's inputs. Change one and the others are cleared, so that no answer mixes them with yours."
+      : from === "mixed"
+        ? "These are the published worked example's inputs with your changes."
+        : onPutBack === null
+          ? "These are your inputs."
+          : "The worked example's other inputs were cleared, so that no answer mixes them with yours.";
+  return (
+    <p className="hint calculator-whose" ref={line} tabIndex={-1}>
+      <span role="status">{words}</span>{" "}
+      {onPutBack === null ? null : (
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            onPutBack();
+            line.current?.focus();
+          }}
+        >
+          Put them back
+        </button>
+      )}
+    </p>
+  );
+}
+
+/** Copies the answer; where the system refuses the clipboard, shows the text to copy by hand. */
+function CopyAnswer({ text }: { text: string }) {
+  const id = useId();
+  const [done, setDone] = useState<{ text: string; ok: boolean } | null>(null);
+  const said = done?.text === text ? done : null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDone({ text, ok: true });
+    } catch {
+      setDone({ text, ok: false });
+    }
+  };
+  return (
+    <div className="calculator-copy">
+      <button type="button" className="secondary" onClick={() => void copy()}>
+        Copy the answer
+      </button>
+      <span role="status" className="hint">
+        {said === null
+          ? "With its inputs and source, as text or cells of a spreadsheet."
+          : said.ok
+            ? "Copied, with its inputs and source."
+            : "The clipboard could not be used. Copy the text below yourself."}
+      </span>
+      {said?.ok === false ? (
+        <>
+          <label htmlFor={id}>The answer as text</label>
+          <textarea
+            id={id}
+            readOnly
+            rows={8}
+            value={text}
+            onFocus={(event) => event.target.select()}
+          />
+        </>
+      ) : null}
     </div>
   );
 }
