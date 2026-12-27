@@ -329,7 +329,7 @@ A plan's bounds (#597, M21c):
 
 Why there is no plan (#826, M21c), from `why` of spec 2 "No plan":
 
-- An infeasible plan's `optimization_result` begins "No plan keeps every limit.", and then names what cannot be kept, "These cannot all be kept: labour and order." or "The limit order cannot be kept within the bounds of x and y.", and the change that allows a plan, "The least change that allows a plan: lower order from 50 to 45.", five of each at most and then how many more.
+- An infeasible plan's `optimization_result` begins "No plan keeps every limit.", and then names what cannot be kept, "These cannot all be kept: labour and order." or "The limit order cannot be kept within the bounds of x and y.", and the change that allows a plan, "The least change that allows a plan: lower order from 50 to 45.", five of each at most and then how many more; a new number is told whole, since it is there to be typed in.
   A whole-number plan gets the change alone, since no set of its limits is proven to be in conflict; a linear plan without a named set says "No small set of limits that rule each other out was found.", and "A change that allows a plan" stands where it is not proven the least.
   A whole-number decision whose bounds hold no whole number is named instead.
 - An unbounded plan names what runs away: "The goal can be improved without limit: x can grow and y can fall without end together. A bound or a limit is missing."; without `why`, it names the decisions without a bound, as above.

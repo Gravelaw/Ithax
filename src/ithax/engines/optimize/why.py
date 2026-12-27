@@ -7,13 +7,15 @@ the model file", No plan). Nothing here optimizes: each question is another prog
 - ``changes``: the least change of the limits that allows a plan. Every limit may be missed, and
   the misses, each as a share of its limit's number, are made as small as can be together (an
   elastic program; Chinneck 2008, ch. 6). The new numbers are those that the plan found needs,
-  rounded to few digits and checked again; ``smallest`` says that the sum is proven the least.
+  in few digits, and are checked again; ``smallest`` says that the sum is proven the least, but
+  for that rounding.
 - ``conflict``: for a program of continuous variables, limits that cannot all be kept, with the
   bounds that have a part in it. The limits with a price in the elastic program are such a set
-  (Farkas); HiGHS's ``getIis`` cuts it to one where every member is needed. HiGHS cannot be
-  stopped there, so it is not asked of more than ``MOST_CUT`` limits, a set that no one could
-  read either. The set is named only when a solve of those limits alone finds no plan. For a
-  program with a whole variable there is none, since neither step holds for it.
+  (Farkas), and more solves leave out those that are not needed. HiGHS's own ``getIis`` is not
+  asked: it takes no time limit, and 100 limits on 400 decisions kept it for minutes. More than
+  ``MOST_CUT`` limits are not cut down or named, since no one could read them. The set is named
+  only when a solve of it alone finds no plan. For a program with a whole variable there is
+  none, since its prices prove nothing.
 - ``no_whole_number``: the whole variables whose own bounds hold no whole number.
 
 For ``unbounded``, ``runs_away``: decisions that can grow, or fall, together without end while
@@ -24,32 +26,40 @@ number ``in_all``."""
 from __future__ import annotations
 
 import math
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import replace
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, Context
 from typing import Any
 
-import highspy
-
-from ithax.engines.optimize.plan_check import PlanBroken, Term, plan_holds, row_holds, row_scale
-from ithax.engines.optimize.solver import Outcome, SolverStopped, capped, generated_name, solve
-from ithax.engines.optimize.values import clean
+from ithax.engines.optimize.plan_check import PlanBroken, Term, plan_holds, row_holds
+from ithax.engines.optimize.solver import (
+    DEADLINE,
+    Outcome,
+    SolverStopped,
+    capped,
+    generated_name,
+    solve,
+)
+from ithax.engines.optimize.values import NOISE_ULPS, clean
 from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
 
-__all__ = ["MOST_CUT", "MOST_NAMED", "SECONDS", "why"]
+__all__ = ["MOST_CUT", "MOST_NAMED", "ROUNDED", "SECONDS", "why"]
 
 #: The most time that the reasons take, and what each solve may (proposed; also within the
 #: run's own time).
 SECONDS = 10.0
-#: The most limits that ``getIis`` is asked to cut down, and decisions in them: it takes no
-#: time limit, and 3,000 of each took over a minute.
+#: The most limits that are cut down, a solve for each.
 MOST_CUT = 100
 #: The most changes and decisions that are named, and the most bounds.
 MOST_NAMED = 100
-_MOST_DECISIONS = 1_000
+#: The most of a change that rounding its new number adds.
+ROUNDED = 1e-4
 #: A price or a step below this share of the largest is a solver's noise.
 _NOISE = 1e-7
+#: A miss of a limit above this is one to HiGHS, whose tolerance is 1e-7.
+_MISSED = 1e-6
 
 _Solve = Callable[[LinearProgram], Outcome | None]
 
@@ -60,14 +70,20 @@ def why(
     *,
     options: Mapping[str, object] | None = None,
     stop: Callable[[], bool] = lambda: False,
+    took: float = 0.0,
 ) -> dict[str, Any] | None:
     """Why ``program``, which ended with ``status``, has no plan (module docstring); ``None``
-    for any other status. ``options`` are those of its solve."""
+    for any other status. ``options`` are those of its solve, which took ``took`` seconds: no
+    further solve starts with less than three times that left, since the time that it takes to
+    build one has no limit."""
     ends = time.monotonic() + SECONDS
+    deadline = (options or {}).get(DEADLINE)
+    if isinstance(deadline, float):
+        ends = min(ends, deadline)
 
     def ask(asked: LinearProgram) -> Outcome | None:
         left = ends - time.monotonic()
-        if stop() or left <= 0:
+        if stop() or left <= 3 * took:
             return None
         try:
             return solve(asked, options=capped(options or {}, left), stop=stop, probe=False)
@@ -146,48 +162,59 @@ def _size(row: LinearConstraint) -> float:
 def _changes(
     program: LinearProgram, values: Mapping[str, float], ask: _Solve
 ) -> list[dict[str, Any]] | None:
-    """The limits that the plan ``values`` misses, each with the number that it needs in as few
-    digits as still allow a plan; ``None`` when no such numbers were found."""
+    """The limits that the plan ``values`` misses, each with the number that it needs; ``None``
+    when there is no plan with these numbers."""
     plan = {item.id: values[item.id] for item in program.variables}
     whole = {item.id for item in program.variables if item.type != "continuous"}
-    needed = {
-        row.id: clean(math.fsum(float(c) * plan[name] for name, c in row.linear.items()))
-        for row in program.constraints
-        if not _keeps(row, plan, whole)
-    }
-    for digits in (6, 9, 15):
-        changed = tuple(
-            replace(row, rhs=_loose(needed[row.id], row.op, digits)) if row.id in needed else row
-            for row in program.constraints
-        )
-        pairs = [
-            (old, new) for old, new in zip(program.constraints, changed, strict=True) if old != new
-        ]
-        loosened = replace(program, constraints=changed)
-        if len(pairs) < max(1, len(needed)) or not plan_holds(loosened, plan):
-            continue
-        # A rounded equality is kept within a tolerance only, so a solve has to agree.
-        if any(new.op == "==" for _, new in pairs):
-            again = ask(replace(loosened, objective=LinearObjective("minimize", {})))
-            if again is None or again.status not in ("optimal", "feasible"):
-                continue
-        return [{"constraint": old.id, "from": old.rhs, "to": new.rhs} for old, new in pairs]
-    return None
+    rows = tuple(
+        row if _keeps(row, plan, whole) else _loosened(row, plan) for row in program.constraints
+    )
+    pairs = [
+        (old, new) for old, new in zip(program.constraints, rows, strict=True) if old is not new
+    ]
+    loosened = replace(program, constraints=rows)
+    if not pairs or not plan_holds(loosened, plan):
+        return None
+    # A rounded equality is kept within a tolerance only, so a solve has to agree.
+    if any(new.op == "==" for _, new in pairs):
+        again = ask(replace(loosened, objective=LinearObjective("minimize", {})))
+        if again is None or again.status not in ("optimal", "feasible"):
+            return None
+    return [{"constraint": old.id, "from": old.rhs, "to": new.rhs} for old, new in pairs]
+
+
+def _loosened(row: LinearConstraint, plan: Mapping[str, float]) -> LinearConstraint:
+    """``row`` with the number that ``plan`` needs, in as few digits as change it by no more
+    than ``ROUNDED`` of the change; that of ``==`` in as many as a number has."""
+    needed = clean(math.fsum(float(c) * plan[name] for name, c in row.linear.items()))
+    most = 1e-14 * abs(needed) if row.op == "==" else ROUNDED * abs(needed - float(row.rhs))
+    number = needed
+    for digits in range(1, 16):
+        number = _loose(needed, row.op, digits)
+        if abs(number - needed) <= most:
+            break
+    return replace(row, rhs=number)
 
 
 def _keeps(row: LinearConstraint, plan: Mapping[str, float], whole: Set[str]) -> bool:
-    """Whether ``plan`` keeps ``row``; ``whole`` has the variables that are not continuous."""
+    """Whether ``plan`` keeps ``row``, also as closely as HiGHS asks: a miss of 0.5 of 1,000,000
+    is within what a plan may leave for rounding, and still no plan to HiGHS. ``whole`` has the
+    variables that are not continuous."""
     if not row.linear:
         return {"<=": 0 <= row.rhs, ">=": 0 >= row.rhs, "==": row.rhs == 0}[row.op]
     terms = [Term(float(c), plan[name], name in whole) for name, c in row.linear.items()]
-    return row_holds(terms, row.op, float(row.rhs))
+    parts = [*(term.coefficient * term.value for term in terms), -float(row.rhs)]
+    missed = math.fsum(parts)
+    over = {"<=": missed, ">=": -missed, "==": abs(missed)}[row.op]
+    noise = max(map(abs, parts)) * NOISE_ULPS * sys.float_info.epsilon
+    return row_holds(terms, row.op, float(row.rhs)) and over <= _MISSED + noise
 
 
 def _loose(number: float, op: str, digits: int) -> float:
     """``number`` in ``digits`` digits: the nearest when that is as good as ``number``, or for
     ``==``, else the one that loosens the limit."""
     near = float(Context(prec=digits, rounding=ROUND_HALF_EVEN).create_decimal(number))
-    if op == "==" or abs(near - number) <= 1e-9 * abs(number):
+    if op == "==" or abs(near - number) <= 1e-12 * abs(number):
         return near
     away = ROUND_CEILING if op == "<=" else ROUND_FLOOR
     return float(Context(prec=digits, rounding=away).create_decimal(number))
@@ -197,87 +224,63 @@ def _loose(number: float, op: str, digits: int) -> float:
 
 
 def _conflict(program: LinearProgram, priced: set[str], ask: _Solve) -> dict[str, Any] | None:
-    """The conflict among the ``priced`` limits, once a solve of it alone has no plan."""
+    """The conflict among the ``priced`` limits: each is left out in turn, and stays out when the
+    rest still have no plan, until the time is over (a deletion filter; Chinneck 2008, ch. 6)."""
     rows = [row for row in program.constraints if row.id in priced]
-    if not 1 <= len(rows) <= MOST_CUT:
+    if not 1 <= len(rows) <= MOST_CUT or not _is_conflict(program, rows, ask):
         return None
-    bounds: list[dict[str, str]] | None = None
-    cut = _cut(program, rows)
-    if cut is not None and _is_conflict(program, *cut, ask):
-        rows, bounds = cut
-    elif not _is_conflict(program, rows, None, ask):
-        return None
-    if bounds is not None and len(bounds) > MOST_NAMED:
-        bounds = None
-    return {"constraints": [row.id for row in rows], "bounds": bounds}
+    for row in tuple(rows):
+        fewer = [other for other in rows if other is not row]
+        if fewer and _is_conflict(program, fewer, ask):
+            rows = fewer
+    return {"constraints": [row.id for row in rows], "bounds": _bounds(program, rows, ask)}
 
 
-def _is_conflict(
-    program: LinearProgram,
-    rows: Sequence[LinearConstraint],
-    bounds: list[dict[str, str]] | None,
-    ask: _Solve,
-) -> bool:
-    """Whether no plan keeps ``rows`` with only ``bounds``, or with every bound for ``None``."""
+def _with(program: LinearProgram, rows: Sequence[LinearConstraint]) -> LinearProgram:
+    """``rows`` alone, with the variables in them and nothing to improve."""
     named = {name for row in rows for name in row.linear}
-    variables = [item for item in program.variables if item.id in named]
-    if bounds is not None:
-        kept = {(item["variable"], item["bound"]) for item in bounds}
-        variables = [
-            replace(
-                item,
-                lower=item.lower if (item.id, "lower") in kept else None,
-                upper=item.upper if (item.id, "upper") in kept else None,
-            )
-            for item in variables
-        ]
-    goal = LinearObjective("minimize", {})
-    found = ask(LinearProgram(tuple(variables), goal, tuple(rows)))
+    variables = tuple(item for item in program.variables if item.id in named)
+    return LinearProgram(variables, LinearObjective("minimize", {}), tuple(rows))
+
+
+def _is_conflict(program: LinearProgram, rows: Sequence[LinearConstraint], ask: _Solve) -> bool:
+    """Whether a solve finds that no plan keeps ``rows``."""
+    found = ask(_with(program, rows))
     return found is not None and found.status == "infeasible"
 
 
-def _cut(
-    program: LinearProgram, rows: Sequence[LinearConstraint]
-) -> tuple[list[LinearConstraint], list[dict[str, str]]] | None:
-    """The limits and the bounds of HiGHS's irreducible infeasible subset of ``rows``."""
-    named = {name for row in rows for name in row.linear}
-    variables = [item for item in program.variables if item.id in named]
-    if not variables:
-        return [rows[0]], []  # a limit on nothing, which does not hold
-    if len(variables) > _MOST_DECISIONS:
+def _bounds(
+    program: LinearProgram, rows: Sequence[LinearConstraint], ask: _Solve
+) -> list[dict[str, str]] | None:
+    """The bounds with a part in the conflict of ``rows``; ``None`` when they are not known, or
+    are more than ``MOST_NAMED``. The sum of the limits, each times its price, is a limit that
+    no plan keeps: a bound has a part in that where its decision is in the sum."""
+    alone = _with(program, rows)
+    loosened = ask(_elastic(alone))
+    if loosened is None or loosened.duals is None:
         return None
-    highs = highspy.Highs()  # type: ignore[no-untyped-call]
-    highs.setOptionValue("output_flag", False)
-    strategy = highspy.IisStrategy
-    chosen = int(strategy.kIisStrategyFromLp) | int(strategy.kIisStrategyIrreducible)
-    highs.setOptionValue("iis_strategy", chosen)
-    infinite = highspy.kHighsInf
-    for item in variables:
-        lower = -infinite if item.lower is None else float(item.lower)
-        highs.addVar(lower, infinite if item.upper is None else float(item.upper))
-    at = {item.id: index for index, item in enumerate(variables)}
+    terms: dict[str, list[float]] = {item.id: [] for item in alone.variables}
     for row in rows:
-        scale = row_scale(map(float, row.linear.values()), float(row.rhs))
-        rhs = float(row.rhs) * scale
-        columns = [at[name] for name in row.linear]
-        numbers = [float(value) * scale for value in row.linear.values()]
-        lower, upper = (-infinite if row.op == "<=" else rhs), (infinite if row.op == ">=" else rhs)
-        highs.addRow(lower, upper, len(columns), columns, numbers)
-    _, found = highs.getIis()
-    if not found.valid_ or not len(found.row_index_):
-        return None
-    status = highspy.IisBoundStatus
+        for name, coefficient in row.linear.items():
+            terms[name].append(float(coefficient) * loosened.duals[row.id])
+    sums = {name: math.fsum(parts) for name, parts in terms.items()}
+    least = _NOISE * max((abs(part) for parts in terms.values() for part in parts), default=0.0)
     sides = {
-        int(status.kIisBoundStatusLower): ("lower",),
-        int(status.kIisBoundStatusUpper): ("upper",),
-        int(status.kIisBoundStatusBoxed): ("lower", "upper"),
+        name: "upper" if total > 0 else "lower"
+        for name, total in sums.items()
+        if abs(total) > least
     }
-    bounds = [
-        {"variable": variables[index].id, "bound": side}
-        for index, held in zip(found.col_index_, found.col_bound_, strict=True)
-        for side in sides.get(int(held), ())
-    ]
-    return [rows[index] for index in sorted(found.row_index_)], bounds
+    held = tuple(
+        replace(
+            item,
+            lower=item.lower if sides.get(item.id) == "lower" else None,
+            upper=item.upper if sides.get(item.id) == "upper" else None,
+        )
+        for item in alone.variables
+    )
+    if len(sides) > MOST_NAMED or not _is_conflict(replace(alone, variables=held), rows, ask):
+        return None
+    return [{"variable": name, "bound": side} for name, side in sides.items()]
 
 
 # --- the decisions that run away -------------------------------------------------------------

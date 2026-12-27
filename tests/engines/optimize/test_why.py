@@ -2,6 +2,7 @@
 
 import random
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -12,7 +13,8 @@ import pytest
 from ithax.engines.optimize import why as module
 from ithax.engines.optimize.adapter import HighsAdapter
 from ithax.engines.optimize.solver import DEADLINE, solve
-from ithax.engines.optimize.why import MOST_CUT, MOST_NAMED, why
+from ithax.engines.optimize.why import MOST_CUT, MOST_NAMED, SECONDS, why
+from ithax.findings.rules import _exact
 from ithax.model.loading import load_document
 from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
 
@@ -97,20 +99,45 @@ def test_a_decision_whose_bounds_hold_no_whole_number_is_named() -> None:
     assert found["changes"] is None and found["conflict"] is None
 
 
+def typed(asked: LinearProgram, changes: Sequence[Mapping[str, Any]]) -> LinearProgram:
+    """``asked`` with each new number as the finding shows it (``_exact``)."""
+    to = {item["constraint"]: float(_exact(item["to"]).replace(",", "")) for item in changes}
+    rows = tuple(replace(row, rhs=to.get(row.id, row.rhs)) for row in asked.constraints)
+    return replace(asked, constraints=rows)
+
+
 @pytest.mark.parametrize("scale", [1e-6, 1.0, 1e6])
-def test_a_change_is_a_number_that_can_be_typed_and_that_allows_a_plan(scale: float) -> None:
+def test_a_change_is_a_short_number_that_allows_a_plan(scale: float) -> None:
     """The plan needs a third: rounded, the new number still leaves room for it."""
     asked = program(
         [("x", "continuous", 0, None)],
         [("third", {"x": 3 * scale}, ">=", scale), ("cap", {"x": 1}, "<=", 0.25)],
     )
-    (change,) = reasons(asked)["changes"]
-    rows = [
-        replace(row, rhs=change["to"]) if row.id == change["constraint"] else row
-        for row in asked.constraints
-    ]
-    assert solve(replace(asked, constraints=tuple(rows))).status == "optimal"
-    assert len(f"{change['to']:.15g}".replace(".", "").lstrip("0")) <= 9
+    changes = reasons(asked)["changes"]
+    assert solve(typed(asked, changes)).status == "optimal"
+    assert len(f"{changes[0]['to']:.15g}".replace(".", "").lstrip("0")) <= 6
+
+
+def test_an_equality_gets_all_the_digits_that_it_needs() -> None:
+    """Review of #826: 571.429 allows no plan, 571.428571428571 does."""
+    asked = program(
+        [("x", "continuous", 0, None), ("y", "continuous", 0, None)],
+        [
+            ("total", {"x": 1, "y": 1}, "==", 1000),
+            ("share", {"x": 3, "y": -4}, "==", 0),
+            ("need", {"x": 1}, "==", 700),
+        ],
+    )
+    assert solve(typed(asked, reasons(asked)["changes"])).status == "optimal"
+
+
+@pytest.mark.parametrize("needed", [1_000_003, 1_000_025, 1_000_000.5])
+def test_a_small_change_of_a_large_limit_is_not_rounded_up(needed: float) -> None:
+    """Review of #826: 1,000,010 was called the least change that allows 1,000,003."""
+    asked = program(
+        [("staff", "continuous", needed, None)], [("budget", {"staff": 1}, "<=", 1_000_000)]
+    )
+    assert reasons(asked)["changes"][0]["to"] == needed
 
 
 def test_what_is_said_of_random_programs_holds() -> None:
@@ -134,9 +161,7 @@ def test_what_is_said_of_random_programs_holds() -> None:
         seen += 1
         found = why(asked, "infeasible")
         assert found is not None and found["smallest"]
-        to = {item["constraint"]: item["to"] for item in found["changes"]}
-        changed = [replace(row, rhs=to.get(row.id, row.rhs)) for row in asked.constraints]
-        assert solve(replace(asked, constraints=tuple(changed))).status == "optimal"
+        assert solve(typed(asked, found["changes"])).status == "optimal"
         if kind == "integer":
             assert found["conflict"] is None
             continue
@@ -214,14 +239,38 @@ def test_nothing_is_said_when_the_time_is_over_or_the_run_is_cancelled() -> None
     assert why(asked, "optimal") is None
 
 
+def test_the_reasons_of_a_model_that_getiis_never_ended_on_keep_to_their_time() -> None:
+    """Review of #826: 100 limits on 300 decisions, every number filled in, took 12.5 s."""
+    draw = random.Random(1)
+    names = [f"x{at}" for at in range(300)]
+    rows = [{name: draw.uniform(-5, 9) for name in names} for _ in range(40)]
+    total = {name: sum(row[name] for row in rows) for name in names}
+    limits = [(f"c{at}", row, ">=", 1000.0 + at) for at, row in enumerate(rows)]
+    made = [(name, "continuous", 0, None) for name in names]
+    asked = program(made, [*limits, ("total", total, "<=", 20_000.0)])
+    started = time.monotonic()
+    found = why(asked, "infeasible", options={DEADLINE: started + 2.0})
+    assert time.monotonic() - started < 6.0  # one more solve may be on its way
+    assert found is not None and found["changes"] is not None
+
+
+def test_a_solve_that_would_not_end_in_time_is_not_started() -> None:
+    found = why(workshop("continuous"), "infeasible", took=SECONDS)
+    assert found is not None and found["changes"] is None
+
+
 def test_a_conflict_that_a_solve_does_not_confirm_is_not_named(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(module, "_cut", lambda program, rows: ([program.constraints[0]], []))
-    found = reasons(workshop("continuous"))
-    assert found["conflict"] == {"constraints": ["labour", "order"], "bounds": None}
     monkeypatch.setattr(module, "_is_conflict", lambda *given: False)
     assert reasons(workshop("continuous"))["conflict"] is None
+
+
+def test_the_bounds_of_many_decisions_are_not_named() -> None:
+    names = [f"x{at}" for at in range(MOST_NAMED + 1)]
+    demand = ("demand", dict.fromkeys(names, 1.0), ">=", 10_000.0)
+    found = reasons(program([(name, "continuous", 0, 5) for name in names], [demand]))
+    assert found["conflict"] == {"constraints": ["demand"], "bounds": None}
 
 
 def model(kind: str) -> dict[str, Any]:

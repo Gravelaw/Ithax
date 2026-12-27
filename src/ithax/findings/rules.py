@@ -1463,7 +1463,7 @@ def _no_plan(why: Mapping[str, Any] | None) -> Finding:
         )
         raised = [
             f"{'raise' if item['to'] > item['from'] else 'lower'} {item['constraint']} from "
-            f"{plan_number(item['from'])} to {plan_number(item['to'])}"
+            f"{_exact(item['from'])} to {_exact(item['to'])}"
             for item in changes[:FEW_DECISIONS]
         ]
         more = why["in_all"] - len(raised)
@@ -1474,11 +1474,20 @@ def _no_plan(why: Mapping[str, Any] | None) -> Finding:
     return Finding("optimization_result", "warning", None, None, text, evidence)
 
 
+def _exact(value: float) -> str:
+    """``value`` as ``plan_number`` has it when that is all of it, else in 15 digits: it is
+    there to be typed into the model."""
+    text = plan_number(value)
+    return text if float(text.replace(",", "")) == value else f"{value:,.15g}"
+
+
 def _conflict_text(conflict: Mapping[str, Any]) -> str:
     """The limits that rule each other out, with the decisions whose bounds have a part in it."""
     names = conflict["constraints"]
-    bounds = list(dict.fromkeys(item["variable"] for item in conflict["bounds"] or ()))
-    within = "" if not bounds else f" within the bounds of {_some(bounds)}"
+    within = " within the bounds of the decisions"
+    if conflict["bounds"] is not None:
+        bounds = list(dict.fromkeys(item["variable"] for item in conflict["bounds"]))
+        within = f" within the bounds of {_some(bounds)}" if bounds else ""
     if len(names) == 1:
         return f" The limit {names[0]} cannot be kept{within}."
     return f" These cannot all be kept{within}: {_some(names)}."

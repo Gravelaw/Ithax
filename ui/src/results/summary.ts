@@ -473,6 +473,8 @@ export function solutionOf(summary: Summary): Solution {
  * rules each other out, the change that allows a plan, and the decisions that run away. */
 export interface NoPlan {
   conflict: { name: string; part: string }[];
+  /** Whether the bounds with a part in the conflict are among it. */
+  hasBounds: boolean;
   changes: { name: string; from: number; to: number }[];
   /** Whether no smaller change allows a plan. */
   isLeast: boolean;
@@ -497,6 +499,7 @@ export function noPlanOf({ why }: Summary): NoPlan | null {
         part: bound === "upper" ? "Upper bound" : "Lower bound",
       })),
     ],
+    hasBounds: Array.isArray(conflict.bounds),
     changes: recordsOf(why.changes).flatMap(({ constraint, from, to }) =>
       typeof from === "number" && typeof to === "number"
         ? [{ name: String(constraint), from, to }]

@@ -8,12 +8,20 @@ import type { NoPlan } from "./summary";
 
 type Row<Part extends "conflict" | "changes" | "away"> = NoPlan[Part][number];
 
+/** All of a number, since it is there to be typed into the model. */
+function exact(value: number): string {
+  const text = planNumber(value);
+  return Number(text.replaceAll(",", "")) === value
+    ? text
+    : value.toLocaleString("en-US", { maximumSignificantDigits: 15 });
+}
+
 const CONFLICT: PagedColumn<Row<"conflict">>[] = [
   { heading: "What it is", value: ({ part }) => part, text: ({ part }) => part },
 ];
 const CHANGES: PagedColumn<Row<"changes">>[] = [
-  { heading: "Now", value: ({ from }) => from, text: ({ from }) => planNumber(from) },
-  { heading: "Allows a plan", value: ({ to }) => to, text: ({ to }) => planNumber(to) },
+  { heading: "Now", value: ({ from }) => from, text: ({ from }) => exact(from) },
+  { heading: "Allows a plan", value: ({ to }) => to, text: ({ to }) => exact(to) },
 ];
 const AWAY: PagedColumn<Row<"away">>[] = [
   {
@@ -24,12 +32,12 @@ const AWAY: PagedColumn<Row<"away">>[] = [
 ];
 
 export function NoPlanReasons({ reasons }: { reasons: NoPlan }) {
-  const { conflict, changes, isLeast, away } = reasons;
+  const { conflict, hasBounds, changes, isLeast, away } = reasons;
   return (
     <>
       {conflict.length > 0 ? (
         <PagedTable
-          caption="These cannot all be kept"
+          caption={`These cannot all be kept${hasBounds ? "" : " within the bounds of the decisions"}`}
           noun="name"
           rows={conflict}
           columns={CONFLICT}

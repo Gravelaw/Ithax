@@ -694,7 +694,10 @@ describe("a run's results", () => {
         constraints: ["labour", "order"],
         bounds: [{ variable: "tables", bound: "lower" }],
       },
-      changes: [{ constraint: "order", from: 50, to: 45 }],
+      changes: [
+        { constraint: "order", from: 50, to: 45 },
+        { constraint: "need", from: 700, to: 571.428571428571 },
+      ],
       smallest: true,
       no_whole_number: [],
     };
@@ -708,6 +711,7 @@ describe("a run's results", () => {
     ).toEqual(["labourLimit", "orderLimit", "tablesLower bound"]);
     const change = screen.getByRole("table", { name: "The least change that allows a plan" });
     expect(within(change).getByRole("row", { name: "order 50 45" })).toBeVisible();
+    expect(within(change).getByRole("row", { name: "need 700 571.428571428571" })).toBeVisible();
     view.unmount();
     const hollow = { ...why, conflict: null, changes: null, no_whole_number: ["x"] };
     const second = show(service({ ...none, status: "infeasible", why: hollow }, []));

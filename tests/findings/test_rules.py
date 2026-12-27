@@ -1405,6 +1405,18 @@ AWAY = [{"variable": "x", "direction": "up"}, {"variable": "y", "direction": "do
         ),
         (
             "infeasible",
+            reason(conflict={"constraints": ["order"], "bounds": None}),
+            "No plan keeps every limit. The limit order cannot be kept within the bounds of "
+            "the decisions.",
+        ),
+        (  # all of a number that is to be typed in
+            "infeasible",
+            reason(changes=[{"constraint": "need", "from": 700, "to": 571.428571428571}], in_all=1),
+            "No plan keeps every limit. A change that allows a plan: lower need from 700 to "
+            "571.428571428571.",
+        ),
+        (
+            "infeasible",
             reason(),
             "No plan keeps every limit. No small set of limits that rule each other out was found.",
         ),

@@ -195,7 +195,8 @@ class HighsAdapter:
             remove(output)
             return
         write(outcome)
-        more = self._more(program, outcome, options, cancel)
+        took = time.monotonic() - started
+        more = self._more(program, outcome, options, cancel, took)
         if cancel.is_set():
             remove(output)
             return
@@ -209,13 +210,15 @@ class HighsAdapter:
         outcome: Outcome,
         options: Mapping[str, object],
         cancel: CancelToken,
+        took: float,
     ) -> dict[str, Any]:
         """What stands beside a plan, the trade-off of a model with several goals (#349), or in
         its place, the reasons that there is none (#826)."""
         from ithax.engines.optimize.why import why
 
         if outcome.status not in ("optimal", "feasible"):
-            return {"why": why(program, outcome.status, options=options, stop=cancel.is_set)}
+            stop = cancel.is_set
+            return {"why": why(program, outcome.status, options=options, stop=stop, took=took)}
         if program.trade_off is None:
             return {}
         return {"trade_off": self._trade_off(program, options, cancel)}
