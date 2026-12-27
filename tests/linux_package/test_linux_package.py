@@ -146,7 +146,7 @@ def assert_first_result(result: dict[str, Any]) -> None:
     n = result["till_wait_n"]
     error = result["till_wait_half_width_s"] / student_t.ppf(0.5 + result["confidence"] / 2, n - 1)
     assert abs(result["till_wait_mean_s"] - 270.0) <= 3 * error
-    assert result["findings"] == []
+    assert result["findings"] == ["answer", "busiest"]  # no warning among them
     # The judge decision on #291 (#348): the package's SCIP solves an NLP and a MINLP offline.
     nonlinear = result["nonlinear"]
     assert nonlinear["hs71"]["status"] == "optimal"

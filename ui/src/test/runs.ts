@@ -67,7 +67,7 @@ export const LINE_FINDINGS: Finding[] = [
     severity: "warning",
     component: null,
     scenario: "default",
-    text: "The estimates for weld.wait.mean are still uncertain: weld.wait.mean is 15.7 min plus or minus 2.09 min. About 60 replications would be needed for a 10% interval.",
+    text: "The estimate of the average wait at weld is still uncertain: 15.7 min plus or minus 2.09 min. About 60 repeat runs would be needed for a 10% interval.",
     evidence: {},
   },
 ];

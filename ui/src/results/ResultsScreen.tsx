@@ -470,7 +470,7 @@ function Shown({
       {dependsOnStep(summary) ? (
         <p>{NO_FINDINGS_YET}</p>
       ) : findings.length === 0 ? (
-        <p>No finding rule fired at the thresholds in Settings.</p>
+        <p>None.</p>
       ) : (
         <ul className="findings" aria-labelledby="findings-heading">
           {findings.map((finding, index) => (
@@ -480,7 +480,7 @@ function Shown({
               {scenarios.length > 1 && finding.scenario !== null ? (
                 <span className="finding-option">Option {finding.scenario}</span>
               ) : null}
-              <span>{findingText(finding)}</span>
+              <span>{findingText(finding, findings)}</span>
             </li>
           ))}
         </ul>

@@ -37,17 +37,18 @@ describe("the answer card", () => {
       LINE_FINDINGS[0]?.text ?? "none",
     );
     expect(screen.getByText(/^Run of 8 Nov 2026/)).toBeVisible();
-    // The finding is about weld, so cut's wait does not stand beside it.
-    expect(screen.queryByText(/^cut: average wait/)).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "See all results" }));
     expect(onGo).toHaveBeenCalledWith({ screen: "results", projectId: "p1", runId: RID });
   });
 
-  it("says that nothing stands out when no finding rule fired", () => {
-    card({ findings: [] });
-    expect(screen.getByRole("heading", { name: "Nothing stands out." })).toBeVisible();
-    expect(screen.getByText("cut: average wait, 1.8 min")).toBeVisible();
+  it("says of a preview that it is one (issue 595)", () => {
+    const [first] = LINE_FINDINGS;
+    if (first === undefined) throw new Error("a finding");
+    const text = "A sketch preview: 5 replications of the 30 asked for.";
+    card({ findings: [{ ...first, rule: "sketch_preview", text }, ...LINE_FINDINGS] });
+    expect(screen.getByText(text)).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(first.text);
   });
 
   it("puts the run's warnings before an answer that waits for them (issue 1017)", () => {

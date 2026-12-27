@@ -238,7 +238,7 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toHaveText(
-    "No finding rule fired at the thresholds in Settings.",
+    "An item spends 5.96 min in the system on average. till is busy 75% of the time.",
   );
   const footer = page.locator(".results-footer");
   for (const item of [
@@ -261,9 +261,9 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
       confidence: number;
       scenarios: Record<string, { metrics: Record<string, Metric> }>;
     };
-    findings: unknown[];
+    findings: { rule: string }[];
   };
-  expect(answer.findings).toEqual([]);
+  expect(answer.findings.map(({ rule }) => rule)).toEqual(["answer", "busiest"]);
   expect(answer.summary.confidence).toBe(0.95);
   const wait = answer.summary.scenarios.default?.metrics["till.wait.mean"];
   expect(wait).toBeDefined();

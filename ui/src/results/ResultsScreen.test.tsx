@@ -232,7 +232,7 @@ describe("a run's results", () => {
     });
     show(fake);
     expect(
-      await screen.findByText("No finding rule fired at the thresholds in Settings.", {
+      await screen.findByText("This run measured nothing that has a value.", {
         selector: ".headline-card",
       }),
     ).toBeVisible();
@@ -818,6 +818,15 @@ describe("the repeat runs (issue 269)", () => {
         ...three("cut.wait.mean", "s"),
       ])
       .on(`GET ${TABLE}`, convergence);
+
+  it("opens on the measure that the answer states (issue 595)", async () => {
+    const answer = { rule: "answer", severity: "info", component: "cut", scenario: "default" };
+    const said = { ...answer, text: "Cutting.", evidence: { "cut.wait.mean": 30 } };
+    const body = { summary: lineSummary(), findings: [said], issues: [] };
+    show(repeated().answer(`GET /v1/runs/${RID}/summary`, body));
+    const measure = await screen.findByRole("combobox", { name: "Measure" });
+    expect(measure).toHaveValue("cut.wait.mean");
+  });
 
   it("shows each and how the range narrows, for the measure picked", async () => {
     const fake = repeated();

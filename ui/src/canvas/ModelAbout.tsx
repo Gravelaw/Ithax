@@ -4,8 +4,7 @@
  * runs, the key measure and the answer of the last run that is done.
  *
  * The question is the model's description, of which the first sentence is shown and the rest on
- * asking. The key measure is the one a comparison's headline names first, until a template names
- * its own (`key_measure`, spec 4).
+ * asking. The key measure is the one the run's `answer` states (spec 4), a template's own first.
  */
 import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
@@ -13,8 +12,8 @@ import type { Experiment, Model, Run, SummaryBody } from "../api/types";
 import { startedRuns } from "../app/RunChip";
 import type { Route } from "../app/router";
 import { metricWords, whenText } from "../results/display";
-import { keyMeasure } from "../results/report";
-import { answerText, RunWarnings } from "./AnswerCard";
+import { headline, keyMeasure } from "../results/report";
+import { RunWarnings } from "./AnswerCard";
 import { shown } from "./model";
 import { own } from "./own";
 import { useRunFeed } from "./useSession";
@@ -164,7 +163,7 @@ export function ModelAbout({
   const [question, rest] = firstSentence(textOf(own(meta, "description")));
   const length = own(experiment, "length");
   const last = answer === "none" ? null : answer;
-  const measure = last === null ? null : keyMeasure(last.body.summary);
+  const measure = last === null ? null : keyMeasure(last.body.summary, last.body.findings);
   return (
     <section className="panel-section model-about" aria-labelledby="model-heading">
       <h2 className="heading" id="model-heading">
@@ -197,7 +196,7 @@ export function ModelAbout({
         {last === null ? null : (
           <dd>
             <RunWarnings body={last.body} />
-            {answerText(last.body)}{" "}
+            {headline(last.body.findings, last.body.summary)}{" "}
             <span className="muted">From the run of {whenText(last.run.created)}.</span>{" "}
             <button
               type="button"

@@ -1,29 +1,31 @@
 /**
  * What the last run answered, over the bottom of the drawing (spec 3 "Canvas behaviour", After a
  * run; `docs/design/design-system.md` "After a run"; issues 269, 1064): Results' headline, the run
- * it is of, its option, the key measure where nothing stands out, a way to hide it with the marks on the blocks, and a way
- * to the whole. It says only what a finding, a warning or the key measure says.
+ * it is of, its option, a way to hide it with the marks on the blocks, and a way to the whole. It
+ * says only what a finding or a warning says.
  */
 import { WarningIcon } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
-import { metricWords, whenText } from "../results/display";
-import { headline, keyMeasure, NO_FINDING } from "../results/report";
-import { scenariosOf, warningsOf } from "../results/summary";
+import { whenText } from "../results/display";
+import { headline } from "../results/report";
+import { warningsOf } from "../results/summary";
 import { type LastAnswer, useLastDone } from "./ModelAbout";
 
-const QUIET = "Nothing stands out.";
-
-/** What a run answered, in a line: Results' headline, or that nothing stands out. */
-export function answerText({ findings, summary }: SummaryBody): string {
-  const text = headline(findings, summary);
-  return text === NO_FINDING ? QUIET : text;
+/** What comes before a run's answer: its warnings (issue 1017), and that it is a preview. */
+export function RunWarnings({ body }: { body: SummaryBody }) {
+  const preview = body.findings.find(({ rule }) => rule === "sketch_preview");
+  return (
+    <>
+      <Warnings body={body} />
+      {preview === undefined ? null : <p className="small">{preview.text}</p>}
+    </>
+  );
 }
 
-/** The warnings of a run, which come before its answer (issue 1017). */
-export function RunWarnings({ body }: { body: SummaryBody }) {
+function Warnings({ body }: { body: SummaryBody }) {
   return warningsOf(body.summary).map(({ code, path, message, hint }) => (
     <p key={`${code} ${path} ${message}`} className="model-warning">
       <WarningIcon aria-hidden="true" size={16} weight="fill" />
@@ -61,10 +63,7 @@ export function AnswerCard({
   region?: string;
 }) {
   const heading = useId();
-  const text = answerText(body);
   const model = run.chain?.members.at(-1)?.id;
-  // A finding names its own block's numbers; beside it, another block's would mislead.
-  const measure = text === QUIET ? keyMeasure(body.summary, option) : null;
   const when = body.model_changed === true ? "The model has changed since the run of" : "Run of";
   return (
     <section
@@ -77,14 +76,14 @@ export function AnswerCard({
         <div className="answer-text">
           <RunWarnings body={body} />
           <h2 className="heading" id={heading}>
-            {text}
+            {headline(body.findings, body.summary)}
           </h2>
           <p className="small">
             <span>
               {when} {whenText(run.created)}
             </span>
             {model === undefined ? null : <span>{model}, the last model of the chain</span>}
-            {options.length > 1 && (hasMarks || measure !== null) ? (
+            {options.length > 1 && hasMarks ? (
               <label className="inline-field">
                 <span>Option</span>
                 <select value={option} onChange={(event) => onOption(event.target.value)}>
@@ -94,11 +93,6 @@ export function AnswerCard({
                 </select>
               </label>
             ) : null}
-            {measure === null ? null : (
-              <span>
-                {metricWords(measure.name)}, {measure.text}
-              </span>
-            )}
           </p>
         </div>
       ) : null}
@@ -137,15 +131,14 @@ export function LastAnswerCard({
 }) {
   const { answer } = useLastDone(client, projectId, revision);
   const [isShown, setIsShown] = useState(true);
-  const [option, setOption] = useState("");
   if (answer === null || answer === "none") return null;
-  const options = scenariosOf(answer.body.summary).map(({ id }) => id);
   return (
     <AnswerCard
-      {...{ answer, options, isShown, projectId, onGo, region }}
-      option={options.includes(option) ? option : (options[0] ?? "")}
+      {...{ answer, isShown, projectId, onGo, region }}
+      options={[]}
+      option=""
       hasMarks={false}
-      onOption={setOption}
+      onOption={() => {}}
       onShow={setIsShown}
     />
   );

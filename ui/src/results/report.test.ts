@@ -20,10 +20,11 @@ import {
   findingText,
   headline,
   keyMeasure,
-  NO_FINDING,
+  NO_ANSWER,
   NO_FINDINGS_YET,
   reportBlocks,
   ruleName,
+  SOLVED,
   STEP_TOO_LONG,
 } from "./report";
 
@@ -179,6 +180,8 @@ describe("the report", () => {
     const none = "No values meet every constraint: the problem is infeasible.";
     const infeasible = { ...plan, text: none };
     expect([headline([infeasible]), findingText(infeasible)]).toEqual([none, none]);
+    const answer = { ...plan, rule: "answer", text: "The plan earns £2,200." };
+    expect(findingText(plan, [answer, plan])).toBe(plan.text);
     const search = { ...plan, scenario: "default" };
     expect([headline([search]), findingText(search)]).toEqual([plan.text, plan.text]);
   });
@@ -188,7 +191,35 @@ describe("the report", () => {
     expect(ruleName("unstable")).toBe("Cannot keep up");
     expect(ruleName("something_new")).toBe("something_new");
     expect(ruleName("constructor")).toBe("constructor");
-    expect(headline([])).toBe(NO_FINDING);
+    expect(headline([])).toBe(NO_ANSWER);
+  });
+
+  it("leads with what the run answers and why, and never with a caveat (issue 595)", () => {
+    const [bottleneck, caveat] = LINE_FINDINGS;
+    if (bottleneck === undefined || caveat === undefined) throw new Error("two findings");
+    const answer = { ...bottleneck, rule: "answer", component: "exit", text: "Parts take 24 min." };
+    const pool = (share: number, idle: Record<string, number> = {}) => ({
+      ...bottleneck,
+      rule: "pool_use",
+      component: "crew",
+      text: "crew.",
+      evidence: { "crew.utilization": share, ...idle },
+    });
+    const said = (...others: Finding[]) => headline([caveat, answer, ...others]);
+    expect(said()).toBe("Parts take 24 min.");
+    expect(said(bottleneck)).toBe(`Parts take 24 min. ${bottleneck.text}`);
+    expect(said({ ...bottleneck, scenario: "other" })).toBe("Parts take 24 min.");
+    expect(said(pool(0.55, { "crew.idle": 0.45 }))).toBe("Parts take 24 min.");
+    expect(said(pool(0.45))).toBe("Parts take 24 min. crew.");
+    for (const rule of ["lost_items", "below_zero", "unfinished"]) {
+      const doubt: Finding = { ...bottleneck, rule, severity: "warning", text: "Look out." };
+      expect(said(doubt, bottleneck)).toBe("Parts take 24 min. Look out.");
+    }
+    const left: Finding = { ...bottleneck, rule: "unfinished", severity: "info" };
+    expect(said(left)).toBe("Parts take 24 min.");
+    expect(said(pool(0.9), bottleneck)).toBe("Parts take 24 min. crew.");
+    expect(headline([caveat])).toBe(NO_ANSWER);
+    expect(headline([], { engine: "x", total: 3 })).toBe(SOLVED);
   });
 });
 

@@ -56,6 +56,8 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   not_enough_runs: "Not enough runs",
   optimization_result: "Optimization result",
   sketch_preview: "Sketch preview",
+  answer: "The answer",
+  busiest: "Busiest",
 };
 
 /** A finding's rule in plain words; an unknown rule as the service named it. */
@@ -63,8 +65,20 @@ export function ruleName(rule: string): string {
   return Object.hasOwn(RULE_NAMES, rule) ? (RULE_NAMES[rule] ?? rule) : rule;
 }
 
-/** The headline: the first finding, in the rules' order; or that none fired. */
-export const NO_FINDING = "No finding rule fired at the thresholds in Settings.";
+/** The headline of a run in which nothing could be measured. */
+export const NO_ANSWER = "This run measured nothing that has a value.";
+
+/** What to watch out for, which is never the answer (issue 595). */
+const CAVEATS: readonly string[] = ["sketch_preview", "not_enough_runs"];
+
+/** The findings that say why the answer is what it is; the first of its option follows it. */
+const REASONS: readonly string[] = [
+  ...["unstable", "lost_items", "below_zero", "unfinished"],
+  ...["bottleneck", "pool_use", "busiest"],
+];
+
+/** The headline of a model that is solved once, whose answer its domain lays out. */
+export const SOLVED = "The model is solved, and the results of this run hold its answer.";
 
 /** The headline of a run whose numbers change with its step (W212; issue 1017). */
 export const STEP_TOO_LONG =
@@ -76,17 +90,18 @@ export const NO_FINDINGS_YET = "None are made from numbers that depend on the le
 /** The measures the side panel names first, by the end of their name. */
 export const KEY_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
 
-/** The measure a model is about, with its value in an option, the run's first at first: the first of the
- * headline's measures it has, else its first; `null` for a plan, whose goal is the headline, and
+/** The measure a model is about, with its value in the run's first option: the one that its
+ * `answer` states, else the first of the headline's measures it has, else its first; `null` for a plan, whose goal is the headline, and
  * for a run whose numbers depend on its step. */
 export function keyMeasure(
   summary: Summary,
-  option?: string,
+  findings: readonly Finding[] = [],
 ): { name: string; text: string } | null {
   if (dependsOnStep(summary)) return null;
-  const options = scenariosOf(summary);
-  const metrics = (options.find(({ id }) => id === option) ?? options[0])?.metrics ?? [];
+  const metrics = scenariosOf(summary)[0]?.metrics ?? [];
+  const answer = findings.find(({ rule }) => rule === "answer")?.evidence ?? {};
   const [name, estimate] =
+    metrics.find(([each]) => each in answer) ??
     KEY_MEASURES.map((end) => metrics.find(([each]) => each.endsWith(end))).find(
       (found) => found !== undefined,
     ) ??
@@ -97,15 +112,33 @@ export function keyMeasure(
 }
 
 /**
- * The headline (canvas-interactions.md "Results say why"; #94). With two options or more it is
- * what the change does (`comparison`); with one option the first finding, or that none fired. A
- * run whose numbers depend on its step gets no other verdict (W212).
+ * The headline (canvas-interactions.md "Results say why"; issues 94, 595). With two options or
+ * more it is what the change does (`comparison`); with one option the first finding that is no
+ * caveat, which is what the run answers, and the reason that another gives. A run whose numbers
+ * depend on its step gets no other verdict (W212).
  */
 export function headline(findings: readonly Finding[], summary?: Summary): string {
   if (summary !== undefined && dependsOnStep(summary)) return STEP_TOO_LONG;
   const compared = summary === undefined ? null : comparison(summary, findings);
-  const [first] = findings;
-  return compared ?? (first === undefined ? NO_FINDING : (planSentences(first)?.[0] ?? first.text));
+  if (compared !== null) return compared;
+  if (summary !== undefined && kindOf(summary) === "answer") return SOLVED;
+  const first = findings.find(({ rule }) => !CAVEATS.includes(rule));
+  if (first === undefined) return NO_ANSWER;
+  if (first.rule !== "answer") return planSentences(first)?.[0] ?? first.text;
+  const reason = findings.find(
+    (finding) =>
+      REASONS.includes(finding.rule) &&
+      finding.scenario === first.scenario &&
+      !explainsNothing(finding),
+  );
+  return reason === undefined ? first.text : `${first.text} ${reason.text}`;
+}
+
+/** A pool that is hardly used (`pool_use` tells of both ends), and items left inside that
+ * the service does not warn of. */
+function explainsNothing({ rule, severity, component, evidence }: Finding): boolean {
+  if (rule === "unfinished") return severity !== "warning";
+  return rule === "pool_use" && `${component}.idle` in evidence;
 }
 
 /**
@@ -119,9 +152,11 @@ function planSentences({ rule, scenario, text }: Finding): [string, string] | nu
   return end < 0 ? null : [text.slice(0, end + 1), text.slice(end + 2)];
 }
 
-/** A finding as Findings lists it: a plan's without the sentence that is the headline. */
-export function findingText(finding: Finding): string {
-  return planSentences(finding)?.[1] ?? finding.text;
+/** A finding as Findings lists it: a plan's without the sentence that is the headline, which
+ * it is where no `answer` leads. */
+export function findingText(finding: Finding, findings: readonly Finding[] = []): string {
+  const isHeadline = !findings.some(({ rule }) => rule === "answer");
+  return (isHeadline ? planSentences(finding)?.[1] : undefined) ?? finding.text;
 }
 
 const H1 = 18;
@@ -160,7 +195,7 @@ export function reportBlocks(
   const options = scenariosOf(summary).length > 1;
   for (const finding of made) {
     const option = options && finding.scenario !== null ? ` (option ${finding.scenario})` : "";
-    line(`${ruleName(finding.rule)}${option}: ${findingText(finding)}`, 4);
+    line(`${ruleName(finding.rule)}${option}: ${findingText(finding, findings)}`, 4);
   }
   for (const issue of issues) line(`${issue.code} ${issue.message}`, 4);
   blocks.push(...between);
