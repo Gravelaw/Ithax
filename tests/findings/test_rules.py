@@ -1004,6 +1004,21 @@ def test_a_search_names_the_limit_that_the_starting_values_break() -> None:
     assert search_finding(run[0], run).text.endswith("the starting values gave no value.")
 
 
+def test_a_better_value_that_may_be_chance_is_not_called_better() -> None:
+    """Review of #824: the ruled-out setting ran fewer replications than the best."""
+    run = read_run("optimization_result_fires")
+    for item in run[0]["search"]["candidates"][2:]:
+        item["metrics"]["till.wait.mean"].update({"mean": 14.0, "half_width": 3.0})
+    assert "better value" not in search_finding(run[0], run).text
+
+
+def test_a_search_in_an_option_says_what_the_option_had() -> None:
+    summary, model = read_run("optimization_result_fires")
+    summary["searches"] = {"default": summary.pop("search")}
+    text = next(i.text for i in find(summary, model) if i.rule == "optimization_result")
+    assert text.startswith("Best found: tills = 2, from the option's tills = 1. The average wait")
+
+
 def test_a_search_whose_start_only_a_limit_keeps_best_says_so() -> None:
     run = read_run("optimization_result_fires")
     search = run[0]["search"]

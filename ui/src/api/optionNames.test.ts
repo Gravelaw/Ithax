@@ -53,7 +53,7 @@ describe("the options of a search", () => {
     ]);
     expect(findings.map(({ scenario }) => scenario)).toEqual(["two (best found)"]);
     expect(replacedText(summary)).toBe(
-      'The search replaced values, so an option marked "(best found)" shows the best setting found from it, not the option as it was written: in two, doctors 2 became 4.',
+      'The search changed doctors in two. An option marked "(best found)" shows the best setting found from it, not the option as it was written.',
     );
   });
 

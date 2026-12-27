@@ -1156,6 +1156,8 @@ def _found_text(
     unit = baseline["metrics"][metric]["unit"]
     start, end = (units.text(metric, value, unit) for value in (before, after))
     settings = _settings_text(search["best"]["set"], model)
+    if "searches" in summary and search["best"]["set"] != baseline["set"]:
+        settings += f", from the option's {_settings_text(baseline['set'], model)}"
     if search["best"]["set"] == baseline["set"]:
         tried = "No setting tried that keeps the limits" if is_limited else "No setting tried"
         return (
@@ -1234,10 +1236,16 @@ def _ruled_out_text(
         and not candidate["feasible"]
         and (mean := candidate["metrics"].get(metric, {}).get("mean")) is not None
     ]
-    if after is None or not values or min(values)[0] >= sign * after:
+    if after is None or not values:
         return ""
     value, at = min(values)
     candidate = search["candidates"][at]
+    measured = [candidate] + [
+        item for item in search["candidates"] if item["set"] == search["best"]["set"]
+    ]
+    chance = sum(item["metrics"][metric]["half_width"] or 0.0 for item in measured)
+    if value + chance >= sign * after:  # no better, or perhaps by chance alone
+        return ""
     broken = _broken_limits(candidate, model, units)
     if not broken:
         return ""

@@ -83,7 +83,10 @@ def test_the_findings_give_each_scenarios_search_result(tmp_path: Path) -> None:
         item for item in find(outcome.summary, load(document)) if item.rule == "optimization_result"
     ]
     assert [item.scenario for item in results] == ["calm", "busy"]
-    assert all(item.text.startswith("Best found: tills = 4.") for item in results)
+    assert all(
+        item.text.startswith("Best found: tills = 4, from the option's tills = ")
+        for item in results
+    )
 
 
 @pytest.mark.benchmark

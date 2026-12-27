@@ -9,15 +9,7 @@ import { asWritten, replacedIn } from "../api/optionNames";
 import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
-import {
-  confidenceText,
-  figures,
-  isDetail,
-  metricWords,
-  NOISE,
-  noiseAmong,
-  type RateUnit,
-} from "./display";
+import { confidenceText, isDetail, metricWords, NOISE, noiseAmong, type RateUnit } from "./display";
 import { planTotals, routeLines, routePlanOf } from "./routes";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
@@ -331,21 +323,15 @@ export function searchesOf(summary: Summary): { scenario: string | null; search:
   });
 }
 
-/** What "(best found)" after an option means in this run, with the values replaced (issue 824);
+/** What "(best found)" after an option means in this run, with what was replaced (issue 824);
  * `null` where no search replaced any. */
 export function replacedText(summary: Summary): string | null {
-  const options = replacedIn(summary).map(({ option, values }) => {
-    const shown = values.map(
-      ({ name, from, to }) => `${name} ${setText(from)} became ${setText(to)}`,
-    );
-    return `in ${option}, ${shown.join(" and ")}`;
-  });
+  const options = replacedIn(summary).map(
+    ({ option, values }) => `${values.map(({ name }) => name).join(", ")} in ${option}`,
+  );
   if (options.length === 0) return null;
-  return `The search replaced values, so an option marked "(best found)" shows the best setting found from it, not the option as it was written: ${options.join("; ")}.`;
+  return `The search changed ${options.join("; ")}. An option marked "(best found)" shows the best setting found from it, not the option as it was written.`;
 }
-
-const setText = (value: unknown): string =>
-  typeof value === "number" ? figures(value, 4) : String(value);
 
 function searchFrom(
   search: unknown,

@@ -56,8 +56,8 @@ changes is that nobody meets it unasked or unnamed:
 - **"Try a change" compares**: an option for a searched parameter turns the search off in the same
   step, and the form says so before it is added.
 - **Results never head a column with an option whose value was replaced**: it is named
-  "two (best found)" in every table, chart, sentence and report, and a sentence names each value
-  replaced. The names come from `searches`, so a run from before this has them too. `summary.json`,
+  "two (best found)" in every table, chart, sentence and report, and each finding names the
+  value replaced. The names come from `searches`, so a run from before this has them too. `summary.json`,
   the tables and the CSV files keep the scenario's id.
 
 Holding an option's value fixed and searching the other parameters only was considered. It would

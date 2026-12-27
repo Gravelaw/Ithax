@@ -117,14 +117,22 @@ test("a column shows the best found by name where the search replaced the option
     /^three \(best found\)5 repeat runs$/,
     "Difference: three (best found) from one (best found)",
   ]);
-  await expect(
-    page.getByText(/in one, tills 1 became 2; in three, tills 3 became 2\.$/),
-  ).toBeVisible();
+  await expect(page.getByText(/^The search changed tills in one; tills in three\./)).toBeVisible();
   // The page says which limit kept more tills from being the answer (AJRN-3).
   await expect(
     page.getByText(/which breaks a limit: the busy share at till must be at least 35%/).first(),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "The search in option three" })).toBeVisible();
+  // Results writes through the project's one session, so another screen can undo it (issue 266).
+  await page.getByRole("button", { name: "Use trial 4" }).first().click();
+  await expect(page.getByText(/^Trial 4's settings are in the model: tills 5\.$/)).toBeVisible();
+  await page.evaluate((id) => {
+    window.location.hash = `#/experiment/${id}`;
+  }, pid);
+  await page.getByRole("button", { name: "Undo: use trial 4 in option one" }).click();
+  await expect(page.locator(".save-state")).toHaveText("Saved");
+  await page.goBack();
+  await expect(table).toBeVisible();
   // No heading and no chart row is left with the option's own name for numbers that are not its own.
   for (const name of ["one", "three"]) {
     await expect(page.getByRole("columnheader", { name, exact: true })).toHaveCount(0);
