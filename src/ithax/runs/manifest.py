@@ -68,7 +68,7 @@ __all__ = [
 MANIFEST_FILE = "manifest.json"
 #: The most a manifest may hold to be read (proposed; one holds about 2 KiB): the service reads
 #: those of every project at its start, and a project may come from anyone (#825).
-MAX_MANIFEST_BYTES = 8 * 2**20
+MAX_MANIFEST_BYTES = 2 * 2**20
 
 #: The fields every manifest has, in spec 1 order; ``error`` follows on a failed run.
 MANIFEST_KEYS = (

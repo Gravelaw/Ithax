@@ -8,8 +8,8 @@ of the old ids.
 
 A copy stopped half way is still a copy of the first project, since ``project.json`` gets its
 new id last (``ithax.service.projects_store``), and opening it again starts afresh: a manifest
-that was not written yet takes its folder's name. A chain's member whose run is not in the copy,
-which that can leave, is ``null``: it never names a run of the first project.
+that was not written yet takes its folder's name. A chain's run that is not in the
+copy, which that can leave, is ``null``: it never names a run of the first project.
 """
 
 from __future__ import annotations
@@ -45,12 +45,14 @@ def _runs(folder: Path) -> list[tuple[Path, dict[str, Any]]]:
 
 
 def _without_others(manifest: dict[str, Any], known: Container[str]) -> None:
-    """Takes out of a chain's manifest the member runs that are not ``known``."""
+    """Takes out of a chain's manifest the runs that are not ``known``: its members, and those
+    that a member's values came from."""
     chain = manifest.get("chain")
     members = chain.get("members") if isinstance(chain, dict) else None
-    for member in members if isinstance(members, list) else ():
-        if isinstance(member, dict) and str(member.get("run_id")) not in known:
-            member["run_id"] = None
+    for named in (members, manifest.get("chain_inputs")):
+        for item in named if isinstance(named, list) else ():
+            if isinstance(item, dict) and str(item.get("run_id")) not in known:
+                item["run_id"] = None
 
 
 def renew_runs(folder: Path, pid: str) -> None:

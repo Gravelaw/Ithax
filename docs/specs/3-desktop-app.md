@@ -354,6 +354,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
   Besides the limits each route gives:
   - every request body has a size limit, checked from `Content-Length` and while it is read, as the data upload's is: 64 MiB plus 64 KiB for `POST .../data`, 8 MiB for `PUT .../model` and for `POST /v1/projects` with a model, 8 MiB too for `POST .../edits`, whose batch may set as much as a model holds (an indexed plan's tables, or a large `set_path`; MCP's `edit_model` goes through it), 64 MiB plus 64 KiB for `POST /v1/calculators/columns` and 8 MiB for `POST /v1/calculators/{kind}`, whose lists may hold a file's columns (M36, #951), 1 GiB plus 64 KiB for `POST /v1/projects/import` (#825), and 1 MiB for every other body, none of which carries model content (proposed).
     A larger body is 400 with E184, for the upload E189 as now, and for a project's zip E186;
+  - every other JSON file of a project's folder that the service reads whole has a limit too, since the folder may come from anyone (#825; proposed): `project.json` 1 MiB, `data/index.json` 32 MiB, a run's `manifest.json` 2 MiB and `summary.json` 64 MiB, each with at most one value for 16 bytes of its limit; one over it is taken as a file that cannot be read;
   - a `model.json` is at most 8 MiB (proposed), whoever wrote it: a larger file in a project folder is E186 and is not read, as a `model.json` that is not JSON is; a write whose file would be larger once written (indented, as the service writes it) is refused before it is saved, E100 for `PUT .../model` and `POST /v1/projects`, E180 for an edit batch.
     A file is judged by its own size: a compact one under the limit loads even when it would be over it written by the service.
     The `model.json` of a run folder has the same limit (404 with E185 for the run's summary).
@@ -499,7 +500,7 @@ Notes on the rows:
 - `POST /v1/projects/import` (#825): a form with the zip in the part `file` and, for a copy, `as` as above.
   The zip is what `GET .../export` gives, or a project folder zipped by hand, its files at the top or in one folder.
   It is unpacked into a new folder under the data folder and registered as `POST /v1/projects/open` registers one; the response is the project.
-  Its bytes are at most 1 GiB, its files and folders at most 100,000, 16 deep, holding 4 GiB unpacked and no more than the disk has free, and the manifests of its runs with its data index at most 32 MiB, since the service reads those whole (all proposed); it is spooled to a temporary file, never held whole in memory.
+  Its bytes are at most 1 GiB, its files and folders at most 100,000, 16 deep, holding 4 GiB unpacked and no more than the disk has free, and the manifests of its runs with its data index at most 32 MiB, since the service reads those whole (all proposed; "Service rules" has the limits of each such file); it is spooled to a temporary file, never held whole in memory.
   A zip that is damaged, holds no `project.json`, a link, an encrypted file, one packed in another way than stored or deflated, or a file whose name leaves the project's folder or is there twice is 400 with E186 at `/file`, and nothing stays of it.
   The run index, a write in progress and a recorded save are not unpacked.
 - `GET .../model`: `{model, revision}`, the model as `model.json` holds it.

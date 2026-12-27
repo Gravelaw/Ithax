@@ -19,6 +19,7 @@ from starlette.testclient import TestClient
 
 from ithax.files import atomic_write
 from ithax.runs.manifest import MANIFEST_FILE, write_manifest
+from ithax.runs.tables import MAX_SUMMARY_BYTES, SUMMARY_FILE
 from ithax.service import project_zip
 from service.service_support import assert_error
 from service.test_runs import (
@@ -387,6 +388,22 @@ def test_two_imports_of_one_zip_leave_the_first_whole(
     assert made_folders(client) == {pid}
 
 
+def test_results_of_too_many_values_are_not_read(client: TestClient) -> None:
+    """Review of #825: opening the project read them, which took 1.7 GB."""
+    pid = project(client, shop())
+    rid = ended_run(client, pid)
+    empty = "[" + "[]," * (MAX_SUMMARY_BYTES // 32) + "[]]"
+    run = folder_of(client, pid) / "runs" / rid
+    (run / SUMMARY_FILE).write_text(f'{{"x":{empty}}}')
+    write_manifest(run, {**json.loads((run / MANIFEST_FILE).read_text()), "state": "done"})
+    copy = import_zip(client, exported(client, pid), "copy").json()["id"]
+    (done,) = client.get(f"/v1/projects/{copy}/runs").json()
+    response = client.get(f"/v1/runs/{done['run_id']}/summary")
+    assert response.status_code == 404
+    assert_error(response.json(), "E185")
+    assert "more than 64 MiB" in response.text
+
+
 def test_what_a_stopped_service_left_half_unpacked_is_removed(client: TestClient) -> None:
     pid = project(client, shop())
     store = state_of(client).projects
@@ -449,7 +466,8 @@ def test_a_separate_copy_stopped_half_way_names_no_run_of_the_first(
     chain = folder_of(client, pid) / "runs" / second
     manifest = json.loads((chain / MANIFEST_FILE).read_text())
     member = {"id": "m", "experiment_id": "base", "run_id": first, "reused": True}
-    write_manifest(chain, {**manifest, "chain": {"members": [member]}})
+    named = {"chain": {"members": [member]}, "chain_inputs": [{"run_id": first}]}
+    write_manifest(chain, {**manifest, **named})
     copy = copied(client, pid, tmp_path / "copy")
     body = {"path": str(copy), "as": "copy"}
     write = atomic_write
@@ -469,6 +487,8 @@ def test_a_separate_copy_stopped_half_way_names_no_run_of_the_first(
     assert len(own) == 2
     chained = next(run for run in own if run["chain"] is not None)
     assert chained["chain"]["members"][0]["run_id"] is None
+    kept = folder_of(client, opened["id"]) / "runs" / chained["run_id"] / MANIFEST_FILE
+    assert first not in kept.read_text()
 
 
 @pytest.mark.parametrize("name", ["runs", "data"])

@@ -74,6 +74,8 @@ _log = logging.getLogger(__name__)
 
 #: The column index's file name in ``data/``, and its layout version.
 INDEX_FILE = "index.json"
+#: The most the column index may hold to be read (proposed; a project may come from anyone).
+MAX_INDEX_BYTES = 32 * 2**20
 INDEX_VERSION = 1
 
 # A SHA-256 digest as lower-case hexadecimal, as ``hashlib`` writes it.
@@ -421,7 +423,7 @@ def read_data_index(folder: Path) -> DataIndex:
     if not path.exists():
         return DataIndex(folder)
     try:
-        document = read_json_file(path)
+        document = read_json_file(path, MAX_INDEX_BYTES)
         files = _files(document)
     except (OSError, ValueError):  # the strict reader's refusal is a ValueError
         _log.warning("The column index %s cannot be read; it is taken as empty.", path)

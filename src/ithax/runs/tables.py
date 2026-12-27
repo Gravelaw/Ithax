@@ -26,7 +26,14 @@ from ithax.engines.run_tables import RunTables
 from ithax.files import atomic_write, atomic_write_with
 from ithax.strict_json import encode_json
 
-__all__ = ["SUMMARY_FILE", "TABLES_FOLDER", "TABLE_NAMES", "write_summary", "write_tables"]
+__all__ = [
+    "MAX_SUMMARY_BYTES",
+    "SUMMARY_FILE",
+    "TABLES_FOLDER",
+    "TABLE_NAMES",
+    "write_summary",
+    "write_tables",
+]
 
 #: Spec 1 "Run folder and results": the tables a run folder may hold.
 TABLE_NAMES = ("replications", "timeseries")
@@ -34,6 +41,9 @@ TABLE_NAMES = ("replications", "timeseries")
 TABLES_FOLDER = "tables"
 #: The summary's file name inside the run folder.
 SUMMARY_FILE = "summary.json"
+#: The most a ``summary.json`` may hold to be read (proposed): the service reads the newest run's
+#: when a project is opened, and a project may come from anyone (#825).
+MAX_SUMMARY_BYTES = 64 * 2**20
 
 
 def write_tables(tables: Mapping[str, Table], folder: Path) -> list[Path]:
