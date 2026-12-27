@@ -10,6 +10,7 @@ import { useSettings } from "../settings/SettingsContext";
 import { GraphCanvas } from "./graph/GraphCanvas";
 import { useSchema } from "./ModelFrame";
 import { agentsGraph } from "./notations/agents/graph";
+import { FleetScreen } from "./notations/fleet/FleetScreen";
 import { PlanScreen } from "./notations/plan/PlanScreen";
 import { processGraph } from "./notations/process/graph";
 import { notationOf } from "./notations/registry";
@@ -97,6 +98,19 @@ function ProjectCanvas({
           session={session}
         />
       </IssueModel.Provider>
+    );
+  }
+  if (canvas === "fleet") {
+    return (
+      <FleetScreen
+        client={client}
+        project={project}
+        toolbar={toolbar}
+        onGo={onGo}
+        state={state}
+        model={state.model}
+        session={session}
+      />
     );
   }
   const types = schema.data["x-component-types"] ?? {};

@@ -154,7 +154,7 @@ def _of_one(
     if "help" in item and not (isinstance(text, str) and 1 <= count_words(text) <= MAX_HELP_WORDS):
         yield InputProblem(
             "/help",
-            f"The input's help is not a text of 1 to {MAX_HELP_WORDS} words.",
+            f"The input's help is not a text of 1 to {MAX_HELP_WORDS:,} words.",
             "Shorten it, or leave 'help' out.",
         )
     place = item["place"]

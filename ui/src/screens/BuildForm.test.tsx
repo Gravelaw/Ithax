@@ -23,6 +23,7 @@ const TITLES: Record<string, string> = {
   inventory_reorder_point: "Inventory reorder point",
   product_mix: "Product mix",
   transport_plan: "Transport plan",
+  delivery_day: "A day of deliveries",
   staff_rota: "Staff rota",
   clinic_patient_flow: "Clinic patient flow",
   warehouse_pick_pack: "Warehouse pick and pack",
@@ -114,6 +115,7 @@ describe("the Build form", () => {
       ["A product mix", "product_mix"],
       ["A transport plan", "transport_plan"],
       ["A staff rota", "staff_rota"],
+      ["A round of deliveries", "delivery_day"],
     ]);
     // template group: the Build form's own, not the whole library (issue 442).
     expect(BUILD_TEMPLATES).toEqual([
@@ -125,6 +127,7 @@ describe("the Build form", () => {
       "product_mix",
       "transport_plan",
       "staff_rota",
+      "delivery_day",
     ]);
   });
 
@@ -146,6 +149,7 @@ describe("the Build form", () => {
       "A product mixOpens: Product mix",
       "A transport planOpens: Transport plan",
       "A staff rotaOpens: Staff rota",
+      "A round of deliveriesOpens: A day of deliveries",
     ]);
     await user.click(within(second).getByRole("radio", { name: /A staff rota/ }));
     expect(go).toHaveAccessibleDescription(NEED_DATA);

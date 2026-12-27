@@ -281,7 +281,7 @@ The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes
 | Region | Size at 1280 × 800 | Content |
 | --- | --- | --- |
 | Navigation rail | 76 px wide, left | Home, the steps of the open project (Model, Data, Study, Results), then Calculators and Settings, each an icon with its word under it; the current screen has a tinted rounded background and a filled icon |
-| Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, Run, "Run options" (a caret); "Next run: …" beside the save state when the next run is not as usual; what comes and goes stands before Undo, so that no button moves |
+| Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo and "Your numbers" (their pictures alone in a window narrower than 64rem), Run, "Run options" (a caret); "Next run: …" beside the save state when the next run is not as usual; what comes and goes stands before Undo, so that no button moves |
 | Drawing | All but the rail and the top bar: 1204 × 748 px, 88% of the window | The model; everything below lies over it, 16 px from its edges, at the *raised* level |
 | Block types | A strip 52 px wide; opened to names 208 px, resizable | One icon button a type, 40 px high, in three groups, with its name as accessible name and tooltip; opened, a filter box and each type with its icon disc and name |
 | Answer card | Along the bottom, as high as its text | After a run: the headline, the run and its option, "Hide the run", "See all results"; an `accent` stripe at the left |

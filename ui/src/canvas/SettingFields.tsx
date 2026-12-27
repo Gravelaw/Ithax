@@ -58,6 +58,7 @@ import {
   valueAt,
   words,
 } from "./model";
+import { titleOf } from "./notations/fleet/titles";
 import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
@@ -385,8 +386,10 @@ const CHOICES: ReadonlyMap<string, string> = new Map([
   ["stays", "stays with its own units"],
 ]);
 
-function nameOf(setting: Pick<SettingDescription, "name">): string {
-  return NAMES.get(setting.name) ?? words(setting.name);
+function nameOf(setting: Pick<SettingDescription, "name" | "refers_to">): string {
+  // A shift has a start and an end too (issue 627).
+  const title = setting.refers_to?.includes("depot") ? titleOf("vehicle", setting.name) : undefined;
+  return title ?? NAMES.get(setting.name) ?? words(setting.name);
 }
 
 function choiceOf(setting: SettingDescription, option: string): string {

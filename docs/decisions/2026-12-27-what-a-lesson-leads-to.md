@@ -17,9 +17,8 @@ numbers that nobody had worked out. #598 asks for a next step and for the real t
   the same one and none leads back, which `tests/templates/test_templates.py` checks.
 - **The order is one path for each kind of model**, from the simplest: coffee shop, how many
   machines, three-machine line, machine breakdowns, clinic, inventory, warehouse; product mix,
-  transport plan, staff rota; drug infusion, epidemic. The delivery day stands alone: the
-  Model screen does not draw a routing model yet. The first three are spec 4's; the rest is
-  a reading. The last of each path leads to nothing, and Results then offer Home as before.
+  transport plan, staff rota, delivery day; drug infusion, epidemic. The first three are spec
+  4's; the rest is a reading. The last of each path leads to nothing, and Results then offer Home as before.
 - **`minutes` follows a rule**: the lesson's words at 150 a minute, half a minute for each step to
   look at what it is about, half a minute for each of the two runs, and two minutes for the
   exercise's choice and answer, rounded up. The lessons take 7 to 11 minutes by it. The test

@@ -23,14 +23,13 @@ import type { Model, ModelWriteBody, Project, SchemaBody } from "../api/types";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
 import { useSettings } from "../settings/SettingsContext";
-import { BusyContext, RevisionContext } from "./busy";
 
 export { useDraft } from "./busy";
 
-import { ModelNotices, ModelTools, useFrame } from "./frame";
+import { ModelContexts, ModelNotices, ModelTools, useFrame } from "./frame";
 import { isUnfamiliar, learnDomains } from "./notations/registry";
 import { type EditPlan, editsWrite } from "./plans";
-import { ReviewContext, ReviewList } from "./ReviewParts";
+import { ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
 import { type CanvasSession, marksOf, type SessionState } from "./session";
 import "./screens.css";
@@ -252,33 +251,29 @@ export function ModelFrame({
 
   return (
     <IssueModel.Provider value={model}>
-      <BusyContext.Provider value={busy}>
-        <RevisionContext.Provider value={state.revision}>
-          <ReviewContext.Provider value={frame.review}>
-            <div className="model-screen" aria-busy={busy}>
-              {toolbar ? createPortal(tools, toolbar) : tools}
-              <h1 className="visually-hidden">{heading}</h1>
-              <div className="screen-notices" aria-live="polite">
-                <ModelNotices
-                  {...{ state, session, frame }}
-                  reloaded="The model has been reloaded; undo history was cleared."
-                />
-              </div>
-              {marks.length > 0 ? (
-                <div className="screen-review">
-                  <ReviewList
-                    marks={marks}
-                    model={model}
-                    {...(onShow ? { onShow } : {})}
-                    {...(shows ? { shows } : {})}
-                  />
-                </div>
-              ) : null}
-              {children({ state, model, session, writes })}
+      <ModelContexts state={state} session={session} review={frame.review}>
+        <div className="model-screen" aria-busy={busy}>
+          {toolbar ? createPortal(tools, toolbar) : tools}
+          <h1 className="visually-hidden">{heading}</h1>
+          <div className="screen-notices" aria-live="polite">
+            <ModelNotices
+              {...{ state, session, frame }}
+              reloaded="The model has been reloaded; undo history was cleared."
+            />
+          </div>
+          {marks.length > 0 ? (
+            <div className="screen-review">
+              <ReviewList
+                marks={marks}
+                model={model}
+                {...(onShow ? { onShow } : {})}
+                {...(shows ? { shows } : {})}
+              />
             </div>
-          </ReviewContext.Provider>
-        </RevisionContext.Provider>
-      </BusyContext.Provider>
+          ) : null}
+          {children({ state, model, session, writes })}
+        </div>
+      </ModelContexts>
     </IssueModel.Provider>
   );
 }

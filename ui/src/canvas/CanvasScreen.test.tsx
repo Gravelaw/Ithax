@@ -1210,6 +1210,8 @@ describe("the properties panel", () => {
       within(toolbar).getByRole("button", { name: "Undo: add to shifts of shifts" }),
     ).toBeVisible();
     const first = screen.getByRole("group", { name: "Shift 1" });
+    // Not the words of a vehicle's start and end.
+    expect(within(first).getByText(/^end\b/i)).not.toHaveTextContent("elsewhere");
     await user.type(within(first).getByRole("textbox", { name: "Capacity" }), "2{Enter}");
     await settled(toolbar);
     expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }, {}]);

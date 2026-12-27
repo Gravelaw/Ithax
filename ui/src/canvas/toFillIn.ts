@@ -39,6 +39,8 @@ export const CODES: ReadonlyMap<string, (parts: readonly string[], model: Model)
     ["E160", isAbsent],
     // A plan with no decisions, and a limit on nothing.
     ["E179", ([list, , part]) => list === "variables" || part === "linear"],
+    // A routing model without a depot, a stop or a vehicle, as a new one is.
+    ["E550", () => true],
   ]);
 
 /** Whether `issue` asks for a value that was never given, and is not about a wrong one. */
@@ -65,6 +67,7 @@ export function byLook(issues: readonly Issue[], model: Model | null): Record<Lo
 export function unsetText(unset: readonly Issue[]): string {
   const limits = unset.filter(({ code, path }) => code === "E179" && path !== "/variables");
   if (limits.length > 0) return plural(limits.length, "limit");
+  if (unset.every(({ code }) => code === "E550")) return plural(unset.length, "part");
   const isPlan = unset.some(({ code }) => code === "E179");
   return plural(unset.length, isPlan ? "decision" : "setting");
 }
