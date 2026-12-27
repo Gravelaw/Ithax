@@ -436,7 +436,7 @@ button {
 .issue-details > summary {
   width: fit-content;
   min-height: 24px;
-  color: var(--color-text-muted);
+  color: var(--color-text);
   font-size: 0.75rem;
   line-height: 24px;
   cursor: pointer;
@@ -444,7 +444,7 @@ button {
 
 .issue-details > p {
   margin: 0 0 var(--space-1);
-  color: var(--color-text-muted);
+  color: var(--color-text);
   font-size: 0.75rem;
   overflow-wrap: anywhere;
 }

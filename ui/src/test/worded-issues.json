@@ -3007,6 +3007,294 @@
           "hint": "Use a 'length' that is a whole multiple of 'time_step', or a 'time_step' that divides it."
         }
       ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/set/tills": 0,
+        "/parameters/tills/min": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "The 'capacity' setting of 'till' is 0 in scenario 'more' of experiment 'base'; it must be at least 1.",
+          "hint": "Use a value at least 1."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/tills/min": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/capacity",
+          "message": "The 'capacity' setting of 'till' is 0 with the parameter 'tills' at its 'min'; it must be at least 1.",
+          "hint": "Use a value at least 1."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/scenarios/0/set/tills": 1,
+        "/parameters/tills/value": 2,
+        "/components/0/params/interarrival/mean": "1.5 min"
+      },
+      "remove": ["/components/5"],
+      "issues": [
+        {
+          "code": "W201",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "The mean arrival rate at 'till' (40 per hour) times its mean service time (2 min) is 1.333, which is at least its mean available capacity of 0.9836 (under failure 'jams'), and its queue is unlimited, so the queue will grow without limit in scenario 'more' of experiment 'base'.",
+          "hint": "Raise the 'capacity' of 'till', shorten its service time, or send less work to it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/3/params/order_up_to": 30
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E500",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/order_quantity",
+          "message": "Store 'shelf' has both 'order_up_to' and 'order_quantity'; an order lifts the position to 'order_up_to', so it has no fixed quantity.",
+          "hint": "Remove 'order_quantity', or remove 'order_up_to' to order fixed quantities."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/3/params/order_up_to": 30,
+        "/components/3/params/multiples": true
+      },
+      "remove": ["/components/3/params/order_quantity"],
+      "issues": [
+        {
+          "code": "E500",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/multiples",
+          "message": "Store 'shelf' has both 'order_up_to' and 'multiples'; an order lifts the position to 'order_up_to', so it has no fixed quantity.",
+          "hint": "Remove 'multiples', or remove 'order_up_to' to order fixed quantities."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/routes": ["pay", "leave", "pay"]
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/routes/2",
+          "message": "Route 3 in the 'routes' of 'split' is 'pay', which route 1 already uses; each route of 'split' names its own output port.",
+          "hint": "Remove the repeated route, or rename it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/0/params/attributes": {
+          "Size": {
+            "dist": "constant",
+            "value": 1
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": "arrivals",
+          "path": "/components/0/params/attributes/Size",
+          "message": "An attribute of 'arrivals' is 'Size', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/parameters/Tills": {
+          "value": 1,
+          "type": "integer"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": null,
+          "path": "/parameters/Tills",
+          "message": "The id of a parameter is 'Tills', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/rule": "attribute",
+        "/components/2/params/attribute": "size",
+        "/components/2/params/matches": {
+          "pay": 1,
+          "leave": 2,
+          "back": 3
+        }
+      },
+      "remove": ["/components/2/params/weights"],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/matches/back",
+          "message": "The 'matches' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').",
+          "hint": "Remove 'back' from 'matches', or add it to 'routes'."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2/params/attribute",
+          "message": "No source gives the attribute 'size' that the 'attribute' of 'split' names, so every item reads it as 0.",
+          "hint": "Add 'size' to a source's 'attributes', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/6/params/stop_at_failed": 3,
+        "/components/1/params/capacity": 2,
+        "/components/6/params/per_unit": false
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W203",
+          "severity": "warning",
+          "component": "jams",
+          "path": "/components/6/params/target",
+          "message": "The 'target' of failure 'jams' is 'till', whose 'capacity' is 2: a failure takes one unit down at a time, so the other units keep working while it is down.",
+          "hint": "To have each unit fail on its own, set the failure's 'per_unit' to true."
+        },
+        {
+          "code": "W208",
+          "severity": "warning",
+          "component": "jams",
+          "path": "/components/6/params/stop_at_failed",
+          "message": "The 'stop_at_failed' of failure 'jams' is 3, but a failure without 'per_unit' takes down one at a time, so 'till' never stops.",
+          "hint": "Set 'stop_at_failed' to 1, or set 'per_unit' to true so that each unit fails on its own."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/metric": "exit.throughput",
+        "/constraints/0/value": "5 min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/value",
+          "message": "The 'value' of constraint 'busy' is a time, 5 min, but 'exit.throughput' is a rate, so a rate such as '30 1/h' or a plain number of items per second is expected.",
+          "hint": "Write a rate with its unit, as in '30 1/h', or a plain number of items per second."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/constraints/0/metric": "till.wait.mean",
+        "/constraints/0/value": "5 1/h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/constraints/0/value",
+          "message": "The 'value' of constraint 'busy' is a rate, 5 per hour, but 'till.wait.mean' is measured in time, so a time such as '5 min' is expected.",
+          "hint": "Write a time with its unit, as in '5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/search": {
+          "objective": "wait",
+          "indifference_zone": "5 min"
+        },
+        "/objectives/0/metric": "till.utilization"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E170",
+          "severity": "error",
+          "component": null,
+          "path": "/experiments/0/search/indifference_zone",
+          "message": "The 'indifference_zone' of the search of experiment 'base' is a time, 5 min, but the objective's metric 'till.utilization' is a plain number, so a plain number is expected.",
+          "hint": "Write a plain number with no unit."
+        }
+      ]
+    },
+    {
+      "base": "agents",
+      "set": {
+        "/components/0/params/states": ["susceptible", "infected", "recovered", "susceptible"]
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": "people",
+          "path": "/components/0/params/states/3",
+          "message": "The state 'susceptible' of 'people' is given twice.",
+          "hint": "Give each state once."
+        }
+      ]
     }
   ]
 }

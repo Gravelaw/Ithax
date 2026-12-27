@@ -64,6 +64,12 @@ const form = ({ issue, parts }: Refused): Words | null => {
   const [first = "", ...inside] = parts;
   if (first === "edits") return change({ issue, parts });
   if (first === "experiment_id") {
+    if (/has no experiment '/.test(issue.message)) {
+      return {
+        text: "The chosen experiment is no longer in the model.",
+        hint: "Choose another under Run options.",
+      };
+    }
     return { text: "The run needs an experiment.", hint: "Choose one under Run options." };
   }
   if (first === "path" && /not a full path/.test(issue.message)) {

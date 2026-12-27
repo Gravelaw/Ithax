@@ -44,6 +44,9 @@ const SAID = CASES.flatMap((one) => {
   const model = broken(one);
   return one.issues.map((found) => ({ found, words: issueWords(found, model) }));
 });
+/** What a main text never holds: a path, a code, a quoted key, or the gap of an empty name. */
+const WRONG =
+  /\/\w+\/|\b[EW]\d{3}\b|'(?!s )|\bspec\b|undefined|\[object|[{}]| {2}| [,.;:]|^[a-z]\w* of |\bparams\b/;
 
 function said(code: string, message: string, path = ""): Words | null {
   return issueWords(issue(code, message, path));
@@ -56,14 +59,26 @@ describe("an issue in the screen's words", () => {
     expect(without).toEqual([]);
   });
 
-  it("holds no path, code, quoted key or empty name", () => {
-    const wrong = SAID.flatMap(({ words }) => [words?.text ?? "", words?.hint ?? ""]).filter(
-      (text) =>
-        /\/\w+\/|\b[EW]\d{3}\b|'(?!s )|\bspec\b|undefined|\[object| {2}| [,.]|^[a-z]\w* of |\bparams\b/.test(
-          text,
-        ),
-    );
+  it("holds no path, code, quoted key or empty name, without its model either", () => {
+    const wrong = SAID.flatMap(({ found, words }) =>
+      [words, issueWords(found)].flatMap((said) => [said?.text ?? "", said?.hint ?? ""]),
+    ).filter((text) => WRONG.test(text));
     expect(wrong.join("\n")).toBe("");
+  });
+
+  // Each sentence was read beside the service's message: read a line that changes here the same
+  // way, and then write the file with `npx vitest run src/issues -u`.
+  it("says of each what the service says", async () => {
+    const lines = SAID.map(({ found, words }) =>
+      [
+        `${found.code} ${found.path}`,
+        `  service: ${found.message}`,
+        `  screen:  ${words?.text} ${words?.hint ?? ""}`.trimEnd(),
+      ].join("\n"),
+    );
+    await expect(`${[...new Set(lines)].join("\n")}\n`).toMatchFileSnapshot(
+      "../test/worded-issues.txt",
+    );
   });
 
   it("says what is wrong and what to do", () => {

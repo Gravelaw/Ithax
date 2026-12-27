@@ -7,7 +7,7 @@
  * message stay under "Details" either way.
  */
 import type { Issue, Model } from "../api/types";
-import { paramOf, shown, valueAt } from "../canvas/model";
+import { paramOf, shown, titled, valueAt } from "../canvas/model";
 import { nounOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { opening, partsOf, placeOf } from "./place";
@@ -63,9 +63,15 @@ function ruleOf({ issue }: Said): string | null {
   return /; it must (be [^';]+?|lie between [^';]+?)\.(?: |$)/.exec(issue.message)?.[1] ?? null;
 }
 
-/** "a time" or "a rate", where the service says that one is expected. */
+/** "a time" or "a rate", where the service says that one is expected: the last thing it names,
+ * since it may name the kind that the value has before. */
 function takes({ issue }: Said): "time" | "rate" | null {
-  const found = /\ba (time|rate)\b[^:;]* is expected/.exec(issue.message)?.[1];
+  const before = / is expected\b/.exec(issue.message)?.index;
+  const last = issue.message
+    .slice(0, before ?? 0)
+    .split(/[;:,] | but | so /)
+    .at(-1);
+  const found = /\ba (time|rate)\b/.exec(last ?? "")?.[1];
   return found === "time" || found === "rate" ? found : null;
 }
 
@@ -74,6 +80,56 @@ function namedAfter({ issue }: Said, before: string): string | null {
   const at = issue.message.indexOf(`${before} '`);
   return at < 0 ? null : (/'([^']*)'/.exec(issue.message.slice(at))?.[1] ?? null);
 }
+
+/** What else the service says is expected, such as "a whole number". */
+function expectedBy({ issue }: Said): string | null {
+  return /(?:but|so|;) (an? [^';,]+?) is expected/.exec(issue.message)?.[1] ?? null;
+}
+
+/** In what case the issue holds, where it is not so of the model as it stands: the service names
+ * the scenario, or the parameters at a bound that a search may give them. */
+function caseOf({ message }: Issue): string {
+  const found = /in scenario '([^']*)'(?: of experiment '([^']*)')?/.exec(message);
+  const at = [...message.matchAll(/'([^']*)' at its '(value|min|max)'/g)].map(([, name, bound]) =>
+    bound === "value" ? `${name} has its own value` : `${name} is at its ${titled(bound ?? "")}`,
+  );
+  const cases = [
+    ...(found === null ? [] : [`in the scenario ${found[1]}${found[2] ? ` of ${found[2]}` : ""}`]),
+    ...(at.length === 0 ? [] : [`when ${at.join(" and ")}`]),
+  ];
+  return cases.length === 0 ? "" : ` This is so ${cases.join(", ")}.`;
+}
+
+/** The value that the issue is about: of a parameter, the one it has in the issue's case. */
+function heldBy({ message }: Issue, held: unknown): string {
+  const id = paramOf(held);
+  if (id === null) return shown(held);
+  return / is ([^',;]+?)(?= in scenario | with (?:the parameters? )?')/.exec(message)?.[1] ?? id;
+}
+
+/** The name that is wrong: the text at the path, or the key that the path ends in. */
+function nameAt({ parts, model }: Said): string {
+  const last = parts.at(-1) ?? "";
+  const held = valueAt(model, parts);
+  if (last !== "id" && !/^\d+$/.test(last)) return last;
+  return typeof held === "string" ? held : "";
+}
+
+const taken: Write = (said) => {
+  const { parts, model, owner } = said;
+  const name = nameAt(said);
+  if (parts[3] === "routes" || parts[3] === "states") {
+    return {
+      text: `${owner} has the ${parts[3] === "routes" ? "route" : "state"} ${name} twice.`,
+      hint: "Rename one of them, or remove it.",
+    };
+  }
+  const noun = parts[2] === "scenarios" ? "scenario" : nounOf(model?.domain, parts[0] ?? "");
+  return {
+    text: `Another ${noun} is already called ${name}.`,
+    hint: "Give one of them another name.",
+  };
+};
 
 const missing: Write = ({ parts, Place, place, owner }) => {
   const [list, , , setting = "", key] = parts;
@@ -89,10 +145,11 @@ const missing: Write = ({ parts, Place, place, owner }) => {
 const notAKey: Write = ({ parts, owner }) => {
   const [, , , setting = "", ...rest] = parts;
   const name = rest.at(-1) ?? setting;
-  if (setting === "weights") {
+  if (setting === "weights" || (setting === "matches" && rest.length === 1)) {
+    const what = setting === "weights" ? "weight" : "match";
     return {
-      text: `${name} has a weight, and is not a route of ${owner}.`,
-      hint: "Remove the weight, or add the route.",
+      text: `${name} has a ${what}, and is not a route of ${owner}.`,
+      hint: `Remove the ${what}, or add the route.`,
     };
   }
   return { text: `${owner} has no setting ${name}.`, hint: "Remove it, or correct its spelling." };
@@ -126,9 +183,16 @@ const wrongValue: Write = (said) => {
         }
       : { text: `${Place} is not after its start.`, hint: "Make it end later." };
   }
-  const expected = /(?:but|so|;) (an? [^';]+?) is expected/.exec(issue.message)?.[1];
-  if (expected !== undefined && parts.at(-1) !== "expression") {
+  const expected = expectedBy(said);
+  if (expected !== null && parts.at(-1) !== "expression") {
     return { text: `${Place} takes ${expected}, not ${value}.` };
+  }
+  const parameter = namedAfter(said, "refers to the parameter");
+  if (parameter !== null) {
+    return {
+      text: `${Place} uses the parameter ${parameter}, which is too large a number.`,
+      hint: "Use a number below 1.8e308.",
+    };
   }
   return /beyond the largest number/.test(issue.message)
     ? { text: `${Place} is too large a number.`, hint: "Use a number below 1.8e308." }
@@ -273,8 +337,8 @@ const fromFile: Write = ({ parts, model, issue }) => {
   return /is not a column of/.test(issue.message)
     ? { text: `The file ${file} has no column ${column}.`, hint: "Choose one of its columns." }
     : {
-        text: `The column ${column} of ${file} does not fit ${setting}.`,
-        hint: "Choose another column, or import the file again with the right unit.",
+        text: `The column ${column} of ${file} cannot be used for ${setting}.`,
+        hint: "Its values must be numbers with the unit that the setting takes, and none of them missing. Choose another column, or correct the file and import it again.",
       };
 };
 
@@ -289,13 +353,22 @@ const experiment: Write = (said) => {
   const rule = ruleOf(said)?.replace(/, both excluded$/, "") ?? null;
   if (rule !== null && value !== "") return { text: `${Place} is ${value}; it must ${rule}.` };
   const kind = takes(said) ?? (/such as '5 min'/.test(issue.message) ? "time" : null);
-  return kind === null || value === ""
-    ? null
-    : { text: `${Place} takes a ${kind}, not ${value}.`, hint: UNITS[kind] };
+  if (value === "") return null;
+  const expected = expectedBy(said);
+  if (kind === null) {
+    return expected === null ? null : { text: `${Place} takes ${expected}, not ${value}.` };
+  }
+  return { text: `${Place} takes a ${kind}, not ${value}.`, hint: UNITS[kind] };
 };
 
-const search: Write = ({ parts, value }) => {
+const search: Write = ({ parts, value, issue }) => {
   if (parts[3] === "objective" || parts[3] === "objectives") {
+    if (value !== "") {
+      return {
+        text: `The search asks for the objective ${value}, which the model does not have.`,
+        hint: "Choose another, or add one first if the model has none.",
+      };
+    }
     return {
       text: "The search does not say what is best.",
       hint: "Choose its objective; add one first if the model has none.",
@@ -306,6 +379,9 @@ const search: Write = ({ parts, value }) => {
       text: "The search has nothing to change.",
       hint: "Give a parameter a Min and a Max, and tick it here.",
     };
+  }
+  if (/ already names;/.test(issue.message)) {
+    return { text: `The search changes ${value} twice.`, hint: "Remove one of them." };
   }
   return {
     text: `The search cannot change ${value}.`,
@@ -363,27 +439,40 @@ const states: Write = ({ parts, Place, owner, value }) => {
 };
 
 /** The names of a loop, which the service lists with arrows between. */
-const loop: Write = ({ Place, issue }) => {
+const loop: Write = ({ Place, issue, parts }) => {
   const names = [...issue.message.matchAll(/'([^']+)'(?= →|\.)/g)].map(([, name]) => name);
   const others = [...new Set(names)].join(", ");
   return {
     text: `${Place} depends on itself${others === "" ? "" : ` (${others})`}.`,
-    hint: "Put a stock in the loop: its value is known at the start of each step.",
+    hint:
+      parts[3] === "initial"
+        ? "Give one of these stocks a starting value that does not use the others."
+        : "Put a stock in the loop: its value is known at the start of each step.",
   };
 };
 
+/** A warning about a run's own numbers, which only the service's sentence holds; what to change is
+ * named by its label. */
+const ofNumbers: Write = ({ issue }) => ({
+  text: issue.message,
+  ...(issue.hint
+    ? {
+        hint: issue.hint
+          .replaceAll("'time_step'", "Time step")
+          .replaceAll("'warmup'", "the Settling-in time"),
+      }
+    : {}),
+});
+
 const SENTENCES: Readonly<Record<string, Write>> = {
   ...REQUESTS,
-  E110: ({ value, parts, model }) => ({
-    text: `Another ${parts[2] === "scenarios" ? "scenario" : nounOf(model?.domain, parts[0] ?? "")} is already called ${value}.`,
-    hint: "Give one of them another name.",
-  }),
-  E111: ({ value, parts }) => ({
-    text: `${value || (parts[1] ?? "This")} cannot be a name here.`,
+  E110: taken,
+  E111: (said) => ({
+    text: `${nameAt(said)} cannot be a name here.`,
     hint: "Use lower-case letters, digits and _, and begin with a letter, as in till_2.",
   }),
-  E112: ({ value }) => ({
-    text: `Ithax keeps the name ${value} for itself.`,
+  E112: (said) => ({
+    text: `Ithax keeps the name ${nameAt(said)} for itself.`,
     hint: "Choose another name.",
   }),
   E121: notAKey,
@@ -450,8 +539,8 @@ const SENTENCES: Readonly<Record<string, Write>> = {
     text: `${Place} is not a whole number of time steps.`,
     hint: "Choose a run length that the time step divides evenly.",
   }),
-  E500: ({ owner }) => ({
-    text: `${owner} has both an Order up to and Multiples, and can use only one.`,
+  E500: ({ owner, parts }) => ({
+    text: `${owner} has both an Order up to and ${parts[3] === "multiples" ? "Multiples" : "an Order quantity"}, and can use only one.`,
     hint: "Clear one of them.",
   }),
   E501: ({ owner }) => ({
@@ -487,20 +576,24 @@ const SENTENCES: Readonly<Record<string, Write>> = {
       hint: `Use ${step === undefined ? "a shorter one" : `${step} or shorter`}.`,
     };
   },
-  W208: ({ owner }) => ({
+  W208: ({ owner, issue }) => ({
     text: `${owner} never stops its block: it waits for more failed units than can fail at once.`,
-    hint: "Lower how many units must have failed, or turn on Per unit.",
+    hint: /'per_unit'/.test(issue.message)
+      ? "Lower how many units must have failed, or turn on Per unit."
+      : "Lower how many units must have failed, or raise the block's Capacity.",
   }),
   W209: ({ owner }) => ({
     text: `The experiment changes ${owner}, which nothing in the model uses.`,
     hint: `Use ${owner} in the setting it stands for, or take it out of the experiment.`,
   }),
+  W210: ofNumbers,
+  W212: ofNumbers,
   W211: () => ({
     text: "Other plans are just as good; this is one of them.",
     hint: "To prefer one, add a small cost or a limit that tells them apart.",
   }),
   W520: ({ owner }) => ({
-    text: `The numbers of ${owner || "the goal"} are very far apart in size, so the best plan may be missed.`,
+    text: `The numbers of the limit ${owner} are very far apart in size, so the best plan may be missed.`,
     hint: "Where a large number only means no limit, use the smallest that still leaves room.",
   }),
   W202: ({ place }) => ({
@@ -535,17 +628,23 @@ export function issueWords(issue: Issue, model: Model | null = null): Words | nu
   const isRequest = own(REQUESTS, issue.code) !== undefined;
   if (place === null && !isRequest && !PLACELESS.has(issue.code)) return null;
   const [list = "", at = ""] = parts;
-  const id = valueAt(model, [list, at, "id"]);
-  return write({
+  const id = issue.component ?? valueAt(model, [list, at, "id"]);
+  const words = write({
     issue,
     model,
     parts,
     place: place ?? "",
     Place: opening(place ?? ""),
-    value: shown(valueAt(model, parts)),
-    owner: typeof id === "string" ? id : list === "parameters" ? at : (issue.component ?? ""),
+    value: heldBy(issue, valueAt(model, parts)),
+    owner: typeof id === "string" ? id : list === "parameters" ? at : "",
   });
+  if (words === null || NAMELESS.test(`${words.text} ${words.hint ?? ""}`)) return null;
+  const where = words.text === issue.message ? "" : caseOf(issue);
+  return where === "" ? words : { ...words, text: words.text + where };
 }
+
+/** A sentence whose name or value is not known, as where a run's own warning has no model. */
+const NAMELESS = / {2}| [.,;:](?: |$)|^ |\bfrom nothing to nothing\b/;
 
 /** The codes whose sentences do not need the place in words. */
 const PLACELESS: ReadonlySet<string> = new Set([
@@ -556,12 +655,22 @@ const PLACELESS: ReadonlySet<string> = new Set([
   "E171",
   "E179",
   "W204",
+  "W210",
+  "W212",
 ]);
+
+/** The model that each issue was found in, which the screen's may have left behind. */
+const FOUND_IN = new WeakMap<Issue, Model>();
+
+export function foundIn(model: Model | null, issues: Issue[]): Issue[] {
+  if (model !== null) for (const issue of issues) FOUND_IN.set(issue, model);
+  return issues;
+}
 
 /** What to show of `issue`: the interface's sentence, else the service's own. */
 export function wordsOf(issue: Issue, model: Model | null): Words {
   return (
-    issueWords(issue, model) ?? {
+    issueWords(issue, FOUND_IN.get(issue) ?? model) ?? {
       text: issue.message,
       ...(issue.hint ? { hint: issue.hint } : {}),
     }

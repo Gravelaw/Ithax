@@ -21,18 +21,27 @@ interface Issue {
 
 const FIXTURE = new URL("../src/test/worded-issues.json", import.meta.url);
 const { bases, cases } = JSON.parse(readFileSync(FIXTURE, "utf8")) as {
-  bases: Record<string, Group["model"]>;
-  cases: { base: string; set: Record<string, unknown>; issues: Issue[] }[];
+  bases: Record<string, Record<string, unknown>>;
+  cases: { base: string; set: Record<string, unknown>; remove: string[]; issues: Issue[] }[];
 };
 /** How many problems a page of the list has. */
 const PAGE = 25;
 /** What no main text holds: a path, a code, a key of the file, or the word "spec". */
 const CODE = /\/\w+\/|\b[EW]\d{3}\b|\bspec\b|\b(params|variables|objectives|constraints)\b/;
 
+/** Codes whose sentences name something that only the broken model holds: these have that model. */
+const NAMES_WHAT_IT_HOLDS = [
+  "process E125",
+  "process E132",
+  "process E162",
+  "process W501",
+  "agents E110",
+];
+
 /** A model, and the first issue of each code that breaking it gives. */
 interface Group {
   name: string;
-  model: { components?: { params: Record<string, unknown> }[] };
+  model: Record<string, unknown>;
   issues: Issue[];
 }
 
@@ -40,23 +49,37 @@ const GROUPS = Object.entries(bases).map(([name, model]): Group => {
   const found = new Map<string, Issue>();
   for (const { issues } of cases.filter(({ base }) => base === name)) {
     for (const issue of issues) {
-      if (issue.code !== "E162" && !found.has(issue.code)) found.set(issue.code, issue);
+      const isOwn = NAMES_WHAT_IT_HOLDS.includes(`${name} ${issue.code}`);
+      if (!isOwn && !found.has(issue.code)) found.set(issue.code, issue);
     }
   }
   return { name, model, issues: [...found.values()] };
 });
 
-/** The one sentence that names what only the broken model holds, a data file, has that model. */
-function withFile(): Group {
-  const model = structuredClone(bases.process);
-  const till = model?.components?.[1];
-  const data = cases.find(({ issues }) => issues.some(({ code }) => code === "E162"));
-  const service = data?.set["/components/1/params/service"];
-  if (model === undefined || till === undefined || service === undefined) {
-    throw new Error("the fixture has no case of a data file");
+/** The first broken model of a kind that gives an issue of a code, as the fixture says it. */
+function broken(which: string): Group {
+  const [base = "", code] = which.split(" ");
+  const one = cases.find(
+    (it) => it.base === base && it.issues.some((issue) => issue.code === code),
+  );
+  if (one === undefined) throw new Error(`the fixture has no case of ${which}`);
+  const model = structuredClone(bases[base] ?? {});
+  const holder = (path: string) => {
+    const parts = path.slice(1).split("/");
+    const last = parts.pop() ?? "";
+    let held = model;
+    for (const part of parts) held = held[part] as Record<string, unknown>;
+    return { held, last };
+  };
+  for (const [path, value] of Object.entries(one.set)) {
+    const { held, last } = holder(path);
+    held[last] = value;
   }
-  till.params.service = service;
-  return { name: "process (with a file)", model, issues: data?.issues ?? [] };
+  for (const path of one.remove) {
+    const { held, last } = holder(path);
+    delete held[last];
+  }
+  return { name: `broken ${base} (${code})`, model, issues: one.issues };
 }
 
 async function open(page: Page, service: Service, { model, issues }: Group): Promise<void> {
@@ -78,7 +101,7 @@ async function open(page: Page, service: Service, { model, issues }: Group): Pro
   await expect(page.locator(".problems [role=status]").first()).toContainText("error");
 }
 
-for (const group of [...GROUPS, withFile()]) {
+for (const group of [...GROUPS, ...NAMES_WHAT_IT_HOLDS.map(broken)]) {
   test(`every problem of a ${group.name} model is in plain words, its code under Details`, async ({
     page,
     service,
@@ -97,7 +120,7 @@ for (const group of [...GROUPS, withFile()]) {
       await expect(row).toHaveCount(1);
       const main = await row.getByRole("button").innerText();
       expect(main).not.toMatch(CODE);
-      expect(main).not.toContain(issue.message);
+      expect.soft(main).not.toContain(issue.message);
       const details = row.locator(".issue-details");
       await expect(details.getByText(issue.message)).toBeHidden();
       await details.locator("summary").click();

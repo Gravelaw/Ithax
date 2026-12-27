@@ -16,14 +16,22 @@ value passes, is only in the service's message.
 - **The sentence is made in the interface from the code, the path and the model.** Where only the
   service's message holds a part, that part is read from it; when it is not found, the service's
   message is shown whole, with its code and path under "Details". `/v1` and MCP do not change.
+- **An issue is worded against the model it was found in**, not the one on the screen, which may
+  have changed since. A run's own warnings are shown without a model: where the sentence needs a
+  name that the warning does not give (W203, W501, W520), the service's message is shown.
+- **A sentence says in which case it holds** where the service does: "This is so in the scenario
+  more of base." Otherwise a reader looks at a value that is right.
 - **A fixture ties the two.** `ui/src/test/worded-issues.json` holds models broken in one place
   each and the issues the service finds in them. `tests/test_ui_fixtures.py` fails when the
-  service says something else, and the interface's tests fail when an issue has no sentence. A new
+  service says something else, and the interface's tests fail when an issue has no sentence.
+  `ui/src/test/worded-issues.txt` has each sentence under the service's message, so that a change
+  of either is read beside the other: a test that only asks for a sentence passed one that said
+  "takes a time" of a value that was one. A new
   issue code, or a new wording, is added there (`ITHAX_WRITE_FIXTURES=1` writes the issues).
 - **These keep the service's message**, with the code and path under "Details" as for any other:
   the refusals of a folder, a file, a project or a run, which name what was asked for (E183, E185,
   E186, E188, E189); how a run or a chain ended (E190 to E199, E409 to E413, E502, W205); the
-  warnings of a run about its own numbers (W210, W212); a finding's threshold that is not a
+  warnings of a run about its own numbers (W210, W212), whose settings are named by their labels; a finding's threshold that is not a
   number (W220); and what only a model file written elsewhere can hold (E100 to E104, E120, E176
   to E178, E421, E422, E520). What a solver cannot do or did not find (E521 to E524) goes with
   the words for plans, in the second part of #596.

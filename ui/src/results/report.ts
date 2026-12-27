@@ -216,8 +216,9 @@ export function reportBlocks(
     bold: true,
     most: 3,
   });
-  for (const { code, message, hint } of warningsOf(summary)) {
-    line(`Warning ${code}: ${message}${hint === null ? "" : ` ${hint}`}`, 6);
+  for (const warning of warningsOf(summary)) {
+    const { text, hint } = wordsOf(warning, null);
+    line(`Warning: ${text}${hint === undefined ? "" : ` ${hint}`} (${warning.code})`, 6);
   }
   blocks.push({ text: headline(findings, summary), size: H2, bold: true, before: 10 });
 
