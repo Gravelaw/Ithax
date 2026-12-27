@@ -175,6 +175,55 @@ describe("a change the outline shows in one place, or in none", () => {
 });
 
 describe("the details of a row", () => {
+  const details = () => screen.queryByRole("complementary", { name: "Row details" });
+  const close = () => screen.getByRole("button", { name: "Close the side panel" });
+
+  it("go with Close or Escape, and the keyboard stays on its name (#1064)", async () => {
+    const { user } = await open(tank({ components: stocks(3) }));
+    expect(details()).toBeNull();
+    await user.click(screen.getByRole("button", { name: "s1" }));
+    await user.click(close());
+    expect(details()).toBeNull();
+    expect(screen.getByRole("button", { name: "s1" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(details()).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(details()).toBeNull();
+    expect(screen.getByRole("button", { name: "s1" })).toHaveFocus();
+  });
+
+  it("give the keyboard to the rows when its page was turned", async () => {
+    const { user } = await open(tank({ components: stocks(60) }));
+    await user.click(screen.getByRole("button", { name: "s3" }));
+    await user.click(next("components"));
+    await user.click(close());
+    expect(details()).toBeNull();
+    expect(screen.getByRole("region", { name: "Tank" })).toHaveFocus();
+  });
+
+  it("leave the keyboard where it is on Escape when none are shown", async () => {
+    const { user } = await open(tank({ components: stocks(60) }));
+    await user.click(next("components"));
+    await user.keyboard("{Escape}");
+    expect(next("components")).toHaveFocus();
+  });
+
+  it("go with a row that a script takes away, and do not come back with it", async () => {
+    const { outsideWrite, user } = await open(tank({ components: stocks(3) }));
+    await user.click(screen.getByRole("button", { name: "s1" }));
+    act(() => close().focus());
+    outsideWrite((model) => {
+      model.components?.splice(1, 1);
+    });
+    await waitFor(() => expect(details()).toBeNull());
+    expect(screen.getByRole("region", { name: "Tank" })).toHaveFocus();
+    outsideWrite((model) => {
+      Object.assign(model, { components: stocks(3) });
+    });
+    expect(await screen.findByRole("button", { name: "s1" })).toBeVisible();
+    expect(details()).toBeNull();
+  });
+
   it("say which rows use it, in an expression too", async () => {
     const { user } = await open(
       tank({

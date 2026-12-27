@@ -8,7 +8,7 @@ import {
   createContext,
   type ReactNode,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,7 +37,7 @@ export function useTitleButton(isOpen: boolean, toggle: () => void): void {
   const { setButton } = useContext(TitleContext);
   const latest = useRef(toggle);
   latest.current = toggle;
-  useEffect(() => {
+  useLayoutEffect(() => {
     setButton({ isOpen, toggle: () => latest.current() });
     return () => setButton(null);
   }, [isOpen, setButton]);

@@ -159,7 +159,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 ## Panes over the drawing
 
-The drawing has the whole screen and the panes lie over it (#1064; the plan and the outline follow in M21c). No pane that opens, closes or is resized changes the drawing's size.
+The drawing has the whole screen and the panes lie over it (#1064); a plan and the outline have it too, but what they show with it takes its own room, since it would cover their rows. On a model drawn as a graph no pane that opens, closes or is resized changes the drawing's size.
 
 | Pane | Shown | Pointer | Keyboard |
 | --- | --- | --- | --- |
@@ -266,6 +266,7 @@ Layout: `wireframes/12-outline.svg`. The outline itself is read-only: no row or 
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
 | Select a row | Click it, or a name that links to it, or its problem in the problems list | Tab to it, Enter |
+| Let the row go, and close its details (#1064) | Close in the details | Escape, on the rows or in the details |
 | Run, Undo, Redo, review an outside change | As on every canvas | Same |
 
 ## Learn mode on the canvas

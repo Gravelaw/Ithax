@@ -68,3 +68,12 @@ None.
   the answer card comes after the opening. The rule above holds for a panel that opened later.
 - **The card scrolls, and its buttons stay in sight.** In a drawing under 17 rem high an open problems list goes first,
   and over a collapsed one the card is its buttons.
+
+### Added on 2026-12-27, the plan and the outline
+
+- **What a plan or the outline shows with its rows takes its own room** and does not lie over them: a table or a list of
+  settings cannot be moved clear as a drawing can, so a pane over it would hide text. Both have at least 85% of the window until a run is done; the answer card then
+  takes its own height. The rows keep at least 14 rem, and the screen scrolls where that leaves too little.
+- **A chain's answer** is its last model's, named on the card, as in Results.
+- **The outline's details** are there only while a row is selected. The rows are narrower then, and wide again when the
+  row is let go with Close or Escape.

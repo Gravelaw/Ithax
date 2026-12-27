@@ -5,13 +5,14 @@
  * to the whole. It says only what a finding, a warning or the key measure says.
  */
 import { WarningIcon } from "@phosphor-icons/react";
-import { useId } from "react";
+import { useId, useState } from "react";
+import type { ApiClient } from "../api/client";
 import type { SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
 import { metricWords, whenText } from "../results/display";
 import { headline, keyMeasure, NO_FINDING } from "../results/report";
-import { warningsOf } from "../results/summary";
-import type { LastAnswer } from "./ModelAbout";
+import { scenariosOf, warningsOf } from "../results/summary";
+import { type LastAnswer, useLastDone } from "./ModelAbout";
 
 const QUIET = "Nothing stands out.";
 
@@ -44,6 +45,7 @@ export function AnswerCard({
   onOption,
   onShow,
   onGo,
+  region,
 }: {
   answer: LastAnswer;
   options: readonly string[];
@@ -55,15 +57,19 @@ export function AnswerCard({
   onOption: (option: string) => void;
   onShow: (isShown: boolean) => void;
   onGo: (route: Route) => void;
+  /** The region it stands in, where nothing round it says so: F6 goes on from there. */
+  region?: string;
 }) {
   const heading = useId();
   const text = answerText(body);
+  const model = run.chain?.members.at(-1)?.id;
   // A finding names its own block's numbers; beside it, another block's would mislead.
   const measure = text === QUIET ? keyMeasure(body.summary, option) : null;
   const when = body.model_changed === true ? "The model has changed since the run of" : "Run of";
   return (
     <section
       className={isShown ? "answer-card" : "answer-card hidden-run"}
+      data-region-of={region}
       aria-labelledby={isShown ? heading : undefined}
       aria-label={isShown ? undefined : "The last run"}
     >
@@ -77,6 +83,7 @@ export function AnswerCard({
             <span>
               {when} {whenText(run.created)}
             </span>
+            {model === undefined ? null : <span>{model}, the last model of the chain</span>}
             {options.length > 1 && (hasMarks || measure !== null) ? (
               <label className="inline-field">
                 <span>Option</span>
@@ -111,5 +118,35 @@ export function AnswerCard({
         ) : null}
       </div>
     </section>
+  );
+}
+
+/** The card of a view that shows none of the run's numbers itself: a plan's and the outline's. */
+export function LastAnswerCard({
+  client,
+  projectId,
+  revision,
+  onGo,
+  region,
+}: {
+  client: ApiClient;
+  projectId: string;
+  revision: number | undefined;
+  onGo: (route: Route) => void;
+  region: string;
+}) {
+  const { answer } = useLastDone(client, projectId, revision);
+  const [isShown, setIsShown] = useState(true);
+  const [option, setOption] = useState("");
+  if (answer === null || answer === "none") return null;
+  const options = scenariosOf(answer.body.summary).map(({ id }) => id);
+  return (
+    <AnswerCard
+      {...{ answer, options, isShown, projectId, onGo, region }}
+      option={options.includes(option) ? option : (options[0] ?? "")}
+      hasMarks={false}
+      onOption={setOption}
+      onShow={setIsShown}
+    />
   );
 }

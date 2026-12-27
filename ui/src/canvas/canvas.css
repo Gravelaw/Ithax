@@ -1494,15 +1494,18 @@ li[data-held] {
   height: 100%;
 }
 
+/* Where the window is low the rows keep some of it from what stands under them, and all scrolls. */
 .plan-centre {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .plan-main {
   flex: 1 1 0;
+  min-height: 14rem;
   overflow: auto;
   /* Its tables are never taller than it is, so their headers stay in view. */
   container: plan / size;
@@ -2113,6 +2116,16 @@ li[data-held] {
   .canvas-low:has(+ .problems:not(.problems-none)) .answer-card:not(.hidden-run) > .answer-buttons {
     padding-block: 0;
   }
+}
+
+/* Under a plan or an outline, which scroll above it. */
+:is(.plan-centre, .outline-screen) > .answer-card {
+  flex: none;
+  margin: var(--space-2) var(--space-4);
+}
+
+:is(.plan-centre, .outline-screen) > .answer-card.hidden-run {
+  align-self: flex-end;
 }
 
 .answer-text {
