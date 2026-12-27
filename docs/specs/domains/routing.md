@@ -5,7 +5,7 @@
 The first question it answers: "Which van takes which stops tomorrow?"
 
 > **Warning: not in the interface yet.** A model loads, checks, edits and runs through the API and the MCP tools.
-> "In the app" is a draft until its view, its results and its template are built.
+> Results shows its plan. "In the app" says what is not built yet.
 
 ## Scope
 
@@ -101,17 +101,28 @@ PyVRP takes whole numbers only.
 
 - The engine is `pyvrp`. Its search ends at 30 seconds, or at 80% of the run's time limit when that is less.
 - `summary.json` holds `status` (`feasible`, or `no_plan`), `objective` (the cost), `distance`, `time_s`, `stops`, `vehicles` (how many there are), `stopped` (`patience` or `time_limit`), `steps`, `routes` and `places`.
-- A route holds `vehicle`, `leaves_s`, `returns_s`, `distance`, `load`, `cost` and `visits`, in order: `stop`, `arrives_s`, `starts_s`, `leaves_s`.
+- A route holds `vehicle`, `start` and `end` (its depots), `leaves_s`, `returns_s`, `distance`, `load`, `cost` and `visits`, in order: `stop`, `arrives_s`, `starts_s`, `leaves_s`.
 - A vehicle without a `speed`, in a model with no table of times, has no known times: they are `null`, and so is `time_s` when it is used.
 - `places` holds each place's `type`, `x` and `y`, and nothing when any has no coordinates.
 - One finding, `optimization_result`, says the cost, the number of routes, and that the plan is not proven the best.
 - `get_results` gives an assistant the routes of more than 50 stops without the times and the coordinates, and says so.
 
-## In the app (draft)
+## In the app
+
+Results shows, under the headline and the findings:
+
+- **The plan in a few numbers:** cost, distance, the time all vehicles are out, stops, vehicles used, and why the search ended.
+- **The routes on the ground:** a plot on plain coordinates, to one scale both ways, with a line for each route. No map tiles. Pointing at a stop says its name, its place in its route and when the vehicle arrives, and lights the route in the table; a row of the table lights its route in the plot.
+- **The table of routes,** and **the table of stops** in the order of each route, with the times. The two say all that the plot does.
+- Times are written as a time of day ("8:05"), and go on past 24 hours.
+- When any place has no coordinates, a sentence says so in place of the plot.
+- With no plan, the headline says so, and the screen says what to loosen.
+
+The PDF report has the plot on its first page and each route in words. "Compare with another run" sets the numbers and the routes of two runs side by side.
+
+Not built yet (draft):
 
 - On Home and the Canvas: stops from a table, and vehicle kinds as a short form.
-- Results: a route plot on plain coordinates, one line for each route, with a table that says the same. No map tiles.
-- With a table of distances and no coordinates, only the table of routes is shown.
 - A stop list and a table of distances read from CSV or Excel through the existing data import.
 - One template: a day of deliveries for a small firm.
 

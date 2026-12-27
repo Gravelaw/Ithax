@@ -449,6 +449,7 @@ Notes on the rows:
   A second annotation, `x-domains`, maps each domain that an installed engine runs to `{name, words, engine, component_types, experiment_kind, keys, model_measures}` (#604): `engine` is the default one, `keys` are the top-level keys that its model file must or may have beside those of every domain, and `experiment_kind` is `{new, stepped, deterministic, search}`, `new` being what a new experiment starts with, or `null` for a domain whose models are solved once.
   The interface reads it for a domain that it has no notation for.
   Results lists the answer of such a domain that is solved once: each key its engine gave, and its value.
+  That of `routing` has a plot and tables of its own (`domains/routing.md` "In the app"; #627).
   An annotation does not change what the schema accepts, so the composed schema validates exactly as the static one (AKS-110, owner to confirm).
 - `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807).
   `metrics_from` names the setting whose entries give more measures, each with the stepped statistics (a population's `states`; spec 5), or is `null`.

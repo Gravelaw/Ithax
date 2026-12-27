@@ -74,6 +74,7 @@ One theme function (`chartTheme` in `ui/src/charts/theme.ts`) gives every chart 
 | Bar | Solid series colour, no gradient, 4 px corners at the value end. A plan's chart draws the largest decisions that fit in 32 rem and says how many it left out (#693). A curve over bars (the fitted distribution) has a ring of `surface` 2 px wide, as the dot has |
 | Reference line | Dashed `text-muted`, always labelled |
 | Limits of a control chart | As a reference line, a step where they change from point to point; one that stops before the last point has no word at its end, and the tooltip and the table name it; a point that signals has a larger diamond of the second series colour over its dot, named in the legend (#951) |
+| Routes on a plane | One scale both ways and no axes. A line for each route through its stops, a dot each, in the four series colours in turn, so the route's number stands in a ring at the stop furthest from its start; depots are squares in `text`. Names beside the stops up to 25 of them, where the plot is wide enough (440 px). The tooltip is that of the mark under the pointer, and the whole route lights up (#627) |
 | Tooltip | `surface-overlay`, plain words: "till: busy 90%, likely 86% to 94%". Repeats a row of the table, never the only copy, so the table is the keyboard's way to it |
 | Highlight | What is pointed at stays, the others fade to 35%; a chart's mark and its table's row light up together, from either, and from a control focused in the row. In a chart it is the row the tooltip says: the nearest along the axis. The focused row is lit again when the pointer leaves |
 | Motion | First draw `duration-slow`, a change of data `duration-base`; none on resize or theme change, nor with Reduced or Off |
@@ -496,4 +497,5 @@ A larger change of the Model screen, with the drawing at about 88% of the window
 - 2026-12-26: the last run is shown on the canvas, and Results has a strip of the repeat runs (#269): "After a run" says what is built.
 - 2026-12-26: the Model screen's larger drawing is designed (#1064, #1030): what lies over the drawing, larger blocks with their own results, the answer card and a readable opening view; each part is marked until it is built.
 - 2026-12-26: on a drawn model the panes lie over the drawing, the block types are a strip, the side panel opens with what it shows, and the opening view stays readable (#1064, #1030).
+- 2026-12-27: "Routes on a plane" in the chart theme (#627).
 - 2026-12-27: a drawn model has all of it (#1064): the larger blocks hold their own results, and the answer card replaces the bar that named the run.
