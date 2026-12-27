@@ -21,11 +21,21 @@ test("a day of deliveries is learnt, changed, run and typed in", async ({ page, 
   const ringed = page.locator(".learn-target");
   await expect(ringed).toHaveAttribute("data-part", "school");
   await check(page, "stops");
-  for (const part of ["van", "bakery", "kiosk", "van"]) {
-    await card.getByRole("button", { name: "Next" }).click();
+  const next = card.getByRole("button", { name: "Next" });
+  for (const part of ["van", "bakery", "kiosk"]) {
+    await next.click();
     await expect(ringed).toHaveAttribute("data-part", part);
     await expect(ringed).toBeInViewport();
   }
+  await next.click();
+  await expect(card.getByRole("heading", { name: "Run it" })).toBeVisible();
+  await expect(ringed).toHaveCount(0);
+  await card.getByRole("button", { name: "Run the model" }).click();
+  await expect(card.getByRole("status")).toHaveText(/^Your run: The day's deliveries cost £/, {
+    timeout: 60_000,
+  });
+  await next.click();
+  await expect(ringed).toHaveAttribute("data-part", "van");
   await expect(card.getByRole("list", { name: "The change" })).toHaveText(
     "capacity of van: 10 → 12",
   );

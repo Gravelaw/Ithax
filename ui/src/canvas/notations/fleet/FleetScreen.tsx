@@ -12,6 +12,7 @@ import type { Issue, Model, Project } from "../../../api/types";
 import type { Route } from "../../../app/router";
 import { lackingParts } from "../../../issues/routingWords";
 import { useLessonFor } from "../../../learn/LearnContext";
+import { stepAt } from "../../../learn/lesson";
 import { StepCard } from "../../../learn/StepCard";
 import { LastAnswerCard } from "../../AnswerCard";
 import { ModelFrame, type ModelWrites } from "../../ModelFrame";
@@ -66,9 +67,7 @@ export function FleetScreen({
   const [parameter, setParameter] = useState<AskedParameter | null>(null);
   const marks = useMemo(() => marksOf(state), [state]);
   const { learning } = useLessonFor(project.id);
-  const learn = learning
-    ? (learning.lesson.steps[learning.step] ?? learning.lesson.exercise).component
-    : null;
+  const learn = learning ? stepAt(learning.lesson, learning.step).component : null;
   const step = learning ? `${learning.step}:${learn}` : null;
   useEffect(() => {
     if (step === null) return;
@@ -249,6 +248,7 @@ export function FleetScreen({
             {learning ? (
               <div className="side-column">
                 <StepCard
+                  client={client}
                   learning={learning}
                   model={model}
                   state={state}
