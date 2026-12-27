@@ -53,6 +53,7 @@ from ithax.strict_json import (
 __all__ = [
     "MANIFEST_FILE",
     "MANIFEST_KEYS",
+    "MAX_MANIFEST_BYTES",
     "PROGRESS_INTERVAL_S",
     "RESULT_KEYS",
     "ManifestWriter",
@@ -65,6 +66,9 @@ __all__ = [
 ]
 
 MANIFEST_FILE = "manifest.json"
+#: The most a manifest may hold to be read (proposed; one holds about 2 KiB): the service reads
+#: those of every project at its start, and a project may come from anyone (#825).
+MAX_MANIFEST_BYTES = 2 * 2**20
 
 #: The fields every manifest has, in spec 1 order; ``error`` follows on a failed run.
 MANIFEST_KEYS = (
@@ -210,10 +214,10 @@ def read_run_manifest(folder: Path) -> dict[str, Any] | None:
     ``fraction`` is a number from 0 to 1 and whose ``seed`` is ``null`` or a whole number
     from 0 to ``MAX_WHOLE``, read by the
     strict reader (``ithax.strict_json``: no ``NaN``, infinity or text that is not valid
-    Unicode, which the product never writes and no response may carry); otherwise
-    ``None``."""
+    Unicode, which the product never writes and no response may carry) from at most
+    ``MAX_MANIFEST_BYTES``; otherwise ``None``."""
     try:
-        data = read_json_file(folder / MANIFEST_FILE)
+        data = read_json_file(folder / MANIFEST_FILE, MAX_MANIFEST_BYTES)
     except (OSError, ValueError):
         return None
     if (

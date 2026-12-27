@@ -107,9 +107,9 @@ export function modelledRows({ summary, model, experiment }: Ran): string[][] {
 function changesText(ran: Ran, id: string): string {
   const before = new Map(parameters(ran.model));
   const changes = setOf(ran, id).map(([name, value, isTyped]) => {
-    const held = before.get(name)?.value;
+    const { value: held, type } = before.get(name) ?? {};
     const was = held === undefined ? "" : ` (the model has ${inputText(held)})`;
-    const unit = isTyped || !isNumber(value) ? "" : " in SI units";
+    const unit = isTyped || !isNumber(value) || type !== "quantity" ? "" : " in SI units";
     return `${name} ${inputText(value)}${unit}${was}`;
   });
   return changes.length === 0 ? "the model as it is" : changes.join(", ");

@@ -12,11 +12,17 @@ from __future__ import annotations
 import base64
 import re
 import secrets
+from collections.abc import Container
 from datetime import UTC, datetime
 
-__all__ = ["RUN_ID_PATTERN", "new_run_id"]
+__all__ = ["RUN_ID_PATTERN", "another_run_id", "new_run_id"]
 
 RUN_ID_PATTERN = re.compile(r"[0-9]{8}T[0-9]{6}-[A-Z2-7]{6}")
+
+
+def _characters() -> str:
+    # 4 random bytes give 7 base32 characters; the first 6 carry 30 random bits.
+    return base64.b32encode(secrets.token_bytes(4)).decode("ascii")[:6]
 
 
 def new_run_id(moment: datetime) -> str:
@@ -24,6 +30,14 @@ def new_run_id(moment: datetime) -> str:
     if moment.tzinfo is None:
         raise ValueError("a run_id needs a time with a time zone, to write it in UTC")
     stamp = moment.astimezone(UTC).strftime("%Y%m%dT%H%M%S")
-    # 4 random bytes give 7 base32 characters; the first 6 carry 30 random bits.
-    characters = base64.b32encode(secrets.token_bytes(4)).decode("ascii")[:6]
-    return f"{stamp}-{characters}"
+    return f"{stamp}-{_characters()}"
+
+
+def another_run_id(run_id: str, taken: Container[str]) -> str:
+    """An id of the same moment as ``run_id`` that is not ``taken``, for a copy of the run
+    (#825)."""
+    stamp = run_id.partition("-")[0]
+    while True:  # bound: 30 random bits against the runs of one second in one project
+        found = f"{stamp}-{_characters()}"
+        if found not in taken:
+            return found

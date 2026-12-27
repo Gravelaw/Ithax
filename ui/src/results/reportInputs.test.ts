@@ -131,8 +131,7 @@ describe("what was modelled", () => {
       issues: [],
     });
     expect(Object.fromEntries(modelledRows(ran(named)))).toMatchObject({
-      "Option faster (best found)":
-        "weld_time 1.5 min (the model has 1.8 min), tills 4 in SI units",
+      "Option faster (best found)": "weld_time 1.5 min (the model has 1.8 min), tills 4",
     });
   });
 });

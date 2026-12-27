@@ -66,6 +66,36 @@ def test_read_json_file_reads_or_raises(tmp_path: Path) -> None:
         read_json_file(tmp_path / "missing.json")
 
 
+def test_read_json_file_reads_no_more_than_its_limit(tmp_path: Path) -> None:
+    path = tmp_path / "a.json"
+    path.write_bytes(b'"abcd"')
+    assert read_json_file(path, 6) == "abcd"
+    with pytest.raises(UnreadableJSON, match="more than 5 bytes"):
+        read_json_file(path, 5)
+
+
+def test_a_deep_document_is_read_without_the_memory_of_its_indented_text() -> None:
+    """Review of #825: 1 MiB of it took 600 MB."""
+    depth = strict_json.MAX_JSON_DEPTH - 4
+    block = b"[" * depth + b"1" + b",1" * 4000 + b"]" * depth
+    raw = '{"x":["\N{GRINNING FACE}",'.encode() + b",".join([block] * 128) + b"]}"
+    tracemalloc.start()
+    try:
+        read_json(raw)
+        assert tracemalloc.get_traced_memory()[1] < 40 * 2**20
+    finally:
+        tracemalloc.stop()
+
+
+def test_read_json_file_reads_no_more_values_than_its_limit_allows(tmp_path: Path) -> None:
+    """Review of #825: 36 MiB of empty lists took 1.7 GB."""
+    path = tmp_path / "a.json"
+    path.write_bytes(b"[" + b"[]," * 49 + b"[]]")  # 100 commas and brackets
+    assert read_json_file(path, 1600) == [[]] * 50
+    with pytest.raises(UnreadableJSON, match="more than 99 values"):
+        read_json_file(path, 1599)
+
+
 def test_encode_json_round_trips_what_read_json_reads() -> None:
     value = {"a": [1, 2.5, "café"]}
     assert read_json(encode_json(value)) == value

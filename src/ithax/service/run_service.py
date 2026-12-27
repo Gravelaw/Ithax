@@ -49,7 +49,7 @@ import contextlib
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Any
@@ -74,7 +74,7 @@ from ithax.runs.queue import RunQueue
 from ithax.runs.remote import KILL_WAIT_S, HostChecks, RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES, JobState
-from ithax.runs.tables import SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
+from ithax.runs.tables import MAX_SUMMARY_BYTES, SUMMARY_FILE, TABLE_NAMES, TABLES_FOLDER
 from ithax.runs.targets import (
     MODEL_FILE,
     LocalRun,
@@ -450,24 +450,37 @@ class RunService:
         # The model and the column index are read in one hold (PR #182).
         return self._settled(
             pid,
+            folder,
             reads,
             lambda: self._submit(pid, folder, experiment_id, target, client, remote, reads),
         )
 
-    def _settled[T](self, pid: str, reads: ColumnReads, step: Callable[[], T]) -> T:
+    @contextlib.contextmanager
+    def _held(self, pid: str, folder: Path) -> Iterator[None]:
+        """The project's hold while its folder is still ``folder``, where a run is being
+        started; 409 with E188 when a copy has taken its place since (#825)."""
+        with self.models.settled(pid) as (now_in, _record):
+            if now_in != folder:
+                raise _not_allowed(
+                    f"The project '{pid}' was replaced by a copy while the run was being "
+                    "started, so it was not started. Start it again."
+                )
+            yield
+
+    def _settled[T](self, pid: str, folder: Path, reads: ColumnReads, step: Callable[[], T]) -> T:
         """``step``, which checks or creates a run with ``reads``, in the project's hold. The
         data files it finds unread are read outside the hold, and it is then made again from
         the start in a new one, so it sees one state of the project (#655)."""
         for _ in range(MOST_READS - reads.times):
             try:
-                with self.models.settled(pid):
+                with self._held(pid, folder):
                     return step()
             except ColumnsUnread as unread:
                 files = unread.files
             reads.read(files)
             del files  # their bytes, before the hold is waited for
         reads.end(CHANGING)
-        with self.models.settled(pid):
+        with self._held(pid, folder):
             return step()
 
     def _checked_remote(
@@ -489,6 +502,7 @@ class RunService:
         remote = _Checked(self.settings.remote, self.host_folders, self.host_checks)
         adapter = self._settled(
             pid,
+            folder,
             reads,
             lambda: self._local_target(pid, folder, client, remote, reads).remote_adapter(
                 self.models.model_file(pid), experiment_id, target
@@ -636,6 +650,7 @@ class RunService:
             checked.clear()
             prepared = self._settled(  # the project's data as it is now (PR #182)
                 pid,
+                folder,
                 reads,
                 lambda: self._local_target(pid, folder, local.client, remote, reads).prepare(
                     member_file, experiment, chain_inputs=inputs
@@ -652,6 +667,7 @@ class RunService:
             checked[member_file] = reads
             return self._settled(
                 pid,
+                folder,
                 reads,
                 lambda: self._local_target(pid, folder, local.client, remote, reads).result_record(
                     member_file, experiment
@@ -817,9 +833,12 @@ class RunService:
 
     def _summary_file(self, rid: str, folder: Path) -> object:
         try:
-            return read_json_file(folder / SUMMARY_FILE)
+            return read_json_file(folder / SUMMARY_FILE, MAX_SUMMARY_BYTES)
         except (OSError, ValueError):  # the strict reader's refusal is a ValueError
-            raise _not_found(f"The {SUMMARY_FILE} of the run '{rid}' cannot be read.") from None
+            raise _not_found(
+                f"The {SUMMARY_FILE} of the run '{rid}' cannot be read, or holds more than "
+                f"{MAX_SUMMARY_BYTES // 2**20} MiB."
+            ) from None
 
     def _key_measure(self, model: Model) -> KeyMeasure | None:
         """What the template that the model was made from says it is about (#595)."""

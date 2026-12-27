@@ -43,6 +43,7 @@ def test_the_limits_of_spec_3() -> None:
     assert limit_of("POST", "/v1/projects") == MAX_MODEL_BYTES
     assert limit_of("POST", "/v1/projects/p/data") is None
     assert limit_of("POST", "/v1/calculators/columns") is None
+    assert limit_of("POST", "/v1/projects/import") is None
     assert limit_of("POST", "/v1/calculators/compare_groups") == MAX_MODEL_BYTES
     assert limit_of("PUT", "/v1/settings") == MAX_BODY_BYTES
     assert limit_of("POST", "/v1/projects/open") == MAX_BODY_BYTES

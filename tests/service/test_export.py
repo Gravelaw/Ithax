@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from ithax.files import is_temporary, temporary_path
+from ithax.files import is_link, is_temporary, temporary_path
 from ithax.runs.index import INDEX_FILE
 from ithax.runs.manifest import MANIFEST_FILE
 from ithax.service import export
@@ -137,6 +137,69 @@ def test_the_export_holds_data_and_ended_runs_but_no_index_and_no_unfinished_run
         wait_state(client, going, *FINAL)
 
 
+@pytest.mark.parametrize(
+    ("query", "left_out"),
+    [
+        ("data=false", {"data"}),
+        ("runs=false", {"runs"}),
+        ("data=false&runs=false", {"data", "runs"}),
+    ],
+)
+def test_the_export_leaves_out_what_the_request_does(
+    client: TestClient, query: str, left_out: set[str]
+) -> None:
+    """Imported data and past runs, which may be about people, by choice (#825)."""
+    pid = project(client, shop())
+    folder = folder_of(client, pid)
+    (folder / "data" / "patients.csv").write_text("name\n")
+    (folder / "notes.txt").write_text("kept")
+    rid = start(client, pid)
+    waiting(client, rid)
+    client.post(f"/v1/runs/{rid}/cancel")
+    wait_state(client, rid, *FINAL)
+    response = client.get(f"/v1/projects/{pid}/export?{query}")
+    names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+    assert {name.partition("/")[0] for name in names} == {
+        "model.json",
+        "project.json",
+        "notes.txt",
+        "data",
+        "runs",
+    } - left_out
+
+
+def test_the_contents_name_every_file_whatever_the_index_says(client: TestClient) -> None:
+    """Review of #825: a file put into the folder by hand is sent, so it is named."""
+    pid = project(client, shop())
+    folder = folder_of(client, pid)
+    contents = f"/v1/projects/{pid}/export/contents"
+    nothing = {"count": 0, "names": []}
+    assert client.get(contents).json() == {"data": nothing, "runs": 0, "other": nothing}
+    (folder / "data" / "patients.csv").write_text("name\n")
+    (folder / "data" / "index.json").write_text("{")
+    (folder / "staff").mkdir()
+    for at in range(25):
+        (folder / "staff" / f"{at}.txt").write_text("x")
+        (folder / f"note{at:02}.txt").write_text("x")
+    rid = start(client, pid)
+    waiting(client, rid)
+    found = client.get(contents).json()
+    assert found["data"] == {"count": 1, "names": ["patients.csv"]}
+    assert found["runs"] == 0  # the one that goes on is not exported
+    assert found["other"]["count"] == 26
+    assert found["other"]["names"][:2] == ["note00.txt", "note01.txt"]
+    assert len(found["other"]["names"]) == 20
+    client.post(f"/v1/runs/{rid}/cancel")
+    wait_state(client, rid, *FINAL)
+    assert client.get(contents).json()["runs"] == 1
+
+
+def test_a_choice_of_the_export_that_is_not_one_is_400(client: TestClient) -> None:
+    response = client.get(f"/v1/projects/{project(client, shop())}/export?data=perhaps")
+    assert response.status_code == 400
+    assert_error(response.json(), "E184")
+
+
 def test_a_cancelled_run_is_exported(client: TestClient) -> None:
     pid = project(client, shop())
     rid = start(client, pid)
@@ -179,7 +242,7 @@ def test_a_path_whose_real_path_is_outside_is_left_out(
     outside.mkdir()
     (outside / "secret.txt").write_text("secret")
     _link(outside, folder / "junction")
-    monkeypatch.setattr(export, "_is_link", lambda path: False)
+    monkeypatch.setattr(export, "is_link", lambda path: False)
     with exported(client, pid) as zipped:
         assert sorted(zipped.namelist()) == ["model.json", "project.json"]
 
@@ -190,9 +253,9 @@ def test_a_junction_is_recognised_where_the_platform_has_them(
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.setattr(os.path, "isjunction", lambda path: True, raising=False)
-    assert export._is_link(plain)
+    assert is_link(plain)
     monkeypatch.delattr(os.path, "isjunction")
-    assert not export._is_link(plain)
+    assert not is_link(plain)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="file names are Unicode on Windows")

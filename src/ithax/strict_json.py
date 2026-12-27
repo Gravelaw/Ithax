@@ -273,16 +273,33 @@ def read_json(raw: bytes, *, unique_keys: bool = False) -> object:
     parser's limit."""
     try:
         document = parse_json(raw.decode("utf-8-sig"), unique_keys=unique_keys)
-        encode_json(document)
+        # Not ``encode_json``: indented, a small and deep document takes gigabytes (#825).
+        if too_deep(document, MAX_JSON_DEPTH):
+            raise ValueError
+        json_text(document, compact=True).encode("utf-8")
     except (ValueError, RecursionError):
         raise UnreadableJSON("not a JSON document the product can write back") from None
     return document
 
 
-def read_json_file(path: Path) -> object:
-    """``read_json`` of the file at ``path``; ``OSError`` when it cannot be read."""
+#: The bytes of a file's limit for each value that it may hold (``read_json_file``; proposed):
+#: what the product writes has more, with its keys.
+BYTES_A_VALUE = 16
+
+
+def read_json_file(path: Path, limit: int | None = None) -> object:
+    """``read_json`` of the file at ``path``; ``OSError`` when it cannot be read. One of more
+    than ``limit`` bytes is ``UnreadableJSON``, and is not read further, and so is one of more
+    than ``limit / BYTES_A_VALUE`` values: a file of empty lists takes fifty times its size in
+    memory (#825). For what is read from a project's folder, which may come from anyone."""
     with open_read(path) as file:
-        return read_json(file.read())
+        raw = file.read() if limit is None else file.read(limit + 1)
+    if limit is not None:
+        if len(raw) > limit:
+            raise UnreadableJSON(f"more than {limit:,} bytes")
+        if raw.count(b",") + raw.count(b"[") + raw.count(b"{") > limit // BYTES_A_VALUE:
+            raise UnreadableJSON(f"more than {limit // BYTES_A_VALUE:,} values")
+    return read_json(raw)
 
 
 def is_whole(value: object) -> TypeGuard[int]:
@@ -340,10 +357,10 @@ def real_in(
     return float(value)
 
 
-def read_json_object_file(path: Path) -> dict[str, Any]:
+def read_json_object_file(path: Path, limit: int | None = None) -> dict[str, Any]:
     """``read_json_file`` of a file that must hold a JSON object; ``UnreadableJSON`` when
     it holds anything else, ``OSError`` when it cannot be read."""
-    document = read_json_file(path)
+    document = read_json_file(path, limit)
     if not isinstance(document, dict):
         raise UnreadableJSON("not a JSON object")
     return document
