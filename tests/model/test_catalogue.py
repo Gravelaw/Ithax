@@ -292,7 +292,8 @@ def test_word_settings_list_their_choices_and_defaults() -> None:
         assert discipline.default == "fifo"
     assert spec("queue", "on_full").choices == ("block", "discard")
     assert spec("queue", "on_full").default == "block"
-    assert spec("branch", "rule").choices == ("probability", "shortest_queue", "attribute")
+        rules = ("probability", "least_busy", "shortest_queue", "attribute")
+        assert spec("branch", "rule").choices == rules
     assert spec("branch", "rule").default is None
 
 
