@@ -47,6 +47,7 @@ from dummy_adapters import (
 import ithax
 from deep_folders import DEEP, deep_folder
 from ithax.engines.adapter import EngineAdapter
+from ithax.files import open_read
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_info
 from ithax.runs import targets
@@ -594,7 +595,9 @@ def test_terminating_a_worker_also_ends_the_processes_it_started(tmp_path: Path)
     run = local.create(file_bytes(coffee_shop()), "base")
     thread = execute_in_thread(run)
     wait_for(lambda: (run.engine_folder / GRANDCHILD_RECORD).exists())
-    grandchild = json.loads((run.engine_folder / GRANDCHILD_RECORD).read_text(encoding="utf-8"))
+    # Windows refuses a file for the moment its rename takes; ``open_read`` waits that out.
+    with open_read(run.engine_folder / GRANDCHILD_RECORD) as record:
+        grandchild = json.load(record)
     assert not process_ended(grandchild)
     run.cancel()
     thread.join(timeout=30)

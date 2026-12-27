@@ -1,1 +1,0 @@
-- 2026-12-27, the first routing template (#627, M33): "Template library", "Template package" and "Finding rules" gain `delivery_day`, with the measures a routing run is judged by (`objective`, `distance`, `routes`).
