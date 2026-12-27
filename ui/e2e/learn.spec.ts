@@ -183,6 +183,10 @@ logged(
     await card(page).getByRole("button", { name: "Exit lesson" }).click();
     await expect(card(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Home", exact: true }).click();
+    // The finished lesson's place was let go of.
+    await page.getByRole("button", { name: "Resume the lesson Coffee shop queue" }).click();
+    await expect(card(page).getByText("Coffee shop queue · Step 1 of 5")).toBeVisible();
+    await page.getByRole("button", { name: "Home", exact: true }).click();
     await page.getByRole("button", { name: "Open without the lesson Coffee shop queue" }).click();
     await expect(page.locator('.react-flow__node[data-id="till"]')).toBeVisible();
     await expect(card(page)).toHaveCount(0);

@@ -291,7 +291,15 @@ describe("Learn mode on the Canvas", () => {
 
   it("offers the first run again once the model is no longer the version that ran", async () => {
     const { learning } = packageOf("coffee_shop");
-    const ran = { ...learning, step: 3, firstRun: "r1", firstOf: "exercised" as const };
+    const firstModel = structuredClone(learning.original);
+    firstModel.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
+    const ran = {
+      ...learning,
+      step: 3,
+      firstRun: "r1",
+      firstOf: "exercised" as const,
+      firstModel,
+    };
     const { fake, toolbar } = renderLesson(learning.original, ran);
     fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(14.6));
     await settled(toolbar);
@@ -315,6 +323,18 @@ describe("Learn mode on the Canvas", () => {
       await waitFor(() => expect(seen).toHaveBeenCalledWith("interarrival"));
       const folded = () => screen.getByText("Name and place").closest("details");
       expect(folded()).not.toHaveAttribute("open");
+      // Once for each step, though its block is chosen again.
+      const times = seen.mock.calls.length;
+      for (const id of ["till", "arrivals"]) {
+        fireEvent.click(block(id) as HTMLElement);
+        await waitFor(() => expect(document.querySelector("#block-id")).toHaveValue(id));
+      }
+      expect(seen.mock.calls).toHaveLength(times);
+      // F2 renames, and unfolds what it needs.
+      block("arrivals")?.closest<HTMLElement>(".react-flow__node")?.focus();
+      await user.keyboard("{F2}");
+      await waitFor(() => expect(document.querySelector("#block-id")).toHaveFocus());
+      expect(folded()).toHaveAttribute("open");
       await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
       await waitFor(() => expect(seen).toHaveBeenCalledWith("service"));
       // The focus stays on the card.
@@ -651,19 +671,16 @@ describe("Results of the exercise's run", () => {
         model: after.learning.original,
       })
       .answer("GET /v1/projects", [])
-      .answer("POST /v1/projects", { ...PROJECT, id: "p2" }, 201)
-      .answer(`PATCH /v1/projects/${PID}`, PROJECT);
+      .answer("POST /v1/projects", { ...PROJECT, id: "p2" }, 201);
     const next = await screen.findByRole("button", { name: "Next lesson: How many machines?" });
     await user.click(next);
-    await waitFor(() => expect(fake.requested("PATCH", `/v1/projects/${PID}`)).toHaveLength(1));
-    expect(fake.requested("PATCH", `/v1/projects/${PID}`)[0]?.body).toEqual({ lesson_step: null });
+    await waitFor(() => expect(lesson).toHaveBeenCalledTimes(1));
     expect(fake.requested("POST", "/v1/projects")[0]?.body).toEqual({
       name: "How many machines?",
       template: "how_many_machines",
     });
-    expect(lesson).toHaveBeenCalledTimes(1);
     expect(lesson.mock.calls[0]?.[0]).toMatchObject({ id: "p2" });
-    expect(lesson.mock.calls[0]?.[3]).toBe(0);
+    expect(lesson.mock.calls[0]?.slice(3)).toEqual([0, PID]);
   });
 
   it("shows the key measure before and after, from the two runs (issue 598)", async () => {

@@ -46,7 +46,7 @@ Home -> Learn -> Pick a template -> Canvas with step card -> steps 1..n -> Exerc
 | L7 | Canvas | Presses Run | Starts the run of the template's experiment; opens the Run monitor | `POST /v1/projects/{pid}/runs {experiment_id}` |
 | L8 | Run monitor | Watches progress; may leave and come back | Shows progress, live key numbers and Cancel (`wireframes/05-run-monitor.svg`) | `GET /v1/runs/{rid}/events` |
 | L9 | Results | Reads the result | Shows the exercise explanation first, with "You predicted: …" and the key measure before and after, then the headline card that says what changed and why ("…because one till was busy 75% of the time"), then the findings, charts and tables, then the footer (`wireframes/06-results.svg`) | `GET /v1/runs/{rid}/summary`, `GET .../tables/{name}` |
-| L10 | Results | Chooses "Try another lesson" or "Change the model and run again" | Returns to Home or the Canvas | |
+| L10 | Results | Chooses "Next lesson: …", "Change it yourself" or "Try another lesson" | Starts the lesson that follows, opens the Canvas without the lesson, or returns to Home (#598) | |
 
 Notes:
 

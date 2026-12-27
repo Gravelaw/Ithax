@@ -46,13 +46,15 @@ export interface ProjectActions {
   busy: boolean;
   /** Opens `project` on the Canvas, without a lesson, and notes the time. */
   open(api: ProjectApi, project: Project): Promise<void>;
-  /** Opens `project`, made from `template`, with its lesson at `step` (0 for a new one). */
+  /** Opens `project`, made from `template`, with its lesson at `step` (0 for a new one). The place
+   * kept for the lesson of the project `after`, which it follows, is let go of. */
   lesson(
     api: ProjectApi,
     project: Project,
     template: TemplateBody,
     lesson: Lesson,
     step: number,
+    after?: string,
   ): Promise<void>;
   /** Renames `project`; the open project takes the new name. */
   rename(api: ProjectApi, project: Project, name: string): Promise<ApiResult<Project>>;

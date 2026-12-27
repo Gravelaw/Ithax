@@ -178,8 +178,7 @@ export function StepCard({
   // another version is, once the model shown is no longer that version.
   const isBefore =
     isRunIt &&
-    (!answered ||
-      (learning.firstOf !== "original" && versionOf(learning, model) !== learning.firstOf));
+    (!answered || (learning.firstModel !== null && isOwnVersion(learning.firstModel, model)));
   const waits = isRunIt && !answered ? RUN_FIRST : null;
   const next = useRef<HTMLButtonElement>(null);
   // The button that ran the model goes when the answer comes; the focus goes on to Next.
@@ -219,7 +218,12 @@ export function StepCard({
       if (result?.kind !== "ok") return;
       // The learner may have gone to another screen: the run is the lesson's all the same.
       if (isRunIt) {
-        keep(learning, { firstRun: result.data.run_id, firstOf: versionOf(learning, ran) });
+        const firstOf = versionOf(learning, ran);
+        keep(learning, {
+          firstRun: result.data.run_id,
+          firstOf,
+          firstModel: firstOf === "original" ? null : ran,
+        });
         return;
       }
       keep(learning, { runId: result.data.run_id, predicted: learning.prediction });

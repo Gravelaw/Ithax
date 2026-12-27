@@ -173,7 +173,7 @@ class _Parser:
             return None, None, lines if first is None else lines[first:]
         rest = lines[first + 1 :]
         second = next((at for at, line in enumerate(rest) if line.strip()), None)
-        if second is None or not rest[second].startswith("Setting:"):
+        if second is None or not rest[second].strip().startswith("Setting:"):
             return match.group(1), None, rest
         setting = _SETTING.fullmatch(rest[second].strip())
         if setting is None:

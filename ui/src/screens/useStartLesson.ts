@@ -82,8 +82,7 @@ export function useStartLesson(
         }
         project = made.data;
       }
-      await actions.lesson(api, project, read.data, lesson, step);
-      if (after !== undefined) await api.change(after, { lesson_step: null });
+      await actions.lesson(api, project, read.data, lesson, step, after);
     });
     if (mounted.current) setStarting(null);
   };

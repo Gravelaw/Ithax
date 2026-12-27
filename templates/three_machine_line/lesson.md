@@ -24,7 +24,7 @@ The buffer holds up to 10 parts waiting for the weld station, and parts spend mo
 ## Welding, the bottleneck
 
 Component: `weld`
-Setting: `/queue_capacity`
+Setting: `/service`
 
 Welding takes 1.8 minutes on average, so the weld station is busy 30 × 1.8 = 54 minutes an hour: 90%. It is the busiest station, the bottleneck: it sets the pace of the whole line, and the queue builds in front of it. Speeding up another station barely helps; speeding up welding helps most.
 

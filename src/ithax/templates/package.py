@@ -283,7 +283,7 @@ class _Loader:
             (
                 "next",
                 document.get("next") is None
-                or (_text(document.get("next")) and document.get("next") != self.folder.name),
+                or (_is_id(document.get("next")) and document.get("next") != self.folder.name),
                 "another template's id or null",
             ),
             ("origin", _text(document.get("origin")), "non-empty text"),
@@ -563,6 +563,10 @@ def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _is_id(value: object) -> bool:
+    return isinstance(value, str) and IDENTIFIER_PATTERN.fullmatch(value) is not None
+
+
 def _is_key_measure(value: object) -> bool:
     return (
         isinstance(value, dict)
@@ -627,7 +631,7 @@ def _holds(document: object, component: str, path: str) -> bool:
         return False
     value = found.get("params")
     for segment in segments:
-        if isinstance(value, dict) and segment in value:
+        if isinstance(value, dict) and segment in value and segment != "$param":
             value = value[segment]
         elif isinstance(value, list) and segment in map(str, range(len(value))):
             value = value[int(segment)]

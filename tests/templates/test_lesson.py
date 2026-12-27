@@ -62,7 +62,7 @@ def test_a_valid_lesson_is_read() -> None:
 
 
 def test_a_step_may_name_the_setting_it_is_about() -> None:
-    named = VALID.replace("Component: `till`", "Component: `till`\n\nSetting: `/capacity`")
+    named = VALID.replace("Component: `till`", "Component: `till`\n\n Setting: `/capacity`")
     lesson, problems = parse_lesson(named)
     assert problems == ()
     assert lesson is not None

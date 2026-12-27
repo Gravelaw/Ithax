@@ -10,7 +10,6 @@ A bag holds 1000 mg of a drug. A stock is an amount that builds up or drains awa
 ## The drug in the body
 
 Component: `body`
-Setting: `/initial`
 
 The drug enters the body through the drip and leaves as the body clears it. Clearing is a feedback: the more drug in the body, the faster it leaves, at 0.2 of the amount each hour. The amount rises until clearing matches the drip: 0.2 times the amount equals 10 mg an hour, so it settles at 50 mg.
 

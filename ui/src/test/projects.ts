@@ -17,7 +17,13 @@ export function runIn(client: ApiClient): RunProjects {
 
 export interface Given {
   open?: (project: Project) => void;
-  lesson?: (project: Project, template: TemplateBody, lesson: Lesson, step: number) => void;
+  lesson?: (
+    project: Project,
+    template: TemplateBody,
+    lesson: Lesson,
+    step: number,
+    after?: string,
+  ) => void;
 }
 
 export function testActions(client: ApiClient, given: Given = {}): ProjectActions {
@@ -25,8 +31,8 @@ export function testActions(client: ApiClient, given: Given = {}): ProjectAction
     run: runIn(client),
     busy: false,
     open: async (_api, project) => given.open?.(project),
-    lesson: async (_api, project, template, lesson, step) =>
-      given.lesson?.(project, template, lesson, step),
+    lesson: async (_api, project, template, lesson, step, after) =>
+      given.lesson?.(project, template, lesson, step, after),
     rename: (api, target, name) => api.change(target.id, { name }),
     remove: (api, target) => api.remove(target.id),
   };

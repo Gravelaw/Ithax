@@ -6,6 +6,8 @@
  * the exercise's choices inside a card capped at 60% of the column, so a long step pushed
  * them below its fold. The exercise also shows two of its choices (#697).
  */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { galleryTitles } from "./gallery";
@@ -24,6 +26,16 @@ async function inView(page: Page, controls: Locator[]): Promise<void> {
   }
 }
 
+/** The setting that the step of `lesson.md` names is a field of the panel, and is in view (#598). */
+async function settingShown(page: Page, title: string, heading: string): Promise<void> {
+  const text = LESSONS.find((lesson) => lesson.startsWith(`# ${title}\n`)) ?? "";
+  const step = text.split(/^## /m).find((part) => part.startsWith(`${heading}\n`)) ?? "";
+  const [, name] = /^Setting: `\/([^/`]+)/m.exec(step) ?? [];
+  if (name === undefined) return;
+  const field = page.locator(`[data-setting="${name}"] > *`).first();
+  await expect(field, `${title}: ${heading}`).toBeInViewport();
+}
+
 /** At least two of the exercise's choices are whole without scrolling the card (#697). */
 async function twoChoices(card: Locator, title: string): Promise<void> {
   const whole = await card.locator(".step-body").evaluate((body) => {
@@ -34,6 +46,11 @@ async function twoChoices(card: Locator, title: string): Promise<void> {
   });
   expect.soft(whole, `choices of "${title}" in view`).toBeGreaterThanOrEqual(2);
 }
+
+const TEMPLATES = join(import.meta.dirname, "..", "..", "templates");
+const LESSONS = readdirSync(TEMPLATES)
+  .filter((id) => existsSync(join(TEMPLATES, id, "lesson.md")))
+  .map((id) => readFileSync(join(TEMPLATES, id, "lesson.md"), "utf8"));
 
 test.setTimeout(300_000);
 
@@ -73,6 +90,7 @@ async function steps(page: Page, url: string, titles: string[]): Promise<void> {
       const run = card.getByRole("button", { name: "Run the exercise" });
       const exit = card.getByRole("button", { name: "Exit lesson" });
       await expect(back).toBeVisible();
+      await settingShown(page, title, (await card.locator("#step-heading").textContent()) ?? "");
       const last = (await run.count()) > 0;
       await inView(page, [back, last ? run : next, exit]);
       if (last) {

@@ -60,7 +60,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
 - **Starting.** Home's gallery lists the templates of `GET /v1/templates` whose `domain` the Canvas draws (#537; all twelve, #585, #586); each card has "Start the lesson".
   It reads the template with `GET /v1/templates/{tid}` and then creates a project from it with `POST /v1/projects` `{name, template}`, the project named after the template's `title`, and opens it on the Canvas with the lesson's first step.
   A refusal of either request is shown on Home as the service's issues; when the template cannot be read, no project is made.
-  Each start makes a new project, so a lesson can be done again from the start.
+  "Start again" makes a new project, so a lesson can be done again from the start ("What next").
   An answer that arrives after Home was left opens nothing (the project stays, listed in Recent projects) (review of PR #55).
 - **Where the lesson lives.** The lesson is read from the package (`GET /v1/templates/{tid}`), never copied into the project.
   The step reached is kept with the project as `lesson_step` (`PATCH /v1/projects/{pid}`, spec 3; the configuration folder, not the project folder, holds it), so after a reload Home's card offers "Resume the lesson" in place of "Start the lesson" and opens the project made from the template at that step; "Start the lesson" makes a project only when no available project was made from the template (#97).
@@ -76,7 +76,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
   The change counts as made when the model shown holds every value the edits set (`set_parameter`, `set_setting` and `set_path` are compared by value; an edit of another kind counts once "Make the change" has been accepted), so a change made by hand counts and an undo takes it back.
   "What do you think will happen?" lists the choices of `### Prediction`, one to pick, in the file's order.
   The card's Run is available once the change is made, a choice is picked and the Canvas's Run rule allows a run; it runs the template's `experiment` (none for an `optimization` model), whatever "Run options" shows, and opens the Run monitor.
-- **After the run.** Results of that run show, above the headline card, the choice picked when the run was started ("You predicted: …"), whether it is the right one or which one is, and the `### Explanation` text, with "Try another lesson" (Home, ending the lesson) and "Back to the canvas".
+- **After the run.** Results of that run show, above the headline card, the choice picked when the run was started ("You predicted: …"), whether it is the right one or which one is, and the `### Explanation` text, with the ways on of "What next".
   The right choice is shown only there, after the run.
 - **Run it** (#598, M21c; `docs/decisions/2026-12-17-ux-redesigns.md`).
   A lesson has three kinds of step: read (a step of `lesson.md`), do, and predict (the exercise).

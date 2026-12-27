@@ -17,7 +17,7 @@ Orders are not picked one by one: they are gathered onto carts of 5, a batch. An
 ## Pickers
 
 Component: `pickers`
-Setting: `/capacity`
+Setting: `/service`
 
 A picker takes a full cart round the shelves in 9 minutes on average. Twelve carts an hour need 12 × 9 = 108 picker-minutes an hour: the work of 1.8 pickers, day and night.
 

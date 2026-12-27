@@ -3,7 +3,7 @@
 ## The people
 
 Component: `people`
-Setting: `/initial`
+Setting: `/states`
 
 1,000 people, each in one state: susceptible, infected or recovered. At the start 10 are infected. Each run follows every person, step by step, a tenth of a day at a time, so two runs differ by chance, and the results average 30 runs.
 

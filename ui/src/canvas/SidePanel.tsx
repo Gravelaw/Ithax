@@ -142,9 +142,12 @@ function BlockPanel({
   places,
   marks,
   lesson,
+  turned,
 }: DrawnBy & {
   marks: readonly Change[];
   lesson: SettingShown | null;
+  /** The setting that the panel last turned to. */
+  turned: { current: SettingShown | null };
   client: ApiClient;
   model: Model;
   component: Component;
@@ -164,11 +167,12 @@ function BlockPanel({
   const hasFields = type?.kind === "ok";
   const about = lesson?.component === component.id ? lesson : null;
   useEffect(() => {
-    if (about === null || !hasFields) return;
+    if (about === null || !hasFields || turned.current === about) return;
+    turned.current = about;
     const [, name = ""] = about.path.split("/");
     const field = panel.current?.querySelector(`[data-setting="${CSS.escape(name)}"]`);
     field?.firstElementChild?.scrollIntoView?.({ block: "nearest" });
-  }, [about, hasFields]);
+  }, [about, hasFields, turned]);
 
   const byField = new Map<string, Issue[]>();
   for (const issue of issues) {
@@ -346,7 +350,7 @@ function BlockPanel({
               {place}
             </>
           ) : (
-            <details>
+            <details open={ofId.length > 0 || undefined}>
               <summary className="subheading">Name and place</summary>
               <div className="panel-section">{place}</div>
             </details>
@@ -540,6 +544,7 @@ export function SidePanel({
   lesson?: SettingShown | null;
 }) {
   const busy = useBusy();
+  const turned = useRef<SettingShown | null>(null);
   const count = selection.blocks.length + selection.connections.length;
   let body: ReactNode;
   if (count === 0) {
@@ -603,6 +608,7 @@ export function SidePanel({
           places={places}
           marks={marks}
           lesson={lesson}
+          turned={turned}
         />
       </>
     ) : null;

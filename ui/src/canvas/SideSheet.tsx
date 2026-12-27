@@ -48,8 +48,12 @@ export function useSheet(learning: boolean, selected: string, starts: boolean): 
     let tries = 0;
     const look = () => {
       const element = document.getElementById(id);
-      if (element !== null) element.focus();
-      else if (tries++ < 30) frame = requestAnimationFrame(look);
+      if (element !== null) {
+        // What is folded away cannot take the focus.
+        const folded = element.closest("details");
+        if (folded !== null) folded.open = true;
+        element.focus();
+      } else if (tries++ < 30) frame = requestAnimationFrame(look);
     };
     let frame = requestAnimationFrame(look);
     return () => cancelAnimationFrame(frame);

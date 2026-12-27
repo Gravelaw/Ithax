@@ -23,7 +23,6 @@ With only five choices, the search runs every one, 10 repeat runs each. The best
 ## Exercise: accept quieter tills
 
 Component: `till`
-Setting: `/capacity`
 
 ### Change
 
