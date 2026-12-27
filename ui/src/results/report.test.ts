@@ -45,8 +45,14 @@ describe("the report", () => {
     expect(lines[0]).toBe("Results: Three-machine line");
     expect(lines[1]).toBe(LINE_FINDINGS[0]?.text);
     expect(lines.indexOf("Findings")).toBeLessThan(lines.indexOf("Key numbers: default"));
-    expect(lines).toContain(`Bottleneck: ${LINE_FINDINGS[0]?.text}`);
-    expect(lines).toContain("W220 The threshold 'x' is not one of the five.");
+    // The headline is not said again, and a caveat has a heading of its own (issue 595).
+    expect(lines.slice(2, 7)).toEqual([
+      "What to watch out for",
+      `Not enough runs: ${LINE_FINDINGS[1]?.text}`,
+      "W220 The threshold 'x' is not one of the five.",
+      "Findings",
+      "None besides the answer above.",
+    ]);
     expect(lines).toContain(
       "weld: average wait: 15.7 min, likely range ± 2.09 min, 30 repeat runs",
     );
@@ -252,7 +258,9 @@ describe('the comparison headline (#94; canvas-interactions.md "Results say why"
 
   it("names each finding's option in the report when the run compares options", () => {
     const lines = texts(reportBlocks(optionsSummary(), LINE_FINDINGS, []));
-    expect(lines).toContain(`Bottleneck (option default): ${LINE_FINDINGS[0]?.text}`);
+    expect(lines).toContain(`Not enough runs (option default): ${LINE_FINDINGS[1]?.text}`);
+    // The headline ends with the cause, which Findings does not say again (issue 595).
+    expect(lines.filter((line) => line.startsWith("Bottleneck"))).toEqual([]);
   });
 
   it("gives the change only when no finding names a cause in the first option", () => {

@@ -309,7 +309,7 @@ What a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-i
 - An idle pool's `pool_use` has its idle share in `evidence` as `{pool}.idle`, a busy one's has not.
 - Both rules and that key are additive on `/v1` and in `get_results`.
 
-Planned for M21c: `optimization_result` lists every decision of a plan with five or fewer, and for an infeasible plan says that no plan meets every limit, naming the limits in conflict (#826).
+Planned for M21c: for an infeasible plan `optimization_result` says that no plan meets every limit, naming the limits in conflict (#826).
 
 n_required = n × (half_width / (0.1 × mean))², rounded up to the next 10.
 Findings carry a `scenario` field.
@@ -391,7 +391,9 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   For a search whose `method` is `optuna`, or `pymoo` for several objectives (#401), which samples settings and proves nothing of those untried, the text ends with "It is the best of {tried} settings tried, not a proven optimum.", or, when the search is infeasible, "{tried} settings were tried, not every one."
   (#85, M5-23); an exhaustive search ran every setting and adds neither.
   For a mathematical optimization, which has no starting point, the text's first sentence states the goal's value and the status and names no id: "The best plan reaches a goal of {objective} (status: optimal).", or for a `feasible` answer (#347) "The plan found reaches a goal of {objective} (status: feasible, not proven the best)."
-  Then come the counts, "{k} of {n} decisions are not at 0, and {t} of {m} limits are fully used.", without the part a model has none of (#693; it replaces the lists of #82 and AKS-125, `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`).
+  A plan of at most five decisions then gives each its value, "It sets chairs to 24 and tables to 14."
+  (#595), and "{t} of {m} limits are fully used."
+  For a larger one come the counts, "{k} of {n} decisions are not at 0, and {t} of {m} limits are fully used.", without the part a model has none of (#693; it replaces the lists of #82 and AKS-125, `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`).
   The names and values are in the evidence, which holds every value as the run stored it.
   A `feasible` answer adds "The solve stopped at its limit; the best possible goal may be better than this one by up to {gap}%."
   (the gap to three significant figures, taken exactly, so a gap beyond the largest float once made a percentage is still written in full (review of PR #375); when it is not known, "The solve stopped at its limit; how much better the best possible plan is, is not known."), with `gap` in its evidence.

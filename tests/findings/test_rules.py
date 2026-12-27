@@ -1079,8 +1079,8 @@ def test_optimization_result_of_a_mathematical_optimization() -> None:
         "severity": "info",
         "component": None,
         "scenario": None,
-        "text": "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are "
-        "not at 0, and 2 of 2 limits are fully used.",
+        "text": "The best plan reaches a goal of 2,200 (status: optimal). It sets chairs to 24 and "
+        "tables to 14. 2 of 2 limits are fully used.",
         "evidence": {
             "status": "optimal",
             "objective": 2200.0,
@@ -1148,8 +1148,9 @@ def test_a_mathematical_optimization_with_alternate_optima_says_so() -> None:
     summary["warnings"].append(ALTERNATE_OPTIMA.as_dict())
     found = program_finding(summary, run)
     assert found.text == (
-        "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are not at 0, "
-        "and 2 of 2 limits are fully used. Other plans reach the same goal; this is one of them."
+        "The best plan reaches a goal of 2,200 (status: optimal). It sets chairs to 24 and "
+        "tables to 14. 2 of 2 limits are fully used. Other plans reach the same goal; this is one "
+        "of them."
     )
     assert found.evidence == {**plain.evidence, "alternate": True}
     assert "alternate" not in plain.evidence
@@ -1167,24 +1168,24 @@ def test_a_plans_text_counts_a_decision_that_is_noise_beside_the_others_as_0() -
     run = read_run("optimization_result_program")
     run[0]["variables"].update({"chairs": 24.0, "tables": 4.37e-12})
     found = program_finding(run[0], run)
-    assert " 1 of 2 decisions is not at 0, and" in found.text
+    assert " It sets chairs to 24 and tables to 0. " in found.text
     assert found.evidence["variables"] == {"chairs": 24.0, "tables": 4.37e-12}
     run[0]["variables"].update({"chairs": -0.0, "tables": 0.0})
-    assert " 0 of 2 decisions are not at 0, and" in program_finding(run[0], run).text
+    assert " It sets chairs to 0 and tables to 0. " in program_finding(run[0], run).text
     run[0]["variables"]["tables"] = 1e-7
-    assert " 1 of 2 decisions is not at 0, and" in program_finding(run[0], run).text
+    assert "tables to 0.0000001. " in program_finding(run[0], run).text
 
 
 @pytest.mark.parametrize(
     ("sense", "costs", "rows", "headline"),
     [
-        ("minimize", [5e9], [([1e9], ">=", 100)], "500 (status: optimal). 1 of 1"),
-        ("maximize", [8e-7], [([1], "<=", 2e9)], "1,600 (status: optimal). 1 of 1"),
+        ("minimize", [5e9], [([1e9], ">=", 100)], "500 (status: optimal). It sets"),
+        ("maximize", [8e-7], [([1], "<=", 2e9)], "1,600 (status: optimal). It sets"),
         (
             "minimize",
             [3, 4],
             [([1e6, 2e6], ">=", 0.2), ([3e6, 1e6], ">=", 0.3)],
-            "0.00000048 (status: optimal). 2 of 2",
+            "0.00000048 (status: optimal). It sets",
         ),
     ],
 )
@@ -1216,7 +1217,7 @@ def test_a_small_plan_in_large_units_is_not_said_to_be_0(
     solution = adapter.collect(tmp_path).solution
     assert solution is not None
     [found] = find({**solution, "warnings": []}, model)
-    assert found.text.startswith(f"The best plan reaches a goal of {headline} decision")
+    assert found.text.startswith(f"The best plan reaches a goal of {headline} ")
 
 
 def test_a_plans_goal_has_the_figures_of_a_published_optimum() -> None:
@@ -1237,10 +1238,11 @@ def test_a_mathematical_optimization_without_constraints() -> None:
     run = read_run("optimization_result_program", no_constraints)
     run[0]["constraints"] = {}
     assert program_finding(run[0], run).text == (
-        "The best plan reaches a goal of 2,200 (status: optimal). 2 of 2 decisions are not at 0."
+        "The best plan reaches a goal of 2,200 (status: optimal). It sets chairs to 24 "
+        "and tables to 14."
     )
     del run[0]["variables"]["tables"]
-    assert program_finding(run[0], run).text.endswith(" 1 of 1 decision is not at 0.")
+    assert program_finding(run[0], run).text.endswith(" It sets chairs to 24.")
     run[0]["variables"] = {}
     assert program_finding(run[0], run).text == (
         "The best plan reaches a goal of 2,200 (status: optimal)."
