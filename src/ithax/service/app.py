@@ -138,6 +138,7 @@ def create_app(config: ServiceConfig) -> FastAPI:
         # The idle count starts when serving starts: building the app and starting the
         # server are not idle time, and on a slow machine they could use up a short limit,
         # so the service would exit at its first check (CI on PR #35).
+        await run_in_threadpool(state.projects.clear_arriving)
         await run_in_threadpool(state.runs.start)
         lifetime.touch()
         task = None

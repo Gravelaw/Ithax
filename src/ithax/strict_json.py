@@ -279,10 +279,15 @@ def read_json(raw: bytes, *, unique_keys: bool = False) -> object:
     return document
 
 
-def read_json_file(path: Path) -> object:
-    """``read_json`` of the file at ``path``; ``OSError`` when it cannot be read."""
+def read_json_file(path: Path, limit: int | None = None) -> object:
+    """``read_json`` of the file at ``path``; ``OSError`` when it cannot be read. One of more
+    than ``limit`` bytes is ``UnreadableJSON``, and is not read further: read as JSON, a file
+    can take fifty times its size in memory (#825)."""
     with open_read(path) as file:
-        return read_json(file.read())
+        raw = file.read() if limit is None else file.read(limit + 1)
+    if limit is not None and len(raw) > limit:
+        raise UnreadableJSON(f"more than {limit} bytes")
+    return read_json(raw)
 
 
 def is_whole(value: object) -> TypeGuard[int]:

@@ -9,6 +9,7 @@ import io
 import json
 import shutil
 import stat
+import tracemalloc
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
+from ithax.files import atomic_write
 from ithax.runs.manifest import MANIFEST_FILE, write_manifest
 from ithax.service import project_zip
 from service.service_support import assert_error
@@ -264,6 +266,49 @@ def test_a_zip_over_a_limit_is_refused(client: TestClient, monkeypatch: pytest.M
     assert import_zip(client, zipped).status_code == 200
 
 
+def test_a_zip_of_too_many_folders_or_too_deep_or_with_huge_manifests_is_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #825: each costs time or memory after the zip is unpacked."""
+    deep = zip_of(client, ("/".join("a" * 16) + "/x.txt", ""))
+    refused(client, import_zip(client, deep))
+    monkeypatch.setattr(project_zip, "MAX_FILES", 16)
+    refused(client, import_zip(client, zip_of(client, ("/".join("abcdefghijklmno") + "/x", ""))))
+    rid = "20261227T100000-ABCDEF"
+    for name in (f"runs/{rid}/manifest.json", "data/index.json"):
+        monkeypatch.setattr(project_zip, "MAX_READ_WHOLE_BYTES", 1000)
+        refused(client, import_zip(client, zip_of(client, (name, "[" + "[]," * 400 + "[]]"))))
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_a_file_packed_in_another_way_is_refused(client: TestClient, method: int) -> None:
+    made = io.BytesIO(zip_of(client))
+    with zipfile.ZipFile(made, "a") as archive:
+        archive.writestr("data/a.csv", "wait", compress_type=method)
+    assert "packed in another way" in refused(client, import_zip(client, made.getvalue()))
+
+
+def test_a_size_that_lies_is_refused_without_the_memory_it_would_take(client: TestClient) -> None:
+    """The directory says 1,000 bytes for a ``project.json`` that unpacks to 300 MiB."""
+    made = io.BytesIO()
+    with zipfile.ZipFile(made, "w", zipfile.ZIP_DEFLATED) as archive:
+        with archive.open("project.json", "w") as packed:
+            for _ in range(300):
+                packed.write(b" " * 2**20)
+    raw = made.getvalue().replace((300 * 2**20).to_bytes(4, "little"), (1000).to_bytes(4, "little"))
+    tracemalloc.start()
+    try:
+        refused(client, import_zip(client, raw))
+        assert tracemalloc.get_traced_memory()[1] < 50 * 2**20
+    finally:
+        tracemalloc.stop()
+
+
+def test_a_name_that_is_not_utf_8_is_refused(client: TestClient) -> None:
+    zipped = zip_of(client, ("a\u00e9.txt", "")).replace("a\u00e9".encode(), b"a\xff\xfe")
+    refused(client, import_zip(client, zipped))
+
+
 def test_a_damaged_file_or_one_that_is_no_project_is_refused(client: TestClient) -> None:
     zipped = zip_of(client, ("data/a.csv", "wait\n1\n2\n"))
     before = made_folders(client)
@@ -291,6 +336,64 @@ def test_a_form_without_the_file_is_400(client: TestClient) -> None:
     ):
         assert response.status_code == 400
         assert_error(response.json(), "E184")
+
+
+# --- at the same time as something else ----------------------------------------------
+
+
+def test_a_run_being_started_while_its_project_is_replaced_is_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #825: it went to the old folder, where nothing found or stopped it."""
+    pid = project(client, shop())
+    zipped = exported(client, pid)
+    runs = state_of(client).runs
+    whole = runs._checked_remote
+
+    def replaced_meanwhile(*given: Any) -> Any:
+        assert import_zip(client, zipped, "replace").status_code == 200
+        return whole(*given)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runs, "_checked_remote", replaced_meanwhile)
+        response = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+    assert response.status_code == 409, response.text
+    assert_error(response.json(), "E188")
+    assert runs.unfinished(pid) == []
+    ended_run(client, pid)
+
+
+def test_two_imports_of_one_zip_leave_the_first_whole(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #825: the second's failure removed the folder of the first."""
+    pid = project(client, shop())
+    zipped = exported(client, pid)
+    client.post(f"/v1/projects/{pid}/remove")
+    shutil.rmtree(state_of(client).projects.data_dir / "projects" / pid)
+    unpack = project_zip.unpack
+    first: list[Any] = []
+
+    def overtaken(*given: Any) -> None:
+        unpack(*given)
+        if not first:
+            first.append(None)
+            first[0] = import_zip(client, zipped)
+
+    monkeypatch.setattr("ithax.service.project_import.unpack", overtaken)
+    refused(client, import_zip(client, zipped), "/as")
+    assert first[0].status_code == 200
+    assert projects(client)[0]["available"]
+    assert made_folders(client) == {pid}
+
+
+def test_what_a_stopped_service_left_half_unpacked_is_removed(client: TestClient) -> None:
+    pid = project(client, shop())
+    store = state_of(client).projects
+    with store.arriving() as folder:
+        (folder / "model.json").write_text("{")
+        store.clear_arriving()
+        assert made_folders(client) == {pid}
 
 
 # --- a folder --------------------------------------------------------------------------
@@ -336,6 +439,36 @@ def test_a_copied_folder_opens_in_the_place_of_the_first(
     assert (opened["id"], opened["path"]) == (pid, str(copy))
     assert [run["run_id"] for run in client.get(f"/v1/projects/{pid}/runs").json()] == [rid]
     assert len(projects(client)) == 1
+
+
+def test_a_separate_copy_stopped_half_way_names_no_run_of_the_first(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = project(client, shop())
+    first, second = sorted((ended_run(client, pid), ended_run(client, pid)))
+    chain = folder_of(client, pid) / "runs" / second
+    manifest = json.loads((chain / MANIFEST_FILE).read_text())
+    member = {"id": "m", "experiment_id": "base", "run_id": first, "reused": True}
+    write_manifest(chain, {**manifest, "chain": {"members": [member]}})
+    copy = copied(client, pid, tmp_path / "copy")
+    body = {"path": str(copy), "as": "copy"}
+    write = atomic_write
+
+    def full(path: Path, data: bytes) -> None:
+        if b'"chain": {' in data:
+            raise OSError("disk full")
+        write(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("ithax.service.project_copy.atomic_write", full)
+        refused_open = client.post("/v1/projects/open", json=body)
+    assert refused_open.status_code == 400
+    assert len(projects(client)) == 1
+    opened = client.post("/v1/projects/open", json=body).json()
+    own = client.get(f"/v1/projects/{opened['id']}/runs").json()
+    assert len(own) == 2
+    chained = next(run for run in own if run["chain"] is not None)
+    assert chained["chain"]["members"][0]["run_id"] is None
 
 
 @pytest.mark.parametrize("name", ["runs", "data"])

@@ -168,6 +168,32 @@ def test_the_export_leaves_out_what_the_request_does(
     } - left_out
 
 
+def test_the_contents_name_every_file_whatever_the_index_says(client: TestClient) -> None:
+    """Review of #825: a file put into the folder by hand is sent, so it is named."""
+    pid = project(client, shop())
+    folder = folder_of(client, pid)
+    contents = f"/v1/projects/{pid}/export/contents"
+    nothing = {"count": 0, "names": []}
+    assert client.get(contents).json() == {"data": nothing, "runs": 0, "other": nothing}
+    (folder / "data" / "patients.csv").write_text("name\n")
+    (folder / "data" / "index.json").write_text("{")
+    (folder / "staff").mkdir()
+    for at in range(25):
+        (folder / "staff" / f"{at}.txt").write_text("x")
+        (folder / f"note{at:02}.txt").write_text("x")
+    rid = start(client, pid)
+    waiting(client, rid)
+    found = client.get(contents).json()
+    assert found["data"] == {"count": 1, "names": ["patients.csv"]}
+    assert found["runs"] == 0  # the one that goes on is not exported
+    assert found["other"]["count"] == 26
+    assert found["other"]["names"][:2] == ["note00.txt", "note01.txt"]
+    assert len(found["other"]["names"]) == 20
+    client.post(f"/v1/runs/{rid}/cancel")
+    wait_state(client, rid, *FINAL)
+    assert client.get(contents).json()["runs"] == 1
+
+
 def test_a_choice_of_the_export_that_is_not_one_is_400(client: TestClient) -> None:
     response = client.get(f"/v1/projects/{project(client, shop())}/export?data=perhaps")
     assert response.status_code == 400

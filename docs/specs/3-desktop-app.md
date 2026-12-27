@@ -396,6 +396,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `POST /v1/projects/{pid}/model/edits` | `{edits: [...], base_revision?}` | The updated model, its `revision` and validation issues |
 | `POST /v1/projects/{pid}/validate` |  | Validation issues: runs the schema pass, the meaning pass, then `validate` of the adapter selected for the model's domain |
 | `GET /v1/projects/{pid}/export` | `?data=`, `?runs=` | A zip of the project folder |
+| `GET /v1/projects/{pid}/export/contents` |  | `{data, runs, other}`: what that zip would hold besides the model (#825; not exposed as an MCP tool) |
 | `GET /v1/projects/{pid}/events` | WebSocket | `{"type": "model", "revision": N, "client": ...}` on every write, `{"type": "run", "run_id", "state"}` on every run state change and `{"type": "data", "file", "change", "client"}` on every data import, removal or unit change |
 | `POST /v1/projects/{pid}/data` | An uploaded CSV, Excel or Parquet file | Column names, types and a preview |
 | `GET /v1/projects/{pid}/data` |  | Files and columns |
@@ -493,12 +494,13 @@ Notes on the rows:
   A copy is opened as the request's `as` says (#825): without it the answer is 400 with E186, whose issue is at `/as`.
   `copy` makes it a project of its own: a new `id`, " (copy)" after its name, `created` now, and a new `run_id` for each of its runs, of the same second, in the run's folder and wherever a manifest of the copy names the run, since a run is found by its id in any project.
   `replace` registers it in the place of the other, whose folder is kept; while a run of the other is queued or running it is 409 with E188, as a removal is.
+  A run that is being started when its project is replaced is refused with 409 and E188.
   A project folder whose `data` or `runs` leads out of it by a link is refused at every use, 400 with E186, since the service writes there (#825).
 - `POST /v1/projects/import` (#825): a form with the zip in the part `file` and, for a copy, `as` as above.
   The zip is what `GET .../export` gives, or a project folder zipped by hand, its files at the top or in one folder.
   It is unpacked into a new folder under the data folder and registered as `POST /v1/projects/open` registers one; the response is the project.
-  Its bytes are at most 1 GiB, its files at most 100,000 holding 4 GiB unpacked, and no more than the disk has free (all proposed); it is spooled to a temporary file, never held whole in memory.
-  A zip that is damaged, holds no `project.json`, a link, an encrypted file, or a file whose name leaves the project's folder or is there twice is 400 with E186 at `/file`, and nothing stays of it.
+  Its bytes are at most 1 GiB, its files and folders at most 100,000, 16 deep, holding 4 GiB unpacked and no more than the disk has free, and the manifests of its runs with its data index at most 32 MiB, since the service reads those whole (all proposed); it is spooled to a temporary file, never held whole in memory.
+  A zip that is damaged, holds no `project.json`, a link, an encrypted file, one packed in another way than stored or deflated, or a file whose name leaves the project's folder or is there twice is 400 with E186 at `/file`, and nothing stays of it.
   The run index, a write in progress and a recorded save are not unpacked.
 - `GET .../model`: `{model, revision}`, the model as `model.json` holds it.
   Every model the service takes in passes one admission gate: it must become the exact bytes the service writes (JSON without `NaN` or infinities, in strict UTF-8), so a number JSON cannot hold (`NaN`, `Infinity`, or one such as `1e400` that reads as an infinity) or text that is not valid Unicode (a lone surrogate such as `"\ud800"`) is refused, whatever else loading reports.
@@ -522,6 +524,7 @@ Notes on the rows:
   The interface's screens that show the project's data read it again on one, so an import, removal or unit change in another window shows without a reload, and its model session validates again, since `data` references read the column index (#266, M9-65).
 - `GET .../export` (AKS-138, owner to confirm): the project folder as a zip file (`application/zip`, `Content-Disposition: attachment; filename="<pid>.zip"`), for "Export project" on Home and Results ("Project folder").
   `?data=false` leaves out `data/`, and `?runs=false` `runs/` (#825): imported data may be about people, and a run folder keeps the columns that its run read.
+  `GET .../export/contents` says first what is in it, from the files themselves and not the column index, so that a file put into the folder by hand is named too: `data` and `other`, each `{count, names}` with the first 20 names, and `runs`, the number of runs.
   It holds every regular file of the folder at its path relative to the folder, names joined by `/`, except `index.sqlite` and the files the index keeps beside it (its SQLite journal, a rebuild in progress; names that start with `index.sqlite` or `.index.sqlite`), a cache rebuilt from `runs/` when the project is opened, a temporary file anywhere in the folder that a write in progress or one that stopped left behind (`.<hash>.<pid>.<thread>.tmp`), with the files named after it (`.<hash>.<pid>.<thread>.tmp-` and more, such as SQLite's `-journal`, `-wal` and `-shm` beside a temporary database; review of PR #480), and what lies under `runs/` other than the folders of runs that have ended: a run's folder is included when the project's run index lists it and the run endpoints show it `done`, `failed` or `cancelled`, so no file a run is still writing is read.
   A link (symbolic link, Windows junction) is never followed or included, nor anything whose real path lies outside the folder, nor a name that is not valid Unicode (the zip names are UTF-8).
   The zip is written to a temporary file while the project's write lock is held, so no model write or data import meets half an export, and is then sent from that file in parts, never held whole in memory.

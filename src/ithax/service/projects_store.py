@@ -35,7 +35,7 @@ import logging
 import re
 import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -90,6 +90,9 @@ _FIELDS = ("id", "name", "created", "layout_version", "model_revision")
 
 #: What a copy of a registered project may be opened as (module docstring).
 COPY_WAYS = ("copy", "replace")
+
+#: What the name of a folder starts with while a project is unpacked there (``arriving``).
+ARRIVING = ".arriving-"
 
 #: The folders of a project that the service writes in, which no link may lead elsewhere.
 _WRITTEN = ("data", "runs")
@@ -525,23 +528,49 @@ class ProjectRegistry:
             raise _is_a_copy(f"The project in '{path}'", original)
         return self._registered(record, path)
 
-    def take(
-        self, record: ProjectRecord, fill: Callable[[Path], None], way: str | None = None
-    ) -> dict[str, Any]:
-        """Makes a folder under the data folder for ``record``'s project, which ``fill`` writes
-        there from a zip (#825), and registers it as ``open`` does; nothing stays when that
-        fails."""
+    def not_a_copy(self, record: ProjectRecord, way: str | None) -> None:
+        """E186 when ``record``'s project, in a zip, is a copy and no ``way`` says as what."""
         original = self._original(record.id)
         if way is None and original is not None:
             raise _is_a_copy(f"The project '{record.name}' in the zip", original)
-        folder = self.data_dir / "projects" / record.id
-        if folder.exists():
-            folder = folder.with_name(self._new_id())
+
+    @contextlib.contextmanager
+    def arriving(self) -> Iterator[Path]:
+        """An empty folder under the data folder for a project that is being written there
+        (#825). What is still there at the end is removed; ``take`` moves it away."""
+        folder = self.data_dir / "projects" / f"{ARRIVING}{uuid.uuid4()}"
         try:
-            fill(folder)
-            if way == "copy":
-                record = self._separate(folder, record)
+            folder.mkdir(parents=True)
+        except OSError:
+            raise _folder_error(f"The project folder '{folder}' cannot be written.") from None
+        try:
+            yield folder
+        finally:
+            if folder.exists():
+                remove_tree(folder)
+
+    def clear_arriving(self) -> None:
+        """Removes what a service that stopped while a project arrived left (on start, before
+        any can arrive)."""
+        for left in (self.data_dir / "projects").glob(f"{ARRIVING}*"):
+            remove_tree(left)
+
+    def take(self, record: ProjectRecord, arrived: Path, way: str | None = None) -> dict[str, Any]:
+        """Registers ``record``'s project, whole in the folder ``arrived``, as ``open`` does,
+        in a folder of its own beside it."""
+        self.not_a_copy(record, way)
+        if way == "copy":
+            record = self._separate(arrived, record)
+        with self._lock:
+            folder = arrived.with_name(record.id)
+            if folder.exists():  # of a project replaced, or taken off the list
+                folder = arrived.with_name(self._new_id())
+            try:
+                move(arrived, folder)
+            except OSError:
+                raise _folder_error(f"The project folder '{folder}' cannot be written.") from None
+        try:
             return self._registered(record, folder)
         except BaseException:
-            remove_tree(folder)
+            remove_tree(folder)  # moved there by this call alone
             raise
