@@ -9,7 +9,7 @@ from ithax.model.domain import Domain
 from ithax.model.units import Dimension
 
 DEPOT = BlockType(
-    name="depot",
+    name="site",
     inputs=(),
     outputs=(),
     outputs_from=None,
@@ -24,7 +24,7 @@ DOMAIN = Domain(
     name="depots",
     words="depot",
     default_engine="nearest",
-    component_types={"depot": DEPOT},
+    component_types={"site": DEPOT},
     required=("components",),
     allowed=("parameters",),
     experiments=None,
@@ -37,7 +37,7 @@ class Nearest:
     version = "1.0"
 
     def capabilities(self):
-        return Capabilities(("depots",), {"depot": DEPOT}, (), (), "MIT", "in-process")
+        return Capabilities(("depots",), {"site": DEPOT}, (), (), "MIT", "in-process")
 
     def validate(self, model):
         return []

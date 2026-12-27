@@ -129,8 +129,9 @@ def test_spec_1_lists_the_49_schema_and_meaning_codes() -> None:
     shifts that do not match) and #787 W520 (numbers too far apart for a solver), so there
     are 48; #806 adds W207 (an agent step long for its rates), so there are 49;
     #809 adds W208 (a stop that never comes), so there are 50; #887 adds W209 (a scenario
-    that changes a parameter no block uses), so there are 51."""
-    assert len(spec_1_issue_codes()) == 51
+    that changes a parameter no block uses), so there are 51; #627 adds E550 to E553 and W550
+    (a routing model that cannot be planned), so there are 56."""
+    assert len(spec_1_issue_codes()) == 56
     assert ("E175", "meaning") in spec_1_issue_codes()
 
 

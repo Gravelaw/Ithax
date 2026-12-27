@@ -87,5 +87,5 @@ def test_the_cases_show_every_form_a_component_is_named_in() -> None:
         if ref.kind == "component" and ref.target == case["old"]
     }
     forms = component_forms()
-    assert forms == {"text", "item", "expression", "end", "metric"}
+    assert forms == {"text", "item", "key", "expression", "end", "metric"}
     assert shown == forms

@@ -141,7 +141,7 @@ The group name follows the package name, `ithax` (owner decision C8; it was `lcs
 
 A domain is one `Domain` object (`src/ithax/model/domain.py`; #604): its name and words, its default engine, its component types, the top-level keys its model file must and may have, how its experiments run, what a new model starts with, its own checks, its reserved ids and the measures of its whole model.
 The loader, the schema pass, the meaning pass, the edits, the run summary, the service and the interface ask that object, and none has a list of domains of its own.
-A domain is found as an engine is, by a Python entry point in group `ithax.domains` that names the object; the product's own (`process`, `optimization`, `system_dynamics`, `agent`) are in `src/ithax/model/domains/`, one module each.
+A domain is found as an engine is, by a Python entry point in group `ithax.domains` that names the object; the product's own (`process`, `optimization`, `system_dynamics`, `agent`, `routing`) are in `src/ithax/model/domains/`, one module each.
 `chain` is not one: it is a file of several models (spec 5 "Combining engines").
 The names of the product's domains, and `chain`, are reserved.
 A domain that does not load, whose object is no `Domain` or holds a value of another type than its description says, or that names a top-level key the format does not have or a component type another domain has, is left out with E103, as an engine is.
@@ -219,6 +219,7 @@ E101 is raised for an unknown major or a minor above the reader's, and for a str
 A file with E101 gets no other schema issue, because it may follow another version's schema.
 This reader is version 0.23, so it opens 0.0 to 0.23 (AKS-123, #77, #258, #348, #108, #347, #352, #349, #350, #353, #354, #357, #356, #355, #358, #437, #443, #781, #782, #809, #818, #819).
 Format 0.23 adds `wait_target` on a server and a queue and `time_target` on a sink (#819, spec 2 "Percentiles"), a time above 0 (E123 otherwise).
+It also adds the domain `routing` (#627, `domains/routing.md`); that domain in a file of an older minor is E100 at `domain`.
 Format 0.22 adds a stock's `can_be_negative` (#818, spec 5 "System dynamics"), true or false (E123 otherwise).
 Format 0.21 adds a failure's `crew`, the word `moves` or `stays`, and `stop_at_failed`, a whole number of at least 1 (#809, spec 2 "Failure"; E123 otherwise).
 Format 0.20 adds a pool's `absenteeism` (#782, spec 2 "Absenteeism"), an object `{probability, shift}`: `probability` at least 0 and below 1, and an optional `shift` above 0 s, 24 h when absent, which is E123 beside a schedule that targets the pool.
@@ -285,12 +286,12 @@ Running three example models against the first draft of the format forced four c
 | --- | --- | --- | --- |
 | `format_version` | string | yes |  |
 | `meta` | object with `name` (required), `description`, `author`, `template` (the id of the template the project was created from, set by spec 3's `POST /v1/projects`; AKS-122) | yes |  |
-| `domain` | string; Phase 1 values `process` and `optimization`; from format 0.17 also `system_dynamics` and `agent` (spec 5 "Model file for the new domains"; #437) and, from format 0.18, `chain` (spec 5 "Combining engines"; #443) | yes |  |
+| `domain` | string; Phase 1 values `process` and `optimization`; from format 0.17 also `system_dynamics` and `agent` (spec 5 "Model file for the new domains"; #437) and, from format 0.18, `chain` (spec 5 "Combining engines"; #443); `routing` from format 0.23 (`domains/routing.md`; #627) | yes |  |
 | `models`, `links` | a chain's member models and the links between them (format 0.18; spec 5 "Combining engines", #443); a link's optional `unit`, one of the units under "Quantities", reads a plain-number metric as a quantity, and is E152 on a metric with its own unit or of a dimension its parameter does not take | yes for `chain`; not allowed for the other domains, and a chain has none of the other domain keys |  |
 | `parameters` | object keyed by parameter id | no | empty |
-| `components` | array of component objects | yes for `process`, `system_dynamics` and `agent`; not allowed for `optimization` |  |
-| `connections` | array of connection objects | yes for `process`; not allowed for `optimization`, `system_dynamics` and `agent` |  |
-| `experiments` | array of experiment objects | yes for `process`, `system_dynamics` and `agent`; not allowed for `optimization` |  |
+| `components` | array of component objects | yes for `process`, `system_dynamics`, `agent` and `routing`; not allowed for `optimization` |  |
+| `connections` | array of connection objects | yes for `process`; not allowed for the other domains |  |
+| `experiments` | array of experiment objects | yes for `process`, `system_dynamics` and `agent`; not allowed for `optimization` and `routing` |  |
 | `objectives` | array of `{id, metric, sense}` | `process` only; no | empty |
 | `constraints` | `process`: array of `{id, metric, op, value}`; `optimization`: array of `{id, for?, linear?, terms?, op, rhs}`, with `linear` or `terms` or both | no | empty |
 | `variables` | array of `{id, type, lower?, upper?, over?}` | yes for `optimization`; not allowed for `process` |  |
@@ -307,7 +308,7 @@ A key that belongs to the other domain is an E100 error.
 When `domain` is not an installed domain, the schema pass checks every key as above but requires and forbids no domain-specific key; the meaning pass reports E102.
 Phase 1 process and optimization engines accept only `fidelity: standard`; the fidelity ladder of spec 6 applies to physics domains.
 Another value is E173.
-The service selects the one installed adapter whose capabilities include the model's `domain`; if there are several and `run.engine` is absent, the domain's default adapter runs it (`simpy` for `process`, `highs` for `optimization`, `pysd` for `system_dynamics`, `mesa` for `agent`; #348, #816), and if there is none, or several and no default among them, the issue is E102.
+The service selects the one installed adapter whose capabilities include the model's `domain`; if there are several and `run.engine` is absent, the domain's default adapter runs it (`simpy` for `process`, `highs` for `optimization`, `pyvrp` for `routing`, `pysd` for `system_dynamics`, `mesa` for `agent`; #348, #816), and if there is none, or several and no default among them, the issue is E102.
 When `run.engine` is present, the adapter of that name is chosen, and E102 is raised if no installed adapter of that name handles the `domain`.
 The E102 `path` is `/domain` when no adapter handles the domain, and `/run/engine` otherwise.
 The caller gives the loader the installed engines, so that the model layer does not look for them itself (#604); a caller that gives none asks only whether the domain is installed.
@@ -543,7 +544,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E121 | meaning | Unknown setting for this component type (an unknown key inside `params`, or inside an object setting such as a shift); also a key of a branch's `weights` that is not one of its `routes` |
 | E122 | meaning | Required setting missing (also a required key of an object setting); also a route of a branch with `weights` that has no weight |
 | E123 | meaning | Setting has a quantity where a number is expected, or the reverse; also any value that is not of the kind its place takes: a non-whole number where a whole number is expected, a word outside its list (a parameter's or variable's `type`, `sense`, `op`, `discipline`, `on_full`, `rule`), a setting that should be text, an array or an object and is not, a number or time below the smallest value its setting takes (spec 2 "Ranges"), a branch with no `routes`, `weights` that are all zero (`matches` may be, #358), a plain number in a `process` component's settings beyond the largest float, about 1.8e308, for some value of a parameter (a `capacity`, a weight, a match, a field of a dimensionless distribution; the engine computes with floats, reviews of PR #402), a shift that does not end after it starts or ends after `period`, the `shift` of a pool's `absenteeism` when a schedule targets the pool (#782), an `optimization` variable whose `lower` is above its `upper` (at its `lower`; #81), a `solver` `time_limit` not above zero or a `mip_gap` outside 0 to 1 (#347), or a constraint `value` of the wrong kind for its metric; also, in an indexed optimization model, a term's coefficient that, added to the other coefficients of the same expanded variable, gives a number too large for a float (a whole number beyond about 1.8e308 plus a float), at that term's `coefficient` (review of PR #53) |
-| E124 | meaning | Setting names an unknown component or one of the wrong type (`pool`, `target`) |
+| E124 | meaning | Setting names an unknown component or one of the wrong type (`pool`, `target`), also as a key of an object setting keyed by components (`distance_to`) |
 | E125 | meaning | A server or pool is the target of more than one `schedule`, or a server of more than one `failure` |
 | E130 | meaning | Connection names an unknown component or port |
 | E131 | meaning | Output port not connected |
@@ -574,7 +575,12 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E521 | meaning | A `trade_off` that cannot be run: no goal in its `objectives` (at `objectives`), a goal id used twice or named `objective` or `variables` (at the `id`), more than 1,000 solves for its objectives and `points` (at `points`), or a variable whose coefficients in the objective and the goals sum, in absolute value, beyond the largest float (at `objectives`; review of PR #377). A wrong `method`, `sense` or `points` is E123; a goal coefficient naming no variable E175 (#349, M20's block) |
 | E522 | meaning | A search's `objectives` given with `objective` or an `indifference_zone`, listing fewer than two, or naming one twice (#350, M20's block) |
 | E523 | engine | The model uses a feature its engine does not solve: an `expression` on `highs`, a `trade_off` on `scip` (spec 2 "Features an engine supports"); at the feature's first place, with a hint naming an engine that solves it (review of PR #381, M20's block) |
-| E524 | run | The solver has no plan that meets the model's own limits within the tolerance, so none is reported (spec 2 "Plan check"); at `/constraints`, with a hint about very large numbers in a limit (#787, M20's block) |
+| E524 | run | The solver has no plan that meets the model's own limits within the tolerance, so none is reported (spec 2 "Plan check"); at `/constraints`, with a hint about very large numbers in a limit (#787, M20's block); also a `routing` plan that breaks a limit of its model, at `/components` |
+| E550 | meaning | A `routing` model without a depot, a stop or a vehicle, as a new one is; at `/components` (#627, M33's block, as the next five; `domains/routing.md` "What is refused") |
+| E551 | meaning | More than 1,000 stops in a `routing` model; at the first beyond them |
+| E552 | meaning | A stop's `latest` before its `earliest`, or a vehicle's not after its own; at `latest` |
+| E553 | meaning | No vehicle costs anything, so every plan is as good as another; at the first vehicle's `distance_cost` |
+| E554 | engine | No way leads from a place to another, given or through other places, within 10¹²; at the place's table |
 | E180 | service | Edit cannot be applied (spec 3 "Model edits" lists the cases: 400, at `/edits/<n>`) |
 | E181 | service | Model changed since the stated revision |
 | E182 | service | Token missing or wrong (spec 3: 401, or a WebSocket closed with 1008) |
@@ -611,10 +617,11 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W500 | meaning | A source's `arrival_rate` has every `rate` 0, so it creates no items (#352; judge decision on #359) |
 | W501 | meaning | No source gives the attribute that a `priority_attribute` or a branch's `attribute` names, so every item reads it as 0 (#358, M19's block); at that setting |
 | W520 | meaning | A constraint of an `optimization` model whose largest coefficient is 10⁷ times its smallest one that is not 0, or more, or is 10¹⁵ or more, in size: too large or too far apart for a solver, which may find no plan that meets it (E524) or miss a better one; at the constraint's `linear`, or its `terms` when it has them, once for each constraint the file declares, with the first member that does so; numbers inside an `expression` are not judged (#787, M20's block) |
+| W550 | meaning | A stop's `demand` is more than any vehicle's `capacity` (at `demand`), or all the demands more than all the vehicles carry in one route each (at `/components`), so no plan exists (#627) |
 
 Codes E400 to E449 are spec 5's model-layer codes, listed in spec 5 "Issue codes" (E401 and E407 for a stepped experiment's grid from format 0.17; #437).
 Codes E300 to E399 are reserved for engine-specific issues from `validate(model)`; each adapter documents its own.
-Codes E500 to E599 and W500 to W599 take the Phase 2 additions once E1xx and W2xx are full, in blocks given to each milestone so that milestones built at the same time never take the same code: E500 to E519 and W500 to W519 for M19, E520 to E539 and W520 to W539 for M20, E540 to E549 for M18; E550 to E599 and W540 to W599 are free (`docs/decisions/2026-12-04-validation-code-blocks.md`).
+Codes E500 to E599 and W500 to W599 take the Phase 2 additions once E1xx and W2xx are full, in blocks given to each milestone so that milestones built at the same time never take the same code: E500 to E519 and W500 to W519 for M19, E520 to E539 and W520 to W539 for M20, E540 to E549 for M18, E550 to E559 and W550 to W559 for M33; the rest is free (`docs/decisions/2026-12-04-validation-code-blocks.md`).
 A block's unused codes stay reserved for its milestone until it closes.
 Errors block a run.
 Warnings do not.

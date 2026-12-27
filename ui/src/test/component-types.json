@@ -203,6 +203,227 @@
       "example": "if_then_else(time < 10, $birth_rate * people, 0)"
     }
   },
+  "depot": {
+    "type": "depot",
+    "domain": "routing",
+    "engine": "pyvrp",
+    "description": "Where vehicles start and end: at 'x' and 'y', or as far from the other places as its 'distance_to' says.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "metrics_from": null,
+    "settings": [
+      {
+        "name": "x",
+        "kind": "number",
+        "required": false
+      },
+      {
+        "name": "y",
+        "kind": "number",
+        "required": false
+      },
+      {
+        "name": "distance_to",
+        "kind": "object",
+        "required": false,
+        "keys_refer_to": ["depot", "stop"],
+        "values": {
+          "name": "distance",
+          "kind": "number",
+          "required": true,
+          "minimum": 0
+        }
+      },
+      {
+        "name": "time_to",
+        "kind": "object",
+        "required": false,
+        "keys_refer_to": ["depot", "stop"],
+        "values": {
+          "name": "time",
+          "kind": "quantity",
+          "required": true,
+          "dimension": "time",
+          "minimum": 0
+        }
+      }
+    ],
+    "metrics": [],
+    "metrics_if": {}
+  },
+  "stop": {
+    "type": "stop",
+    "domain": "routing",
+    "engine": "pyvrp",
+    "description": "A place that one vehicle visits once: it takes 'demand' of the vehicle's capacity and keeps it for 'service', which starts from 'earliest' to 'latest'.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "metrics_from": null,
+    "settings": [
+      {
+        "name": "x",
+        "kind": "number",
+        "required": false
+      },
+      {
+        "name": "y",
+        "kind": "number",
+        "required": false
+      },
+      {
+        "name": "distance_to",
+        "kind": "object",
+        "required": false,
+        "keys_refer_to": ["depot", "stop"],
+        "values": {
+          "name": "distance",
+          "kind": "number",
+          "required": true,
+          "minimum": 0
+        }
+      },
+      {
+        "name": "time_to",
+        "kind": "object",
+        "required": false,
+        "keys_refer_to": ["depot", "stop"],
+        "values": {
+          "name": "time",
+          "kind": "quantity",
+          "required": true,
+          "dimension": "time",
+          "minimum": 0
+        }
+      },
+      {
+        "name": "demand",
+        "kind": "number",
+        "required": false,
+        "minimum": 0
+      },
+      {
+        "name": "service",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0
+      },
+      {
+        "name": "earliest",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0
+      },
+      {
+        "name": "latest",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0
+      }
+    ],
+    "metrics": [],
+    "metrics_if": {}
+  },
+  "vehicle": {
+    "type": "vehicle",
+    "domain": "routing",
+    "engine": "pyvrp",
+    "description": "A kind of vehicle, 'count' of them, each making one route or none from 'start' to 'end' within its limits; a limit left out is none. Its cost is 'fixed_cost' when it is used, 'distance_cost' (1 when left out) for each unit of distance and 'time_cost' for the time it is out.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "metrics_from": null,
+    "settings": [
+      {
+        "name": "start",
+        "kind": "identifier",
+        "required": true,
+        "refers_to": ["depot"]
+      },
+      {
+        "name": "end",
+        "kind": "identifier",
+        "required": false,
+        "refers_to": ["depot"]
+      },
+      {
+        "name": "count",
+        "kind": "number",
+        "required": false,
+        "integer": true,
+        "minimum": 1
+      },
+      {
+        "name": "capacity",
+        "kind": "number",
+        "required": false,
+        "minimum": 0
+      },
+      {
+        "name": "earliest",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0
+      },
+      {
+        "name": "latest",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0
+      },
+      {
+        "name": "max_distance",
+        "kind": "number",
+        "required": false,
+        "minimum": 0
+      },
+      {
+        "name": "max_time",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0
+      },
+      {
+        "name": "speed",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "rate",
+        "minimum": 0,
+        "exclusive_minimum": true
+      },
+      {
+        "name": "fixed_cost",
+        "kind": "number",
+        "required": false,
+        "minimum": 0
+      },
+      {
+        "name": "distance_cost",
+        "kind": "number",
+        "required": false,
+        "minimum": 0
+      },
+      {
+        "name": "time_cost",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "rate",
+        "minimum": 0
+      }
+    ],
+    "metrics": [],
+    "metrics_if": {}
+  },
   "source": {
     "type": "source",
     "domain": "process",

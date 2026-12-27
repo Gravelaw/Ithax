@@ -132,6 +132,17 @@ export const NOTATIONS: readonly Notation[] = [
     },
   },
   {
+    // Not offered yet: a new one could not be filled in (issue 627).
+    ...shared,
+    domain: "routing",
+    words: "routing",
+    canvas: "outline",
+    nouns: nouns({ components: "item", parameters: "parameter" }),
+    noExperiments:
+      "A routing model has no experiments: it is solved once, so it has no run length, repeat " +
+      "runs or scenarios.",
+  },
+  {
     ...shared,
     domain: "chain",
     words: "chain",

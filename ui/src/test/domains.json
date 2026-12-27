@@ -83,5 +83,14 @@
     },
     "keys": ["components", "experiments", "parameters", "objectives", "constraints"],
     "model_measures": []
+  },
+  "routing": {
+    "name": "routing",
+    "words": "routing",
+    "engine": "pyvrp",
+    "component_types": ["depot", "stop", "vehicle"],
+    "experiment_kind": null,
+    "keys": ["components", "parameters"],
+    "model_measures": []
   }
 }

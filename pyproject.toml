@@ -89,12 +89,14 @@ ithax-mcp = "ithax.mcp.server:main"
 agent = "ithax.model.domains.agent:DOMAIN"
 optimization = "ithax.model.domains.optimization:DOMAIN"
 process = "ithax.model.domains.process:DOMAIN"
+routing = "ithax.model.domains.routing:DOMAIN"
 system_dynamics = "ithax.model.domains.system_dynamics:DOMAIN"
 
 [project.entry-points."ithax.engines"]
 highs = "ithax.engines.optimize.adapter:HighsAdapter"
 mesa = "ithax.engines.agent.adapter:MesaAdapter"
 pysd = "ithax.engines.system_dynamics.adapter:PysdAdapter"
+pyvrp = "ithax.engines.routing.adapter:PyvrpAdapter"
 scip = "ithax.engines.nonlinear.adapter:ScipAdapter"
 simpy = "ithax.engines.process.adapter:ProcessAdapter"
 

@@ -67,7 +67,7 @@ DEPOT = """\
         found["new"] = client.post(f"{project}/validate").json()
         wrong = {"dist": "uniform", "min": "9 s", "max": "1 s"}
         blocks = [
-            {"edit": "add_component", "id": name, "type": "depot", "params": {"at": at}}
+            {"edit": "add_component", "id": name, "type": "site", "params": {"at": at}}
             for name, at in (("west", 0), ("middle", 4), ("east", 10))
         ]
         blocks[0]["params"]["handling"] = wrong

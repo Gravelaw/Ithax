@@ -45,6 +45,7 @@ __all__ = [
     "MEASURE_KINDS",
     "MODEL_METRICS",
     "PROCESS_TYPES",
+    "ROUTING_TYPES",
     "STEPPED_STATISTICS",
     "SYSTEM_DYNAMICS_TYPES",
     "TIME_UNITS",
@@ -93,6 +94,9 @@ class SettingSpec:
     choices: tuple[str, ...] = ()
     # IDENTIFIER: the component types the name must refer to; empty for none.
     refers_to: tuple[str, ...] = ()
+    # OBJECT with free keys (`values`): the component types its keys must name; empty for keys
+    # that name no component (`distance_to`, by place; #627).
+    keys_refer_to: tuple[str, ...] = ()
     # OBJECT with fixed keys: one spec per key.
     fields: tuple[SettingSpec, ...] = ()
     # OBJECT keyed by the entries of another setting (`weights` by `routes`), with each
@@ -751,6 +755,96 @@ def _whole(name: str, minimum: int) -> SettingSpec:
     return SettingSpec(
         name, SettingKind.NUMBER, True, integer=True, minimum=minimum, takes_parameter=False
     )
+
+
+_PLACES = ("depot", "stop")
+
+
+def _amount(name: str, *, integer: bool = False, minimum: int | None = 0) -> SettingSpec:
+    return SettingSpec(name, SettingKind.NUMBER, False, integer=integer, minimum=minimum)
+
+
+def _per_time(name: str, *, above_zero: bool = False) -> SettingSpec:
+    """So much for each unit of time: a speed, or a price."""
+    return SettingSpec(
+        name,
+        SettingKind.QUANTITY,
+        False,
+        dimension=Dimension.RATE,
+        minimum=0,
+        exclusive_minimum=above_zero,
+    )
+
+
+def _from_here(name: str, value: SettingSpec) -> SettingSpec:
+    """A row of a table between places, by the place it leads to."""
+    return SettingSpec(name, SettingKind.OBJECT, False, values=value, keys_refer_to=_PLACES)
+
+
+# Where a depot or a stop is, and how far the other places are from it.
+_PLACE = (
+    _amount("x", minimum=None),
+    _amount("y", minimum=None),
+    _from_here("distance_to", _number("distance", integer=False)),
+    _from_here("time_to", _time("time")),
+)
+
+#: The routing types (``docs/specs/domains/routing.md`` "The model file"; #627).
+ROUTING_TYPES: Mapping[str, BlockType] = MappingProxyType(
+    {
+        name: BlockType(
+            name=name,
+            inputs=(),
+            outputs=(),
+            outputs_from=None,
+            settings=settings,
+            metrics=(),
+            description=description,
+        )
+        for name, settings, description in (
+            (
+                "depot",
+                _PLACE,
+                "Where vehicles start and end: at 'x' and 'y', or as far from the other places "
+                "as its 'distance_to' says.",
+            ),
+            (
+                "stop",
+                (
+                    *_PLACE,
+                    _amount("demand"),
+                    _time("service", required=False),
+                    _time("earliest", required=False),
+                    _time("latest", required=False),
+                ),
+                "A place that one vehicle visits once: it takes 'demand' of the vehicle's "
+                "capacity and keeps it for 'service', which starts from 'earliest' to 'latest'.",
+            ),
+            (
+                "vehicle",
+                (
+                    _reference("start", ("depot",)),
+                    # Without it, the vehicle ends where it starts.
+                    _reference("end", ("depot",), required=False),
+                    _amount("count", integer=True, minimum=1),
+                    _amount("capacity"),
+                    _time("earliest", required=False),
+                    _time("latest", required=False),
+                    _amount("max_distance"),
+                    _time("max_time", required=False),
+                    _per_time("speed", above_zero=True),
+                    _amount("fixed_cost"),
+                    _amount("distance_cost"),
+                    _per_time("time_cost"),
+                ),
+                "A kind of vehicle, 'count' of them, each making one route or none from 'start' "
+                "to 'end' within its limits; a limit left out is none. Its cost is 'fixed_cost' "
+                "when it is used, 'distance_cost' (1 when left out) for each unit of distance and "
+                "'time_cost' for the time it is out.",
+            ),
+        )
+    }
+)
 
 
 # Spec 5 "Agent-based models" (#439): well-mixed populations and the transitions between

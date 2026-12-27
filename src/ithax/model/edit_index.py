@@ -358,6 +358,16 @@ class Batch:
         if isinstance(connections := self.model.get("connections"), list):
             self._ends(connections).rename_component(old, new)
 
+    def drop_keys(self, ident: str, types: Mapping[str, BlockType]) -> None:
+        """Takes the entry for the component ``ident`` out of each object setting keyed by
+        components: a distance to a place goes with the place, as a connection does."""
+        if not any(spec.keys_refer_to for block in types.values() for spec in block.settings):
+            return
+        for place in self._used(types).places(ident):
+            if place.how == "key":
+                with self.changing(place.kind, place.item, *place.path):
+                    place.drop(ident)
+
     def first_use(self, parameter: str, types: Mapping[str, BlockType]) -> Reference | None:
         """The first place in the model that uses ``parameter``."""
         if not self._used(types).has(parameter):

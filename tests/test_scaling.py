@@ -33,6 +33,7 @@ from properties.documents import (
     INDEXED,
     KINDS,
     PID,
+    ROUTING,
     SYSTEM_DYNAMICS,
     as_json,
     finished_run,
@@ -286,6 +287,21 @@ def _literal_rates(count: int) -> dict[str, Any]:
     return model
 
 
+def _routing(count: int, *, row: bool) -> bytes:
+    """Stops on a line, by coordinates or (``row``) by the depot's way to each."""
+    components: list[dict[str, Any]] = [
+        {"id": f"s{at}", "type": "stop", "params": {} if row else {"x": at, "y": 0}}
+        for at in range(count)
+    ]
+    ways = {stop["id"]: 1 for stop in components}
+    yard = {"distance_to": ways} if row else {"x": 0, "y": 0}
+    components += [
+        {"id": "yard", "type": "depot", "params": yard},
+        {"id": "van", "type": "vehicle", "params": {"start": "yard"}},
+    ]
+    return as_json({**ROUTING, "parameters": {}, "components": components})
+
+
 def _agent_scenarios(count: int) -> bytes:
     """Transitions, and scenarios that change none of their rates (review of #806)."""
     model = _literal_rates(count)
@@ -428,6 +444,10 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
         "states": (_states, 100),
         "transitions and scenarios": (_agent_scenarios, 40),
         "transitions and experiments": (_agent_experiments, 40),
+    },
+    "routing model": {
+        "stops": (functools.partial(_routing, row=False), 60),
+        "ways from a place": (functools.partial(_routing, row=True), 60),
     },
     "indexed model": {"a set's members": (_members, 60)},
     "stored model": {"servers in a line": (_servers, 40)},

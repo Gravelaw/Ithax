@@ -133,9 +133,11 @@ function leading(
     const cause = findings.find((finding) => compared.includes(becauseOf(finding)));
     return { text: compared, said: cause === undefined ? [] : [cause] };
   }
-  if (summary !== undefined && kindOf(summary) === "answer") return { text: SOLVED, said: [] };
   const first = findings.find(({ rule }) => !CAVEATS.includes(rule));
-  if (first === undefined) return { text: NO_ANSWER, said: [] };
+  if (first === undefined) {
+    const isSolved = summary !== undefined && kindOf(summary) === "answer";
+    return { text: isSolved ? SOLVED : NO_ANSWER, said: [] };
+  }
   if (first.rule !== "answer") {
     const plan = planSentences(first);
     return plan === null ? { text: first.text, said: [first] } : { text: plan[0], said: [] };

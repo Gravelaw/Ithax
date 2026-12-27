@@ -21,7 +21,6 @@ ALLOWED = {
     "model/migration.py::migrate",
     "model/schema.py::_problems_from_error",
     "model/validation/structure.py::identifier_issues",
-    "model/validation/structure.py::setting_issues",
     "model/validation/structure.py::connection_issues",
     "model/validation/_common.py::_setting_values",
     "model/validation/values.py::_distribution_issues",
