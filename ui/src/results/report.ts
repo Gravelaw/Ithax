@@ -39,6 +39,7 @@ import {
   kindOf,
   noiseOf,
   partialText,
+  replacedText,
   scenariosOf,
   searchesOf,
   solutionOf,
@@ -331,6 +332,8 @@ export function reportBlocks(
     }
   }
 
+  const replaced = replacedText(summary);
+  if (replaced !== null) line(replaced);
   const units = unitsOf(summary);
   for (const scenario of scenariosOf(summary)) {
     heading(`Key numbers: ${scenario.id}`);

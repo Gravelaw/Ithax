@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Model } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
-import { triedValue, tryChangeEdits } from "./tryChange";
+import { isSearched, triedValue, tryChangeEdits } from "./tryChange";
 
 const plan = {
   component: "till",
@@ -58,6 +58,28 @@ describe("the batch", () => {
         set: { tills: 2 },
       },
     ]);
+  });
+
+  it("turns a search off that would replace the value tried (issue 824)", () => {
+    const model = coffeeShop();
+    const search = { objective: "wait" };
+    model.parameters = { mean: { value: "1.5 min", type: "quantity", min: "1 min", max: "2 min" } };
+    model.components = [
+      { id: "till", type: "server", params: { service: { mean: { $param: "mean" } } } },
+    ];
+    model.experiments = [
+      { id: "other", length: "8 h" },
+      { id: "base", length: "8 h", search },
+    ];
+    expect(tryChangeEdits(model, plan)?.[0]).toEqual({
+      edit: "remove_path",
+      path: "/experiments/1/search",
+    });
+    expect(isSearched(model, "base", { $param: "mean" })).toBe(true);
+    // Neither a value of the block's own nor an experiment without the search is searched.
+    expect(isSearched(model, "base", "1.5 min")).toBe(false);
+    expect(isSearched(model, "other", { $param: "mean" })).toBe(false);
+    expect(isSearched(model, null, { $param: "mean" })).toBe(false);
   });
 
   it("never takes a name in use: a parameter, `default`, or a baseline taken", () => {

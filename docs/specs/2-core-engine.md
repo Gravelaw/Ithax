@@ -940,6 +940,7 @@ The readings it was built to (AKS-109, from the research note's recipe where it 
   Its runs are `engine/<scenario id>-search-<n>` (and `-select-`, `-confirm-`), and `evaluations` record those folders.
   `summary.json` is the process layout over every scenario's best confirmation: `scenarios` holds each scenario with its `set` (the scenario's values with its best over them) and confirmed metrics, `differences` compares the scenarios' bests on paired replications, `tables/` holds the best confirmations' tables with `scenario` set to the scenario's id, the warm-up check runs on them, and `searches` maps each scenario id to its search object in the layout above, in place of `search`.
   The findings give one search result per scenario.
+  So a scenario that sets a search variable shows the best value found from it, not its own; the interface asks about it and names such an option as the best found (spec 3; #824).
   Without listed scenarios a search runs once, as before.
 - **Several objectives: a Pareto search** (#350, owner decision B1; M20; `docs/research/m20-pareto-search.md`).
   A search with `objectives` (spec 1) returns a front instead of one best, built in `src/ithax/runs/pareto.py`:

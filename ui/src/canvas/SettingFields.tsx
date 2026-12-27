@@ -64,7 +64,7 @@ import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
 import { byLook, isTried } from "./toFillIn";
-import { type ParameterKind, tryChangeEdits } from "./tryChange";
+import { isSearched, type ParameterKind, tryChangeEdits } from "./tryChange";
 import { UnsetMark } from "./Unset";
 import type { FieldName } from "./waiting";
 
@@ -765,6 +765,9 @@ function TryChange({
         {experiment === null
           ? "The model has no experiment to add the option to."
           : `Added as a scenario of experiment ${experiment}, beside the current model.`}
+        {isSearched(ctx.model, experiment, value)
+          ? ` That experiment searches for the best ${bound}. Adding the option turns the search off, so that a run compares your options.`
+          : ""}
       </p>
       <div className="try-actions">
         <button type="submit" className="secondary small-button" {...lock(ctx.readOnly, busy)}>

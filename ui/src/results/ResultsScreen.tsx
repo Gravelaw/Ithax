@@ -17,6 +17,7 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
+import { withNamedRows } from "../api/optionNames";
 import {
   type ChainMember,
   FINAL_STATES,
@@ -65,6 +66,7 @@ import {
   isSimulation,
   kindOf,
   partialText,
+  replacedText,
   type Scenario,
   type Search,
   scenariosOf,
@@ -314,7 +316,7 @@ function RunResults({
 }
 
 function Shown({
-  client,
+  client: service,
   project,
   opened,
   loaded,
@@ -338,6 +340,8 @@ function Shown({
   const [isComparing, setIsComparing] = useState(false);
   const compare = useRef<HTMLButtonElement>(null);
   const { summary, findings, issues } = body;
+  const client = useMemo(() => withNamedRows(service, summary), [service, summary]);
+  const replaced = replacedText(summary);
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
   const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
@@ -545,6 +549,7 @@ function Shown({
         <Searches client={client} project={project} searches={searches} />
       ) : null}
       <Bars scenarios={scenarios} units={units} />
+      {replaced !== null ? <p className="chart-caption">{replaced}</p> : null}
       {scenarios.length > 0 ? (
         <KeyNumbers scenarios={scenarios} differences={differences} units={units} />
       ) : null}

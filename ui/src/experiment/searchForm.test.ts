@@ -14,6 +14,7 @@ import {
   rangesOf,
   type SearchDraft,
   searchedInScenarios,
+  tickedNames,
 } from "./searchForm";
 
 function shop(): Model {
@@ -198,11 +199,12 @@ describe("what the form saves", () => {
   it("names the scenarios that set what the search changes", () => {
     const [base] = shop().experiments ?? [];
     if (base === undefined) throw new Error("the model has an experiment");
-    expect(searchedInScenarios(shop(), base, draftWith({}))).toEqual({
+    expect(searchedInScenarios(base, tickedNames(shop(), draftWith({})))).toEqual({
       scenarios: ["busy"],
       names: ["tills"],
     });
-    expect(searchedInScenarios(shop(), base, draftWith({ tills: { ticked: false } }))).toEqual({
+    const unticked = tickedNames(shop(), draftWith({ tills: { ticked: false } }));
+    expect(searchedInScenarios(base, unticked)).toEqual({
       scenarios: [],
       names: [],
     });

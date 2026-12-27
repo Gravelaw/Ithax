@@ -3,6 +3,7 @@
  * and 1023): what the change does to the whole comes first, a station's wait after it.
  */
 
+import { asWritten } from "../api/optionNames";
 import type { Estimate, Finding, Summary } from "../api/types";
 import { figures, isDetail, metricPhrase } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
@@ -138,7 +139,7 @@ function alike(summary: Summary, { scenario, against, metrics }: Difference): st
     const setting = Object.entries(best)
       .map(([name, value]) => `${name} ${figures(value, 4)}`)
       .join(", ");
-    return `The searches in option ${scenario} and option ${against} picked the same setting, ${setting}, so the two cannot be told apart on any measure.`;
+    return `The searches in option ${asWritten(scenario)} and option ${asWritten(against)} picked the same setting, ${setting}, so the two cannot be told apart on any measure.`;
   }
   const pair = `Option ${scenario} and option ${against}`;
   const compared = metrics.filter(({ estimate }) => estimate.mean !== null && estimate.n > 0);

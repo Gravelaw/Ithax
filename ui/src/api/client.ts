@@ -13,6 +13,7 @@
  * - `failed`: no usable answer (the service is unreachable, or answered something that is
  *   not its JSON), which the interface reports as lost contact.
  */
+import { withOptionNames } from "./optionNames";
 import type {
   Calculated,
   Calculator,
@@ -530,8 +531,14 @@ export class ApiClient {
     return this.socket(`/v1/runs/${encodeURIComponent(rid)}/events`, handlers);
   }
 
-  getSummary(rid: string): Promise<ApiResult<SummaryBody>> {
-    return this.request("GET", `/v1/runs/${encodeURIComponent(rid)}/summary`);
+  /** A run's summary and findings; an option whose values its search replaced has the name that
+   * says so (`withOptionNames`). */
+  async getSummary(rid: string): Promise<ApiResult<SummaryBody>> {
+    const result = await this.request<SummaryBody>(
+      "GET",
+      `/v1/runs/${encodeURIComponent(rid)}/summary`,
+    );
+    return result.kind === "ok" ? { ...result, data: withOptionNames(result.data) } : result;
   }
 
   /** The model as the run read it (issue 270). */

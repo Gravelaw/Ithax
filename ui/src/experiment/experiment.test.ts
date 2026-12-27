@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ComponentType, Model } from "../api/types";
+import { searchable, searchedBy } from "../canvas/model";
 import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop } from "../test/fakeModel";
 import {
@@ -22,7 +23,7 @@ import {
   scenarioColumns,
   scenariosOf,
   scenarioValuePlan,
-  searchable,
+  searchOptionsPlan,
   searchPlan,
   selectionNote,
   setFieldPlan,
@@ -240,6 +241,40 @@ describe("objectives, constraints and the search", () => {
       { edit: "set_scenario", ...at, id: "baseline_2", set: {} },
     ]);
     expect(addWrittenPlan("gone")(model)).toBeNull();
+  });
+
+  it("leaves to the search what it changes, out of the options (issue 824)", () => {
+    const model = withScenarios();
+    const busy = model.experiments?.[1] as Record<string, unknown>;
+    const at = { experiment_id: "busy" };
+    expect(searchedBy(model, model.experiments?.[0])).toEqual([]);
+    expect(searchedBy(model, model.experiments?.[1])).toEqual(["tills"]);
+    expect(searchOptionsPlan("busy")(model)).toEqual([
+      { edit: "set_scenario", ...at, id: "one", set: {} },
+      { edit: "set_scenario", ...at, id: "two", set: { service: "1 min" } },
+    ]);
+    // Options that only the search told apart are one, and that one is the model as written.
+    busy.scenarios = [
+      { id: "one", set: { tills: 1 } },
+      { id: "two", set: { tills: 2 } },
+    ];
+    busy.search = { objective: "wait" };
+    expect(searchOptionsPlan("busy")(model)).toEqual([
+      { edit: "remove_scenario", ...at, id: "one" },
+      { edit: "remove_scenario", ...at, id: "two" },
+    ]);
+    // One that the search leaves alone is not sent again.
+    busy.scenarios = [
+      { id: "fast", set: { service: "1 min" } },
+      { id: "two", set: { tills: 2 } },
+      { id: "same", set: { tills: 3, service: "60 s" } },
+    ];
+    expect(searchOptionsPlan("busy")(model)).toEqual([
+      { edit: "set_scenario", ...at, id: "two", set: {} },
+      { edit: "remove_scenario", ...at, id: "same" },
+    ]);
+    expect(searchOptionsPlan("base")(model)).toBeNull();
+    expect(searchOptionsPlan("gone")(model)).toBeNull();
   });
 
   it("lists the metrics of each block's type, and the model's", () => {

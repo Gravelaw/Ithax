@@ -5,10 +5,19 @@
  * defensively: a part of another shape is not shown, never guessed.
  */
 
+import { asWritten, replacedIn } from "../api/optionNames";
 import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
-import { confidenceText, isDetail, metricWords, NOISE, noiseAmong, type RateUnit } from "./display";
+import {
+  confidenceText,
+  figures,
+  isDetail,
+  metricWords,
+  NOISE,
+  noiseAmong,
+  type RateUnit,
+} from "./display";
 import { planTotals, routeLines, routePlanOf } from "./routes";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
@@ -308,7 +317,8 @@ export function searchOf(summary: Summary): Search | null {
   return searchFrom(summary.search, rateUnitOf(summary), likesOf(summary));
 }
 
-/** Each search of a run: the one search, or one per scenario (issue 254), named by scenario. */
+/** Each search of a run: the one search, or one per scenario (issue 254), named by the option as
+ * it was written, which is where the search started. */
 export function searchesOf(summary: Summary): { scenario: string | null; search: Search }[] {
   const one = searchOf(summary);
   if (one !== null) return [{ scenario: null, search: one }];
@@ -317,9 +327,25 @@ export function searchesOf(summary: Summary): { scenario: string | null; search:
   const [rate, likes] = [rateUnitOf(summary), likesOf(summary)];
   return Object.entries(searches).flatMap(([scenario, raw]) => {
     const search = searchFrom(raw, rate, likes);
-    return search === null ? [] : [{ scenario, search }];
+    return search === null ? [] : [{ scenario: asWritten(scenario), search }];
   });
 }
+
+/** What "(best found)" after an option means in this run, with the values replaced (issue 824);
+ * `null` where no search replaced any. */
+export function replacedText(summary: Summary): string | null {
+  const options = replacedIn(summary).map(({ option, values }) => {
+    const shown = values.map(
+      ({ name, from, to }) => `${name} ${setText(from)} became ${setText(to)}`,
+    );
+    return `in ${option}, ${shown.join(" and ")}`;
+  });
+  if (options.length === 0) return null;
+  return `The search replaced values, so an option marked "(best found)" shows the best setting found from it, not the option as it was written: ${options.join("; ")}.`;
+}
+
+const setText = (value: unknown): string =>
+  typeof value === "number" ? figures(value, 4) : String(value);
 
 function searchFrom(
   search: unknown,
