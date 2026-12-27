@@ -5,11 +5,13 @@
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import type { ApiClient } from "../api/client";
 import type { Calculated, Calculator, CalculatorIssue } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { FakeService } from "../test/fakes";
-import { CalculatorsScreen } from "./CalculatorsScreen";
+import { CalculatorsScreen, NOTHING_KEPT } from "./CalculatorsScreen";
 import { cellText } from "./draft";
 import { OWN_NUMBER } from "./fields";
 
@@ -108,9 +110,19 @@ const issue = (path: string, message: string): CalculatorIssue => ({
   hint: "Give another.",
 });
 
+/** The screen as the app holds it: what was typed outlives a look at another screen. */
+function Screen({ client, away = false }: { client: ApiClient; away?: boolean }) {
+  const [kept, keep] = useState(NOTHING_KEPT);
+  return away ? null : <CalculatorsScreen client={client} kept={kept} onKeep={keep} />;
+}
+
+/** Puts back what the first change to the worked example cleared. */
+const putBack = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole("button", { name: "Put them back" }));
+
 async function shown(fake: FakeService): Promise<ReturnType<typeof userEvent.setup>> {
   fake.answer("GET /v1/calculators", [STOCK, TREE]);
-  render(<CalculatorsScreen client={fake.client()} />);
+  render(<Screen client={fake.client()} />);
   await screen.findByRole("heading", { name: "Order quantity" });
   return userEvent.setup();
 }
@@ -153,6 +165,7 @@ describe("Calculators", () => {
     const user = await shown(fake);
     await user.clear(screen.getByRole("textbox", { name: "Demand" }));
     await user.type(screen.getByRole("textbox", { name: "Demand" }), "1, 2.5 3e2{Enter}4");
+    await putBack(user);
     await calculate(user);
     const found = await screen.findByRole("region", { name: "Answer" });
     expect(sent(fake)).toEqual([{ inputs: { cost: 8.5, demand: [1, 2.5, 300, 4] } }]);
@@ -195,6 +208,7 @@ describe("Calculators", () => {
     const user = await shown(fake);
     await user.clear(screen.getByRole("textbox", { name: "Demand" }));
     await user.type(screen.getByRole("textbox", { name: "Demand" }), "1 1,5 0x10");
+    await putBack(user);
     await calculate(user);
     expect(await screen.findByText(/One place in the form needs a change/)).toBeVisible();
     expect(sent(fake)).toEqual([{ inputs: { cost: 8.5, demand: [1, "1,5", "0x10"] } }]);
@@ -232,6 +246,7 @@ describe("Calculators", () => {
     expect(screen.getByRole("textbox", { name: "Made of 1" })).toHaveValue("pump 1\npump 2");
     expect(screen.getByRole("textbox", { name: "Stress: the number" })).toHaveValue("3");
     await user.click(screen.getByRole("button", { name: "Add a row to Events" }));
+    await putBack(user);
     await user.type(screen.getByRole("textbox", { name: "Name 2" }), "valve");
     await user.selectOptions(screen.getByRole("combobox", { name: "Stress (optional)" }), "high");
     await calculate(user);
@@ -261,6 +276,7 @@ describe("Calculators", () => {
     const add = screen.getByRole("button", { name: "Add a row to Events" });
     await user.click(add);
     await user.click(add);
+    await user.click(add);
     expect(add).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Remove row 1" }));
     expect(add).toHaveFocus();
@@ -272,10 +288,10 @@ describe("Calculators", () => {
       .answer("POST /v1/calculators/tree", answer("tree"));
     const release = fake.hold("POST /v1/calculators/tree");
     const client = fake.client();
-    const view = render(<CalculatorsScreen client={client} />);
+    const view = render(<Screen client={client} />);
     const name = await screen.findByRole("textbox", { name: "Name 1" });
     await calculate(userEvent.setup());
-    view.rerender(<CalculatorsScreen client={client} />);
+    view.rerender(<Screen client={client} />);
     release();
     expect(await screen.findByRole("region", { name: "Answer" })).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Name 1" })).toBe(name);
@@ -302,6 +318,7 @@ describe("Calculators", () => {
     const cost = screen.getByRole("textbox", { name: "Cost" });
     await user.clear(cost);
     await user.type(cost, "1e-400");
+    await putBack(user);
     await calculate(user);
     await screen.findByRole("region", { name: "Answer" });
     expect(sent(fake)).toEqual([{ inputs: { cost: "1e-400", demand: [90, 120] } }]);
@@ -327,6 +344,109 @@ describe("Calculators", () => {
     expect(screen.getByRole("textbox", { name: "Cost" })).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Use the worked example" }));
     expect(screen.getByRole("textbox", { name: "Cost" })).toHaveValue("8.5");
+  });
+
+  it("clears the example's other entries at the first change, and puts them back (issue 1031)", async () => {
+    const fake = new FakeService().answer("POST /v1/calculators/stock", answer("stock"));
+    const user = await shown(fake);
+    const said = /worked example's other inputs were cleared/;
+    expect(screen.getByText(/These are the published worked example's inputs\./)).toBeVisible();
+    const cost = screen.getByRole("textbox", { name: "Cost" });
+    await user.type(cost, "12");
+    expect(cost).toHaveFocus();
+    expect(cost).toHaveValue("8.512");
+    expect(screen.getByRole("textbox", { name: "Demand" })).toHaveValue("");
+    expect(screen.getByText(said)).toBeVisible();
+    await putBack(user);
+    expect(screen.getByRole("textbox", { name: "Demand" })).toHaveValue("90\n120");
+    expect(cost).toHaveValue("8.512");
+    expect(screen.getByText(/worked example's inputs with your changes/)).toBeVisible();
+    await user.type(cost, "3");
+    expect(screen.getByRole("textbox", { name: "Demand" })).toHaveValue("90\n120");
+    // In a table the row changed stays, with the focus and nothing else of the example's.
+    await user.click(screen.getByRole("button", { name: "Fault tree" }));
+    const name = screen.getByRole("textbox", { name: "Name 1" });
+    await user.type(name, " 7");
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue("valve 7");
+    expect(screen.getByRole("textbox", { name: "Made of 1" })).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: "Action" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Add a row to Events" }));
+    await putBack(user);
+    expect(screen.getByRole("textbox", { name: "Made of 1" })).toHaveValue("pump 1\npump 2");
+    expect(screen.getByRole("textbox", { name: "Stress: the number" })).toHaveValue("3");
+    expect(name).toHaveValue("valve 7");
+    expect(screen.getByRole("textbox", { name: "Name 2" })).toHaveValue("");
+  });
+
+  it("does not call a list the user's while it holds some of the example's (issue 1031)", async () => {
+    const fake = new FakeService().answer("POST /v1/calculators/stock", answer("stock"));
+    const user = await shown(fake);
+    const demand = screen.getByRole("textbox", { name: "Demand" });
+    await user.type(demand, " 60");
+    expect(screen.getByText(/a list that you changed still holds some/)).toBeVisible();
+    await user.type(screen.getByRole("textbox", { name: "Cost" }), "2");
+    await calculate(user);
+    await user.click(await screen.findByRole("button", { name: "Copy the answer" }));
+    expect(await navigator.clipboard.readText()).toContain("example, changed)\nCost\t2\n");
+    // Once it was emptied, what is typed is the user's, the same number or not.
+    await user.clear(demand);
+    await user.type(demand, "90");
+    expect(screen.getByText(/so that no answer mixes them with yours\.$/)).toBeVisible();
+    // What was typed and erased again counts as untouched.
+    await user.clear(screen.getByRole("textbox", { name: "Cost" }));
+    await putBack(user);
+    expect(screen.getByRole("textbox", { name: "Cost" })).toHaveValue("8.5");
+    expect(demand).toHaveValue("90");
+  });
+
+  it("keeps what was typed after a look at another screen (issue 1031)", async () => {
+    const fake = new FakeService()
+      .answer("GET /v1/calculators", [STOCK, TREE])
+      .answer("POST /v1/calculators/tree", answer("tree"));
+    const client = fake.client();
+    const user = userEvent.setup();
+    const view = render(<Screen client={client} />);
+    await user.click(await screen.findByRole("button", { name: "Fault tree" }));
+    await user.type(screen.getByRole("textbox", { name: "Name 1" }), " 7");
+    await calculate(user);
+    await screen.findByRole("region", { name: "Answer" });
+    view.rerender(<Screen client={client} away />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    view.rerender(<Screen client={client} />);
+    expect(await screen.findByRole("textbox", { name: "Name 1" })).toHaveValue("valve 7");
+    expect(screen.getByRole("region", { name: "Answer" })).toBeVisible();
+  });
+
+  it("copies an answer with its inputs and source (issue 1031)", async () => {
+    const fake = new FakeService()
+      .answer("POST /v1/calculators/stock", answer("stock"))
+      .answer("POST /v1/calculators/tree", answer("tree"));
+    const user = await shown(fake);
+    await calculate(user);
+    await user.click(await screen.findByRole("button", { name: "Copy the answer" }));
+    expect(await screen.findByText("Copied, with its inputs and source.")).toBeVisible();
+    expect(await navigator.clipboard.readText()).toBe(
+      [
+        "Order quantity\n",
+        "Inputs (the published worked example)\nCost\t8.5\nDemand\t90; 120\nWait\t0\n",
+        "Answer\nOrder quantity\t304.05467\nLoad (kg)\t0.0000142\nBest\tweibull\n",
+        "Plan\nPeriod\tTime (h)\n1\tnone\n",
+        `Source\nFormula\t${CITATION.formula}\nWorked example\t${CITATION.example}\nLink\t${CITATION.url}\nCalculated with\tIthax\n`,
+      ].join("\n"),
+    );
+    // Rows are a table, a choice is in its words, and a clipboard refused shows the text.
+    await user.click(screen.getByRole("button", { name: "Fault tree" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Stress (optional)" }), "high");
+    await putBack(user);
+    await calculate(user);
+    const refused = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no"));
+    await user.click(await screen.findByRole("button", { name: "Copy the answer" }));
+    const text = await screen.findByRole("textbox", { name: "The answer as text" });
+    refused.mockRestore();
+    expect((text as HTMLTextAreaElement).value).toContain(
+      "Inputs (the published worked example, changed)\nEvents\tName\tMade of\n1\tvalve\tpump 1; pump 2\nAction: Stress\tHigh (2)\n",
+    );
   });
 
   it("says when the service cannot be reached", async () => {
