@@ -192,8 +192,7 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
   if (isAnswer[0] !== isAnswer[1]) {
     return <p>The runs are of different kinds of model, so they share no measure.</p>;
   }
-  if (isAnswer[0]) return <Answers summaries={[shown.summary, other.summary]} names={names} />;
-  if (plan !== isPlan(other.summary)) {
+  if (!isAnswer[0] && plan !== isPlan(other.summary)) {
     return <p>One of the runs is a plan and the other a simulation, so they share no measure.</p>;
   }
   const warnings = warningsOf(other.summary);
@@ -227,7 +226,9 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
           </ul>
         </section>
       ) : null}
-      {plan ? (
+      {isAnswer[0] ? (
+        <Answers summaries={[shown.summary, other.summary]} names={names} />
+      ) : plan ? (
         <Plans pair={planPair(shown, other)} names={names} />
       ) : (
         <Measures shown={shown} other={other} names={names} />
@@ -263,9 +264,13 @@ function decisionColumns(names: Names, noise: number): PagedColumn<ChangedDecisi
 
 /** The answers of two models solved once that are no plans (issue 604), key by key. */
 function Answers({ summaries, names }: { summaries: [Summary, Summary]; names: Names }) {
-  const answers = summaries.map(
-    (summary) => new Map([...answerOf(summary), ["Status", solutionOf(summary).status]]),
-  );
+  const read = (most?: number) =>
+    summaries.map(
+      (summary) => new Map([...answerOf(summary, most), ["Status", solutionOf(summary).status]]),
+    );
+  const answers = read();
+  // Two long values can differ after what is shown of them.
+  const [first, second] = read(Number.POSITIVE_INFINITY);
   const keys = [...new Set(answers.flatMap((answer) => [...answer.keys()]))];
   return (
     <TableBox label="The answers">
@@ -279,6 +284,7 @@ function Answers({ summaries, names }: { summaries: [Summary, Summary]; names: N
                 {name}
               </th>
             ))}
+            <th scope="col">Difference</th>
           </tr>
         </thead>
         <tbody>
@@ -288,6 +294,7 @@ function Answers({ summaries, names }: { summaries: [Summary, Summary]; names: N
               {answers.map((answer, side) => (
                 <td key={names[side]}>{answer.get(key) ?? "–"}</td>
               ))}
+              <td>{first?.get(key) === second?.get(key) ? "the same" : "differs"}</td>
             </tr>
           ))}
         </tbody>

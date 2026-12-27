@@ -290,6 +290,9 @@ def _check_starts(given: Domain) -> None:
     """Raises ``Refused`` for a new model, or a new experiment, that the schema refuses: it could
     not be edited."""
     common = {"format_version": FORMAT_VERSION, "meta": {"name": "New"}, "domain": given.name}
+    own = sorted(common.keys() & given.new_model.keys())
+    if own:
+        raise Refused(f"what a new model starts with sets {own[0]!r}, which is not its to set")
     made = {"a new model": {**common, **given.new_model}}
     if given.experiments is not None:
         added = {"id": "added", **given.experiments.new}

@@ -143,6 +143,7 @@ def test_the_schema_s_keys_are_the_ones_a_domain_may_ask_for() -> None:
         ),
         ("tides", starting(components=[1]), "does not fit the model file at 'components/0'"),
         ("tides", starting(seas=[]), "'seas' was unexpected"),
+        ("tides", starting(domain="process", connections=[]), "sets 'domain'"),
         (
             "tides",
             experimenting(new={**DAY, "tide": 1}, stepped=True),

@@ -857,8 +857,8 @@ RUN_MODEL = ToolSpec(
         Input(
             "experiment_id",
             "text",
-            "The id of the experiment to run: required for a process model, left out for an "
-            "optimization model or a chain.",
+            "The id of the experiment to run: required for a model that has experiments, left out "
+            "for one that is solved once, as an optimization model, and for a chain.",
         ),
         Input(
             "target",
