@@ -15,6 +15,7 @@ import { SettingsProvider } from "../settings/SettingsContext";
 import { settled } from "../test/canvas";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { errorBody, FakeService, SETTINGS } from "../test/fakes";
+import { testActions } from "../test/projects";
 import { aRun, lineSummary } from "../test/runs";
 import { type Learning, LearnProvider, newLearning, useLearning } from "./LearnContext";
 import { parseLesson } from "./lesson";
@@ -301,6 +302,32 @@ describe("Learn mode on the Canvas", () => {
     );
   });
 
+  it("opens the panel at the setting a step is about, and folds the name and place", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const seen = vi.fn();
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () {
+      seen(this.closest("[data-setting]")?.getAttribute("data-setting"));
+    };
+    try {
+      const { toolbar, user } = renderLesson(coffeeTemplateModel(), learning);
+      await settled(toolbar);
+      await waitFor(() => expect(seen).toHaveBeenCalledWith("interarrival"));
+      const folded = () => screen.getByText("Name and place").closest("details");
+      expect(folded()).not.toHaveAttribute("open");
+      await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
+      await waitFor(() => expect(seen).toHaveBeenCalledWith("service"));
+      // The focus stays on the card.
+      expect(within(stepCard()).getByRole("button", { name: "Next" })).toHaveFocus();
+      // The last step names no setting.
+      await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
+      await waitFor(() => expect(block("exit")).toHaveClass("block-learn"));
+      await waitFor(() => expect(folded()).toBeNull());
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   it("selects the step's block again on the way back from Run it", async () => {
     const { learning } = packageOf("coffee_shop");
     const { toolbar, user } = renderLesson(coffeeTemplateModel(), { ...learning, step: 2 });
@@ -548,15 +575,23 @@ describe("Results of the exercise's run", () => {
         .answer(`GET /v1/runs/${id}/summary`, summary);
     }
     const go = vi.fn();
+    const lesson = vi.fn();
+    const client = fake.client();
     render(
-      <SettingsProvider client={fake.client()} initial={SETTINGS} root={document.documentElement}>
+      <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
         <LearnProvider initial={learning}>
-          <ResultsScreen client={fake.client()} project={PROJECT} runId={rid} onGo={go} />
+          <ResultsScreen
+            client={client}
+            projects={testActions(client, { lesson })}
+            project={PROJECT}
+            runId={rid}
+            onGo={go}
+          />
           <Probe />
         </LearnProvider>
       </SettingsProvider>,
     );
-    return { go, fake, user: userEvent.setup() };
+    return { go, fake, lesson, user: userEvent.setup() };
   }
 
   it("shows the prediction, that it is right, and the explanation, first", async () => {
@@ -580,11 +615,55 @@ describe("Results of the exercise's run", () => {
     expect(
       answer.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    await user.click(within(answer).getByRole("button", { name: "Back to the model" }));
-    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+    // The lesson that follows is not one this service has.
+    expect(within(answer).queryByRole("button", { name: /^Next lesson/ })).toBeNull();
     await user.click(within(answer).getByRole("button", { name: "Try another lesson" }));
     expect(go).toHaveBeenCalledWith({ screen: "home", projectId: null });
     expect(screen.getByTestId("probe")).toHaveTextContent("none");
+  });
+
+  it("ends the lesson and opens the model to change it (issue 598)", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const { go, user } = renderResults({ ...learning, step: 4, runId: "r1", predicted: 1 });
+    await user.click(await screen.findByRole("button", { name: "Change it yourself" }));
+    expect(go).toHaveBeenCalledWith({ screen: "canvas", projectId: PID });
+    expect(screen.getByTestId("probe")).toHaveTextContent("none");
+  });
+
+  it("leads on to the lesson the template names, and lets go of this one (issue 598)", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const after = packageOf("how_many_machines");
+    const text = readFileSync(
+      join(__dirname, "..", "..", "..", "templates", "how_many_machines", "lesson.md"),
+      "utf8",
+    );
+    const { fake, lesson, user } = renderResults({
+      ...learning,
+      step: 4,
+      runId: "r1",
+      predicted: 1,
+    });
+    fake
+      .answer("GET /v1/templates/how_many_machines", {
+        template: after.template,
+        lesson: text,
+        expected: [],
+        model: after.learning.original,
+      })
+      .answer("GET /v1/projects", [])
+      .answer("POST /v1/projects", { ...PROJECT, id: "p2" }, 201)
+      .answer(`PATCH /v1/projects/${PID}`, PROJECT);
+    const next = await screen.findByRole("button", { name: "Next lesson: How many machines?" });
+    await user.click(next);
+    await waitFor(() => expect(fake.requested("PATCH", `/v1/projects/${PID}`)).toHaveLength(1));
+    expect(fake.requested("PATCH", `/v1/projects/${PID}`)[0]?.body).toEqual({ lesson_step: null });
+    expect(fake.requested("POST", "/v1/projects")[0]?.body).toEqual({
+      name: "How many machines?",
+      template: "how_many_machines",
+    });
+    expect(lesson).toHaveBeenCalledTimes(1);
+    expect(lesson.mock.calls[0]?.[0]).toMatchObject({ id: "p2" });
+    expect(lesson.mock.calls[0]?.[3]).toBe(0);
   });
 
   it("shows the key measure before and after, from the two runs (issue 598)", async () => {

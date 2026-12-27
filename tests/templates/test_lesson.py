@@ -61,6 +61,17 @@ def test_a_valid_lesson_is_read() -> None:
     assert exercise.explanation == "Waiting grows steeply near full load."
 
 
+def test_a_step_may_name_the_setting_it_is_about() -> None:
+    named = VALID.replace("Component: `till`", "Component: `till`\n\nSetting: `/capacity`")
+    lesson, problems = parse_lesson(named)
+    assert problems == ()
+    assert lesson is not None
+    assert [step.setting for step in lesson.all_steps] == [None, "/capacity", "/capacity"]
+    assert lesson.steps[1].text == "The till serves them."
+    assert lesson.exercise.change == "Set `tills` to 2."
+    assert paths(named.replace("`/capacity`", "capacity", 1)) == ["/steps/1"]
+
+
 def test_words_hold_a_letter_or_a_digit() -> None:
     # A multiplication sign and a division sign alone are not words either.
     assert count_words("0.5 a minute \u00d7 6 minutes = 3 \u00f7 - x") == 7

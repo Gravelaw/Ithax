@@ -6,14 +6,8 @@ import type { Project } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
 import { errorBody, FakeService, issue, ORIGIN, TOKEN } from "../test/fakes";
 import { type Given, testActions } from "../test/projects";
-import {
-  BUILD_UNAVAILABLE,
-  EMPTY_GALLERY,
-  Home,
-  LESSON_UNREADABLE,
-  NO_PROJECTS,
-  REMOVED_KEEPS_FILES,
-} from "./Home";
+import { BUILD_UNAVAILABLE, EMPTY_GALLERY, Home, NO_PROJECTS, REMOVED_KEEPS_FILES } from "./Home";
+import { LESSON_UNREADABLE } from "./useStartLesson";
 
 function project(id: string, name: string, available = true): Project {
   return {
@@ -40,6 +34,11 @@ function service(projects: Project[] = [], templates: unknown[] = []) {
     .answer("GET /v1/projects", projects)
     .answer("GET /v1/templates", templates);
 }
+
+const SHORT_LESSON =
+  "# Coffee shop queue\n\n## Arrive\n\nComponent: `arrivals`\n\nThey arrive.\n\n" +
+  "## Exercise: two tills\n\nComponent: `till`\n\n### Change\n\nSet it.\n\n" +
+  "### Prediction\n\n- [x] Less.\n- [ ] More.\n\n### Explanation\n\nBecause.\n";
 
 describe("Home", () => {
   it("lists recent projects, newest registered first", async () => {
@@ -275,13 +274,39 @@ describe("Home", () => {
     expect(onLesson).not.toHaveBeenCalled();
   });
 
+  it("starts a begun lesson again in a new project, or opens its project without it (issue 598)", async () => {
+    const onLesson = vi.fn();
+    const onOpen = vi.fn();
+    const shop = { id: "coffee_shop", title: "Coffee shop queue", summary: "Customers wait." };
+    const begun = { ...project("old", "Coffee shop queue"), template: "coffee_shop" };
+    const fake = service([{ ...begun, lesson_step: 3 }], [shop])
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson: SHORT_LESSON,
+        expected: [],
+        model: coffeeShop(),
+      })
+      .answer("POST /v1/projects", project("new", "Coffee shop queue"));
+    renderHome(fake.client(), { lesson: onLesson, open: onOpen });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Open without the lesson Coffee shop queue" }),
+    );
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+    expect(onOpen.mock.calls[0]?.[0]).toMatchObject({ id: "old" });
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Start again the lesson Coffee shop queue, in a new project",
+      }),
+    );
+    await waitFor(() => expect(onLesson).toHaveBeenCalledTimes(1));
+    expect(onLesson.mock.calls[0]?.[0]).toMatchObject({ id: "new" });
+    expect(onLesson.mock.calls[0]?.[3]).toBe(0);
+  });
+
   it("starts a lesson: the template first, then a project named after it", async () => {
     const onLesson = vi.fn();
     const shop = { id: "coffee_shop", title: "Coffee shop queue", summary: "Customers wait." };
-    const lesson =
-      "# Coffee shop queue\n\n## Arrive\n\nComponent: `arrivals`\n\nThey arrive.\n\n" +
-      "## Exercise: two tills\n\nComponent: `till`\n\n### Change\n\nSet it.\n\n" +
-      "### Prediction\n\n- [x] Less.\n- [ ] More.\n\n### Explanation\n\nBecause.\n";
+    const lesson = SHORT_LESSON;
     const created = project("made", "Coffee shop queue");
     const fake = service([], [shop])
       .answer("GET /v1/templates/coffee_shop", {

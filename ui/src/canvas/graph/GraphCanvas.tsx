@@ -317,6 +317,14 @@ export function GraphCanvas({
   const { learning } = useLessonFor(project.id);
   const lessonStep = learning ? stepAt(learning.lesson, learning.step) : null;
   const learnTarget = lessonStep?.component ?? null;
+  // One object for each step, so the side panel turns to its setting once.
+  const lessonSetting = useMemo(
+    () =>
+      lessonStep?.setting == null
+        ? null
+        : { component: lessonStep.component, path: lessonStep.setting },
+    [lessonStep],
+  );
   const learnTag = learning
     ? `Step ${learning.step + 1} of ${stepsOf(learning.lesson).length}`
     : "";
@@ -1229,6 +1237,7 @@ export function GraphCanvas({
       marks={marks}
       onShowChange={showChange}
       parameter={asked}
+      lesson={lessonSetting}
       about={
         <>
           <ModelAbout

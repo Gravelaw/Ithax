@@ -4,9 +4,10 @@
   "summary": "Reception sends patients to exam rooms or treatment rooms, and every visit needs one of two shared nurses. See why the rooms are not what patients wait for.",
   "audience": "Both",
   "concepts": ["routing", "shared staff", "resource pools", "Erlang C", "Little's law"],
-  "minutes": 15,
+  "minutes": 9,
   "experiment": "base",
   "key_measure": {"metric": "home.cycle_time.mean", "words": "Patients spend … at the clinic on average."},
+  "next": "inventory_reorder_point",
   "origin": "Written for this project: a clinic with two kinds of room sharing a pool of nurses; answers from the branch split, utilization = arrival rate x mean service time / capacity, Erlang C and Little's law (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
   "exercise": {

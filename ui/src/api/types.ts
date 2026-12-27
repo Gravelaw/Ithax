@@ -70,6 +70,8 @@ export interface Template {
   experiment?: string | null;
   /** The measure the template is about, and the sentence that states it, with a "…" for its value. */
   key_measure?: { metric: string; words: string };
+  /** The template whose lesson follows this one, if any. */
+  next?: string | null;
   /** The exercise's change, as spec 3 model edits. */
   exercise?: { edits: Edit[] };
   [key: string]: unknown;

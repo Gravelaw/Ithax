@@ -61,7 +61,8 @@ def test_the_coffee_shop_package_loads(tmp_path: Path) -> None:
     assert package is not None
     assert package.id == "coffee_shop"
     assert package.experiment == "base"
-    assert package.template["minutes"] == 15
+    assert package.template["minutes"] == 7
+    assert package.template["next"] == "how_many_machines"
     assert package.lesson_text.startswith("# Coffee shop queue\n")
     assert package.document("template") is package.model
     assert package.exercise_model["parameters"]["tills"]["value"] == 2
@@ -104,6 +105,10 @@ def test_the_folder_name_is_the_template_id(tmp_path: Path) -> None:
             lambda t: t["key_measure"].update(metric="desk.wait.mean"),
             "/template.json/key_measure/metric",
         ),
+        (lambda t: t.pop("next"), "/template.json/next"),
+        (lambda t: t.update(next=""), "/template.json/next"),
+        (lambda t: t.update(next=["clinic"]), "/template.json/next"),
+        (lambda t: t.update(next="coffee_shop"), "/template.json/next"),
         (lambda t: t.update(minutes=121), "/template.json/minutes"),
         (lambda t: t.update(minutes=True), "/template.json/minutes"),
         (lambda t: t.update(experiment=5), "/template.json/experiment"),
@@ -162,6 +167,42 @@ def test_a_model_the_strict_reader_refuses_is_a_package_issue(tmp_path: Path) ->
     change(folder, "model.json", lambda model: model["meta"].update(description="\ud800"))
     assert '"\\ud800"' in (folder / "model.json").read_text(encoding="utf-8")
     assert issues(folder) == [("E195", "/model.json")]
+
+
+@pytest.mark.parametrize(
+    ("setting", "is_held"),
+    [
+        ("/capacity", True),
+        ("/service/mean", True),
+        ("/queue_capacity", False),
+        ("/capacity/0", False),
+        ("capacity", False),
+        ("/~2", False),
+        ("/", False),
+    ],
+)
+def test_a_step_s_setting_is_one_the_model_holds(
+    tmp_path: Path, setting: str, is_held: bool
+) -> None:
+    folder = copy(tmp_path)
+    lesson = folder / "lesson.md"
+    text = lesson.read_text(encoding="utf-8")
+    assert text.count("Setting: `/service`") == 1
+    lesson.write_text(
+        text.replace("Setting: `/service`", f"Setting: `{setting}`"), encoding="utf-8"
+    )
+    found = [(issue.code, issue.path) for issue in load_package(folder).issues]
+    assert found == ([] if is_held else [("E195", "/lesson.md/steps/1")])
+
+
+def test_a_step_of_a_plan_names_no_setting(tmp_path: Path) -> None:
+    folder = tmp_path / "product_mix"
+    shutil.copytree(COFFEE_SHOP.parent / "product_mix", folder)
+    lesson = folder / "lesson.md"
+    text = lesson.read_text(encoding="utf-8")
+    named = text.replace("Component: `chairs`", "Component: `chairs`\nSetting: `/lower`", 1)
+    lesson.write_text(named, encoding="utf-8")
+    assert issues(folder) == [("E195", "/lesson.md/steps/0")]
 
 
 def _rename_the_till_in_the_exercise(folder: Path, exercise_prefix: str) -> None:
@@ -446,6 +487,7 @@ def optimization_package(tmp_path: Path, experiment: object = None) -> Path:
                 "words": "The mix earns \N{HORIZONTAL ELLIPSIS}.",
             },
             "origin": "Spec 2's product mix.",
+            "next": None,
             "licence": "AGPL-3.0-only",
             "exercise": {
                 "edits": [{"edit": "set_path", "path": "/constraints/1/rhs", "value": 500}]

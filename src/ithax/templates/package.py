@@ -24,7 +24,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters, installed_engines
 from ithax.model.catalogue import BlockType, component_metrics
 from ithax.model.domain import domains, solved_once
-from ithax.model.edits import apply_edits
+from ithax.model.edits import apply_edits, parse_pointer
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
 from ithax.model.model import Model
@@ -68,6 +68,7 @@ TEMPLATE_KEYS = (
     "minutes",
     "experiment",
     "key_measure",
+    "next",
     "origin",
     "licence",
     "exercise",
@@ -279,6 +280,12 @@ class _Loader:
                 _is_key_measure(document.get("key_measure")),
                 f"an object {{metric, words}}, the words a sentence with one '{BLANK}'",
             ),
+            (
+                "next",
+                document.get("next") is None
+                or (_text(document.get("next")) and document.get("next") != self.folder.name),
+                "another template's id or null",
+            ),
             ("origin", _text(document.get("origin")), "non-empty text"),
             ("licence", _text(document.get("licence")), "an SPDX licence identifier"),
             (
@@ -434,7 +441,9 @@ class _Loader:
 
     # --- lesson.md ------------------------------------------------------------------
 
-    def lesson(self, title: object, names: frozenset[str] | None) -> tuple[str, Lesson] | None:
+    def lesson(
+        self, title: object, names: frozenset[str] | None, document: object
+    ) -> tuple[str, Lesson] | None:
         raw = self.read(LESSON_FILE)
         if raw is None:
             return None
@@ -464,6 +473,15 @@ class _Loader:
                         "not have.",
                         "Name a component of the model (for an optimization model, a "
                         "variable, a constraint or 'objective').",
+                    )
+            for index, step in enumerate(lesson.all_steps):
+                if step.setting is not None and not _holds(document, step.component, step.setting):
+                    self.issue(
+                        pointer(LESSON_FILE, "steps", index),
+                        f"Step {index + 1} is about the setting '{step.setting}' of "
+                        f"'{step.component}', which the model does not hold.",
+                        "Name a setting the component has in model.json, as '/capacity', or "
+                        "leave the line out.",
                     )
         return (text, lesson) if len(self.issues) == found else None
 
@@ -600,6 +618,24 @@ def key_measure(root: Path, tid: str, model: Model) -> tuple[str, str] | None:
     return metric, words
 
 
+def _holds(document: object, component: str, path: str) -> bool:
+    """Whether the component of the model file holds a setting at the ``set_setting`` path."""
+    listed = document.get("components") if isinstance(document, dict) else None
+    segments = parse_pointer(path)
+    found = next((item for item in listed or () if item["id"] == component), None)
+    if found is None or not segments:
+        return False
+    value = found.get("params")
+    for segment in segments:
+        if isinstance(value, dict) and segment in value:
+            value = value[segment]
+        elif isinstance(value, list) and segment in map(str, range(len(value))):
+            value = value[int(segment)]
+        else:
+            return False
+    return True
+
+
 def _names(model: Model) -> frozenset[str]:
     """What a lesson step may highlight: a component, or for an optimization model a
     variable, a constraint or ``objective``, by its declared id (``ship``) or, for an
@@ -658,7 +694,7 @@ def load_package(
             assert exercise is not None  # exercise() refused a model with errors
             loader.runnable(exercise, template["experiment"], exercise=True)
     title = None if template is None else template["title"]
-    lesson = loader.lesson(title, None if model is None else _names(model))
+    lesson = loader.lesson(title, None if model is None else _names(model), document)
     experiment = None if template is None else template["experiment"]
     expected_document = loader.json(EXPECTED_FILE)
     rows = loader.expected(expected_document, model, experiment, exercise)

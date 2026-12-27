@@ -20,6 +20,7 @@ import { SettingsProvider } from "../settings/SettingsContext";
 import { ALL, broken, cases, DRAWN, E100, MODELS, plant } from "../test/brokenModels";
 import { ModelService, PID } from "../test/fakeModel";
 import { FakeService, SETTINGS } from "../test/fakes";
+import { testActions } from "../test/projects";
 import { aRun, RID, searchSummary } from "../test/runs";
 import { ScreenBoundary } from "./ErrorBoundary";
 
@@ -98,7 +99,7 @@ const SCREENS: Readonly<Record<string, Tried>> = {
     },
   },
   Results: {
-    draw: (props) => <ResultsScreen {...props} runId={RID} />,
+    draw: (props) => <ResultsScreen {...props} projects={testActions(props.client)} runId={RID} />,
     drawn: () => expect(button("Use trial 1")).not.toHaveAttribute("aria-disabled"),
     use: async () => {
       fireEvent.click(button("Use trial 1") as HTMLElement);

@@ -1104,6 +1104,11 @@
   margin-top: var(--space-5);
 }
 
+/* Where a setting is, for a lesson to find: its field lies in the section itself. */
+.setting-place {
+  display: contents;
+}
+
 .panel-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;

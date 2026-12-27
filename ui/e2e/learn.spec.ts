@@ -87,7 +87,7 @@ logged(
     await expect(page.getByRole("banner")).toContainText("Coffee shop queue");
     await expect(block(page, "arrivals")).toHaveClass(/block-learn/);
     await expect(block(page, "arrivals")).toContainText("Step 1 of 5");
-    await expect(page.getByRole("textbox", { name: "Id" })).toHaveValue("arrivals");
+    await expect(page.locator("#block-id")).toHaveValue("arrivals");
     await accessible(page);
     // The whole model is in view beside the panel, so no step moves it.
     const panel = await page.locator(".side-sheet").boundingBox();
@@ -119,7 +119,7 @@ logged(
       await card(page).getByRole("button", { name: "Next" }).click();
       await expect(card(page).getByRole("heading", { name: heading })).toBeVisible();
       await expect(block(page, id)).toHaveClass(/block-learn/);
-      await expect(page.getByRole("textbox", { name: "Id" })).toHaveValue(id);
+      await expect(page.locator("#block-id")).toHaveValue(id);
     }
     // One block is ringed at a time.
     await expect(page.locator(".block-learn")).toHaveCount(1);
@@ -177,9 +177,14 @@ logged(
     await expect(answer).toContainText("Two tills are each busy 37.5% of the time");
     await expect(page.locator(".headline-card")).toBeVisible();
     await accessible(page);
-    await answer.getByRole("button", { name: "Back to the model" }).click();
-    await expect(card(page).getByRole("heading", { name: /Exercise/ })).toBeVisible();
+    // The lesson leads on (#598): to the next one, and Home then offers this one three ways.
+    await answer.getByRole("button", { name: "Next lesson: How many machines?" }).click();
+    await expect(card(page).getByText("How many machines? · Step 1 of 5")).toBeVisible();
     await card(page).getByRole("button", { name: "Exit lesson" }).click();
+    await expect(card(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    await page.getByRole("button", { name: "Open without the lesson Coffee shop queue" }).click();
+    await expect(page.locator('.react-flow__node[data-id="till"]')).toBeVisible();
     await expect(card(page)).toHaveCount(0);
 
     await page.close();
@@ -273,7 +278,7 @@ for (const lesson of STEPPED) {
         await expect(lit).toBeInViewport();
         await expect(lit).toContainText(id);
         await expect(lit).toContainText(`Step ${index + 1} of ${count}`);
-        await expect(page.getByRole("textbox", { name: "Id", exact: true })).toHaveValue(id);
+        await expect(page.locator("#block-id")).toHaveValue(id);
         for (const colorScheme of ["dark", "light"] as const) {
           await page.emulateMedia({ colorScheme });
           await accessible(page);

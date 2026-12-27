@@ -254,7 +254,13 @@ export function App({ client }: { client: ApiClient }) {
               <RunMonitor client={client} project={shownProject} runId={route.runId} onGo={go} />
             ) : null}
             {route.screen === "results" ? (
-              <ResultsScreen client={client} project={shownProject} runId={route.runId} onGo={go} />
+              <ResultsScreen
+                client={client}
+                projects={projects}
+                project={shownProject}
+                runId={route.runId}
+                onGo={go}
+              />
             ) : null}
             {route.screen === "calculators" ? <CalculatorsScreen client={client} /> : null}
             {route.screen === "settings" ? <SettingsScreen client={client} /> : null}

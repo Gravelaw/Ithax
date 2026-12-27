@@ -1,14 +1,18 @@
 /**
  * What Results show above the headline card for the run of a lesson's exercise (spec 4
  * "Learn and Build modes", After the run; `docs/design/flows.md` step L9; AKS-124): the
- * choice picked, whether it is the right one or which one is, the key measure before and after
- * (issue 598), the explanation, and the way
- * on: another lesson (Home, ending this one) or back to the canvas.
+ * choice picked, whether it is the right one or which one is, the key measure before and after,
+ * the explanation, and the way on (issue 598): the lesson that follows, the model without the
+ * lesson, or another lesson (Home), each of which ends this one.
  */
 import { CheckCircleIcon, InfoIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
 import type { ApiClient } from "../api/client";
-import type { SummaryBody } from "../api/types";
+import type { SummaryBody, Template } from "../api/types";
+import type { ProjectActions } from "../app/projectActions";
 import type { Route } from "../app/router";
+import { ServiceProblem } from "../components/ServiceProblem";
+import { LESSON_UNREADABLE, useStartLesson } from "../screens/useStartLesson";
 import type { Learning, Version } from "./LearnContext";
 import { answerOf, changeText } from "./measure";
 import { useLessonRun } from "./useLessonRun";
@@ -58,14 +62,33 @@ function BeforeAndAfter({
   );
 }
 
+/** The lesson that follows this one, while the service has it; `null` where none does. */
+function useNext(client: ApiClient, { template }: Learning): Template | null {
+  const [found, setFound] = useState<Template | null>(null);
+  const id = template.next ?? null;
+  useEffect(() => {
+    if (id === null) return;
+    let open = true;
+    void client.getTemplate(id).then((read) => {
+      if (open && read.kind === "ok") setFound(read.data.template);
+    });
+    return () => {
+      open = false;
+    };
+  }, [client, id]);
+  return found?.id === id ? found : null;
+}
+
 export function LessonResult({
   client,
   after,
   learning,
+  projects,
   onGo,
   onExit,
 }: {
   client: ApiClient;
+  projects: ProjectActions;
   /** What the exercise's run found. */
   after: SummaryBody;
   learning: Learning;
@@ -75,6 +98,8 @@ export function LessonResult({
   const { exercise } = learning.lesson;
   const picked = learning.predicted === null ? undefined : exercise.choices[learning.predicted];
   const right = exercise.choices.find((choice) => choice.right);
+  const next = useNext(client, learning);
+  const { starting, problem, unreadable, start } = useStartLesson(projects);
   return (
     <section className="lesson-result" aria-labelledby="lesson-result-heading">
       <p className="step-label small">{learning.template.title} · The exercise's answer</p>
@@ -96,9 +121,19 @@ export function LessonResult({
       <BeforeAndAfter client={client} learning={learning} after={after} />
       <p>{exercise.explanation}</p>
       <div className="button-row">
+        {next === null ? null : (
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={starting !== null || projects.busy || undefined}
+            onClick={() => void start(next, { after: learning.projectId })}
+          >
+            Next lesson: {next.title}
+          </button>
+        )}
         <button
           type="button"
-          className="primary"
+          className={next === null ? "primary" : "secondary"}
           onClick={() => {
             onExit();
             onGo({ screen: "home", projectId: null });
@@ -109,11 +144,19 @@ export function LessonResult({
         <button
           type="button"
           className="secondary"
-          onClick={() => onGo({ screen: "canvas", projectId: learning.projectId })}
+          onClick={() => {
+            onExit();
+            onGo({ screen: "canvas", projectId: learning.projectId });
+          }}
         >
-          Back to the model
+          Change it yourself
         </button>
       </div>
+      <p className="muted small" role="status">
+        {starting === null ? null : "Starting the lesson…"}
+      </p>
+      {unreadable ? <p role="alert">{LESSON_UNREADABLE}</p> : null}
+      <ServiceProblem result={problem} />
     </section>
   );
 }

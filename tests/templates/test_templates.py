@@ -693,3 +693,48 @@ def test_how_many_machines_best_is_the_fewest_waits_that_keep_the_tills_busy(
     assert rows["search.best.tills"] == best
     assert rows["till.wait.mean"] == pytest.approx(waits[best])
     assert rows["till.utilization"] == pytest.approx(arrival_rate * mean_service / best)
+
+
+#: The time a lesson takes, by a rule that anyone can check (docs/decisions/
+#: 2026-12-27-what-a-lesson-leads-to.md): its words at an unhurried pace, a look at the
+#: block or the row of each step, the two runs, and the choice and answer of the exercise.
+WORDS_A_MINUTE = 150
+MINUTES_A_STEP = 0.5
+MINUTES_A_RUN = 0.5
+MINUTES_THE_EXERCISE = 2
+
+
+def minutes_of(package: TemplatePackage) -> int:
+    lesson = package.lesson
+    exercise = lesson.exercise
+    texts = [
+        *(step.text for step in lesson.steps),
+        exercise.change,
+        exercise.explanation,
+        *(choice.text for choice in exercise.choices),
+    ]
+    reading = sum(map(count_words, texts)) / WORDS_A_MINUTE
+    looking = len(lesson.steps) * MINUTES_A_STEP
+    return math.ceil(reading + looking + 2 * MINUTES_A_RUN + MINUTES_THE_EXERCISE)
+
+
+@pytest.mark.parametrize("tid", IDS)
+def test_a_template_states_the_time_its_lesson_takes(tid: str) -> None:
+    package = load(tid)
+    assert package.template["minutes"] == minutes_of(package)
+
+
+def test_each_lesson_leads_on_to_one_that_is_there_and_comes_to_an_end() -> None:
+    """Issue 598: every ``next`` names a template, no two name the same one, and following
+    them ends, so no lesson leads back to one already done."""
+    leads = {tid: load(tid).template["next"] for tid in IDS}
+    named = [after for after in leads.values() if after is not None]
+    assert set(named) <= set(IDS)
+    assert len(named) == len(set(named))
+    for tid in IDS:
+        seen = {tid}
+        after = leads[tid]
+        while after is not None:  # bound: `seen` grows, and a repeat fails
+            assert after not in seen
+            seen.add(after)
+            after = leads[after]

@@ -22,11 +22,11 @@ import { isDrawn } from "../canvas/notations/registry";
 import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
-import { parseLesson, stepsOf } from "../learn/lesson";
 import { BUILD_TEMPLATES } from "./BuildForm";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { OpenProjectDialog } from "./OpenProjectDialog";
-import { RecentProjects, recentOrder } from "./RecentProjects";
+import { RecentProjects } from "./RecentProjects";
+import { LESSON_UNREADABLE, lessonProjectIn, useStartLesson } from "./useStartLesson";
 
 export const EMPTY_GALLERY = "No templates are installed yet.";
 export { REMOVED_KEEPS_FILES } from "./RecentProjects";
@@ -36,9 +36,6 @@ export const BUILD_UNAVAILABLE = "The Build form needs the templates, and none a
 export const PROJECTS_BUSY =
   "Saving your projects… Opening, renaming and removing wait until it is done.";
 
-/** Said when a served template's lesson does not read (the service serves only those that do). */
-export const LESSON_UNREADABLE = "This template's lesson cannot be read.";
-
 const AUDIENCE_ORDER = ["Students", "Both", "Business"];
 
 function audienceRank(template: Template): number {
@@ -47,13 +44,6 @@ function audienceRank(template: Template): number {
 }
 
 type Loaded<T> = ApiResult<T> | null;
-
-/** The newest available project made from `template`, whose lesson is resumed (#97). */
-function lessonProjectIn(projects: readonly Project[], template: Template): Project | undefined {
-  return recentOrder(projects).find(
-    (project) => project.available && project.template === template.id,
-  );
-}
 
 export function Home({
   client,
@@ -67,10 +57,12 @@ export function Home({
   onBuild?: () => void;
 }) {
   const [projects, setProjects] = useState<Loaded<Project[]>>(null);
-  // The lesson being started (one at a time), and why the last one did not start.
-  const [starting, setStarting] = useState<string | null>(null);
-  const [startProblem, setStartProblem] = useState<ApiResult<unknown> | null>(null);
-  const [unreadable, setUnreadable] = useState(false);
+  const {
+    starting,
+    problem: startProblem,
+    unreadable,
+    start,
+  } = useStartLesson(actions, setProjects);
   // An answer that arrives after Home was left neither navigates nor sets state.
   const mounted = useMounted();
   const [templates, setTemplates] = useState<Loaded<Template[]>>(null);
@@ -105,59 +97,7 @@ export function Home({
 
   /** The newest available project made from `template` as listed now, if any. */
   const lessonProject = (template: Template): Project | undefined =>
-    projects?.kind === "ok" ? lessonProjectIn(projects.data, template) : undefined;
-
-  /**
-   * Reads the template and its lesson, then resumes it in the project already made from
-   * the template, at its step, or makes the project (#97: one project per lesson, not a new
-   * one at each start); one at a time.
-   */
-  const startLesson = async (template: Template) => {
-    // Not while another project action is pending, which it would conflict with.
-    if (starting !== null || actions.busy) return;
-    setStarting(template.id);
-    setStartProblem(null);
-    setUnreadable(false);
-    // One action of App's queue, from the template's read to the project opened: no removal,
-    // rename or step's write runs in between, and the project and its step are read as they
-    // are when it starts (reviews of pull request 201).
-    await actions.run(async (api) => {
-      const read = await api.template(template.id);
-      if (!mounted.current) return;
-      if (read.kind !== "ok") {
-        setStartProblem(read);
-        return;
-      }
-      const lesson = parseLesson(read.data.lesson);
-      if (lesson === null) {
-        setUnreadable(true);
-        return;
-      }
-      const listed = await api.list();
-      if (!mounted.current) return;
-      // A project is made only once the list shows none for this lesson: a list that cannot
-      // be read is shown, never taken as empty (review of pull request 201).
-      if (listed.kind !== "ok") {
-        setStartProblem(listed);
-        return;
-      }
-      setProjects(listed);
-      const earlier = lessonProjectIn(listed.data, template);
-      if (earlier !== undefined) {
-        const step = Math.min(earlier.lesson_step ?? 0, stepsOf(lesson).length - 1);
-        await actions.lesson(api, earlier, read.data, lesson, step);
-        return;
-      }
-      const made = await api.create({ name: read.data.template.title, template: template.id });
-      if (!mounted.current) return;
-      if (made.kind !== "ok") {
-        setStartProblem(made);
-        return;
-      }
-      await actions.lesson(api, made.data, read.data, lesson, 0);
-    });
-    if (mounted.current) setStarting(null);
-  };
+    projects?.kind === "ok" ? lessonProjectIn(projects.data, template.id) : undefined;
 
   return (
     <div className="home">
@@ -215,34 +155,62 @@ export function Home({
           <p className="empty">{EMPTY_GALLERY}</p>
         ) : (
           <ul className="gallery" aria-labelledby="templates-heading">
-            {shown.map((template) => (
-              <li key={template.id} className="card">
-                <p className="subheading">{template.title}</p>
-                {template.summary ? <p className="small">{template.summary}</p> : null}
-                <p className="muted small">
-                  {[
-                    template.audience,
-                    template.minutes !== undefined ? `${template.minutes} min` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-                <button
-                  type="button"
-                  className="secondary"
-                  aria-label={`${lessonProject(template) ? "Resume" : "Start"} the lesson ${template.title}`}
-                  aria-disabled={starting !== null || actions.busy || undefined}
-                  onClick={() => void startLesson(template)}
-                >
-                  {lessonProject(template) ? "Resume the lesson" : "Start the lesson"}
-                </button>
-                {starting === template.id ? (
-                  <p className="muted small" role="status">
-                    Starting the lesson…
+            {shown.map((template) => {
+              const begun = lessonProject(template);
+              return (
+                <li key={template.id} className="card">
+                  <p className="subheading">{template.title}</p>
+                  {template.summary ? <p className="small">{template.summary}</p> : null}
+                  <p className="muted small">
+                    {[
+                      template.audience,
+                      template.minutes !== undefined ? `${template.minutes} min` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
-                ) : null}
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    className="secondary"
+                    aria-label={`${begun ? "Resume" : "Start"} the lesson ${template.title}`}
+                    aria-disabled={starting !== null || actions.busy || undefined}
+                    onClick={() => void start(template)}
+                  >
+                    {begun ? "Resume the lesson" : "Start the lesson"}
+                  </button>
+                  {begun ? (
+                    <div className="links">
+                      <button
+                        type="button"
+                        className="link"
+                        aria-label={`Start again the lesson ${template.title}, in a new project`}
+                        aria-disabled={starting !== null || actions.busy || undefined}
+                        onClick={() => void start(template, { isNew: true })}
+                      >
+                        Start again
+                      </button>
+                      <button
+                        type="button"
+                        className="link"
+                        aria-label={`Open without the lesson ${template.title}`}
+                        aria-disabled={starting !== null || actions.busy || undefined}
+                        onClick={() => {
+                          if (starting === null && !actions.busy)
+                            void actions.run((api) => actions.open(api, begun));
+                        }}
+                      >
+                        Open without the lesson
+                      </button>
+                    </div>
+                  ) : null}
+                  {starting === template.id ? (
+                    <p className="muted small" role="status">
+                      Starting the lesson…
+                    </p>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         )}
         {unreadable ? <p role="alert">{LESSON_UNREADABLE}</p> : null}

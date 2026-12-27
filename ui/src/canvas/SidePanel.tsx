@@ -10,7 +10,7 @@
  */
 
 import { TrashIcon } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Component, ComponentType, Connection, Issue, Model } from "../api/types";
 import { counted } from "../components/counts";
@@ -124,6 +124,12 @@ interface DrawnBy {
   places: ReturnType<GraphNotation["places"]>;
 }
 
+/** The setting a lesson's step is about (issue 598). */
+export interface SettingShown {
+  component: string;
+  path: string;
+}
+
 function BlockPanel({
   client,
   model,
@@ -135,8 +141,10 @@ function BlockPanel({
   graph,
   places,
   marks,
+  lesson,
 }: DrawnBy & {
   marks: readonly Change[];
+  lesson: SettingShown | null;
   client: ApiClient;
   model: Model;
   component: Component;
@@ -149,6 +157,18 @@ function BlockPanel({
   const type = useComponentType(client, component.type);
   const [idProblem, setIdProblem] = useState<ApiResult<unknown> | null>(null);
   const [labelProblem, setLabelProblem] = useState<ApiResult<unknown> | null>(null);
+
+  // A lesson's step opens the panel at the setting it is about, once for each step; the focus
+  // stays on the step card.
+  const panel = useRef<HTMLElement>(null);
+  const hasFields = type?.kind === "ok";
+  const about = lesson?.component === component.id ? lesson : null;
+  useEffect(() => {
+    if (about === null || !hasFields) return;
+    const [, name = ""] = about.path.split("/");
+    const field = panel.current?.querySelector(`[data-setting="${CSS.escape(name)}"]`);
+    field?.firstElementChild?.scrollIntoView?.({ block: "nearest" });
+  }, [about, hasFields]);
 
   const byField = new Map<string, Issue[]>();
   for (const issue of issues) {
@@ -180,8 +200,68 @@ function BlockPanel({
   const move = (id: string, axis: "x" | "y", text: string) =>
     actions.edit(`move ${component.id}`, movePlan(graph, marks, id, axis, text));
 
+  const place = (
+    <>
+      <div className="panel-pair">
+        <div className="panel-field">
+          <label htmlFor="block-id" className="field-label">
+            Id
+          </label>
+          <CommitInput
+            id="block-id"
+            value={component.id}
+            mono
+            readOnly={readOnly}
+            describedBy="block-id-hint"
+            onCommit={(text) => void rename(text.trim())}
+          />
+          <p className="hint" id="block-id-hint">
+            A lower-case letter, then lower-case letters, digits or _.
+          </p>
+          <FieldIssues issues={ofId} />
+          <ServiceProblem result={idProblem} />
+        </div>
+        <div className="panel-field">
+          <label htmlFor="block-label" className="field-label">
+            Label (optional)
+          </label>
+          <CommitInput
+            id="block-label"
+            value={component.label ?? ""}
+            readOnly={readOnly}
+            onCommit={(text) => void relabel(text.trim())}
+          />
+          <ServiceProblem result={labelProblem} />
+        </div>
+      </div>
+      {graph.placesOf(component).map(({ id, words }, place) => (
+        <PlaceFields
+          key={id}
+          words={words}
+          at={places.get(id)}
+          nth={place}
+          readOnly={readOnly}
+          onCommit={(axis, text) => move(id, axis, text)}
+        />
+      ))}
+      {graph.size?.has(component) ? (
+        <SizeFields
+          box={places.get(component.id)}
+          readOnly={readOnly}
+          onCommit={(side, text) =>
+            actions.edit(
+              `resize ${component.id}`,
+              (current) =>
+                graph.size?.set(current, component.id, { [side]: readNumber(text) }) ?? null,
+            )
+          }
+        />
+      ) : null}
+    </>
+  );
+
   return (
-    <section className="panel-section" aria-labelledby="block-heading">
+    <section ref={panel} className="panel-section" aria-labelledby="block-heading">
       <h2 className="heading" id="block-heading">
         {component.label ?? component.id}{" "}
         <span className="muted small">{typeName(component.type)}</span>
@@ -210,15 +290,14 @@ function BlockPanel({
                 .map((setting) => {
                   const Own = graph.fields?.get(`${component.type}.${setting.name}`);
                   if (Own === null) return null;
-                  return Own === undefined ? (
-                    <SettingField
-                      key={setting.name}
-                      ctx={ctx}
-                      setting={setting}
-                      segments={[setting.name]}
-                    />
-                  ) : (
-                    <Own key={setting.name} ctx={ctx} setting={setting} actions={actions} />
+                  return (
+                    <div key={setting.name} className="setting-place" data-setting={setting.name}>
+                      {Own === undefined ? (
+                        <SettingField ctx={ctx} setting={setting} segments={[setting.name]} />
+                      ) : (
+                        <Own ctx={ctx} setting={setting} actions={actions} />
+                      )}
+                    </div>
                   );
                 })
             )
@@ -261,62 +340,17 @@ function BlockPanel({
               })}
             </>
           ) : null}
-          <h3 className="subheading">Name and place</h3>
-          <div className="panel-pair">
-            <div className="panel-field">
-              <label htmlFor="block-id" className="field-label">
-                Id
-              </label>
-              <CommitInput
-                id="block-id"
-                value={component.id}
-                mono
-                readOnly={readOnly}
-                describedBy="block-id-hint"
-                onCommit={(text) => void rename(text.trim())}
-              />
-              <p className="hint" id="block-id-hint">
-                A lower-case letter, then lower-case letters, digits or _.
-              </p>
-              <FieldIssues issues={ofId} />
-              <ServiceProblem result={idProblem} />
-            </div>
-            <div className="panel-field">
-              <label htmlFor="block-label" className="field-label">
-                Label (optional)
-              </label>
-              <CommitInput
-                id="block-label"
-                value={component.label ?? ""}
-                readOnly={readOnly}
-                onCommit={(text) => void relabel(text.trim())}
-              />
-              <ServiceProblem result={labelProblem} />
-            </div>
-          </div>
-          {graph.placesOf(component).map(({ id, words }, place) => (
-            <PlaceFields
-              key={id}
-              words={words}
-              at={places.get(id)}
-              nth={place}
-              readOnly={readOnly}
-              onCommit={(axis, text) => move(id, axis, text)}
-            />
-          ))}
-          {graph.size?.has(component) ? (
-            <SizeFields
-              box={places.get(component.id)}
-              readOnly={readOnly}
-              onCommit={(side, text) =>
-                actions.edit(
-                  `resize ${component.id}`,
-                  (current) =>
-                    graph.size?.set(current, component.id, { [side]: readNumber(text) }) ?? null,
-                )
-              }
-            />
-          ) : null}
+          {about === null ? (
+            <>
+              <h3 className="subheading">Name and place</h3>
+              {place}
+            </>
+          ) : (
+            <details>
+              <summary className="subheading">Name and place</summary>
+              <div className="panel-section">{place}</div>
+            </details>
+          )}
         </>,
       )}
       {graph.Actions === undefined ? null : (
@@ -484,6 +518,7 @@ export function SidePanel({
   onShowChange,
   parameter = null,
   about = null,
+  lesson = null,
 }: DrawnBy & {
   client: ApiClient;
   model: Model;
@@ -501,6 +536,8 @@ export function SidePanel({
   parameter?: AskedParameter | null;
   /** What is said of the model itself, with nothing selected (`ModelAbout`). */
   about?: ReactNode;
+  /** The setting the lesson's step is about: its block's panel opens there. */
+  lesson?: SettingShown | null;
 }) {
   const busy = useBusy();
   const count = selection.blocks.length + selection.connections.length;
@@ -565,6 +602,7 @@ export function SidePanel({
           graph={graph}
           places={places}
           marks={marks}
+          lesson={lesson}
         />
       </>
     ) : null;

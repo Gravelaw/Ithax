@@ -1,16 +1,17 @@
 """A template's ``lesson.md`` (spec 4 "Template package"; AKS-122).
 
 The lesson is Markdown: a first line ``# <title>``, then one ``## <heading>`` section per
-step, at least two. A step's first non-empty line is ``Component: `<id>` ``, and its text
-(every line after that one) holds at most ``MAX_STEP_WORDS`` words. The last step's heading
+step, at least two. A step's first non-empty line is ``Component: `<id>` ``; the line after
+it may be ``Setting: `<path>` ``, the setting of that component the step is about (#598). Its
+text (every line after those) holds at most ``MAX_STEP_WORDS`` words. The last step's heading
 starts with ``Exercise`` and its text is three ``### `` parts in order: ``Change``,
 ``Prediction`` (two to four choices ``- [ ] <text>`` or ``- [x] <text>``, exactly one
 ``[x]``) and ``Explanation``.
 
 ``parse_lesson`` returns the lesson, or the problems that stop it, each with a JSON
 Pointer into the lesson (``/steps/2``, ``/steps/3/prediction/1``); the package loader
-turns them into E195 issues under ``/lesson.md``. Whether a step's component exists is the
-loader's to check, since it needs the model.
+turns them into E195 issues under ``/lesson.md``. Whether a step's component and
+setting exist is the loader's to check, since it needs the model.
 """
 
 from __future__ import annotations
@@ -44,17 +45,19 @@ MAX_CHOICE_WORDS = 30
 EXERCISE_PARTS = ("Change", "Prediction", "Explanation")
 
 _COMPONENT = re.compile(r"Component: `([^`]+)`")
+_SETTING = re.compile(r"Setting: `([^`]+)`")
 _CHOICE = re.compile(r"- \[( |x)\] (\S.*)")
 
 
 @dataclass(frozen=True)
 class Step:
     """One step: its heading, the component (or variable, constraint or ``objective``)
-    it highlights, and its text."""
+    it highlights, its text, and the path of the setting it is about, if it names one."""
 
     heading: str
     component: str
     text: str
+    setting: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class Exercise:
     change: str
     choices: tuple[Choice, ...]
     explanation: str
+    setting: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,7 +92,12 @@ class Lesson:
     @property
     def components(self) -> tuple[str, ...]:
         """What each step highlights, in order, the exercise's last."""
-        return (*(step.component for step in self.steps), self.exercise.component)
+        return tuple(step.component for step in self.all_steps)
+
+    @property
+    def all_steps(self) -> tuple[Step | Exercise, ...]:
+        """The steps in order, the exercise last."""
+        return (*self.steps, self.exercise)
 
 
 @dataclass(frozen=True)
@@ -149,8 +158,10 @@ class _Parser:
                 f"Shorten it to {limit:,} words or fewer.",
             )
 
-    def component(self, index: int, section: _Section) -> tuple[str | None, list[str]]:
-        """The step's component and the lines after its ``Component:`` line."""
+    def component(
+        self, index: int, section: _Section
+    ) -> tuple[str | None, str | None, list[str]]:
+        """The step's component, the setting it names, and the lines after both."""
         lines = section.lines
         first = next((at for at, line in enumerate(lines) if line.strip()), None)
         match = None if first is None else _COMPONENT.fullmatch(lines[first].strip())
@@ -161,11 +172,22 @@ class _Parser:
                 "'Component: `<id>`' line.",
                 "Make the step's first line 'Component: `<id>`', naming what it highlights.",
             )
-            return None, lines if first is None else lines[first:]
-        return match.group(1), lines[first + 1 :]
+            return None, None, lines if first is None else lines[first:]
+        rest = lines[first + 1 :]
+        second = next((at for at, line in enumerate(rest) if line.strip()), None)
+        if second is None or not rest[second].startswith("Setting:"):
+            return match.group(1), None, rest
+        setting = _SETTING.fullmatch(rest[second].strip())
+        if setting is None:
+            self.problem(
+                f"/steps/{index}",
+                f"Step {index + 1}, '{section.heading}', has a 'Setting:' line without a path.",
+                "Write it as 'Setting: `<path>`', for example 'Setting: `/capacity`'.",
+            )
+        return match.group(1), setting and setting.group(1), rest[second + 1 :]
 
     def step(self, index: int, section: _Section) -> Step | None:
-        component, rest = self.component(index, section)
+        component, setting, rest = self.component(index, section)
         path = f"/steps/{index}"
         if any(line.startswith("### ") for line in rest):
             self.problem(
@@ -176,7 +198,7 @@ class _Parser:
             )
         text = _text(rest)
         self.words(path, f"Step {index + 1}'s text", text, MAX_STEP_WORDS)
-        return None if component is None else Step(section.heading, component, text)
+        return None if component is None else Step(section.heading, component, text, setting)
 
     def choices(self, path: str, lines: Sequence[str]) -> tuple[Choice, ...]:
         choices: list[Choice] = []
@@ -219,7 +241,7 @@ class _Parser:
                 "does not start with 'Exercise'.",
                 "End the lesson with a step headed 'Exercise: ...'.",
             )
-        component, rest = self.component(index, section)
+        component, setting, rest = self.component(index, section)
         before, parts = _sections(rest, "### ")
         names = tuple(part.heading for part in parts)
         if names != EXERCISE_PARTS or _text(before):
@@ -237,7 +259,7 @@ class _Parser:
         self.words(f"{path}/explanation", "The exercise's explanation", explanation, MAX_STEP_WORDS)
         if component is None:
             return None
-        return Exercise(section.heading, component, change, choices, explanation)
+        return Exercise(section.heading, component, change, choices, explanation, setting)
 
 
 def parse_lesson(text: str) -> tuple[Lesson | None, tuple[LessonProblem, ...]]:
