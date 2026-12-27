@@ -322,7 +322,7 @@ def _outputs(
     """The flow out of each output port of ``component``, given the flow into it.
 
     Spec 1 "Validation": a probability branch multiplies by weight/total, a batch divides
-    by ``size``, an unbatch multiplies by it; a shortest-queue branch, a store, a block with
+    by ``size``, an unbatch multiplies by it; a branch by another rule, a store, a block with
     ``patience``, a batch
     with a ``timeout``, and a loss point (a discarding ``queue``, a source feeding a block
     that can refuse an item) give a flow that cannot be propagated (``None``). A server
@@ -586,7 +586,7 @@ def flow_rates(
     """The mean arrival rate, in units per second, at each component with an input port,
     with ``values`` replacing the ``value`` of the parameters they name (spec 1
     "Validation", W201). A batch counts as one unit. ``None`` where the rate cannot be
-    propagated: after a shortest-queue branch, a store, a batch with a ``timeout``, a loss
+    propagated: after a branch by another rule, a store, a batch with a ``timeout``, a loss
     point, on or after a loop, or after a value that cannot be read. A component no source
     reaches has rate 0."""
     graph = _graph(model)

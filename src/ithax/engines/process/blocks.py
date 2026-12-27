@@ -365,6 +365,13 @@ class Block:
         without a queue."""
         return 0
 
+    def load_with_one_more(self) -> tuple[float, int]:
+        """What the rule ``least_busy`` compares (spec 2 "Branch rules"; #827): the items
+        waiting or in service, with the one to be sent, for each unit that may hold one now;
+        with no such unit, without end and then the items. A queue counts as one unit, and a
+        block that never makes an item wait as 0."""
+        return (0.0, 0)
+
     def send(
         self,
         item: Item,
@@ -913,6 +920,12 @@ class Server(Units):
     def waiting_items(self) -> int:
         return len(self.waiting) + self.reserved
 
+    def load_with_one_more(self) -> tuple[float, int]:
+        # An item on a failed unit is left out of ``held``, as its unit is of ``available``.
+        items = len(self.waiting) + self.held + 1
+        units = self.available
+        return (items / units, 0) if units > 0 else (math.inf, items)
+
     def _note_queue(self) -> None:
         """Records the number waiting when it has changed."""
         waiting = len(self.waiting) + self.reserved
@@ -1270,7 +1283,7 @@ ON_FULL = ("block", "discard")
 
 
 #: The branch rules of spec 2 "Branch rules".
-BRANCH_RULES = ("probability", "shortest_queue", "attribute")
+BRANCH_RULES = ("probability", "least_busy", "shortest_queue", "attribute")
 
 
 class Branch(Block):
@@ -1284,7 +1297,7 @@ class Branch(Block):
         if self.rule not in BRANCH_RULES:
             raise ValueError(f"'{self.id}' has rule {self.rule!r}")
         weights = [float((settings.get("weights") or {}).get(route, 0.0)) for route in self.routes]
-        # Running sums of the weights in route order; ``shortest_queue`` ignores them. The
+        # Running sums of the weights in route order; the other rules ignore them. The
         # weights are divided by the largest first, which keeps every ratio, so that the
         # sum of valid finite weights (two of 1e308) cannot overflow to infinity.
         largest = max(weights)
@@ -1306,6 +1319,8 @@ class Branch(Block):
     def receive(self, item: Item) -> None:
         if self.rule == "attribute":
             route = self._by_attribute(item)
+        elif self.rule == "least_busy":
+            route = self._least_busy()
         else:
             route = self._by_weight() if self.rule == "probability" else self._shortest()
         self.send(item, self.target(route), _nothing)
@@ -1328,6 +1343,11 @@ class Branch(Block):
     def _shortest(self) -> str:
         """The route whose next block has the fewest waiting items; the earliest on a tie."""
         return min(self.routes, key=lambda route: self.target(route).waiting_items())
+
+    def _least_busy(self) -> str:
+        """The route whose next block would have the fewest items for each unit with this one;
+        the earliest on a tie. So no item waits while another route has a free unit (#827)."""
+        return min(self.routes, key=lambda route: self.target(route).load_with_one_more())
 
 
 class Queue(Block):
@@ -1382,6 +1402,9 @@ class Queue(Block):
 
     def waiting_items(self) -> int:
         return len(self.waiting) + len(self._arrivals)
+
+    def load_with_one_more(self) -> tuple[float, int]:
+        return (float(self.waiting_items() + 1), 0)
 
     def receive(self, item: Item) -> None:
         item.arrived = self.now
@@ -1674,6 +1697,10 @@ class Store(Block):
 
     def waiting_items(self) -> int:
         return len(self.waiting)
+
+    def load_with_one_more(self) -> tuple[float, int]:
+        # An item that finds stock goes on at once.
+        return (0.0, 0) if self.on_hand > 0 else (float(self.waiting_items() + 1), 0)
 
     def receive(self, item: Item) -> None:
         item.arrived = self.now

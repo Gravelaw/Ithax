@@ -35,7 +35,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 
 | Action | Pointer | Keyboard | Edit sent |
 | --- | --- | --- | --- |
-| Add by dragging | Drag a block type from the palette and let it go on the canvas; Escape puts it back | | `add_component` with the generated id, the type, default `params` and `ui` at the drop point |
+| Add by dragging | Drag a block type from the palette and let it go on the canvas; Escape puts it back | | `add_component` with the generated id, the type, default `params` (a branch: `rule` `least_busy`, #827) and `ui` at the drop point |
 | Add without dragging | Click a block type in the palette (it shows as "placing"), then click the canvas where it should go; Escape cancels | | Same |
 | Add with the keyboard | | Focus a block type in the palette and press Enter | Same, with `ui` at the centre of the visible canvas, moved down by 24 px until it overlaps no block |
 
@@ -61,7 +61,7 @@ Every product detail traces to a spec. Where the specs were silent, the simplest
 - **Valid targets.** While connecting, the input ports of every other block get an `accent` ring. Dropping on anything else (empty canvas, an output port, a block's body) cancels and sends nothing. A connection from a block to its own input is allowed if the model allows it; the canvas does not judge the model, validation does.
 - **Replacing is visible.** An already-connected output port shows its current target in its tooltip and in the side panel. When a connection replaces another, a one-line notice says so: "`arrivals.out` now goes to `queue_1.in` (was `till.in`)." It disappears after 8 seconds or on the next action, and Undo restores the old connection.
 - **Routes of a branch.** Each route is its own output port, named after the route (spec 1). Adding a route in the side panel (`set_setting` on `/routes`) adds the port.
-- **The order of the routes** (#715). Where the rule reads it (`shortest_queue`: the first of equally short queues; `attribute`: the first match, else the last route), the side panel lists the routes under their field, in order. A row is dragged by its handle, or moved by its "Move up" and "Move down" buttons; each move is one `set_setting` on `/routes`. By probability the order means nothing, and there is no such list.
+- **The order of the routes** (#715). Where the rule reads it (`least_busy` and `shortest_queue`: the first of equally busy blocks or equally short queues; `attribute`: the first match, else the last route), the side panel lists the routes under their field, in order. A row is dragged by its handle, or moved by its "Move up" and "Move down" buttons; each move is one `set_setting` on `/routes`. By probability the order means nothing, and there is no such list.
 - **Reference lines** (a server's `pool`, a schedule's or failure's `target`) are not connections. They are set in the side panel with a picker of matching blocks (`set_setting`), and drawn in the resource colour with no arrowhead and a pattern, icon and word for each kind: long dashes and "staffs" for a pool, dots and "sets hours" for a schedule, dash-dot and "breaks down" for a failure (`design-system.md` "Line styles") **(owner review choice 3; spec 3 "Canvas behaviour", "References" rule)**.
 
 ## Selecting

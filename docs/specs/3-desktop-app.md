@@ -809,6 +809,8 @@ Each notation has its own rule below.
   An item is added as its notation says: for most, one `add_component`.
   How (AKS-136, owner to confirm): the id is `<type>_<n>`, `n` one more than the highest number any component id of that form holds (so a deleted block's id is not given to the next, and a renamed block's is not taken); the edit is `add_component` with `params` `{}` and `ui` `{"x", "y"}` at the drop point.
   A setting the type gives a default is left out, since an absent setting takes its default (spec 1), and a required setting with no default is left out too, so validation reports it (E122) until the user fills it in; a block therefore writes only what the model needs.
+  One exception: a new branch starts with `rule` `least_busy`, which counts the items in service too (#827; spec 2 "Branch rules").
+  The side panel says beside `least_busy` and `shortest_queue` which items each counts.
   While it is dragged the canvas shows where it will land.
   A `process` block with one input and one output that is let go on a connection joins it: the same batch adds the block and sends `connect` from the connection's `from` to the block's input and from the block's output to the connection's `to`, one undo step (M23i, #715; `docs/decisions/2026-12-24-a-block-joins-the-line-it-lands-on.md`).
   Where the gap is too short for it, the same batch moves the blocks after it with `set_ui`, each no further than it must (`docs/decisions/2026-12-25-a-joining-block-makes-room.md`).

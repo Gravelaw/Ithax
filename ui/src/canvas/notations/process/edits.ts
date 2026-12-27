@@ -9,6 +9,12 @@ import type { LandingPlace } from "../../Landing";
 import { connections, movesIn, splitEnd } from "../../model";
 import type { Selection } from "../../SidePanel";
 
+/** What a new block of a type starts with, where it is not left to be filled in: a branch the
+ * rule that counts the items in service too (spec 2 "Branch rules"; issue 827). */
+const STARTS: ReadonlyMap<string, Record<string, unknown>> = new Map([
+  ["branch", { rule: "least_busy" }],
+]);
+
 /**
  * Adds a block at its place, on the connection it was let go on, if any, whose blocks that are
  * too close make room.
@@ -21,7 +27,13 @@ export function addEdits(
   ports: Through | null,
 ): Edit[] {
   const edits: Edit[] = [
-    { edit: "add_component", id: made, type, params: {}, ui: { x: at.x, y: at.y } },
+    {
+      edit: "add_component",
+      id: made,
+      type,
+      params: { ...STARTS.get(type) },
+      ui: { x: at.x, y: at.y },
+    },
   ];
   if (line !== null && ports !== null) {
     edits.push(

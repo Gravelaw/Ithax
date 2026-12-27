@@ -385,6 +385,8 @@ const NAMES: ReadonlyMap<string, string> = new Map([
 const CHOICES: ReadonlyMap<string, string> = new Map([
   ["moves", "moves to working units"],
   ["stays", "stays with its own units"],
+  ["least_busy", "least busy (counts items in service)"],
+  ["shortest_queue", "shortest queue (items waiting only)"],
 ]);
 
 function nameOf(setting: Pick<SettingDescription, "name" | "refers_to">): string {
