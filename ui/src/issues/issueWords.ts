@@ -424,10 +424,10 @@ const nothingToDecide: Write = ({ parts, owner }) =>
       };
 
 const overlap: Write = ({ parts, owner }) => {
-  const isShift = parts[3] === "shifts";
+  const what = own<string>({ shifts: "Shift", hours: "Opening" }, parts[3] ?? "") ?? "Piece";
   const place = Number(parts.at(-2)) + 1;
   return {
-    text: `${isShift ? "Shift" : "Piece"} ${place} of ${owner} overlaps another.`,
+    text: `${what} ${place} of ${owner} overlaps another.`,
     hint: "Move or shorten one of them.",
   };
 };
@@ -505,10 +505,13 @@ const SENTENCES: Readonly<Record<string, Write>> = {
   E122: missing,
   E123: wrongValue,
   E124: wrongBlock,
-  E125: ({ value, owner }) => ({
-    text: `${owner} is the second of its kind for ${value}, which can have only one.`,
-    hint: "Put both in one, or remove one.",
-  }),
+  E125: ({ value, owner, issue }) =>
+    / twice\.$/.test(issue.message)
+      ? { text: `${owner} names ${value} twice.`, hint: "Take one of them out." }
+      : {
+          text: `${owner} is the second block to set this for ${value}, which can have only one.`,
+          hint: "Put both in one, or remove one.",
+        },
   E130: wrongLine,
   E131: noLine,
   E132: (said) => ({
@@ -632,7 +635,11 @@ const SENTENCES: Readonly<Record<string, Write>> = {
     if (found === null) return null;
     const [, over, what = "", every] = found;
     const name = /'([^']*)'$/.exec(what)?.[1];
-    const who = what.startsWith("schedule") ? `the shifts of ${name}` : `the arrivals at ${name}`;
+    const who = what.startsWith("schedule")
+      ? `the shifts of ${name}`
+      : what.startsWith("opening-hours")
+        ? `the hours of ${name}`
+        : `the arrivals at ${name}`;
     return {
       text: `The results of ${owner} cover ${over}, but ${who} repeat every ${every}, so some hours count more often than others.`,
       hint:

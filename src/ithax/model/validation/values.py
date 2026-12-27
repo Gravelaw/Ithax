@@ -18,6 +18,7 @@ from ithax.model.catalogue import (
 )
 from ithax.model.data import EMPTY_DATA_INDEX, DataColumn, DataIndex, fits_in_seconds
 from ithax.model.exact import arrival_mass, reported, to_float
+from ithax.model.hours import OPENING_HOURS
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -364,6 +365,8 @@ def range_issues(model: Model) -> list[Issue]:
                 found += _all_zero(model, component.id, spec, value, at, where)
         if component.type == "schedule":
             found += _shift_issues(model, index, component, _flagged(found, index, "shifts"))
+        if component.type == OPENING_HOURS:
+            found += _hours_issues(model, index, component, _flagged(found, index, "hours"))
         if component.type == "source":
             flagged = _flagged(found, index, "arrival_rate", "pieces")
             found += _piece_issues(model, index, component, flagged)
@@ -647,6 +650,24 @@ def _shift_issues(model: Model, index: int, component: Component, flagged: set[i
     return _interval_issues(model, component.id, words, shifts, period, period_spec, flagged)
 
 
+def _hours_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
+    """The checks of shifts, for the ``hours`` of an ``opening_hours`` (#823)."""
+    period_spec = PROCESS_TYPES[OPENING_HOURS].setting("period")
+    assert period_spec is not None
+    words = _Intervals(
+        ("components", index, "params", "hours"),
+        f"the 'hours' setting of {_quote(component.id)}",
+        "opening",
+        "the 'period' of the opening hours",
+        "openings must not overlap.",
+        "Move or shorten one of them, or make them one.",
+    )
+    hours = component.settings["hours"]
+    assert isinstance(hours, tuple)
+    period = component.settings.get("period", period_spec.default)
+    return _interval_issues(model, component.id, words, hours, period, period_spec, flagged)
+
+
 def _piece_issues(model: Model, index: int, component: Component, flagged: set[int]) -> list[Issue]:
     """The checks of shifts, for the pieces of a source's ``arrival_rate`` (#352)."""
     table = component.settings.get("arrival_rate")
@@ -786,6 +807,19 @@ def _bounds_issue(
     )
 
 
+def _written_apart(intervals: Sequence[tuple[int, Scalar, Scalar]]) -> set[int]:
+    """The numbers of the intervals written without a parameter, if none of these overlaps
+    another; else none. Sorted, so that a long list needs no look at each pair."""
+    written = sorted(
+        (_magnitude(start), _magnitude(end), number)
+        for number, start, end in intervals
+        if not isinstance(start, ParamRef) and not isinstance(end, ParamRef)
+    )
+    if any(end > start for (_, end, _), (start, _, _) in itertools.pairwise(written)):
+        return set()
+    return {number for _, _, number in written}
+
+
 def _overlap_issues(
     model: Model, component: str, words: _Intervals, intervals: list[tuple[int, Scalar, Scalar]]
 ) -> list[Issue]:
@@ -796,8 +830,15 @@ def _overlap_issues(
     other starts) do not overlap. Only intervals without an E123 of their own are
     compared."""
     issues: list[Issue] = []
-    for later, (number, start, end) in enumerate(intervals):
-        for other, first, last in intervals[:later]:
+    earlier: list[tuple[int, Scalar, Scalar]] = []
+    loose: list[tuple[int, Scalar, Scalar]] = []  # those not known to be apart
+    apart = _written_apart(intervals)
+    for number, start, end in intervals:
+        others = loose if number in apart else [*earlier]
+        earlier.append((number, start, end))
+        if number not in apart:
+            loose.append((number, start, end))
+        for other, first, last in others:
             failure = _first_failure(
                 model, [first, last, start, end], lambda t: not (t[0] < t[3] and t[2] < t[1])
             )

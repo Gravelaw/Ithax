@@ -51,9 +51,10 @@ as objects of resolved numbers.
 from __future__ import annotations
 
 import heapq
+import itertools
 import math
 from collections import deque
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
@@ -62,7 +63,7 @@ from typing import Any, ClassVar
 import numpy
 import simpy
 
-from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, RateSchedule
+from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, OpenClock, RateSchedule, floated
 from ithax.engines.process.clock import delay_until, exact
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
@@ -78,6 +79,7 @@ __all__ = [
     "Delay",
     "Failure",
     "Item",
+    "OpeningHours",
     "Queue",
     "ResourcePool",
     "Schedule",
@@ -426,6 +428,8 @@ class Source(Block):
             None if table is not None else sampler_from_json(settings["interarrival"])
         )
         self.first_arrival = float(settings.get("first_arrival", 0.0))
+        #: Set by the ``opening_hours`` that name the source (#823).
+        self.hours: OpenClock | None = None
         max_items = settings.get("max_items")
         self.max_items: int | None = None if max_items is None else int(max_items)
         # Each attribute's sampler, drawn in this order for every item made (#358).
@@ -441,7 +445,8 @@ class Source(Block):
             if not self.rate.silent:  # all rates 0: nothing to create, nothing drawn
                 self.context.env.process(self._create_at_rate(self.rate))
             return
-        self.context.env.process(self._create())
+        create = self._create() if self.hours is None else self._create_in_hours(self.hours)
+        self.context.env.process(create)
 
     def _create_at_rate(self, rate: RateSchedule) -> Generator[simpy.Event, Any, None]:
         """Arrivals by inversion of the cumulative rate (``arrivals``): one exponential(1)
@@ -472,6 +477,28 @@ class Source(Block):
             if self.max_items is not None and made >= self.max_items:
                 return
             yield env.timeout(self.interarrival(self.rng))
+
+    def _create_in_hours(self, clock: OpenClock) -> Generator[simpy.Event, Any, None]:
+        """As ``_create``, by the time that the source has been open: ``first_arrival`` counts
+        from the first opening, and an interarrival time stands still while it is closed."""
+        assert self.interarrival is not None
+        env = self.context.env
+        passed, made = exact(self.first_arrival), 0
+        while True:  # bound: max_items, else the run's end time
+            due, opens = clock.item_at(passed)
+            if due == math.inf:
+                return
+            yield env.timeout(delay_until(env.now, due))
+            if opens:
+                yield env.timeout(0.0)  # after the units that open at this instant
+            self._make_one()
+            made += 1
+            if self.max_items is not None and made >= self.max_items:
+                return
+            wait = self.interarrival(self.rng)
+            if wait == math.inf:
+                return
+            passed += exact(wait)
 
     def _make_one(self) -> None:
         now = self.now
@@ -1873,16 +1900,64 @@ class Schedule(Block):
     def _run(self) -> Generator[simpy.Event, Any, None]:
         env = self.context.env
         assert self.subject is not None
+        for due, capacity in self.changes():
+            yield env.timeout(delay_until(env.now, due))
+            self.subject.set_scheduled(capacity)
+
+    def changes(self) -> Iterator[tuple[float, int]]:
+        """Each change after time 0 and the capacity from there."""
         cycle = 0.0
         index = 0
-        while True:  # bound: none; SimPy stops it at the run's end
+        while True:  # bound: none; SimPy stops the process that reads it at the run's end
             index += 1
             if index == len(self.segments):
                 index = 0
                 cycle += self.period
             offset, capacity = self.segments[index]
-            yield env.timeout(delay_until(env.now, cycle + offset))
-            self.subject.set_scheduled(capacity)
+            yield cycle + offset, capacity
+
+
+class _Openings(Schedule):
+    """A ``Schedule`` whose changes are at the very times of ``OpenClock``, so that a server and
+    a source open at one instant however many periods have been added up (#823)."""
+
+    def changes(self) -> Iterator[tuple[float, int]]:
+        period = exact(self.period)
+        for index in itertools.count(1):
+            cycle, at = divmod(index, len(self.segments))
+            offset, capacity = self.segments[at]
+            yield floated(cycle * period + exact(offset)), capacity
+
+
+class OpeningHours(Block):
+    """Opens and closes the blocks it names at the same hours (spec 2 "Opening hours"; #823): a
+    server or pool as a ``Schedule`` of all its units would, a source by its ``OpenClock``."""
+
+    def configure(self, settings: Mapping[str, Any]) -> None:
+        self.target_ids = [str(name) for name in settings["targets"]]
+        self.period = float(settings["period"])
+        self.hours = [(float(span["start"]), float(span["end"])) for span in settings["hours"]]
+        self.schedules: list[_Openings] = []
+
+    def bind(self, blocks: Mapping[str, Block]) -> None:
+        for name in self.target_ids:
+            subject = blocks[name]
+            if isinstance(subject, Source):
+                subject.hours = OpenClock(self.hours, self.period)
+                continue
+            assert isinstance(subject, Units)  # validation checks the type (E124)
+            shifts = [
+                {"start": start, "end": end, "capacity": subject.capacity}
+                for start, end in self.hours
+            ]
+            settings = {"target": name, "period": self.period, "shifts": shifts}
+            schedule = _Openings(self.id, settings, self.context, self.rng)
+            schedule.bind(blocks)
+            self.schedules.append(schedule)
+
+    def start(self) -> None:
+        for schedule in self.schedules:
+            schedule.start()
 
 
 class Failure(Block):
@@ -1990,6 +2065,7 @@ BLOCK_TYPES: Mapping[str, type[Block]] = MappingProxyType(
         "store": Store,
         "resource_pool": ResourcePool,
         "schedule": Schedule,
+        "opening_hours": OpeningHours,
         "failure": Failure,
         "sink": Sink,
     }

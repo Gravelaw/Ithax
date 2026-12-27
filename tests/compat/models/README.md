@@ -58,3 +58,6 @@ sells 15 a day and an account that may be overdrawn, at 0.22, whose addition is 
 On 2026-12-26 (M21a, #819) it gained `0.23/`: `benchmarks-overloaded_day.json` is the overloaded
 day benchmark at 0.23, whose additions are `wait_target` on a server and a queue and `time_target`
 on a sink.
+
+On 2026-12-27 (M21c, #823) it gained `0.23/benchmarks-opening_hours.json`, the opening hours
+benchmark, with 0.23's other addition, the type `opening_hours`.

@@ -28,7 +28,11 @@ export const GROUPS: readonly { category: Category; label: string; types: readon
     label: "Work",
     types: ["server", "queue", "batch", "unbatch", "assemble", "store"],
   },
-  { category: "resource", label: "Resources", types: ["resource_pool", "schedule", "failure"] },
+  {
+    category: "resource",
+    label: "Resources",
+    types: ["resource_pool", "schedule", "opening_hours", "failure"],
+  },
 ];
 
 export function categoryOf(type: string): Category {
@@ -266,7 +270,8 @@ export interface Reference {
   kind: ReferenceKind;
 }
 
-/** A server's `pool` and a `schedule`'s or `failure`'s `target`, where both blocks exist. */
+/** A server's `pool`, a `schedule`'s or `failure`'s `target` and each of the `targets` of
+ * `opening_hours`, where both blocks exist. */
 export function references(model: Model): Reference[] {
   const all = components(model);
   const ids = new Set(all.map((component) => component.id));
@@ -284,8 +289,18 @@ export function references(model: Model): Reference[] {
     ) {
       found.push({ from: component.id, to: target, kind: component.type });
     }
+    for (const opened of openedBy(component)) {
+      if (ids.has(opened)) found.push({ from: component.id, to: opened, kind: "schedule" });
+    }
   }
   return found;
+}
+
+/** The blocks that an `opening_hours` block names, each once; none for any other block. */
+export function openedBy({ type, params }: Component): string[] {
+  const targets = type === "opening_hours" ? params.targets : [];
+  const names = Array.isArray(targets) ? targets : [];
+  return [...new Set(names.filter((name): name is string => typeof name === "string"))];
 }
 
 /** The component an issue is about: by its `path` (`/components/<i>`), else its `component`. */
@@ -354,6 +369,8 @@ export function issueSetting(issue: Issue): string | null {
 
 /** One of a list's entries named in the singular: "pieces" "piece", "classes" "class". */
 export function singular(name: string): string {
+  // What a shop has several of in its opening hours (issue 823).
+  if (/^hours$/i.test(name)) return name.startsWith("H") ? "Opening" : "opening";
   if (/(series|species)$/.test(name)) return name;
   if (name.length > 3 && name.endsWith("ies")) return `${name.slice(0, -3)}y`;
   // "classes", "boxes", "matches"; not "cases" or "sizes", whose e is the word's own.
@@ -592,6 +609,10 @@ export function typeName(type: string): string {
 export function typeLine(component: Component): string {
   const type = typeName(component.type);
   const params = component.params;
+  if (component.type === "opening_hours") {
+    const count = openedBy(component).length;
+    return count === 0 ? type : `${type} · ${count} ${count === 1 ? "block" : "blocks"}`;
+  }
   const key: Record<string, string> = {
     source: "interarrival",
     server: "capacity",

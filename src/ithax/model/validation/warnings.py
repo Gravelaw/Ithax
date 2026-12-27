@@ -9,9 +9,9 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-from collections import Counter, deque
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections import Counter, defaultdict, deque
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from fractions import Fraction
 
 from ithax.model.catalogue import (
@@ -21,6 +21,7 @@ from ithax.model.catalogue import (
 )
 from ithax.model.domain import domains
 from ithax.model.exact import to_float
+from ithax.model.hours import OPENING_HOURS, schedules
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -69,9 +70,13 @@ class _Graph:
     # first connection from a port counts (a second is E132), and only one whose two ends
     # are valid (E130, E161 otherwise).
     feeds: Mapping[tuple[str, str], str]
-    # The ``schedule`` and the ``failure`` blocks of each target id, in file order (#73).
+    # The ``schedule`` and the ``failure`` blocks of each target id, in file order (#73), an
+    # ``opening_hours`` as the schedule it is there (``model.hours``, #823).
     schedules: Mapping[str, tuple[Component, ...]]
     failures: Mapping[str, tuple[Component, ...]]
+    # The share of the time that an ``opening_hours`` is open, by its id and the case, which is
+    # kept so that its ``id`` stays its own: every block it names has the same.
+    open_shares: dict[tuple[str, int], tuple[_Case, Fraction | None]] = field(default_factory=dict)
 
 
 def _graph(model: Model) -> _Graph:
@@ -95,18 +100,25 @@ def _graph(model: Model) -> _Graph:
         end = by_id.get(destination.component)
         if end is not None and end.has_input(destination.port):
             feeds[key] = destination.component
-    changers: dict[str, dict[str, list[Component]]] = {"schedule": {}, "failure": {}}
-    for _, component in nodes:
-        target = component.settings.get("target")
-        if component.type in changers and isinstance(target, str) and target in by_id:
-            changers[component.type].setdefault(target, []).append(component)
+    blocks = [component for _, component in nodes]
     return _Graph(
         nodes,
         by_id,
         feeds,
-        {name: tuple(found) for name, found in changers["schedule"].items()},
-        {name: tuple(found) for name, found in changers["failure"].items()},
+        _by_target(schedules(blocks), by_id),
+        _by_target((block for block in blocks if block.type == "failure"), by_id),
     )
+
+
+def _by_target(
+    changers: Iterable[Component], by_id: Mapping[str, Component]
+) -> dict[str, tuple[Component, ...]]:
+    found: defaultdict[str, list[Component]] = defaultdict(list)
+    for changer in changers:
+        target = changer.settings.get("target")
+        if isinstance(target, str) and target in by_id:
+            found[target].append(changer)
+    return {name: tuple(each) for name, each in found.items()}
 
 
 def _successors(graph: _Graph) -> dict[str, list[tuple[str, str]]]:
@@ -321,7 +333,7 @@ def _outputs(
     settings = component.settings
     if component.type == "source":
         fed = graph.feeds.get((component.id, "out"))
-        rate = _source_rate(model, component, case)
+        rate = _source_rate(model, graph, component, case)
         if (fed is not None and _admits_less(graph.by_id[fed])) or rate is None:
             return {"out": None}
         return {"out": {(): rate}}
@@ -398,10 +410,10 @@ def _overloaded(load: Fraction, capacity: Fraction, case: _Case) -> bool:
     return load >= capacity
 
 
-def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
+def _source_rate(model: Model, graph: _Graph, source: Component, case: _Case) -> Fraction | None:
     """A source's mean arrival rate per second (``_arrival_rate``), and 0 when the case is a run
     that ended after the source had created its ``max_items``: no queue it fed still grows."""
-    rate = _arrival_rate(model, source, case)
+    rate = _arrival_rate(model, graph, source, case)
     most = source.settings.get("max_items")
     if not rate or most is None or case.length is None:
         return rate
@@ -413,17 +425,18 @@ def _source_rate(model: Model, source: Component, case: _Case) -> Fraction | Non
     return Fraction(0) if items <= rate * (case.length - start) else rate
 
 
-def _arrival_rate(model: Model, source: Component, case: _Case) -> Fraction | None:
+def _arrival_rate(model: Model, graph: _Graph, source: Component, case: _Case) -> Fraction | None:
     """A source's mean arrival rate per second: 1 over the mean interarrival time, or with an
     ``arrival_rate`` the expected arrivals of a period over the period (judge decision on #359),
     or of the run over the run when that is shorter (``_horizon``), 0 when every rate is 0;
-    ``None`` when it cannot be read."""
+    ``None`` when it cannot be read. ``opening_hours`` leave the share of it that they are open."""
     table = source.settings.get("arrival_rate")
     if not isinstance(table, Mapping):
         interarrival = source.settings["interarrival"]
         assert isinstance(interarrival, Distribution)
         mean = _mean(model, interarrival, Dimension.TIME, case)
-        return None if mean is None or mean <= 0 else 1 / mean
+        share = _open_share(model, graph, source, case)
+        return None if mean is None or mean <= 0 or share is None else share / mean
     period = table.get("period", _DAY)
     assert isinstance(period, Quantity | ParamRef)
     length = _exact(model, period, "quantity", case, Dimension.TIME)
@@ -432,6 +445,20 @@ def _arrival_rate(model: Model, source: Component, case: _Case) -> Fraction | No
     horizon = _horizon(model, length, case)
     arrivals = _arrivals(model, table, case, horizon)
     return None if arrivals is None or horizon <= 0 else arrivals / horizon
+
+
+def _open_share(model: Model, graph: _Graph, source: Component, case: _Case) -> Fraction | None:
+    """The share of the time that a source creates items: 1 without ``opening_hours``; ``None``
+    when it cannot be read, or with two of them (E125)."""
+    hours = graph.schedules.get(source.id, ())
+    if len(hours) != 1:
+        return None if hours else Fraction(1)
+    key = (hours[0].id, id(case))
+    if key not in graph.open_shares:
+        found = _shift_segments(model, hours[0], Fraction(1), case)
+        share = None if found is None else sum((part * units for part, units in found), _NONE)
+        graph.open_shares[key] = case, share
+    return graph.open_shares[key][1]
 
 
 _DAY = Quantity(86_400.0, Dimension.TIME)
@@ -605,6 +632,18 @@ def load_issues(model: Model, ran: _Case | None = None) -> list[Issue]:
 
 
 def _schedule_segments(
+    model: Model, graph: _Graph, target: Component, nominal: Fraction, case: _Case
+) -> list[tuple[Fraction, Fraction]] | None:
+    """``_shift_segments`` of the one schedule on ``target``; under ``opening_hours`` all its
+    units for the share of the time that they are open, and none for the rest (#823)."""
+    schedule = graph.schedules[target.id][0]
+    if schedule.type != OPENING_HOURS:
+        return _shift_segments(model, schedule, nominal, case)
+    share = _open_share(model, graph, target, case)
+    return None if share is None else [(share, nominal), (1 - share, _NONE)]
+
+
+def _shift_segments(
     model: Model, schedule: Component, nominal: Fraction, case: _Case
 ) -> list[tuple[Fraction, Fraction]] | None:
     """The scheduled capacity as (share of the time, capacity) pieces over the first ``period``
@@ -628,7 +667,7 @@ def _schedule_segments(
         assert isinstance(shift, Mapping)
         start = _exact(model, _scalar(shift["start"]), "quantity", case, Dimension.TIME)
         end = _exact(model, _scalar(shift["end"]), "quantity", case, Dimension.TIME)
-        units = _exact(model, _scalar(shift["capacity"]), "integer", case, None)
+        units = _exact(model, _scalar(shift.get("capacity", 1)), "integer", case, None)
         if period is None or start is None or end is None or units is None:
             return None
         if not 0 <= start < end <= period or units < 0:
@@ -637,14 +676,15 @@ def _schedule_segments(
     if period is None or period <= 0:
         return None
     horizon = _horizon(model, period, case)
-    cuts = {e for s, f, _ in spans for e in (s, f) if e < horizon}
-    edges = sorted({Fraction(0), horizon, *cuts})
+    moves: defaultdict[Fraction, Fraction] = defaultdict(Fraction)
+    for start, end, units in spans:
+        moves[start] += units
+        moves[end] -= units
+    edges = sorted({_NONE, horizon, *(at for at in moves if at < horizon)})
+    levels = itertools.accumulate(moves.get(at, _NONE) for at in edges)
     return [
-        (
-            (high - low) / horizon,
-            min(nominal, sum((u for s, f, u in spans if s <= low < f), Fraction(0))),
-        )
-        for low, high in itertools.pairwise(edges)
+        ((high - low) / horizon, min(nominal, level))
+        for (low, high), level in zip(itertools.pairwise(edges), levels, strict=False)
     ]
 
 
@@ -814,7 +854,7 @@ def _mean_on_shift(
         return None
     segments = [(Fraction(1), nominal)]
     if schedules:
-        found = _schedule_segments(model, schedules[0], nominal, case)
+        found = _schedule_segments(model, graph, component, nominal, case)
         if found is None:
             return None
         segments = found
@@ -888,7 +928,7 @@ def _down_weights(shares: Sequence[tuple[Fraction, Fraction]]) -> list[int]:
 
 def _capacity_text(graph: _Graph, component: Component, mean: Fraction) -> str:
     changers = [*graph.schedules.get(component.id, ()), *graph.failures.get(component.id, ())]
-    names = [f"{changer.type} {_quote(changer.id)}" for changer in changers]
+    names = [f"{changer.type.replace('_', ' ')} {_quote(changer.id)}" for changer in changers]
     if "absenteeism" in component.settings:
         names.append("its 'absenteeism'")
     if not names:
@@ -921,12 +961,15 @@ def _learns(model: Model, server: Component, case: _Case) -> bool | None:
 def _shift_units(
     model: Model, graph: _Graph, target: Component, case: _Case
 ) -> tuple[Component, list[Fraction]] | None:
-    """The one schedule on ``target`` and each of its shifts' ``capacity``; ``None`` without
-    one, or when a capacity cannot be read (an error says so)."""
+    """The one schedule on ``target`` and each of its shifts' ``capacity``, the target's own
+    under ``opening_hours``; ``None`` without one, or when a capacity cannot be read (an error
+    says so)."""
     schedules = graph.schedules.get(target.id, ())
     if len(schedules) != 1:
         return None
     shifts = schedules[0].settings["shifts"]
+    if schedules[0].type == OPENING_HOURS:
+        shifts = (target.settings,)
     assert isinstance(shifts, tuple)
     units: list[Fraction] = []
     for shift in shifts:
@@ -947,9 +990,19 @@ def _more_capacity(model: Model, graph: _Graph, component: Component, case: _Cas
     if found is None or capacity is None or max(found[1], default=capacity) > capacity:
         return f"Raise the 'capacity' of {name}"
     schedule = _quote(found[0].id)
+    if found[0].type == OPENING_HOURS:
+        # Longer hours bring more items too where they open a source (#823).
+        feeds = any(
+            graph.by_id[target].type == "source"
+            for target, each in graph.schedules.items()
+            if any(one.id == found[0].id for one in each)
+        )
+        share = _open_share(model, graph, component, case)
+        longer = "" if feeds or share is None or share >= 1 else ", make the opening hours longer"
+        return f"Raise the 'capacity' of {name}{longer}"
     if not found[1]:
         return f"Add a shift to schedule {schedule}"
-    segments = _schedule_segments(model, found[0], capacity, case) or []
+    segments = _schedule_segments(model, graph, component, capacity, case) or []
     off = min(found[1]) > 0 and any(units == 0 for _, units in segments)
     longer = ", make the shifts longer" if off else ""
     if min(found[1]) < capacity:
@@ -1400,7 +1453,7 @@ def _lock_issue(
     index, server, after = keepers[0].index, keepers[0].server, _quote(keepers[0].after.id)
     every = "the pool's one unit is" if given == 1 else f"all {_figures(given, 15)} units are"
     cure = f"give {_quote(pool)} a 'capacity' of {_figures(enough, 15)} or more"
-    if graph.schedules.get(pool):
+    if any(each.type == "schedule" for each in graph.schedules.get(pool, ())):
         cure += ", its shifts too"
     return _issue(
         "W213",

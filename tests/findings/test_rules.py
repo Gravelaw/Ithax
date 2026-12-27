@@ -1747,6 +1747,23 @@ def test_unfinished_does_not_take_a_nights_queue_for_growth(tmp_path: Path) -> N
     assert one_desk(tmp_path / "c", "480 h", "9 min", SHIFT, AGAIN) == "warning"
 
 
+def test_opening_hours_are_read_as_a_schedule_is(tmp_path: Path) -> None:
+    """The same day of 8 h as opening hours of the desk (#823): the queue of the night is no
+    growth, and the capacity is the time that the desk was open."""
+    params = {"targets": ["a_s1"], "hours": [{"start": "0 h", "end": "8 h"}]}
+    day = {"id": "day", "type": "opening_hours", "params": params}
+    assert one_desk(tmp_path / "a", "48 h", "7.5 min", day) == "info"
+    assert one_desk(tmp_path / "b", "48 h", "20 min", day) == "warning"
+
+    def change(document: dict[str, Any]) -> None:
+        document["format_version"] = "0.23"
+        document["components"].append({**day, "params": {**params, "targets": ["weld"]}})
+
+    assert texts(find(*read_run("bottleneck_fires", change)), "bottleneck")[0].startswith(
+        "weld is the bottleneck: busy 90% of the time it was available,"
+    )
+
+
 def test_unfinished_does_not_count_a_batch_that_fills(tmp_path: Path) -> None:
     """Batches of 48, an item every 30 min: 46 or so are inside as the day ends (review)."""
     batch = {"id": "tray", "type": "batch", "params": {"size": 48}}

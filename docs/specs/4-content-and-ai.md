@@ -389,7 +389,7 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 - **`lost_items`** gives no finding in a model with a `batch`, `unbatch` or `assemble`, for the same reason.
   `component` is the block, when one lost them all.
   The 5% is no setting.
-- **`idle_capacity`** is judged among servers; "no `schedule`" means none on the server or on the pool it names.
+- **`idle_capacity`** is judged among servers; "no `schedule`" means none, and no `opening_hours`, on the server or on the pool it names.
   A server with a `failure` is judged and is "idle {idle} of the time it was available".
 - **`pool_use`** (M19, #257) reuses the two utilization thresholds, so `finding_thresholds` keeps its five keys.
   `{servers}` are the servers whose `pool` names it, in model order (a pool no server names ends after "of the time"); a pool a `schedule` changes is "busy {utilization} of the time it was available" and is not judged idle, as `idle_capacity` treats a scheduled server; a pool with `absenteeism` and no schedule has the same words, busy or idle, and is judged for both, since its utilization is over the units that came (#782).

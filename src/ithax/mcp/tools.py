@@ -350,9 +350,10 @@ GET_SCHEMA = ToolSpec(
         "upstream, with 'discard' it drops them; a failure takes one unit of its target and "
         "an item in service resumes with its remaining time after repair (preempt-resume); "
         "a schedule's capacity is 0 outside its listed shifts, and a unit busy when it "
-        "falls finishes its item first; a server with a pool takes its own unit first, "
-        "then one pool unit, and its service starts when it holds both. The whole schema "
-        "names the allowed words: a sense is minimize or maximize; an op is '<=' or '>=', "
+        "falls finishes its item first; opening_hours do the same for every target, and a "
+        "source among them creates items only while open; a server with a pool takes its own "
+        "unit first, then one pool unit, and its service starts when it holds both. The whole "
+        "schema names the allowed words: a sense is minimize or maximize; an op is '<=' or '>=', "
         "and also '==' in an optimization model; a variable's type is continuous, integer "
         "or binary. A search, compactly: parameters "
         '{"tills": {"value": 1, "type": "integer", "min": 1, "max": 5}}, objectives '
@@ -511,7 +512,7 @@ LIST_ENGINES = ToolSpec(
         '[{"name": "highs", "domains": ["optimization"], "component_types": [], ...}, '
         '{"name": "simpy", "domains": ["process"], "component_types": ["source", "server", '
         '"delay", "branch", "queue", "batch", "unbatch", "store", "resource_pool", '
-        '"schedule", "failure", "sink"], "parallel_modes": ["replications"], ...}]'
+        '"schedule", "opening_hours", "failure", "sink"], "parallel_modes": ["replications"], ...}]'
     ),
     calls=_get("/v1/engines"),
 )

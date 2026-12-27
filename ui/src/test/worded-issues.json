@@ -946,7 +946,7 @@
           "severity": "error",
           "component": "night",
           "path": "/components/7/params/target",
-          "message": "The 'target' of 'night' is 'till', which the schedule 'rota' already targets; a server or resource pool may have only one schedule.",
+          "message": "The 'target' of 'night' is 'till', which the schedule 'rota' already targets; a block may have only one schedule or opening hours.",
           "hint": "Combine them into 'rota', or remove 'night'."
         }
       ]
@@ -3685,6 +3685,144 @@
           "path": "/experiments/0/length",
           "message": "The 'length' of experiment 'base' gives results over 1.1574074074074075e+303 d, but the 'arrival_rate' of 'arrivals' repeats every 1.0995370370370369e+303 d: some of its hours count more often than others.",
           "hint": "Give a 'length' that covers whole repeats of it."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "day",
+          "type": "opening_hours",
+          "params": {
+            "targets": ["arrivals", "arrivals"],
+            "hours": [
+              {
+                "start": "8 h",
+                "end": "16 h"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E125",
+          "severity": "error",
+          "component": "day",
+          "path": "/components/7/params/targets/1",
+          "message": "The 'targets' of 'day' name 'arrivals' twice.",
+          "hint": "Remove one of them."
+        },
+        {
+          "code": "W214",
+          "severity": "warning",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' gives results over 8 h, but opening-hours block 'day' repeats every 1 d: some of its hours count more often than others.",
+          "hint": "Set 'length' to 1 d, so that the results cover every hour of it equally often."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "day",
+          "type": "opening_hours",
+          "params": {
+            "targets": ["till"],
+            "hours": [
+              {
+                "start": "8 h",
+                "end": "16 h"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E125",
+          "severity": "error",
+          "component": "day",
+          "path": "/components/7/params/targets/0",
+          "message": "One of the 'targets' of 'day' is 'till', which the schedule 'rota' already targets; a block may have only one schedule or opening hours.",
+          "hint": "Take 'till' out of the 'targets' of one of the two."
+        },
+        {
+          "code": "W214",
+          "severity": "warning",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' gives results over 8 h, but opening-hours block 'day' repeats every 1 d: some of its hours count more often than others.",
+          "hint": "Set 'length' to 1 d, so that the results cover every hour of it equally often."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "day",
+          "type": "opening_hours",
+          "params": {
+            "targets": ["arrivals"],
+            "hours": [
+              {
+                "start": "8 h",
+                "end": "16 h"
+              }
+            ],
+            "period": "7 d"
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W214",
+          "severity": "warning",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' gives results over 8 h, but opening-hours block 'day' repeats every 7 d: some of its hours count more often than others.",
+          "hint": "Set 'length' to 7 d, so that the results cover every hour of it equally often."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "day",
+          "type": "opening_hours",
+          "params": {
+            "targets": ["arrivals"],
+            "period": "8 h",
+            "hours": [
+              {
+                "start": "0 h",
+                "end": "5 h"
+              },
+              {
+                "start": "4 h",
+                "end": "8 h"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E198",
+          "severity": "error",
+          "component": "day",
+          "path": "/components/7/params/hours/1/start",
+          "message": "In the 'hours' setting of 'day', item 2 ('start' 4 h, 'end' 8 h) overlaps item 1 ('start' 0 s, 'end' 5 h); openings must not overlap.",
+          "hint": "Move or shorten one of them, or make them one."
         }
       ]
     },

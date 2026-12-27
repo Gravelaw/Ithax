@@ -11,14 +11,25 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from ithax.model.exact import to_float
+from ithax.model.hours import OPENING_HOURS
 from ithax.model.issues import Issue
 from ithax.model.model import Component, Experiment, Model, ParamRef, SettingValue
 from ithax.model.units import UNIT_SIZES, Dimension, Quantity
 from ithax.model.validation._common import _Case, _exact, _issue, _quote, _scalar, _time_text
 
 #: The list of what repeats and its level, by component type. A schedule's ``shifts`` and
-#: ``period`` are its own settings; a source's are inside its ``arrival_rate``.
-_LEVELS = {"schedule": ("shifts", "capacity"), "source": ("pieces", "rate")}
+#: ``period`` are its own settings; a source's are inside its ``arrival_rate``. Opening hours
+#: have no level: they are open.
+_LEVELS = {
+    "schedule": ("shifts", "capacity"),
+    "source": ("pieces", "rate"),
+    OPENING_HOURS: ("hours", None),
+}
+_WORDS = {
+    "schedule": "schedule",
+    "source": "the 'arrival_rate' of",
+    OPENING_HOURS: "opening-hours block",
+}
 _DAY = Quantity(86_400.0, Dimension.TIME)
 #: The longest time that a hint asks a run to cover so that two different repeats both fit.
 _LONGEST = 366 * Fraction(UNIT_SIZES["d"])
@@ -45,9 +56,9 @@ class _Repeat:
 
 def run_length_issues(model: Model) -> list[Issue]:
     """W214 (#823) for each experiment whose observed time, its ``length`` less its ``warmup``,
-    is not whole periods of each ``schedule`` and each ``arrival_rate`` that changes.
-    Checked with the parameters at their ``value`` and in each of its own scenarios; the first case
-    that fails is named."""
+    is not whole periods of each ``schedule``, ``opening_hours`` and ``arrival_rate`` that
+    changes. Checked with the parameters at their ``value`` and in each of its own scenarios; the
+    first case that fails is named."""
     tables = ((each, _table(each)) for each in model.components)
     repeating = [(each, table) for each, table in tables if table is not None]
     if not repeating:
@@ -68,7 +79,7 @@ def run_length_issues(model: Model) -> list[Issue]:
 
 def _table(component: Component) -> Mapping[str, SettingValue] | None:
     """The settings that say what ``component`` repeats; ``None`` when it repeats nothing."""
-    if component.type == "schedule":
+    if component.type in ("schedule", OPENING_HOURS):
         return component.settings
     table = component.settings.get("arrival_rate") if component.type == "source" else None
     return table if isinstance(table, Mapping) else None
@@ -163,7 +174,6 @@ def _repeat(
 ) -> _Repeat | None:
     """What ``component`` repeats; ``None`` when a value cannot be read or a span does not lie in
     the period (an error says so)."""
-    is_source = component.type == "source"
     entries, level = _LEVELS[component.type]
     period = _exact(model, _scalar(table.get("period", _DAY)), "quantity", case, Dimension.TIME)
     pieces = table[entries]
@@ -175,11 +185,11 @@ def _repeat(
             _exact(model, _scalar(piece[key]), "quantity", case, Dimension.TIME)
             for key in ("start", "end")
         )
-        height = (
-            _exact(model, _scalar(piece[level]), "quantity", case, Dimension.RATE)
-            if is_source
-            else _exact(model, _scalar(piece[level]), "integer", case, None)
-        )
+        height: Fraction | None = Fraction(1)
+        if level == "rate":
+            height = _exact(model, _scalar(piece[level]), "quantity", case, Dimension.RATE)
+        elif level is not None:
+            height = _exact(model, _scalar(piece[level]), "integer", case, None)
         if period is None or start is None or end is None or height is None:
             return None
         if not 0 <= start < end <= period:
@@ -188,6 +198,5 @@ def _repeat(
             spans.append((_seconds(start), _seconds(end), height))
     if period is None or period <= 0:
         return None
-    name = _quote(component.id)
-    words = f"the 'arrival_rate' of {name}" if is_source else f"schedule {name}"
+    words = f"{_WORDS[component.type]} {_quote(component.id)}"
     return _Repeat(words, _seconds(period), tuple(spans))

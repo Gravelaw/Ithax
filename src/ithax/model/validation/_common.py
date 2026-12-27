@@ -53,10 +53,12 @@ RESERVED_SCENARIO_ID = "default"
 _DEFAULT_REASON = "'default' is the id of the scenario an experiment has when it lists no scenarios"
 
 
-# Spec 2 "Block reference", "Targets": a server (or pool) takes at most one of each.
-_ONE_PER_TARGET: dict[str, str] = {
-    "schedule": "a server or resource pool may have only one schedule",
-    "failure": "a server may have only one failure",
+# Spec 2 "Block reference", "Targets": a block takes at most one of each kind, of which a
+# schedule and opening hours are one: (the kind, the setting that names it, the rule).
+_ONE_PER_TARGET: dict[str, tuple[str, str, str]] = {
+    "schedule": ("hours", "target", "a block may have only one schedule or opening hours"),
+    "opening_hours": ("hours", "targets", "a block may have only one schedule or opening hours"),
+    "failure": ("failure", "target", "a server may have only one failure"),
 }
 
 

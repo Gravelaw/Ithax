@@ -15,6 +15,7 @@
       "store",
       "resource_pool",
       "schedule",
+      "opening_hours",
       "failure",
       "sink"
     ],

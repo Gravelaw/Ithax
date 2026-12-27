@@ -942,6 +942,55 @@ function ChoiceField({
   );
 }
 
+/** Several blocks by name, such as those that open at the same hours: a tick for each block of
+ * the model that the setting may name, and for each name it holds that is no such block. */
+function BlocksField({
+  ctx,
+  setting,
+  segments,
+  required,
+}: {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  segments: Segments;
+  required: boolean;
+}) {
+  const busy = useBusy();
+  const value = valueAt(ctx.component.params, segments);
+  const named = Array.isArray(value) ? value.map(shown) : [];
+  const offered = components(ctx.model)
+    .filter(({ id, type }) => setting.refers_to?.includes(type) && id !== ctx.component.id)
+    .map(({ id }) => id);
+  const names = [...new Set([...offered, ...named])];
+  const tick = (name: string, on: boolean) =>
+    write(ctx, segments, (current: unknown) => {
+      const held = Array.isArray(current) ? current.filter((item) => item !== name) : [];
+      return on ? [...held, name] : held;
+    });
+  const issues = [
+    ...(ctx.issues.get(pointer(segments)) ?? []),
+    ...named.flatMap((_, at) => ctx.issues.get(pointer([...segments, at])) ?? []),
+  ];
+  return (
+    <fieldset className="group" {...groupOf(ctx, segments)}>
+      <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
+      <FieldIssues issues={issues} of={groupOf(ctx, segments).id} />
+      {names.length === 0 ? <p className="hint">The model has no block to choose yet.</p> : null}
+      {names.map((name) => (
+        <label key={name} className="tick">
+          <input
+            type="checkbox"
+            checked={named.includes(name)}
+            {...lock(ctx.readOnly, busy)}
+            onChange={(event) => tick(name, event.currentTarget.checked)}
+          />{" "}
+          {name}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** A list of identifiers or values, typed with commas between them. */
 function ListField({
   ctx,
@@ -1286,6 +1335,9 @@ export function SettingField({
     return <ValueField ctx={ctx} setting={setting} segments={segments} required={required} />;
   }
   if (setting.kind === "identifier") {
+    if (setting.many && setting.refers_to) {
+      return <BlocksField ctx={ctx} setting={setting} segments={segments} required={required} />;
+    }
     if (setting.many) {
       const order = setting.name === "routes" ? routeOrder(ctx.component) : null;
       return (

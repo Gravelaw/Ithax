@@ -587,6 +587,7 @@ LATER_MINORS = {
     "shared_capacity": "0.21",
     "crew_and_breakdowns": "0.21",
     "overloaded_day": "0.23",
+    "opening_hours": "0.23",
 }
 
 

@@ -25,6 +25,7 @@ SPEC_2_TYPES = {
     "store",
     "resource_pool",
     "schedule",
+    "opening_hours",
     "failure",
     "sink",
 }

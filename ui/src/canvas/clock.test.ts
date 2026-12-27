@@ -41,6 +41,8 @@ describe("clockAt", () => {
     const table = { arrival_rate: { period: "24 h", pieces: [{}] } };
     const source = { id: "calls", type: "source", params: table };
     expect(clockAt(source, ["arrival_rate", "pieces", 0, "end"])?.example).toBe("8:00");
+    const day = { id: "day", type: "opening_hours", params: { hours: [{}] } };
+    expect(clockAt(day, ["hours", 0, "start"])?.example).toBe("8:00");
     expect(clockAt(source, ["arrival_rate", "period"])).toBeNull();
     expect(clockAt(rota(), ["shifts", 0, "capacity"])).toBeNull();
     expect(clockAt(rota(), ["start"])).toBeNull();

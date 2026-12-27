@@ -1003,6 +1003,61 @@
     "metrics": [],
     "metrics_if": {}
   },
+  "opening_hours": {
+    "type": "opening_hours",
+    "domain": "process",
+    "engine": "simpy",
+    "description": "Opens and closes several blocks at the same hours: outside them a source creates no items and a server or pool starts no work.",
+    "inputs": [],
+    "outputs": [],
+    "outputs_from": null,
+    "inputs_from": null,
+    "metrics_from": null,
+    "settings": [
+      {
+        "name": "targets",
+        "kind": "identifier",
+        "required": true,
+        "many": true,
+        "refers_to": ["source", "server", "resource_pool"],
+        "min_items": 1
+      },
+      {
+        "name": "hours",
+        "kind": "object",
+        "required": true,
+        "many": true,
+        "fields": [
+          {
+            "name": "start",
+            "kind": "quantity",
+            "required": true,
+            "dimension": "time",
+            "minimum": 0
+          },
+          {
+            "name": "end",
+            "kind": "quantity",
+            "required": true,
+            "dimension": "time",
+            "minimum": 0
+          }
+        ],
+        "min_items": 1
+      },
+      {
+        "name": "period",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0,
+        "exclusive_minimum": true,
+        "default": "86400 s"
+      }
+    ],
+    "metrics": [],
+    "metrics_if": {}
+  },
   "failure": {
     "type": "failure",
     "domain": "process",
