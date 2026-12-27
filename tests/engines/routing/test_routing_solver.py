@@ -401,12 +401,11 @@ def test_with_a_plan_the_searches_that_follow_may_use_all_the_time(
         begin(until, last=last)
 
     monkeypatch.setattr(_Until, "start", start)
-    # Few stops can always be counted finely enough, so this counts 30 as few.
-    monkeypatch.setattr(solver, "FEW", 30)
     monkeypatch.setattr(solver, "AGAIN", 2)
-    assert solve(nearly_two_in_a_shift(), patience=300).plan is not None
-    # The rule begins one of its own; the first search finds none, and all after it may run on.
-    assert waits == [False, True, False, False, False]
+    problem = random_problem(Random(1))
+    assert not whole(problem).firm and solve(problem).plan is not None
+    # The rule begins one of its own first; without the plan the last two would wait as well.
+    assert waits == [False, True, False, False]
 
 
 @pytest.mark.parametrize("day", [0, 5, 59])
