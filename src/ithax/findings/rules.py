@@ -977,7 +977,13 @@ PROVEN = "no other plan within these limits does better, for the rules as entere
 WIDE_GAP = 0.5
 
 
-def _plan_answer(summary: Mapping[str, Any], key: KeyMeasure | None) -> list[Finding]:
+def _has_goals(model: Model) -> bool:
+    """Whether the plan has other goals beside the one that its result is of (#596): the
+    status and the goal's value are of the first goal alone, and its trade-off has the rest."""
+    return model.program is not None and model.program.trade_off is not None
+
+
+def _plan_answer(summary: Mapping[str, Any], model: Model, key: KeyMeasure | None) -> list[Finding]:
     """What a plan answers, in its template's words; without them its result says it."""
     if key is None or summary["status"] not in ("optimal", "feasible"):
         return []
@@ -989,10 +995,12 @@ def _plan_answer(summary: Mapping[str, Any], key: KeyMeasure | None) -> list[Fin
         noise = noise_among(variables.values())
     if value is None or value < -noise:  # "earns £-50": the words are for a gain or a cost
         return []
-    proven = summary["status"] == "optimal"
-    text = key.words.replace(BLANK, plan_number(value, noise)) + (
-        f" N{PROVEN[1:]}" if proven else " It is not proven the best."
-    )
+    said = f" N{PROVEN[1:]}"
+    if summary["status"] != "optimal":
+        said = " It is not proven the best."
+    elif _has_goals(model):
+        said = " It is the best for the first goal alone."
+    text = key.words.replace(BLANK, plan_number(value, noise)) + said
     return [Finding("answer", "info", None, None, text, {key.metric: value})]
 
 
@@ -1223,15 +1231,19 @@ def _stopped_text(gap: object) -> str:
     )
 
 
-def _plan_text(status: str, objective: float, noise: float, gap: object) -> str:
+def _plan_text(summary: Mapping[str, Any], noise: float, *, has_goals: bool) -> str:
     """The headline: the goal's value and whether it is proven, in one sentence with no ids
     (#693). The interface shows it alone, and the sentences after it under Findings."""
-    goal = plan_number(objective, noise)
-    if status != "feasible":
+    goal, gap = plan_number(summary["objective"], noise), summary.get("gap")
+    alone = " for the first goal alone" if has_goals else ""
+    if summary["status"] != "feasible" and has_goals:
+        shows = "the trade-off shows what the other goals cost"
+        return f"The best plan{alone} reaches a goal of {goal}; {shows}."
+    if summary["status"] != "feasible":
         return f"The best plan reaches a goal of {goal}; {PROVEN}"
     if isinstance(gap, int | float) and gap > WIDE_GAP:
-        return f"Good plan found, not proven: it reaches a goal of {goal}."
-    return f"The plan found reaches a goal of {goal}, not proven the best."
+        return f"Good plan found{alone}, not proven: it reaches a goal of {goal}."
+    return f"The plan found{alone} reaches a goal of {goal}, not proven the best."
 
 
 #: The most decisions a plan's result gives the values of (#595); more are in its table.
@@ -1296,7 +1308,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     if constraints:
         shares.append(_count_text(len(tight), len(constraints), "limit", "fully used"))
     noise_of_goal = goal_noise(ordered.values())
-    text = _plan_text(status, summary["objective"], noise_of_goal, summary.get("gap")) + listed
+    text = _plan_text(summary, noise_of_goal, has_goals=_has_goals(model)) + listed
     if shares:
         text += f" {', and '.join(shares)}."
     evidence: dict[str, JsonValue] = {
@@ -1343,7 +1355,7 @@ def find(
     was made from. ``summary`` is read, never changed."""
     found: list[Finding] = []
     if model.program is not None:
-        return _plan_answer(summary, key_measure) + _program_result(summary, model)
+        return _plan_answer(summary, model, key_measure) + _program_result(summary, model)
     if solved_once(model):  # what its answer holds is its domain's
         return []
     found += _sketch_preview(summary)

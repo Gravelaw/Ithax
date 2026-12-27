@@ -3398,6 +3398,21 @@
           "hint": "No engine solves it together with a 'trade_off' of several objectives yet: remove one of them."
         }
       ]
+    },
+    {
+      "base": "process",
+      "set": {},
+      "remove": ["/components/3/params/order_quantity"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "shelf",
+          "path": "/components/3/params/order_quantity",
+          "message": "Component 'shelf' is missing the required setting 'order_quantity', or 'order_up_to' in its place.",
+          "hint": "Add 'order_quantity' to the 'params' of 'shelf'."
+        }
+      ]
     }
   ]
 }

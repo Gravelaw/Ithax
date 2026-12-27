@@ -154,7 +154,8 @@ function BlockPanel({
   }
   const ofId = issues.filter(({ path }) => /^\/components\/\d+\/id$/.test(path));
   const { rest, claiming } = useUnclaimed(issues);
-  const ctx: FieldContext = { model, component, issues: byField, readOnly, actions };
+  const settings = type?.kind === "ok" ? type.data.settings : [];
+  const ctx: FieldContext = { model, component, issues: byField, readOnly, actions, settings };
   const ports = portsOf(component, own(types, component.type));
   const targets = inputPorts(model, types);
 

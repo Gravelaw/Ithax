@@ -88,8 +88,8 @@ test("Details holds its errors, its table keeps words whole, and Undo keeps its 
   await page.locator('.react-flow__node[data-id="till"]').click();
   await page.getByRole("combobox", { name: "Distribution" }).first().selectOption("weibull");
   await expect(page.locator("#run-reason")).toContainText("Fix");
-  await expect(panel.locator(".issue").first()).toBeVisible();
-  await holds(panel.locator(".issues").first());
+  await expect(panel.locator(".field-issue").first()).toBeVisible();
+  await holds(panel.locator(".field-issues").first());
   expect((await undo.boundingBox())?.x).toBeCloseTo(before?.x ?? 0, 0);
 });
 

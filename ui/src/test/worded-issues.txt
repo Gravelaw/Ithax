@@ -484,3 +484,6 @@ E523 /objective/expression
 E523 /objective/expression
   service: HiGHS does not solve a nonlinear 'expression'.
   screen:  No solver in Ithax can take a formula together with several goals yet. Take one of them out of the model.
+E122 /components/3/params/order_quantity
+  service: Component 'shelf' is missing the required setting 'order_quantity', or 'order_up_to' in its place.
+  screen:  Say how much shelf orders: give an Order quantity, or an Order up to.

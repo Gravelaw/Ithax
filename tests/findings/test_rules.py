@@ -23,9 +23,11 @@ from findings_support import Run, read_run
 from ithax.engines.optimize.adapter import ALTERNATE_OPTIMA, HighsAdapter
 from ithax.engines.process.adapter import ProcessAdapter
 from ithax.findings import (
+    BLANK,
     DEFAULT_THRESHOLDS,
     RULES,
     Finding,
+    KeyMeasure,
     Thresholds,
     find,
     n_required,
@@ -1309,6 +1311,34 @@ def test_a_plan_far_from_proven_gives_no_percentage(gap: float) -> None:
         " The solve stopped at its limit, too early to say how near the best plan is."
     )
     assert "%" not in found.text and found.evidence["gap"] == gap
+
+
+def test_a_plan_with_several_goals_is_the_best_for_the_first_alone() -> None:
+    # #596: its status and value are of the first goal, and the trade-off has better ones for
+    # the others, so "no other plan does better" would be untrue.
+    path = Path(__file__).parents[2] / "benchmarks" / "trade_off" / "model.json"
+    model = load_document(json.loads(path.read_text("utf-8"))).model
+    assert model is not None
+    summary = read_run("optimization_result_program")[0]
+
+    def said() -> list[str]:
+        key = KeyMeasure("objective", f"It costs {BLANK}.")
+        return [item.text for item in find(summary, model, key_measure=key)]
+
+    answer, result = said()
+    assert answer == "It costs 2,200. It is the best for the first goal alone."
+    assert result.startswith(
+        "The best plan for the first goal alone reaches a goal of 2,200; the trade-off shows "
+        "what the other goals cost. "
+    )
+    summary.update({"status": "feasible", "gap": 0.01})
+    assert said()[1].startswith(
+        "The plan found for the first goal alone reaches a goal of 2,200, not proven the best. "
+    )
+    summary["gap"] = 24.2
+    assert said()[1].startswith(
+        "Good plan found for the first goal alone, not proven: it reaches a goal of 2,200. "
+    )
 
 
 def test_a_feasible_answer_without_a_gap_says_so() -> None:

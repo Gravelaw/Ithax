@@ -51,6 +51,13 @@ export const ONE_OF_TWO: ReadonlyMap<string, { other: string; ask: (id: string) 
         ask: (id) => `Say when ${id} orders: give a Reorder point, or an Order up to.`,
       },
     ],
+    [
+      "order_quantity",
+      {
+        other: "order_up_to",
+        ask: (id) => `Say how much ${id} orders: give an Order quantity, or an Order up to.`,
+      },
+    ],
   ]);
 
 const UNITS: Readonly<Record<string, string>> = {
