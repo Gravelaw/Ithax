@@ -12,7 +12,7 @@ import { LOST_CONTACT } from "../components/ServiceProblem";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { drawn, fitted, node, settled } from "../test/canvas";
 import { coffeeShop, emptyModel, ModelService, PID } from "../test/fakeModel";
-import { FakeService, SETTINGS } from "../test/fakes";
+import { FakeService, issue, SETTINGS } from "../test/fakes";
 import { aRun, lineSummary } from "../test/runs";
 import { CanvasScreen, runBlocked, WAIT } from "./CanvasScreen";
 import { SPREAD } from "./notations/process/places";
@@ -735,6 +735,10 @@ describe("validation and Run", () => {
     expect(
       screen.getByText("Give capacity of server_1 a value.", { selector: ".field-issue *" }),
     ).toBeVisible();
+    // Once there, and not again at the top of the panel (issue 596).
+    expect(screen.getByRole("complementary", { name: /settings$/ })).toHaveTextContent(
+      /^(?:(?!Give capacity).)*Give capacity(?:(?!Give capacity).)*$/s,
+    );
     await user.click(run);
     expect(sentEdits(fake)).toHaveLength(1);
   });
@@ -1268,6 +1272,36 @@ describe("the properties panel", () => {
     await waitFor(() => expect(node("kit").querySelectorAll(".port.target")).toHaveLength(1));
   });
 
+  it("opens on the settings, and lists above them only what no field shows (issue 596)", async () => {
+    const model = coffeeShop();
+    model.components?.push({ id: "shelf", type: "store", params: {}, ui: { x: 0, y: 200 } });
+    const at = (model.components?.length ?? 0) - 1;
+    const validate = () => [
+      issue("E122", "Missing.", `/components/${at}/params/order_quantity`),
+      issue("E131", "The 'out' port of 'shelf' is not connected.", `/components/${at}`),
+    ];
+    const { user } = renderCanvas({ model, validate });
+    await screen.findAllByText(/^2 errors/);
+    await select(user, "shelf");
+    const panel = screen.getByRole("complementary", { name: /settings$/ });
+    const quantity = await within(panel).findByRole("textbox", {
+      name: "Order quantity (or Order up to: one is needed)",
+    });
+    expect(
+      within(panel).getByRole("textbox", {
+        name: "Order up to (or Reorder point with Order quantity: one is needed)",
+      }),
+    ).toBeVisible();
+    const headings = within(panel)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual(["Settings", "Connections", "Name and place"]);
+    const listed = panel.querySelector(".issues");
+    expect(listed).toHaveTextContent(/^shelf leads nowhere/);
+    expect(listed).not.toHaveTextContent("orders");
+    expect(quantity.closest(".panel-field")).toHaveTextContent(/Say how much shelf orders/);
+  });
+
   // Review of PR #373: an object with fixed fields (`arrival_rate`) has a field per key.
   it("edits a source's arrival rate, its period and its pieces, field by field", {
     timeout: 20_000,
@@ -1276,7 +1310,9 @@ describe("the properties panel", () => {
     model.components?.push({ id: "rush", type: "source", params: {}, ui: { x: 0, y: 200 } });
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "rush");
-    const group = screen.getByRole("group", { name: "Arrival rate (optional)" });
+    const group = screen.getByRole("group", {
+      name: "Arrival rate (or Interarrival: one is needed)",
+    });
     // Issue 424: one piece is "Piece 1"; the period's default, with no period set, in the
     // largest unit it reaches.
     expect(within(group).getByText("Default: 1 d")).toBeVisible();

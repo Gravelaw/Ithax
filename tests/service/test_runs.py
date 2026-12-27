@@ -283,7 +283,8 @@ def test_an_optimization_model_runs_without_a_body_and_has_no_tables(
     assert finding["evidence"]["variables"] == {"chairs": 24.0, "tables": 14.0}
     assert finding["rule"] == "optimization_result"
     assert finding["text"] == (
-        "The best plan reaches a goal of 2,200 (status: optimal). It sets chairs to 24 and "
+        "The best plan reaches a goal of 2,200; no other plan within "
+        "these limits does better, for the rules as entered. It sets chairs to 24 and "
         "tables to 14. 2 of 2 limits are fully used."
     )
     assert summary["issues"] == []

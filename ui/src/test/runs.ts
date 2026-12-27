@@ -212,7 +212,7 @@ export const PLAN_FINDINGS: Finding[] = [
     severity: "info",
     component: null,
     scenario: null,
-    text: "The best plan reaches a goal of 1,040,444.375 (status: optimal). 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
+    text: "The best plan reaches a goal of 1,040,444.375; no other plan within these limits does better, for the rules as entered. 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
     evidence: {},
   },
 ];
