@@ -19,11 +19,30 @@ const LINE_ROWS = 1_000_000;
 /** Of two values on one axis, the smaller looks flat where it is this many times smaller. */
 const LOOKS_FLAT = 50;
 
+/** One of them: its measure, and what a reader calls it. */
+export interface State {
+  measure: string;
+  name: string;
+}
+
+/** The repeat runs of a run's options: those of its table, or as many as its `summary` says were
+ * asked for where that table is refused. */
+function runsOf(summary: Summary, replications: readonly TableRow[] | null): number {
+  if (replications !== null) {
+    return new Set(replications.map((row) => `${row.replication} ${row.scenario}`)).size;
+  }
+  const { replications: asked } = summary;
+  return scenariosOf(summary).length * (typeof asked === "number" ? asked : 1);
+}
+
 /** How many points of each repeat run's line are asked for, of each of a chart's `values`: fewer
  * when there are many runs. */
-export function linePoints(replications: readonly TableRow[] | null, values = 1): number {
-  const runs = new Set(replications?.map((row) => `${row.replication} ${row.scenario}`));
-  const lines = Math.max(1, runs.size) * values;
+export function linePoints(
+  summary: Summary,
+  replications: readonly TableRow[] | null,
+  values = 1,
+): number {
+  const lines = Math.max(1, runsOf(summary, replications)) * values;
   return Math.max(2, Math.min(LINE_POINTS, Math.floor(LINE_ROWS / lines)));
 }
 
@@ -44,12 +63,21 @@ export function mayHaveStates(summary: Summary): boolean {
   );
 }
 
-/** The measures of the states of the model that ran; none where there is no second to set beside
- * the first, which "Over time" shows. */
-export function statesOf(model: Model): string[] {
+/** The states of the model that ran; none where there is no second to set beside the first, which
+ * "Over time" shows. A stock is called by its id, "body", and a population's state by itself,
+ * "infected", or as "people infected" where the model has another population. */
+export function statesOf(model: Model): State[] {
   const of = notationOf(model.domain).states;
-  const found = of === undefined ? [] : components(model).flatMap(of);
-  return found.length > 1 ? found : [];
+  if (of === undefined) return [];
+  const each = components(model).map((component) => ({ id: component.id, found: of(component) }));
+  const having = each.filter(({ found }) => found.length > 0);
+  const states = having.flatMap(({ id, found }) =>
+    found.map(({ measure, state }) => {
+      if (state === null) return { measure, name: id };
+      return { measure, name: having.length === 1 ? state : `${id} ${state}` };
+    }),
+  );
+  return states.length > 1 ? states : [];
 }
 
 /** The rows of `states`, one read after another, as the service reads few tables at a time; the
@@ -58,12 +86,12 @@ export function statesOf(model: Model): string[] {
 export async function readStates(
   client: ApiClient,
   rid: string,
-  states: readonly string[],
+  states: readonly State[],
   points: number,
   isOpen: () => boolean = () => true,
 ): Promise<ApiResult<TableRow[]>> {
   const data: TableRow[] = [];
-  for (const metric of states) {
+  for (const { measure: metric } of states) {
     if (!isOpen()) break;
     const part = await client.getTable(rid, "timeseries", { metric, points: points + 1 });
     if (part.kind !== "ok") return part;
@@ -72,24 +100,9 @@ export async function readStates(
   return { kind: "ok", status: 200, data };
 }
 
-/** "body" of `body.value`, and "infected" of `people.infected` where all are of one population. */
-function stateNames(states: readonly string[]): Map<string, string> {
-  const split = states.map((state) => {
-    const dot = state.indexOf(".");
-    return { state, component: state.slice(0, dot), value: state.slice(dot + 1) };
-  });
-  const isOne = new Set(split.map(({ component }) => component)).size === 1;
-  return new Map(
-    split.map(({ state, component, value }) => {
-      if (value === "value") return [state, component];
-      return [state, isOne ? value : `${component} ${value}`];
-    }),
-  );
-}
-
 /** "susceptible, infected and recovered over time". */
-export function statesTitle(states: readonly string[]): string {
-  const names = [...stateNames(states).values()];
+export function statesTitle(states: readonly State[]): string {
+  const names = states.map(({ name }) => name);
   const last = names.pop() ?? "";
   return `${names.length === 0 ? last : `${names.join(", ")} and ${last}`} over time`;
 }
@@ -97,10 +110,10 @@ export function statesTitle(states: readonly string[]): string {
 /** The average of each of `states` over the repeat runs of `option`, a line each. */
 export function statesOverTime(
   rows: readonly TableRow[],
-  states: readonly string[],
+  states: readonly State[],
   option: string,
 ): OverTime {
-  const names = stateNames(states);
+  const names = new Map(states.map(({ measure, name }) => [measure, name]));
   const metric = "states";
   const named = rows.flatMap((row) => {
     const name = typeof row.metric === "string" ? names.get(row.metric) : undefined;
@@ -116,7 +129,7 @@ export function statesOverTime(
 export function statesCaption(
   data: OverTime,
   points: number,
-  all: readonly string[],
+  all: readonly State[],
   where = '"Over time"',
 ): string {
   const said = [timesCaption(data, points)];

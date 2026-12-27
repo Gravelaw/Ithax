@@ -71,7 +71,7 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
   }
   if (states.length > 0) {
     const rows = read?.kind === "ok" ? read.data : null;
-    const points = linePoints(rows, Math.min(states.length, MOST_STATES));
+    const points = linePoints(summary, rows, Math.min(states.length, MOST_STATES));
     const told = await readStates(client, run.run_id, states.slice(0, MOST_STATES), points);
     if (told.kind === "ok") {
       charts.unshift(...statesCharts(told.data, states, points, scenariosOf(summary)));

@@ -43,8 +43,9 @@ export interface Notation {
   /** Whether `model.<measure>` names a measure of the whole model, not of a block `model`. */
   wholeModelMeasures: boolean;
   /** The measures over time that a component adds to what the model is about, for the chart that
-   * opens its results (issue 595). */
-  states?: (component: Component) => string[];
+   * opens its results, each with the state of the component it counts, or `null` where it is the
+   * component's own value (issue 595). */
+  states?: (component: Component) => { measure: string; state: string | null }[];
 }
 
 const GOALS = ["objectives", "constraints"] as const;
@@ -110,7 +111,7 @@ export const NOTATIONS: readonly Notation[] = [
     goals: GOALS,
     hasTimeUnit: true,
     nouns: ITEM_NOUNS,
-    states: ({ id, type }) => (type === "stock" ? [`${id}.value`] : []),
+    states: ({ id, type }) => (type === "stock" ? [{ measure: `${id}.value`, state: null }] : []),
   },
   {
     ...shared,
@@ -125,7 +126,9 @@ export const NOTATIONS: readonly Notation[] = [
     states: ({ id, type, params }) => {
       const states = type === "population" ? own(params, "states") : null;
       if (!Array.isArray(states)) return [];
-      return states.flatMap((state) => (typeof state === "string" ? [`${id}.${state}`] : []));
+      return states.flatMap((state) =>
+        typeof state === "string" ? [{ measure: `${id}.${state}`, state }] : [],
+      );
     },
   },
   {

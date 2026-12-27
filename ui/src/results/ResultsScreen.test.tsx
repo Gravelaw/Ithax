@@ -1249,10 +1249,11 @@ describe("the values over time", () => {
   it("asks for fewer points of each of many repeat runs", () => {
     const runs = (count: number) =>
       Array.from({ length: count }, (_, replication) => ({ scenario: "a", replication }));
-    expect(linePoints(null)).toBe(400);
-    expect(linePoints(runs(30))).toBe(400);
-    expect(linePoints(runs(20_000))).toBe(50);
-    expect(linePoints(runs(600_000))).toBe(2);
+    const summary = { scenarios: { a: {} } } as unknown as Summary;
+    expect(linePoints(summary, null)).toBe(400);
+    expect(linePoints(summary, runs(30))).toBe(400);
+    expect(linePoints(summary, runs(20_000))).toBe(50);
+    expect(linePoints(summary, runs(600_000))).toBe(2);
   });
 });
 

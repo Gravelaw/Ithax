@@ -24,7 +24,7 @@ import { type Units, unitsOf } from "./measureUnits";
 import { KEY_MEASURES } from "./report";
 import { FIRST_PAGE_OPTIONS } from "./reportInputs";
 import { stripOf, stripOption } from "./runCharts";
-import { MOST_STATES, statesCaption, statesOverTime, statesTitle } from "./states";
+import { MOST_STATES, type State, statesCaption, statesOverTime, statesTitle } from "./states";
 import {
   isPlan,
   isSimulation,
@@ -98,7 +98,7 @@ const ON_PAGE = '"Over time" on the Results page';
 /** The states of a model that runs in steps, a chart for each of the first options. */
 export function statesCharts(
   rows: readonly TableRow[],
-  states: readonly string[],
+  states: readonly State[],
   points: number,
   options: readonly Scenario[],
 ): ReportChart[] {

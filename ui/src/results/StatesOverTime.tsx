@@ -15,6 +15,7 @@ import {
   MOST_STATES,
   mayHaveStates,
   readStates,
+  type State,
   statesCaption,
   statesOf,
   statesOverTime,
@@ -75,15 +76,15 @@ function States({
   replications,
   isReady,
   all,
-}: Props & { all: readonly string[] }) {
+}: Props & { all: readonly State[] }) {
   const drawn = useMemo(() => all.slice(0, MOST_STATES), [all]);
   const options = useMemo(() => scenariosOf(summary).map(({ id }) => id), [summary]);
   const [picked, setPicked] = useState("");
   const option = options.includes(picked) ? picked : (options[0] ?? "");
   const [read, setRead] = useState<ApiResult<TableRow[]> | null>(null);
   const points = useMemo(
-    () => linePoints(replications, drawn.length),
-    [replications, drawn.length],
+    () => linePoints(summary, replications, drawn.length),
+    [summary, replications, drawn.length],
   );
   useEffect(() => {
     if (!isReady || read !== null) return;

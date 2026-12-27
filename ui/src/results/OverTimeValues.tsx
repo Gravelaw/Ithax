@@ -3,7 +3,7 @@
  */
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { TablePart, TableRow } from "../api/types";
+import type { Summary, TablePart, TableRow } from "../api/types";
 import { Chart } from "../charts/Chart";
 import { useRowLight } from "../charts/RowLight";
 import { ServiceProblem } from "../components/ServiceProblem";
@@ -29,11 +29,13 @@ function namesPart(replications: readonly TableRow[] | null): TablePart {
 export function OverTimeValues({
   client,
   rid,
+  summary,
   replications,
   isReady,
 }: {
   client: ApiClient;
   rid: string;
+  summary: Summary;
   replications: readonly TableRow[] | null;
   /** Whether `replications` were read, or refused: they tell which values to ask for. */
   isReady: boolean;
@@ -44,7 +46,7 @@ export function OverTimeValues({
   const [refused, setRefused] = useState<ApiResult<TableRow[]> | null>(null);
   const metrics = useMemo(() => timeseriesMetrics(dataOf(names) ?? []), [names]);
   const metric = metrics.includes(picked) ? picked : (metrics[0] ?? "");
-  const points = useMemo(() => linePoints(replications), [replications]);
+  const points = useMemo(() => linePoints(summary, replications), [summary, replications]);
   const missing = metric !== "" && read[metric] === undefined && refused === null;
 
   useEffect(() => {

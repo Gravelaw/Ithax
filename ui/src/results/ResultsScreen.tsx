@@ -503,6 +503,7 @@ function Shown({
           <OverTimeValues
             client={client}
             rid={rid}
+            summary={summary}
             replications={replications}
             isReady={repeats !== null}
           />
