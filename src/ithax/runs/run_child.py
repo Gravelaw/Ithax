@@ -40,7 +40,14 @@ from ithax.runs.channel import receive_task, send
 from ithax.runs.groups import lead_group
 from ithax.runs.reports import Report, progress_report
 from ithax.runs.summary import build_summary
-from ithax.runs.tables import SUMMARY_FILE, TABLES_FOLDER, write_summary, write_tables
+from ithax.runs.tables import (
+    MAX_SUMMARY_BYTES,
+    SUMMARY_FILE,
+    TABLES_FOLDER,
+    SummaryTooLarge,
+    write_summary,
+    write_tables,
+)
 from ithax.runs.worker import WatchedToken, parent_alive, release_interrupts
 
 __all__ = [
@@ -149,6 +156,17 @@ def _run_task(steps: Steps, task: RunTask, token: CancelToken, connection: Conne
             discard_held(task.folder, HELD_PARTIAL)
 
 
+#: What a run ends with whose results could not be opened again (#1104).
+_TOO_MANY_RESULTS = Issue(
+    code="E192",
+    component=None,
+    path="",
+    message=f"The run's results hold more than {MAX_SUMMARY_BYTES // 2**20} MiB or too many "
+    "values, more than can be opened again, so they were not kept.",
+    hint="Run fewer scenarios at a time, or make the model smaller.",
+)
+
+
 def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
     """Every step in turn, none after a cancel but keeping what had finished; how it ended."""
 
@@ -175,6 +193,8 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
                 hold_results(task.folder / HELD_RESULTS, results, summary)
     except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
         return Report("issue", text=traceback.format_exc(), step=step, issue=stopped.issue)
+    except SummaryTooLarge:
+        return Report("issue", text=traceback.format_exc(), step=step, issue=_TOO_MANY_RESULTS)
     except Exception:
         return Report("error", text=traceback.format_exc(), step=step)
     return Report("finished", text=_keep_finished(task, adapter) if token.is_set() else "")

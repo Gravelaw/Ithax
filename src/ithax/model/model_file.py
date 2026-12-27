@@ -16,12 +16,13 @@ from pathlib import Path
 
 from ithax.files import open_read
 from ithax.model.issues import Issue
-from ithax.strict_json import encode_json, json_text
+from ithax.strict_json import TooMuchJSON, encode_json, json_text
 
 __all__ = [
     "MAX_MODEL_BYTES",
     "ModelFileTooLarge",
     "member_file",
+    "model_bytes",
     "read_model_file",
     "too_large_to_write",
 ]
@@ -47,8 +48,20 @@ def read_model_file(path: Path) -> bytes:
 def too_large_to_write(data: bytes) -> Issue | None:
     """The E100 issue of ``data``, a model as it would be written, when it is over
     the limit."""
-    if len(data) <= MAX_MODEL_BYTES:
-        return None
+    return None if len(data) <= MAX_MODEL_BYTES else too_large()
+
+
+def model_bytes(document: object) -> bytes | Issue:
+    """The ``model.json`` of ``document``, indented, or the E100 issue when it would be over
+    the limit, found without making the whole of it (#1104)."""
+    try:
+        return encode_json(document, MAX_MODEL_BYTES)
+    except TooMuchJSON:
+        return too_large()
+
+
+def too_large() -> Issue:
+    """The E100 issue of a model over the limit."""
     return Issue(
         code="E100",
         component=None,
@@ -63,7 +76,8 @@ def too_large_to_write(data: bytes) -> Issue | None:
 def member_file(document: object) -> bytes | Issue:
     """The ``model.json`` of a chain's member: indented as every other, or without spaces
     when only that is within the limit; the E100 issue when neither is."""
-    data = encode_json(document)
-    if too_large_to_write(data) is not None:
-        data = (json_text(document, compact=True) + "\n").encode("utf-8")
-    return too_large_to_write(data) or data
+    data = model_bytes(document)
+    if isinstance(data, bytes):
+        return data
+    line = (json_text(document, compact=True) + "\n").encode("utf-8")
+    return too_large_to_write(line) or line

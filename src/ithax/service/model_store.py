@@ -52,8 +52,8 @@ from ithax.model.model import Model
 from ithax.model.model_file import (
     MAX_MODEL_BYTES,
     ModelFileTooLarge,
+    model_bytes,
     read_model_file,
-    too_large_to_write,
 )
 from ithax.model.new_step import fit_new_step
 from ithax.model.schema import schema_pass
@@ -71,7 +71,7 @@ from ithax.service.projects_store import (
     sha256,
     write_json,
 )
-from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, parse_json, too_deep
+from ithax.strict_json import MAX_DEPTH, MAX_WHOLE, json_text, parse_json, too_deep
 
 __all__ = [
     "CONFLICT",
@@ -120,14 +120,15 @@ class Written:
         }
 
 
-def admit(document: object) -> bytes | Issue:
-    """The admission gate: the bytes ``model.json`` would hold for ``document``, or an
+def admit(document: object) -> Issue | None:
+    """The admission gate: ``None`` for a ``document`` that ``model.json`` can hold, or an
     E100 issue: the model nests deeper than ``MAX_DEPTH`` (#290), or a value stops it from
     being written (a number JSON cannot hold, or text that is not valid Unicode). Such a
     file cannot be read unambiguously, so spec 1 makes it a schema-pass issue; the issue
     never quotes the value. Every saved model passes here, so a model the store accepts is
     one it can read back (review of PR #302: an edit can land deeper than its request). The
-    size is not judged here, since a file being read passes here too: ``writable``."""
+    size is not judged here, since a file being read passes here too: ``writable``. Nor is it
+    indented, since a small and deep one takes gigabytes so (#1104)."""
     if too_deep(document):
         return Issue(
             code="E100",
@@ -139,8 +140,8 @@ def admit(document: object) -> bytes | Issue:
             "counting the top-level object as level 1.",
         )
     try:
-        data = encode_json(document)
-    except ValueError:
+        json_text(document, compact=True).encode("utf-8")
+    except (TypeError, ValueError):
         place = first_unstorable(document) or ""
         where = f"at '{place}'" if place else "in the model"
         return Issue(
@@ -152,14 +153,13 @@ def admit(document: object) -> bytes | Issue:
             hint="Write numbers a 64-bit float can hold (below about 1.8e308) and text "
             "that is valid Unicode.",
         )
-    return data
+    return None
 
 
 def writable(document: object) -> bytes | Issue:
-    """``admit`` for a model about to be saved: E100 too when its bytes would be more than a
-    ``model.json`` may hold (#564)."""
-    data = admit(document)
-    return data if isinstance(data, Issue) else too_large_to_write(data) or data
+    """The bytes of ``model.json`` for a model about to be saved; the E100 issue of ``admit``,
+    or that they would be more than the file may hold (#564)."""
+    return admit(document) or model_bytes(document)
 
 
 def _folder_error(message: str, issues: Sequence[Issue] = ()) -> ServiceError:
@@ -314,7 +314,7 @@ class ModelStore:
         """Whether ``folder``'s ``model.json`` is a model file that could be shown. Its issues
         are left to the use that shows them, which has one list for them (``issue_limit``)."""
         try:
-            return not isinstance(admit(cls._parse(cls._raw(folder))), Issue)
+            return admit(cls._parse(cls._raw(folder))) is None
         except (ServiceError, ValueError):
             return False
 
@@ -372,12 +372,12 @@ class ModelStore:
                 "model to replace it.",
                 load_text(raw, engines=()).issues,
             ) from None
-        admitted = admit(document)
-        if isinstance(admitted, Issue):
+        refused = admit(document)
+        if refused is not None:
             raise _folder_error(
                 f"The {MODEL_FILE} in '{folder}' cannot be stored as it is; write a whole "
                 "model to replace it.",
-                [admitted],
+                [refused],
             )
         return _Stored(document, raw)
 
@@ -449,9 +449,9 @@ class ModelStore:
             loaded = self._taken(pid, raw)
             if loaded is None:
                 with contextlib.suppress(ValueError):
-                    admitted = admit(self._parse(raw))
-                    if isinstance(admitted, Issue):
-                        return {"revision": record.model_revision, "issues": [admitted.as_dict()]}
+                    refused = admit(self._parse(raw))
+                    if refused is not None:
+                        return {"revision": record.model_revision, "issues": [refused.as_dict()]}
             with issue_limit() as listed:  # one list: loading's issues and the adapter's
                 # In the hold that read model.json, so the column index is of the same folder.
                 result = loaded or self._load(pid, raw).result

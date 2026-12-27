@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import threading
+import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,7 @@ from ithax.service import model_store, projects_store
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
 from ithax.service.events import ProjectEvents
-from ithax.service.model_store import ModelStore
+from ithax.service.model_store import ModelStore, admit
 from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE, write_json
 from ithax.strict_json import read_json
 from overlap import Overlap
@@ -1290,6 +1291,30 @@ def test_an_edit_batch_nested_past_64_levels_is_refused_not_500(
     )
     assert response.status_code == 400
     assert on_disk(client, pid)[1] == 1
+
+
+def test_a_deep_model_is_refused_by_its_size_and_read_without_being_indented(
+    client: TestClient,
+) -> None:
+    """#1104: 0.2 MiB as sent, over 10 MiB indented. A file of it still opens."""
+    pid = new_project(client)
+    model = shop()
+    model["components"][0]["ui"] = {"n": [0] * 100_000}
+    for _ in range(50):
+        model["components"][0]["ui"]["n"] = [model["components"][0]["ui"]["n"]]
+    text = json.dumps(model, separators=(",", ":"))
+    response = put(client, pid, model)
+    assert response.status_code == 400
+    assert_error(response.json(), "E100")
+    assert "more than 8 MiB" in response.json()["issues"][0]["message"]
+    (folder(client, pid) / MODEL_FILE).write_text(text, encoding="utf-8")
+    assert client.get(f"/v1/projects/{pid}/model").status_code == 200
+    tracemalloc.start()
+    try:
+        assert admit(model) is None
+        assert tracemalloc.get_traced_memory()[1] < 5 * 2**20
+    finally:
+        tracemalloc.stop()
 
 
 def test_a_stored_model_nested_past_64_levels_is_400_with_e186(client: TestClient) -> None:

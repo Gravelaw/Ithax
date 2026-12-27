@@ -128,3 +128,16 @@ def test_a_task_that_cannot_be_read_is_reported_and_ends_the_worker() -> None:
         worker.kill()
         worker.join(30)
         ours.close()
+
+
+def test_results_too_large_to_open_again_end_the_run_with_e192(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1104: the run ended ``done``, and its results did not open."""
+    monkeypatch.setattr("ithax.runs.tables.MAX_SUMMARY_BYTES", 100)
+    ours, theirs = multiprocessing.Pipe()
+    report = _run(task_in(tmp_path), _Token(100), theirs)
+    assert report.kind == "issue" and report.issue is not None
+    assert report.issue.code == "E192"
+    assert "than can be opened again" in report.issue.message
+    ours.close()

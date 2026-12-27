@@ -10,7 +10,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from ithax.runs.tables import TABLE_NAMES, write_summary, write_tables
+from ithax.runs.tables import TABLE_NAMES, SummaryTooLarge, write_summary, write_tables
+from ithax.strict_json import read_json_file
 
 
 def table() -> pa.Table:
@@ -85,3 +86,16 @@ def test_summary_json_refuses_nan(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Out of range float"):
         write_summary({"mean": math.nan}, tmp_path)
     assert not (tmp_path / "summary.json").exists()
+
+
+@pytest.mark.parametrize("summary", [{"x": "a" * 200}, {"x": [0] * 9}])
+def test_a_summary_that_could_not_be_read_back_is_not_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, summary: dict[str, Any]
+) -> None:
+    """#1104: too many bytes, or too many values for them."""
+    monkeypatch.setattr("ithax.runs.tables.MAX_SUMMARY_BYTES", 144)
+    write_summary({"x": [0] * 7}, tmp_path)
+    assert read_json_file(tmp_path / "summary.json", 144) == {"x": [0] * 7}
+    with pytest.raises(SummaryTooLarge):
+        write_summary(summary, tmp_path / "other")
+    assert not (tmp_path / "other").exists()
