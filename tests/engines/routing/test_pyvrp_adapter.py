@@ -59,6 +59,7 @@ def test_a_day_is_one_round_worked_out_by_hand(tmp_path: Path) -> None:
     assert found["objective"] == pytest.approx(way + 20 * hours, abs=0.01)
     [route] = found["routes"]
     assert (route["vehicle"], route["load"]) == ("van", 3)
+    assert (route["start"], route["end"]) == ("yard", "yard")
     [bakery] = [visit for visit in route["visits"] if visit["stop"] == "bakery"]
     assert 3600 <= bakery["starts_s"] <= 7200
     assert bakery["leaves_s"] == bakery["starts_s"] + 300

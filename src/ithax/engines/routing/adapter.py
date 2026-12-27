@@ -56,6 +56,7 @@ def solution_of(
     the total with one of its routes."""
     plan = outcome.plan
     routes = [] if plan is None else plan.routes
+    vehicles = {vehicle.id: vehicle for vehicle in problem.vehicles}
     untimed = {
         vehicle.id
         for vehicle in problem.vehicles
@@ -78,6 +79,8 @@ def solution_of(
         "routes": [
             {
                 "vehicle": route.vehicle,
+                "start": vehicles[route.vehicle].start,
+                "end": vehicles[route.vehicle].end,
                 "leaves_s": known(route, route.leaves),
                 "returns_s": known(route, route.returns),
                 "distance": route.distance,

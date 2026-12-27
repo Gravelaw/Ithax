@@ -452,3 +452,25 @@
   gap: var(--space-2);
   align-items: baseline;
 }
+
+/* A plan of routes is as high as it can be without a scroll to see it whole. */
+.route-map .chart {
+  height: min(30rem, 70vh);
+}
+
+/* A plan of routes in a few numbers, side by side as the page allows. */
+.route-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+}
+
+.route-facts dt {
+  color: var(--color-text-muted);
+}
+
+.route-facts dd {
+  margin: 0;
+  font-weight: 700;
+}

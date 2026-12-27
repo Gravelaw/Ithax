@@ -402,3 +402,19 @@ export function clockText(seconds: number): string {
       : ([Math.floor(whole / 3600), Math.floor((whole % 3600) / 60), "h", "min"] as const);
   return `${counted(large)} ${units[0]}${small === 0 ? "" : ` ${small} ${units[1]}`}`;
 }
+
+/** A number of a plan that its model does not say enough for. */
+export const NOT_KNOWN = "not known";
+
+/** A time of day, "8:05", in hours that go on past 24; with seconds when `isFine`. A routing
+ * model may not say it (issue 627). */
+export function dayTime(seconds: number | null, isFine = false): string {
+  if (seconds === null) return NOT_KNOWN;
+  const step = isFine ? 1 : 60;
+  const whole = Math.round(Math.abs(seconds) / step) * step;
+  const two = (value: number) => String(value).padStart(2, "0");
+  const minutes = Math.floor(whole / 60) % 60;
+  const sign = seconds < 0 && whole > 0 ? "-" : "";
+  const fine = isFine ? `:${two(whole % 60)}` : "";
+  return `${sign}${Math.floor(whole / 3600)}:${two(minutes)}${fine}`;
+}

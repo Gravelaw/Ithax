@@ -23,6 +23,7 @@ import { metricWords } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
 import { KEY_MEASURES } from "./report";
 import { FIRST_PAGE_OPTIONS } from "./reportInputs";
+import { MAP_NOTE, routePlanOf, routesOption } from "./routes";
 import { stripOf, stripOption } from "./runCharts";
 import { MOST_STATES, type State, statesCaption, statesOverTime, statesTitle } from "./states";
 import {
@@ -64,7 +65,7 @@ export function mainMeasures(summary: Summary): string[] {
 /** The charts of a run, its answer's first; `repeats` are the rows of its `replications`. */
 export function reportCharts(summary: Summary, repeats: readonly TableRow[] | null): ReportChart[] {
   if (isPlan(summary)) return planCharts(summary);
-  if (!isSimulation(summary)) return [];
+  if (!isSimulation(summary)) return routesChart(summary);
   const units = unitsOf(summary);
   const scenarios = scenariosOf(summary);
   const searches = searchesOf(summary).flatMap(({ scenario, search }): ReportChart[] => {
@@ -80,6 +81,14 @@ export function reportCharts(summary: Summary, repeats: readonly TableRow[] | nu
   });
   const bars = barGroups(scenarios, units).map((group) => barsChart(group));
   return [...searches, ...bars, ...stripChart(summary, repeats, units)];
+}
+
+function routesChart(summary: Summary): ReportChart[] {
+  const plan = routePlanOf(summary);
+  const draw = plan === null ? null : routesOption(plan);
+  return draw === null
+    ? []
+    : [{ title: "The routes on the ground", note: MAP_NOTE, draw, rem: 28 }];
 }
 
 /** `metric` over time, averaged over the repeat runs: the chart of a run with no other. */
