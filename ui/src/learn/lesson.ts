@@ -18,6 +18,7 @@
 import type { Edit, Model } from "../api/types";
 import { components, settingWords, valueAt, words } from "../canvas/model";
 import { hasOwn, own } from "../canvas/own";
+import { changesBetween } from "../canvas/review";
 
 export interface LessonStep {
   heading: string;
@@ -41,6 +42,24 @@ export interface Lesson {
   title: string;
   steps: LessonStep[];
   exercise: Exercise;
+}
+
+/** The step between the reading and the exercise, which is not in `lesson.md`: the learner runs
+ * the model as it is, for the answer that the exercise changes (issue 598). */
+export const RUN_IT = {
+  heading: "Run it",
+  component: null,
+  text: "Run the model as it is before you change it, so that you have an answer to compare with.",
+} as const;
+
+/** The steps a lesson shows: those it reads, "Run it" and the exercise. */
+export function stepsOf(lesson: Lesson): readonly (LessonStep | typeof RUN_IT)[] {
+  return [...lesson.steps, RUN_IT, lesson.exercise];
+}
+
+/** The step shown at `step`, never beyond the exercise. */
+export function stepAt(lesson: Lesson, step: number): LessonStep | typeof RUN_IT {
+  return stepsOf(lesson)[step] ?? lesson.exercise;
 }
 
 const COMPONENT = /^Component: `([^`]+)`$/;
@@ -273,4 +292,24 @@ function placeWords(model: Model, at: readonly string[]): string {
       return shown;
     })
     .join(" › ");
+}
+
+/** What a model says of the system: not its name, its places or its labels. */
+function said(model: Model): Model {
+  const { meta: _meta, format_version: _version, ...rest } = model;
+  const bare = (item: unknown) => {
+    if (typeof item !== "object" || item === null) return item;
+    const { ui: _ui, label: _label, ...kept } = item as Record<string, unknown>;
+    return kept;
+  };
+  return Object.fromEntries(
+    Object.entries(rest)
+      .filter(([key]) => key !== "ui")
+      .map(([key, value]) => [key, Array.isArray(value) ? value.map(bare) : value]),
+  ) as Model;
+}
+
+/** Whether the learner's model is another system than the lesson's. */
+export function isOwnVersion(original: Model, model: Model): boolean {
+  return changesBetween(said(original), said(model)).length > 0;
 }

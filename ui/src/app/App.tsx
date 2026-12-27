@@ -137,8 +137,8 @@ export function App({ client }: { client: ApiClient }) {
       setBuilt(null);
       return open(api, opened);
     },
-    lesson: (api, made, template, lesson, step) => {
-      startLesson({ ...newLearning(made.id, template, lesson), step });
+    lesson: (api, made, { template, model }, lesson, step) => {
+      startLesson({ ...newLearning(made.id, template, lesson, model), step });
       return open(api, made);
     },
     rename: async (api, target, name) => {

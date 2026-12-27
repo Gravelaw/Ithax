@@ -22,7 +22,7 @@ import { isDrawn } from "../canvas/notations/registry";
 import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useMounted } from "../components/useMounted";
-import { parseLesson } from "../learn/lesson";
+import { parseLesson, stepsOf } from "../learn/lesson";
 import { BUILD_TEMPLATES } from "./BuildForm";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { OpenProjectDialog } from "./OpenProjectDialog";
@@ -144,8 +144,8 @@ export function Home({
       setProjects(listed);
       const earlier = lessonProjectIn(listed.data, template);
       if (earlier !== undefined) {
-        const step = Math.min(earlier.lesson_step ?? 0, lesson.steps.length);
-        await actions.lesson(api, earlier, read.data.template, lesson, step);
+        const step = Math.min(earlier.lesson_step ?? 0, stepsOf(lesson).length - 1);
+        await actions.lesson(api, earlier, read.data, lesson, step);
         return;
       }
       const made = await api.create({ name: read.data.template.title, template: template.id });
@@ -154,7 +154,7 @@ export function Home({
         setStartProblem(made);
         return;
       }
-      await actions.lesson(api, made.data, read.data.template, lesson, 0);
+      await actions.lesson(api, made.data, read.data, lesson, 0);
     });
     if (mounted.current) setStarting(null);
   };

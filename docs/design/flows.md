@@ -40,11 +40,12 @@ Home -> Learn -> Pick a template -> Canvas with step card -> steps 1..n -> Exerc
 | L2 | Home | Picks "Coffee shop queue" | Creates a project from the template | `POST /v1/projects {name, template}` |
 | L3 | Canvas | Reads step 1 | Opens the Canvas with the step card (`wireframes/01b-canvas-learn.svg`); highlights the step's block (`canvas-interactions.md`, "Learn mode on the canvas") | `GET /v1/templates/{tid}` (lesson text), `GET .../model`, events socket |
 | L4 | Canvas | Presses Next through the steps; may click blocks and look at their settings | Moves the highlight; the side panel shows the highlighted block's settings | none, until the user edits |
+| L4b | Canvas | At "Run it", presses "Run the model" | Runs the model as it is without leaving the Canvas; the step card shows the answer ("Your run: Customers wait 4.47 min on average."), and Next is then available (#598) | `POST /v1/projects/{pid}/runs {experiment_id}`, `GET /v1/runs/{rid}`, `GET /v1/runs/{rid}/summary` |
 | L5 | Canvas | Reaches the exercise: makes the change it asks for, for example setting `tills` from 1 to 2 | Selects the block, opens its side panel and rings the one field to change ("In the side panel of Till, set Capacity to 2"); sends the edit; validates 500 ms later | `POST .../model/edits`, `POST .../validate` |
 | L6 | Canvas | Under "What do you think will happen?", picks a prediction from the list ("The wait will fall by about half", ...) | Enables "Run" in the step card | none |
 | L7 | Canvas | Presses Run | Starts the run of the template's experiment; opens the Run monitor | `POST /v1/projects/{pid}/runs {experiment_id}` |
 | L8 | Run monitor | Watches progress; may leave and come back | Shows progress, live key numbers and Cancel (`wireframes/05-run-monitor.svg`) | `GET /v1/runs/{rid}/events` |
-| L9 | Results | Reads the result | Shows the exercise explanation first, with "You predicted: …", then the headline card that says what changed and why ("…because one till was busy 75% of the time"), then the findings, charts and tables, then the footer (`wireframes/06-results.svg`) | `GET /v1/runs/{rid}/summary`, `GET .../tables/{name}` |
+| L9 | Results | Reads the result | Shows the exercise explanation first, with "You predicted: …" and the key measure before and after, then the headline card that says what changed and why ("…because one till was busy 75% of the time"), then the findings, charts and tables, then the footer (`wireframes/06-results.svg`) | `GET /v1/runs/{rid}/summary`, `GET .../tables/{name}` |
 | L10 | Results | Chooses "Try another lesson" or "Change the model and run again" | Returns to Home or the Canvas | |
 
 Notes:

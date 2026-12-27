@@ -5,7 +5,7 @@ import type { Settings } from "../api/types";
 import { LOST_CONTACT } from "../components/ServiceProblem";
 import { NOTICE_TEXT } from "../screens/FirstStartNotice";
 import { NO_PROJECTS, PROJECTS_BUSY } from "../screens/Home";
-import { ModelService } from "../test/fakeModel";
+import { coffeeShop, ModelService } from "../test/fakeModel";
 import { errorBody, SETTINGS, startedService } from "../test/fakes";
 import { OPENED_UNSAVED, STEP_UNSAVED } from "./App";
 import { Boot, CONNECTING, NO_TOKEN, NOT_ANSWERING, NoToken } from "./Boot";
@@ -49,7 +49,12 @@ function projectService() {
   new ModelService(fake, { pid: "p2" });
   fake
     .answer("GET /v1/templates", [shop])
-    .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+    .answer("GET /v1/templates/coffee_shop", {
+      template: shop,
+      lesson,
+      expected: [],
+      model: coffeeShop(),
+    })
     .on("GET /v1/projects", () => ({ status: 200, body: listed }));
   for (const id of ["p1", "p2"]) {
     fake
@@ -547,7 +552,12 @@ describe("the frame", () => {
     new ModelService(fake);
     fake
       .answer("GET /v1/templates", [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+        model: coffeeShop(),
+      })
       .answer("POST /v1/projects", made);
     await userEvent.click(
       await screen.findByRole("button", { name: "Start the lesson Coffee shop queue" }),
@@ -584,7 +594,12 @@ describe("the frame", () => {
     new ModelService(fake);
     fake
       .answer("GET /v1/templates", [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+        model: coffeeShop(),
+      })
       .answer("POST /v1/projects", made);
     await userEvent.click(
       await screen.findByRole("button", { name: "Start the lesson Coffee shop queue" }),
@@ -633,7 +648,12 @@ describe("the frame", () => {
     let listed = [made];
     fake
       .answer("GET /v1/templates", [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+        model: coffeeShop(),
+      })
       .answer("POST /v1/projects", made)
       .on("GET /v1/projects", () => ({ status: 200, body: listed }))
       .on("POST /v1/projects/p1/remove", () => {

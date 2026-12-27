@@ -2,7 +2,9 @@
  * The lesson's step card (spec 4 "Learn and Build modes"; `docs/design/canvas-interactions.md`
  * "Learn mode on the canvas"; `docs/design/wireframes/01b-canvas-learn.svg`; AKS-124).
  *
- * "Step k of n", the step's heading and text, Back and Next, and "Exit lesson". The last
+ * "Step k of n", the step's heading and text, Back and Next, and "Exit lesson". Before the
+ * exercise comes "Run it": the learner runs the model as it is, and the card gives its answer
+ * (issue 598). The last
  * step is the exercise: its Change text, each of the exercise's edits with the value the
  * model shown holds and the value it sets, "Make the change" (the edits as one batch, one
  * undo step, under the Save rule), the choices under "What do you think will happen?",
@@ -11,7 +13,8 @@
  * model) and opens the Run monitor. The right choice is not shown here.
  */
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosphor-icons/react";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { ApiClient } from "../api/client";
 import type { Model, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
 import { notationOf } from "../canvas/notations/registry";
@@ -19,11 +22,25 @@ import { editsWrite } from "../canvas/plans";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { countAsTry, runBlocked, WAIT } from "../canvas/Toolbar";
 import { useMounted } from "../components/useMounted";
-import { type Learning, useLearning } from "./LearnContext";
-import { changeMade, changeRows, type Inline, paragraphs, valueText } from "./lesson";
+import { type Learning, useLearning, type Version } from "./LearnContext";
+import {
+  changeMade,
+  changeRows,
+  type Inline,
+  isOwnVersion,
+  paragraphs,
+  RUN_IT,
+  stepAt,
+  stepsOf,
+  valueText,
+} from "./lesson";
+import { answerOf } from "./measure";
+import { failed, type LessonRun, useLessonRun } from "./useLessonRun";
 
 /** Why the step card's Run waits, before the Canvas's own reasons. */
 export const MAKE_THE_CHANGE = "Make the change to run.";
+/** Why "Next" waits at "Run it". */
+export const RUN_FIRST = "Run the model to go on.";
 export const CHOOSE_FIRST = "Choose what you think will happen to run.";
 
 function Text({ text }: { text: string }) {
@@ -52,7 +69,67 @@ export function exerciseMade(learning: Learning, model: Model): boolean {
   return changeMade(model, edits) ?? learning.sent;
 }
 
+/** What the model shown is to the lesson. */
+function versionOf(learning: Learning, model: Model): Version {
+  if (exerciseMade(learning, model)) return "exercised";
+  return isOwnVersion(learning.original, model) ? "own" : "original";
+}
+
+/** Said beside a first run of anything but the lesson's own model. */
+const OF_WHICH: Record<Version, string | null> = {
+  original: null,
+  own: "You have changed the model, so this run is of your version of it.",
+  exercised: "The model already has the exercise's change, so both of your runs will have it.",
+};
+
+/** Whether the run has not ended yet, as far as is known. */
+function isGoing(run: LessonRun | null): boolean {
+  return run !== null && run.body === null && run.state !== "gone" && !failed(run);
+}
+
+/** What the run of the model as it is says, and what there is to know of it until then. */
+function FirstRun({
+  learning,
+  run,
+  of,
+  onGo,
+}: {
+  learning: Learning;
+  run: LessonRun | null;
+  /** The model that ran, or that would. */
+  of: Version;
+  onGo: (route: Route) => void;
+}) {
+  return (
+    <>
+      {OF_WHICH[of] !== null ? <p className="notice">{OF_WHICH[of]}</p> : null}
+      <div role="status">
+        {run === null ? null : run.body !== null ? (
+          <p className="first-answer">
+            <CheckCircleIcon aria-hidden="true" size={16} weight="fill" />
+            <span>Your run: {answerOf(learning.template, run.body)}</span>
+          </p>
+        ) : isGoing(run) ? (
+          <p>Running…</p>
+        ) : (
+          <p>This run ended without an answer.</p>
+        )}
+      </div>
+      {run !== null && failed(run) ? (
+        <button
+          type="button"
+          className="link"
+          onClick={() => onGo({ screen: "monitor", projectId: learning.projectId, runId: run.id })}
+        >
+          See what happened
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 export function StepCard({
+  client,
   learning,
   model,
   state,
@@ -62,6 +139,7 @@ export function StepCard({
   target,
   onGo,
 }: {
+  client: ApiClient;
   learning: Learning;
   model: Model;
   state: SessionState;
@@ -74,22 +152,43 @@ export function StepCard({
   target: RunTarget | null;
   onGo: (route: Route) => void;
 }) {
-  const { update, exit } = useLearning();
+  const { update, keep, exit } = useLearning();
   const mounted = useMounted();
   const [notice, setNotice] = useState<string | null>(null);
   const name = useId();
   const { lesson, step, template } = learning;
-  const count = lesson.steps.length + 1;
-  const exercise = step >= lesson.steps.length;
-  const shown = exercise ? lesson.exercise : lesson.steps[step];
+  const count = stepsOf(lesson).length;
+  const shown = stepAt(lesson, step);
+  const exercise = shown === lesson.exercise;
+  const isRunIt = shown === RUN_IT;
   const edits = template.exercise?.edits ?? [];
   const made = exerciseMade(learning, model);
+  const first = useLessonRun(client, learning.projectId, learning.firstRun);
   const blocked = runBlocked(state);
-  const reason = !made
-    ? MAKE_THE_CHANGE
-    : learning.prediction === null
-      ? CHOOSE_FIRST
-      : (blocked?.reason ?? null);
+  const missing = isRunIt
+    ? null
+    : !made
+      ? MAKE_THE_CHANGE
+      : learning.prediction === null
+        ? CHOOSE_FIRST
+        : null;
+  const reason = missing ?? blocked?.reason ?? null;
+  const answered = first?.body != null;
+  // An answer of the lesson's own model is not run for again, which could only lose it. One of
+  // another version is, once the model shown is no longer that version.
+  const isBefore =
+    isRunIt &&
+    (!answered ||
+      (learning.firstOf !== "original" && versionOf(learning, model) !== learning.firstOf));
+  const waits = isRunIt && !answered ? RUN_FIRST : null;
+  const next = useRef<HTMLButtonElement>(null);
+  // The button that ran the model goes when the answer comes; the focus goes on to Next.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!answered || !pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body) next.current?.focus();
+  }, [answered]);
 
   const go = (to: number) => {
     setNotice(null);
@@ -110,29 +209,37 @@ export function StepCard({
   const run = useCallback(() => {
     const waits = runBlocked(session.getState());
     // It is a try of Run as any other, once the exercise is ready for one.
-    if (made && learning.prediction !== null) countAsTry(session, waits);
+    if (missing === null) countAsTry(session, waits);
     if (reason !== null || waits !== null) return;
     const experiment =
       notationOf(model.domain).noExperiments === null ? (template.experiment ?? null) : null;
+    const ran = session.getState().model ?? model;
+    pressed.current = isRunIt;
     void session.startRun(experiment, target).then((result) => {
-      if (result?.kind !== "ok" || !mounted.current) return;
-      update({ runId: result.data.run_id, predicted: learning.prediction });
+      if (result?.kind !== "ok") return;
+      // The learner may have gone to another screen: the run is the lesson's all the same.
+      if (isRunIt) {
+        keep(learning, { firstRun: result.data.run_id, firstOf: versionOf(learning, ran) });
+        return;
+      }
+      keep(learning, { runId: result.data.run_id, predicted: learning.prediction });
+      if (!mounted.current) return;
       onGo({ screen: "monitor", projectId: learning.projectId, runId: result.data.run_id });
     });
   }, [
     reason,
-    made,
+    missing,
+    isRunIt,
     session,
-    model.domain,
+    model,
     template.experiment,
     target,
-    update,
+    keep,
     onGo,
     learning,
     mounted,
   ]);
 
-  if (shown === undefined) return null;
   return (
     <section
       className={exercise ? "step-card step-exercise" : "step-card"}
@@ -198,10 +305,34 @@ export function StepCard({
             </fieldset>
           </>
         ) : (
-          <Text text={shown.text} />
+          <>
+            <Text text={shown.text} />
+            {isRunIt ? (
+              <FirstRun
+                learning={learning}
+                run={first}
+                of={isGoing(first) || first?.body ? learning.firstOf : versionOf(learning, model)}
+                onGo={onGo}
+              />
+            ) : null}
+          </>
         )}
       </div>
       <div className="step-actions">
+        {isBefore ? (
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={reason !== null || isGoing(first) || undefined}
+            aria-describedby={reason !== null ? "lesson-run-reason" : undefined}
+            onClick={() => {
+              if (!isGoing(first)) run();
+            }}
+          >
+            <PlayIcon aria-hidden="true" size={16} weight="fill" />
+            {first === null ? "Run the model" : "Run it again"}
+          </button>
+        ) : null}
         <div className="button-row">
           <button
             type="button"
@@ -224,13 +355,27 @@ export function StepCard({
               Run the exercise
             </button>
           ) : (
-            <button type="button" className="primary" onClick={() => go(step + 1)}>
+            <button
+              type="button"
+              ref={next}
+              className={waits === null ? "primary" : "secondary"}
+              aria-disabled={waits !== null || undefined}
+              aria-describedby={waits !== null ? "lesson-next-reason" : undefined}
+              onClick={() => {
+                if (waits === null) go(step + 1);
+              }}
+            >
               Next
               <ArrowRightIcon aria-hidden="true" size={16} />
             </button>
           )}
         </div>
-        {exercise && reason !== null ? (
+        {waits !== null ? (
+          <p id="lesson-next-reason" className="small muted">
+            {waits}
+          </p>
+        ) : null}
+        {(exercise || isBefore) && reason !== null ? (
           <p id="lesson-run-reason" className="small muted">
             {reason}
           </p>

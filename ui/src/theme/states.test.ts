@@ -25,12 +25,14 @@ function buttons(): { file: string; classes: string[] }[] {
   );
   return files.flatMap((file) =>
     // The opening tag ends at the first `>` that is not an arrow's.
-    [...readFileSync(join(SOURCE, file), "utf8").matchAll(/<button\b[\s\S]*?(?<!=)>/g)].map(
-      ([tag]) => ({
-        file,
-        classes: (/className=\{?["`]([^"`$]+)/.exec(tag)?.[1] ?? "").trim().split(/\s+/),
-      }),
-    ),
+    [...readFileSync(join(SOURCE, file), "utf8").matchAll(/<button\b[\s\S]*?(?<!=)>/g)]
+      .map(([tag]) => tag)
+      // A button with one of two looks counts as two buttons.
+      .flatMap((tag) => {
+        const either = /className=\{[^"`{}]*\? "([^"]+)" : "([^"]+)"\}/.exec(tag)?.slice(1);
+        return either ?? [/className=\{?["`]([^"`$]+)/.exec(tag)?.[1] ?? ""];
+      })
+      .map((names) => ({ file, classes: names.trim().split(/\s+/) })),
   );
 }
 

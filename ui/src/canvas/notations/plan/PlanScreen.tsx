@@ -18,6 +18,7 @@ import type { ApiClient } from "../../../api/client";
 import type { Model, Project } from "../../../api/types";
 import type { Route } from "../../../app/router";
 import { useLessonFor } from "../../../learn/LearnContext";
+import { stepAt } from "../../../learn/lesson";
 import { StepCard } from "../../../learn/StepCard";
 import { LastAnswerCard } from "../../AnswerCard";
 import { hasExpression } from "../../expression";
@@ -92,9 +93,7 @@ export function PlanScreen({
   );
   // A Learn lesson on this project: the step card, and the row its step highlights.
   const { learning } = useLessonFor(project.id);
-  const learnTarget = learning
-    ? (learning.lesson.steps[learning.step] ?? learning.lesson.exercise).component
-    : null;
+  const learnTarget = learning ? stepAt(learning.lesson, learning.step).component : null;
   const stepKey = learning ? `${learning.step}:${learnTarget}` : null;
 
   // Each Learn step shows the Table view and scrolls its row into view.
@@ -335,6 +334,7 @@ export function PlanScreen({
         {learning ? (
           <div className="side-column">
             <StepCard
+              client={client}
               learning={learning}
               model={model}
               state={state}

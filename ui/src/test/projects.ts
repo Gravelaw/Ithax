@@ -4,7 +4,7 @@
  * open and lesson reported to the test as it gives them (without the `api`).
  */
 import type { ApiClient } from "../api/client";
-import type { Project, Template } from "../api/types";
+import type { Project, TemplateBody } from "../api/types";
 import { type ProjectActions, projectApi, type RunProjects } from "../app/projectActions";
 import { oneAtATime } from "../components/oneAtATime";
 import type { Lesson } from "../learn/lesson";
@@ -17,7 +17,7 @@ export function runIn(client: ApiClient): RunProjects {
 
 export interface Given {
   open?: (project: Project) => void;
-  lesson?: (project: Project, template: Template, lesson: Lesson, step: number) => void;
+  lesson?: (project: Project, template: TemplateBody, lesson: Lesson, step: number) => void;
 }
 
 export function testActions(client: ApiClient, given: Given = {}): ProjectActions {

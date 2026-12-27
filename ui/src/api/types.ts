@@ -68,6 +68,8 @@ export interface Template {
   domain?: string;
   /** The experiment the lesson runs; `null` for an `optimization` model. */
   experiment?: string | null;
+  /** The measure the template is about, and the sentence that states it, with a "…" for its value. */
+  key_measure?: { metric: string; words: string };
   /** The exercise's change, as spec 3 model edits. */
   exercise?: { edits: Edit[] };
   [key: string]: unknown;
@@ -78,6 +80,8 @@ export interface TemplateBody {
   template: Template;
   lesson: string;
   expected: unknown[];
+  /** The model a project made from it starts with (issue 598). */
+  model: Model;
 }
 
 export type Theme = "system" | "light" | "dark";
