@@ -378,7 +378,8 @@ The canvas of a `process` model shows the project's newest finished run on the b
 | Selected | 2.5 px `accent` outline, 3 px offset |
 | Keyboard focus | 2 px `focus` ring, 2 px outside the outline (with selection both show) |
 | Error | `error` outline, 1 px thicker outwards, and a 20 px round badge at the top right with "!" and the number of errors |
-| Warning (no errors) | A 20 px triangular badge at the top right with "!" and the number of warnings |
+| To fill in (no errors; #600) | A pill at the top right with a pencil and "To fill in", `border-strong` on `surface`; after a press of Run the pill and the outline are in `error` |
+| Warning (nothing else) | A 20 px triangular badge at the top right with "!" and the number of warnings |
 | Learn highlight | 3 px `learn` ring and a tag above the block, "Step 2 of 5" |
 | Review: added | Dashed 2 px `success` box around the block and an "Added" chip |
 | Review: changed | Dashed 2 px `accent` box and a "Changed" chip; changed fields marked in the side panel with the old value beside the new |

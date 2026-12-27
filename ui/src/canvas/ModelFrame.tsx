@@ -80,7 +80,7 @@ interface FrameParts {
   byDomain?: boolean;
   heading: string;
   /** Why the screen's Run waits, first in the top bar; none for a screen without Run. */
-  reason?: (state: SessionState) => ReactNode;
+  reason?: (state: SessionState, session: CanvasSession) => ReactNode;
   /** What the screen adds to the top bar, after Undo and Redo. */
   tools?: (parts: {
     state: SessionState;
@@ -236,7 +236,7 @@ export function ModelFrame({
   const tools = (
     <ModelTools
       state={state}
-      reason={reason?.(state) ?? null}
+      reason={reason?.(state, session) ?? null}
       changes={marks.length}
       onReview={() => setOpenReview((count) => count + 1)}
       undo={() => {

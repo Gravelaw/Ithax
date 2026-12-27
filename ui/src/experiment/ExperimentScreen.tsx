@@ -132,11 +132,18 @@ function ProjectExperiments({ client, project, toolbar, onGo }: ScreenProps) {
       toolbar={toolbar}
       heading="Study"
       byDomain
-      reason={(state) =>
+      reason={(state, session) =>
         project === null ||
         state.model === null ||
         shownExperiment(state.model, chosen) === undefined ? null : (
-          <RunReason state={state} onErrors={onCanvas} />
+          <RunReason
+            state={state}
+            onErrors={onCanvas}
+            onUnset={() => {
+              session.wantFirst();
+              onCanvas();
+            }}
+          />
         )
       }
       tools={({ state, session, writes }) => {
@@ -215,7 +222,10 @@ function RunExperiment({
 }) {
   const { model } = state;
   const target = model === null ? null : targetSent(where, model);
-  const run = useRun(session, projectId, experiment, onGo, target);
+  const run = useRun(session, projectId, experiment, onGo, target, () => {
+    session.wantFirst();
+    onGo({ screen: "canvas", projectId });
+  });
   const wait = () => {
     const lost = [...unsaved.current.values()].some((until) => until > Date.now());
     writes.say(lost ? `${WAIT_MODEL} ${RUN_WAIT}` : RUN_WAIT);

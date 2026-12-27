@@ -705,25 +705,38 @@ describe("validation and Run", () => {
     screen.getByRole("button", { name: "Server" }).focus();
     await user.keyboard("{Enter}");
     await drawn("server_1");
-    await waitFor(() => expect(screen.getByText("1 error, 1 warning")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("1 to fill in, 1 warning")).toBeVisible());
     await waitFor(() =>
       expect(node("server_1")).toHaveAttribute(
         "aria-label",
-        "server_1, Server, 1 error, 1 warning",
+        "server_1, Server, 1 setting to fill in, 1 warning",
       ),
     );
-    expect(node("server_1").querySelector(".block")).toHaveClass("block-error");
+    // Asked for calmly, in words and not by colour alone (issue 600).
+    expect(node("server_1").querySelector(".block")).not.toHaveClass("block-error");
+    expect(node("server_1").querySelector(".badge")).toHaveTextContent("To fill in");
     expect(run).toHaveAttribute("aria-disabled", "true");
-    expect(run).toHaveAttribute("data-blocked", "errors");
-    const reason = within(toolbar).getByRole("button", { name: "1 error. Fix it to run." });
+    expect(run).toHaveAttribute("data-blocked", "unset");
+    const reason = within(toolbar).getByRole("button", {
+      name: "1 setting to fill in before you can run.",
+    });
     await user.click(reason);
-    expect(screen.getByRole("region", { name: "Problems" })).toHaveFocus();
+    const capacity = await screen.findByRole("textbox", { name: "Capacity" });
+    await waitFor(() => expect(capacity).toHaveFocus());
+    expect(capacity).toBeRequired();
+    expect(capacity).toBeValid();
+    expect(capacity).toHaveAccessibleDescription(/To fill in/);
+    // Run is tried: the same, with the look of an error, until it is filled in.
+    await user.click(run);
+    expect(fake.requested("POST", `/v1/projects/${PID}/runs`)).toHaveLength(0);
+    await waitFor(() => expect(capacity).toBeInvalid());
+    expect(node("server_1").querySelector(".block")).toHaveClass("block-error");
     // Errors first, in the interface's words; the code and the service's message are under
     // "Details", for a report (issues 91, 596).
     const rows = within(screen.getByRole("region", { name: "Problems" })).getAllByRole("button", {
-      name: /Error|Warning/,
+      name: /To fill in|Warning/,
     });
-    expect(rows[0]).toHaveTextContent(/^Error server_1Give capacity of server_1 a value\.$/);
+    expect(rows[0]).toHaveTextContent(/^To fill in server_1Give capacity of server_1 a value\.$/);
     const details = rows[0]?.nextElementSibling;
     expect(details).toHaveTextContent(/^DetailsE122 at \/components\/3\/params\/capacity/);
     expect(details).toHaveTextContent("Add 'capacity' to the 'params' of 'server_1'.");
@@ -731,14 +744,10 @@ describe("validation and Run", () => {
     expect(rows[1]).toHaveTextContent(/No item can reach server_1/);
     await user.click(rows[0] as HTMLElement);
     expect(await screen.findByRole("textbox", { name: "Id" })).toHaveValue("server_1");
-    // The field the issue names shows it.
-    expect(
-      screen.getByText("Give capacity of server_1 a value.", { selector: ".field-issue *" }),
-    ).toBeVisible();
-    // Once there, and not again at the top of the panel (issue 596).
-    expect(screen.getByRole("complementary", { name: /settings$/ })).toHaveTextContent(
-      /^(?:(?!Give capacity).)*Give capacity(?:(?!Give capacity).)*$/s,
-    );
+    // Once beside its field, and not again at the top of the panel (issue 596).
+    const panel = screen.getByRole("complementary", { name: /settings$/ });
+    expect(within(panel).getAllByText("To fill in")).toHaveLength(1);
+    expect(panel).not.toHaveTextContent("Give capacity");
     await user.click(run);
     expect(sentEdits(fake)).toHaveLength(1);
   });
@@ -1281,7 +1290,7 @@ describe("the properties panel", () => {
       issue("E131", "The 'out' port of 'shelf' is not connected.", `/components/${at}`),
     ];
     const { user } = renderCanvas({ model, validate });
-    await screen.findAllByText(/^2 errors/);
+    await screen.findAllByText(/^1 error, 1 to fill in/);
     await select(user, "shelf");
     const panel = screen.getByRole("complementary", { name: /settings$/ });
     const quantity = await within(panel).findByRole("textbox", {
@@ -1299,7 +1308,7 @@ describe("the properties panel", () => {
     const listed = panel.querySelector(".issues");
     expect(listed).toHaveTextContent(/^shelf leads nowhere/);
     expect(listed).not.toHaveTextContent("orders");
-    expect(quantity.closest(".panel-field")).toHaveTextContent(/Say how much shelf orders/);
+    expect(quantity.closest(".panel-field")).toHaveTextContent(/To fill in/);
   });
 
   // Review of PR #373: an object with fixed fields (`arrival_rate`) has a field per key.

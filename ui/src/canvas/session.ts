@@ -71,6 +71,7 @@ import {
   touchedBy,
 } from "./review";
 import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from "./rows";
+import { RunTried } from "./toFillIn";
 import {
   type Commit,
   OUTSIDE_WHY,
@@ -257,6 +258,7 @@ export class CanvasSession {
   private waiting: Commit[] = [];
   /** The writes, reloads and run starts, one at a time, and the validation they set aside. */
   private readonly order = new RequestOrder();
+  private readonly tried = new RunTried();
   private validateTimer: unknown = null;
   private socket: EventSocket | null = null;
   private stopped = false;
@@ -499,6 +501,31 @@ export class CanvasSession {
     });
     this.current = job.catch(() => undefined);
     return job;
+  }
+
+  /** Run was pressed while settings are to fill in: they are shown as errors from now on. */
+  tryRun(): void {
+    this.set({ issues: this.tried.press(this.state.issues, this.state.model) });
+  }
+
+  private isFirstWanted = false;
+
+  /** The Model screen is to open at the first setting to fill in (`takeFirst`). */
+  wantFirst(): void {
+    this.isFirstWanted = true;
+  }
+
+  /** Whether it was asked to, once. */
+  takeFirst(): boolean {
+    const isWanted = this.isFirstWanted;
+    this.isFirstWanted = false;
+    return isWanted;
+  }
+
+  /** The issues of the last validation. */
+  private found(issues: Issue[]): void {
+    const { model } = this.state;
+    this.set({ issues: this.tried.mark(foundIn(model, issues), model), checking: false });
   }
 
   private send(
@@ -992,9 +1019,9 @@ export class CanvasSession {
             this.scheduleValidate();
             return;
           }
-          this.set({ issues: foundIn(this.state.model, result.data.issues), checking: false });
+          this.found(result.data.issues);
         } else if (result.kind === "refused") {
-          this.set({ issues: foundIn(this.state.model, result.issues), checking: false });
+          this.found(result.issues);
         } else {
           this.scheduleValidate(RETRY_MS);
         }

@@ -6,7 +6,6 @@ import {
   categoryOf,
   components,
   connections,
-  countsText,
   experiments,
   freePlace,
   isRequired,
@@ -149,32 +148,6 @@ describe("reading a model for the canvas", () => {
     expect(issueComponent(issue("/parameters/tills"), model)).toBeNull();
     expect(issueSetting(issue("/components/1/params/service/mean"))).toBe("/service/mean");
     expect(issueSetting(issue("/components/1"))).toBeNull();
-  });
-
-  it("counts errors and warnings in words", () => {
-    const warning = { ...issue("/x"), severity: "warning" as const };
-    expect(countsText([])).toBe("No problems");
-    expect(countsText([issue("/a")])).toBe("1 error");
-    expect(countsText([issue("/a"), issue("/b"), warning])).toBe("2 errors, 1 warning");
-    expect(countsText([warning, warning])).toBe("2 warnings");
-  });
-
-  it("says that a list that was cut has at least the problems it shows (#702)", () => {
-    const warning = { ...issue("/x"), severity: "warning" as const };
-    const rest = (code: string, severity: "error" | "warning") => ({
-      ...issue(""),
-      code,
-      severity,
-    });
-    expect(countsText([issue("/a"), rest("E199", "error")])).toBe("At least 2 errors");
-    expect(countsText([warning, rest("E199", "error")])).toBe("At least 1 error, 1 warning");
-    expect(countsText([warning, rest("W205", "warning")])).toBe("At least 2 warnings");
-    expect(countsText([issue("/a"), rest("E100", "error")])).toBe("At least 2 errors");
-    // Issue 748: thousands are separated.
-    const many = Array.from({ length: 5872 }, () => issue("/a"));
-    expect(countsText([...many, rest("E199", "error")])).toBe("At least 5,873 errors");
-    // Two keys the file lacks are both at the whole file, and nothing is left out.
-    expect(countsText([rest("E100", "error"), rest("E100", "error")])).toBe("2 errors");
   });
 });
 

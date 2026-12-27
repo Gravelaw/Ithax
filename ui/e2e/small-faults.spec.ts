@@ -87,22 +87,25 @@ test("Details holds its errors, its table keeps words whole, and Undo keeps its 
   const before = await undo.boundingBox();
   await page.locator('.react-flow__node[data-id="till"]').click();
   await page.getByRole("combobox", { name: "Distribution" }).first().selectOption("weibull");
-  await expect(page.locator("#run-reason")).toContainText("Fix");
+  await expect(page.locator("#run-reason")).toContainText("2 settings to fill in");
+  for (const [name, text] of [
+    ["Scale", "2"],
+    ["Shape", "abc"],
+  ] as const) {
+    await panel.getByRole("textbox", { name }).first().fill(text);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".save-state")).toHaveText("Saved");
+  }
+  await expect(page.locator("#run-reason")).toHaveText("1 error. Fix it to run.");
   await expect(panel.locator(".field-issue").first()).toBeVisible();
   await holds(panel.locator(".field-issues").first());
   expect((await undo.boundingBox())?.x).toBeCloseTo(before?.x ?? 0, 0);
 });
 
-test("an empty plan's warning has words, and its lists the screen's font", async ({
-  page,
-  service,
-}) => {
+test("an empty plan has a guide, and its lists the screen's font", async ({ page, service }) => {
   await open(page, service, { domain: "optimization" }, "canvas");
-  const mark = page.locator(".plan-head .badge");
-  await expect(mark).toHaveAttribute("title", /no decisions/);
-  expect(await mark.evaluate((each) => getComputedStyle(each, "::after").content)).toContain(
-    "no decisions",
-  );
+  await expect(page.getByRole("note", { name: "An empty plan" })).toBeVisible();
+  await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
   await page.getByRole("button", { name: "Add decision" }).click();
   await expect(page.locator(".save-state")).toHaveText("Saved");
   const fonts = await page

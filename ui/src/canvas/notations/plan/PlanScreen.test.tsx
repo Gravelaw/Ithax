@@ -347,40 +347,41 @@ describe("a plan with nothing to decide (#80, D2)", () => {
     hint: null,
   };
 
-  it("warns on the plan and on its goal and limit cards, with the message as the tooltip", async () => {
+  it("shows a guide and no issue while there is no decision, until Run is pressed", async () => {
     const model = plan();
+    model.variables = [];
     model.constraints = [{ id: "wood", linear: {}, op: "<=", rhs: 400 }];
-    const { toolbar, user } = renderPlan(model, () => [empty, loose]);
+    const { fake, toolbar, user } = renderPlan(model, () => [empty, loose]);
     await settled(toolbar);
-    const heading = screen.getByRole("heading", { name: /^Plan: decisions, a goal and limits/ });
-    // The plan's own mark lists every E179: no decisions, and the limit with no coefficient.
-    const both = `${NONE}\n${LOOSE}`;
-    const warning = within(heading.parentElement as HTMLElement).getByRole("img", {
-      name: `Warning: ${both}`,
-    });
-    expect(warning).toHaveAttribute("title", both);
-    await user.click(screen.getByRole("button", { name: "Diagram" }));
-    const goal = screen.getByRole("button", { name: /^Goal/ });
-    expect(goal).toHaveAttribute("title", NONE);
-    expect(goal.querySelector(".badge-warning")).not.toBeNull();
-    const wood = screen.getByRole("button", { name: /^wood/ });
-    expect(wood).toHaveAttribute("title", both);
+    expect(screen.getByRole("note", { name: "An empty plan" })).toHaveTextContent(
+      "Start with a decision",
+    );
+    expect(screen.getByText("No problems")).toBeInTheDocument();
+    expect(screen.queryByText("To fill in")).toBeNull();
+    expect(within(toolbar).getByText("Add a decision to run.")).toBeVisible();
+    await user.click(within(toolbar).getByRole("button", { name: "Run" }));
+    expect(fake.requested("POST", `/v1/projects/${PID}/runs`)).toHaveLength(0);
+    expect(await screen.findByText("2 to fill in")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add decision" })).toHaveFocus());
+    const problems = screen.getByRole("region", { name: "Problems" });
+    expect(problems).toHaveTextContent(NONE);
+    expect(problems).toHaveTextContent(LOOSE);
   });
 
-  it("warns on the plan when only a limit has no coefficient (review of pull request 167)", async () => {
+  it("asks for the numbers of a limit on nothing, and leads to the first", async () => {
     const model = mix();
     model.constraints = [{ id: "wood", linear: {}, op: "<=", rhs: 400 }];
     const { toolbar, user } = renderPlan(model, () => [loose]);
     await settled(toolbar);
-    const heading = screen.getByRole("heading", { name: /^Plan: decisions, a goal and limits/ });
-    expect(
-      within(heading.parentElement as HTMLElement).getByRole("img", {
-        name: `Warning: ${LOOSE}`,
-      }),
-    ).toHaveAttribute("title", LOOSE);
+    expect(screen.queryByRole("note", { name: "An empty plan" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Diagram" }));
-    expect(screen.getByRole("button", { name: /^wood/ })).toHaveAttribute("title", LOOSE);
+    const wood = screen.getByRole("button", { name: /^To fill in wood/ });
+    expect(wood).toHaveAttribute("title", LOOSE);
     expect(screen.getByRole("button", { name: /^Goal/ })).not.toHaveAttribute("title");
+    const reason = { name: "1 limit to fill in before you can run." };
+    await user.click(within(toolbar).getByRole("button", reason));
+    const [first] = await screen.findAllByRole("textbox", { name: /^Coefficient of .* in wood$/ });
+    await waitFor(() => expect(first).toHaveFocus());
   });
 
   it("draws no warning on a plan that has decisions", async () => {

@@ -4,9 +4,17 @@
  * written, in words, read-only. The frame round it is the other screens' (`ModelFrame`), so
  * the save state, Undo, Redo, and the review of outside changes work as everywhere.
  */
-import { type KeyboardEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ApiClient } from "../../api/client";
-import type { ComponentType, Model, Project } from "../../api/types";
+import type { ComponentType, Issue, Model, Project } from "../../api/types";
 import type { Route } from "../../app/router";
 import { Pane } from "../../panes/Pane";
 import { LastAnswerCard } from "../AnswerCard";
@@ -22,6 +30,7 @@ import { targetSent, useRunTarget } from "../RunTarget";
 import { type Change, changeKind } from "../review";
 import { type CanvasSession, marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun } from "../Toolbar";
+import { byLook } from "../toFillIn";
 import {
   type Chosen,
   Facts,
@@ -68,7 +77,9 @@ export function OutlineScreen({
   const listed = notation.noExperiments === null ? experiments(model) : [];
   const shown = experimentShown(listed, experiment)?.id;
   const where = useRunTarget(client);
-  const run = useRun(session, project.id, shown ?? null, onGo, targetSent(where, model));
+  const run = useRun(session, project.id, shown ?? null, onGo, targetSent(where, model), () =>
+    toFirst(),
+  );
   const undo = useCallback(() => {
     if (session.canWrite()) void session.undo();
   }, [session]);
@@ -109,6 +120,24 @@ export function OutlineScreen({
     const key = changeKey(item);
     if (key !== undefined) choose(key);
   };
+  const chooseIssue = (issue: Issue) => {
+    const component = issueComponent(issue, model);
+    const row =
+      rowAt(rows, issue.path) ??
+      rows.find(({ id, path }) => id === component && path.startsWith("/components/"));
+    // A problem of the model itself shows the value or the list it is in, or the heading.
+    const value = outline.facts.find(({ at }) => `${issue.path}/`.startsWith(`${at}/`));
+    const part = firstRow(issue.path.split("/")[1] ?? "");
+    choose(row?.key ?? value?.at ?? part?.key ?? HEADING);
+  };
+  const toFirst = () => {
+    const [first] = byLook(state.issues, model).unset;
+    if (first !== undefined) chooseIssue(first);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the screen opens
+  useEffect(() => {
+    if (session.takeFirst()) toFirst();
+  }, [session]);
   const selected = rows.find(({ key }) => key === chosen?.key);
   /** Lets the row go, and with it its details. The keyboard goes back to its name, or to the rows
    * where its page is turned or the model it is in is closed. */
@@ -156,6 +185,7 @@ export function OutlineScreen({
             onErrors={() =>
               document.getElementById("problems-heading")?.closest("section")?.focus()
             }
+            onUnset={toFirst}
           />
           {hasOptions ? <NextRun {...choice} /> : null}
         </>
@@ -225,16 +255,7 @@ export function OutlineScreen({
             model={model}
             issues={state.issues}
             checking={state.checking}
-            onChoose={(issue) => {
-              const component = issueComponent(issue, model);
-              const row =
-                rowAt(rows, issue.path) ??
-                rows.find(({ id, path }) => id === component && path.startsWith("/components/"));
-              // A problem of the model itself shows the value or the list it is in, or the heading.
-              const value = outline.facts.find(({ at }) => `${issue.path}/`.startsWith(`${at}/`));
-              const part = firstRow(issue.path.split("/")[1] ?? "");
-              choose(row?.key ?? value?.at ?? part?.key ?? HEADING);
-            }}
+            onChoose={chooseIssue}
           />
         </div>
       )}

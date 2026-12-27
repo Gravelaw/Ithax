@@ -15,7 +15,6 @@ import type {
   Parameter,
   SettingDescription,
 } from "../api/types";
-import { plural } from "../components/counts";
 import type { Box } from "./graph/box";
 import { hasOwn, own } from "./own";
 
@@ -333,36 +332,6 @@ function grouped(issues: Issue[], key: (issue: Issue) => string | null): Map<str
 export function issueSetting(issue: Issue): string | null {
   const found = /^\/components\/\d+\/params(\/.*)$/.exec(issue.path);
   return found?.[1] ?? null;
-}
-
-/** Whether the last issue counts others that are not listed (spec 1 "Validation": E199, W205,
- *  or an E100 at the whole file after issues at places in it). */
-function moreThanListed(issues: Issue[]): boolean {
-  const last = issues.at(-1);
-  if (last?.path !== "") return false;
-  if (last.code === "E199" || last.code === "W205") return true;
-  return last.code === "E100" && (issues.at(-2)?.path ?? "") !== "";
-}
-
-/** How many errors and warnings are listed; `atLeast` when there are more than that. */
-export function issueCounts(issues: Issue[]): {
-  errors: number;
-  warnings: number;
-  atLeast: boolean;
-} {
-  const errors = issues.filter((issue) => issue.severity === "error").length;
-  return { errors, warnings: issues.length - errors, atLeast: moreThanListed(issues) };
-}
-
-/** "2 errors, 1 warning", "At least 2 errors, 1 warning", or "No problems". */
-export function countsText(issues: Issue[]): string {
-  const { errors, warnings, atLeast } = issueCounts(issues);
-  if (errors === 0 && warnings === 0) return "No problems";
-  const counts = [
-    errors ? plural(errors, "error") : null,
-    warnings ? plural(warnings, "warning") : null,
-  ];
-  return `${atLeast ? "At least " : ""}${counts.filter(Boolean).join(", ")}`;
 }
 
 /** One of a list's entries named in the singular: "pieces" "piece", "classes" "class". */
