@@ -161,7 +161,7 @@ describe("what the service says of a domain", () => {
     });
     expect(isDeterministic("tides")).toBe(true);
     expect(offeredDomains().map(({ domain }) => domain)).toEqual([
-      ...["process", "optimization", "system_dynamics", "agent"],
+      ...["process", "optimization", "system_dynamics", "agent", "routing"],
       "tides",
     ]);
     expect(offeredDomains().at(-1)?.label).toBe("Tide table");

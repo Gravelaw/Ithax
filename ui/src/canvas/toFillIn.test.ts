@@ -45,6 +45,7 @@ const plan = (variables: unknown[], constraints: unknown[] = []) =>
 describe("what is to fill in", () => {
   it.each([
     ["a setting", "/components/1/params/service", "E122"],
+    ["a part that a routing model lacks", "/components", "E550"],
     ["a key of an entry of a list", "/components/3/params/shifts/0/capacity", "E122"],
     ["a distribution's mean", "/components/0/params/interarrival/mean", "E160"],
   ])("is %s that the file does not hold", (_, path, code) => {
@@ -74,8 +75,8 @@ describe("what is to fill in", () => {
   it("tells the service's own issues apart", () => {
     const told = worded.cases.flatMap(({ issues }) => issues.filter(({ code }) => code === "E122"));
     expect(told.length).toBeGreaterThan(0);
-    const rest = told.filter(({ path }) => /weights\/|matches\//.test(path));
-    // No model here holds anything, so all but a route's own entry are absent.
+    const rest = told.filter(({ path }) => /(weights|matches|distance_to|time_to)\//.test(path));
+    // No model here holds anything, so all but an entry of a table are absent.
     const { unset, error } = byLook(told as Issue[], { components: [] } as unknown as Model);
     expect(error).toEqual(rest);
     expect(unset).toHaveLength(told.length - rest.length);
@@ -102,6 +103,7 @@ describe("a plan", () => {
     expect(unsetText([limit])).toBe("1 limit");
     expect(unsetText([empty, limit])).toBe("1 limit");
     expect(unsetText([empty])).toBe("1 decision");
+    expect(unsetText([issue("/components", "E550")])).toBe("1 part");
   });
 
   it("does not list a lack of decisions once there is one, while that is checked", () => {

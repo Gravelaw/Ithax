@@ -8,11 +8,13 @@
  * (`learnDomains`; issue 604), so an engine installed later is never shown as another domain's
  * model.
  */
+
 import type { Component, DomainDescription } from "../../api/types";
 import { own, record } from "../own";
+import { titleOf } from "./fleet/titles";
 
 /** The part of the Canvas that draws the model; `CanvasScreen.tsx` has one screen for each. */
-export type CanvasKind = "blocks" | "stock-flow" | "agents" | "plan" | "outline";
+export type CanvasKind = "blocks" | "stock-flow" | "agents" | "plan" | "fleet" | "outline";
 
 export interface Notation {
   /** The model's `domain`, whose component types the palette offers. */
@@ -20,6 +22,8 @@ export interface Notation {
   /** The domain in words, as in "Ithax cannot draw chain models yet". */
   words: string;
   canvas: CanvasKind;
+  /** The title that its screen gives a setting of a component, where that is not its own name. */
+  titleOf?: (type: unknown, setting: string) => string | undefined;
   /** How "New empty project" offers it; a domain without this is not offered. */
   offer?: { label: string; hint: string };
   /** What to add first to a model with no components, where the service does not warn of one
@@ -132,11 +136,12 @@ export const NOTATIONS: readonly Notation[] = [
     },
   },
   {
-    // Not offered yet: a new one could not be filled in (issue 627).
     ...shared,
     domain: "routing",
     words: "routing",
-    canvas: "outline",
+    canvas: "fleet",
+    titleOf,
+    offer: { label: "Deliveries (vehicles and stops)", hint: "Which vehicle visits which stops." },
     nouns: nouns({ components: "item", parameters: "parameter" }),
     noExperiments:
       "A routing model has no experiments: it is solved once, so it has no run length, repeat " +

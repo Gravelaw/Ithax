@@ -305,6 +305,24 @@ export function issuesByComponent(issues: Issue[], model: Model | null): Map<str
   return grouped(issues, (issue) => issueComponent(issue, model));
 }
 
+/** The issues of each component by its place in `components`, for a file in which two have one
+ * name; one that names no place is the first's of its name. */
+export function issuesByPlace(issues: Issue[], model: Model | null): Map<number, Issue[]> {
+  const drawn = components(model);
+  const list: unknown = model?.components;
+  let read = 0;
+  // An entry that cannot be read has no place among the ones drawn.
+  const places = (Array.isArray(list) ? list : []).map((entry) =>
+    readComponent(entry) === null ? null : read++,
+  );
+  return grouped(issues, (issue) => {
+    const at = /^\/components\/(\d+)(?:\/|$)/.exec(issue.path)?.[1];
+    if (at !== undefined) return places[Number(at)] ?? null;
+    const named = drawn.findIndex(({ id }) => id === issue.component);
+    return named < 0 ? null : named;
+  });
+}
+
 /** The parameter an issue is about: `/parameters/<id>` and what is inside it. */
 export function issueParameter(issue: Issue): string | null {
   const found = /^\/parameters\/([^/]+)/.exec(issue.path)?.[1];
@@ -316,8 +334,8 @@ export function issuesByParameter(issues: Issue[]): Map<string, Issue[]> {
   return grouped(issues, issueParameter);
 }
 
-function grouped(issues: Issue[], key: (issue: Issue) => string | null): Map<string, Issue[]> {
-  const found = new Map<string, Issue[]>();
+function grouped<Key>(issues: Issue[], key: (issue: Issue) => Key | null): Map<Key, Issue[]> {
+  const found = new Map<Key, Issue[]>();
   for (const issue of issues) {
     const of = key(issue);
     if (of === null) continue;

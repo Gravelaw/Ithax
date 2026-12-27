@@ -418,3 +418,23 @@ export function dayTime(seconds: number | null, isFine = false): string {
   const fine = isFine ? `:${two(whole % 60)}` : "";
   return `${sign}${Math.floor(whole / 3600)}:${two(minutes)}${fine}`;
 }
+
+/** A time as a model file writes it: one space, and no zeros in front. */
+const WRITTEN_TIME = /^(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)? (?:s|min|h|d)$/;
+
+/** A time of day as a model file writes it, "8:05" for "485 min"; as written when it is no
+ * time, or no whole number of minutes. */
+export function dayTimeText(written: string): string {
+  const seconds = WRITTEN_TIME.test(written) ? timeSeconds(written) : null;
+  if (seconds === null) return written;
+  const minutes = Math.round(seconds / 60);
+  return Math.abs(seconds - minutes * 60) < 1e-6 ? dayTime(minutes * 60) : written;
+}
+
+/** What the model file takes for a typed time of day: "485 min" for "8:05", and "8 h" for "8".
+ * Anything else stays as typed, "0830" too, so that the service says what is wrong with it. */
+export function dayTimeValue(typed: string): string {
+  if (/^\d{1,2}$/.test(typed)) return `${Number(typed)} h`;
+  const [, hours, minutes] = /^(\d{1,9}):([0-5]\d)$/.exec(typed) ?? [];
+  return hours === undefined ? typed : `${Number(hours) * 60 + Number(minutes)} min`;
+}

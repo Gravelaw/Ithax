@@ -117,7 +117,7 @@ Rules:
 
 - **Opening a dialog** (first-start notice, Connect, Find block, Stop run) moves focus to its first control; closing returns focus to where it was. The delete confirmation and "Restore all defaults" dialogs put focus on Cancel, so Enter pressed by accident changes nothing.
 - **After adding a block**, focus moves to the new block; after deleting, to the next block in model order, or the canvas if none.
-- **After selecting a problem entry**, focus stays in the list so the user can go through the problems; the side panel and the canvas follow the selection.
+- **After selecting a problem entry**, focus stays in the list so the user can go through the problems; the side panel and the canvas follow the selection. In a table (a plan's Table view, a routing model) focus goes to the field, whose row can be on another page.
 - **After an external reload**, focus stays on the same block id if it still exists.
 
 ## Contrast
