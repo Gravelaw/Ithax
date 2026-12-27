@@ -28,6 +28,7 @@ from ithax.model.edits import EDIT_KINDS, apply_edits
 from ithax.model.model import Model
 from ithax.model.validation import system_dynamics
 from ithax.templates.package import installed_types
+from properties import hostile_files
 from properties.documents import (
     AGENT,
     INDEXED,
@@ -419,6 +420,17 @@ def _renames(count: int) -> bytes:
     return as_json({"renames": [["absent", "model.json"]] * count})
 
 
+def _zipped_files(count: int) -> bytes:
+    (whole, _) = KINDS["project's zip"].valid()
+    held = hostile_files.XLSX.opened(whole)
+    return hostile_files.XLSX.closed(held | {f"notes/{n}/a.txt": b"" for n in range(count)})
+
+
+def _copied_members(count: int) -> bytes:
+    manifest = _valid("manifest.json of a copy")
+    return as_json({**manifest, "chain": {"members": [{"run_id": "r-1"}] * count}})
+
+
 def _data_files(count: int) -> bytes:
     (entry,) = _valid("data index")["files"]
     files = [{**entry, "name": f"{n}.csv"} for n in range(count)]
@@ -507,6 +519,8 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
     "template's model.json": {"servers in a line": (_servers, 40)},
     "projects.json": {"projects": (_projects, 100)},
     "project-notes.json": {"notes": (_notes, 100)},
+    "project's zip": {"files": (_zipped_files, 100)},
+    "manifest.json of a copy": {"members": (_copied_members, 100)},
     "commit record": {"renames": (_renames, 100)},
     "data index": {"files": (_data_files, 100), "columns": (_data_columns, 100)},
     "summary.json": {"scenarios": (_summary, 20)},

@@ -76,6 +76,8 @@ from ithax.service.hardware import SETTINGS_FILE, TIERS, Hardware, active_tier
 from ithax.service.licences import licence_record
 from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
+from ithax.service.project_copy import renew_runs
+from ithax.service.project_zip import packed, unpack
 from ithax.service.projects_store import (
     NOTES_FILE,
     PROJECT_FILE,
@@ -540,6 +542,43 @@ MANIFEST = {
     "fraction": 1.0,
     "seed": 1,
 }
+
+
+def _copied_manifest(folder: Path, raw: bytes) -> bool:
+    """A run of a project that is opened as a copy of its own (#825)."""
+    run = folder / "runs" / COPIED_RUN
+    run.mkdir(parents=True)
+    (run / MANIFEST_FILE).write_bytes(raw)
+    renew_runs(folder, PID)
+    (kept,) = (folder / "runs").iterdir()
+    if kept == run:
+        assert (kept / MANIFEST_FILE).read_bytes() == raw
+        return False
+    renewed = json.loads((kept / MANIFEST_FILE).read_bytes())
+    assert (renewed["run_id"], renewed["project_id"]) == (kept.name, PID)
+    return True
+
+
+COPIED_RUN = "20261223T100000-ABCDEF"
+
+
+def _projects_zip(folder: Path, raw: bytes) -> bool:
+    try:
+        with packed(io.BytesIO(raw)) as zipped:
+            unpack(zipped, folder)
+    except ServiceError as error:
+        return _refused(error, "E186")
+    held = [path for path in folder.rglob("*") if path.is_file()]
+    assert all(path.resolve().is_relative_to(folder.resolve()) for path in held)
+    assert folder / PROJECT_FILE in held
+    return True
+
+
+def _projects_zips() -> tuple[bytes, ...]:
+    run = f"runs/{COPIED_RUN}/{MANIFEST_FILE}"
+    held = {PROJECT_FILE: as_json(PROJECT), MODEL_FILE: b"{}", run: as_json(MANIFEST)}
+    in_a_folder = {f"Shop/{name}": content for name, content in held.items()}
+    return hostile_files.XLSX.closed(held), hostile_files.XLSX.closed(in_a_folder)
 
 
 def _run_service(folder: Path, model: bytes) -> Any:
@@ -1038,6 +1077,17 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "project.json": DocumentKind(
         _in_folder(_project), _always(PROJECT), (f"{_SERVICE}.projects_store:read_project",)
+    ),
+    "project's zip": DocumentKind(
+        _in_folder(_projects_zip),
+        _projects_zips,
+        (f"{_SERVICE}.project_zip:packed",),
+        packing=hostile_files.XLSX,  # a zip as well
+    ),
+    "manifest.json of a copy": DocumentKind(
+        _in_folder(_copied_manifest),
+        _always({**MANIFEST, "chain": {"members": [{"run_id": COPIED_RUN}, {"run_id": "r-1"}]}}),
+        (f"{_SERVICE}.project_copy:_runs",),
     ),
     "commit record": DocumentKind(
         _in_folder(_commit_record),
