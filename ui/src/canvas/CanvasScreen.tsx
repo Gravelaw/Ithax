@@ -5,6 +5,7 @@ import type { Project } from "../api/types";
 import type { Route } from "../app/router";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
+import { IssueModel } from "../issues/IssueText";
 import { useSettings } from "../settings/SettingsContext";
 import { GraphCanvas } from "./graph/GraphCanvas";
 import { useSchema } from "./ModelFrame";
@@ -85,15 +86,17 @@ function ProjectCanvas({
   const { canvas } = notationOf(state.model.domain);
   if (canvas === "plan") {
     return (
-      <PlanScreen
-        client={client}
-        project={project}
-        toolbar={toolbar}
-        onGo={onGo}
-        state={state}
-        model={state.model}
-        session={session}
-      />
+      <IssueModel.Provider value={state.model}>
+        <PlanScreen
+          client={client}
+          project={project}
+          toolbar={toolbar}
+          onGo={onGo}
+          state={state}
+          model={state.model}
+          session={session}
+        />
+      </IssueModel.Provider>
     );
   }
   const types = schema.data["x-component-types"] ?? {};
@@ -112,18 +115,20 @@ function ProjectCanvas({
     );
   }
   return (
-    <GraphCanvas
-      key={canvas}
-      graph={GRAPHS[canvas]}
-      client={client}
-      project={project}
-      toolbar={toolbar}
-      onGo={onGo}
-      state={state}
-      model={state.model}
-      session={session}
-      types={types}
-      showsModel={showsModel}
-    />
+    <IssueModel.Provider value={state.model}>
+      <GraphCanvas
+        key={canvas}
+        graph={GRAPHS[canvas]}
+        client={client}
+        project={project}
+        toolbar={toolbar}
+        onGo={onGo}
+        state={state}
+        model={state.model}
+        session={session}
+        types={types}
+        showsModel={showsModel}
+      />
+    </IssueModel.Provider>
   );
 }

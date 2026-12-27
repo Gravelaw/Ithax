@@ -314,7 +314,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
           </section>
         ) : null}
 
-        <h2 className="heading">Findings thresholds (proposals)</h2>
+        <h2 className="heading">When a result becomes a finding</h2>
         <div className="settings-fields">
           <NumberField
             key={`bottleneck ${answers}`}

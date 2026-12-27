@@ -49,7 +49,7 @@ describe("the report", () => {
     expect(lines.slice(2, 7)).toEqual([
       "What to watch out for",
       `Not enough runs: ${LINE_FINDINGS[1]?.text}`,
-      "W220 The threshold 'x' is not one of the five.",
+      "The threshold 'x' is not one of the five. (W220)",
       "Findings",
       "None besides the answer above.",
     ]);

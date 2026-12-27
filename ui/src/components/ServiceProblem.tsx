@@ -1,12 +1,11 @@
 /**
- * What the service said when it refused a request: its spec 1 issue objects, shown as the
- * service wrote them (code, message, hint, path). The interface writes no text of its own
- * for a model or request problem; only lost contact, where the service said nothing, has
- * the interface's words (`docs/design/flows.md` "Error and edge paths").
+ * What the service said when it refused a request: its spec 1 issue objects, each in the
+ * interface's words with the service's own under "Details" (`issues/IssueText.tsx`; issue 596).
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import type { ApiResult } from "../api/client";
 import type { Issue } from "../api/types";
+import { IssueText } from "../issues/IssueText";
 
 export const LOST_CONTACT = "Lost contact with the engine service.";
 
@@ -20,16 +19,17 @@ export function IssueList({ issues }: { issues: Issue[] }) {
         >
           <WarningCircleIcon aria-hidden="true" size={18} weight="fill" />
           <div>
-            <p>
-              <span className="mono">{issue.code}</span> {issue.message}
-            </p>
-            {issue.hint ? <p className="hint">{issue.hint}</p> : null}
-            {issue.path ? <p className="mono hint">at {issue.path}</p> : null}
+            <IssueText issue={issue} />
           </div>
         </li>
       ))}
     </ul>
   );
+}
+
+/** A refusal that lists no issues, as one. */
+function bare({ code, message }: { code: string; message: string }): Issue {
+  return { code, message, severity: "error", component: null, path: "", hint: "" };
 }
 
 /** The problem of a result that is not `ok`; nothing for an `ok` one. `about` says first what
@@ -56,9 +56,7 @@ export function ServiceProblem({
       {result.issues.length > 0 ? (
         <IssueList issues={result.issues} />
       ) : (
-        <p>
-          <span className="mono">{result.error.code}</span> {result.error.message}
-        </p>
+        <IssueText issue={bare(result.error)} />
       )}
     </div>
   );

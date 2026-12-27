@@ -195,7 +195,7 @@ describe("a run's results", () => {
   it("shows the run's warnings before the headline (issue 1017)", async () => {
     show(service({ ...lineSummary(), warnings: [{ ...STEP_WARNING, code: "W206" }] }));
     const warnings = await screen.findByRole("region", { name: "Warnings of this run" });
-    expect(warnings).toHaveTextContent("W206 The results depend on the step");
+    expect(warnings).toHaveTextContent("The results depend on the step");
     expect(warnings).toHaveTextContent("Divide the experiment's 'time_step' by 40.");
     const [card] = screen.getAllByText(LINE_FINDINGS[0]?.text ?? "");
     expect(warnings.compareDocumentPosition(card as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -302,7 +302,7 @@ describe("a run's results", () => {
       const button = await again(60);
       await free(button);
       await user.click(button);
-      expect(await screen.findByText("The run was refused.")).toBeVisible();
+      expect(await screen.findByText(/cannot run at the chosen fidelity/)).toBeVisible();
       expect(fake.requested("POST", "/v1/projects/p1/model/edits")).toEqual([]);
       expect(go).not.toHaveBeenCalled();
     });

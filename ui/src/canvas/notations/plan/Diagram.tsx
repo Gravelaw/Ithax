@@ -227,6 +227,7 @@ export function Diagram({
         const goal = card.kind === "goal";
         const warnings = nothingToDecide(
           issues,
+          model,
           goal ? undefined : `/constraints/${card.index}/linear`,
         );
         return (

@@ -76,7 +76,7 @@ function buildNodes(
     const { id } = component;
     const pipe = pipes.get(id);
     const data: StockFlowData = {
-      ...itemData(component, mine.get(id) ?? [], marks.live.get(id), learn),
+      ...itemData(component, mine.get(id) ?? [], marks.live.get(id), learn, model),
       shape,
       expression,
       uses: drawing.uses.get(id) ?? [],

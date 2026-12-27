@@ -210,9 +210,7 @@ describe("the Build form", () => {
     expect(go).toHaveTextContent("Creating…");
     await user.click(go);
     release();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "E186 The folder cannot be written.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("The folder cannot be written.");
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(1);
     expect(onCreated).not.toHaveBeenCalled();
     expect(screen.getByRole("radio", { name: /How much stock should I hold\?/ })).toBeChecked();

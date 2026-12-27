@@ -1440,7 +1440,7 @@ describe("Use for", () => {
     );
     await rendered.user.click(screen.getByRole("radio", { name: /Use the data as it is/ }));
     await rendered.user.click(screen.getByRole("button", { name: "Use it" }));
-    expect(await screen.findByText("The column has no unit.")).toBeVisible();
+    expect(await screen.findByText(/^The column .* of times\.csv does not fit/)).toBeVisible();
   });
 
   it("is refused while a write awaits its answer, and goes with an outside change", async () => {

@@ -76,7 +76,13 @@ function buildNodes(
         connected[to[1]] = [...(connected[to[1]] ?? []), connection.from];
     }
     const data: BlockData = {
-      ...itemData(component, byBlock.get(component.id) ?? [], marks.live.get(component.id), learn),
+      ...itemData(
+        component,
+        byBlock.get(component.id) ?? [],
+        marks.live.get(component.id),
+        learn,
+        model,
+      ),
       category: categoryOf(component.type),
       inputs: ports.inputs,
       outputs: ports.outputs,

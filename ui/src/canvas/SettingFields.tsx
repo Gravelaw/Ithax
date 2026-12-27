@@ -28,6 +28,7 @@ import {
 } from "react";
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
+import { IssueText } from "../issues/IssueText";
 import { figures, inUnit, quantity } from "../results/display";
 import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
 import {
@@ -97,10 +98,9 @@ export function FieldIssues({ issues }: { issues: Issue[] | undefined }) {
       {issues.map((issue) => (
         <li key={`${issue.code} ${issue.message}`} className={`field-issue ${issue.severity}`}>
           <WarningCircleIcon aria-hidden="true" size={14} weight="fill" />
-          <span>
-            <span className="mono">{issue.code}</span> {issue.message}
-            {issue.hint ? <span className="hint"> {issue.hint}</span> : null}
-          </span>
+          <div>
+            <IssueText issue={issue} />
+          </div>
         </li>
       ))}
     </ul>

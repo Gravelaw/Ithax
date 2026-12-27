@@ -34,6 +34,7 @@ import { ReviewContext, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
 import { type CanvasSession, marksOf, type SessionState } from "./session";
 import "./screens.css";
+import { IssueModel } from "../issues/IssueText";
 import { undoSteps, useSession } from "./useSession";
 
 /** Said when a change is tried while a write awaits its answer: it is not made. */
@@ -250,32 +251,34 @@ export function ModelFrame({
   );
 
   return (
-    <BusyContext.Provider value={busy}>
-      <RevisionContext.Provider value={state.revision}>
-        <ReviewContext.Provider value={frame.review}>
-          <div className="model-screen" aria-busy={busy}>
-            {toolbar ? createPortal(tools, toolbar) : tools}
-            <h1 className="visually-hidden">{heading}</h1>
-            <div className="screen-notices" aria-live="polite">
-              <ModelNotices
-                {...{ state, session, frame }}
-                reloaded="The model has been reloaded; undo history was cleared."
-              />
-            </div>
-            {marks.length > 0 ? (
-              <div className="screen-review">
-                <ReviewList
-                  marks={marks}
-                  model={model}
-                  {...(onShow ? { onShow } : {})}
-                  {...(shows ? { shows } : {})}
+    <IssueModel.Provider value={model}>
+      <BusyContext.Provider value={busy}>
+        <RevisionContext.Provider value={state.revision}>
+          <ReviewContext.Provider value={frame.review}>
+            <div className="model-screen" aria-busy={busy}>
+              {toolbar ? createPortal(tools, toolbar) : tools}
+              <h1 className="visually-hidden">{heading}</h1>
+              <div className="screen-notices" aria-live="polite">
+                <ModelNotices
+                  {...{ state, session, frame }}
+                  reloaded="The model has been reloaded; undo history was cleared."
                 />
               </div>
-            ) : null}
-            {children({ state, model, session, writes })}
-          </div>
-        </ReviewContext.Provider>
-      </RevisionContext.Provider>
-    </BusyContext.Provider>
+              {marks.length > 0 ? (
+                <div className="screen-review">
+                  <ReviewList
+                    marks={marks}
+                    model={model}
+                    {...(onShow ? { onShow } : {})}
+                    {...(shows ? { shows } : {})}
+                  />
+                </div>
+              ) : null}
+              {children({ state, model, session, writes })}
+            </div>
+          </ReviewContext.Provider>
+        </RevisionContext.Provider>
+      </BusyContext.Provider>
+    </IssueModel.Provider>
   );
 }

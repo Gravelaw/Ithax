@@ -8,6 +8,7 @@
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { plural } from "../components/counts";
+import { wordsOf } from "../issues/issueWords";
 import { becauseOf, comparison } from "./comparison";
 import {
   figures,
@@ -233,7 +234,7 @@ export function reportBlocks(
   const caveats = caveatsOf(summary, findings);
   if (caveats.length > 0 || issues.length > 0) heading("What to watch out for");
   list(caveats);
-  for (const issue of issues) line(`${issue.code} ${issue.message}`, 4);
+  for (const issue of issues) line(`${wordsOf(issue, null).text} (${issue.code})`, 4);
   heading("Findings");
   const further = furtherFindings(summary, findings);
   if (further.length === 0) line(noFindings(summary, findings));
