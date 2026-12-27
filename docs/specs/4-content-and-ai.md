@@ -86,7 +86,7 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
   The interface keeps that run's id with the lesson while it is open.
   A model the learner has already changed is run as it is, and the card says so: that the run is of their own version, or that the model already has the exercise's change, so that both runs will have it.
   Which of the two is read from the template's own model when the run starts, leaving out names, labels and places, and Results say the same under the two values.
-  Once there is an answer the card offers no other run, which could only lose it, and the focus goes on to Next.
+  Once there is an answer the card offers no other run, which could only lose it, and the focus goes on to Next; an answer of another version than the lesson's own can be run for again once the model is no longer that version.
 - **Before and after** (#598, M21c).
   Results of the exercise's run show, under the prediction, the key measure of the starting run beside that of the exercise's run, with the difference, each read from its own run's summary and said in the template's words ("Before: Customers wait 4.47 min on average. After: Customers wait 14.6 s on average. Difference: -4.22 min."); they are two runs of one seed, not a paired comparison, and the page says "from your two runs".
   When the starting run is gone, only the exercise's value is shown.

@@ -173,17 +173,22 @@ export function StepCard({
         ? CHOOSE_FIRST
         : null;
   const reason = missing ?? blocked?.reason ?? null;
-  // One answer is enough: another run could only lose it.
-  const isBefore = isRunIt && first?.body == null;
-  const waits = isBefore ? RUN_FIRST : null;
+  const answered = first?.body != null;
+  // An answer of the lesson's own model is not run for again, which could only lose it. One of
+  // another version is, once the model shown is no longer that version.
+  const isBefore =
+    isRunIt &&
+    (!answered ||
+      (learning.firstOf !== "original" && versionOf(learning, model) !== learning.firstOf));
+  const waits = isRunIt && !answered ? RUN_FIRST : null;
   const next = useRef<HTMLButtonElement>(null);
   // The button that ran the model goes when the answer comes; the focus goes on to Next.
-  const wasBefore = useRef(false);
+  const pressed = useRef(false);
   useEffect(() => {
-    const answered = wasBefore.current && isRunIt && !isBefore;
-    wasBefore.current = isBefore;
-    if (answered && document.activeElement === document.body) next.current?.focus();
-  }, [isRunIt, isBefore]);
+    if (!answered || !pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body) next.current?.focus();
+  }, [answered]);
 
   const go = (to: number) => {
     setNotice(null);
@@ -209,6 +214,7 @@ export function StepCard({
     const experiment =
       notationOf(model.domain).noExperiments === null ? (template.experiment ?? null) : null;
     const ran = session.getState().model ?? model;
+    pressed.current = isRunIt;
     void session.startRun(experiment, target).then((result) => {
       if (result?.kind !== "ok") return;
       // The learner may have gone to another screen: the run is the lesson's all the same.

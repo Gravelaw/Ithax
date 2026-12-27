@@ -15,6 +15,9 @@ $[].exercise.edits[].value string
 $[].experiment null
 $[].experiment string
 $[].id string
+$[].key_measure object
+$[].key_measure.metric string
+$[].key_measure.words string
 $[].licence string
 $[].minutes number
 $[].origin string

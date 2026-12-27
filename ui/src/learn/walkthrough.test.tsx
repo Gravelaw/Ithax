@@ -52,7 +52,8 @@ function Probe() {
     <output data-testid="probe">
       {learning === null
         ? "none"
-        : `step ${learning.step} prediction ${learning.prediction} run ${learning.runId} predicted ${learning.predicted}`}
+        : `step ${learning.step} prediction ${learning.prediction} run ${learning.runId} predicted ${learning.predicted}`}{" "}
+      {learning?.firstRun ? `first ${learning.firstRun} ${learning.firstOf}` : null}
     </output>
   );
 }
@@ -76,15 +77,20 @@ function renderLesson(model: Model, learning: Learning, host: string | null = nu
   const client = fake.client();
   const toolbar = document.createElement("div");
   document.body.append(toolbar);
-  render(
+  const shown = (isOpen: boolean) => (
     <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
       <LearnProvider initial={learning}>
-        <CanvasScreen client={client} project={PROJECT} toolbar={toolbar} onGo={go} />
+        {isOpen ? (
+          <CanvasScreen client={client} project={PROJECT} toolbar={toolbar} onGo={go} />
+        ) : null}
         <Probe />
       </LearnProvider>
-    </SettingsProvider>,
+    </SettingsProvider>
   );
-  return { fake, service, go, toolbar, user: userEvent.setup() };
+  const { rerender } = render(shown(true));
+  /** Goes to another screen, with the lesson still open. */
+  const leave = () => rerender(shown(false));
+  return { fake, service, go, toolbar, leave, user: userEvent.setup() };
 }
 
 function stepCard(): HTMLElement {
@@ -252,6 +258,47 @@ describe("Learn mode on the Canvas", () => {
     await waitFor(() => expect(stepCard()).toHaveTextContent("Your run: Customers wait"));
     expect(within(stepCard()).queryByRole("button", { name: /^Run/ })).toBeNull();
     expect(within(stepCard()).getByRole("button", { name: "Next" })).toHaveFocus();
+  });
+
+  it("leaves the focus alone when the learner comes back to an answer", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const { fake, toolbar } = renderLesson(coffeeTemplateModel(), {
+      ...learning,
+      step: 3,
+      firstRun: "r1",
+    });
+    fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(268));
+    await settled(toolbar);
+    await waitFor(() => expect(stepCard()).toHaveTextContent("Your run: Customers wait"));
+    expect(within(stepCard()).getByRole("button", { name: "Next" })).not.toHaveFocus();
+  });
+
+  it("keeps a run, and which model it had, when the card is gone before the answer", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const model = structuredClone(learning.original);
+    model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
+    const { fake, toolbar, user, leave } = renderLesson(model, { ...learning, step: 3 });
+    const release = fake.hold(`POST ${RUNS}`);
+    await settled(toolbar);
+    await user.click(within(stepCard()).getByRole("button", { name: "Run the model" }));
+    leave();
+    release();
+    await waitFor(() =>
+      expect(screen.getByTestId("probe")).toHaveTextContent("first r1 exercised"),
+    );
+  });
+
+  it("offers the first run again once the model is no longer the version that ran", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const ran = { ...learning, step: 3, firstRun: "r1", firstOf: "exercised" as const };
+    const { fake, toolbar } = renderLesson(learning.original, ran);
+    fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(14.6));
+    await settled(toolbar);
+    await waitFor(() => expect(stepCard()).toHaveTextContent("Your run: Customers wait"));
+    expect(within(stepCard()).getByRole("button", { name: "Run it again" })).toBeVisible();
+    expect(within(stepCard()).getByRole("button", { name: "Next" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 
   it("selects the step's block again on the way back from Run it", async () => {
@@ -557,6 +604,16 @@ describe("Results of the exercise's run", () => {
       ]),
     );
     expect(answer).toHaveTextContent("From your two runs.");
+  });
+
+  it.each([
+    ["own", "of your own version of the model"],
+    ["exercised", "The first already had the exercise's change."],
+  ] as const)("says that the first run was of another model (%s)", async (firstOf, words) => {
+    const { learning } = packageOf("coffee_shop");
+    const exercised = { ...learning, step: 4, prediction: 1, runId: "r1", predicted: 1, firstOf };
+    renderResults({ ...exercised, firstRun: "r0" }, "r1", { r0: shopRun(268), r1: shopRun(14.6) });
+    await waitFor(() => expect(document.querySelector(".lesson-result")).toHaveTextContent(words));
   });
 
   it("shows the exercise's value alone where the first run is gone", async () => {
