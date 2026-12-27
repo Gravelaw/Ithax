@@ -74,6 +74,24 @@ export function goalOf(findings: readonly Finding[]): string | null {
   return typeof goal === "string" ? goal : null;
 }
 
+/** The answer of a model solved once that is no plan (issue 604). */
+export function Answer({ summary }: { summary: Summary }) {
+  const rows = [...answerOf(summary), ["Status", solutionOf(summary).status] as const];
+  return (
+    <>
+      <h2 className="heading">The answer</h2>
+      <dl className="outline-facts">
+        {rows.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
 /** A point of the front as the solution that its plan is; its solve gives no duals. */
 function solutionAt({ proven, values, variables, limits }: FrontPoint): Solution {
   const status = proven ? "optimal" : "feasible";
@@ -100,22 +118,6 @@ export function Plans({
   );
   // It stays as the plan changes, so the keyboard's place is kept when the button back goes.
   const title = useRef<HTMLHeadingElement>(null);
-  const answer = useMemo(() => answerOf(summary), [summary]);
-  if (answer !== null) {
-    return (
-      <>
-        <h2 className="heading">The answer</h2>
-        <dl className="outline-facts">
-          {[...answer, ["Status", solution.status] as const].map(([name, value]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </>
-    );
-  }
   if (tradeOff === null) {
     return (
       <Plan heading={planHeading(solution.status)} solution={solution}>

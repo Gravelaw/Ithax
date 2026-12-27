@@ -100,6 +100,20 @@ describe("the report", () => {
     );
   });
 
+  it("gives the whole answer of a model solved once that is no plan (issue 604)", () => {
+    const route = "stop ".repeat(100);
+    const lines = texts(reportBlocks({ status: "feasible", objective: 120, route }, [], []));
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "The answer",
+        "Status: feasible",
+        "objective: 120",
+        `route: ${route}`,
+      ]),
+    );
+    expect(lines).not.toContain("Limits");
+  });
+
   it("gives an optimization's plan and limits", () => {
     const lines = texts(reportBlocks(planSummary(), [], []));
     expect(lines).toEqual(

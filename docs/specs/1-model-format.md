@@ -674,7 +674,7 @@ The adapter runs every scenario and replication inside `run`, using at most `wor
 `Table` is a pyarrow Arrow table (pyarrow, Apache-2.0, confirmed from the wheel's `LICENSE.txt` by the M2 research note `docs/research/spec-1-plugin-mechanisms.md`).
 A process adapter reports per-replication values and sampled time series only, in the `replications` and `timeseries` table layouts of "Run folder and results"; the manager computes means, half-widths and paired scenario differences.
 An optimization adapter has no replications: it returns `Results.solution`, a dict in the `summary.json` layout of spec 2 "Optimization model layout" (`status`, `objective`, `variables`, `constraints`), and the manager computes no statistics for it.
-`Results(tables: Mapping[str, Table], warnings: list[Issue], solution: dict | None = None)`; `solution` is set by optimization adapters only.
+`Results(tables: Mapping[str, Table], warnings: list[Issue], solution: dict | None = None)`; `solution` is set for a model solved once ("Domains").
 `tables` may leave each table in the file `run` wrote and read it when it is asked for (`RunTables`); the manager then copies the file into `tables/` and reads it a part at a time, so a table larger than the run's memory limit is never held whole (#813).
 The manager writes `tables/*.parquet`, `summary.json` (adding the fidelity label and warnings to `solution` for an optimization run) and `manifest.json`.
 `Capabilities.parallel_modes` is drawn from `replications`, `threads`, `processes`, `gpu`; an adapter listing `replications` runs them in parallel up to `workers`, with the same results for any number (the process and, since M21a, the agent adapter).

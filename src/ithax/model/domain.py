@@ -16,9 +16,13 @@ import functools
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from importlib import resources
 from importlib.metadata import entry_points
 from types import MappingProxyType
 from typing import Any
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
 
 from ithax import strict_json
 from ithax.model.catalogue import (
@@ -47,6 +51,7 @@ __all__ = [
     "domains",
     "installed",
     "schema_branch",
+    "schema_with",
     "solved_once",
 ]
 
@@ -208,6 +213,14 @@ def schema_branch(domain: Domain) -> dict[str, Any]:
     }
 
 
+def schema_with(given: Iterable[Domain]) -> dict[str, Any]:
+    """The model file's JSON Schema: ``schema.json``, and what it asks of each of ``given``."""
+    raw = resources.files("ithax.model").joinpath("schema.json").read_bytes()
+    loaded = strict_json.read_json(raw)
+    assert isinstance(loaded, dict), "schema.json holds a JSON object"
+    return {**loaded, "allOf": [*(schema_branch(domain) for domain in given), *loaded["allOf"]]}
+
+
 def _experiment_branch(kind: Experiments) -> dict[str, Any]:
     forbidden = {
         "time_step": not kind.stepped,
@@ -250,11 +263,6 @@ def _domain(taken: dict[str, str], name: str, given: object) -> Domain:
     return given
 
 
-#: The JSON of the top-level keys that are no array.
-_SHAPES: Mapping[str, type] = {"parameters": dict, "time_unit": str}
-_JSON_WORDS: Mapping[type, str] = {dict: "object", str: "text", list: "array"}
-
-
 def _check_extension(given: Domain) -> None:
     """Raises ``Refused`` for what would fail, of a domain from another package, only where a
     model of it is made, checked or described."""
@@ -271,30 +279,31 @@ def _check_extension(given: Domain) -> None:
         minors = (given.since, block.since, *(spec.since for spec in _specs(block.settings)))
         if any(minor is not None and not _is_minor(minor) for minor in minors):
             raise Refused(f"a 'since' is not a minor of the format up to '{_LATEST}'")
-    _check_starts(given, keys)
+    _check_starts(given)
 
 
 def _is_minor(minor: str) -> bool:
     return _MINOR.fullmatch(minor) is not None and int(minor) <= _LATEST
 
 
-def _check_starts(given: Domain, keys: set[str]) -> None:
-    """Raises ``Refused`` for a new model, or a new experiment, that could not be edited."""
-    for starts in (given.new_model, given.experiments.new if given.experiments else {}):
-        try:
-            strict_json.encode_json(dict(starts))
-        except (TypeError, ValueError, RecursionError) as error:
-            raise Refused(f"what a new model starts with is not JSON ({error})") from None
-    if set(given.new_model) - keys or set(given.required) - set(given.new_model):
-        raise Refused("a new model does not start with the keys that its model file must have")
-    for key, value in given.new_model.items():
-        kind = _SHAPES.get(key, list)
-        if not isinstance(value, kind):
-            raise Refused(f"a new model starts with {key!r} that is no {_JSON_WORDS[kind]}")
+def _check_starts(given: Domain) -> None:
+    """Raises ``Refused`` for a new model, or a new experiment, that the schema refuses: it could
+    not be edited."""
+    common = {"format_version": FORMAT_VERSION, "meta": {"name": "New"}, "domain": given.name}
+    made = {"a new model": {**common, **given.new_model}}
     if given.experiments is not None:
-        needed = {"length", "time_step"} if given.stepped else {"length"}
-        if needed - set(given.experiments.new):
-            raise Refused("a new experiment does not start with its length and time step")
+        added = {"id": "added", **given.experiments.new}
+        made["a new experiment"] = {**made["a new model"], "experiments": [added]}
+    try:
+        strict_json.encode_json(made)
+    except (TypeError, ValueError, RecursionError) as error:
+        raise Refused(f"what a new model starts with is not JSON ({error})") from None
+    validator = Draft202012Validator(schema_with([given]))
+    for what, document in made.items():
+        wrong = best_match(validator.iter_errors(document))
+        if wrong is not None:
+            place = "/".join(str(step) for step in wrong.absolute_path) or "its keys"
+            raise Refused(f"{what} does not fit the model file at {place!r}: {wrong.message[:200]}")
 
 
 def discover() -> Found[Domain]:

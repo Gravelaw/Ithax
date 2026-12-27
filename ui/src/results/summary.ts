@@ -17,7 +17,7 @@ export const NO_WARRANTY = "Simulation results are estimates and carry no warran
 export const PLAN_NO_WARRANTY =
   "Results are the solver's answer to the model as written and carry no warranty.";
 
-export type RunKind = "process" | "search" | "optimization";
+export type RunKind = "process" | "search" | "optimization" | "answer";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -89,13 +89,28 @@ export function metricsOf(value: unknown): [string, Estimate][] {
   return found;
 }
 
+/** What every summary of a model solved once holds, and what every plan's does. */
+const OF_EVERY_ANSWER = ["model", "status", "fidelity_label", "warnings"];
+const OF_A_PLAN = ["objective", "variables", "constraints"];
+
+const answerKeys = (summary: Summary): string[] =>
+  Object.keys(summary).filter((key) => !OF_EVERY_ANSWER.includes(key));
+
 /** A search run holds `search`, or `searches` within scenarios (issue 254); a process run
- * `scenarios`; an optimization neither. */
+ * `scenarios`; an optimization all the keys of a plan; and a model of another domain that is
+ * solved once whatever its engine gives (issue 604). */
 export function kindOf(summary: Summary): RunKind {
   if (isRecord(summary.search) || isRecord(summary.searches)) return "search";
   if (isRecord(summary.scenarios)) return "process";
-  return "optimization";
+  const isPlan =
+    OF_A_PLAN.every((key) => hasOwn(summary, key)) ||
+    answerKeys(summary).every((key) => OF_A_PLAN.includes(key));
+  return isPlan ? "optimization" : "answer";
 }
+
+/** Whether the run was simulated, so that it has measures and repeat runs. */
+export const isSimulation = (summary: Summary): boolean =>
+  ["search", "process"].includes(kindOf(summary));
 
 export const isPlan = (summary: Summary): boolean => kindOf(summary) === "optimization";
 
@@ -441,20 +456,16 @@ export function solutionOf(summary: Summary): Solution {
   };
 }
 
-/** What every summary of a model solved once holds, and a plan's own keys. */
-const NOT_AN_ANSWER = ["model", "status", "fidelity_label", "warnings"];
-const OF_A_PLAN = ["objective", "variables", "constraints"];
+/** The most of a value of an answer that a screen shows; the report has it whole. */
 const MOST_ANSWER = 300;
 
-/** The answer of a model solved once that is no plan (issue 604): each key its engine gave, with
- * the value as text; `null` for a plan. */
-export function answerOf(summary: Summary): [name: string, value: string][] | null {
-  if (OF_A_PLAN.some((key) => hasOwn(summary, key))) return null;
-  const given = Object.entries(summary).filter(([key]) => !NOT_AN_ANSWER.includes(key));
-  if (given.length === 0) return null;
-  return given.map(([key, value]) => {
+/** What the engine of a model solved once gave (`answer` of `kindOf`): each key, and its value as
+ * text of at most `most` letters. */
+export function answerOf(summary: Summary, most = MOST_ANSWER): [name: string, value: string][] {
+  return answerKeys(summary).map((key) => {
+    const value = summary[key];
     const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
-    const shown = text.length <= MOST_ANSWER ? text : `${text.slice(0, MOST_ANSWER)}…`;
+    const shown = text.length <= most ? text : `${text.slice(0, most)}…`;
     return [key.replaceAll("_", " "), shown];
   });
 }
@@ -577,7 +588,7 @@ export function footerOf(summary: Summary, run: Run): string[] {
     `Fidelity: ${fidelity}`,
     replicated,
     `Engine: ${engine}`,
-    kindOf(summary) === "optimization" ? PLAN_NO_WARRANTY : NO_WARRANTY,
+    isSimulation(summary) ? NO_WARRANTY : PLAN_NO_WARRANTY,
   ];
 }
 

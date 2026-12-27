@@ -20,6 +20,8 @@ import {
   dependsOnStep,
   footerOf,
   isPlan,
+  isSimulation,
+  kindOf,
   noiseOf,
   scenariosOf,
   solutionOf,
@@ -52,7 +54,8 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
   const drawn = async (chart: ReportChart, isFirst = false): Promise<Block[]> =>
     chartBlocks(chart, await pictureOf(chart.draw, chart.rem, isColourBlindSafe), isFirst);
   const charts = reportCharts(summary, read?.kind === "ok" ? read.data : null);
-  if (charts.length === 0 && !isPlan(summary)) charts.push(...(await overTime(client, run.run_id)));
+  if (charts.length === 0 && isSimulation(summary))
+    charts.push(...(await overTime(client, run.run_id)));
   // Where the numbers hang on the simulation step the first page gives none (W212).
   const [first, ...others] = dependsOnStep(summary) ? [undefined, ...charts] : charts;
   const rest: Block[] = [];
@@ -107,9 +110,8 @@ export function mainNumbers({ summary, findings }: SummaryBody): Block[] {
   const heading = (text: string): Block => ({
     ...{ text, size: 14, bold: true, before: 12, keep: true },
   });
-  const answer = isPlan(summary) ? answerOf(summary) : null;
-  if (answer !== null) {
-    const rows = [...answer.map((row) => [...row]), ["Status", solutionOf(summary).status]];
+  if (kindOf(summary) === "answer") {
+    const rows = [...answerOf(summary), ["Status", solutionOf(summary).status]];
     return [heading("The answer"), { rows, before: 4 }];
   }
   if (isPlan(summary)) {

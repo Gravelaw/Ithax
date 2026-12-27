@@ -552,7 +552,7 @@ Notes on the rows:
   The chain run is listed first, and each member run, an ordinary run of the project, is added to the project's runs as it is made, in order; a member's state changes reach the project's `run` events, and the chain run's progress names the member running.
   Each member reads the project's data when it is made, as a run does, and is checked against it in the project's hold; its files are decoded ("Service rules"; #655) and a remote member's host is checked outside it, so a slow read or a host that does not answer holds up none of the project's requests.
   A member is cancelled by cancelling its chain run; a cancel of the member's own id is 409 with E188 naming the chain run.
-- `POST .../runs`: `experiment_id` is required for a `process` model and must be absent for an `optimization` model, which has no experiments (400 otherwise).
+- `POST .../runs`: `experiment_id` is required for a model of a domain that has experiments and must be absent for a model whose domain has no experiments, as `optimization` (400 otherwise).
   `target` overrides the file's `run.target` for this run and is recorded in the manifest; 422 when the model has errors; E172 with 422 when the target is unavailable.
   How it is checked (AKS-112, owner to confirm): the body is `{experiment_id?, target?}`, both text when present, and a request without a body is `{}`; another shape is 400 with E184.
   The run is made from the bytes of `model.json` as saved when the run is accepted, read while no write of the model is under way; while its data files are being decoded the model can be read and changed (#655).
@@ -736,7 +736,7 @@ One row per `domain` the service takes (`POST /v1/projects`), with how the Canva
 | `agent` | Populations with their states and transitions | On the canvas and in the side panel | Built (#586) |
 | `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is planned in M23b (#588) |
 | `physical` (M25), `multibody` (M25a) | The read-only outline, until each has a notation | Not in the interface until then | Not built, and the service does not take them yet; each notation is written with its domain's milestone (spec 5 "New engine adapters") |
-| Any other domain | The read-only outline | Not in the interface | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
+| Any other domain (an extension's) | The read-only outline | Not on the Canvas; its experiments under Study (#604) | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
 
 "New empty project" offers `process`, `optimization`, `system_dynamics` and `agent`, and after them each domain that an extension adds, by its words (`x-domains` of `GET /v1/schema`; #604), whose model opens as the outline.
 Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
@@ -846,7 +846,7 @@ Each notation has its own rule below.
   The list holds 25 issues at a time, and so does the Parameters panel its parameters, which with more than 25 has a filter by id; an entry about a parameter turns to it and focuses the field it names, and a parameter just added is turned to (M23i, #752).
 - **Run.** Disabled while errors exist, or while a write or validation is pending, with the reason shown (owner design review, choice 9; AKS-136); and while the last validation gives W204, a `process` model with no blocks, with the reason "Add a block to run the model."
   Validation gives W204 only for a `process` model, and an empty `system_dynamics` or `agent` model loads with no issue ("Endpoints"), so for those the interface holds Run back itself while the model has no components, whatever validation says, with the reason in its notation's words ("Add a stock to run the model.", "Add a population to run the model.").
-  Run sends the experiment chosen under "Run options" for every domain that has experiments, and none for an `optimization` model or a chain.
+  Run sends the experiment chosen under "Run options" for every domain that has experiments, and none for a domain without them (`optimization`) or a chain.
   The blank canvas shows a short guide to the first block (#95; owner decision #188, option A).
   W204 is not in the run response; carrying warnings there is deferred to #191 (Phase 3).
 - **Rename.** Changing a component's id updates its connections and any references to it or to its metrics, in every domain: the side panel's Id field sends `rename_component`, and the service rewrites each connection end, each setting that names the component and each expression that names it.

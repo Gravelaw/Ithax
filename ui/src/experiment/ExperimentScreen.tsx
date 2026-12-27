@@ -1029,8 +1029,10 @@ function Optimization({
             <PlusIcon aria-hidden="true" size={14} />
             Add constraint
           </button>
-          <p className="hint">The metrics to choose from are those the model's blocks report.</p>
         </>
+      ) : null}
+      {goals.length > 0 ? (
+        <p className="hint">The metrics to choose from are those the model's blocks report.</p>
       ) : null}
       {experiment === undefined ? null : !notationOf(model.domain).searches ? (
         <p className="muted">

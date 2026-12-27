@@ -8,7 +8,7 @@ import { components, experiments, parameters, paramOf, typeName, words } from ".
 import { counted, plural } from "../components/counts";
 import { confidenceText, quantity } from "./display";
 import type { Block, Table } from "./pdf";
-import { answerOf, isPlan, scenariosOf, solutionOf } from "./summary";
+import { isPlan, scenariosOf, solutionOf } from "./summary";
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -84,7 +84,7 @@ export function modelledRows({ summary, model, experiment }: Ran): string[][] {
         : "";
     rows.push(["Repeat runs", `${counted(replications)}${level}`]);
   }
-  if (isPlan(summary) && answerOf(summary) === null) {
+  if (isPlan(summary)) {
     const { variables, limits } = solutionOf(summary);
     const size = `${plural(variables.length, "decision")} and ${plural(limits.length, "limit")}`;
     rows.push(["Plan", size]);

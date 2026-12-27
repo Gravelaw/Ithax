@@ -49,6 +49,14 @@ def starting(**changes: Any) -> Domain:
     return replace(TIDES, new_model={**TIDES.new_model, **changes})
 
 
+DAY = {"length": "1 d", "time_step": "1 h"}
+
+
+def experimenting(**how: Any) -> Domain:
+    """``TIDES`` whose experiments run as ``how`` says."""
+    return replace(TIDES, experiments=Experiments(**how))
+
+
 def depth(**changes: Any) -> SettingSpec:
     return replace(DEPTH, **changes)
 
@@ -128,18 +136,39 @@ def test_the_schema_s_keys_are_the_ones_a_domain_may_ask_for() -> None:
         ("tides", block(since="0.23"), "a 'since' is not a minor"),
         ("tides", replace(TIDES, since="99"), "a 'since' is not a minor"),
         ("tides", replace(TIDES, words=" "), "it has no words"),
-        ("tides", starting(components={}), "starts with 'components' that is no array"),
-        ("tides", starting(parameters=[]), "starts with 'parameters' that is no object"),
+        (
+            "tides",
+            starting(components={}),
+            "a new model does not fit the model file at 'components'",
+        ),
+        ("tides", starting(components=[1]), "does not fit the model file at 'components/0'"),
+        ("tides", starting(seas=[]), "'seas' was unexpected"),
+        (
+            "tides",
+            experimenting(new={**DAY, "tide": 1}, stepped=True),
+            "a new experiment does not fit",
+        ),
+        ("tides", experimenting(new=DAY), "'experiments/0/time_step'"),
+        (
+            "tides",
+            experimenting(new={**DAY, "replications": 3}, stepped=True, deterministic=True),
+            "experiments/0/replications",
+        ),
+        ("tides", starting(parameters=[]), "does not fit the model file at 'parameters'"),
         (
             "tides",
             replace(TIDES, experiments=Experiments(new={"length": "1 d"}, stepped=True)),
-            "does not start with its length and time step",
+            "'time_step' is a required property",
         ),
         ("tides", replace(TIDES, every_check=True), "or have ports"),
         ("tides", replace(TIDES, program=True), "or have ports"),
         ("tides", replace(TIDES, allowed=("connections",)), "or have 'connections'"),
         ("tides", replace(TIDES, new_model={"components": object()}), "is not JSON"),
-        ("tides", replace(TIDES, new_model={"components": []}), "does not start with the keys"),
+        (
+            "tides",
+            replace(TIDES, new_model={"components": []}),
+            "'experiments' is a required property",
+        ),
     ],
 )
 def test_a_domain_that_cannot_be_used_is_left_out(

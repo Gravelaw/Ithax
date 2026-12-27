@@ -32,17 +32,16 @@ import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
-from importlib import resources
 from types import MappingProxyType
 from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from ithax.model.domain import domains, schema_branch
+from ithax.model.domain import domains, schema_with
 from ithax.model.issues import Issue, issue_limit, pointer, quoted
 from ithax.model.migration import FORMAT_VERSION, minor_below, version_issue
 from ithax.model.units import Dimension, QuantityError, parse_quantity, quantity_dimension
-from ithax.strict_json import is_whole, read_json
+from ithax.strict_json import is_whole
 
 __all__ = ["FORMAT_VERSION", "model_schema", "schema_pass"]
 
@@ -53,11 +52,7 @@ _INDEX = re.compile(r"[0-9]+")
 
 @cache
 def _schema() -> Mapping[str, Any]:
-    raw = resources.files("ithax.model").joinpath("schema.json").read_bytes()
-    loaded = read_json(raw)
-    assert isinstance(loaded, dict), "schema.json holds a JSON object"
-    branches = [schema_branch(domain) for domain in domains().values()]
-    return {**loaded, "allOf": [*branches, *loaded["allOf"]]}
+    return schema_with(domains().values())
 
 
 @cache

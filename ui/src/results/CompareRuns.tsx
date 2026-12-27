@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Project, Run, SummaryBody } from "../api/types";
+import type { Project, Run, Summary, SummaryBody } from "../api/types";
 import { counted, plural } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { TableBox } from "../components/TableBox";
@@ -24,7 +24,18 @@ import {
   planPair,
   type Results,
 } from "./runPair";
-import { isPlan, noiseOf, partialText, type Scenario, scenariosOf, warningsOf } from "./summary";
+import {
+  answerOf,
+  isPlan,
+  isSimulation,
+  kindOf,
+  noiseOf,
+  partialText,
+  type Scenario,
+  scenariosOf,
+  solutionOf,
+  warningsOf,
+} from "./summary";
 
 /** How many measures are shown before the user chooses. */
 const FIRST_MEASURES = 8;
@@ -55,7 +66,7 @@ export function CompareRuns({
   const [listed, setListed] = useState<{ pid: string; result: ApiResult<Run[]> } | null>(null);
   const [rid, setRid] = useState("");
   const [other, setOther] = useState<{ rid: string; result: ApiResult<SummaryBody> } | null>(null);
-  const plan = isPlan(body.summary);
+  const plan = !isSimulation(body.summary);
   const title = useRef<HTMLHeadingElement>(null);
   const projects = useMemo(
     () => (read?.kind === "ok" ? read.data.filter((each) => each.available) : [project]),
@@ -177,6 +188,11 @@ export function CompareRuns({
 
 function Pair({ shown, other, names }: { shown: Results; other: Results; names: Names }) {
   const plan = isPlan(shown.summary);
+  const isAnswer = [shown, other].map(({ summary }) => kindOf(summary) === "answer");
+  if (isAnswer[0] !== isAnswer[1]) {
+    return <p>The runs are of different kinds of model, so they share no measure.</p>;
+  }
+  if (isAnswer[0]) return <Answers summaries={[shown.summary, other.summary]} names={names} />;
   if (plan !== isPlan(other.summary)) {
     return <p>One of the runs is a plan and the other a simulation, so they share no measure.</p>;
   }
@@ -243,6 +259,41 @@ function decisionColumns(names: Names, noise: number): PagedColumn<ChangedDecisi
     { heading: names[1], value: (row) => row.after, text: (row) => decisionText(row.after, noise) },
     { heading: DIFFERENCE, value: change, text: (row) => changeText(change(row), noise) },
   ];
+}
+
+/** The answers of two models solved once that are no plans (issue 604), key by key. */
+function Answers({ summaries, names }: { summaries: [Summary, Summary]; names: Names }) {
+  const answers = summaries.map(
+    (summary) => new Map([...answerOf(summary), ["Status", solutionOf(summary).status]]),
+  );
+  const keys = [...new Set(answers.flatMap((answer) => [...answer.keys()]))];
+  return (
+    <TableBox label="The answers">
+      <table className="data-table key-numbers">
+        <caption className="visually-hidden">The answers of the two runs</caption>
+        <thead>
+          <tr>
+            <td />
+            {names.map((name) => (
+              <th key={name} scope="col">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {keys.map((key) => (
+            <tr key={key}>
+              <th scope="row">{key}</th>
+              {answers.map((answer, side) => (
+                <td key={names[side]}>{answer.get(key) ?? "–"}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableBox>
+  );
 }
 
 /** How many decisions differ, or which run has none to compare. */

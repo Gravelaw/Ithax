@@ -677,7 +677,7 @@ CREATE_MODEL = ToolSpec(
         "constraints instead (it does not run until it has a variable: E179), "
         "'system_dynamics' (stocks, flows and auxiliaries; experiment base of 100 d at a "
         "0.25 d step) or 'agent' (populations and transitions; base of 100 d at a 1 d "
-        "step, 30 replications); a model's "
+        "step, 30 replications); an installed extension may add others; a model's "
         "domain cannot be changed by edits. Then read the "
         "model with get_model and build it with edit_model; the user sees it on the canvas."
     ),
@@ -691,7 +691,8 @@ CREATE_MODEL = ToolSpec(
         Input(
             "domain",
             "text",
-            "'process' (the default), 'optimization', 'system_dynamics' or 'agent'; leave "
+            "'process' (the default), 'optimization', 'system_dynamics', 'agent' or one that an "
+            "installed extension adds; leave "
             "out for a process model.",
         ),
     ),
@@ -835,7 +836,8 @@ RUN_MODEL = ToolSpec(
         "Start a run of a project's saved model (POST /v1/projects/{project_id}/runs). It "
         "returns at once with {run_id}; the run waits its turn in the service's queue. For "
         "a process model name the experiment to run (experiment_id, such as 'base'); an "
-        "optimization model has no experiments, so leave experiment_id out, as for a "
+        "optimization model, or another that is solved once, has no experiments, so leave "
+        "experiment_id out, as for a "
         "chain (domain 'chain'), whose members each run their own experiment. An experiment "
         "with a search (simulation-based optimization) runs the same way. The model is "
         "checked first: a model with errors is refused with status 422 and its issues, and "
