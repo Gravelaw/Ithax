@@ -101,10 +101,9 @@ class Walks(Batch):
             elif use.how in ("end", "metric"):
                 holder[last] = new + holder[last][len(old) :]
             elif use.how == "key":
-                for name in list(holder):
-                    item = holder.pop(name)
-                    if name != new:
-                        holder[new if name == old else name] = item
+                entries = [(name, item) for name, item in holder.items() if name != new]
+                holder.clear()
+                holder.update((new if name == old else name, item) for name, item in entries)
             else:
                 holder[last] = new
 
@@ -430,6 +429,20 @@ NEW_LIST = [
     {"edit": "set_scenario", "experiment_id": "a", "id": "a", "set": {}},
     {"edit": "remove_scenario", "experiment_id": "a", "id": "a"},
 ]
+#: A stop's distances name a block that is gone, and another block takes its name.
+KEYED: Json = {
+    "format_version": "0.17",
+    "meta": {"name": "Index"},
+    "domain": "process",
+    "parameters": {},
+    "components": [
+        {"id": "a", "type": "stop", "params": {"distance_to": {"b": 1, "c": 2}}},
+        {"id": "b", "type": "server", "params": {"capacity": 1}},
+    ],
+    "connections": [],
+    "experiments": [],
+}
+ONTO_A_KEY = [{"edit": "rename_component", "id": "b", "new_id": "c"}]
 
 
 #: ``p`` is used by a scenario, ``q`` by a search and ``r`` by nothing; ``a`` is named by nothing.
@@ -492,6 +505,7 @@ def test_an_edit_keeps_the_uses_right(change: Json, name: str) -> None:
 @example(TWICE, CONNECTED_AFTER_ITS_REMOVAL)
 @example(TWICE, NAMED_BY_POSITION)
 @example(TWICE, NEW_LIST)
+@example(KEYED, ONTO_A_KEY)
 @settings(max_examples=examples(400, at_most=10_000), deadline=None)
 @given(models(broken=True) | models(broken=False), BATCHES)
 def test_each_edit_does_and_refuses_what_the_walk_did(model: Json, edits: list[Json]) -> None:
