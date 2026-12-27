@@ -18,7 +18,7 @@ import { FakeService, SETTINGS } from "../test/fakes";
 import { aRun, lineSummary } from "../test/runs";
 import { type Learning, LearnProvider, newLearning, useLearning } from "./LearnContext";
 import { parseLesson } from "./lesson";
-import { CHOOSE_FIRST, MAKE_THE_CHANGE } from "./StepCard";
+import { CHOOSE_FIRST, MAKE_THE_CHANGE, RUN_FIRST } from "./StepCard";
 
 const PROJECT: Project = {
   id: PID,
@@ -54,6 +54,16 @@ function Probe() {
         : `step ${learning.step} prediction ${learning.prediction} run ${learning.runId} predicted ${learning.predicted}`}
     </output>
   );
+}
+
+/** A run of the coffee shop whose customers wait `wait` seconds on average. */
+function shopRun(wait: number): unknown {
+  const summary = lineSummary();
+  const [option] = Object.values(summary.scenarios as Record<string, { metrics: object }>);
+  if (option === undefined) throw new Error("the summary has an option");
+  const estimate = { mean: wait, half_width: 1, unit: "s", n: 30 };
+  option.metrics = { "till.wait.mean": estimate };
+  return { summary, findings: [], issues: [] };
 }
 
 function renderLesson(model: Model, learning: Learning, host: string | null = null) {
@@ -97,11 +107,11 @@ describe("Learn mode on the Canvas", () => {
     await settled(toolbar);
     const here = stepCard();
     expect(here).toHaveAccessibleName("Customers arrive");
-    expect(within(here).getByText("Coffee shop queue · Step 1 of 4")).toBeVisible();
+    expect(within(here).getByText("Coffee shop queue · Step 1 of 5")).toBeVisible();
     expect(here).toHaveTextContent(/^.*Customers arrive at random, on average one every 2 minutes/);
     expect(within(here).getByRole("button", { name: "Back" })).toBeDisabled();
     await waitFor(() => expect(block("arrivals")).toHaveClass("block-learn"));
-    expect(block("arrivals")).toHaveTextContent("Step 1 of 4");
+    expect(block("arrivals")).toHaveTextContent("Step 1 of 5");
     expect(block("till")).not.toHaveClass("block-learn");
     // The block is selected, so the side panel shows its settings.
     await waitFor(() =>
@@ -116,16 +126,80 @@ describe("Learn mode on the Canvas", () => {
     const name = document
       .querySelector('.react-flow__node[data-id="till"]')
       ?.getAttribute("aria-label");
-    expect(name).toContain("highlighted by the lesson, Step 2 of 4");
+    expect(name).toContain("highlighted by the lesson, Step 2 of 5");
 
     await user.click(within(stepCard()).getByRole("button", { name: "Back" }));
     expect(stepCard()).toHaveAccessibleName("Customers arrive");
     await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
     await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
     expect(stepCard()).toHaveAccessibleName("Customers leave");
-    await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
+  });
+
+  it("has the learner run the model as it is before the exercise (issue 598)", async () => {
+    const { learning, template } = packageOf("coffee_shop");
+    const { user, toolbar, fake, go } = renderLesson(coffeeTemplateModel(), {
+      ...learning,
+      step: 3,
+    });
+    await settled(toolbar);
+    const here = stepCard();
+    expect(here).toHaveAccessibleName("Run it");
+    expect(document.querySelector(".block-learn")).toBeNull();
+    const next = within(here).getByRole("button", { name: "Next" });
+    expect(next).toHaveAccessibleDescription(RUN_FIRST);
+    await user.click(next);
+    expect(here).toHaveAccessibleName("Run it");
+
+    fake.answer("GET /v1/runs/r1", aRun({ state: "running" }));
+    await user.click(within(here).getByRole("button", { name: "Run the model" }));
+    await waitFor(() => expect(within(here).getByRole("status")).toHaveTextContent("Running…"));
+    expect(fake.requested("POST", RUNS)[0]?.body).toEqual({ experiment_id: template.experiment });
+    // It stays beside the model, and one press is one run.
+    expect(go).not.toHaveBeenCalled();
+    await user.click(within(here).getByRole("button", { name: "Run it again" }));
+    expect(fake.requested("POST", RUNS)).toHaveLength(1);
+    expect(next).toHaveAttribute("aria-disabled", "true");
+
+    fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(268));
+    await waitFor(
+      () =>
+        expect(within(here).getByRole("status")).toHaveTextContent(
+          "Your run: Customers wait 4.47 min on average.",
+        ),
+      { timeout: 5000 },
+    );
+    await user.click(next);
     expect(stepCard()).toHaveAccessibleName("Exercise: open a second till");
-    expect(screen.getByTestId("probe")).toHaveTextContent("step 3 prediction null");
+  });
+
+  it("says when the first run ends without an answer, and lets it run again", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const { user, toolbar, fake, go } = renderLesson(coffeeTemplateModel(), {
+      ...learning,
+      step: 3,
+    });
+    await settled(toolbar);
+    fake.answer("GET /v1/runs/r1", aRun({ state: "failed" }));
+    await user.click(within(stepCard()).getByRole("button", { name: "Run the model" }));
+    await waitFor(() =>
+      expect(within(stepCard()).getByRole("status")).toHaveTextContent("ended without an answer"),
+    );
+    expect(within(stepCard()).getByRole("button", { name: "Next" })).toHaveAccessibleDescription(
+      RUN_FIRST,
+    );
+    await user.click(within(stepCard()).getByRole("button", { name: "See what happened" }));
+    expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: PID, runId: "r1" });
+    await user.click(within(stepCard()).getByRole("button", { name: "Run it again" }));
+    await waitFor(() => expect(fake.requested("POST", RUNS)).toHaveLength(2));
+  });
+
+  it("says that a model the learner has changed is run as it is", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const model = coffeeTemplateModel();
+    model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
+    const { toolbar } = renderLesson(model, { ...learning, step: 3 });
+    await settled(toolbar);
+    expect(within(stepCard()).getByText(/You have changed the model/)).toBeVisible();
   });
 
   it("runs the exercise on the host that is chosen beside Run (review)", async () => {
@@ -135,7 +209,7 @@ describe("Learn mode on the Canvas", () => {
         ...coffeeTemplateModel(),
         parameters: { tills: { value: 2, type: "integer", min: 1, max: 5 } },
       },
-      { ...learning, step: 3, prediction: 1 },
+      { ...learning, step: 4, prediction: 1 },
       "me@build-1",
     );
     await settled(toolbar);
@@ -157,11 +231,11 @@ describe("Learn mode on the Canvas", () => {
     const { learning } = packageOf("coffee_shop");
     const { user, toolbar, fake, go } = renderLesson(coffeeTemplateModel(), {
       ...learning,
-      step: 3,
+      step: 4,
     });
     await settled(toolbar);
     const here = stepCard();
-    expect(within(here).getByText("Coffee shop queue · Step 4 of 4 · Try it")).toBeVisible();
+    expect(within(here).getByText("Coffee shop queue · Step 5 of 5 · Try it")).toBeVisible();
     expect(here).toHaveTextContent("Set the parameter tills to 2");
     expect(within(here).getByText("tills", { selector: "p code" })).toBeVisible();
     expect(within(here).getByRole("list", { name: "The change" })).toHaveTextContent(
@@ -199,14 +273,14 @@ describe("Learn mode on the Canvas", () => {
       expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: PID, runId: "r1" }),
     );
     expect(fake.requested("POST", RUNS)[0]?.body).toEqual({ experiment_id: "base" });
-    expect(screen.getByTestId("probe")).toHaveTextContent("step 3 prediction 1 run r1 predicted 1");
+    expect(screen.getByTestId("probe")).toHaveTextContent("step 4 prediction 1 run r1 predicted 1");
   });
 
   it("counts a change made by hand, and an undo takes it back", async () => {
     const { learning } = packageOf("coffee_shop");
     const model = coffeeTemplateModel();
     model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
-    const { toolbar, fake } = renderLesson(model, { ...learning, step: 3 });
+    const { toolbar, fake } = renderLesson(model, { ...learning, step: 4 });
     await settled(toolbar);
     expect(within(stepCard()).getByRole("status")).toHaveTextContent("The change is made.");
     expect(within(stepCard()).queryByRole("button", { name: "Make the change" })).toBeNull();
@@ -215,7 +289,7 @@ describe("Learn mode on the Canvas", () => {
 
   it("takes the change back with an undo, and Exit lesson ends the lesson", async () => {
     const { learning } = packageOf("coffee_shop");
-    const { user, toolbar } = renderLesson(coffeeTemplateModel(), { ...learning, step: 3 });
+    const { user, toolbar } = renderLesson(coffeeTemplateModel(), { ...learning, step: 4 });
     await settled(toolbar);
     await user.click(within(stepCard()).getByRole("button", { name: "Make the change" }));
     await settled(toolbar);
@@ -246,7 +320,7 @@ describe("Learn mode on the Canvas", () => {
 
   it("makes no change while a write awaits its answer, and says so", async () => {
     const { learning } = packageOf("coffee_shop");
-    const { user, toolbar, fake } = renderLesson(coffeeTemplateModel(), { ...learning, step: 3 });
+    const { user, toolbar, fake } = renderLesson(coffeeTemplateModel(), { ...learning, step: 4 });
     await settled(toolbar);
     const release = fake.holdWrites();
     await user.click(within(stepCard()).getByRole("button", { name: "Make the change" }));
@@ -262,7 +336,7 @@ describe("Learn mode on the Canvas", () => {
     const { learning, template } = packageOf("coffee_shop");
     const labelled: Learning = {
       ...learning,
-      step: 3,
+      step: 4,
       template: {
         ...template,
         exercise: { edits: [{ edit: "set_label", id: "till", label: "Till" }] },
@@ -311,7 +385,7 @@ describe("Learn mode on a plan", () => {
 
   it("runs the plan's exercise with no experiment", async () => {
     const { learning } = packageOf("product_mix");
-    const exercise = learning.lesson.steps.length;
+    const exercise = learning.lesson.steps.length + 1;
     const { user, toolbar, fake, go } = renderLesson(productMix(), { ...learning, step: exercise });
     await settled(toolbar);
     expect(within(stepCard()).getByRole("list", { name: "The change" })).toHaveTextContent(
@@ -344,12 +418,21 @@ describe("Learn mode on a plan", () => {
 });
 
 describe("Results of the exercise's run", () => {
-  function renderResults(learning: Learning | null, rid = "r1") {
+  function renderResults(
+    learning: Learning | null,
+    rid = "r1",
+    summaries: Record<string, unknown> = {},
+  ) {
     const fake = new FakeService()
       .answer(`GET /v1/runs/${rid}`, aRun({ run_id: rid }))
       .answer(`GET /v1/runs/${rid}/summary`, { summary: lineSummary(), findings: [], issues: [] })
       .answer(`GET /v1/runs/${rid}/tables/replications`, [])
       .answer(`GET /v1/runs/${rid}/tables/timeseries`, []);
+    for (const [id, summary] of Object.entries(summaries)) {
+      fake
+        .answer(`GET /v1/runs/${id}`, aRun({ run_id: id }))
+        .answer(`GET /v1/runs/${id}/summary`, summary);
+    }
     const go = vi.fn();
     render(
       <SettingsProvider client={fake.client()} initial={SETTINGS} root={document.documentElement}>
@@ -367,7 +450,7 @@ describe("Results of the exercise's run", () => {
     // The choice picked when the run started, not one picked since.
     const { go, user } = renderResults({
       ...learning,
-      step: 3,
+      step: 4,
       prediction: 0,
       runId: "r1",
       predicted: 1,
@@ -390,9 +473,41 @@ describe("Results of the exercise's run", () => {
     expect(screen.getByTestId("probe")).toHaveTextContent("none");
   });
 
+  it("shows the key measure before and after, from the two runs (issue 598)", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const exercised = { ...learning, step: 4, prediction: 1, runId: "r1", predicted: 1 };
+    renderResults({ ...exercised, firstRun: "r0" }, "r1", { r0: shopRun(268), r1: shopRun(14.6) });
+    const answer = await screen.findByRole("region", { name: "Exercise: open a second till" });
+    await waitFor(() =>
+      expect(
+        within(answer)
+          .getAllByRole("definition")
+          .map((each) => each.textContent),
+      ).toEqual([
+        "Customers wait 4.47 min on average.",
+        "Customers wait 14.6 s on average.",
+        "-4.22 min",
+      ]),
+    );
+    expect(answer).toHaveTextContent("From your two runs.");
+  });
+
+  it("shows the exercise's value alone where the first run is gone", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const exercised = { ...learning, step: 4, prediction: 1, runId: "r1", predicted: 1 };
+    renderResults({ ...exercised, firstRun: "r9" }, "r1", { r1: shopRun(14.6) });
+    const answer = await screen.findByRole("region", { name: "Exercise: open a second till" });
+    expect(
+      within(answer)
+        .getAllByRole("definition")
+        .map((each) => each.textContent),
+    ).toEqual(["Customers wait 14.6 s on average."]);
+    expect(answer).not.toHaveTextContent("From your two runs.");
+  });
+
   it("names the right choice after a wrong prediction", async () => {
     const { learning } = packageOf("coffee_shop");
-    renderResults({ ...learning, step: 3, prediction: 0, runId: "r1", predicted: 0 });
+    renderResults({ ...learning, step: 4, prediction: 0, runId: "r1", predicted: 0 });
     const answer = await screen.findByRole("region", { name: "Exercise: open a second till" });
     expect(answer).toHaveTextContent("You predicted: The wait halves, to about 2.2 minutes.");
     expect(answer).toHaveTextContent(
@@ -402,7 +517,7 @@ describe("Results of the exercise's run", () => {
 
   it("shows no answer for another run, or with no lesson", async () => {
     const { learning } = packageOf("coffee_shop");
-    renderResults({ ...learning, step: 3, prediction: 1, runId: "r0", predicted: 1 });
+    renderResults({ ...learning, step: 4, prediction: 1, runId: "r0", predicted: 1 });
     await waitFor(() => expect(document.querySelector(".headline-card")).not.toBeNull());
     expect(document.querySelector(".lesson-result")).toBeNull();
   });

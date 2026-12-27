@@ -13,9 +13,9 @@ test("a lesson resumes at its step after a reload, in the same project", async (
   await page.goto(service.url);
   await page.getByRole("button", { name: "Start the lesson Coffee shop queue" }).click();
   const card = page.locator(".step-card");
-  await expect(card).toContainText("Step 1 of 4");
+  await expect(card).toContainText("Step 1 of 5");
   await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Step 2 of 4");
+  await expect(card).toContainText("Step 2 of 5");
   await expect
     .poll(async () => {
       const listed = (await service.api("GET", "/v1/projects")).body as { lesson_step: number }[];
@@ -27,7 +27,7 @@ test("a lesson resumes at its step after a reload, in the same project", async (
   await page.reload();
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: "Resume the lesson Coffee shop queue" }).click();
-  await expect(card).toContainText("Step 2 of 4");
+  await expect(card).toContainText("Step 2 of 5");
   const projects = (await service.api("GET", "/v1/projects")).body as unknown[];
   expect(projects).toHaveLength(1);
 

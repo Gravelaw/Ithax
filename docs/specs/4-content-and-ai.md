@@ -49,7 +49,7 @@ A template of another domain would be served by `GET /v1/templates` and `list_te
 - **Learn:** opens a template with a guided walkthrough.
   Each step highlights one block and explains it.
   The exercise asks the user to change something and predict the result.
-  From M21c the learner runs the starting model first, and the result shows before and after.
+  The learner runs the starting model first, and the result shows before and after.
 - **Build:** asks what the user wants to find out, suggests the closest template, and offers data import, which is optional (see "Build mode").
   From M21c it ends on the template's "Your numbers" sheet: its few inputs in plain words, to replace with the user's own.
 
@@ -78,13 +78,15 @@ How Learn mode plays a lesson (AKS-124, owner to confirm; spec 3 "Screens" says 
   The card's Run is available once the change is made, a choice is picked and the Canvas's Run rule allows a run; it runs the template's `experiment` (none for an `optimization` model), whatever "Run options" shows, and opens the Run monitor.
 - **After the run.** Results of that run show, above the headline card, the choice picked when the run was started ("You predicted: …"), whether it is the right one or which one is, and the `### Explanation` text, with "Try another lesson" (Home, ending the lesson) and "Back to the canvas".
   The right choice is shown only there, after the run.
-- **Run it** (planned for M21c; `docs/decisions/2026-12-17-ux-redesigns.md`).
+- **Run it** (#598, M21c; `docs/decisions/2026-12-17-ux-redesigns.md`).
   A lesson has three kinds of step: read (a step of `lesson.md`), do, and predict (the exercise).
   Before the exercise the card shows the step "Run it": the learner runs the template's `experiment` on the model as it is, by the card's Run, and Next is available once that run is `done`; the card then shows the template's key measure from that run ("Your run: customers wait 4.5 min on average").
+  The learner stays on the Model screen while it runs; a run that ends without an answer can be run again, and one that failed is a press away.
+  The step highlights nothing, and it counts among the steps ("Step 4 of 5").
   The interface keeps that run's id with the lesson while it is open.
-  A model the learner has already changed is run as it is, and the card says so.
-- **Before and after** (planned for M21c).
-  Results of the exercise's run show, under the prediction, the key measure of the starting run beside that of the exercise's run, with the difference, each read from its own run's summary ("Before: 4.5 min. After: 14.6 s."); they are two runs of one seed, not a paired comparison, and the page says "from your two runs".
+  A model the learner has already changed is run as it is, and the card says so; once there is an answer and the exercise's change is made, the card does not offer another run, since that would no longer be the answer before the change.
+- **Before and after** (#598, M21c).
+  Results of the exercise's run show, under the prediction, the key measure of the starting run beside that of the exercise's run, with the difference, each read from its own run's summary and said in the template's words ("Before: Customers wait 4.47 min on average. After: Customers wait 14.6 s on average. Difference: -4.22 min."); they are two runs of one seed, not a paired comparison, and the page says "from your two runs".
   When the starting run is gone, only the exercise's value is shown.
 - **The setting a step is about** (planned for M21c).
   A step may name a setting on a second line, ``Setting: `<path>` `` ("Template package"); the side panel then opens at that field, with Id, Label and Position folded.

@@ -37,10 +37,27 @@ async function twoChoices(card: Locator, title: string): Promise<void> {
 
 test.setTimeout(300_000);
 
-test("every lesson step shows its buttons whole at 1,280 × 800", async ({ page, service }) => {
-  // The gallery's templates: those the interface can open (issue 537).
-  const titles = await galleryTitles(service);
-  await page.goto(service.url);
+/** The lessons are shared among this many tests, since each one's model is run (#598). */
+const PARTS = 3;
+
+for (let part = 0; part < PARTS; part += 1) {
+  test(`every lesson step shows its buttons whole at 1,280 × 800, part ${part + 1} of ${PARTS}`, async ({
+    page,
+    service,
+  }) => {
+    // The gallery's templates: those the interface can open (issue 537).
+    const titles = await galleryTitles(service);
+    await steps(
+      page,
+      service.url,
+      titles.filter((_, index) => index % PARTS === part),
+    );
+  });
+}
+
+/** Walks each lesson of `titles` to its exercise. */
+async function steps(page: Page, url: string, titles: string[]): Promise<void> {
+  await page.goto(url);
   await page
     .getByRole("dialog", { name: "Welcome" })
     .getByRole("button", { name: "Continue" })
@@ -63,8 +80,15 @@ test("every lesson step shows its buttons whole at 1,280 × 800", async ({ page,
         break;
       }
       const label = await card.locator(".step-label").textContent();
+      // "Run it" keeps Next until there is an answer, and its buttons stay in view with it (#598).
+      const first = card.getByRole("button", { name: "Run the model" });
+      if ((await first.count()) > 0) {
+        await first.click();
+        await expect(card.getByRole("status")).toHaveText(/^Your run: /, { timeout: 120_000 });
+        await inView(page, [back, next, exit]);
+      }
       await next.click();
       await expect(card.locator(".step-label")).not.toHaveText(label ?? "");
     }
   }
-});
+}

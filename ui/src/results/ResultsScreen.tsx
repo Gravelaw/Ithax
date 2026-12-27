@@ -437,7 +437,7 @@ function Shown({
       </div>
       <ServiceProblem result={exportProblem} />
       {learning !== null && learning.runId === rid ? (
-        <LessonResult learning={learning} onGo={onGo} onExit={exit} />
+        <LessonResult client={client} after={body} learning={learning} onGo={onGo} onExit={exit} />
       ) : null}
       <RunNews
         client={client}

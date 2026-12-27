@@ -125,7 +125,7 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
 - **The Build form** is a screen of its own (`#/build`, the navigation rail showing Home as current; the top bar says "Build a model"), so the browser's Back leaves it.
   It sends nothing until Continue.
 - **Learn mode** is played on the Canvas screen of the project made from the template, in the notation of its domain (the Canvas of a `process` model, the Table and Diagram views of an `optimization` model, the stock-and-flow diagram of a `system_dynamics` model, and the populations of an `agent` model), with a step card; the exercise's run opens the Run monitor, and Results of that run show the prediction and the explanation first.
-  From M21c the learner also runs the starting model before the exercise, and Results show before and after side by side (spec 4 "Learn and Build modes", Run it).
+  The learner also runs the starting model before the exercise, and Results show before and after side by side (spec 4 "Learn and Build modes", Run it).
   The lesson is held by the interface only while it is open (spec 4); it adds no route and no request beyond the documented ones (`GET /v1/templates/{tid}`, `POST /v1/projects`, and the Canvas's own).
 
 ## Hardware tiers

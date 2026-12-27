@@ -57,6 +57,7 @@ import { Presence } from "../../components/Presence";
 import { RunCountText, useRunPace } from "../../experiment/RunCount";
 import { runsText } from "../../experiment/runCount";
 import { useLessonFor } from "../../learn/LearnContext";
+import { stepAt, stepsOf } from "../../learn/lesson";
 import { StepCard } from "../../learn/StepCard";
 import { expanded, limitsOf } from "../../panes/sizes";
 import { scenariosOf } from "../../results/summary";
@@ -314,12 +315,10 @@ export function GraphCanvas({
   const [openReview, setOpenReview] = useState(0);
   // A Learn lesson on this project: the step card, and the block its step highlights.
   const { learning } = useLessonFor(project.id);
-  const lessonStep = learning
-    ? (learning.lesson.steps[learning.step] ?? learning.lesson.exercise)
-    : null;
+  const lessonStep = learning ? stepAt(learning.lesson, learning.step) : null;
   const learnTarget = lessonStep?.component ?? null;
   const learnTag = learning
-    ? `Step ${learning.step + 1} of ${learning.lesson.steps.length + 1}`
+    ? `Step ${learning.step + 1} of ${stepsOf(learning.lesson).length}`
     : "";
   const learn = useMemo(
     () => (learnTarget === null ? null : { id: learnTarget, tag: learnTag }),
@@ -1387,7 +1386,10 @@ export function GraphCanvas({
                 model={model}
                 state={state}
                 session={session}
-                present={components(model).some((item) => item.id === learnTarget)}
+                client={client}
+                present={
+                  learnTarget === null || components(model).some((item) => item.id === learnTarget)
+                }
                 what={graph.noun}
                 target={targetSent(where, model)}
                 onGo={onGo}

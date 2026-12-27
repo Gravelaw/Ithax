@@ -12,12 +12,14 @@ export interface Learning {
   projectId: string;
   template: Template;
   lesson: Lesson;
-  /** The step shown: 0 to `lesson.steps.length`, the last being the exercise. */
+  /** The step shown, a place in `stepsOf(lesson)`, whose last is the exercise. */
   step: number;
   /** The index of the choice picked, or `null`. */
   prediction: number | null;
   /** Whether "Make the change" was accepted (counts for edits `changeMade` cannot read). */
   sent: boolean;
+  /** The run of "Run it", of the model before the exercise. */
+  firstRun: string | null;
   /** The exercise's run, once started, and the choice picked when it was started. */
   runId: string | null;
   predicted: number | null;
@@ -76,6 +78,7 @@ export function newLearning(projectId: string, template: Template, lesson: Lesso
     step: 0,
     prediction: null,
     sent: false,
+    firstRun: null,
     runId: null,
     predicted: null,
   };

@@ -68,6 +68,8 @@ export interface Template {
   domain?: string;
   /** The experiment the lesson runs; `null` for an `optimization` model. */
   experiment?: string | null;
+  /** The measure the template is about, and the sentence that states it, with a "…" for its value. */
+  key_measure?: { metric: string; words: string };
   /** The exercise's change, as spec 3 model edits. */
   exercise?: { edits: Edit[] };
   [key: string]: unknown;

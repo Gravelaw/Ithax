@@ -50,6 +50,17 @@ function block(page: Page, id: string): Locator {
   return page.locator(`.react-flow__node[data-id="${id}"] .block`);
 }
 
+/** Runs the model as it is at "Run it", and reads the answer the card gives. */
+async function runIt(page: Page, answer: RegExp): Promise<void> {
+  await expect(card(page).getByRole("heading", { name: "Run it" })).toBeVisible();
+  await expect(page.locator(".block-learn, .learn-target")).toHaveCount(0);
+  const next = card(page).getByRole("button", { name: "Next" });
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await card(page).getByRole("button", { name: "Run the model" }).click();
+  await expect(card(page).getByRole("status")).toHaveText(answer, { timeout: 120_000 });
+  await expect(next).not.toHaveAttribute("aria-disabled", "true");
+}
+
 logged.setTimeout(240_000);
 
 logged(
@@ -70,12 +81,12 @@ logged(
 
     // Step 1: the arrivals.
     await expect(card(page).getByRole("heading", { name: "Customers arrive" })).toBeVisible();
-    await expect(card(page)).toContainText("Coffee shop queue · Step 1 of 4");
+    await expect(card(page)).toContainText("Coffee shop queue · Step 1 of 5");
     await settled(page);
     const pid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
     await expect(page.getByRole("banner")).toContainText("Coffee shop queue");
     await expect(block(page, "arrivals")).toHaveClass(/block-learn/);
-    await expect(block(page, "arrivals")).toContainText("Step 1 of 4");
+    await expect(block(page, "arrivals")).toContainText("Step 1 of 5");
     await expect(page.getByRole("textbox", { name: "Id" })).toHaveValue("arrivals");
     await accessible(page);
     // The whole model is in view beside the panel, so no step moves it.
@@ -113,12 +124,17 @@ logged(
     // One block is ringed at a time.
     await expect(page.locator(".block-learn")).toHaveCount(1);
 
+    // The model is run as it is before it is changed (#598).
+    await card(page).getByRole("button", { name: "Next" }).click();
+    await runIt(page, /^Your run: Customers wait 4\.\d+ min on average\.$/);
+    await accessible(page);
+
     // The exercise: the change, the prediction, the run.
     await card(page).getByRole("button", { name: "Next" }).click();
     await expect(
       card(page).getByRole("heading", { name: "Exercise: open a second till" }),
     ).toBeVisible();
-    await expect(card(page)).toContainText("Step 4 of 4 · Try it");
+    await expect(card(page)).toContainText("Step 5 of 5 · Try it");
     await expect(card(page).getByRole("list", { name: "The change" })).toHaveText("tills: 1 → 2");
     const runExercise = card(page).getByRole("button", { name: "Run the exercise" });
     await expect(runExercise).toHaveAttribute("aria-disabled", "true");
@@ -152,6 +168,12 @@ logged(
       "You predicted: The wait falls to about a quarter of a minute, far less than half.",
     );
     await expect(answer).toContainText("That is right.");
+    // Before and after, side by side, from the two runs (#598).
+    await expect(answer.getByRole("definition")).toHaveText([
+      /^Customers wait 4\.\d+ min on average\.$/,
+      /^Customers wait 14\.\d s on average\.$/,
+      /^-4\.\d+ min$/,
+    ]);
     await expect(answer).toContainText("Two tills are each busy 37.5% of the time");
     await expect(page.locator(".headline-card")).toBeVisible();
     await accessible(page);
@@ -201,6 +223,7 @@ const STEPPED = [
     ],
     change: "infusion_rate: 10 → 20",
     right: /settles at about 100 mg/,
+    before: /^Your run: The body holds .* mg of the drug at the end\.$/,
     answer: "The body settles where clearing matches the drip.",
   },
   {
@@ -213,6 +236,7 @@ const STEPPED = [
     ],
     change: "beta: 0.5 1/d → 0.375 1/d",
     right: /About twice as many escape it/,
+    before: /^Your run: At the end, .* people were never infected\.$/,
     answer: "With a quarter fewer contacts R0 falls from 2 to 1.5",
   },
 ] as const;
@@ -231,9 +255,15 @@ for (const lesson of STEPPED) {
         state.keys = [];
         document.addEventListener("keydown", (event) => state.keys.push(event.key), true);
       });
-      const count = lesson.steps.length;
-      for (const [index, [heading, id]] of lesson.steps.entries()) {
-        if (index > 0) await card(page).getByRole("button", { name: "Next" }).click();
+      const count = lesson.steps.length + 1;
+      for (const [place, [heading, id]] of lesson.steps.entries()) {
+        if (place > 0) await card(page).getByRole("button", { name: "Next" }).click();
+        const isExercise = place === lesson.steps.length - 1;
+        if (isExercise) {
+          await runIt(page, lesson.before);
+          await card(page).getByRole("button", { name: "Next" }).click();
+        }
+        const index = isExercise ? place + 1 : place;
         await expect(card(page).getByRole("heading", { name: heading })).toBeVisible();
         await expect(card(page)).toContainText(`Step ${index + 1} of ${count}`);
         await settled(page);
@@ -283,7 +313,7 @@ base("the product mix lesson works from the keyboard alone", async ({ page, serv
   await expect(start).toBeFocused();
   await page.keyboard.press("Enter");
 
-  await expect(card(page)).toContainText("Product mix · Step 1 of 5");
+  await expect(card(page)).toContainText("Product mix · Step 1 of 6");
   await settled(page);
   const row = (name: string) => page.getByRole("textbox", { name }).locator("xpath=ancestor::tr");
   await expect(row("Name of decision 1")).toHaveClass(/learn-target/);
@@ -309,7 +339,20 @@ base("the product mix lesson works from the keyboard alone", async ({ page, serv
   await page.keyboard.press("Enter");
   await expect(row("Name of limit 2")).toHaveClass(/learn-target/);
   await page.keyboard.press("Enter");
-  await expect(card(page)).toContainText("Step 5 of 5 · Try it");
+  // "Run it": Shift+Tab goes from Next to its Run, past Back.
+  await expect(card(page).getByRole("heading", { name: "Run it" })).toBeVisible();
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(card(page).getByRole("button", { name: "Run the model" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(card(page).getByRole("status")).toHaveText(
+    "Your run: The plan earns £2,200 a week.",
+    { timeout: 60_000 },
+  );
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(card(page)).toContainText("Step 6 of 6 · Try it");
   await expect(row("Name of decision 2")).toHaveClass(/learn-target/);
   await expect(card(page).getByRole("list", { name: "The change" })).toHaveText(
     "objective coefficient of tables: 80 → 100",

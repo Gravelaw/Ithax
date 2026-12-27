@@ -43,6 +43,24 @@ export interface Lesson {
   exercise: Exercise;
 }
 
+/** The step between the reading and the exercise, which is not in `lesson.md`: the learner runs
+ * the model as it is, for the answer that the exercise changes (issue 598). */
+export const RUN_IT = {
+  heading: "Run it",
+  component: null,
+  text: "Run the model as it is before you change it, so that you have an answer to compare with.",
+} as const;
+
+/** The steps a lesson shows: those it reads, "Run it" and the exercise. */
+export function stepsOf(lesson: Lesson): readonly (LessonStep | typeof RUN_IT)[] {
+  return [...lesson.steps, RUN_IT, lesson.exercise];
+}
+
+/** The step shown at `step`, never beyond the exercise. */
+export function stepAt(lesson: Lesson, step: number): LessonStep | typeof RUN_IT {
+  return stepsOf(lesson)[step] ?? lesson.exercise;
+}
+
 const COMPONENT = /^Component: `([^`]+)`$/;
 const CHOICE = /^- \[( |x)\] (\S.*)$/;
 const PARTS = ["Change", "Prediction", "Explanation"] as const;
