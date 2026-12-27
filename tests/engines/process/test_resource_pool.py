@@ -11,6 +11,7 @@ from collections.abc import Generator
 from itertools import pairwise
 from typing import Any
 
+import pytest
 import simpy
 from conftest import (
     ContextMaker,
@@ -35,6 +36,7 @@ from ithax.engines.process.translate import engine_input
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.loading import load_document
 from ithax.model.streams import generator_for
+from ithax.model.validation import locking_pool_issues
 
 
 def source(name: str = "arrivals", interarrival: str = "60 s", **settings: Any) -> dict[str, Any]:
@@ -401,3 +403,35 @@ def test_a_pool_with_no_capacity_over_the_period_has_no_utilization(
     assert metrics["till.wait.mean"] != metrics["till.wait.mean"]  # no service started
     assert metrics["till.queue_length.mean"] == 1.0
     assert series_of_model(model)["staff.utilization"] == [(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)]
+
+
+EXPONENTIAL = {"dist": "exponential", "mean": "3 min"}
+
+
+@pytest.mark.parametrize(
+    ("triage", "exam", "units"), [(2, 1, 1), (3, 1, 2), (2, 1, 2), (2, 2, 1), (3, 2, 1), (3, 2, 2)]
+)
+def test_a_pool_locks_the_model_where_w213_says_so(
+    make_model: ModelMaker, triage: int, exam: int, units: int
+) -> None:
+    """#810, from the council's clinic: triage and an exam room without a place to wait share
+    the staff, who are busy 0.75 of the time or less. With W213 every unit ends up kept by an
+    item that waits for the exam room, and nothing leaves in the last 500 of 3,000 h; with one
+    unit more, or as many exam rooms as triage desks, or a queue without limit, items go on."""
+
+    def left(**room: Any) -> tuple[bool, float]:
+        rooms = [server("triage", triage, pool="staff"), server("exam", exam, pool="staff", **room)]
+        for each in rooms:
+            each["params"]["service"] = EXPONENTIAL
+        arrivals = source(interarrival="1 min")
+        arrivals["params"]["interarrival"] = {**EXPONENTIAL, "mean": f"{8 / units} min"}
+        line = [("arrivals.out", "triage.in"), ("triage.out", "exam.in"), ("exam.out", "exit.in")]
+        parts = [arrivals, *rooms, pool(units), sink()]
+        model = make_model(parts, line, length="3000 h", warmup="2500 h")
+        return bool(locking_pool_issues(model)), metrics_of_model(model)["exit.count"]
+
+    warned, count = left(queue_capacity=0)
+    assert warned == (units < triage - exam + 1)
+    assert (count == 0) == warned
+    warned, count = left()
+    assert not warned and count > 1000

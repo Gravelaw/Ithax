@@ -1,0 +1,37 @@
+# A pool that can lock the model is warned of before a run
+
+## Status
+
+Accepted, 2026-12-27 (#810, M21c).
+
+## Context
+
+- A finished item that the next block refuses keeps its pool unit (spec 2 "Blocking", "Pool").
+  With two triage desks, one exam room without a place to wait and one nurse for both, the nurse
+  ends up kept by an item that waits for the exam room, whose own item waits for the nurse.
+- The run ends normally, with a throughput of 0 and a nurse "100% busy", and nothing says why.
+- To release the unit when service ends is a change to how process models work; it belongs to
+  that work's own issue.
+
+## Decision
+
+- W213 names the first server that keeps a unit so, the server that needs one, and two cures.
+- It walks from each server with a pool along the blocks that can refuse an item. A branch, a
+  delay, a batch, a store, an assembly, a server without `queue_capacity`, a queue that discards
+  and one with `patience` always take the item in the end, so the walk stops there.
+- It is silent when the pool has more units than those servers have beyond the units of the
+  smallest server waited for. Items ask for a unit in the order they move, and each that is
+  served makes room for one more.
+- The same cases as W201 are checked: the parameters at their `value`, and each scenario.
+
+## Consequences
+
+- 450 random lines of two to four servers were run for 3,000 h each beside the check. No line
+  locked without the warning. A line of several servers that all share the pool can be warned of
+  and still go on, because the times never bring the lock about; the message says "can be full".
+- Two pools that wait for each other across two lines are not looked for.
+- No template or example gives the warning.
+
+## Dependencies added
+
+None.

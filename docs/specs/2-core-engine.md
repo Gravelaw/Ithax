@@ -205,6 +205,7 @@ Rules that apply across blocks:
   The item's wait, and its service, begin when it holds both; while it holds a server unit and waits for the pool unit it is waiting, not in service: it counts in the server's `queue_length` and in its waiting items for `shortest_queue`, and its unit is not busy in the server's `utilization`, though no other item can take that unit.
   `queue_capacity` limits only the items waiting for a server unit.
   A finished item refused by the next block keeps both its server unit and its pool unit until it moves ("Blocking"), and both are released together when it moves; the pool unit then goes to the item that asked first.
+  So a pool can lock the model for ever, when every unit is kept by such items and the block they wait for needs one too: spec 1's W213 says so before a run (#810).
   A pool has no ports, so it is never a branch's route.
   A `schedule` may target a pool, and then changes the pool's capacity as it would a server's.
   A server's own statistics (`utilization`, `scheduled_fraction`, `availability`) are over its own units, whatever its pool does.

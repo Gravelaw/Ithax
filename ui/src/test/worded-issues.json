@@ -3413,6 +3413,57 @@
           "hint": "Add 'order_quantity' to the 'params' of 'shelf'."
         }
       ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "desk",
+          "type": "server",
+          "params": {
+            "capacity": 1,
+            "service": {
+              "dist": "constant",
+              "value": "1 min"
+            },
+            "pool": "clerk",
+            "queue_capacity": 0
+          }
+        },
+        "/components/8": {
+          "id": "clerk",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 1
+          }
+        },
+        "/components/1/params/pool": "clerk",
+        "/connections/1/to": "desk.in",
+        "/connections/5": {
+          "from": "desk.out",
+          "to": "split.in"
+        },
+        "/components/1/params/capacity": 2
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W213",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/pool",
+          "message": "A finished item at 'till' keeps its unit of 'clerk', its 'pool', until there is room at the next block, and 'desk', which can be full, needs a unit of the same pool: once the pool's one unit is kept like this, no item moves again.",
+          "hint": "Remove the 'queue_capacity' of 'desk', so that items can always wait there, or give 'clerk' a 'capacity' of 2 or more."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
     }
   ]
 }
