@@ -350,12 +350,14 @@ describe("Learn mode on the Canvas", () => {
       await waitFor(() => expect(document.querySelector("#block-id")).toHaveFocus());
       expect(folded()).toHaveAttribute("open");
       // Under its new id the block is still the step's: its field and the focus stay.
-      await user.clear(document.querySelector("#block-id") as Element);
-      await user.keyboard("people{Enter}");
-      await waitFor(() => expect(block("people")).not.toBeNull());
-      await waitFor(() => expect(document.querySelector("#block-id")).toHaveValue("people"));
-      expect(document.querySelector("#block-id")).toHaveFocus();
-      expect(folded()).toHaveAttribute("open");
+      for (const name of ["people", "customers"]) {
+        await user.clear(document.querySelector("#block-id") as Element);
+        await user.keyboard(`${name}{Enter}`);
+        await waitFor(() => expect(block(name)).not.toBeNull());
+        await waitFor(() => expect(document.querySelector("#block-id")).toHaveValue(name));
+        expect(document.querySelector("#block-id")).toHaveFocus();
+        expect(folded()).toHaveAttribute("open");
+      }
       await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
       await waitFor(() => expect(seen).toHaveBeenCalledWith("service"));
       // The focus stays on the card.
