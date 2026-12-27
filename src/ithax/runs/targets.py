@@ -73,8 +73,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from ithax.engines.adapter import EngineAdapter, FewerAtOnce
 from ithax.engines.registry import installed_engines, select_adapter
 from ithax.files import remove, remove_tree
-from ithax.model.catalogue import DETERMINISTIC_DOMAINS
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
+from ithax.model.domain import domains
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import SeedSource, load_text
 from ithax.model.model import Model
@@ -357,7 +357,7 @@ class LocalTarget:
         refuses it (``create`` then refuses it the same way, without reaching the host)."""
         if self.remote is None:
             return None
-        engines = None if self.adapters is None else installed_engines(self.adapters)
+        engines = installed_engines(self.adapters)
         model = load_text(model_file, data=self.data, engines=engines).model
         if model is None or (model.run.target if target is None else target) != "remote":
             return None  # a local run's columns are read once, by create (review of #493)
@@ -455,7 +455,7 @@ class LocalTarget:
     ) -> tuple[LocalRunArguments, RemoteTarget | None]:
         """Every check of ``create`` but the remote host's: the run's arguments, and the
         remote target when the run is ``remote``. Raises as ``create`` does."""
-        engines = None if self.adapters is None else installed_engines(self.adapters)
+        engines = installed_engines(self.adapters)
         loaded = load_text(model_file, seed_source=seed_source, data=self.data, engines=engines)
         if loaded.model is None:
             raise RunRefused(loaded.issues)
@@ -609,7 +609,7 @@ class LocalRun:
                 seed=None if experiment is None else experiment.seed,
                 chain_inputs=chain_inputs,
                 replications=None
-                if ran is None or model.domain in DETERMINISTIC_DOMAINS
+                if ran is None or domains()[model.domain].deterministic
                 else ran.replications,
                 **_result_fields(model, experiment_id, adapter, columns),
             ),

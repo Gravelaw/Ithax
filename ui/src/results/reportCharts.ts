@@ -23,7 +23,15 @@ import { metricWords } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
 import { KEY_MEASURES } from "./report";
 import { stripOf, stripOption } from "./runCharts";
-import { isPlan, rateUnitOf, scenariosOf, searchesOf, solutionOf, tradeOffOf } from "./summary";
+import {
+  isPlan,
+  isSimulation,
+  rateUnitOf,
+  scenariosOf,
+  searchesOf,
+  solutionOf,
+  tradeOffOf,
+} from "./summary";
 
 export interface ReportChart {
   title: string;
@@ -53,6 +61,7 @@ export function mainMeasures(summary: Summary): string[] {
 /** The charts of a run, its answer's first; `repeats` are the rows of its `replications`. */
 export function reportCharts(summary: Summary, repeats: readonly TableRow[] | null): ReportChart[] {
   if (isPlan(summary)) return planCharts(summary);
+  if (!isSimulation(summary)) return [];
   const units = unitsOf(summary);
   const scenarios = scenariosOf(summary);
   const searches = searchesOf(summary).flatMap(({ scenario, search }): ReportChart[] => {

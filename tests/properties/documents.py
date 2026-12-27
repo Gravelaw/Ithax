@@ -1159,7 +1159,7 @@ EXEMPT: dict[str, str] = {
     "ithax.calculators.child:main": _REQUEST,
     "ithax.model.data_child:main": _REQUEST,
     "ithax.service.run_table_child:main": _REQUEST,
-    "ithax.model.schema:_schema": "schema.json, shipped in the package",
+    "ithax.model.domain:schema_with": "schema.json, shipped in the package",
     "ithax.runs.targets:LocalRun._place_partial": "what this run's worker has just written; "
     "whatever it raises is caught there, and the run keeps nothing",
     "ithax.runs.chain:ChainRun.__init__": "the chain file, already loaded as a model",

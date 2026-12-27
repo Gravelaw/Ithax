@@ -35,10 +35,10 @@ from ithax.engines.registry import (
     load_adapters,
     select_adapter,
 )
-from ithax.model.catalogue import ALL_TYPES, DOMAINS, PROCESS_TYPES
+from ithax.model.catalogue import PROCESS_TYPES
+from ithax.model.domain import PRODUCT_DOMAINS, component_types, domains
 from ithax.model.issues import Issue
 from ithax.model.validation import InstalledEngine
-from ithax.model.validation.engines import DEFAULT_ENGINES
 
 PROCESS_CLASS = "ithax.engines.process.adapter:ProcessAdapter"
 
@@ -131,7 +131,7 @@ def warnings_in(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         record.getMessage()
         for record in caplog.records
-        if record.name == "ithax.engines.registry" and record.levelno == logging.WARNING
+        if record.name == "ithax.model.extensions" and record.levelno == logging.WARNING
     ]
 
 
@@ -297,7 +297,10 @@ def adapter_with(name: str, domains: object, *types: str) -> FakeEntryPoint:
 
     class Adapter(DummyAdapter):
         def capabilities(self) -> Capabilities:
-            blocks = {name: ALL_TYPES.get(name, PROCESS_TYPES["server"]) for name in types}
+            blocks = {
+                name: component_types().get(name, ("", PROCESS_TYPES["server"]))[1]
+                for name in types
+            }
             return replace(super().capabilities(), component_types=blocks)
 
     Adapter.name = name
@@ -359,18 +362,19 @@ def test_an_extension_cannot_take_a_product_engine_s_name(
 
 def test_the_reserved_names_and_the_default_engines_are_the_product_s() -> None:
     assert sorted(PRODUCT_ENGINES) == ENGINE_NAMES
-    assert set(DEFAULT_ENGINES) == set(DOMAINS)
-    for domain, name in DEFAULT_ENGINES.items():
+    for domain, name in ((d.name, d.default_engine) for d in domains().values()):
         assert domain in installed_adapters()[name].capabilities().domains
 
 
-@pytest.mark.parametrize("domain", DOMAINS)
+@pytest.mark.parametrize("domain", PRODUCT_DOMAINS)
 def test_a_second_engine_changes_no_model_s_engine(domain: str) -> None:
     """A model that names no engine was E102 beside a second one, the templates too (#816)."""
     another = DummyAdapter()
     another.domains = (domain,)
     selection = select_adapter(domain, None, {**installed_adapters(), "dummy": another})
-    assert selection.adapter is not None and selection.adapter.name == DEFAULT_ENGINES[domain]
+    assert (
+        selection.adapter is not None and selection.adapter.name == domains()[domain].default_engine
+    )
 
 
 def test_a_module_that_exits_when_imported_is_left_out(installed: list[object]) -> None:

@@ -10,8 +10,8 @@ interface are defined here:
   "Engine licence rule");
 - ``Progress``: ``fraction`` from 0 to 1, a ``message``, and optionally the ``metrics`` of a
   replication that finished (``FinishedReplication``);
-- ``Results``: the tables an adapter collects, its warnings, and an optimization
-  adapter's ``solution`` (spec 1 "Division of labour").
+- ``Results``: the tables an adapter collects, its warnings, and the ``solution``
+  of a model solved once (spec 1 "Division of labour").
 
 ``CancelToken`` is supplied by the run target, never by the adapter: a
 ``multiprocessing.Event`` on the local target.
@@ -182,8 +182,9 @@ class Results:
 
     ``tables`` are named as spec 1 "Run folder and results" names them (``replications``,
     ``timeseries``), in memory or read when asked for (``run_tables.RunTables``); ``warnings``
-    are issue objects; ``solution`` is set by optimization adapters only, in the
-    ``summary.json`` layout of spec 2 "Optimization model layout".
+    are issue objects; ``solution`` is set for a model solved once: an
+    optimization's in the ``summary.json`` layout of spec 2 "Optimization model layout", and
+    another domain's as its spec says.
     """
 
     tables: Mapping[str, Table]
@@ -222,7 +223,7 @@ class EngineAdapter(Protocol):
 
     ``name`` is the adapter name that ``run.engine`` refers to, equal to its entry-point
     name; ``version`` is the adapter's version. ``translate`` is given the id of the
-    experiment to run for a ``process`` model and ``None`` for an ``optimization`` model,
+    experiment to run for a model that has experiments and ``None`` for one solved once,
     which has no experiments (AKS-108).
     """
 

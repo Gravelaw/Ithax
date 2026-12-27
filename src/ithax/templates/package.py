@@ -21,8 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.engines.registry import installed_adapters
-from ithax.model.catalogue import BlockType, component_metrics, whole_model_metrics
+from ithax.engines.registry import installed_adapters, installed_engines
+from ithax.model.catalogue import BlockType, component_metrics
+from ithax.model.domain import domains, solved_once
 from ithax.model.edits import apply_edits
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
@@ -150,7 +151,7 @@ def model_metrics(model: Model, experiment: str | None) -> frozenset[str]:
         for component in model.components
         if component.type in types
         for measure in component_metrics(types[component.type], component.settings)
-    } | {f"model.{measure}" for measure in whole_model_metrics(model.domain)}
+    } | {f"model.{measure}" for measure in domains()[model.domain].model_measures}
     search = next((item.search for item in model.experiments if item.id == experiment), None)
     if search is not None:
         metrics |= {f"search.best.{name}" for name in search.variables}
@@ -293,7 +294,7 @@ class _Loader:
         raw = self.read(MODEL_FILE)
         if raw is None:
             return None
-        loaded = load_text(raw)
+        loaded = load_text(raw, engines=installed_engines(self.adapters))
         for issue in loaded.issues:
             self.issues.append(
                 Issue(
@@ -341,11 +342,11 @@ class _Loader:
             else:
                 self.issue(pointer(*where), message, hint)
 
-        if model.program is not None:
+        if solved_once(model):
             if name is not None and not exercise:
                 self.issue(
                     pointer(TEMPLATE_FILE, "experiment"),
-                    "An optimization model has no experiments, so 'experiment' is null.",
+                    "The model has no experiments, so 'experiment' is null.",
                     "Set 'experiment' to null.",
                 )
             return
@@ -396,7 +397,8 @@ class _Loader:
                 first.hint,
             )
             return None
-        errors = load_document(outcome.model).errors
+        engines = installed_engines(self.adapters)
+        errors = load_document(outcome.model, engines=engines).errors
         if errors:
             first = errors[0]
             self.issue(
@@ -496,9 +498,7 @@ class _Loader:
                 f"Row {index} names the metric '{row.metric}', which the model does not report.",
                 "Name a metric as summary.json reports it, such as 'till.wait.mean'.",
             )
-        single = model is not None and (
-            model.program is not None or row.metric.startswith("search.best.")
-        )
+        single = model is not None and (solved_once(model) or row.metric.startswith("search.best."))
         if model is not None and (row.method == "sig_figs_4") != single:
             kind = "sig_figs_4" if single else "three_se or exact"
             self.issue(
@@ -576,7 +576,7 @@ def load_package(
         exercise_model = loader.exercise(document, template["exercise"]["edits"])
         if exercise_model is not None and runs:
             # A problem the template's model already has is reported once, there.
-            exercise = load_document(exercise_model).model
+            exercise = load_document(exercise_model, engines=installed_engines(adapters)).model
             assert exercise is not None  # exercise() refused a model with errors
             loader.runnable(exercise, template["experiment"], exercise=True)
     title = None if template is None else template["title"]

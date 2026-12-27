@@ -10,14 +10,11 @@ from fractions import Fraction
 from types import MappingProxyType
 
 from ithax.model.catalogue import (
-    COMPONENT_TYPES,
-    DETERMINISTIC_DOMAINS,
     MEASURE_KINDS,
-    STEPPED_DOMAINS,
     MeasureKind,
     component_metrics,
-    whole_model_metrics,
 )
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -214,7 +211,7 @@ def _step_issues(index: int, experiment: Experiment, domain: str) -> list[Issue]
     """
     step = experiment.time_step
     exact = compared_times(experiment).time_step
-    if domain not in STEPPED_DOMAINS or step is None or exact is None:
+    if not domains()[domain].stepped or step is None or exact is None:
         return []
     at = ("experiments", index)
     name = _quote(experiment.id)
@@ -330,7 +327,7 @@ def _experiment_values(index: int, experiment: Experiment, domain: str) -> list[
             f"is {_time_text(experiment.record_interval.magnitude)}; it must be above 0 s",
             "Use a recording interval above 0 s, or leave it out (default: 'length' / 200).",
         )
-    if experiment.replications < 2 and domain not in DETERMINISTIC_DOMAINS:
+    if experiment.replications < 2 and not domains()[domain].deterministic:
         e170(
             "replications",
             f"is {_number_text(experiment.replications)}; it must be at least 2, so that "
@@ -404,7 +401,7 @@ def metric_issues(model: Model) -> list[Issue]:
             )
             continue
         kind = _measure_kind(constraint.metric.partition(".")[2], model.domain)
-        if _value_fits(constraint.value, kind):
+        if kind is None or _value_fits(constraint.value, kind):
             continue
         issues.append(
             _issue(
@@ -459,13 +456,14 @@ def _constraint_value_text(value: int | float | Quantity) -> str:
     return f"{kind}, {_quantity_text(value.magnitude, value.dimension)}"
 
 
-def _measure_kind(measure: str, domain: str) -> MeasureKind:
+def _measure_kind(measure: str, domain: str) -> MeasureKind | None:
     """What a measure is measured in: spec 2's table for ``process``; in a stepped domain
     (spec 5 "Statistic definitions") a ``time_of_max`` is a time and every other statistic
-    a plain number, a flow's per ``time_unit`` (#437)."""
-    if domain in STEPPED_DOMAINS:
+    a plain number, a flow's per ``time_unit`` (#437). ``None`` when it is not known: a measure
+    of an extension's domain (#604)."""
+    if domains()[domain].stepped:
         return MeasureKind.TIME if measure.endswith(".time_of_max") else MeasureKind.NUMBER
-    return MEASURE_KINDS[measure]
+    return MEASURE_KINDS.get(measure)
 
 
 def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) -> str | None:
@@ -477,7 +475,7 @@ def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) ->
             "which is not a metric name: a metric is written as a component id, a dot and a "
             "measure, as in 'till.wait.mean'"
         )
-    whole = whole_model_metrics(domain)
+    whole = domains()[domain].model_measures
     if prefix == "model" and whole:
         if measure in whole:
             return None
@@ -485,7 +483,9 @@ def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) ->
     component = by_id.get(prefix)
     if component is None:
         return f"but no component has the id {_quote(prefix)}"
-    metrics = component_metrics(COMPONENT_TYPES[domain][component.type], component.settings)
+    metrics = component_metrics(
+        domains()[domain].component_types[component.type], component.settings
+    )
     if measure in metrics:
         return None
     if not metrics:
@@ -505,7 +505,7 @@ def _metric_issue(
         f"The 'metric' of {noun} {_quote(identifier)} is {_quote(metric)}, {problem}.",
         "Name a metric that spec 5 'Statistic definitions' defines for that component's "
         "type, such as '<stock>.value.final' or '<population>.<state>.mean'."
-        if domain in STEPPED_DOMAINS
+        if domains()[domain].stepped
         else "Name a metric that spec 2 'Statistic definitions' defines for that component's "
         "type, such as '<server>.wait.mean' or '<sink>.throughput'.",
     )
@@ -517,6 +517,6 @@ def metric_problem(model: Model, metric: str) -> str | None:
     return _metric_problem(metric, _first_by_id(model.components), model.domain)
 
 
-def metric_kind(model: Model, metric: str) -> MeasureKind:
+def metric_kind(model: Model, metric: str) -> MeasureKind | None:
     """What a metric of ``model`` that ``metric_problem`` accepts is measured in."""
     return _measure_kind(metric.partition(".")[2], model.domain)

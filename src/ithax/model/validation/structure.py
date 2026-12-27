@@ -8,10 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
-from ithax.model.catalogue import (
-    ALL_TYPES,
-    PROCESS_TYPES,
-)
+from ithax.model.catalogue import PROCESS_TYPES
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.model import (
     Component,
@@ -20,7 +18,6 @@ from ithax.model.model import (
     Model,
 )
 from ithax.model.references import model_references
-from ithax.model.sd_expressions import RESERVED as SD_RESERVED
 from ithax.model.validation._common import (
     _DEFAULT_REASON,
     _ONE_PER_TARGET,
@@ -50,16 +47,6 @@ class _Entry:
     short: str
 
 
-#: Words a domain gives a meaning, which may not be a component id there (E112): a system
-#: dynamics expression's ``time`` and function names (spec 5; #438).
-_DOMAIN_RESERVED: dict[str, dict[str, str]] = {
-    "system_dynamics": {
-        word: f"'{word}' is {'the time' if word == 'time' else 'a function'} in expressions"
-        for word in SD_RESERVED
-    }
-}
-
-
 def identifier_issues(model: Model) -> list[Issue]:
     """E111 for an id that does not match ``IDENTIFIER_PATTERN``, E112 for a reserved id,
     and E110 for each later use of an id within one list.
@@ -80,9 +67,7 @@ def identifier_issues(model: Model) -> list[Issue]:
         for index, item in enumerate(model.components)
     ]
     issues += _identifier_list(components, "each component needs its own id")
-    issues += _reserved(
-        components, {**RESERVED_COMPONENT_IDS, **_DOMAIN_RESERVED.get(model.domain, {})}
-    )
+    issues += _reserved(components, {**RESERVED_COMPONENT_IDS, **domains()[model.domain].reserved})
     for index, component in enumerate(model.components if model.domain == "process" else ()):
         issues += _route_issues(index, component)
         issues += _part_issues(index, component)
@@ -370,6 +355,7 @@ def setting_issues(model: Model) -> list[Issue]:
     """
     issues: list[Issue] = []
     by_id = _first_by_id(model.components)
+    domain = domains()[model.domain]
     # (type of the naming block, target id) -> the first component naming it.
     targeted: dict[tuple[str, str], Component] = {}
     # The components each setting names, read by the one reference walker (#485).
@@ -379,7 +365,7 @@ def setting_issues(model: Model) -> list[Issue]:
         if ref.kind == "component" and ref.how == "text"
     }
     for index, component in enumerate(model.components):
-        block = ALL_TYPES[component.type]
+        block = domain.component_types[component.type]
         for spec in block.settings:
             at = ("components", index, "params", spec.name)
             ref = named.get(at)

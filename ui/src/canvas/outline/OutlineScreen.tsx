@@ -139,7 +139,7 @@ export function OutlineScreen({
   const heading = useRef<HTMLHeadingElement>(null);
   const main = useRef<HTMLElement>(null);
   useAsked(shownRows, HEADING, heading);
-  const hasOptions = notation.noExperiments === null;
+  const hasOptions = notation.hasTarget;
   const choice = { model, experiments: { listed, shown, onChoose: setExperiment }, where };
 
   return (

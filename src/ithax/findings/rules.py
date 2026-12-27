@@ -78,6 +78,7 @@ from ithax.findings.display import (
     value_text,
 )
 from ithax.model.catalogue import PROCESS_TYPES
+from ithax.model.domain import solved_once
 from ithax.model.model import (
     Component,
     IndexedProgram,
@@ -1163,6 +1164,8 @@ def find(
     found: list[Finding] = []
     if model.program is not None:
         return _program_result(summary, model)
+    if solved_once(model):  # what its answer holds is its domain's
+        return []
     found += _sketch_preview(summary)
     units = _Units.of(summary)
     found += _search_results(summary, model, units)

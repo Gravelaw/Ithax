@@ -37,7 +37,7 @@ export const FRONT_CONFIRMED = 20;
 export const PACE_LOOKBACK = 10;
 
 /** `value` as an object's fields, or `null` when it is not a plain object. */
-function fields(value: unknown): Record<string, unknown> | null {
+export function fields(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
@@ -337,12 +337,20 @@ export function placeOf(target: unknown, remoteHost: string | null): Place {
 
 /**
  * Whether the engine of `domain` runs replications at the same time, as `GET /v1/engines` lists
- * it; `null` when no engine listed has the domain.
+ * it: the `named` one, the model's or its domain's default; without a name every engine of the
+ * domain must agree. `null` when it is not known.
  */
-export function runsTogether(engines: readonly Engine[], domain: unknown): boolean | null {
-  const found = engines.filter((engine) => engine.domains.some((name) => name === domain));
-  if (found.length === 0) return null;
-  return found.some((engine) => engine.parallel_modes.includes("replications"));
+export function runsTogether(
+  engines: readonly Engine[],
+  domain: unknown,
+  named?: unknown,
+): boolean | null {
+  const found = engines
+    .filter((engine) => engine.domains.some((name) => name === domain))
+    .filter((engine) => named === undefined || engine.name === named)
+    .map((engine) => engine.parallel_modes.includes("replications"));
+  const [first] = found;
+  return first !== undefined && found.every((together) => together === first) ? first : null;
 }
 
 /**

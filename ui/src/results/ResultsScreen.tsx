@@ -46,7 +46,7 @@ import { metricWords, UNDEFINED } from "./display";
 import { KeyNumbers } from "./KeyNumbers";
 import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
-import { goalOf, Plans } from "./Plan";
+import { Answer, goalOf, Plans } from "./Plan";
 import { RepeatRuns } from "./RepeatRuns";
 import { RunNews } from "./RunNews";
 import { findingText, headline, NO_FINDINGS_YET, ruleName } from "./report";
@@ -58,6 +58,7 @@ import {
   dependsOnStep,
   differencesOf,
   footerOf,
+  isSimulation,
   kindOf,
   partialText,
   type Scenario,
@@ -307,7 +308,7 @@ function Shown({
   // Read after the rest is shown: the answer does not wait for a long table (issue 679).
   const [repeats, setRepeats] = useState<ApiResult<TableRow[]> | null>(null);
   const reading = useRef<Promise<ApiResult<TableRow[]>> | null>(null);
-  const isSimulated = kind !== "optimization";
+  const isSimulated = isSimulation(summary);
   useEffect(() => {
     if (!isSimulated) return;
     let open = true;
@@ -490,6 +491,7 @@ function Shown({
         </div>
       ) : null}
 
+      {kind === "answer" ? <Answer summary={summary} /> : null}
       {kind === "optimization" ? (
         <Plans
           summary={summary}

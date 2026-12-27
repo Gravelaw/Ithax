@@ -31,6 +31,7 @@ import { verdict } from "./sideBySide";
 import { spreadOf } from "./spread";
 import { stationRows } from "./stationShares";
 import {
+  answerOf,
   dependsOnStep,
   differencesOf,
   keyNumbersOf,
@@ -165,6 +166,14 @@ export function reportBlocks(
   blocks.push(...between);
 
   const kind = kindOf(summary);
+  if (kind === "answer") {
+    heading("The answer");
+    line(`Status: ${solutionOf(summary).status}`);
+    for (const [name, value] of answerOf(summary, Number.POSITIVE_INFINITY)) {
+      line(`${name}: ${value}`);
+    }
+    return blocks;
+  }
   if (kind === "optimization") {
     const solution = solutionOf(summary);
     const noise = noiseOf(solution);

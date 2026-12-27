@@ -87,7 +87,8 @@ spec your issue names.
 
 ## Where things are
 
-- `src/ithax/`: `model/` (schema, loading, validation, edits), `engines/` (adapter, plugins
+- `src/ithax/`: `model/` (schema, loading, validation, edits; `domains/`,
+  one `Domain` for each kind of model), `engines/` (adapter, plugins
   `process/` SimPy and `optimize/` HiGHS), `runs/`, `service/`, `mcp/`, `findings/`,
   `templates/`, `calculators/`, `launcher/`; `tests/` mirrors `src/`.
 - `ui/`: the interface (React, React Flow; its own `npm run check`). `desktop/`: the Tauri

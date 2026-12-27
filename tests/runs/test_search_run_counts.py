@@ -26,7 +26,7 @@ from dummy_adapters import SearchAdapter
 
 from ithax.engines.system_dynamics.adapter import PysdAdapter
 from ithax.files import atomic_write
-from ithax.model.catalogue import DETERMINISTIC_DOMAINS
+from ithax.model.domain import domains
 from ithax.model.loading import load_document
 from ithax.model.loading._common import _REPLICATIONS, _SEARCH_BUDGET, _SEARCH_REPLICATIONS
 from ithax.model.migration import FORMAT_VERSION
@@ -387,7 +387,9 @@ def ui_number(name: str) -> int:
 def test_the_interface_mirrors_the_search_s_rules() -> None:
     """Review r635f: every rule the interface copies from the service is held equal here,
     so that a change on one side fails until the other follows."""
-    assert ui_strings("DETERMINISTIC_DOMAINS", UI_REGISTRY) == list(DETERMINISTIC_DOMAINS)
+    assert ui_strings("DETERMINISTIC_DOMAINS", UI_REGISTRY) == [
+        name for name, domain in domains().items() if domain.deterministic
+    ]
     assert tuple(ui_strings("DEPARTURES")) == DEPARTURES
     numbers = {
         "CONFIRM_GROUP": CONFIRM_GROUP,

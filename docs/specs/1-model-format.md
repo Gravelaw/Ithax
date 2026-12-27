@@ -81,7 +81,7 @@ Two passes, both run before any engine starts:
 The JSON Schema checks only the top-level keys, the JSON type of each top-level value, and that every component, connection, parameter and experiment entry is an object with its required keys of the right JSON type.
 Identifiers and names (`domain`, a component's `type`, `metric`, `run.engine`) are typed as plain strings and component settings (`params`) as a plain object, with no patterns and no per-type required lists; quantities, plain numbers and the enumerated words (a parameter's or variable's `type`, `sense`, `op`, `run.target` and `run.fidelity`) may be any JSON value in the schema.
 This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206 to W209, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
-The schema is `src/ithax/model/schema.json`; `GET /v1/schema` serves it (spec 3).
+The schema is `src/ithax/model/schema.json` with the part of each installed domain added ("Domains"); `GET /v1/schema` serves it (spec 3).
 Component type descriptions (settings, ports) come from the adapter's `Capabilities`; the model layer carries a type catalogue for each domain that has components (`process` from spec 2's block reference, the others from spec 5), and the adapter's `capabilities()` must equal it (tested).
 Flow rates for W201 are propagated from sources: a probability branch multiplies by weight/total, a batch divides by `size`, an unbatch multiplies by it, merges add; where a rate cannot be propagated (shortest-queue branches, stores, timeouts, and loss points: a `queue` with `on_full: discard`, or a source whose next block has a finite capacity, since either admits less than the offered rate) the check is skipped for every server downstream.
 In detail (AKS-91): a source's rate is 1 / the mean of its `interarrival`, also with `max_items`; a block with a finite capacity is a `queue` or a server with `queue_capacity`; a server under a schedule or a failure passes its rate on and is checked against its mean available capacity, the time average of E[min(scheduled capacity, capacity − failed units)] (E[max(scheduled capacity − failed units, 0)] with `crew` `stays`; #809): the scheduled capacity averaged over the first `period` of the run, or over the longest experiment when that is shorter, each failure block down a share mean repair time / (mean time to failure + mean repair time) of the time, independent of the schedule and of each other (a server with two schedules is not checked) (#73); a pool is checked too: the loads (rate times mean service time) of the servers that name it, added up, against the pool's mean available capacity, when at least one of them has an unlimited queue; an unbatch multiplies each batch it receives by the size of that batch, undoing one level of batching; a block on a loop of connections, or after one, is skipped, since a rate on a loop needs the traffic equations solved; so is everything after a value that cannot be read (a reference with E150 or E152, inconsistent fields, an `empirical` `data` column, an interarrival mean not above zero).
@@ -136,6 +136,21 @@ The installed adapters are discovered once per process, when they are first need
 The product's process adapter is named `simpy` (entry point `simpy = ithax.engines.process.adapter:ProcessAdapter`) and its optimization adapter `highs` (entry point `highs = ithax.engines.optimize.adapter:HighsAdapter`, AKS-108, owner to confirm); the `version` of each is its engine's own version, SimPy's and HiGHS's as their installed distributions (`simpy`, `highspy`) report them, since the engine decides the results a repeat must reproduce; the product's own version is the manifest's `product_version` (#78).
 The product's version follows owner decision F7: semantic versions, written to PEP 440 in the package (`0.1.0.dev0` until v0.1.0 is tagged).
 The group name follows the package name, `ithax` (owner decision C8; it was `lcsim.engines` while the package was the placeholder `lcsim`, and no release used that group, so it is not read).
+
+### Domains
+
+A domain is one `Domain` object (`src/ithax/model/domain.py`; #604): its name and words, its default engine, its component types, the top-level keys its model file must and may have, how its experiments run, what a new model starts with, its own checks, its reserved ids and the measures of its whole model.
+The loader, the schema pass, the meaning pass, the edits, the run summary, the service and the interface ask that object, and none has a list of domains of its own.
+A domain is found as an engine is, by a Python entry point in group `ithax.domains` that names the object; the product's own (`process`, `optimization`, `system_dynamics`, `agent`) are in `src/ithax/model/domains/`, one module each.
+`chain` is not one: it is a file of several models (spec 5 "Combining engines").
+The names of the product's domains, and `chain`, are reserved.
+A domain that does not load, whose object is no `Domain` or holds a value of another type than its description says, or that names a top-level key the format does not have or a component type another domain has, is left out with E103, as an engine is.
+A domain of another package may have the keys `parameters`, `components`, `experiments`, `objectives`, `constraints` and `time_unit`; one that asks for `connections` or the keys of a program is left out too, since those are written for Ithax's own domains.
+A domain without experiments is solved once: a run of it names no experiment, and its `summary.json` holds what its engine gives as the solution.
+The JSON Schema's part for each domain (the keys it needs, those it may not have, and the keys of its experiments) is derived from the object.
+A domain's own checks run in the meaning pass beside the common ones, which read its component types: identifiers, settings, parameters, ranges, distributions and their data, experiments and metrics.
+One that raises, or gives something else than issues, gives E104 at `/domain`, and the model does not load, since it was not checked.
+A new domain brings its spec, `docs/specs/domains/<domain>.md`; `docs/specs/domains/README.md` lists the steps.
 
 **Engine licence rule.** The product is AGPL-3.0-only (owner decisions B4 and C7, 2026-11-13).
 An adapter drives its engine as a separate process through the engine's own input and output files; it does not import the engine into the service process unless the engine's licence is recorded in a decision record (`docs/decisions/`; for the Phase 1 engines, the frozen `docs/DECISIONS.md`) as compatible with AGPL-3.0 for a combined work (Phase 1 engines SimPy, HiGHS via highspy, Pyomo and Optuna are MIT or BSD per PyPI metadata read on 2026-11-05 and may be imported).
@@ -289,12 +304,13 @@ Running three example models against the first draft of the format forced four c
 
 Which keys are required, and the shape of `constraints`, depend on `domain`.
 A key that belongs to the other domain is an E100 error.
-When `domain` is not one of the Phase 1 values, the schema pass checks every key as above but requires and forbids no domain-specific key; the meaning pass reports E102.
+When `domain` is not an installed domain, the schema pass checks every key as above but requires and forbids no domain-specific key; the meaning pass reports E102.
 Phase 1 process and optimization engines accept only `fidelity: standard`; the fidelity ladder of spec 6 applies to physics domains.
 Another value is E173.
 The service selects the one installed adapter whose capabilities include the model's `domain`; if there are several and `run.engine` is absent, the domain's default adapter runs it (`simpy` for `process`, `highs` for `optimization`, `pysd` for `system_dynamics`, `mesa` for `agent`; #348, #816), and if there is none, or several and no default among them, the issue is E102.
 When `run.engine` is present, the adapter of that name is chosen, and E102 is raised if no installed adapter of that name handles the `domain`.
 The E102 `path` is `/domain` when no adapter handles the domain, and `/run/engine` otherwise.
+The caller gives the loader the installed engines, so that the model layer does not look for them itself (#604); a caller that gives none asks only whether the domain is installed.
 The loader checks this before building, since a model of a domain no engine runs cannot be built.
 Until an adapter existed for a Phase 1 domain (M2 for `process`, M5 for `optimization`), the model layer stood in for it, with no adapter name.
 From M5 both Phase 1 domains are checked against the discovered adapters and the stand-in is gone, so `run.engine` must name one of them (the product's are `simpy` for `process` and `highs` for `optimization`), and a domain no installed adapter handles is E102 at `/domain` (AKS-108).
@@ -518,7 +534,8 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E100 | schema | File does not match the schema: wrong JSON type, missing required key, or an unknown key at top level or in a component, connection, parameter or experiment, including a key that belongs to the other `domain`; also an `optimization` constraint or objective with neither `linear` nor `terms`, and a key added in format 0.2 in a file of an older minor ("Versioning"), or a constraint `value` with a rate unit (format 0.3, #77) in a file of a minor below 0.3; a key inside an experiment that its domain does not allow (`time_step` in `process`, `replications`, `warmup` or `search` in `system_dynamics`, `search` in `agent`), and the domain `system_dynamics` or `agent` in a file of a minor below 0.17 (spec 5; #437), or `chain` below 0.18 (#443) |
 | E101 | schema | Unsupported `format_version` |
 | E102 | meaning | No single engine for this `domain` |
-| E103 | service | An installed engine extension is refused when it is found ("Engine contract"); `path` is `""`, since it is about the installation and not a model |
+| E103 | service | An installed engine or domain extension is refused when it is found ("Engine contract"); `path` is `""`, since it is about the installation and not a model |
+| E104 | domain | A domain extension's own check raised, so the model was not checked ("Domains"); `path` is `/domain` |
 | E110 | meaning | Duplicate identifier |
 | E111 | meaning | Identifier does not match the pattern |
 | E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id; in `system_dynamics` also `time` and the expression functions `min`, `max`, `exp`, `ln`, `abs` and `if_then_else`, spec 5) |
@@ -657,7 +674,7 @@ The adapter runs every scenario and replication inside `run`, using at most `wor
 `Table` is a pyarrow Arrow table (pyarrow, Apache-2.0, confirmed from the wheel's `LICENSE.txt` by the M2 research note `docs/research/spec-1-plugin-mechanisms.md`).
 A process adapter reports per-replication values and sampled time series only, in the `replications` and `timeseries` table layouts of "Run folder and results"; the manager computes means, half-widths and paired scenario differences.
 An optimization adapter has no replications: it returns `Results.solution`, a dict in the `summary.json` layout of spec 2 "Optimization model layout" (`status`, `objective`, `variables`, `constraints`), and the manager computes no statistics for it.
-`Results(tables: Mapping[str, Table], warnings: list[Issue], solution: dict | None = None)`; `solution` is set by optimization adapters only.
+`Results(tables: Mapping[str, Table], warnings: list[Issue], solution: dict | None = None)`; `solution` is set for a model solved once ("Domains").
 `tables` may leave each table in the file `run` wrote and read it when it is asked for (`RunTables`); the manager then copies the file into `tables/` and reads it a part at a time, so a table larger than the run's memory limit is never held whole (#813).
 The manager writes `tables/*.parquet`, `summary.json` (adding the fidelity label and warnings to `solution` for an optimization run) and `manifest.json`.
 `Capabilities.parallel_modes` is drawn from `replications`, `threads`, `processes`, `gpu`; an adapter listing `replications` runs them in parallel up to `workers`, with the same results for any number (the process and, since M21a, the agent adapter).
