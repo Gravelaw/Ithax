@@ -8,7 +8,7 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import type { Experiment, Model } from "../api/types";
 import { lock, useBusy } from "../canvas/busy";
 import type { ModelWrites } from "../canvas/ModelFrame";
-import { parameterOf, shown, unitLabel } from "../canvas/model";
+import { parameterOf, shown, splitQuantity, unitLabel } from "../canvas/model";
 import { metricWords } from "../results/display";
 import { Choice, OPS, SENSES } from "./Choice";
 import { idsOf, listOf, type MetricObjective, type ModelPlan } from "./experiment";
@@ -19,8 +19,10 @@ import {
   goalMissing,
   limitUnits,
   type Missing,
-  newSearch,
+  NEW_SEARCH,
+  objectiveOf,
   type Range,
+  rangesOf,
   type SearchDraft,
   searchedInScenarios,
   searchMissing,
@@ -63,6 +65,7 @@ function CompleteForm({
   const said = tried ? missing : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setTried(true);
     if (missing !== null) {
       document.getElementById(`${id}-${missing.at}`)?.focus();
@@ -90,7 +93,15 @@ function CompleteForm({
         <button type="submit" className="primary" {...lock(false, busy)}>
           Save
         </button>
-        <button type="button" className="secondary" onClick={onDone}>
+        <button
+          type="button"
+          className="secondary"
+          {...lock(false, busy)}
+          onClick={() => {
+            // A save on its way is not called back.
+            if (!busy) onDone();
+          }}
+        >
           Cancel
         </button>
       </div>
@@ -172,10 +183,11 @@ export function SearchForm({
   onDone,
 }: FormProps & { experiment: Experiment }) {
   const id = useId();
-  const [draft, setDraft] = useState(() => newSearch(model));
+  const [draft, setDraft] = useState(NEW_SEARCH);
   const change = (part: Partial<SearchDraft>) => setDraft({ ...draft, ...part });
-  const setRange = (name: string, range: Range) =>
-    change({ ranges: new Map(draft.ranges).set(name, range) });
+  const setRange = (name: string, range: Partial<Range>) =>
+    change({ ranges: new Map(draft.ranges).set(name, { ...draft.ranges.get(name), ...range }) });
+  const objective = objectiveOf(model, draft);
   const objectives = listOf<MetricObjective>(model, "objectives");
   return (
     <CompleteForm
@@ -191,7 +203,7 @@ export function SearchForm({
         <>
           <fieldset className="group">
             <legend className="field-label">What should be best</legend>
-            {draft.objective === null ? (
+            {objective === null ? (
               <GoalFields
                 goal={draft.goal}
                 metrics={metrics}
@@ -202,14 +214,14 @@ export function SearchForm({
               <Choice
                 {...invalid("objective")}
                 label="Objective of the search"
-                value={draft.objective}
+                value={objective}
                 options={idsOf(model, "objectives").map((name) => {
                   const found = objectives.find((item) => item?.id === name);
                   const least = found?.sense === "minimize" ? "smaller" : "larger";
                   return [name, `${name}: ${metricWords(shown(found?.metric))}, ${least}`] as const;
                 })}
                 readOnly={false}
-                onChoose={(objective) => change({ objective })}
+                onChoose={(chosen) => change({ objective: chosen })}
               />
             )}
           </fieldset>
@@ -224,6 +236,7 @@ export function SearchForm({
             limit={draft.limit}
             metrics={metrics}
             invalid={invalid}
+            timeUnit={splitQuantity(experiment.length)?.unit ?? "min"}
             onChange={(limit) => change({ limit })}
           />
         </>
@@ -242,27 +255,32 @@ function Ranges({
   model: Model;
   draft: SearchDraft;
   invalid: (at: string) => Invalid;
-  onChange: (name: string, range: Range) => void;
+  onChange: (name: string, range: Partial<Range>) => void;
   experiment: Experiment;
 }) {
-  const { scenarios, names } = searchedInScenarios(experiment, draft);
+  const { scenarios, names } = searchedInScenarios(model, experiment, draft);
+  const ranges = rangesOf(model, draft);
+  const busy = useBusy();
   const { id: rangesId, ...said } = invalid("ranges");
   return (
     <fieldset id={rangesId} tabIndex={-1} className="group" {...said}>
       <legend className="field-label">What may change</legend>
-      {draft.ranges.size === 0 ? (
+      {ranges.length === 0 ? (
         <p className="hint">
           The model has no parameters yet. Add one in the Parameters panel of the canvas, and use it
           for a setting of a block.
         </p>
       ) : null}
-      {[...draft.ranges].map(([name, range]) => (
+      {ranges.map(([name, range]) => (
         <div key={name} className="range-row">
           <label className="tick">
             <input
               type="checkbox"
               checked={range.ticked}
-              onChange={(event) => onChange(name, { ...range, ticked: event.target.checked })}
+              {...lock(false, busy)}
+              onChange={(event) => {
+                if (!busy) onChange(name, { ticked: event.target.checked });
+              }}
             />
             <span className="mono">{name}</span>
           </label>
@@ -277,9 +295,10 @@ function Ranges({
                     id={id}
                     aria-label={`${end === "min" ? "Min" : "Max"} of ${name}`}
                     value={range[end]}
+                    readOnly={busy}
                     {...invalidEnd}
                     onChange={(event) =>
-                      onChange(name, { ...range, ticked: true, [end]: event.target.value })
+                      onChange(name, { ticked: true, [end]: event.target.value })
                     }
                   />
                 </span>
@@ -303,13 +322,17 @@ function LimitFields({
   limit,
   metrics,
   invalid,
+  timeUnit,
   onChange,
 }: {
   limit: SearchDraft["limit"];
   metrics: Metrics;
   invalid: (at: string) => Invalid;
+  /** The unit a limit on a time is offered in: the experiment's own. */
+  timeUnit: string;
   onChange: (limit: SearchDraft["limit"]) => void;
 }) {
+  const busy = useBusy();
   const units = limitUnits(limit.metric);
   return (
     <fieldset className="group">
@@ -321,8 +344,8 @@ function LimitFields({
         readOnly={false}
         onChoose={(metric) => {
           const offered = limitUnits(metric);
-          const unit = offered?.includes(limit.unit) ? limit.unit : offered?.[1];
-          onChange({ ...limit, metric, unit: unit ?? "" });
+          const first = offered?.includes(timeUnit) ? timeUnit : (offered?.[0] ?? "");
+          onChange({ ...limit, metric, unit: offered?.includes(limit.unit) ? limit.unit : first });
         }}
       />
       {limit.metric === "" ? null : (
@@ -338,6 +361,7 @@ function LimitFields({
             {...invalid("value")}
             aria-label="Value of the limit"
             value={limit.value}
+            readOnly={busy}
             onChange={(event) => onChange({ ...limit, value: event.target.value })}
           />
           {units === null ? null : (

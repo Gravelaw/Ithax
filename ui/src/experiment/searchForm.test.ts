@@ -7,8 +7,10 @@ import {
   addSearchPlan,
   goalMissing,
   limitUnits,
-  newSearch,
+  NEW_SEARCH,
+  objectiveOf,
   type Range,
+  rangesOf,
   type SearchDraft,
   searchedInScenarios,
   searchMissing,
@@ -29,12 +31,7 @@ function shop(): Model {
 const GOAL = { metric: "till.wait.mean", sense: "minimize" };
 
 function draftWith(ranges: Record<string, Partial<Range>>, rest: Partial<SearchDraft> = {}) {
-  const draft = newSearch(shop());
-  const all = new Map(draft.ranges);
-  for (const [name, range] of Object.entries(ranges)) {
-    all.set(name, { ticked: true, min: "", max: "", ...all.get(name), ...range });
-  }
-  return { ...draft, goal: GOAL, ranges: all, ...rest };
+  return { ...NEW_SEARCH, goal: GOAL, ranges: new Map(Object.entries(ranges)), ...rest };
 }
 
 const missing = (ranges: Record<string, Partial<Range>>, rest: Partial<SearchDraft> = {}) =>
@@ -42,8 +39,7 @@ const missing = (ranges: Record<string, Partial<Range>>, rest: Partial<SearchDra
 
 describe("what the form still needs", () => {
   it("asks for the goal, then for what may change, from the top", () => {
-    const empty = newSearch(shop());
-    expect(searchMissing(shop(), empty)?.at).toBe("metric");
+    expect(searchMissing(shop(), NEW_SEARCH)?.at).toBe("metric");
     expect(goalMissing({ metric: "till.wait.mean", sense: "" })?.at).toBe("sense");
     expect(missing({ tills: { ticked: false } })).toEqual({
       at: "ranges",
@@ -53,11 +49,59 @@ describe("what the form still needs", () => {
     expect(missing({})).toBeNull();
   });
 
-  it("takes an objective the model has", () => {
+  it("takes an objective the model has, and says when the one chosen has gone", () => {
     const model = shop();
+    model.objectives = [
+      { id: "wait", ...GOAL },
+      { id: "busy", ...GOAL },
+    ];
+    expect(objectiveOf(model, NEW_SEARCH)).toBe("wait");
+    expect(searchMissing(model, NEW_SEARCH)).toBeNull();
     model.objectives = [{ id: "wait", ...GOAL }];
-    expect(newSearch(model).objective).toBe("wait");
-    expect(searchMissing(model, newSearch(model))).toBeNull();
+    expect(searchMissing(model, { ...NEW_SEARCH, objective: "busy" })).toEqual({
+      at: "objective",
+      text: "The model no longer has the objective busy: choose another.",
+    });
+  });
+
+  it("keeps what another client changes while the form is open", () => {
+    const model = shop();
+    const draft = draftWith({ tills: { min: "2" } });
+    model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 9 } };
+    expect(rangesOf(model, draft)).toEqual([["tills", { ticked: true, min: "2", max: "9" }]]);
+    model.parameters = {};
+    expect(searchMissing(model, draft)?.at).toBe("ranges");
+  });
+
+  it.each([
+    [5, "integer", "5 min"],
+    [5, "number", "9 s"],
+    ["5 min", "quantity", "9 1/h"],
+    ["5 1/h", "quantity", "9 min"],
+    ["5 min", "quantity", "1e305 h"],
+    [10000000001, "integer", "10000000000"],
+  ])("refuses a bound of another kind, or below the value (%j, %s, %j)", (value, type, max) => {
+    const model = shop();
+    model.experiments = [];
+    model.parameters = { p: { value, type } } as unknown as NonNullable<Model["parameters"]>;
+    const draft = {
+      ...NEW_SEARCH,
+      goal: GOAL,
+      ranges: new Map([["p", { ticked: true, min: "0", max }]]),
+    };
+    expect(searchMissing(model, draft)?.at).toBe("max:p");
+  });
+
+  it.each([
+    ["till.utilization", "5 min", "a plain number"],
+    ["exit.throughput", "30 min", "a rate, such as 30 per hour"],
+    ["till.wait.mean", "30/h", "a time, such as 5 min"],
+  ])("refuses a limit of another kind than its metric (%s, %s)", (metric, value, kind) => {
+    const limit = { metric, op: "<=", value, unit: limitUnits(metric)?.[0] ?? "" };
+    expect(missing({}, { limit })).toEqual({
+      at: "value",
+      text: `“${value}” cannot be the limit: give ${kind}.`,
+    });
   });
 
   it.each([
@@ -87,7 +131,7 @@ describe("what the form still needs", () => {
     [
       { service: { ticked: true, min: "1 fortnight", max: "3 min" } },
       "min:service",
-      "“1 fortnight” cannot be the Min of service: give a number.",
+      "“1 fortnight” cannot be the Min of service: give a time, such as 5 min.",
     ],
   ])("says what is wrong with a range (%j)", (ranges, at, text) => {
     expect(missing(ranges as Record<string, Partial<Range>>)).toEqual({ at, text });
@@ -132,11 +176,11 @@ describe("what the form saves", () => {
   it("names the scenarios that set what the search changes", () => {
     const [base] = shop().experiments ?? [];
     if (base === undefined) throw new Error("the model has an experiment");
-    expect(searchedInScenarios(base, draftWith({}))).toEqual({
+    expect(searchedInScenarios(shop(), base, draftWith({}))).toEqual({
       scenarios: ["busy"],
       names: ["tills"],
     });
-    expect(searchedInScenarios(base, draftWith({ tills: { ticked: false } }))).toEqual({
+    expect(searchedInScenarios(shop(), base, draftWith({ tills: { ticked: false } }))).toEqual({
       scenarios: [],
       names: [],
     });

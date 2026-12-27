@@ -907,7 +907,9 @@ function Optimization({
             className="secondary small-button"
             aria-expanded={adding.open}
             {...lock(readOnly, busy)}
-            onClick={() => adding.set(!adding.open)}
+            onClick={() => {
+              if (!busy) adding.set(!adding.open);
+            }}
           >
             <PlusIcon aria-hidden="true" size={14} />
             Add objective
@@ -1097,7 +1099,10 @@ function Search({
           ref={form.button}
           checked={on || form.open}
           {...lock(readOnly, busy)}
-          onChange={() => (on ? set("turn the search off", [], undefined) : form.set(!form.open))}
+          onChange={() => {
+            if (on) set("turn the search off", [], undefined);
+            else if (!busy) form.set(!form.open);
+          }}
         />
         Search for the best parameter values
       </label>

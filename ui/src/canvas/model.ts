@@ -501,7 +501,8 @@ const TYPED_QUANTITY = /^([+-]?\d*\.?\d+(?:e[+-]?\d+)?)\s*((?:(?:1\s*)?\/|[a-z])
  */
 export function typedQuantity(text: string, unit: string, units: readonly string[]): string {
   const typed = text.trim();
-  const found = TYPED_QUANTITY.exec(typed);
+  // A plain number first: the "e3" of 1e3 is not a unit.
+  const found = typeof readNumber(typed) === "number" ? null : TYPED_QUANTITY.exec(typed);
   if (found === null) return `${typed} ${unit}`;
   const said = (found[2] ?? "").toLowerCase();
   const rate = /^(?:(?:1\s*)?\/|per\s)\s*(.*)$/.exec(said);
@@ -524,7 +525,10 @@ export function offeredTimeUnit(model: Model | null): string {
 }
 
 function lastTimeUnit(value: unknown): string | null {
-  if (typeof value === "string") return splitQuantity(value)?.unit ?? null;
+  if (typeof value === "string") {
+    const split = splitQuantity(value);
+    return split !== null && typeof readNumber(split.number) === "number" ? split.unit : null;
+  }
   if (typeof value !== "object" || value === null) return null;
   for (const held of Object.values(value).reverse()) {
     const unit = lastTimeUnit(held);

@@ -22,6 +22,7 @@ export function Choice({
   onChoose,
   mono,
   empty = "Choose",
+  ...said
 }: {
   id?: string;
   label: string;
@@ -32,6 +33,8 @@ export function Choice({
   mono?: boolean;
   /** What is shown until something is chosen. */
   empty?: string;
+  "aria-invalid"?: true;
+  "aria-describedby"?: string;
 }) {
   const busy = useBusy();
   const current = typeof value === "string" ? value : shown(value);
@@ -39,6 +42,7 @@ export function Choice({
     <select
       id={id}
       aria-label={label}
+      {...said}
       className={mono ? "mono" : undefined}
       value={current}
       {...lock(readOnly, busy)}

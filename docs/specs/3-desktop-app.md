@@ -1055,7 +1055,9 @@ Each says its milestone where it is not built yet, and until then the screens do
   It is not for Add: a dropped block saves `params` `{}` and the model then holds E122, which #600 keeps and "To fill in" presents.
   "Search for the best parameter values" opens a form and writes nothing until it is complete: what should be best (a metric, and smaller or larger), which makes the objective if the model has none; what may change (parameters ticked, each with its Min and Max in the same form); and any limit.
   A model that has objectives offers those, the first one chosen, and a parameter that has a Min and a Max comes ticked.
-  "Save" says the first thing that is missing and puts the focus on it; a Min that is not below its Max, and a range that leaves out the parameter's own value or a scenario's, are missing things too.
+  "Save" says the first thing that is missing and puts the focus on it; a Min that is not below its Max, and a range that leaves out the parameter's own value or a scenario's, are missing things too, and so is a value of another kind, such as a time for a whole number.
+  What the rule of the setting that uses the parameter says of its Min and Max (a capacity of 0) is the service's to say, after the save, as for a Min typed on the Model screen.
+  What the form does not change stays the model's, also where another client changes it while the form is open.
   Its Save sends one batch (`set_path` for the objective and the `search`, `set_parameter` for each Min and Max), one undo step.
   Cancel leaves the model as it was.
   "Add objective" opens the same kind of form and saves nothing by default.

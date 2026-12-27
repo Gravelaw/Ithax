@@ -722,12 +722,23 @@ describe("objectives, constraints and the search", () => {
     await user.click(within(form).getByRole("button", { name: "Save" }));
     expect(within(form).getByRole("alert")).toHaveTextContent("Choose what should be best.");
     expect(picker("What should be best")).toHaveFocus();
+    expect(picker("What should be best")).toBeInvalid();
+    expect(picker("What should be best")).toHaveAccessibleDescription(
+      "Choose what should be best.",
+    );
     await user.selectOptions(picker("What should be best"), "arrivals.created");
     expect(within(form).getByRole("alert")).toHaveTextContent("smaller or larger");
     await user.selectOptions(picker("Smaller or larger"), "minimize");
     expect(within(form).queryByRole("alert")).toBeNull();
     expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    // A save on its way is not called back: the form stays until its answer.
+    const release = fake.holdWrites();
     await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(toolbar).getByRole("status")).toHaveTextContent("Saving"));
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    await user.click(add);
+    expect(form).toBeInTheDocument();
+    release();
     await settled(toolbar);
     expect(form).not.toBeInTheDocument();
     expect(add).toHaveFocus();

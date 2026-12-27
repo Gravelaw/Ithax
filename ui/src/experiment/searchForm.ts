@@ -41,12 +41,15 @@ export interface Range {
   max: string;
 }
 
+/** What the user has changed in the form; the rest is the model's, which another client may
+ * change while the form is open. */
 export interface SearchDraft {
-  /** An objective the model has, or `null` for a new one, `goal`. */
-  objective: string | null;
+  /** The objective chosen, of those the model has. */
+  objective?: string;
+  /** A new objective, where the model has none. */
   goal: Goal;
   /** By the parameter's name. */
-  ranges: ReadonlyMap<string, Range>;
+  ranges: ReadonlyMap<string, Partial<Range>>;
   /** A limit is optional: no metric, no limit. */
   limit: { metric: string; op: string; value: string; unit: string };
 }
@@ -67,44 +70,67 @@ export function limitUnits(metric: string): readonly string[] | null {
   return /^(throughput|orders|discarded|reneged)$/.test(measure) ? RATE_UNITS : null;
 }
 
-export function newSearch(model: Model): SearchDraft {
-  const ranges = new Map<string, Range>();
-  for (const [name, { min, max }] of parameters(model)) {
-    ranges.set(name, {
+export const NEW_SEARCH: SearchDraft = {
+  goal: { metric: "", sense: "" },
+  ranges: new Map(),
+  limit: { metric: "", op: "<=", value: "", unit: "" },
+};
+
+/** The objective the search takes, or `null` where the model has none and the form makes one. */
+export function objectiveOf(model: Model, { objective }: SearchDraft): string | null {
+  const [first] = idsOf(model, "objectives");
+  return first === undefined ? null : (objective ?? first);
+}
+
+/** Every parameter of the model, with what was typed for it or else its own Min and Max; one
+ * that has both comes ticked. */
+export function rangesOf(model: Model, { ranges }: SearchDraft): [string, Range][] {
+  return parameters(model).map(([name, { min, max }]) => [
+    name,
+    {
       ticked: min !== undefined && max !== undefined,
       min: shown(min),
       max: shown(max),
-    });
-  }
-  return {
-    objective: idsOf(model, "objectives")[0] ?? null,
-    goal: { metric: "", sense: "" },
-    ranges,
-    limit: { metric: "", op: "<=", value: "", unit: "" },
-  };
+      ...ranges.get(name),
+    },
+  ]);
 }
 
-function tickedOf({ ranges }: SearchDraft): [string, Range][] {
-  return [...ranges].filter(([, { ticked }]) => ticked);
+function tickedOf(model: Model, draft: SearchDraft): [string, Range][] {
+  return rangesOf(model, draft).filter(([, { ticked }]) => ticked);
+}
+
+/** The units a parameter's values are in, that of its own value first in `unit`; `null` for a
+ * plain number. */
+function unitsOf(model: Model, name: string): { unit: string; units: readonly string[] } | null {
+  const parameter = parameterOf(model, name);
+  if (parameter?.type !== "quantity") return null;
+  const unit = splitQuantity(parameter.value, UNITS)?.unit ?? offeredTimeUnit(model);
+  return { unit, units: unit.startsWith("1/") ? RATE_UNITS : TIME_UNITS };
 }
 
 /** A parameter's bound as the model file holds it: a time takes the unit of its value. */
 function bound(model: Model, name: string, text: string): unknown {
-  const parameter = parameterOf(model, name);
-  if (parameter?.type !== "quantity") return typedValue("number", text);
-  const unit = splitQuantity(parameter.value, UNITS)?.unit ?? offeredTimeUnit(model);
-  return typedQuantity(text, unit, unit.startsWith("1/") ? RATE_UNITS : TIME_UNITS);
+  const of = unitsOf(model, name);
+  return of === null ? typedValue("number", text) : typedQuantity(text, of.unit, of.units);
 }
 
-/** A number, a time in seconds or a rate per second, or `null` for what cannot be read. */
-function sizeOf(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const split = splitQuantity(value, UNITS);
+/** A plain number where `units` is `null`, else a time in seconds or a rate per second in one of
+ * them; `null` for what cannot be read, or is of another kind. */
+function sizeOf(value: unknown, units: readonly string[] | null): number | null {
+  if (units === null) return typeof value === "number" && Number.isFinite(value) ? value : null;
+  const split = splitQuantity(value, units);
   if (split === null) return null;
   const read = typedValue("number", split.number);
   const each = inUnit(1, split.unit);
   if (typeof read !== "number" || each === null) return null;
-  return read / each;
+  const size = read / each;
+  return Number.isFinite(size) ? size : null;
+}
+
+function kindOf(units: readonly string[] | null): string {
+  if (units === null) return "a plain number";
+  return units === TIME_UNITS ? "a time, such as 5 min" : "a rate, such as 30 per hour";
 }
 
 export function goalMissing({ metric, sense }: Goal): Missing | null {
@@ -126,15 +152,17 @@ function valuesOf(model: Model, name: string): [string, unknown][] {
 }
 
 function rangeMissing(model: Model, name: string, range: Range): Missing | null {
-  const parameter = parameterOf(model, name);
+  const whole = parameterOf(model, name)?.type === "integer";
+  const of = unitsOf(model, name);
+  const units = of?.units ?? null;
   const sizes: number[] = [];
   for (const end of ["min", "max"] as const) {
     const at = `${end}:${name}`;
     const words = `the ${end === "min" ? "Min" : "Max"} of ${name}`;
     if (range[end].trim() === "") return { at, text: `Give ${words}.` };
-    const size = sizeOf(bound(model, name, range[end]));
-    if (size === null || (parameter?.type === "integer" && !Number.isInteger(size))) {
-      const kind = parameter?.type === "integer" ? "a whole number" : "a number";
+    const size = sizeOf(bound(model, name, range[end]), units);
+    if (size === null || (whole && !Number.isInteger(size))) {
+      const kind = whole ? "a whole number" : kindOf(units);
       return { at, text: `“${range[end].trim()}” cannot be ${words}: give ${kind}.` };
     }
     sizes.push(size);
@@ -142,9 +170,9 @@ function rangeMissing(model: Model, name: string, range: Range): Missing | null 
   const [min = 0, max = 0] = sizes;
   if (min >= max) return { at: `max:${name}`, text: `The Max of ${name} must be above its Min.` };
   for (const [words, value] of valuesOf(model, name)) {
-    const size = sizeOf(value);
+    const size = sizeOf(value, units);
     // 3 min and 180 s are one time, whatever the last binary digit of each says.
-    const near = 1e-9 * Math.abs(size ?? 0);
+    const near = units === null ? 0 : 1e-9 * Math.abs(size ?? 0);
     if (size !== null && (size < min - near || size > max + near)) {
       const at = `${size < min ? "min" : "max"}:${name}`;
       return { at, text: `${words} ${shown(value)}: choose a Min and a Max around it.` };
@@ -161,9 +189,14 @@ function limitValue({ metric, value, unit }: SearchDraft["limit"]): unknown {
 
 /** The first thing the form still needs, from its top; `null` when it can be saved. */
 export function searchMissing(model: Model, draft: SearchDraft): Missing | null {
-  const goal = draft.objective === null ? goalMissing(draft.goal) : null;
+  const objective = objectiveOf(model, draft);
+  const goal = objective === null ? goalMissing(draft.goal) : null;
   if (goal !== null) return goal;
-  const ticked = tickedOf(draft);
+  if (objective !== null && !idsOf(model, "objectives").includes(objective)) {
+    const text = `The model no longer has the objective ${objective}: choose another.`;
+    return { at: "objective", text };
+  }
+  const ticked = tickedOf(model, draft);
   if (ticked.length === 0) return { at: "ranges", text: "Tick what may change." };
   for (const [name, range] of ticked) {
     const missing = rangeMissing(model, name, range);
@@ -171,9 +204,10 @@ export function searchMissing(model: Model, draft: SearchDraft): Missing | null 
   }
   if (draft.limit.metric === "") return null;
   if (draft.limit.value.trim() === "") return { at: "value", text: "Give the limit a value." };
-  return sizeOf(limitValue(draft.limit)) === null
-    ? { at: "value", text: `“${draft.limit.value.trim()}” cannot be the limit: give a number.` }
-    : null;
+  const units = limitUnits(draft.limit.metric);
+  if (sizeOf(limitValue(draft.limit), units) !== null) return null;
+  const typed = draft.limit.value.trim();
+  return { at: "value", text: `“${typed}” cannot be the limit: give ${kindOf(units)}.` };
 }
 
 export function addGoalPlan(goal: Goal): ModelPlan {
@@ -190,14 +224,15 @@ export function addSearchPlan(experimentId: string, draft: SearchDraft): ModelPl
     if (experimentIn(model, experimentId) === undefined) return null;
     const edits: Edit[] = [];
     const add = (plan: ModelPlan) => edits.push(...(plan(model) ?? []));
-    const objective = draft.objective ?? nextName(idsOf(model, "objectives"), "objective");
-    if (draft.objective === null) add(addGoalPlan(draft.goal));
+    const held = objectiveOf(model, draft);
+    const objective = held ?? nextName([], "objective");
+    if (held === null) add(addGoalPlan(draft.goal));
     const { metric, op } = draft.limit;
     if (metric !== "") {
       const id = nextName(idsOf(model, "constraints"), "constraint");
       add(appendPlan("constraints", { id, metric, op, value: limitValue(draft.limit) }));
     }
-    const ticked = tickedOf(draft);
+    const ticked = tickedOf(model, draft);
     for (const [name, { min, max }] of ticked) {
       const ends = { min: bound(model, name, min), max: bound(model, name, max) };
       const saved = parameterOf(model, name);
@@ -211,10 +246,11 @@ export function addSearchPlan(experimentId: string, draft: SearchDraft): ModelPl
 
 /** The scenarios of `experiment` that set a parameter the search changes, and those names. */
 export function searchedInScenarios(
+  model: Model,
   experiment: Experiment,
   draft: SearchDraft,
 ): { scenarios: string[]; names: string[] } {
-  const ticked = tickedOf(draft).map(([name]) => name);
+  const ticked = tickedOf(model, draft).map(([name]) => name);
   const found = scenariosOf(experiment).filter(({ set }) =>
     ticked.some((name) => hasOwn(set, name)),
   );

@@ -219,6 +219,8 @@ describe("building setting edits", () => {
     ["1.5 Minutes", "1.5 min"],
     ["2 hrs", "2 h"],
     ["1e3s", "1e3 s"],
+    ["1e3", "1e3 min"],
+    ["2.5e-1", "2.5e-1 min"],
     // What cannot be read is sent as it was typed, so the service says what is wrong.
     ["3 fortnights", "3 fortnights"],
     ["30/h", "30/h"],
@@ -230,6 +232,7 @@ describe("building setting edits", () => {
 
   it.each([
     ["30", "30 1/h"],
+    ["1e3", "1e3 1/h"],
     ["30/min", "30 1/min"],
     ["30 1/d", "30 1/d"],
     ["30 per hour", "30 1/h"],
@@ -248,7 +251,7 @@ describe("building setting edits", () => {
     model.components = [
       block("a", { service: { dist: "constant", value: "2 h" } }),
       block("b", { service: { dist: "uniform", min: "1 d", max: "3 s" }, capacity: 2 }),
-      block("c", {}),
+      block("c", { note: "lane d" }),
     ];
     expect(offeredTimeUnit(model)).toBe("s");
     expect(offeredTimeUnit(model)).toBe("s");
