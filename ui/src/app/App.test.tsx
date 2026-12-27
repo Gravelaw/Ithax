@@ -485,7 +485,7 @@ describe("the frame", () => {
     ).toBeVisible();
   });
 
-  it("Build opens the form, and Continue opens the project on the Data screen or the Canvas", async () => {
+  it("Build opens the form, and Continue the template's numbers, asking for a file at once with data", async () => {
     const shop = { id: "coffee_shop", title: "Coffee shop queue" };
     const made = {
       id: "p1",
@@ -498,10 +498,18 @@ describe("the frame", () => {
     };
     window.location.hash = "#/";
     const { fake } = boot(seen);
-    new ModelService(fake);
+    new ModelService(fake, { model: coffeeShop() });
+    const place = { edit: "set_setting", id: "arrivals", path: "/interarrival" };
+    const inputs = [{ label: "One comes every …", place }];
     fake
       .answer("GET /v1/templates", [shop])
-      .answer("POST /v1/projects", made)
+      .answer("GET /v1/templates/coffee_shop", {
+        template: { ...shop, inputs },
+        lesson: "",
+        expected: [],
+        model: coffeeShop(),
+      })
+      .answer("POST /v1/projects", { ...made, template: "coffee_shop" })
       .answer("GET /v1/projects/p1/data", []);
     await userEvent.click(await screen.findByRole("button", { name: /^Build/ }));
     expect(await screen.findByRole("heading", { name: "Build a model" })).toBeVisible();
@@ -516,6 +524,12 @@ describe("the frame", () => {
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { name: "Files" })).toBeVisible();
     expect(window.location.hash).toBe("#/data/p1");
+    expect(screen.getByText(/It fills in/)).toHaveTextContent("One comes every …");
+    await userEvent.click(screen.getByRole("button", { name: "Back to your numbers" }));
+    expect(await screen.findByRole("textbox", { name: "One comes every …" })).toBeVisible();
+    expect(window.location.hash).toBe("#/numbers/p1");
+    // The rail shows Model as the current screen.
+    expect(screen.getByRole("button", { name: "Model" })).toHaveAttribute("aria-current", "page");
 
     await userEvent.click(screen.getByRole("button", { name: "Home" }));
     await userEvent.click(await screen.findByRole("button", { name: /^Build/ }));
@@ -524,8 +538,14 @@ describe("the frame", () => {
     );
     await userEvent.click(screen.getByRole("radio", { name: /No, I will estimate/ }));
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "Model" })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "One comes every …" })).toBeVisible();
+    expect(window.location.hash).toBe("#/numbers/p1");
+    // Its model opens with the parameters shown, and leads back.
+    await userEvent.click(screen.getByRole("button", { name: "Open the model" }));
+    expect(await screen.findByRole("heading", { name: "Parameters" })).toBeVisible();
     expect(window.location.hash).toBe("#/canvas/p1");
+    await userEvent.click(await screen.findByRole("button", { name: "Your numbers" }));
+    expect(window.location.hash).toBe("#/numbers/p1");
     await userEvent.click(screen.getByRole("button", { name: "Home" }));
     await userEvent.click(await screen.findByRole("button", { name: /^Build/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Back" }));

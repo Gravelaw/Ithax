@@ -20,6 +20,7 @@ import { errorBody, FakeService, issue, ORIGIN, SETTINGS, TOKEN } from "../test/
 import {
   columnFits,
   DataScreen,
+  type Filling,
   targetsOf,
   usedText,
   usedValue,
@@ -90,7 +91,13 @@ const FIT: FitBody = {
 };
 
 function renderScreen(
-  options: { files?: DataFile[]; model?: Model; strict?: boolean; upload?: Uploader } = {},
+  options: {
+    files?: DataFile[];
+    model?: Model;
+    strict?: boolean;
+    upload?: Uploader;
+    filling?: Filling;
+  } = {},
 ) {
   const fake = new FakeService();
   const service = new ModelService(fake, { model: options.model ?? coffeeShop(), revision: 1 });
@@ -157,7 +164,13 @@ function renderScreen(
   document.body.append(toolbar);
   const shown = (
     <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
-      <DataScreen client={client} project={PROJECT} toolbar={toolbar} onGo={go} />
+      <DataScreen
+        client={client}
+        project={PROJECT}
+        toolbar={toolbar}
+        onGo={go}
+        filling={options.filling ?? null}
+      />
     </SettingsProvider>
   );
   // StrictMode, as `main.tsx` renders the app: effects set up, clean up and set up again.
@@ -1186,8 +1199,11 @@ describe("the fit", () => {
 });
 
 describe("Use for", () => {
-  async function fitted(fit: FitBody = FIT) {
-    const rendered = renderScreen({ files: [entry("times.csv", "min")] });
+  async function fitted(fit: FitBody = FIT, filling?: Filling) {
+    const rendered = renderScreen({
+      files: [entry("times.csv", "min")],
+      ...(filling && { filling }),
+    });
     rendered.fake.on(`POST ${DATA}/times.csv/fit`, () => ({ status: 200, body: fit }));
     await screen.findByRole("heading", { name: "times.csv" });
     await settled(rendered.toolbar);
@@ -1363,6 +1379,18 @@ describe("Use for", () => {
     await settled(toolbar);
     expect(within(form).getByRole("status")).toBeEmptyDOMElement();
     expect(screen.getByText("Choose a block setting first.")).toBeVisible();
+  });
+
+  it("fills the number that Your numbers asked for, and goes back to it (issue 599)", async () => {
+    const label = "Serving one customer takes …";
+    const { go, service, user } = await fitted(FIT, { key: "till/service", label });
+    expect(screen.getByText(/It fills in/)).toHaveTextContent(label);
+    expect(screen.getByRole("combobox", { name: "Block setting" })).toHaveValue("till/service");
+    await user.click(screen.getByRole("radio", { name: "No" }));
+    expect(go).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Use it" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith({ screen: "numbers", projectId: PID }));
+    expect(service.component("till")?.params.service).toEqual(FIT.candidates[0]?.distribution);
   });
 
   it("asks whether a service time includes waiting before setting it", async () => {

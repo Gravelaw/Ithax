@@ -252,9 +252,9 @@ How the AKS-139 templates read the blocks (each a proposed default, owner to con
 
 Build mode is a fixed form, not a conversation.
 Step 1 asks "What do you want to find out?" with answers and the template each opens: how long will people or items wait (Coffee shop); where is the bottleneck (Three-machine line); how much does downtime cost (Machine breakdowns); how many staff or machines do I need (How many machines); how much stock should I hold (Inventory reorder point); what mix, plan or rota is best (Product mix, Transport plan or Staff rota by a second question).
-Step 2 asks "Do you have data?": "Yes, import a file" (Data screen) or "No, I will estimate" (Canvas with the template's parameters open).
+Step 2 asks "Do you have data?": "Yes, import a file" or "No, I will estimate".
 Build mode never requires a data file.
-From M21c both answers of step 2 lead to the project's "Your numbers" sheet (below).
+Both answers of step 2 lead to the project's "Your numbers" sheet (below; #599, M21c).
 
 How the form works (AKS-124, owner to confirm):
 
@@ -273,14 +273,14 @@ How the form works (AKS-124, owner to confirm):
   Nothing is preselected.
   Continue is available once every question shown is answered and the name is not empty, and says what is missing otherwise; Back returns to Home.
   No other answer is offered: the seventh, "compare options", waits for this spec (`docs/design/flows.md` "Build mode").
-- **Continue** creates the project with `POST /v1/projects` `{name, template}`, nothing else, and opens it: "Yes, import a file" on the Data screen; "No, I will estimate" on the Canvas with the model shown in the side panel, its parameters among it (a `process` model; spec 3 "Canvas behaviour", Views) or the Table view shows the plan's decisions, goal and limits (an `optimization` model).
+- **Continue** creates the project with `POST /v1/projects` `{name, template}`, nothing else, and opens its "Your numbers"; "Yes, import a file" then asks for the file at once.
   A refusal is shown on the form as the service's issues, and the form keeps its answers.
   An answer that arrives after the form was left opens nothing (review of PR #55).
-- **Your numbers** (planned for M21c; `docs/decisions/2026-12-17-ux-redesigns.md`; spec 3 "Screens", Your numbers).
-  Continue opens the sheet in place of the Canvas or the Data screen.
+- **Your numbers** (#599, M21c; `docs/decisions/2026-12-27-the-numbers-a-template-asks-for.md`; spec 3 "Screens", Your numbers).
   It lists the template's `inputs` ("Template package"), each as its `label` with a field in the blank, showing the value the model holds, in the unit and form the side panel gives that place (a time with its unit, a whole number, a distribution by its mean), with its `help` beneath.
-  A change is one model edit, the input's `place` with the value typed, under the Canvas's Save rule: one undo step, the service's issue beside the field in the screen's words.
-  Beside an input whose place takes a distribution, "use my data" opens the Data screen's import and fit for that place and comes back with the choice made; "Yes, import a file" at step 2 opens the first such input's "use my data" at once.
+  A change is one model edit at the input's `place`, under the Canvas's Save rule: one undo step, the service's issue beside the field in the screen's words.
+  A place that has come to use a parameter changes that parameter, a row of a plan is found by its id wherever it stands in its list, and a value that is no one number (a fitted distribution of two, a file's column) is said in words in the blank.
+  Beside an input whose place takes a distribution, "Use my data" opens the Data screen with that setting chosen, and "Use it" there comes back; "Yes, import a file" at step 2 opens the first such input's at once, and the sheet says so where the template has none (a plan).
   Run starts the template's `experiment` under the Canvas's Run rule and Results follow as for any run.
   "Open the model" shows the Canvas; the sheet is offered there while the model holds every place the inputs name, and an input whose place is gone is listed as such, without a field.
   The sheet holds no state of its own: it reads the model and the template, and adds no route.
@@ -578,7 +578,7 @@ If a finding contradicts this spec, update the spec first.
 | Every template reproduces its expected values, with at least one `theory` or `benchmark` source | M10 | agent | `tests/templates/test_templates.py` (marker `template`): all ten templates (three AKS-122, three AKS-139, the AKS-123 transport plan and the three AKS-140 optimization templates) and their exercises, with the findings each run gives at the default thresholds (AKS-125); that the interface opens the three AKS-140 templates, `ui/e2e/templates.spec.ts` |
 | A first-time user completes one Learn walkthrough without outside help: agents in student and business-analyst roles as a gate in every phase, plus one or two people at v0.1.0 (owner decisions C1 and C2, 2026-11-13; check 2 of `docs/release/v0.1.0-owner-checks.md`) | M10; every phase | agent; owner for the people at v0.1.0 | The walkthrough runs end to end in `ui/e2e/learn.spec.ts` (AKS-124: the coffee shop by pointer, the product mix from the keyboard); the outside tester is the owner's |
 | Each finding rule fires on its `_fires` fixture and is silent on its `_silent` fixture | M8 | agent | `tests/findings`; end to end through the service, `tests/service/test_summary_findings.py` (AKS-135) |
-| A Build-mode user without data reaches a completed run changing only parameters | M9/M10 | agent via the end-to-end test | `ui/e2e/build.spec.ts`, "a Build-mode user without data reaches a completed run changing only parameters" (AKS-124): the form's first answer and "No, I will estimate" make the coffee shop, the parameter `tills` is the only change (the saved model equals the template's except `meta` and that value), the run is done and Results shown, and the service's request log holds only documented `/v1` routes, none refused (`tests/service/request_log.py`). At M9, `ui/e2e/pointer-only.spec.ts` reached a completed run of the coffee shop by pointer, without data, from a new project (spec 3 acceptance, AKS-121) |
+| A Build-mode user without data reaches a completed run changing only parameters | M9/M10 | agent via the end-to-end test | `ui/e2e/build.spec.ts`, "a Build-mode user without data reaches a completed run changing only the numbers asked for" (AKS-124): the form's first answer and "No, I will estimate" make the coffee shop, the parameter `tills` is the only change (the saved model equals the template's except `meta` and that value), the run is done and Results shown, and the service's request log holds only documented `/v1` routes, none refused (`tests/service/request_log.py`). At M9, `ui/e2e/pointer-only.spec.ts` reached a completed run of the coffee shop by pointer, without data, from a new project (spec 3 acceptance, AKS-121) |
 | Every template's package holds `key_measure`, `inputs` and `next`; each input's place is in its model; the template test still reproduces every expected value | M21c | agent; `tests/templates/test_template_package.py` and `tests/templates/test_templates.py` | |
 | Each lesson has the learner run the starting model before the exercise, and Results of the exercise show the key measure before and after | M21c | agent; `tests/templates/test_lesson.py` and `ui/e2e/learn.spec.ts` | |
 | Every fixture run says first what it answers: by `answer`, or a search's or a plan's by `optimization_result`; `busiest` names the clinic's nurses and is silent where `bottleneck` fires; no run's first finding is `not_enough_runs` (#595) | M21c | agent; `tests/findings/test_answer.py` and `tests/findings/test_rules.py` over the fixtures in `tests/findings/fixtures/` | |

@@ -21,6 +21,13 @@ planned `inputs` in each `template.json`: three to six of them.
 - **An assistant uses the tools it has.** `list_templates` gives each input with its place, which is
   an edit without its value, and `edit_model` sends it. A tool for this alone would add a second way
   to change a model. The tool's description says so and a test does it for every template.
+- **Run on the sheet waits for the number just typed.** Elsewhere Run pressed while the model is
+  saved asks to be pressed again. Here a press of Run right after typing is what everyone does, so
+  it starts once the model is saved and checked, and not when the number was refused.
+- **"Yes, import a file" for a plan** stays on the sheet and says that its numbers do not come from
+  a file. The Data screen could only fit a distribution, which a plan does not take.
+- **A distribution with one number is typed as that number.** One with more, or a file's column,
+  is said in words; "Use my data", Undo or the model change it.
 
 ## Consequences
 

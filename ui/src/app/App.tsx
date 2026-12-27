@@ -110,7 +110,11 @@ export function App({ client }: { client: ApiClient }) {
    * Every way a project is opened goes through here or `built`, which note the time so
    * Recent projects lists it first (#97; review of pull request 201).
    */
-  const open = async (api: ProjectApi, opened: Project, screen: "canvas" | "numbers" = "canvas") => {
+  const open = async (
+    api: ProjectApi,
+    opened: Project,
+    screen: "canvas" | "numbers" = "canvas",
+  ) => {
     removed.current.delete(opened.id);
     setProject(opened);
     go({ screen, projectId: opened.id });
