@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.27 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.28 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -599,6 +599,15 @@ If a finding contradicts this spec, update the spec first.
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+2026-12-27, version 1.28, M33 closed (#627):
+
+- 2026-12-27, a small plan in words (#595, M21c): `optimization_result` gives the value of every decision of a plan with five or fewer, in place of the count of those not at 0.
+- 2026-12-27, what a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-it-answers.md`, readings): "Finding rules" gains the rules `answer` and `busiest`, and `not_enough_runs` names its measure in words and says "repeat runs"; "Template package" requires `key_measure`, whose words hold "…" where the value goes; `answer` states one measure, since the reason beside it says what is busy, and a search or a plan without a template's words has none, since its own result is the answer; the acceptance row says so.
+- 2026-12-27, words for plans (#596, M21c; FRM-5 of the council of 2026-12-25): a proven plan is one that no other plan within its limits does better than, "for the rules as entered"; a plan with a gap above 50% is "Good plan found, not proven", without the percentage.
+- 2026-12-27, Home lists the routing template (#627, M33): "Template library" and "Starting" count it, and the Build form has a fourth answer to its second question, "A round of deliveries".
+- 2026-12-27, the first routing template (#627, M33): "Template library", "Template package" and "Finding rules" gain `delivery_day`, with the measures a routing run is judged by (`objective`, `distance`, `routes`).
+- 2026-12-27 (#627): the finding `optimization_result` also reports a routing plan, and `get_results` cuts a large one ("MCP tools", Results).
 
 2026-12-27, version 1.27, M35 closed (#901):
 
