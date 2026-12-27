@@ -18,7 +18,7 @@ from ithax.model.issues import Issue
 from ithax.service.data import MAX_FORM_BYTES, form_parts, read_form
 from ithax.service.errors import MALFORMED, ServiceError, malformed
 from ithax.service.project_zip import MAX_ZIP_BYTES, packed, unpack, zip_refused
-from ithax.service.projects import CopyWay, opened
+from ithax.service.projects import CopyWay, may_open, opened
 from ithax.service.projects_store import COPY_WAYS
 from ithax.service.state import ServiceState, service_state
 
@@ -64,14 +64,14 @@ async def import_project(request: Request, state: State) -> dict[str, Any]:
         way = _way(texts.get("as"))
 
         def take() -> dict[str, Any]:
-            with packed(upload.file) as zipped:
+            # Unpacked before the project's write hold is taken: it can last minutes.
+            with packed(upload.file) as zipped, state.projects.arriving() as folder:
+                record = zipped.record
+                state.projects.not_a_copy(record, way)
+                may_open(state, record.id, way)
+                unpack(zipped, folder)
                 return opened(
-                    state,
-                    zipped.record.id,
-                    way,
-                    lambda: state.projects.take(
-                        zipped.record, lambda folder: unpack(zipped, folder), way
-                    ),
+                    state, record.id, way, lambda: state.projects.take(record, folder, way)
                 )
 
         return await run_in_threadpool(take)

@@ -33,25 +33,29 @@ import tempfile
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import IO, Annotated
+from typing import IO, Annotated, Any
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from ithax.files import is_link, is_temporary
+from ithax.model.data import INDEX_FILE as DATA_INDEX
 from ithax.runs.index import INDEX_FILE, RUNS_FOLDER
 from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES
 from ithax.service.paths import canonical
+from ithax.service.projects_store import MODEL_FILE, PROJECT_FILE
 from ithax.service.state import ServiceState, service_state
 from ithax.strict_json import is_unicode
 
-__all__ = ["CHUNK", "archive_project", "parts", "router"]
+__all__ = ["CHUNK", "archive_project", "contents", "parts", "router"]
 
 router = APIRouter(prefix="/v1/projects")
 
 State = Annotated[ServiceState, Depends(service_state)]
 
+#: The most names that ``contents`` gives of each kind.
+MAX_NAMED = 20
 #: The size of each part of the zip sent.
 CHUNK = 1 << 16
 
@@ -96,6 +100,34 @@ def _files(folder: Path, root: Path, ended: set[str]) -> Iterator[tuple[Path, st
             yield entry, name
 
 
+def contents(state: ServiceState, pid: str) -> dict[str, Any]:
+    """What the zip of project ``pid`` would hold besides its model, as ``_files`` finds it:
+    the files of ``data/``, imported or put there by hand, the runs that have ended, and what
+    else is in the folder, each named up to ``MAX_NAMED`` (#825)."""
+    data: list[str] = []
+    runs: set[str] = set()
+    other: dict[str, None] = {}
+    with state.models.settled(pid) as (root, _record):
+        for _path, name in _files(root, root, _ended(state, pid)):
+            top, _, rest = name.partition("/")
+            if top == DATA_FOLDER and rest:
+                if rest != DATA_INDEX:
+                    data.append(rest)
+            elif top == RUNS_FOLDER and rest:
+                runs.add(rest.partition("/")[0])
+            elif name not in (PROJECT_FILE, MODEL_FILE):
+                other[top] = None
+    return {"data": _named_first(data), "runs": len(runs), "other": _named_first(list(other))}
+
+
+def _named_first(names: list[str]) -> dict[str, Any]:
+    return {"count": len(names), "names": names[:MAX_NAMED]}
+
+
+def _ended(state: ServiceState, pid: str) -> set[str]:
+    return {run["run_id"] for run in state.runs.runs(pid) if run["state"] in FINAL_STATES}
+
+
 def archive_project(
     state: ServiceState, pid: str, *, data: bool = True, runs: bool = True
 ) -> IO[bytes]:
@@ -104,7 +136,7 @@ def archive_project(
     the caller closes it."""
     left_out = {name for name, kept in ((DATA_FOLDER, data), (RUNS_FOLDER, runs)) if not kept}
     with state.models.settled(pid) as (root, _record):
-        ended = {run["run_id"] for run in state.runs.runs(pid) if run["state"] in FINAL_STATES}
+        ended = _ended(state, pid)
         archive = tempfile.TemporaryFile()
         try:
             with zipfile.ZipFile(
@@ -125,6 +157,12 @@ def parts(archive: IO[bytes]) -> Iterator[bytes]:
     with archive:
         while chunk := archive.read(CHUNK):
             yield chunk
+
+
+@router.get("/{pid}/export/contents")
+def export_contents(pid: str, state: State) -> dict[str, Any]:
+    """What the project's zip would hold besides its model."""
+    return contents(state, pid)
 
 
 @router.get("/{pid}/export", response_model=None)

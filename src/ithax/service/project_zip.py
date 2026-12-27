@@ -5,15 +5,19 @@ The zip is what ``ithax.service.export`` writes, or a project folder zipped by h
 files at the top or in one folder. It may come from anyone, so before anything is written:
 
 - its bytes are at most ``MAX_ZIP_BYTES`` (the route counts them), its directory at most
-  ``MAX_DIRECTORY_BYTES``, its files at most ``MAX_FILES`` holding together, unpacked, at most
-  ``MAX_UNPACKED_BYTES`` and no more than the disk has free;
+  ``MAX_DIRECTORY_BYTES``, its files and folders at most ``MAX_FILES``, ``MAX_DEPTH`` deep,
+  holding together, unpacked, at most ``MAX_UNPACKED_BYTES`` and no more than the disk has
+  free;
+- the manifests of its runs and its data index, which the service reads whole, the manifests at
+  every start, hold together at most ``MAX_READ_WHOLE_BYTES``;
 - each file's name is a plain path inside the project: no ``..``, no absolute path or drive,
   no backslash or control character, and none written twice;
-- none is a link or encrypted.
+- none is a link or encrypted, and each is stored or deflated, as the export writes them: the
+  other methods can take memory at a size that the file chooses.
 
-What a file says of its unpacked size is what is read of it: ``zipfile`` stops there and
-checks its sum. The run index, writes in progress and a recorded save are not unpacked: a
-project folder makes its own.
+What a file says of its unpacked size is what is written of it, ``_CHUNK`` bytes at a time:
+``zipfile`` stops there and checks its sum. The run index, writes in progress and a recorded save
+are not unpacked: a project folder makes its own.
 """
 
 from __future__ import annotations
@@ -25,22 +29,27 @@ import stat
 import time
 import zipfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
 from ithax.files import is_temporary
+from ithax.model.data import INDEX_FILE as DATA_INDEX
 from ithax.model.issues import Issue
-from ithax.runs.index import INDEX_FILE
+from ithax.runs.index import INDEX_FILE, RUNS_FOLDER
+from ithax.runs.manifest import MANIFEST_FILE
+from ithax.runs.snapshots import DATA_FOLDER
 from ithax.service.commit import RECORD
 from ithax.service.errors import PROJECT_FOLDER, ServiceError
 from ithax.service.projects_store import PROJECT_FILE, ProjectRecord, project_record
 from ithax.strict_json import read_json
 
 __all__ = [
+    "MAX_DEPTH",
     "MAX_DIRECTORY_BYTES",
     "MAX_FILES",
+    "MAX_READ_WHOLE_BYTES",
     "MAX_UNPACKED_BYTES",
     "MAX_ZIP_BYTES",
     "Packed",
@@ -49,10 +58,15 @@ __all__ = [
     "zip_refused",
 ]
 
-#: The most a project's zip may hold, packed and unpacked, and the files in it (proposed).
+#: The most a project's zip may hold, packed and unpacked, and the files and folders in it, and
+#: how deep they may lie (proposed; a run's files lie four deep).
 MAX_ZIP_BYTES = 2**30
 MAX_UNPACKED_BYTES = 4 * 2**30
 MAX_FILES = 100_000
+MAX_DEPTH = 16
+#: The most that the manifests of its runs and its data index may hold together (proposed; a
+#: manifest holds about 2 KiB).
+MAX_READ_WHOLE_BYTES = 32 * 2**20
 #: The most its directory, which is read whole, may hold (proposed).
 MAX_DIRECTORY_BYTES = 16 * 2**20
 #: The most ``project.json`` may hold.
@@ -60,7 +74,16 @@ _MAX_RECORD_BYTES = 2**20
 _WINDOWS = os.name == "nt"
 _CHUNK = 2**20
 
-_UNREADABLE = (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error)
+_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+#: What ``zipfile`` raises for a damaged file; ``ValueError`` for a name that is not UTF-8.
+_UNREADABLE = (
+    zipfile.BadZipFile,
+    NotImplementedError,
+    RuntimeError,
+    EOFError,
+    ValueError,
+    zlib.error,
+)
 
 
 def zip_refused(message: str, hint: str) -> ServiceError:
@@ -124,10 +147,45 @@ def _plain(name: str) -> bool:
     )
 
 
+def _is_plain_file(info: zipfile.ZipInfo) -> bool:
+    """Whether the file is neither encrypted nor packed by a method that is not taken."""
+    return not info.flag_bits & 0x1 and info.compress_type in _METHODS
+
+
 def _left_out(path: PurePosixPath) -> bool:
     """Whether the project folder makes ``path`` itself (module docstring)."""
     index = len(path.parts) == 1 and path.name.removeprefix(".").startswith(INDEX_FILE)
     return index or path.name == RECORD or is_temporary(path.name)
+
+
+def _is_read_whole(path: PurePosixPath) -> bool:
+    """Whether the service reads ``path`` as one JSON document wherever it shows the project."""
+    manifest = path.name == MANIFEST_FILE and path.parts[0] == RUNS_FOLDER and len(path.parts) == 3
+    return manifest or path.parts == (DATA_FOLDER, DATA_INDEX)
+
+
+def _too_much(files: Sequence[tuple[zipfile.ZipInfo, PurePosixPath]]) -> bool:
+    """Whether the files would make too many or too deep folders, or too much is read whole."""
+    folders: set[PurePosixPath] = set()
+    read_whole = 0
+    for info, path in files:
+        if len(path.parts) > MAX_DEPTH:
+            return True
+        folders.update(path.parents)
+        if len(folders) + len(files) > MAX_FILES:
+            return True
+        read_whole += info.file_size if _is_read_whole(path) else 0
+    return read_whole > MAX_READ_WHOLE_BYTES
+
+
+def _over_a_limit() -> ServiceError:
+    return zip_refused(
+        f"The zip holds more than {MAX_FILES:,} files and folders, more than "
+        f"{MAX_UNPACKED_BYTES // 2**30} GiB once unpacked, folders more than {MAX_DEPTH} deep, or "
+        f"more than {MAX_READ_WHOLE_BYTES // 2**20} MiB of run manifests and data index, the "
+        "most a project's zip may.",
+        _BY_HAND,
+    )
 
 
 def _checked(found: list[zipfile.ZipInfo]) -> tuple[tuple[zipfile.ZipInfo, PurePosixPath], ...]:
@@ -140,10 +198,11 @@ def _checked(found: list[zipfile.ZipInfo]) -> tuple[tuple[zipfile.ZipInfo, PureP
             continue
         name = info.filename.removeprefix(top)
         linked = stat.S_ISLNK(info.external_attr >> 16)
-        if not _plain(name) or name in seen or linked or info.flag_bits & 0x1:
+        if not _plain(name) or name in seen or linked or not _is_plain_file(info):
             raise zip_refused(
-                "The zip holds a file that a project cannot have: a link, an encrypted file, or "
-                "one whose name leaves the project's folder or is there twice.",
+                "The zip holds a file that a project cannot have: a link, an encrypted file, one "
+                "packed in another way than deflated, or one whose name leaves the project's "
+                "folder or is there twice.",
                 _BY_HAND,
             )
         seen.add(name)
@@ -159,7 +218,7 @@ def packed(file: IO[bytes]) -> Iterator[Packed]:
     reader: Any = _Bounded(file)
     try:
         archive = zipfile.ZipFile(reader)
-    except _UNREADABLE:
+    except (*_UNREADABLE, OSError):
         raise zip_refused(
             "The file is not a zip that can be read.",
             "Choose the zip that 'Export project' made, or one of a whole project folder.",
@@ -168,17 +227,16 @@ def packed(file: IO[bytes]) -> Iterator[Packed]:
         found = archive.infolist()
         size = sum(info.file_size for info in found)
         if len(found) > MAX_FILES or size > MAX_UNPACKED_BYTES:
-            raise zip_refused(
-                f"The zip holds more than {MAX_FILES:,} files, or more than "
-                f"{MAX_UNPACKED_BYTES // 2**30} GiB once unpacked, the most a project's zip may.",
-                _BY_HAND,
-            )
+            raise _over_a_limit()
         files = _checked(found)
+        if _too_much(files):
+            raise _over_a_limit()
         record = next(info for info, path in files if str(path) == PROJECT_FILE)
         try:
-            known = record.file_size <= _MAX_RECORD_BYTES
-            read = project_record(read_json(archive.read(record))) if known else None
-        except (*_UNREADABLE, ValueError):
+            with archive.open(record) as source:
+                text = source.read(_MAX_RECORD_BYTES + 1)
+            read = project_record(read_json(text)) if len(text) <= _MAX_RECORD_BYTES else None
+        except _UNREADABLE:
             read = None
         if read is None:
             raise _not_a_project()
@@ -186,9 +244,8 @@ def packed(file: IO[bytes]) -> Iterator[Packed]:
 
 
 def unpack(zipped: Packed, folder: Path) -> None:
-    """Writes the project's files into ``folder``, which is new; E186 when the disk has no
+    """Writes the project's files into ``folder``, which is empty; E186 when the disk has no
     room for them or a file cannot be read. What was written stays for the caller to remove."""
-    folder.mkdir(parents=True)
     if shutil.disk_usage(folder).free < sum(info.file_size for info, _ in zipped.files):
         raise zip_refused(
             "The disk that holds the projects has no room for what is in the zip.",

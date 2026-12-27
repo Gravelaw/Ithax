@@ -8,18 +8,20 @@ of the old ids.
 
 A copy stopped half way is still a copy of the first project, since ``project.json`` gets its
 new id last (``ithax.service.projects_store``), and opening it again starts afresh: a manifest
-that was not written yet takes its folder's name.
+that was not written yet takes its folder's name. A chain's member whose run is not in the copy,
+which that can leave, is ``null``: it never names a run of the first project.
 """
 
 from __future__ import annotations
 
+from collections.abc import Container
 from pathlib import Path
 from typing import Any
 
 from ithax.files import atomic_write, is_link, move, remove
 from ithax.runs.ids import RUN_ID_PATTERN, another_run_id
 from ithax.runs.index import INDEX_FILE, RUNS_FOLDER
-from ithax.runs.manifest import MANIFEST_FILE
+from ithax.runs.manifest import MANIFEST_FILE, MAX_MANIFEST_BYTES
 from ithax.strict_json import encode_json, read_json_file
 
 __all__ = ["renew_runs"]
@@ -34,12 +36,21 @@ def _runs(folder: Path) -> list[tuple[Path, dict[str, Any]]]:
         if RUN_ID_PATTERN.fullmatch(entry.name) is None or is_link(entry):
             continue
         try:
-            manifest = read_json_file(entry / MANIFEST_FILE)
+            manifest = read_json_file(entry / MANIFEST_FILE, MAX_MANIFEST_BYTES)
         except (OSError, ValueError):
             continue
         if isinstance(manifest, dict):
             found.append((entry, manifest))
     return found
+
+
+def _without_others(manifest: dict[str, Any], known: Container[str]) -> None:
+    """Takes out of a chain's manifest the member runs that are not ``known``."""
+    chain = manifest.get("chain")
+    members = chain.get("members") if isinstance(chain, dict) else None
+    for member in members if isinstance(members, list) else ():
+        if isinstance(member, dict) and str(member.get("run_id")) not in known:
+            member["run_id"] = None
 
 
 def renew_runs(folder: Path, pid: str) -> None:
@@ -53,6 +64,7 @@ def renew_runs(folder: Path, pid: str) -> None:
         taken.add(renewed[entry.name])
     for entry, manifest in runs:
         manifest.update(run_id=entry.name, project_id=pid)
+        _without_others(manifest, renewed)
         text = encode_json(manifest).decode("utf-8")
         text = RUN_ID_PATTERN.sub(lambda named: renewed.get(named[0], named[0]), text)
         target = entry.with_name(renewed[entry.name])

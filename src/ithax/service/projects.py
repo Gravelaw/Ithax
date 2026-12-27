@@ -33,6 +33,7 @@ __all__ = [
     "CreateProject",
     "OpenProject",
     "ProjectEntry",
+    "may_open",
     "opened",
     "router",
 ]
@@ -242,6 +243,12 @@ def _needs_no_run(state: ServiceState, pid: str, refused: str, then: str) -> Non
         )
 
 
+def may_open(state: ServiceState, pid: str, way: CopyWay | None) -> None:
+    """409 with E188 when a copy cannot take the place of project ``pid`` yet."""
+    if way == "replace":
+        _needs_no_run(state, pid, "it is not replaced", "open the copy")
+
+
 def opened(
     state: ServiceState, pid: str, way: CopyWay | None, step: Callable[[], dict[str, Any]]
 ) -> dict[str, Any]:
@@ -250,7 +257,7 @@ def opened(
     if way != "replace":
         return step()
     with state.models.locked(pid):
-        _needs_no_run(state, pid, "it is not replaced", "open the copy")
+        may_open(state, pid, way)
         return step()
 
 

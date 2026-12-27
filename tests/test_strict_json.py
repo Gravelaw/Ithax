@@ -66,6 +66,14 @@ def test_read_json_file_reads_or_raises(tmp_path: Path) -> None:
         read_json_file(tmp_path / "missing.json")
 
 
+def test_read_json_file_reads_no_more_than_its_limit(tmp_path: Path) -> None:
+    path = tmp_path / "a.json"
+    path.write_bytes(b"[1, 2]")
+    assert read_json_file(path, 6) == [1, 2]
+    with pytest.raises(UnreadableJSON, match="more than 5 bytes"):
+        read_json_file(path, 5)
+
+
 def test_encode_json_round_trips_what_read_json_reads() -> None:
     value = {"a": [1, 2.5, "café"]}
     assert read_json(encode_json(value)) == value

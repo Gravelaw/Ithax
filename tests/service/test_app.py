@@ -67,7 +67,10 @@ ISSUE_89_ROUTES = {("GET", "/v1/licences")}
 ISSUE_270_ROUTES = {("GET", "/v1/runs/{rid}/model")}
 ISSUE_591_ROUTES = {("POST", "/v1/settings/remote/check")}
 ISSUE_779_ROUTES = {("GET", "/v1/calculators"), ("POST", "/v1/calculators/{kind}")}
-ISSUE_825_ROUTES = {("POST", "/v1/projects/import")}
+ISSUE_825_ROUTES = {
+    ("POST", "/v1/projects/import"),
+    ("GET", "/v1/projects/{pid}/export/contents"),
+}
 ISSUE_951_ROUTES = {("POST", "/v1/calculators/columns")}
 
 
