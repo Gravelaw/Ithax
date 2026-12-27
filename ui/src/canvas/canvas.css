@@ -1371,6 +1371,20 @@ li[data-held] {
   width: var(--pane-min);
 }
 
+/* There a lesson's card and the settings below it scroll as one: neither has room for its own. */
+.canvas-graph.narrow .side-column {
+  overflow-y: auto;
+}
+
+.canvas-graph.narrow .step-card {
+  max-height: none;
+}
+
+.canvas-graph.narrow .side-column > .side-panel {
+  flex: none;
+  overflow: visible;
+}
+
 .react-flow__minimap-svg {
   width: 10rem;
   height: 6rem;
