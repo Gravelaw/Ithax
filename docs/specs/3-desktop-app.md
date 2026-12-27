@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.52 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.53 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -1424,6 +1424,20 @@ If a finding contradicts this spec, update the spec first.
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container; the owner's low-tier measurement is listed, not gated (#102) | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). Not yet measured on the low tier |
 
 ## Changes in this version
+
+2026-12-27, version 1.53, M33 closed (#627):
+
+- 2026-12-27, the states on one chart (#595, M21c; DSN-7 of the council of 2026-12-25): the results of a model that runs in steps open with its stocks, or its population's states, on one chart over time, on the page and in the report; the other charts are as they were.
+- 2026-12-27, what to watch out for (#595, M21c): Results lists a run's caveats under a heading of their own, with "Run again with n repeat runs" for a run that had too few; the headline is not said again under Findings; the run id and the engine are under "Details"; every export's name starts with the project's.
+- 2026-12-27, what a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-it-answers.md`): the headline of "Results" is the run's answer with its reason, and never that no finding rule fired; the answer card and the side panel take the same, so "Nothing stands out." and the card's key measure go.
+- 2026-12-27, shown once (#596, M21c): the side panel lists only the issues that no field shows, and has a block's settings before its id, label and place; the two settings of which one is needed say so in their labels.
+- 2026-12-27, plain words (#596, M21c; `docs/decisions/2026-12-27-an-issue-in-the-screens-words.md`): the interface writes its own sentence for each issue code that its actions can cause, with the field's label; the code, the path and the service's message are under "Details"; the acceptance row names the tests that hold it.
+- 2026-12-27, "To fill in" (#600, #597, M21c; `docs/decisions/2026-12-27-to-fill-in.md`): the rule is built, and holds for a distribution's missing key (E160) and a limit that counts no decision (E179) too; an empty plan has a guide in place of its warning mark.
+- 2026-12-27 (#627): Results shows the plan of a `routing` model with a plot and tables of its own (`domains/routing.md` "In the app").
+- 2026-12-27, a routing model has a screen of its own (#627, M33): "Domains the interface opens" and "Canvas behaviour" (Views) say so, and "New empty project" and Home offer it.
+  The issues of a routing model are worded by the titles of its fields ("Plain words").
+  "To fill in" counts the parts that a routing model lacks (E550).
+- 2026-12-27 (#627): `POST /v1/projects` takes `routing`; `remove_component` takes the ways to a place out of the other places' tables; the notations' table gains `routing`.
 
 2026-12-27, version 1.52, M35 closed (#901):
 

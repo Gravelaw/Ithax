@@ -13,7 +13,7 @@
  * model) and opens the Run monitor. The right choice is not shown here.
  */
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosphor-icons/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Model, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
@@ -183,13 +183,22 @@ export function StepCard({
       (!made && learning.firstModel !== null && isOwnVersion(learning.firstModel, model)));
   const waits = isRunIt && !answered ? RUN_FIRST : null;
   const next = useRef<HTMLButtonElement>(null);
-  // The button that ran the model goes when the answer comes; the focus goes on to Next.
+  // The button that ran the model goes when the answer comes; the focus goes on to Next, before
+  // the answer is painted, so that no key falls between the two.
   const pressed = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!answered || !pressed.current) return;
     pressed.current = false;
     if (document.activeElement === document.body) next.current?.focus();
   }, [answered]);
+
+  // Where the card scrolls with what is below it, a step is read from its start.
+  const card = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: for each step
+  useLayoutEffect(() => {
+    const column = card.current?.closest(".side-column");
+    if (column) column.scrollTop = 0;
+  }, [step]);
 
   const go = (to: number) => {
     setNotice(null);
@@ -248,6 +257,7 @@ export function StepCard({
 
   return (
     <section
+      ref={card}
       className={exercise ? "step-card step-exercise" : "step-card"}
       aria-labelledby="step-heading"
       data-region="lesson"
