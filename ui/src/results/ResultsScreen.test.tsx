@@ -687,6 +687,44 @@ describe("a run's results", () => {
     expect(screen.queryByRole("heading", { name: "The best plan" })).toBeNull();
   });
 
+  it("says why there is no plan, and what would allow one (issue 826)", async () => {
+    const none = { ...planSummary(), objective: null, variables: {}, constraints: {} };
+    const why = {
+      conflict: {
+        constraints: ["labour", "order"],
+        bounds: [{ variable: "tables", bound: "lower" }],
+      },
+      changes: [
+        { constraint: "order", from: 50, to: 45 },
+        { constraint: "need", from: 700, to: 571.428571428571 },
+      ],
+      smallest: true,
+      no_whole_number: [],
+    };
+    const { view } = show(service({ ...none, status: "infeasible", why }, []));
+    const kept = await screen.findByRole("table", { name: "These cannot all be kept" });
+    expect(
+      within(kept)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.textContent),
+    ).toEqual(["labourLimit", "orderLimit", "tablesLower bound"]);
+    const change = screen.getByRole("table", { name: "The least change that allows a plan" });
+    expect(within(change).getByRole("row", { name: "order 50 45" })).toBeVisible();
+    expect(within(change).getByRole("row", { name: "need 700 571.428571428571" })).toBeVisible();
+    view.unmount();
+    const hollow = { ...why, conflict: null, changes: null, no_whole_number: ["x"] };
+    const second = show(service({ ...none, status: "infeasible", why: hollow }, []));
+    expect(
+      await screen.findByText(/leave it no whole number\. Widen them, for: x\./),
+    ).toBeVisible();
+    second.view.unmount();
+    const away = { runs_away: [{ variable: "x", direction: "up" }], in_all: 1 };
+    show(service({ ...none, status: "unbounded", why: away }, []));
+    const runs = await screen.findByRole("table", { name: /gets better without end/ });
+    expect(within(runs).getByRole("row", { name: "x Grow" })).toBeVisible();
+  });
+
   it("lists the answer of a model solved once that is no plan (issue 604)", async () => {
     show(service({ model: "D", status: "feasible", depot: "middle", distance: 10 }, []));
     expect(await screen.findByRole("heading", { name: "The answer" })).toBeVisible();

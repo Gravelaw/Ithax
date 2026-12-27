@@ -13,11 +13,14 @@ import { useRowLight } from "../charts/RowLight";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
 import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, shownTradeOff } from "./front";
+import { NoPlanReasons } from "./NoPlanReasons";
 import { type PagedColumn, PagedTable } from "./PagedTable";
 import {
   answerOf,
   type FrontPoint,
+  type NoPlan,
   noiseOf,
+  noPlanOf,
   type PlanLimit,
   type Solution,
   solutionOf,
@@ -66,6 +69,8 @@ const NO_PLAN: Readonly<Record<string, string>> = {
   unbounded:
     "Nothing stops the goal from getting better without end. Add the limit or the bound that is missing.",
 };
+
+const HOLLOW = "A decision's own bounds leave it no whole number. Widen them, for: ";
 
 /** What the plan is the best at, as the findings tell it (issue 593): "the most 45 chairs + 80
  * tables"; `null` for a run from before it was told. */
@@ -116,12 +121,13 @@ export function Plans({
     () => (point === undefined ? solutionOf(summary) : solutionAt(point)),
     [summary, point],
   );
+  const reasons = useMemo(() => noPlanOf(summary), [summary]);
   // It stays as the plan changes, so the keyboard's place is kept when the button back goes.
   const title = useRef<HTMLHeadingElement>(null);
   if (tradeOff === null) {
     return (
       <Plan heading={planHeading(solution.status)} solution={solution}>
-        <PlanGoal solution={solution} goal={goal} onModel={onModel} />
+        <PlanGoal solution={solution} goal={goal} reasons={reasons} onModel={onModel} />
       </Plan>
     );
   }
@@ -131,7 +137,13 @@ export function Plans({
       <Front tradeOff={tradeOff} choice={{ chosen, onChoose: setChosen }} />
       {chosen === null || point === undefined ? (
         <Plan title={title} heading={main} solution={solution}>
-          <PlanGoal isOneOfMany solution={solution} goal={goal} onModel={onModel} />
+          <PlanGoal
+            isOneOfMany
+            solution={solution}
+            goal={goal}
+            reasons={reasons}
+            onModel={onModel}
+          />
         </Plan>
       ) : (
         <Plan
@@ -171,22 +183,27 @@ function pointText(tradeOff: TradeOff, point: FrontPoint): string {
 function PlanGoal({
   solution,
   goal,
+  reasons,
   isOneOfMany = false,
   onModel,
 }: {
   solution: Solution;
   goal: string | null;
+  /** Why there is none, as far as the run found it. */
+  reasons: NoPlan | null;
   /** Whether the plan is one of a trade-off, so that the goal is not its only one. */
   isOneOfMany?: boolean;
   onModel: () => void;
 }) {
   const noise = noiseOf(solution);
   const why = own<string>(NO_PLAN, solution.status);
+  const hollow = reasons?.hollow ?? [];
   return (
     <>
       {why === undefined ? null : (
         <>
-          <p>{why}</p>
+          <p>{hollow.length > 0 ? `${HOLLOW}${hollow.join(", ")}.` : why}</p>
+          {reasons === null ? null : <NoPlanReasons reasons={reasons} />}
           <div className="button-row">
             <button type="button" className="secondary" onClick={onModel}>
               Go to the model

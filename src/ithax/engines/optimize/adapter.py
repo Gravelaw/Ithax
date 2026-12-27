@@ -22,7 +22,8 @@ Time (#814): with the run's time limit beside the input (``ithax.engines.time_li
 of a program with a whole variable stops after ``SHARE`` of it, or at the model's own
 ``time_limit`` when that is sooner, and all the solves together after ``LAST``, so the plan
 found is reported. ``solution.json`` is written before the probes for other plans, and again
-after them.
+after them. Without a plan it is written before the reasons are looked for
+(``ithax.engines.optimize.why``, #826), and again with them as ``why``.
 
 Cancel: a HiGHS solve called through Pyomo cannot be interrupted (engine gap, recorded in
 ``docs/DECISIONS.md``), so ``run`` checks ``cancel`` before and after the solve, and before
@@ -56,7 +57,7 @@ __all__ = ["ALTERNATE_OPTIMA", "INPUT_FILE", "SOLUTION_FILE", "SOLUTION_KEYS", "
 #: Where ``run`` writes the solution, relative to ``workdir``.
 SOLUTION_FILE = Path("output") / "solution.json"
 #: Spec 2: the keys of an optimization ``summary.json`` that come from the adapter.
-SOLUTION_KEYS = ("status", "objective", "gap", "settings", "variables", "constraints")
+SOLUTION_KEYS = ("status", "objective", "gap", "settings", "variables", "constraints", "why")
 
 #: Spec 1 W211 (#176; owner option B): the plan shown is one of several optimal plans.
 ALTERNATE_OPTIMA = Issue(
@@ -193,16 +194,31 @@ class HighsAdapter:
         if cancel.is_set():
             remove(output)
             return
-        if program.trade_off is not None and outcome.status in ("optimal", "feasible"):
-            write(outcome)
-            trade_off = self._trade_off(program, options, cancel)
-            if cancel.is_set():
-                remove(output)
-                return
-            write(outcome, trade_off=trade_off)
-        else:
-            write(outcome)
+        write(outcome)
+        more = self._more(program, outcome, options, cancel)
+        if cancel.is_set():
+            remove(output)
+            return
+        if more:
+            write(outcome, **more)
         on_progress(Progress(1.0, f"Solved: {outcome.status}"))
+
+    def _more(
+        self,
+        program: LinearProgram,
+        outcome: Outcome,
+        options: Mapping[str, object],
+        cancel: CancelToken,
+    ) -> dict[str, Any]:
+        """What stands beside a plan, the trade-off of a model with several goals (#349), or in
+        its place, the reasons that there is none (#826)."""
+        from ithax.engines.optimize.why import why
+
+        if outcome.status not in ("optimal", "feasible"):
+            return {"why": why(program, outcome.status, options=options, stop=cancel.is_set)}
+        if program.trade_off is None:
+            return {}
+        return {"trade_off": self._trade_off(program, options, cancel)}
 
     def _trade_off(
         self, program: LinearProgram, options: Mapping[str, object], cancel: CancelToken
