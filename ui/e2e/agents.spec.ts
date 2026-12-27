@@ -437,7 +437,9 @@ for (const text of [150, 200]) {
         expect(across > 0 && down > 0, `${drawn[index]}, ${drawn[index + 1 + other]}`).toBe(false);
       }
     }
+    // The problems list comes with the check's answer, and the view is fitted again for it.
     const still = async () => {
+      await expect(page.locator(".problems [role=status]")).not.toContainText("Checking");
       let last = "";
       await expect
         .poll(async () => {
@@ -456,6 +458,7 @@ for (const text of [150, 200]) {
       return [(x - box.x) / box.width, (y - box.y) / box.height] as const;
     };
     await palette(page, "State").click();
+    await still();
     const box = await node(page, "people").boundingBox();
     if (box === null) throw new Error("no population");
     await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.8);
@@ -473,10 +476,12 @@ for (const text of [150, 200]) {
     await still();
     const width = (await node(page, "people").boundingBox())?.width ?? 0;
     const from = await middle(page, at("state_1"));
-    // As a hand does it: the first small move is what begins the drag.
+    // As a hand does it: the first small move is what begins the drag. A busy browser would join
+    // it with the next one, and begin the drag there, so it is waited for.
     await page.mouse.move(...from);
     await page.mouse.down();
     await page.mouse.move(from[0] - 2, from[1]);
+    await expect(node(page, at("state_1"))).toHaveClass(/dragging/);
     await page.mouse.move(from[0] - width / 4, from[1], { steps: 8 });
     await page.mouse.up();
     await saved(page);
