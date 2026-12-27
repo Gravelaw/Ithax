@@ -7,15 +7,15 @@
  *
  * The model is the one `models.ts` gives for `ITHAX_PERF_DOMAIN`, written by API with
  * `PUT .../model`: for `process` a source, 198 servers in a line and a sink (as spec 3's
- * validation target measures). The Canvas opens on it (fitted to the view) and the mouse moves
- * onto it; then each of 12 drawn items, spread over those whose centre can be pressed, is
- * clicked in turn. One selection's time runs from the
+ * validation target measures). The Canvas opens on it, "Fit the model in view" shows all that
+ * the smallest zoom can, and the mouse moves onto it; then each of 12 drawn items, spread over those whose centre can be
+ * pressed, is clicked in turn. One selection's time runs from the
  * `pointerdown` event's time stamp to the first frame painted after the block is drawn
  * selected and the side panel names it: the frame's `requestAnimationFrame` callback, then a
  * message posted from it, which the browser delivers after that frame has been painted.
  */
 import { writeFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { MODELS } from "./models";
 
 const ORIGIN = process.env.ITHAX_PERF_ORIGIN ?? "";
@@ -23,6 +23,8 @@ const TOKEN = process.env.ITHAX_PERF_TOKEN ?? "";
 const OUT = process.env.ITHAX_PERF_OUT ?? "";
 const DOMAIN = process.env.ITHAX_PERF_DOMAIN ?? "process";
 const SELECTIONS = 12;
+/** The least number of items a fit draws: the stocks stand in one row, wider than a view (#817). */
+const ENOUGH = 24;
 const DRAGS = 6;
 const EDGE = 80;
 
@@ -42,6 +44,43 @@ function median(values: number[]): number {
   return sorted.length % 2
     ? (sorted[middle] ?? 0)
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+}
+
+/** The items whose centre can be pressed: one at the edge of the view can have it under a pane's
+ * divider (issue 714), or under the side panel (#1064). */
+const pressable = (page: Page) =>
+  page.locator(".react-flow__node").evaluateAll((elements) =>
+    elements
+      .filter((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      })
+      .map((element) => element.getAttribute("data-id") ?? "")
+      // Where a flow leaves the model is drawn, and is no item to select.
+      .filter((id) => !id.startsWith("cloud:")),
+  );
+
+/** Waits until nothing moves: neither the view, in two looks a glide's length apart, nor the side
+ * panel, which slides in over the items. */
+async function still(page: Page): Promise<void> {
+  const view = () =>
+    page.evaluate(() => {
+      const panel = document.querySelector(".side-panel")?.getBoundingClientRect();
+      const at = document.querySelector(".react-flow__viewport")?.getAttribute("style");
+      return `${at} ${panel?.left} ${panel?.width}`;
+    });
+  let before: string | null = null;
+  await expect
+    .poll(
+      async () => {
+        const now = await view();
+        const isStill = now === before;
+        before = now;
+        return isStill;
+      },
+      { intervals: [400] },
+    )
+    .toBe(true);
 }
 
 test("selecting an item on a 200-component canvas paints within 100 ms", async ({
@@ -75,22 +114,16 @@ test("selecting an item on a 200-component canvas paints within 100 ms", async (
   const nodes = page.locator(".react-flow__node");
   await expect(nodes.first()).toBeVisible();
   const openMs = Date.now() - opening;
-  // A block at the edge of the view can have its centre under a pane's divider (issue 714).
-  const drawn = await nodes.evaluateAll((elements) =>
-    elements
-      .filter((element) => {
-        const { x, y, width, height } = element.getBoundingClientRect();
-        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      })
-      .map((element) => element.getAttribute("data-id") ?? "")
-      // Where a flow leaves the model is drawn, and is no item to select.
-      .filter((id) => !id.startsWith("cloud:")),
-  );
-  expect(drawn.length).toBeGreaterThanOrEqual(SELECTIONS);
-  const chosen = Array.from(
-    { length: SELECTIONS },
-    (_, index) => drawn[Math.floor((index * drawn.length) / SELECTIONS)] ?? "",
-  );
+  // The Canvas opens where its text can be read (#1064), on a few items of a large model. All of
+  // them are drawn for the measurement, as many as a fit can hold.
+  const flow = page.locator(".canvas-flow");
+  await expect(flow).toHaveAttribute("data-fitted", "true");
+  // With the button: a key says that the page is not moved by a pointer (`src/theme/motion.ts`), and
+  // the first click would then pay for restyling all of it.
+  await page.getByRole("button", { name: "Fit the model in view" }).click();
+  await expect.poll(async () => (await pressable(page)).length).toBeGreaterThanOrEqual(ENOUGH);
+  await still(page);
+  const drawn = await pressable(page);
 
   await page.evaluate(() => {
     const state = window as unknown as { pressed: number };
@@ -112,7 +145,14 @@ test("selecting an item on a 200-component canvas paints within 100 ms", async (
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   const times: number[] = [];
-  for (const id of chosen) {
+  const chosen: string[] = [];
+  for (let index = 0; index < SELECTIONS; index++) {
+    // Asked again each time: the side panel, open from the first on, lies over some of them.
+    await still(page);
+    const left = (await pressable(page)).filter((id) => !chosen.includes(id));
+    const id = left[Math.floor((index * left.length) / SELECTIONS)] ?? "";
+    expect(id, "an item that can be pressed").not.toBe("");
+    chosen.push(id);
     await page.evaluate((target) => {
       const state = window as unknown as { pressed: number; painted: Promise<number> };
       state.painted = new Promise((resolve) => {
@@ -169,6 +209,8 @@ test("selecting an item on a 200-component canvas paints within 100 ms", async (
     [canvas.y + EDGE, canvas.y + canvas.height - EDGE],
   );
   for (let index = 0; index < DRAGS; index++) {
+    // A drag can move the view, and an item with it.
+    await still(page);
     const id = movable[Math.floor((index * movable.length) / DRAGS)] ?? "";
     const box = await page.locator(`.react-flow__node[data-id="${id}"]`).boundingBox();
     if (box === null) continue;
