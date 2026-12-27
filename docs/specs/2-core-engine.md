@@ -266,6 +266,7 @@ Rules that apply across blocks:
   An `opening_hours` block names the `targets` that open together, each a `source`, a `server` or a `resource_pool` (E124), and the `hours` they are open: `{start, end}` within `period`, which do not overlap (E198), repeating every `period`.
   For a server or a pool they are a schedule with one shift for each of the `hours`, of the target's own `capacity`: "Schedule" holds in all else, also that a unit finishes the item it has at closing time.
   For a source, `first_arrival` and each interarrival time pass only while it is open: an item due 20 min after closing time comes 20 min after the next opening, and one due exactly at closing time comes at the next opening.
+  Where a source and a unit open at one instant, the unit is there first, so an item that comes then finds it.
   So a source without `first_arrival` creates its first item at the first opening, and over a day it creates as many items, on average, as its interarrival time gives for the hours it is open.
   Closing does not send items away: those that wait when a server closes are served after the next opening.
   A source with an `arrival_rate` has its hours there and may not be a target (E123).

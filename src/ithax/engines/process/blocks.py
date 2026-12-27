@@ -51,9 +51,10 @@ as objects of resolved numbers.
 from __future__ import annotations
 
 import heapq
+import itertools
 import math
 from collections import deque
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
@@ -62,7 +63,7 @@ from typing import Any, ClassVar
 import numpy
 import simpy
 
-from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, OpenClock, RateSchedule
+from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, OpenClock, RateSchedule, floated
 from ithax.engines.process.clock import delay_until, exact
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
@@ -488,11 +489,16 @@ class Source(Block):
             if due == math.inf:
                 return
             yield env.timeout(delay_until(env.now, due))
+            if clock.just_opened(passed, due):
+                yield env.timeout(0.0)  # after the units that open at this instant
             self._make_one()
             made += 1
             if self.max_items is not None and made >= self.max_items:
                 return
-            passed += exact(self.interarrival(self.rng))
+            wait = self.interarrival(self.rng)
+            if wait == math.inf:
+                return
+            passed += exact(wait)
 
     def _make_one(self) -> None:
         now = self.now
@@ -1894,16 +1900,33 @@ class Schedule(Block):
     def _run(self) -> Generator[simpy.Event, Any, None]:
         env = self.context.env
         assert self.subject is not None
+        for due, capacity in self.changes():
+            yield env.timeout(delay_until(env.now, due))
+            self.subject.set_scheduled(capacity)
+
+    def changes(self) -> Iterator[tuple[float, int]]:
+        """Each change after time 0 and the capacity from there."""
         cycle = 0.0
         index = 0
-        while True:  # bound: none; SimPy stops it at the run's end
+        while True:  # bound: none; SimPy stops the process that reads it at the run's end
             index += 1
             if index == len(self.segments):
                 index = 0
                 cycle += self.period
             offset, capacity = self.segments[index]
-            yield env.timeout(delay_until(env.now, cycle + offset))
-            self.subject.set_scheduled(capacity)
+            yield cycle + offset, capacity
+
+
+class _Openings(Schedule):
+    """A ``Schedule`` whose changes are at the very times of ``OpenClock``, so that a server and
+    a source open at one instant however many periods have been added up (#823)."""
+
+    def changes(self) -> Iterator[tuple[float, int]]:
+        period = exact(self.period)
+        for index in itertools.count(1):
+            cycle, at = divmod(index, len(self.segments))
+            offset, capacity = self.segments[at]
+            yield floated(cycle * period + exact(offset)), capacity
 
 
 class OpeningHours(Block):
@@ -1914,7 +1937,7 @@ class OpeningHours(Block):
         self.target_ids = [str(name) for name in settings["targets"]]
         self.period = float(settings["period"])
         self.hours = [(float(span["start"]), float(span["end"])) for span in settings["hours"]]
-        self.schedules: list[Schedule] = []
+        self.schedules: list[_Openings] = []
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
         for name in self.target_ids:
@@ -1928,7 +1951,7 @@ class OpeningHours(Block):
                 for start, end in self.hours
             ]
             settings = {"target": name, "period": self.period, "shifts": shifts}
-            schedule = Schedule(self.id, settings, self.context, self.rng)
+            schedule = _Openings(self.id, settings, self.context, self.rng)
             schedule.bind(blocks)
             self.schedules.append(schedule)
 

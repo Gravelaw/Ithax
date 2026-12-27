@@ -143,8 +143,17 @@ def test_the_load_counts_the_hours_that_each_side_is_open() -> None:
     assert issue.code == "W201"
     assert "0.3333 (under opening hours 'day')" in issue.message
     assert issue.hint.startswith(
-        "Raise the 'capacity' of 'desk', make the opening hours 'day' longer, shorten"
+        "Raise the 'capacity' of 'desk', make the opening hours longer, shorten"
     )
+    # Not where longer hours bring as many more items, nor where there are none to add.
+    both = shop()
+    params(both, 0)["interarrival"] = exponential("9 min")
+    all_day = shop([{"start": "0 h", "end": "24 h"}], targets=["desk"])
+    params(all_day, 0)["interarrival"] = exponential("9 min")
+    for document in (both, all_day):
+        [issue] = load_document(document).issues
+        assert issue.code == "W201"
+        assert issue.hint.startswith("Raise the 'capacity' of 'desk', shorten")
     # A source that is open for a third of the day brings a third of the items.
     fast = shop(targets=["calls"])
     params(fast, 0)["interarrival"] = exponential("4 min")

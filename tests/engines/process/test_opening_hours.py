@@ -140,3 +140,39 @@ def test_one_block_opens_the_source_the_server_and_the_pool(make_model: ModelMak
     assert metrics["till.wait.mean"] == 0.0
     assert metrics["till.utilization"] == pytest.approx(0.6)
     assert metrics["staff.utilization"] == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("hours_first", [True, False])
+@pytest.mark.parametrize("period", ["400 s", "0.7 s"])
+def test_the_units_are_there_when_the_source_opens_with_them(
+    make_model: ModelMaker, hours_first: bool, period: str
+) -> None:
+    """A telephone line, where nobody waits: an item that comes as both open is served, wherever
+    the block stands in the file and however many periods have passed."""
+    scale = 1.0 if period == "400 s" else 0.7 / 400
+    hours = [{"start": f"{100 * scale} s", "end": f"{200 * scale} s"}]
+    params = {"targets": ["arrivals", "till"], "period": period, "hours": hours}
+    components = line(
+        {"type": "opening_hours", "params": params},
+        capacity=1,
+        queue_capacity=0,
+        service=constant(f"{10 * scale} s"),
+    )
+    components[0]["params"] = {"interarrival": constant(f"{50 * scale} s")}
+    if hours_first:
+        components.insert(0, components.pop())
+    length = f"{400 * scale * 500} s"
+    metrics = metrics_of_model(make_model(components, LINE, length=length, format_version="0.23"))
+    assert metrics["arrivals.created"] >= 1000.0
+    assert metrics["arrivals.discarded"] == 0.0
+
+
+def test_an_infinite_draw_ends_the_source(make_model: ModelMaker) -> None:
+    """An exponential time of mean 1.7e308 s is often beyond the floats: no more items, as
+    without opening hours."""
+    params = {"targets": ["arrivals", "till"], "period": "400 s", "hours": SPLIT}
+    components = line({"type": "opening_hours", "params": params})
+    components[0]["params"] = {"interarrival": {"dist": "exponential", "mean": "1.7e308 s"}}
+    for seed in range(8):
+        model = make_model(components, LINE, length="400 s", format_version="0.23", seed=seed)
+        assert metrics_of_model(model)["arrivals.created"] == 1.0

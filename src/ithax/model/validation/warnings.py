@@ -991,7 +991,15 @@ def _more_capacity(model: Model, graph: _Graph, component: Component, case: _Cas
         return f"Raise the 'capacity' of {name}"
     schedule = _quote(found[0].id)
     if found[0].type == OPENING_HOURS:
-        return f"Raise the 'capacity' of {name}, make the opening hours {schedule} longer"
+        # Longer hours bring more items too where they open a source (#823).
+        feeds = any(
+            graph.by_id[target].type == "source"
+            for target, each in graph.schedules.items()
+            if any(one.id == found[0].id for one in each)
+        )
+        share = _open_share(model, graph, component, case)
+        longer = "" if feeds or share is None or share >= 1 else ", make the opening hours longer"
+        return f"Raise the 'capacity' of {name}{longer}"
     if not found[1]:
         return f"Add a shift to schedule {schedule}"
     segments = _schedule_segments(model, graph, component, capacity, case) or []
@@ -1445,7 +1453,7 @@ def _lock_issue(
     index, server, after = keepers[0].index, keepers[0].server, _quote(keepers[0].after.id)
     every = "the pool's one unit is" if given == 1 else f"all {_figures(given, 15)} units are"
     cure = f"give {_quote(pool)} a 'capacity' of {_figures(enough, 15)} or more"
-    if graph.schedules.get(pool):
+    if any(each.type == "schedule" for each in graph.schedules.get(pool, ())):
         cure += ", its shifts too"
     return _issue(
         "W213",

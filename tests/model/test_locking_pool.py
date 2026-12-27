@@ -68,6 +68,16 @@ def test_it_names_both_blocks_the_pool_and_a_cure() -> None:
     )
 
 
+def test_the_cure_under_opening_hours_names_no_shifts() -> None:
+    """They have none with a capacity (#823), as a schedule's have."""
+    document = clinic()
+    document["format_version"] = "0.23"
+    day = {"targets": ["nurse"], "hours": [{"start": "0 h", "end": "23 h"}]}
+    document["components"].append({"id": "day", "type": "opening_hours", "params": day})
+    [hint] = [i.hint for i in load_document(document).issues if i.code == "W213"]
+    assert hint.endswith("or give 'nurse' a 'capacity' of 2 or more.")
+
+
 def test_places_to_wait_do_not_help_unless_they_are_without_limit() -> None:
     assert warned(clinic(queue_capacity=5)) == AT_TRIAGE
     document = clinic()

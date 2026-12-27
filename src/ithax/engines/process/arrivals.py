@@ -60,7 +60,7 @@ class RateSchedule:
         mass = Fraction(0)
         for start, end, rate in pieces:
             if rate > 0.0:
-                self._pieces.append((start, rate, _floated(mass)))
+                self._pieces.append((start, rate, floated(mass)))
                 self._exact.append((exact(start), exact(rate), mass))
                 mass += piece_mass(start, end, rate)
         self._mass = mass
@@ -68,7 +68,7 @@ class RateSchedule:
         self.silent = mass == 0
         #: Λ over one period, the expected arrivals per period, as a float (0.0 when it
         #: underflows; ``silent`` says whether it is 0).
-        self.per_period = _floated(mass)
+        self.per_period = floated(mass)
         self._fast = (
             _normal(self.per_period)
             and _normal(self.period)
@@ -110,7 +110,7 @@ class RateSchedule:
         # end keeps that piece, not the next after a gap (review of PR #373).
         start, rate, before = next(piece for piece in reversed(self._exact) if piece[2] < rest)
         # Beyond the floats is infinity: never reached in a run.
-        return _floated(cycles * exact(self.period) + start + (rest - before) / rate)
+        return floated(cycles * exact(self.period) + start + (rest - before) / rate)
 
 
 class OpenClock:
@@ -132,10 +132,17 @@ class OpenClock:
         cycles, rest = divmod(passed, self.open)
         at = bisect.bisect_right(self.spans, rest, key=lambda span: span[1]) - 1
         opens, before = self.spans[at]
-        return _floated(cycles * self.period + opens + (rest - before))
+        return floated(cycles * self.period + opens + (rest - before))
+
+    def just_opened(self, passed: Fraction, due: float) -> bool:
+        """Whether ``due``, the run's time for ``passed``, is the instant that the source opens,
+        or so little after it that a float may not tell them apart."""
+        rest = passed % self.open
+        at = bisect.bisect_right(self.spans, rest, key=lambda span: span[1]) - 1
+        return rest - self.spans[at][1] <= exact(due) / 2**52
 
 
-def _floated(exact: Fraction) -> float:
+def floated(exact: Fraction) -> float:
     """``exact`` as a float, or infinity beyond the largest float (``model.exact``)."""
     value = reported(exact)
     return math.inf if value is None else value

@@ -281,5 +281,5 @@ def test_an_arrival_time_beyond_the_floats_is_infinity() -> None:
 
     from ithax.engines.process import arrivals
 
-    assert arrivals._floated(Fraction(10) ** 400) == math.inf
-    assert arrivals._floated(Fraction(1, 4)) == 0.25
+    assert arrivals.floated(Fraction(10) ** 400) == math.inf
+    assert arrivals.floated(Fraction(1, 4)) == 0.25
