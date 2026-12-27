@@ -1,6 +1,6 @@
 # Spec 7: Physics and Forces Catalogue
 
-> Version 0.4 · engine assignments checked by the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.5 · engine assignments checked by the spec 6 and 7 research session and its council (#121) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 This is the master list of physical effects the product will offer, the standard model for each, and the engine that provides it. Each entry becomes a selectable physics option in the model file (spec 6 "Model file for physics domains").
 
@@ -269,6 +269,10 @@ Done in this research (notes `docs/research/spec-7-*.md`): standard models for e
 - [ ] A library value without a source or licence is E458.
 
 ## Changes in this version
+
+2026-12-27, version 0.5, M35 closed (#901):
+
+- 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`): the Rolling group is M37, and M38 builds the first calculators for alloys and gases.
 
 2026-12-26, version 0.4, M37 closed (#992):
 
