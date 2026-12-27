@@ -12,7 +12,14 @@
  * write awaits its answer no button changes the plan, and a field's change waits its turn.
  */
 import { GraphIcon, TableIcon } from "@phosphor-icons/react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ClipboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import type { ApiClient } from "../../../api/client";
 import type { Model, Project } from "../../../api/types";
@@ -36,6 +43,7 @@ import { RunButton, RunReason, useRun, WAIT } from "../../Toolbar";
 import { byLook, hasNoDecisions, listed } from "../../toFillIn";
 import { planCommit } from "../../waiting";
 import { Diagram } from "./Diagram";
+import { cellsOf, pasteEdits } from "./paste";
 import { constraintsOf, isIndexed, variablesOf } from "./plan";
 import {
   ADD_DECISION,
@@ -86,7 +94,7 @@ export function PlanScreen({
   const locked = readOnly || busy;
   const [view, setView] = useState<View>("table");
   const frame = useFrame(session, readOnly, WAIT);
-  const { free } = frame;
+  const { free, say } = frame;
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const marks = useMemo(
     () => marksOf({ baseline: state.baseline, model, types: state.types }),
@@ -156,6 +164,28 @@ export function PlanScreen({
     (...change) => session.commit(planCommit(state.rowKeys, ...change)),
     [session, state.rowKeys],
   );
+
+  /** A block of spreadsheet cells fills the table from the field with the focus on; one cell is
+   * the field's own paste. */
+  const onPaste = (event: ClipboardEvent<HTMLElement>) => {
+    const path = (event.target as Element).closest<HTMLElement>("[data-path]")?.dataset.path;
+    const cells = cellsOf(event.clipboardData.getData("text/plain"));
+    if (path === undefined || cells === null || readOnly) return;
+    const paste = pasteEdits(model, path, cells);
+    if (paste === null) return;
+    // The field itself, told by `preventDefault`, then forgets what was typed in it; it keeps
+    // that when nothing is pasted, so it is not told.
+    event.preventDefault();
+    if ("refused" in paste) say(paste.refused);
+    if ("refused" in paste || !free()) {
+      event.stopPropagation();
+      return;
+    }
+    edit(paste.label, (now) => {
+      const again = pasteEdits(now, path, cells);
+      return again !== null && "edits" in again ? again.edits : null;
+    });
+  };
 
   // An optimization model's run takes no experiment (spec 3 `POST .../runs`).
   const where = useRunTarget(client);
@@ -232,7 +262,13 @@ export function PlanScreen({
         ));
   const views: ReactNode =
     view === "table" ? (
-      <div className="plan-table-view">
+      <div className="plan-table-view" onPasteCapture={onPaste}>
+        {readOnly ? null : (
+          <p className="muted small">
+            Numbers in a spreadsheet? Copy the cells and paste them into a field here: they fill it
+            and the fields to the right and below.
+          </p>
+        )}
         <Decisions ctx={ctx} />
         <Goal ctx={ctx} />
         <Limits ctx={ctx} />

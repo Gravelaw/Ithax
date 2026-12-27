@@ -83,6 +83,8 @@ const SCREENS: Readonly<Record<string, Tried>> = {
     draw: (props) => <DataScreen {...props} />,
     drawn: () => void screen.getByText("times.csv", { selector: "h2" }),
     use: async () => {
+      // A plan holds no distribution, so its Data screen offers no fit (issue 822).
+      if (screen.queryByText(/paste them into the plan/) !== null) return;
       fireEvent.click(button("Fit a distribution") as HTMLElement);
       await waitFor(() => {
         if (said() === null) screen.getByText("Block setting");

@@ -1,0 +1,216 @@
+/** A block of spreadsheet cells pasted into a plan's tables (issue 822). */
+import { describe, expect, it } from "vitest";
+import type { Model } from "../../../api/types";
+import { cellsOf, pasteEdits } from "./paste";
+import { renameDecisions } from "./plan";
+
+const mix = (): Model => ({
+  domain: "optimization",
+  variables: [
+    { id: "chairs", type: "continuous", lower: 0 },
+    { id: "tables", type: "continuous", lower: 0, upper: 9 },
+  ],
+  objective: { sense: "maximize", linear: { chairs: 45 } },
+  constraints: [
+    { id: "wood", linear: { chairs: 5, tables: 20 }, op: "<=", rhs: 400 },
+    { id: "labour", linear: { chairs: 10 }, op: "<=", rhs: 450 },
+  ],
+});
+
+const paste = (path: string, clipboard: string, model = mix()) =>
+  pasteEdits(model, path, cellsOf(clipboard) ?? []);
+const set = (path: string, value: unknown) => ({ edit: "set_path", path, value });
+
+describe("cellsOf", () => {
+  it("leaves one cell to its box and reads a block as the spreadsheet showed it", () => {
+    expect(cellsOf("5")).toBeNull();
+    expect(cellsOf("5\r\n")).toBeNull();
+    expect(cellsOf("1\t2\r\n3\r\n")).toEqual([
+      ["1", "2"],
+      ["3", ""],
+    ]);
+    expect(cellsOf("1\n2")).toEqual([["1"], ["2"]]);
+  });
+});
+
+describe("a block pasted into the limits", () => {
+  it("fills right and down from the focused cell, as one batch", () => {
+    expect(paste("/constraints/0/linear/tables", "7\t<=\t100\n8\tat least (≥)\t1,234.5")).toEqual({
+      label: "paste 6 cells into the limits",
+      edits: [
+        set("/constraints/0/linear", { chairs: 5, tables: 7 }),
+        set("/constraints/0/rhs", 100),
+        set("/constraints/1/linear", { chairs: 10, tables: 8 }),
+        set("/constraints/1/op", ">="),
+        set("/constraints/1/rhs", 1234.5),
+      ],
+    });
+  });
+
+  it("adds the rows past the last, each once and whole", () => {
+    expect(paste("/constraints/1/id", "labour\t10\t15\t≤\t450\nspace\t2\t\t=\t30")).toEqual({
+      label: "paste 10 cells into the limits",
+      edits: [
+        set("/constraints/1/linear", { chairs: 10, tables: 15 }),
+        set("/constraints/-", { id: "space", linear: { chairs: 2 }, op: "==", rhs: 30 }),
+      ],
+    });
+  });
+
+  it("starts the list of a plan that has none", () => {
+    const { constraints: _, ...bare } = mix();
+    expect(paste("/constraints/0/linear/chairs", "1\t2\n3\t4", bare)).toMatchObject({
+      edits: [
+        set("/constraints", [
+          { id: "limit_1", linear: { chairs: 1, tables: 2 }, op: "<=", rhs: 0 },
+          { id: "limit_2", linear: { chairs: 3, tables: 4 }, op: "<=", rhs: 0 },
+        ]),
+      ],
+    });
+  });
+
+  it("takes a coefficient out for an empty cell, and leaves what must have a value", () => {
+    expect(paste("/constraints/0/linear/chairs", "\t20\t\t\n\t\t\t")).toEqual({
+      label: "paste 8 cells into the limits",
+      edits: [set("/constraints/0/linear", { tables: 20 }), set("/constraints/1/linear", {})],
+    });
+  });
+
+  it("keeps a number that could be read two ways as it is typed", () => {
+    expect(paste("/constraints/0/rhs", "1,234\n1,234,567")).toMatchObject({
+      edits: [set("/constraints/0/rhs", "1,234"), set("/constraints/1/rhs", 1234567)],
+    });
+  });
+
+  it("changes nothing for a block that is too wide, and says what fits", () => {
+    expect(paste("/constraints/0/linear/tables", "1\t2\t3\t4")).toEqual({
+      refused:
+        "Nothing was pasted: the block is 4 columns wide, and only 3 columns fit from this cell on (tables, how it must hold and limit).",
+    });
+    expect(paste("/constraints/0/rhs", "1\t2")).toMatchObject({
+      refused: expect.stringContaining("only 1 column fits from this cell on (limit)"),
+    });
+  });
+
+  it("fills the rows as they are drawn, past an entry that is no limit", () => {
+    const model = mix();
+    const [wood, labour] = mix().constraints as unknown[];
+    model.constraints = [wood, 7, labour] as never;
+    expect(paste("/constraints/0/rhs", "1\n2\n3", model)).toMatchObject({
+      edits: [
+        set("/constraints/0/rhs", 1),
+        set("/constraints/2/rhs", 2),
+        set("/constraints/-", { id: "limit_1", linear: {}, op: "<=", rhs: 3 }),
+      ],
+    });
+  });
+
+  it("is refused past 1,000 rows, and says to paste it in parts", () => {
+    const column = (rows: number) => "1\n".repeat(rows);
+    expect(paste("/constraints/0/rhs", column(1_000))).toMatchObject({
+      edits: expect.arrayContaining([set("/constraints/1/rhs", 1)]),
+    });
+    expect(paste("/constraints/0/rhs", column(200_000))).toEqual({
+      refused:
+        "Nothing was pasted: the block has 200,000 rows and 200,000 cells, and one paste takes at most 1,000 rows and 50,000 cells. Paste it in parts.",
+    });
+  });
+
+  it("counts a ragged block before it is filled up", () => {
+    const text = `${"1\n".repeat(900)}${"\t".repeat(3_000)}`;
+    expect(cellsOf(text)?.[0]).toHaveLength(1);
+    expect(paste("/constraints/0/rhs", text)).toMatchObject({
+      refused: expect.stringContaining("901 rows and 2,703,901 cells"),
+    });
+  });
+
+  it("does not write over a limit's table", () => {
+    const model = mix();
+    model.constraints = [{ id: "supply", linear: {}, op: "<=", rhs: { $table: "supply" } }];
+    expect(paste("/constraints/0/op", "<=\t5", model)).toMatchObject({
+      refused: expect.stringContaining("the limit of supply is a table"),
+    });
+  });
+});
+
+describe("a block pasted into the goal", () => {
+  it("takes a row or a column", () => {
+    const edits = [set("/objective/linear", { chairs: 1, tables: 2 })];
+    expect(paste("/objective/linear/chairs", "1\t2")).toEqual({
+      label: "paste 2 cells into the goal",
+      edits,
+    });
+    expect(paste("/objective/linear/chairs", "1\n2")).toMatchObject({ edits });
+    expect(paste("/objective/linear/tables", "1\n2")).toMatchObject({
+      refused: expect.stringContaining("only 1 column fits"),
+    });
+    expect(paste("/objective/linear/chairs", "1\t2\n3\t4")).toMatchObject({
+      refused: expect.stringContaining("one row or one column"),
+    });
+  });
+});
+
+describe("a block pasted into the decisions", () => {
+  it("renames with the uses, sets bounds and kinds, and adds rows", () => {
+    expect(
+      paste(
+        "/variables/0/id",
+        "tables\tInteger (whole numbers)\t1\t5\nchairs\t\t\t\nlamps\tbinary\t\t",
+      ),
+    ).toEqual({
+      label: "paste 12 cells into the decisions",
+      edits: [
+        set("/variables/0/id", "tables"),
+        set("/variables/1/id", "chairs"),
+        set("/objective/linear", { tables: 45 }),
+        set("/constraints/0/linear", { tables: 5, chairs: 20 }),
+        set("/constraints/1/linear", { tables: 10 }),
+        set("/variables/0/type", "integer"),
+        set("/variables/0/lower", 1),
+        set("/variables/0/upper", 5),
+        { edit: "remove_path", path: "/variables/1/lower" },
+        { edit: "remove_path", path: "/variables/1/upper" },
+        set("/variables/-", { id: "lamps", type: "binary" }),
+      ],
+    });
+  });
+
+  it("is refused when two decisions would share a name, and a coefficient is never lost", () => {
+    const model = mix();
+    model.variables = ["a", "b", "c"].map((id) => ({ id, type: "continuous" }));
+    model.objective = { sense: "maximize", linear: { a: 1, b: 2, c: 3 } };
+    model.constraints = [];
+    expect(paste("/variables/0/id", "b\nc", model)).toMatchObject({
+      refused: expect.stringContaining("two decisions would have the name c"),
+    });
+    expect(paste("/variables/2/id", "d\na", model)).toMatchObject({
+      refused: expect.stringContaining("the name a,"),
+    });
+    // Typed one at a time, what is under a name in use stays there.
+    const names = new Map([
+      [0, "b"],
+      [1, "c"],
+    ]);
+    expect(renameDecisions(model, names)).toEqual([
+      set("/variables/0/id", "b"),
+      set("/variables/1/id", "c"),
+    ]);
+    // Nor is a coefficient written over that names no decision yet.
+    model.objective = { sense: "maximize", linear: { a: 1, z: 2 } };
+    expect(renameDecisions(model, new Map([[0, "z"]]))).toEqual([set("/variables/0/id", "z")]);
+    expect(paste("/variables/0/id", "z\nd", model)).toMatchObject({
+      refused: expect.stringContaining("the numbers of a could not follow it to the name z"),
+    });
+    // A name given twice by mistake and then corrected takes nothing from the other decision.
+    model.variables = ["b", "b"].map((id) => ({ id, type: "continuous" }));
+    model.objective = { sense: "maximize", linear: { a: 1, b: 2 } };
+    expect(renameDecisions(model, new Map([[0, "q"]]))).toEqual([set("/variables/0/id", "q")]);
+  });
+
+  it("is refused past the last column, and leaves other fields to themselves", () => {
+    expect(paste("/variables/0/lower", "1\t2\t3")).toMatchObject({
+      refused: expect.stringContaining("lower bound and upper bound"),
+    });
+    expect(paste("/solver/time_limit", "1\t2")).toBeNull();
+  });
+});

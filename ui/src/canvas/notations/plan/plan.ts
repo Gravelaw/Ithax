@@ -200,15 +200,16 @@ export function limitText(limit: LinearConstraint, model: Model = {}): string {
   return `${each}${side} ${op} ${amountText(model, limit.rhs)}`;
 }
 
-/** `<prefix>_<n>`, `n` one more than the highest of any id of that form in the list. */
-function nextName(list: unknown, prefix: string): string {
+/** The names a list's new rows get: `<prefix>_<n>`, `n` counting on from the highest of any id
+ * of that form in the list. */
+function newNames(list: unknown, prefix: string): (past: number) => string {
   let highest = 0;
   for (const { item } of rows<{ id?: unknown }>(list)) {
     const found =
       typeof item.id === "string" ? new RegExp(`^${prefix}_(\\d+)$`).exec(item.id) : null;
     if (found) highest = Math.max(highest, Number(found[1]));
   }
-  return `${prefix}_${highest + 1}`;
+  return (past) => `${prefix}_${highest + 1 + past}`;
 }
 
 /** Appends to a list, or writes the list whole when the model has none. */
@@ -220,21 +221,22 @@ function append(model: Model, key: string, value: unknown): Edit[] {
 
 /** A new decision starts at 0, since most amounts cannot be negative (issue 1020). The format's
  * own default stays "no lower bound", so a saved model keeps its answer. */
+export function newDecisions(model: Model): (past: number) => Variable {
+  const name = newNames(model.variables, "decision");
+  return (past) => ({ id: name(past), type: "continuous", lower: 0 });
+}
+
+export function newLimits(model: Model): (past: number) => LinearConstraint {
+  const name = newNames(model.constraints, "limit");
+  return (past) => ({ id: name(past), linear: {}, op: "<=", rhs: 0 });
+}
+
 export function addDecision(model: Model): Edit[] {
-  return append(model, "variables", {
-    id: nextName(model.variables, "decision"),
-    type: "continuous",
-    lower: 0,
-  });
+  return append(model, "variables", newDecisions(model)(0));
 }
 
 export function addLimit(model: Model): Edit[] {
-  return append(model, "constraints", {
-    id: nextName(model.constraints, "limit"),
-    linear: {},
-    op: "<=",
-    rhs: 0,
-  });
+  return append(model, "constraints", newLimits(model)(0));
 }
 
 function valueAtPath(model: Model, path: string): unknown {
@@ -375,26 +377,80 @@ export function references(model: Model): Reference[] {
   return found;
 }
 
+/** Every name with a coefficient in the goal or a limit, a decision's or not. */
+function coefficientNames(model: Model): Set<string> {
+  const holders = [model.objective, ...constraintsOf(model).map(({ item }) => item)];
+  const keys = holders.flatMap((holder) => Object.keys(linearOf(holder)));
+  return new Set(keys.flatMap((key) => [key, EXPANDED.exec(key)?.[1] ?? key]));
+}
+
 /**
  * Renames decision `index` to `text`, and its uses in the goal and the limits (coefficients,
  * expanded names and terms) in the same batch, unless another decision has that name (the
  * service reports it).
  */
 export function renameDecision(model: Model, index: number, text: string): Edit[] | null {
+  const edits = renameDecisions(model, new Map([[index, text]]));
+  return edits.length === 0 ? null : edits;
+}
+
+/**
+ * The new name of each decision whose uses follow it to its name in `names`, and those of
+ * `held`, whose uses cannot: the new name has coefficients that stay where they are. Nor do
+ * uses follow to a name that two decisions would have, or from one that two have.
+ */
+export function followers(model: Model, names: ReadonlyMap<number, string>) {
   const variables = Array.isArray(model.variables) ? model.variables : [];
-  const variable = variables[index];
-  if (!isPlain(variable) || variable.id === text) return null;
-  const edits: Edit[] = [{ edit: "set_path", path: `/variables/${index}/id`, value: text }];
-  const from = variable.id;
-  const taken = variables.some((other, at) => at !== index && isPlain(other) && other.id === text);
-  if (typeof from !== "string" || taken) return edits;
-  const uses = references(model).filter((use) => use.decision === from);
-  // A holder's coefficients are written whole, with each key naming it renamed in place.
+  const nameAt = (item: unknown, at: number) => names.get(at) ?? (isPlain(item) ? item.id : null);
+  const before = tally(variables.map((item) => (isPlain(item) ? item.id : null)));
+  const after = tally(variables.map(nameAt));
+  const to = new Map<string, string>();
+  const held = new Map<string, string>();
+  for (const [index, name] of names) {
+    const variable = variables[index];
+    if (!isPlain(variable) || typeof variable.id !== "string" || variable.id === name) continue;
+    if (before.get(variable.id) === 1 && after.get(name) === 1) to.set(variable.id, name);
+  }
+  // A name whose coefficients stay where they are is not written over: those that would move
+  // onto it stay too, and so on along a chain of names.
+  const used = coefficientNames(model);
+  const uses = new Set(references(model).map((use) => use.decision));
+  let kept = true;
+  while (kept) {
+    kept = false;
+    for (const [old, name] of to) {
+      if (!used.has(name) || to.has(name)) continue;
+      kept = to.delete(old);
+      if (uses.has(old)) held.set(old, name);
+    }
+  }
+  return { to, held };
+}
+
+/** How many times each of `values` is there. */
+function tally(values: unknown[]): Map<unknown, number> {
+  const count = new Map<unknown, number>();
+  for (const value of values) count.set(value, (count.get(value) ?? 0) + 1);
+  return count;
+}
+
+/** The same for each decision in `names`, by its place, all at once: two may change names. */
+export function renameDecisions(model: Model, names: ReadonlyMap<number, string>): Edit[] {
+  const variables = Array.isArray(model.variables) ? model.variables : [];
+  const { to } = followers(model, names);
+  const edits: Edit[] = [];
+  for (const [index, name] of names) {
+    const variable = variables[index];
+    if (!isPlain(variable) || variable.id === name) continue;
+    edits.push({ edit: "set_path", path: `/variables/${index}/id`, value: name });
+  }
+  const uses = references(model).filter((use) => to.has(use.decision));
+  // A holder's coefficients are written whole, with each key naming one renamed in place.
   const renamed = new Map<string, Map<string, string>>();
   for (const use of uses) {
     if (use.kind !== "linear") continue;
     const keys = renamed.get(use.holder) ?? new Map<string, string>();
-    keys.set(use.key, `${text}${use.members}`);
+    keys.set(use.key, `${to.get(use.decision)}${use.members}`);
     renamed.set(use.holder, keys);
   }
   for (const [holder, keys] of renamed) {
@@ -412,7 +468,7 @@ export function renameDecision(model: Model, index: number, text: string): Edit[
       edits.push({
         edit: "set_path",
         path: `${use.holder}/terms/${use.term}/variable`,
-        value: text,
+        value: to.get(use.decision),
       });
     }
   }

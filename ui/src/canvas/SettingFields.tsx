@@ -321,6 +321,11 @@ export function CommitInput({
         if (!beside?.contains(event.relatedTarget)) commit();
       }}
       onKeyDown={onKeyDown}
+      onPaste={(event) => {
+        // A block of cells that the table around the box has taken (issue 822): what was typed
+        // before must not be committed over the cell pasted here.
+        if (event.defaultPrevented) setText(value);
+      }}
     />
   );
 }

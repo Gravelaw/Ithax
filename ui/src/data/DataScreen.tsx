@@ -65,6 +65,7 @@ import {
   TIME_UNITS,
   valueAt,
 } from "../canvas/model";
+import { notationOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { sameValue } from "../canvas/review";
 import { FieldIssues } from "../canvas/SettingFields";
@@ -249,6 +250,8 @@ function DataParts({
   onDone: () => void;
 }) {
   const { busy: acting, act, read } = useRequestOrder();
+  // A plan holds no distribution, so nothing is fitted for it (issue 822).
+  const isPlan = notationOf(model.domain).canvas === "plan";
   // "Your numbers" gave way to this screen: the focus goes to what it asks for.
   const asked = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -667,8 +670,19 @@ function DataParts({
             onChange={chooseUnreadAs}
           />
         )}
+        {isPlan ? (
+          <p>
+            A plan's numbers go in its tables: copy the cells in your spreadsheet and paste them
+            into the plan.{" "}
+            <button type="button" className="link" onClick={onDone}>
+              Go to the model
+            </button>
+          </p>
+        ) : null}
         {file === null ? (
-          <p className="muted">Import a file to see its columns and fit a distribution to one.</p>
+          <p className="muted">
+            Import a file to see its columns{isPlan ? "" : " and fit a distribution to one"}.
+          </p>
         ) : (
           <>
             <h2 className="title mono" id="file-heading">
@@ -676,6 +690,7 @@ function DataParts({
             </h2>
             <Columns
               file={file}
+              fits={!isPlan}
               chosen={chosenColumn}
               busy={acting}
               onChoose={setColumn}
@@ -755,58 +770,63 @@ function DataParts({
           </>
         )}
       </section>
-      <Pane
-        name="data-fit"
-        side="right"
-        called="the fit pane"
-        collapses={false}
-        as="section"
-        className="fit-panel"
-        aria-labelledby="fit-heading"
-        title={
-          <h2 className="heading" id="fit-heading">
-            {chosenColumn === null ? "Fit a distribution" : `Fit a distribution to ${chosenColumn}`}
-          </h2>
-        }
-      >
-        <button
-          type="button"
-          className="secondary"
-          aria-disabled={acting || file === null || chosenColumn === null || undefined}
-          onClick={() => {
-            if (!acting && file !== null && chosenColumn !== null) runFit(file, chosenColumn);
-          }}
+      {isPlan ? null : (
+        <Pane
+          name="data-fit"
+          side="right"
+          called="the fit pane"
+          collapses={false}
+          as="section"
+          className="fit-panel"
+          aria-labelledby="fit-heading"
+          title={
+            <h2 className="heading" id="fit-heading">
+              {chosenColumn === null
+                ? "Fit a distribution"
+                : `Fit a distribution to ${chosenColumn}`}
+            </h2>
+          }
         >
-          Fit a distribution
-        </button>
-        {file !== null && chosenColumn === null ? (
-          <p className="hint">Choose a column of numbers in the table first.</p>
-        ) : null}
-        {chosen?.evenly_rising === true ? (
-          <p className="id-warning">
-            <span className="mono">{chosen.name}</span> looks like an id: its whole numbers rise by
-            the same step from row to row. A distribution of ids says nothing about the process.
-          </p>
-        ) : null}
-        {shownFit !== null && file !== null ? (
-          <FitResult
-            key={`${shownFit.file} ${shownFit.column}`}
-            fit={shownFit}
-            model={model}
-            issues={issues}
-            readOnly={readOnly}
-            writes={writes}
-            types={types}
-            fitting={acting}
-            onUnit={(unit) => refitIn(file, shownFit.column, unit)}
-            filling={filling}
-            onDone={onDone}
-          />
-        ) : null}
-        <button type="button" className="link" onClick={onDone}>
-          {filling === null ? "Go to the model" : "Back to your numbers"}
-        </button>
-      </Pane>
+          <button
+            type="button"
+            className="secondary"
+            aria-disabled={acting || file === null || chosenColumn === null || undefined}
+            onClick={() => {
+              if (!acting && file !== null && chosenColumn !== null) runFit(file, chosenColumn);
+            }}
+          >
+            Fit a distribution
+          </button>
+          {file !== null && chosenColumn === null ? (
+            <p className="hint">Choose a column of numbers in the table first.</p>
+          ) : null}
+          {chosen?.evenly_rising === true ? (
+            <p className="id-warning">
+              <span className="mono">{chosen.name}</span> looks like an id: its whole numbers rise
+              by the same step from row to row. A distribution of ids says nothing about the
+              process.
+            </p>
+          ) : null}
+          {shownFit !== null && file !== null ? (
+            <FitResult
+              key={`${shownFit.file} ${shownFit.column}`}
+              fit={shownFit}
+              model={model}
+              issues={issues}
+              readOnly={readOnly}
+              writes={writes}
+              types={types}
+              fitting={acting}
+              onUnit={(unit) => refitIn(file, shownFit.column, unit)}
+              filling={filling}
+              onDone={onDone}
+            />
+          ) : null}
+          <button type="button" className="link" onClick={onDone}>
+            {filling === null ? "Go to the model" : "Back to your numbers"}
+          </button>
+        </Pane>
+      )}
       <Presence>
         {removing !== null ? (
           <RemoveDialog name={removing} onCancel={() => setRemoving(null)} onRemove={remove} />
@@ -1014,12 +1034,15 @@ function RemoveDialog({
 
 function Columns({
   file,
+  fits,
   chosen,
   busy,
   onChoose,
   onUnit,
 }: {
   file: DataFile;
+  /** Whether a column can be chosen for the fit; a plan has none. */
+  fits: boolean;
   chosen: string | null;
   busy: boolean;
   onChoose: (name: string) => void;
@@ -1035,7 +1058,7 @@ function Columns({
         <table className="data-table columns-table" aria-labelledby={`${group}-heading`}>
           <thead>
             <tr>
-              <th scope="col">Fit</th>
+              {fits ? <th scope="col">Fit</th> : null}
               <th scope="col">Column</th>
               <th scope="col">Type</th>
               <th scope="col">Unit</th>
@@ -1045,20 +1068,22 @@ function Columns({
             {file.columns.map((item) => (
               <tr
                 key={item.name}
-                data-selected={item.name === chosen}
+                data-selected={fits && item.name === chosen}
                 onClick={(event) => {
-                  if (!(event.target instanceof HTMLSelectElement)) onChoose(item.name);
+                  if (fits && !(event.target instanceof HTMLSelectElement)) onChoose(item.name);
                 }}
               >
-                <td>
-                  <input
-                    type="radio"
-                    name={group}
-                    aria-label={`Fit ${item.name}`}
-                    checked={item.name === chosen}
-                    onChange={() => onChoose(item.name)}
-                  />
-                </td>
+                {fits ? (
+                  <td>
+                    <input
+                      type="radio"
+                      name={group}
+                      aria-label={`Fit ${item.name}`}
+                      checked={item.name === chosen}
+                      onChange={() => onChoose(item.name)}
+                    />
+                  </td>
+                ) : null}
                 <th scope="row" className="mono">
                   {item.name}
                 </th>
