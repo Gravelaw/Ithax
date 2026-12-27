@@ -14,6 +14,7 @@ import { lackingParts } from "../../../issues/routingWords";
 import { useLessonFor } from "../../../learn/LearnContext";
 import { stepAt } from "../../../learn/lesson";
 import { StepCard } from "../../../learn/StepCard";
+import { NumbersLink } from "../../../numbers/NumbersLink";
 import { LastAnswerCard } from "../../AnswerCard";
 import { ModelFrame, type ModelWrites } from "../../ModelFrame";
 import { components, issueParameter, issueSetting, issuesByPlace } from "../../model";
@@ -172,6 +173,7 @@ export function FleetScreen({
       )}
       tools={({ state: now }) => (
         <>
+          <NumbersLink {...{ client, project, model, onGo }} />
           <RunButton state={now} onRun={run} />
           <RunOptions model={model} where={where} />
         </>

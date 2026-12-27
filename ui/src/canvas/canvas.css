@@ -68,6 +68,14 @@
   font-weight: 400;
 }
 
+/* A narrow window, or large text: the pictures alone, whose buttons keep their names, so that the
+   bar takes no line more from the drawing. */
+@container window (max-width: 64rem) {
+  .canvas-tools .tool > span {
+    display: none;
+  }
+}
+
 .secondary:disabled,
 .danger:disabled {
   background: var(--color-surface-alt);

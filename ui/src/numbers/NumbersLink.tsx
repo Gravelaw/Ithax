@@ -1,6 +1,7 @@
 /**
  * "Your numbers" in the Model screen's top bar (spec 3 "Screens", Your numbers; issue 599), while
- * the model holds every place that the inputs of its template name.
+ * the model holds every place that the inputs of its template name. A narrow window, or large
+ * text, shows its picture alone, so that the bar takes no line more from the drawing.
  */
 import { ListNumbersIcon } from "@phosphor-icons/react";
 import type { ApiClient } from "../api/client";
@@ -29,10 +30,12 @@ export function NumbersLink({
     <button
       type="button"
       className="secondary tool"
+      aria-label={SCREEN_WORDS.numbers}
+      title={SCREEN_WORDS.numbers}
       onClick={() => onGo({ screen: "numbers", projectId: project.id })}
     >
       <ListNumbersIcon aria-hidden="true" size={16} />
-      {SCREEN_WORDS.numbers}
+      <span>{SCREEN_WORDS.numbers}</span>
     </button>
   );
 }

@@ -118,7 +118,7 @@ export function ModelTools({
           onClick={act}
         >
           <Glyph aria-hidden="true" size={16} />
-          {word}
+          <span>{word}</span>
         </button>
       ))}
       {children}

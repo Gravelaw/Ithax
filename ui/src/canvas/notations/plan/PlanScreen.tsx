@@ -203,9 +203,9 @@ export function PlanScreen({
       redo={redo}
       keys
     >
+      <NumbersLink {...{ client, project, model, onGo }} />
       <RunButton state={state} onRun={run} />
       <RunOptions model={model} where={where} />
-      <NumbersLink {...{ client, project, model, onGo }} />
     </ModelTools>
   );
 

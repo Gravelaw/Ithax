@@ -1211,6 +1211,7 @@ export function GraphCanvas({
       redo={redo}
       keys
     >
+      <NumbersLink {...{ client, project, model, onGo }} />
       <RunButton
         state={state}
         {...(chosen === undefined ? {} : { what: runsText(model, chosen) })}
@@ -1219,7 +1220,6 @@ export function GraphCanvas({
       <RunOptions {...choice}>
         {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
       </RunOptions>
-      <NumbersLink {...{ client, project, model, onGo }} />
     </ModelTools>
   );
 
