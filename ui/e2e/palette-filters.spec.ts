@@ -23,7 +23,7 @@ test("the palette filters by text and by kind, and sorts", async ({ page, servic
   // By kind, the design system's groups.
   await expect(palette(page).locator(".palette-group")).toHaveText(["Flow", "Work", "Resources"]);
   await page.getByLabel("Kind").selectOption({ label: "Resources" });
-  await expect(items(page)).toHaveText(["Resource pool", "Schedule", "Failure"]);
+  await expect(items(page)).toHaveText(["Resource pool", "Schedule", "Opening hours", "Failure"]);
   // Text, read in descriptions too: a schedule's description speaks of pools.
   await page.getByRole("searchbox", { name: "Filter blocks" }).fill("pool");
   await expect(items(page)).toHaveText(["Resource pool", "Schedule"]);
