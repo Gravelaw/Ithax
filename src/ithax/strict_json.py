@@ -273,7 +273,10 @@ def read_json(raw: bytes, *, unique_keys: bool = False) -> object:
     parser's limit."""
     try:
         document = parse_json(raw.decode("utf-8-sig"), unique_keys=unique_keys)
-        encode_json(document)
+        # Not ``encode_json``: indented, a small and deep document takes gigabytes (#825).
+        if too_deep(document, MAX_JSON_DEPTH):
+            raise ValueError
+        json_text(document, compact=True).encode("utf-8")
     except (ValueError, RecursionError):
         raise UnreadableJSON("not a JSON document the product can write back") from None
     return document
