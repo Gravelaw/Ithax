@@ -16,9 +16,9 @@ import {
   experiments,
   parameterNames,
   parameterOf,
-  parameters,
   pointer,
   readNumber,
+  searchedBy,
 } from "../canvas/model";
 import { isDeterministic, notationOf } from "../canvas/notations/registry";
 import { hasOwn, own, record, setOwn } from "../canvas/own";
@@ -438,11 +438,50 @@ export function searchPlan(
   };
 }
 
-/** The parameters a search can vary: those with both a `min` and a `max` (spec 1). */
-export function searchable(model: Model): string[] {
-  return parameters(model)
-    .filter(([, parameter]) => parameter.min !== undefined && parameter.max !== undefined)
-    .map(([name]) => name);
+/**
+ * Keeps the search and takes the parameters it changes out of the options (issue 824): what is
+ * left of each is what the search finds the best setting for. Options that are then the same are
+ * one, and one alone that sets nothing is the model as written, which needs none.
+ */
+export function searchOptionsPlan(experimentId: string): ModelPlan {
+  return (model) => {
+    const experiment = experimentIn(model, experimentId);
+    const searched = searchedBy(model, experiment);
+    const scenarios = scenariosOf(experiment);
+    if (!scenarios.some(({ set }) => searched.some((name) => hasOwn(set, name)))) return null;
+    const left = scenarios.map(({ id, set }) => {
+      const rest = record<unknown>();
+      for (const [name, value] of Object.entries(set)) {
+        if (!searched.includes(name)) setOwn(rest, name, value);
+      }
+      return { id, set: rest };
+    });
+    const isSame = (one: Scenario, other: Scenario) => {
+      const names = Object.keys(one.set);
+      return (
+        names.length === Object.keys(other.set).length &&
+        names.every(
+          (name) => hasOwn(other.set, name) && sameSetting(one.set[name], other.set[name]),
+        )
+      );
+    };
+    const first = left.filter((one, at) => left.findIndex((other) => isSame(one, other)) === at);
+    const [only] = first;
+    const isOne = first.length === 1 && only !== undefined && Object.keys(only.set).length === 0;
+    const kept = isOne ? [] : first;
+    const changed = kept.filter((one) =>
+      scenarios.some(
+        ({ id, set }) => id === one.id && Object.keys(set).length !== Object.keys(one.set).length,
+      ),
+    );
+    return [
+      ...setAgain(experimentId, changed),
+      ...removal(
+        experimentId,
+        left.filter((one) => !kept.includes(one)),
+      ),
+    ];
+  };
 }
 
 /**

@@ -32,7 +32,7 @@ from ithax.findings import (
     find,
     n_required,
 )
-from ithax.findings.rules import _Units, key_metrics
+from ithax.findings.rules import _cannot_tell_apart, _Units, key_metrics
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.validation import load_issues
@@ -914,6 +914,21 @@ def search_finding(summary: dict[str, Any], run: Run) -> Finding:
     return found[0]
 
 
+#: What a search adds where a limit alone kept a better setting from being the answer (#824).
+RULED_OUT = (
+    " A better value of the average wait at till, 0.0191 s, came from tills = 5, which breaks a "
+    "limit: the busy share at till must be at least 35%, and there it was 14.9%."
+)
+
+
+def without_ruled_out(run: Run) -> Run:
+    """The run with every trial that a limit ruled out as one that keeps the limits, not
+    confirmed."""
+    for item in run[0]["search"]["candidates"]:
+        item["feasible"] = True
+    return run
+
+
 def test_optimization_result_of_a_search() -> None:
     run = read_run("optimization_result_fires")
     summary = run[0]
@@ -924,7 +939,8 @@ def test_optimization_result_of_a_search() -> None:
         "component": None,
         "scenario": "default",
         "text": "Best found: tills = 2. The average wait at till improved from 262 s to "
-        "14.6 s. It is clearly better than the next best setting tried.",
+        "14.6 s. It is clearly better than the next best setting that keeps the limits."
+        + RULED_OUT,
         "evidence": {
             "status": "feasible",
             "best": {"tills": 2},
@@ -937,7 +953,7 @@ def test_optimization_result_of_a_search() -> None:
 
 
 def test_a_search_whose_best_cannot_be_told_from_the_runner_up_says_so() -> None:
-    run = read_run("optimization_result_fires")
+    run = without_ruled_out(read_run("optimization_result_fires"))
     run[0]["search"]["separated"] = False
     assert search_finding(run[0], run).text.endswith(
         "The next best setting tried cannot be told apart from it yet."
@@ -945,17 +961,17 @@ def test_a_search_whose_best_cannot_be_told_from_the_runner_up_says_so() -> None
 
 
 def test_a_search_with_no_runner_up_says_nothing_of_one() -> None:
-    run = read_run("optimization_result_fires")
+    run = without_ruled_out(read_run("optimization_result_fires"))
     run[0]["search"]["candidates"][0]["feasible"] = False
     run[0]["search"]["separated"] = False
     assert search_finding(run[0], run).text == (
-        "Best found: tills = 2. The starting values break a constraint; the average wait at till "
+        "Best found: tills = 2. The starting values break a limit; the average wait at till "
         "went from 262 s to 14.6 s."
     )
 
 
 def test_a_search_whose_starting_values_are_best() -> None:
-    run = read_run("optimization_result_fires")
+    run = without_ruled_out(read_run("optimization_result_fires"))
     search = run[0]["search"]
     search["best"]["set"] = dict(search["candidates"][0]["set"])
     search["objective"]["after"] = search["objective"]["before"]
@@ -967,6 +983,67 @@ def test_a_search_whose_starting_values_are_best() -> None:
     )
 
 
+def test_a_search_names_the_limit_that_the_starting_values_break() -> None:
+    """AJRN-3 (#824): the limit, its value and what was reached, not only that one is broken."""
+    run = without_ruled_out(read_run("optimization_result_fires"))
+    start = run[0]["search"]["candidates"][0]
+    start["feasible"] = False
+    start["metrics"]["till.utilization"]["mean"] = 0.3
+    assert search_finding(run[0], run).text == (
+        "Best found: tills = 2. The starting values break a limit; the average wait at till went "
+        "from 262 s to 14.6 s. The busy share at till must be at least 35%, and the starting "
+        "values gave 30%."
+    )
+    run[0]["search"]["status"] = "infeasible"
+    # A limit missed by less than is shown never reads as kept, and one with no value says so.
+    start["metrics"]["till.utilization"]["mean"] = 0.34999
+    assert search_finding(run[0], run).text.endswith(
+        "The busy share at till must be at least 35%, and the starting values gave just under that."
+    )
+    start["metrics"]["till.utilization"]["mean"] = None
+    assert search_finding(run[0], run).text.endswith("the starting values gave no value.")
+
+
+def test_a_better_value_that_may_be_chance_is_not_called_better() -> None:
+    """Review of #824: the ruled-out setting ran fewer replications than the best."""
+    run = read_run("optimization_result_fires")
+    for item in run[0]["search"]["candidates"][2:]:
+        item["metrics"]["till.wait.mean"].update({"mean": 14.0, "half_width": 3.0})
+    assert "better value" not in search_finding(run[0], run).text
+
+
+def test_a_search_in_an_option_says_what_the_option_had() -> None:
+    summary, model = read_run("optimization_result_fires")
+    summary["searches"] = {"default": summary.pop("search")}
+    text = next(i.text for i in find(summary, model) if i.rule == "optimization_result")
+    assert text.startswith("Best found: tills = 2, from the option's tills = 1. The average wait")
+
+
+def test_a_search_whose_start_only_a_limit_keeps_best_says_so() -> None:
+    run = read_run("optimization_result_fires")
+    search = run[0]["search"]
+    search["best"]["set"] = dict(search["candidates"][0]["set"])
+    search["objective"]["after"] = search["objective"]["before"]
+    search["candidates"][1]["feasible"] = False
+    assert search_finding(run[0], run).text == (
+        "Best found: the starting values, tills = 1. No setting tried that keeps the limits "
+        "improved the average wait at till, which is 262 s." + RULED_OUT
+    )
+
+
+def test_options_whose_values_the_search_replaced_are_named_as_best_found() -> None:
+    """#824: "two" ran with the 4 its search found, so no sentence calls that option two."""
+    summary, model = read_run("not_enough_runs_scenarios")
+    unseparated(summary, "till.wait.mean", 40.0)
+    pair = summary["differences"][0]
+    earlier, later = pair["against"], pair["scenario"]
+    replaced = {"best": {"set": {"tills": 4}}, "candidates": [{"set": {"tills": 2}}]}
+    kept = {"best": {"set": {"tills": 2}}, "candidates": [{"set": {"tills": 2}}]}
+    searched = {"searches": {earlier: kept, later: replaced}}
+    (found,) = _cannot_tell_apart(searched, pair, summary["scenarios"], model, DEFAULT_THRESHOLDS)
+    assert found.text.startswith(f"{earlier} and {later} (best found) cannot be told apart on ")
+
+
 def test_an_infeasible_search() -> None:
     run = read_run("optimization_result_fires")
     search = run[0]["search"]
@@ -975,7 +1052,7 @@ def test_an_infeasible_search() -> None:
     found = search_finding(run[0], run)
     assert found.severity == "warning"
     assert found.text == (
-        "No setting tried meets every constraint. With the starting values, tills = 1, "
+        "No setting tried keeps every limit. With the starting values, tills = 1, "
         "the average wait at till is 262 s."
     )
 
@@ -1040,7 +1117,7 @@ def test_a_sampled_search_says_its_best_is_of_the_settings_tried_not_proven(meth
     """#85 (M5-23): Optuna and pymoo's NSGA-II (#401) sample the settings, with no proof
     that a better one is not left untried, so the finding says its best is the best of
     those tried."""
-    run = read_run("optimization_result_fires")
+    run = without_ruled_out(read_run("optimization_result_fires"))
     run[0]["search"].update({"method": method, "tried": 12})
     assert search_finding(run[0], run).text == (
         "Best found: tills = 2. The average wait at till improved from 262 s to "
@@ -1055,7 +1132,7 @@ def test_an_infeasible_optuna_search_says_how_many_were_tried() -> None:
     search.update({"method": "optuna", "tried": 12, "status": "infeasible"})
     search["best"]["set"] = dict(search["candidates"][0]["set"])
     assert search_finding(run[0], run).text == (
-        "No setting tried meets every constraint. With the starting values, tills = 1, "
+        "No setting tried keeps every limit. With the starting values, tills = 1, "
         "the average wait at till is 262 s. 12 settings were tried, not every one."
     )
 

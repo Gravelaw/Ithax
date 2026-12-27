@@ -882,7 +882,18 @@ def _not_enough_runs(
     return [Finding("not_enough_runs", "warning", None, scenario, text, evidence)]
 
 
+def _option_name(summary: Mapping[str, Any], scenario: str) -> str:
+    """A scenario as a sentence names it (#824): one whose search ended at other values than it
+    started from is what the search found, not the option as it was written, and says so
+    (``optionName`` of the interface)."""
+    search = summary.get("searches", {}).get(scenario)
+    if search is None or search["best"]["set"] == search["candidates"][0]["set"]:
+        return scenario
+    return f"{scenario} (best found)"
+
+
 def _cannot_tell_apart(
+    summary: Mapping[str, Any],
     pair: Mapping[str, Any],
     scenarios: Mapping[str, Mapping[str, Any]],
     model: Model,
@@ -907,7 +918,8 @@ def _cannot_tell_apart(
     if not listed:
         return []
     phrases = _listed([metric_phrase(name) for name in listed])
-    text = f"{earlier} and {later} cannot be told apart on {phrases} yet."
+    one, other = (_option_name(summary, name) for name in (earlier, later))
+    text = f"{one} and {other} cannot be told apart on {phrases} yet."
     evidence: dict[str, JsonValue] = {"scenarios": [earlier, later]}
     evidence.update({name: dict(pair["metrics"][name]) for name in listed})
     return [Finding("not_enough_runs", "warning", None, later, text, evidence)]
@@ -1089,14 +1101,12 @@ def _search_result(
     model: Model,
     units: _Units,
 ) -> list[Finding]:
-    metric = search["objective"]["metric"]
-    phrase = metric_phrase(metric)  # as Results names it (#419)
+    metric = search["objective"]["metric"]  # in words as Results names it (#419)
     before, after = search["objective"]["before"], search["objective"]["after"]
     candidates = search["candidates"]
     unit = candidates[0]["metrics"][metric]["unit"]
     best = search["best"]["set"]
     settings = _settings_text(best, model)
-    start, end = (units.text(metric, value, unit) for value in (before, after))
     evidence: dict[str, JsonValue] = {
         "status": search["status"],
         "best": dict(best),
@@ -1105,43 +1115,66 @@ def _search_result(
         "after": after,
         "separated": search["separated"],
     }
+    baseline = candidates[0]
     if search["status"] == "infeasible":
         text = (
-            f"No setting tried meets every constraint. With the starting values, {settings}, "
-            f"{phrase} is {start}.{_sampled_text(search, infeasible=True)}"
+            f"No setting tried keeps every limit. With the starting values, {settings}, "
+            f"{metric_phrase(metric)} is {units.text(metric, before, unit)}."
+            f"{_broken_text(baseline, model, units)}"
+            f"{_sampled_text(search, infeasible=True)}"
         )
         return [Finding("optimization_result", "warning", None, scenario, text, evidence)]
-    baseline = candidates[0]
-    if best == baseline["set"]:
-        text = (
-            f"Best found: the starting values, {settings}. No setting tried improved {phrase}, "
-            f"which is {start}."
-        )
-    else:
-        sense = _search_sense(summary, model)
-        better = (
-            before is not None
-            and after is not None
-            and (after < before if sense == "minimize" else after > before)
-        )
-        if not baseline["feasible"]:
-            text = (
-                f"Best found: {settings}. The starting values break a constraint; {phrase} went "
-                f"from {start} to {end}."
-            )
-        else:
-            verb = "improved" if better else "went"
-            text = (
-                f"Best found: {settings}. {phrase[0].upper()}{phrase[1:]} {verb} from "
-                f"{start} to {end}."
-            )
-    if "front" in search:
+    is_front = "front" in search
+    ruled_out = "" if is_front else _ruled_out_text(search, summary, model, units)
+    text = _found_text(search, summary, model, units, is_limited=ruled_out != "")
+    if is_front:
         text += _front_text(search, model)
         evidence["front"] = [dict(point["set"]) for point in search["front"]]
     else:
-        text += _runner_up_text(search, best, summary, model)
+        runner_up = _runner_up_text(search, best, summary, model)
+        if ruled_out:  # better ones were tried, and broke a limit
+            runner_up = runner_up.replace("setting tried", "setting that keeps the limits")
+        text += runner_up + ruled_out
     text += _sampled_text(search, infeasible=False)
     return [Finding("optimization_result", "info", None, scenario, text, evidence)]
+
+
+def _found_text(
+    search: Mapping[str, Any],
+    summary: Mapping[str, Any],
+    model: Model,
+    units: _Units,
+    *,
+    is_limited: bool,
+) -> str:
+    """The best setting found and what it did to the objective, from the starting values.
+    ``is_limited``: a better one was tried that breaks a limit."""
+    metric = search["objective"]["metric"]
+    phrase = metric_phrase(metric)
+    before, after = search["objective"]["before"], search["objective"]["after"]
+    baseline = search["candidates"][0]
+    unit = baseline["metrics"][metric]["unit"]
+    start, end = (units.text(metric, value, unit) for value in (before, after))
+    settings = _settings_text(search["best"]["set"], model)
+    if "searches" in summary and search["best"]["set"] != baseline["set"]:
+        settings += f", from the option's {_settings_text(baseline['set'], model)}"
+    if search["best"]["set"] == baseline["set"]:
+        tried = "No setting tried that keeps the limits" if is_limited else "No setting tried"
+        return (
+            f"Best found: the starting values, {settings}. {tried} improved {phrase}, "
+            f"which is {start}."
+        )
+    if not baseline["feasible"]:
+        return (
+            f"Best found: {settings}. The starting values break a limit; {phrase} went "
+            f"from {start} to {end}.{_broken_text(baseline, model, units)}"
+        )
+    is_less = _search_sense(summary, model) == "minimize"
+    better = (
+        before is not None and after is not None and (after < before if is_less else after > before)
+    )
+    verb = "improved" if better else "went"
+    return f"Best found: {settings}. {phrase[0].upper()}{phrase[1:]} {verb} from {start} to {end}."
 
 
 def _front_text(search: Mapping[str, Any], model: Model) -> str:
@@ -1155,6 +1188,72 @@ def _front_text(search: Mapping[str, Any], model: Model) -> str:
         f" The trade-off front holds {held} that no other setting tried beats in every "
         f"objective: {_listed(named)}; this one is its best in "
         f"{metric_phrase(search['objective']['metric'])}. {search['front_basis']}"
+    )
+
+
+def _broken_limits(
+    candidate: Mapping[str, Any], model: Model, units: _Units
+) -> list[tuple[str, str]]:
+    """Each limit a setting breaks, with its value, and what the setting reached (#824)."""
+    metrics = candidate["metrics"]
+    found = []
+    for limit in model.constraints:
+        entry = metrics.get(limit.metric, {})
+        reached, unit = entry.get("mean"), entry.get("unit", "")
+        value = limit.value
+        value = float(value.magnitude if isinstance(value, Quantity) else value)
+        is_least = limit.op == ">="
+        if reached is not None and (reached >= value if is_least else reached <= value):
+            continue
+        asked = units.text(limit.metric, value, unit)
+        given = "no value" if reached is None else units.text(limit.metric, reached, unit)
+        if asked == given:  # the same once rounded
+            given = f"just {'under' if is_least else 'over'} that"
+        side = "at least" if is_least else "at most"
+        found.append((f"{metric_phrase(limit.metric)} must be {side} {asked}", given))
+    return found
+
+
+def _broken_text(baseline: Mapping[str, Any], model: Model, units: _Units) -> str:
+    """The limits the starting values break: which, their values and what was reached."""
+    return "".join(
+        f" {rule[0].upper()}{rule[1:]}, and the starting values gave {reached}."
+        for rule, reached in _broken_limits(baseline, model, units)
+    )
+
+
+def _ruled_out_text(
+    search: Mapping[str, Any], summary: Mapping[str, Any], model: Model, units: _Units
+) -> str:
+    """The setting with the best objective of those tried, where a limit alone kept it from
+    being the answer (#824): without this sentence the answer reads as the best there is."""
+    metric, after = search["objective"]["metric"], search["objective"]["after"]
+    sign = 1 if _search_sense(summary, model) == "minimize" else -1
+    values = [
+        (sign * mean, at)
+        for at, candidate in enumerate(search["candidates"])
+        if at > 0
+        and not candidate["feasible"]
+        and (mean := candidate["metrics"].get(metric, {}).get("mean")) is not None
+    ]
+    if after is None or not values:
+        return ""
+    value, at = min(values)
+    candidate = search["candidates"][at]
+    measured = [candidate] + [
+        item for item in search["candidates"] if item["set"] == search["best"]["set"]
+    ]
+    chance = sum(item["metrics"][metric]["half_width"] or 0.0 for item in measured)
+    if value + chance >= sign * after:  # no better, or perhaps by chance alone
+        return ""
+    broken = _broken_limits(candidate, model, units)
+    if not broken:
+        return ""
+    rules = "; ".join(f"{rule}, and there it was {reached}" for rule, reached in broken)
+    shown = units.text(metric, sign * value, candidate["metrics"][metric]["unit"])
+    return (
+        f" A better value of {metric_phrase(metric)}, {shown}, came from "
+        f"{_settings_text(candidate['set'], model)}, which breaks a limit: {rules}."
     )
 
 
@@ -1463,5 +1562,5 @@ def find(
             found += _the_busiest(scenario, metrics, model, thresholds)
         found += _not_enough_runs(scenario, metrics, model, thresholds, units)
     for pair in summary["differences"]:
-        found += _cannot_tell_apart(pair, scenarios, model, thresholds)
+        found += _cannot_tell_apart(summary, pair, scenarios, model, thresholds)
     return found

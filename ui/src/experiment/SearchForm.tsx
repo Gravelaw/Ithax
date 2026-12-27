@@ -26,6 +26,7 @@ import {
   type SearchDraft,
   searchedInScenarios,
   searchMissing,
+  tickedNames,
 } from "./searchForm";
 
 type Metrics = readonly (readonly [string, string])[];
@@ -280,7 +281,7 @@ function Ranges({
   onChange: (name: string, range: Partial<Range>) => void;
   experiment: Experiment;
 }) {
-  const { scenarios, names } = searchedInScenarios(model, experiment, draft);
+  const { scenarios, names } = searchedInScenarios(experiment, tickedNames(model, draft));
   const ranges = rangesOf(model, draft);
   const busy = useBusy();
   const { id: rangesId, ...said } = invalid("ranges");
@@ -332,8 +333,8 @@ function Ranges({
       {scenarios.length === 0 ? null : (
         <p className="hint">
           {scenarios.length === 1 ? "Scenario" : "Scenarios"} {scenarios.join(", ")}{" "}
-          {scenarios.length === 1 ? "sets" : "set"} {names.join(", ")}, which the search changes: it
-          tries its own values there.
+          {scenarios.length === 1 ? "sets" : "set"} {names.join(", ")}, which the search changes.
+          Once this is saved, choose between comparing the options and searching.
         </p>
       )}
     </fieldset>

@@ -31,6 +31,8 @@ import {
 import {
   experiments,
   parameterOf,
+  searchable,
+  searchedBy,
   shown,
   splitQuantity,
   TIME_UNITS,
@@ -76,7 +78,7 @@ import {
   scenarioColumns,
   scenariosOf,
   scenarioValuePlan,
-  searchable,
+  searchOptionsPlan,
   searchPlan,
   selectionNote,
   setFieldPlan,
@@ -85,6 +87,63 @@ import {
 import { AddForm, NameInput } from "./Names";
 import { RunCount } from "./RunCount";
 import { GoalForm, SearchForm } from "./SearchForm";
+import { searchedInScenarios } from "./searchForm";
+
+/**
+ * The question where an option sets a parameter that the search changes too (issue 824): a run
+ * would replace the option's value with the best it finds, so "2 doctors" and "3 doctors" would
+ * both show 4. One button keeps the options as they are, the other keeps the search.
+ */
+function SearchedOptions({
+  found: { scenarios, names },
+  off,
+  onChoose,
+  experimentId,
+}: {
+  found: ReturnType<typeof searchedInScenarios>;
+  off: ReturnType<typeof lock>;
+  onChoose: (label: string, plan: ModelPlan) => void;
+  experimentId: string;
+}) {
+  if (scenarios.length === 0) return null;
+  const isOne = scenarios.length === 1;
+  return (
+    <div className="not-written">
+      <p>
+        {isOne ? "Scenario" : "Scenarios"} {scenarios.join(", ")} {isOne ? "sets" : "set"}{" "}
+        {names.join(", ")}, which the search changes too: a run would replace{" "}
+        {isOne ? "its value" : "their values"} with the best it finds. Do you want to compare your
+        options, or search? Comparing turns the search off and keeps the goal and the limits.
+        Searching takes {names.join(", ")} out of the scenarios.
+      </p>
+      <span className="button-row">
+        <button
+          type="button"
+          className="secondary small-button"
+          {...off}
+          onClick={() =>
+            onChoose(
+              "compare the options, without the search",
+              searchPlan(experimentId, [], undefined),
+            )
+          }
+        >
+          Compare my options
+        </button>
+        <button
+          type="button"
+          className="secondary small-button"
+          {...off}
+          onClick={() =>
+            onChoose(`leave ${names.join(", ")} to the search`, searchOptionsPlan(experimentId))
+          }
+        >
+          Search
+        </button>
+      </span>
+    </div>
+  );
+}
 
 /** The issues at `path` or inside it. */
 export function issuesAt(issues: readonly Issue[], path: string): Issue[] {
@@ -769,6 +828,19 @@ function Scenarios({
           </button>
         </div>
       ) : null}
+      <SearchedOptions
+        found={searchedInScenarios(experiment, renamed ? searchedBy(model, experiment) : [])}
+        off={{ ...lock(readOnly, busy) }}
+        onChoose={(label, plan) => {
+          const answer = change(label, plan);
+          if (answer === false) return;
+          void answer.then((result) => {
+            // The question goes once it is answered (WCAG 2.4.3).
+            if (result?.kind === "ok") heading.current?.focus();
+          });
+        }}
+        experimentId={experiment.id}
+      />
       {scenarios.length > 0 && written.length === 0 ? (
         <div className="not-written">
           <p>

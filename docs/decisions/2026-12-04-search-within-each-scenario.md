@@ -41,3 +41,24 @@ a search variable) would add an M18 code from E540 to E549.
 ## Dependencies added
 
 None.
+
+### Amendment, 2026-12-27 (#824, M21c)
+
+Reading (reversible). A user who added options of 2 and 3 doctors to a template that has a search
+read a table headed "two" and "three" in which both ran with 4. What the engine does stays: the
+scenario's values are where its search starts, so a file gives the same numbers as before. What
+changes is that nobody meets it unasked or unnamed:
+
+- **The Study screen asks**, where a scenario sets a parameter that the search changes: "Compare my
+  options" takes the `search` out of the experiment; "Search" takes the searched parameters out of
+  the scenarios, and removes those that are then the same as another, or as the model as written.
+  Each is one undo step. A run started without an answer still runs, as this record says.
+- **"Try a change" compares**: an option for a searched parameter turns the search off in the same
+  step, and the form says so before it is added.
+- **Results never head a column with an option whose value was replaced**: it is named
+  "two (best found)" in every table, chart, sentence and report, and each finding names the
+  value replaced. The names come from `searches`, so a run from before this has them too. `summary.json`,
+  the tables and the CSV files keep the scenario's id.
+
+Holding an option's value fixed and searching the other parameters only was considered. It would
+change the numbers of files that load today, and would leave nothing to search in the case above.

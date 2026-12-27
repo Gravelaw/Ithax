@@ -17,6 +17,7 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ApiClient, ApiResult } from "../api/client";
+import { withNamedRows } from "../api/optionNames";
 import {
   type ChainMember,
   FINAL_STATES,
@@ -65,6 +66,7 @@ import {
   isSimulation,
   kindOf,
   partialText,
+  replacedText,
   type Scenario,
   type Search,
   scenariosOf,
@@ -338,6 +340,9 @@ function Shown({
   const [isComparing, setIsComparing] = useState(false);
   const compare = useRef<HTMLButtonElement>(null);
   const { summary, findings, issues } = body;
+  // For the tables alone: the project's session is shared by the client that the app gave.
+  const tables = useMemo(() => withNamedRows(client, summary), [client, summary]);
+  const replaced = replacedText(summary);
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
   const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
@@ -359,14 +364,14 @@ function Shown({
   useEffect(() => {
     if (!isSimulated) return;
     let open = true;
-    reading.current = client.getTable(rid, "replications");
+    reading.current = tables.getTable(rid, "replications");
     void reading.current.then((result) => {
       if (open) setRepeats(result);
     });
     return () => {
       open = false;
     };
-  }, [client, rid, isSimulated]);
+  }, [tables, rid, isSimulated]);
   const replications = repeats?.kind === "ok" ? repeats.data : null;
 
   /** One export at a time; a press meanwhile is not taken, and says so. */
@@ -391,7 +396,7 @@ function Shown({
       const { resultsPdf } = await import("./exportPdf");
       const isColourBlindSafe = settings.interface.colour_blind_charts;
       const result = await resultsPdf({
-        ...{ client, run, body, isColourBlindSafe },
+        ...{ client: tables, run, body, isColourBlindSafe },
         repeats: reading.current,
       });
       if (result.kind === "ok") {
@@ -532,7 +537,11 @@ function Shown({
       {plan !== null ? <RoutesFound plan={plan} /> : null}
       {kind === "answer" && plan === null ? <Answer summary={summary} /> : null}
       {isSimulated ? (
-        <StatesOverTime {...{ client, rid, summary, replications }} isReady={repeats !== null} />
+        <StatesOverTime
+          client={tables}
+          {...{ rid, summary, replications }}
+          isReady={repeats !== null}
+        />
       ) : null}
       {kind === "optimization" ? (
         <Plans
@@ -545,6 +554,7 @@ function Shown({
         <Searches client={client} project={project} searches={searches} />
       ) : null}
       <Bars scenarios={scenarios} units={units} />
+      {replaced !== null ? <p className="chart-caption">{replaced}</p> : null}
       {scenarios.length > 0 ? (
         <KeyNumbers scenarios={scenarios} differences={differences} units={units} />
       ) : null}
@@ -553,7 +563,7 @@ function Shown({
       {isSimulated ? (
         <>
           <OverTimeValues
-            client={client}
+            client={tables}
             rid={rid}
             summary={summary}
             replications={replications}
@@ -569,7 +579,7 @@ function Shown({
           )}
           {replications !== null ? (
             <RepeatRuns
-              client={client}
+              client={tables}
               rid={rid}
               rows={replications}
               summary={summary}

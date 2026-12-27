@@ -694,3 +694,19 @@ export function isRequired(setting: SettingDescription, params: Record<string, u
   const when = setting.required_when;
   return when !== undefined && params[when[0]] === when[1];
 }
+
+/** The parameters a search can vary: those with both a `min` and a `max` (spec 1). */
+export function searchable(model: Model): string[] {
+  return parameters(model)
+    .filter(([, parameter]) => parameter.min !== undefined && parameter.max !== undefined)
+    .map(([name]) => name);
+}
+
+/** The parameters that the search of `experiment` changes: those it names, else every one it can
+ * (spec 1 "Experiments"); none without a search. */
+export function searchedBy(model: Model, experiment: Experiment | undefined): string[] {
+  const search = own<{ variables?: unknown }>(experiment, "search");
+  if (search === undefined) return [];
+  if (!Array.isArray(search?.variables)) return searchable(model);
+  return search.variables.filter((name): name is string => typeof name === "string");
+}

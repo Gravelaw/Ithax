@@ -1,5 +1,7 @@
 /** What the PDF says was modelled, and its inputs (issue 270). */
+
 import { describe, expect, it } from "vitest";
+import { withOptionNames } from "../api/optionNames";
 import type { Model, Summary } from "../api/types";
 import { lineSummary, optionsSummary, planSummary } from "../test/runs";
 import type { Block } from "./pdf";
@@ -118,6 +120,20 @@ describe("what was modelled", () => {
     const lines = texts(inputBlocks(many, false));
     expect(lines).toContain("o8 | weld_time 60 in SI units (the model has 1.8 min)");
     expect(lines.some((line) => line.startsWith("o7 |"))).toBe(false);
+  });
+
+  it("keeps what was typed of an option whose other values its search changed (issue 824)", () => {
+    const summary = optionsSummary();
+    const search = { best: { set: { tills: 4 } }, candidates: [{ set: { tills: 2 } }] };
+    const { summary: named } = withOptionNames({
+      summary: { ...summary, searches: { faster: search } },
+      findings: [],
+      issues: [],
+    });
+    expect(Object.fromEntries(modelledRows(ran(named)))).toMatchObject({
+      "Option faster (best found)":
+        "weld_time 1.5 min (the model has 1.8 min), tills 4 in SI units",
+    });
   });
 });
 

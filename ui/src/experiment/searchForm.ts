@@ -273,13 +273,16 @@ export function addSearchPlan(experimentId: string, draft: SearchDraft): ModelPl
   };
 }
 
-/** The scenarios of `experiment` that set a parameter the search changes, and those names. */
+/** The parameters that the ticked ranges of a draft let a search change. */
+export const tickedNames = (model: Model, draft: SearchDraft): string[] =>
+  tickedOf(model, draft).map(([name]) => name);
+
+/** The scenarios of `experiment` that set a parameter of `ticked`, which a search changes, and
+ * those names. */
 export function searchedInScenarios(
-  model: Model,
   experiment: Experiment,
-  draft: SearchDraft,
+  ticked: readonly string[],
 ): { scenarios: string[]; names: string[] } {
-  const ticked = tickedOf(model, draft).map(([name]) => name);
   const found = scenariosOf(experiment).filter(({ set }) =>
     ticked.some((name) => hasOwn(set, name)),
   );

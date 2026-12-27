@@ -2,6 +2,7 @@
  * What a run was asked to do, for the PDF report (issue 270): the box "What was modelled" of its
  * first page, and its inputs, from the model as the run read it (`GET /v1/runs/{rid}/model`).
  */
+import { asWritten, replacedIn } from "../api/optionNames";
 import type { Model, Summary } from "../api/types";
 import { expressionText } from "../canvas/expression";
 import { components, experiments, parameters, paramOf, typeName, words } from "../canvas/model";
@@ -105,8 +106,7 @@ export function modelledRows({ summary, model, experiment }: Ran): string[][] {
 /** What option `id` changes of the model: "tills 2 (the model has 1)". */
 function changesText(ran: Ran, id: string): string {
   const before = new Map(parameters(ran.model));
-  const { set, isTyped } = setOf(ran, id);
-  const changes = Object.entries(set).map(([name, value]) => {
+  const changes = setOf(ran, id).map(([name, value, isTyped]) => {
     const held = before.get(name)?.value;
     const was = held === undefined ? "" : ` (the model has ${inputText(held)})`;
     const unit = isTyped || !isNumber(value) ? "" : " in SI units";
@@ -115,19 +115,29 @@ function changesText(ran: Ran, id: string): string {
   return changes.length === 0 ? "the model as it is" : changes.join(", ");
 }
 
-/** What option `id` sets, as it was typed in the experiment; else the summary's, in SI units. */
+/** What option `id` sets, as it was typed in the experiment, with what its search put in the place
+ * of a value (issue 824); else all of the summary's. The last of each says if it was typed: the
+ * summary's are in SI units. */
 function setOf(
   { summary, model, experiment }: Ran,
   id: string,
-): { set: Record<string, unknown>; isTyped: boolean } {
+): (readonly [name: string, value: unknown, isTyped: boolean])[] {
   const held = experiments(model).find((each) => each.id === experiment)?.scenarios;
   const listed: unknown[] = Array.isArray(held) ? held : [];
-  const typed = listed.find((item) => isPlain(item) && item.id === id);
+  const typed = listed.find((item) => isPlain(item) && item.id === asWritten(id));
   const told = isPlain(summary.scenarios) ? summary.scenarios[id] : null;
-  for (const found of [typed, told]) {
-    if (isPlain(found) && isPlain(found.set)) return { set: found.set, isTyped: found === typed };
+  if (!isPlain(typed) || !isPlain(typed.set)) {
+    const set = isPlain(told) && isPlain(told.set) ? told.set : {};
+    return Object.entries(set).map(([name, value]) => [name, value, false]);
   }
-  return { set: {}, isTyped: true };
+  const found = replacedIn(summary).find(({ option }) => option === asWritten(id))?.values ?? [];
+  const kept = Object.entries(typed.set).filter(
+    ([name]) => !found.some((each) => each.name === name),
+  );
+  return [
+    ...kept.map(([name, value]) => [name, value, true] as const),
+    ...found.map(({ name, to }) => [name, to, false] as const),
+  ];
 }
 
 /** The report's inputs, on a page of their own. */

@@ -16,17 +16,21 @@
  * 4. `set_scenario` adding the option, its id made from the name typed (an identifier:
  *    lower case, other characters as `_`), never one already taken or `default`.
  *
- * A field already linked to a parameter adds only the scenarios.
+ * A field already linked to a parameter adds only the scenarios. Where the experiment's search
+ * changes that parameter, the batch turns the search off too, which the form says before it is
+ * sent (issue 824): the option's value would otherwise be replaced by the best one found.
  */
 import type { Edit, Model } from "../api/types";
 import { identifier } from "./identifiers";
 import {
   components,
+  experimentEntries,
   experiments,
   parameterNames,
   parameterOf,
   paramOf,
   readNumber,
+  searchedBy,
   settingEdit,
   valueAt,
 } from "./model";
@@ -47,6 +51,12 @@ export interface TryPlan {
   tried: string;
 }
 
+/** Whether the search of `experiment` would replace the value tried of `value`, a field's. */
+export function isSearched(model: Model, experiment: string | null, value: unknown): boolean {
+  const held = experiments(model).find((item) => item.id === experiment);
+  return searchedBy(model, held).includes(paramOf(value) ?? "");
+}
+
 /** The batch of "Try a change", from the model shown; `null` sends nothing. */
 export function tryChangeEdits(model: Model, plan: TryPlan): Edit[] | null {
   const component = components(model).find((item) => item.id === plan.component);
@@ -64,6 +74,10 @@ export function tryChangeEdits(model: Model, plan: TryPlan): Edit[] | null {
     );
     edits.push({ edit: "set_parameter", id: parameter, value: current, type: plan.kind });
     edits.push(settingEdit(component, plan.segments, { $param: parameter }));
+  }
+  if (isSearched(model, plan.experiment, current)) {
+    const at = experimentEntries(model).indexOf(experiment);
+    edits.push({ edit: "remove_path", path: `/experiments/${at}/search` });
   }
   const held = parameterOf(model, parameter);
   const type = held === undefined ? plan.kind : held.type;
