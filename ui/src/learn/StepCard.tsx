@@ -13,7 +13,7 @@
  * model) and opens the Run monitor. The right choice is not shown here.
  */
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosphor-icons/react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Model, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
@@ -183,9 +183,10 @@ export function StepCard({
       (!made && learning.firstModel !== null && isOwnVersion(learning.firstModel, model)));
   const waits = isRunIt && !answered ? RUN_FIRST : null;
   const next = useRef<HTMLButtonElement>(null);
-  // The button that ran the model goes when the answer comes; the focus goes on to Next.
+  // The button that ran the model goes when the answer comes; the focus goes on to Next, before
+  // the answer is painted, so that no key falls between the two.
   const pressed = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!answered || !pressed.current) return;
     pressed.current = false;
     if (document.activeElement === document.body) next.current?.focus();
