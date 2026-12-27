@@ -9,6 +9,7 @@ import { readNumber } from "../../model";
 import { sameValue } from "../../review";
 import {
   constraintsOf,
+  followers,
   linearOf,
   newDecisions,
   newLimits,
@@ -24,8 +25,9 @@ export function cellsOf(clipboard: string): string[][] | null {
   const lines = clipboard.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
   const rows = lines.map((line) => line.split("\t").map((cell) => cell.trim()));
   if (rows.length === 1 && rows[0]?.length === 1) return null;
+  if (tooLarge(rows)) return rows;
   // Rows of unequal length are filled up, as the spreadsheet showed them.
-  const width = rows.reduce((widest, row) => Math.max(widest, row.length), 0);
+  const width = widthOf(rows);
   return rows.map((row) => [...row, ...Array<string>(width - row.length).fill("")]);
 }
 
@@ -51,6 +53,11 @@ const OPS: ReadonlyMap<string, string> = new Map([
 const MOST_ROWS = 1_000;
 const MOST_CELLS = 50_000;
 
+const widthOf = (rows: string[][]) => rows.reduce((most, row) => Math.max(most, row.length), 0);
+
+const tooLarge = (rows: string[][]) =>
+  rows.length > MOST_ROWS || rows.length * widthOf(rows) > MOST_CELLS;
+
 /** What a paste does: its edits and the name of its undo step, or why it does nothing. */
 export type Paste = { label: string; edits: Edit[] } | { refused: string };
 
@@ -68,8 +75,8 @@ function tooWide(width: number, left: string[]): Paste {
 /** Pastes `cells` with their top left at `path`, the field that has the focus. */
 export function pasteEdits(model: Model, path: string, cells: string[][]): Paste | null {
   const [, list, ...rest] = path.split("/");
-  const size = cells.length * (cells[0]?.length ?? 0);
-  if (cells.length > MOST_ROWS || size > MOST_CELLS) {
+  if (tooLarge(cells)) {
+    const size = cells.length * widthOf(cells);
     return {
       refused: `Nothing was pasted: the block has ${plural(cells.length, "row")} and ${plural(size, "cell")}, and one paste takes at most ${counted(MOST_ROWS)} rows and ${counted(MOST_CELLS)} cells. Paste it in parts.`,
     };
@@ -191,6 +198,11 @@ function pasteDecisions(model: Model, row: number, field: string[], cells: strin
   if (twice !== null) {
     return {
       refused: `Nothing was pasted: two decisions would have the name ${twice}, and their numbers in the goal and the limits could not be told apart.`,
+    };
+  }
+  for (const [old, name] of followers(model, names).held) {
+    return {
+      refused: `Nothing was pasted: the numbers of ${old} could not follow it to the name ${name}, which has numbers of its own in the goal or the limits.`,
     };
   }
   return {

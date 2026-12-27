@@ -394,30 +394,55 @@ export function renameDecision(model: Model, index: number, text: string): Edit[
   return edits.length === 0 ? null : edits;
 }
 
-/** The same for each decision in `names`, by its place, all at once: two may change names. */
-export function renameDecisions(model: Model, names: ReadonlyMap<number, string>): Edit[] {
+/**
+ * The new name of each decision whose uses follow it to its name in `names`, and those of
+ * `held`, whose uses cannot: the new name has coefficients that stay where they are. Nor do
+ * uses follow to a name that two decisions would have, or from one that two have.
+ */
+export function followers(model: Model, names: ReadonlyMap<number, string>) {
   const variables = Array.isArray(model.variables) ? model.variables : [];
   const nameAt = (item: unknown, at: number) => names.get(at) ?? (isPlain(item) ? item.id : null);
-  const after = variables.map(nameAt);
-  const edits: Edit[] = [];
-  // The new name of each decision whose uses follow it.
+  const before = tally(variables.map((item) => (isPlain(item) ? item.id : null)));
+  const after = tally(variables.map(nameAt));
   const to = new Map<string, string>();
+  const held = new Map<string, string>();
   for (const [index, name] of names) {
     const variable = variables[index];
-    if (!isPlain(variable) || variable.id === name) continue;
-    edits.push({ edit: "set_path", path: `/variables/${index}/id`, value: name });
-    const taken = after.some((other, at) => at !== index && other === name);
-    if (typeof variable.id === "string" && !taken) to.set(variable.id, name);
+    if (!isPlain(variable) || typeof variable.id !== "string" || variable.id === name) continue;
+    if (before.get(variable.id) === 1 && after.get(name) === 1) to.set(variable.id, name);
   }
   // A name whose coefficients stay where they are is not written over: those that would move
   // onto it stay too, and so on along a chain of names.
   const used = coefficientNames(model);
+  const uses = new Set(references(model).map((use) => use.decision));
   let kept = true;
   while (kept) {
     kept = false;
     for (const [old, name] of to) {
-      if (used.has(name) && !to.has(name)) kept = to.delete(old);
+      if (!used.has(name) || to.has(name)) continue;
+      kept = to.delete(old);
+      if (uses.has(old)) held.set(old, name);
     }
+  }
+  return { to, held };
+}
+
+/** How many times each of `values` is there. */
+function tally(values: unknown[]): Map<unknown, number> {
+  const count = new Map<unknown, number>();
+  for (const value of values) count.set(value, (count.get(value) ?? 0) + 1);
+  return count;
+}
+
+/** The same for each decision in `names`, by its place, all at once: two may change names. */
+export function renameDecisions(model: Model, names: ReadonlyMap<number, string>): Edit[] {
+  const variables = Array.isArray(model.variables) ? model.variables : [];
+  const { to } = followers(model, names);
+  const edits: Edit[] = [];
+  for (const [index, name] of names) {
+    const variable = variables[index];
+    if (!isPlain(variable) || variable.id === name) continue;
+    edits.push({ edit: "set_path", path: `/variables/${index}/id`, value: name });
   }
   const uses = references(model).filter((use) => to.has(use.decision));
   // A holder's coefficients are written whole, with each key naming one renamed in place.

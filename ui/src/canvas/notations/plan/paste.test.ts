@@ -116,6 +116,14 @@ describe("a block pasted into the limits", () => {
     });
   });
 
+  it("counts a ragged block before it is filled up", () => {
+    const text = `${"1\n".repeat(900)}${"\t".repeat(3_000)}`;
+    expect(cellsOf(text)?.[0]).toHaveLength(1);
+    expect(paste("/constraints/0/rhs", text)).toMatchObject({
+      refused: expect.stringContaining("901 rows and 2,703,901 cells"),
+    });
+  });
+
   it("does not write over a limit's table", () => {
     const model = mix();
     model.constraints = [{ id: "supply", linear: {}, op: "<=", rhs: { $table: "supply" } }];
@@ -190,6 +198,13 @@ describe("a block pasted into the decisions", () => {
     // Nor is a coefficient written over that names no decision yet.
     model.objective = { sense: "maximize", linear: { a: 1, z: 2 } };
     expect(renameDecisions(model, new Map([[0, "z"]]))).toEqual([set("/variables/0/id", "z")]);
+    expect(paste("/variables/0/id", "z\nd", model)).toMatchObject({
+      refused: expect.stringContaining("the numbers of a could not follow it to the name z"),
+    });
+    // A name given twice by mistake and then corrected takes nothing from the other decision.
+    model.variables = ["b", "b"].map((id) => ({ id, type: "continuous" }));
+    model.objective = { sense: "maximize", linear: { a: 1, b: 2 } };
+    expect(renameDecisions(model, new Map([[0, "q"]]))).toEqual([set("/variables/0/id", "q")]);
   });
 
   it("is refused past the last column, and leaves other fields to themselves", () => {
