@@ -1,7 +1,9 @@
 """The ``routing`` domain on PyVRP: from a model to ``summary.json``
 (``docs/specs/domains/routing.md``; #627)."""
 
+import itertools
 import json
+import math
 import threading
 from pathlib import Path
 from typing import Any
@@ -64,6 +66,27 @@ def test_a_day_is_one_round_worked_out_by_hand(tmp_path: Path) -> None:
     assert 3600 <= bakery["starts_s"] <= 7200
     assert bakery["leaves_s"] == bakery["starts_s"] + 300
     assert found["places"]["school"] == {"type": "stop", "x": -6, "y": 8}
+
+
+def test_a_few_stops_get_the_best_plan_where_one_search_does_not(tmp_path: Path) -> None:
+    """One search keeps to a plan of 49.41, however long it is (#1085). By every plan there is,
+    the best is the cheaper van's round of all four stops, at half the distance and 4 more."""
+    places = {"d0": (14, 12.11), "s1": (19, 2.84), "s2": (20, 2.76), "s0": (20, 1.05)}
+    places |= {"s3": (-17, 5.66), "d1": (-16, -2.64)}
+
+    def stop(name: str, demand: int) -> dict[str, Any]:
+        return part(name, "stop", x=places[name][0], y=places[name][1], demand=demand)
+
+    depots = [part(name, "depot", x=places[name][0], y=places[name][1]) for name in ("d1", "d0")]
+    far = {"end": "d1", "max_distance": 93, "fixed_cost": 4, "distance_cost": 0.5}
+    document = routing(
+        *[stop("s2", 1), part("near", "vehicle", start="d0", capacity=3), stop("s3", 1)],
+        *[depots[0], stop("s0", 0), part("far", "vehicle", start="d0", **far)],
+        *[depots[1], stop("s1", 1)],
+    )
+    found = solved(document, tmp_path)
+    best = sum(math.dist(*leg) for leg in itertools.pairwise(places.values())) / 2 + 4
+    assert found["objective"] == pytest.approx(best)
 
 
 def test_times_that_the_model_does_not_say_are_not_given(tmp_path: Path) -> None:

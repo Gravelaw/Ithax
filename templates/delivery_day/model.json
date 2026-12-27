@@ -1,0 +1,39 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "A day of deliveries",
+    "description": "A bakery delivers trays to six customers with up to three vans of 10 trays each. A van that goes out costs £40 for the day and £1 for each km, drives 30 km in an hour and leaves at 7:00 or later; each delivery takes 10 minutes. The school takes its bread between 7:00 and 7:30, and the cafe between 8:30 and 8:45. Distances are straight lines in km."
+  },
+  "domain": "routing",
+  "components": [
+    {"id": "bakery", "type": "depot", "params": {"x": 0, "y": 0}},
+    {
+      "id": "school",
+      "type": "stop",
+      "params": {"x": -5, "y": 7, "demand": 3, "service": "10 min", "earliest": "7 h", "latest": "7.5 h"}
+    },
+    {
+      "id": "cafe",
+      "type": "stop",
+      "params": {"x": -3, "y": 2, "demand": 2, "service": "10 min", "earliest": "8.5 h", "latest": "8.75 h"}
+    },
+    {"id": "market", "type": "stop", "params": {"x": -1, "y": -8, "demand": 5, "service": "10 min"}},
+    {"id": "hotel", "type": "stop", "params": {"x": 8, "y": 9, "demand": 5, "service": "10 min"}},
+    {"id": "kiosk", "type": "stop", "params": {"x": 2, "y": -3, "demand": 4, "service": "10 min"}},
+    {"id": "office", "type": "stop", "params": {"x": -6, "y": -4, "demand": 3, "service": "10 min"}},
+    {
+      "id": "van",
+      "type": "vehicle",
+      "params": {
+        "start": "bakery",
+        "count": 3,
+        "capacity": 10,
+        "speed": "30 1/h",
+        "earliest": "7 h",
+        "fixed_cost": 40,
+        "distance_cost": 1
+      }
+    }
+  ],
+  "parameters": {}
+}
