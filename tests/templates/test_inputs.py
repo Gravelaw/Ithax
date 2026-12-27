@@ -46,6 +46,13 @@ def inputs_with(change: Callable[[list[Any]], object]) -> list[Any]:
         (lambda inputs: inputs[1].update(help=""), ["/1/help"]),
         (lambda inputs: inputs[1].update(help=None), ["/1/help"]),
         (lambda inputs: inputs[1].update(place=inputs[0]["place"]), ["/1/place"]),
+        # The same number, named by its distribution and by itself.
+        (
+            lambda inputs: inputs[1].update(
+                place={**inputs[0]["place"], "path": "/interarrival/mean"}
+            ),
+            ["/1/place"],
+        ),
     ],
 )
 def test_each_rule_of_the_list(change: Callable[[list[Any]], object], paths: list[str]) -> None:
@@ -96,7 +103,13 @@ def test_a_place_holds_one_number_that_an_edit_sets(
     place: object, tid: str, is_right: bool
 ) -> None:
     inputs = read(tid, "template.json")["inputs"]
-    others = [item for item in inputs if item["place"] != place][:2]
+    # Not another way to name the same number.
+    ident = place.get("id") if isinstance(place, dict) else None
+    others = [
+        item
+        for item in inputs
+        if item["place"] != place and (ident is None or item["place"].get("id") != ident)
+    ][:2]
     assert problems([*others, {"label": f"It is {BLANK}", "place": place}], tid) == (
         [] if is_right else ["/2/place"]
     )

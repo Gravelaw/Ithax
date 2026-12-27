@@ -112,6 +112,17 @@ def _is_one_number(value: object) -> bool:
     return _is_number(value)
 
 
+def _number_place(document: Mapping[str, Any], place: object) -> object:
+    """``place``, a distribution's as its one number's: the same number is one place."""
+    if not isinstance(place, dict) or not _is_place(place) or "path" not in place:
+        return place
+    value = _value(document, place)
+    if not _is_one_number(value) or not isinstance(value, dict):
+        return place
+    (key,) = (key for key in value if key != "dist")
+    return {**place, "path": place["path"] + pointer(key)}
+
+
 def _is_place(place: object) -> bool:
     if not isinstance(place, dict) or not all(isinstance(item, str) for item in place.values()):
         return False
@@ -186,7 +197,7 @@ def input_problems(
     for index, item in enumerate(inputs):
         for path, message, hint in _of_one(item, document, types):
             problems.append(InputProblem(pointer(index) + path, message, hint))
-        place = item.get("place") if isinstance(item, dict) else None
+        place = _number_place(document, item.get("place")) if isinstance(item, dict) else None
         if place is not None and place in places:
             problems.append(
                 InputProblem(

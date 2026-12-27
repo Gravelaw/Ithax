@@ -22,11 +22,10 @@ const NO_ROWS = {} as Parameters<ReturnType<typeof inputCommit>["plan"]>[1];
 
 /** The edits that typing `text` for `input` sends to `model`. */
 function edits(model: Model, original: Model, input: TemplateInput, text: string, unit?: string) {
-  const held = heldAt(model, original, input);
-  const number = held && numberOf(model, held);
-  const typed = typedOf(number?.value);
-  const commit = inputCommit(original, input, text, { ...typed, unit: unit ?? typed.unit });
-  const write = commit.plan(model, NO_ROWS);
+  const write = inputCommit(original, input, unit === undefined ? { text } : { unit }).plan(
+    model,
+    NO_ROWS,
+  );
   return write?.kind === "edits" ? write.edits : write;
 }
 
@@ -52,10 +51,22 @@ describe("the numbers a template asks for", () => {
     const at = { edit: "set_setting", id: "till", path: "/service/mean" };
     expect(edits(model, model, input, "3")).toEqual([{ ...at, value: "3 min" }]);
     expect(edits(model, model, input, "90 seconds")).toEqual([{ ...at, value: "90 s" }]);
-    expect(edits(model, model, input, "1.5", "h")).toEqual([{ ...at, value: "1.5 h" }]);
+    expect(edits(model, model, input, "", "h")).toEqual([{ ...at, value: "1.5 h" }]);
     // Text that is no number goes as typed, for the service to say what is wrong.
     expect(edits(model, model, input, "soon")).toEqual([{ ...at, value: "soon min" }]);
     expect(edits(model, model, input, " ")).toBeNull();
+  });
+
+  it("types a value again in the template's unit after one that was not read", () => {
+    const { model } = read("coffee_shop");
+    const input = setting("till", "/service");
+    const now = structuredClone(model);
+    const till = now.components?.find((each) => each.id === "till");
+    if (till === undefined) throw new Error("no till");
+    till.params = { ...till.params, service: { dist: "exponential", mean: "2 weeks" } };
+    expect(edits(now, model, input, "14")).toEqual([
+      { edit: "set_setting", id: "till", path: "/service/mean", value: "14 min" },
+    ]);
   });
 
   it("writes the parameter that a setting has come to use", () => {
@@ -78,7 +89,7 @@ describe("the numbers a template asks for", () => {
     ]);
     turned.constraints.shift();
     expect(heldAt(turned, model, input)).toBeNull();
-    const commit = inputCommit(model, input, "500", { unit: null, units: [] });
+    const commit = inputCommit(model, input, { text: "500" });
     expect(commit.gone(turned, NO_ROWS)).toBe("It was removed.");
     expect(commit.gone(model, NO_ROWS)).toBeNull();
   });

@@ -249,6 +249,11 @@ function DataParts({
   onDone: () => void;
 }) {
   const { busy: acting, act, read } = useRequestOrder();
+  // "Your numbers" gave way to this screen: the focus goes to what it asks for.
+  const asked = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    asked.current?.focus();
+  }, []);
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [listProblem, setListProblem] = useState<ApiResult<unknown> | null>(null);
   const [problem, setProblem] = useState<FileProblem | null>(null);
@@ -638,7 +643,7 @@ function DataParts({
       </nav>
       <section className="data-main" aria-labelledby="file-heading">
         {filling === null ? null : (
-          <p>
+          <p ref={asked} tabIndex={-1}>
             Import a file with what you measured, fit the column, then press Use it. It fills in:{" "}
             <strong>{filling.label}</strong>
           </p>

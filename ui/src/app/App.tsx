@@ -66,10 +66,10 @@ export function App({ client }: { client: ApiClient }) {
     if (shown.current === "canvas" && route.screen !== "canvas") setBuilt(null);
     shown.current = route.screen;
   }, [route.screen]);
-  // The setting the Data screen is asked to fill for "Your numbers", and whether the Build form
-  // was told that there is a file for one of them.
-  const [filling, setFilling] = useState<Filling | null>(null);
-  const [hasFile, setHasFile] = useState(false);
+  // The setting the Data screen is asked to fill for "Your numbers", and the project that the
+  // Build form was told has a file for one of them.
+  const [filling, setFilling] = useState<{ pid: string; of: Filling } | null>(null);
+  const [hasFile, setHasFile] = useState<string | null>(null);
   useEffect(() => {
     if (route.screen !== "data") setFilling(null);
   }, [route.screen]);
@@ -236,7 +236,7 @@ export function App({ client }: { client: ApiClient }) {
                 run={run}
                 onCreated={(api, made, data) => {
                   exitLesson();
-                  setHasFile(data);
+                  setHasFile(data ? made.id : null);
                   return open(api, made, "numbers");
                 }}
                 onBack={() => go(HOME)}
@@ -260,11 +260,11 @@ export function App({ client }: { client: ApiClient }) {
                   if (next.screen === "canvas") setBuilt(next.projectId);
                   go(next);
                 }}
-                hasFile={hasFile}
+                hasFile={hasFile !== null && hasFile === shownProject?.id}
                 onFill={(next) => {
-                  setHasFile(false);
+                  setHasFile(null);
                   if (next === null || shownProject === null) return;
-                  setFilling(next);
+                  setFilling({ pid: shownProject.id, of: next });
                   go({ screen: "data", projectId: shownProject.id });
                 }}
               />
@@ -275,7 +275,7 @@ export function App({ client }: { client: ApiClient }) {
                 project={shownProject}
                 toolbar={tools}
                 onGo={go}
-                filling={filling}
+                filling={filling !== null && filling.pid === shownProject?.id ? filling.of : null}
               />
             ) : null}
             {route.screen === "experiment" ? (

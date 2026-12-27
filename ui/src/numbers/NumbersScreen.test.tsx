@@ -144,6 +144,53 @@ describe("Your numbers", () => {
     expect(fake.requested("POST", RUNS)).toHaveLength(0);
   });
 
+  it("runs though an older number was not saved, once the one just typed is", async () => {
+    const { fake, service, user, toolbar } = show("coffee_shop");
+    await field(TILLS);
+    fake.answer(`POST ${EDITS}`, errorBody("E180", "It cannot be set."), 400);
+    await user.clear(await field(TILLS));
+    await user.keyboard("2{Enter}");
+    expect((await screen.findAllByText(/It cannot be set/)).length).toBeGreaterThan(0);
+    await settled(toolbar);
+    fake.on(`POST ${EDITS}`, (body) => service.edits(body as Parameters<typeof service.edits>[0]));
+    await user.clear(await field(EVERY));
+    await user.keyboard("3");
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(fake.requested("POST", RUNS)).toHaveLength(1));
+  });
+
+  it("takes a unit picked, and Use my data pressed, right after a number is typed", async () => {
+    const { fake, fill, service, toolbar, user } = show("coffee_shop");
+    await user.clear(await field(EVERY));
+    const release = fake.hold(`POST ${EDITS}`);
+    await user.keyboard("3");
+    await user.selectOptions(screen.getByRole("combobox", { name: `Unit of: ${EVERY}` }), "h");
+    await user.click(screen.getByRole("button", { name: `Use my data for: ${SERVING}` }));
+    expect(fill).toHaveBeenCalledTimes(1);
+    release();
+    await waitFor(() =>
+      expect(service.model.components?.[0]?.params?.interarrival).toEqual({
+        dist: "exponential",
+        mean: "3 h",
+      }),
+    );
+    await settled(toolbar);
+    expect(screen.getByRole("combobox", { name: `Unit of: ${EVERY}` })).toHaveValue("h");
+  });
+
+  it("starts one run however often Run is pressed", async () => {
+    const { fake, user } = show("coffee_shop");
+    await field(EVERY);
+    const release = fake.hold(`POST ${RUNS}`);
+    fake.answer(`POST ${RUNS}`, errorBody("E189", "The disk is full."), 400);
+    const run = screen.getByRole("button", { name: "Run" });
+    await user.click(run);
+    await user.click(run);
+    release();
+    expect(await screen.findByText(/The disk is full/)).toBeVisible();
+    expect(fake.requested("POST", RUNS)).toHaveLength(1);
+  });
+
   it("says what is wrong with a number beside its field, and waits to run", async () => {
     const validate = (model: Model): Issue[] =>
       model.parameters?.tills?.value === 9

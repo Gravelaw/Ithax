@@ -9,7 +9,7 @@ import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useStat
 import type { ApiClient } from "../api/client";
 import type { ComponentType, Model, Project, TemplateBody, TemplateInput } from "../api/types";
 import type { Route } from "../app/router";
-import { lock, useBusy } from "../canvas/busy";
+import { usePicked } from "../canvas/busy";
 import { experimentShown } from "../canvas/ExperimentPicker";
 import { ModelScreen, useSchema } from "../canvas/ModelFrame";
 import { experiments, unitLabel } from "../canvas/model";
@@ -54,6 +54,8 @@ export function NumbersScreen(props: Props) {
           <Waiting className="screen-message" why="It holds the numbers to ask for.">
             Reading the template…
           </Waiting>
+        ) : schema.kind !== "ok" ? (
+          <ServiceProblem result={schema} />
         ) : read?.kind === "ok" && inputs.length > 0 ? (
           <Saving state={state} session={session}>
             <Sheet
@@ -61,7 +63,7 @@ export function NumbersScreen(props: Props) {
               project={project}
               template={read.data}
               inputs={inputs}
-              types={schema.kind === "ok" ? (schema.data["x-component-types"] ?? {}) : {}}
+              types={schema.data["x-component-types"] ?? {}}
               state={state}
               model={model}
               session={session}
@@ -190,20 +192,27 @@ function RunRow({
   }, [session, openModel]);
   const run = useRun(session, project.id, chosen, onGo, null, toFirst);
   // Run is pressed from a field most often, whose number is saved first: the run starts once the
-  // model has been saved and checked, and not when the number could not be saved.
-  const [wanted, setWanted] = useState(false);
+  // model has been saved and checked, and not when that number could not be saved. What was told
+  // before the press does not count.
+  const [wanted, setWanted] = useState<SessionState | null>(null);
   useEffect(() => {
-    if (!wanted) return;
+    if (wanted === null) return;
     if (!state.failing && runBlocked(state)?.pointer === "busy") return;
-    setWanted(false);
-    if (!state.failing && state.refusal === null && state.unsaved.length === 0) run();
+    setWanted(null);
+    const isLost =
+      state.failing ||
+      (state.refusal !== null && state.refusal !== wanted.refusal) ||
+      state.unsaved.some((told) => !wanted.unsaved.includes(told));
+    if (!isLost) run();
   }, [wanted, state, run]);
   return (
     <div className="button-row">
       <RunButton
         state={state}
         onRun={() => {
-          if (runBlocked(session.getState())?.pointer === "busy") setWanted(true);
+          const now = session.getState();
+          if (now.starting) return;
+          if (runBlocked(now)?.pointer === "busy") setWanted(now);
           else run();
         }}
       />
@@ -232,7 +241,6 @@ function Input({
   onFill: (() => void) | null;
 }) {
   const id = useId();
-  const busy = useBusy();
   const held = heldAt(model, original, input);
   const number = held === null ? null : numberOf(model, held);
   // An issue of the place, or of the parameter that it uses.
@@ -242,9 +250,7 @@ function Input({
   );
   const hint = input.help === undefined ? undefined : `${id}-help`;
   const typed = number === null ? null : typedOf(number.value);
-  // The unit picked, until its write is answered.
-  const [picked, setPicked] = useState<string | null>(null);
-  if (picked !== null && !busy) setPicked(null);
+  const [unit, setPicked] = usePicked(typed?.unit ?? "");
 
   let blank: ReactNode = BLANK;
   if (typed !== null) {
@@ -257,17 +263,17 @@ function Input({
           value={typed.text}
           readOnly={state.failing}
           said={saidOf(id, issues, model, hint)}
-          onCommit={(text) => session.commit(inputCommit(original, input, text, typed))}
+          onCommit={(text) => session.commit(inputCommit(original, input, { text }))}
         />
         {typed.unit === null ? null : (
           <select
             aria-label={`Unit of: ${input.label}`}
-            value={picked ?? typed.unit}
-            {...lock(state.failing, busy)}
+            value={unit}
+            disabled={state.failing}
             onChange={({ target: { value: unit } }) => {
-              if (busy) return;
+              // It waits its turn, as a number does that was typed just before.
               setPicked(unit);
-              session.commit(inputCommit(original, input, typed.text, { ...typed, unit }));
+              session.commit(inputCommit(original, input, { unit }));
             }}
           >
             {typed.units.map((unit) => (
@@ -294,10 +300,8 @@ function Input({
             type="button"
             className="secondary small-button"
             aria-label={`Use my data for: ${input.label}`}
-            {...lock(state.failing, busy)}
-            onClick={() => {
-              if (!busy) onFill();
-            }}
+            disabled={state.failing}
+            onClick={onFill}
           >
             <UploadSimpleIcon aria-hidden="true" size={14} />
             Use my data

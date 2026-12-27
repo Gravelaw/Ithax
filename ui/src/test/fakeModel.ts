@@ -368,7 +368,7 @@ export class ModelService {
     };
   }
 
-  private edits(body: { edits: Edit[]; base_revision?: number }) {
+  edits(body: { edits: Edit[]; base_revision?: number }) {
     if (this.unreachable) return "unreachable" as const;
     const stale = this.stale(body.base_revision);
     if (stale) return stale;

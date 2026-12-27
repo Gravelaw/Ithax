@@ -61,8 +61,8 @@ Build mode is a fixed form, not a conversation (spec 4 "Build mode").
 
 ```text
 Home -> Build -> Q1 "What do you want to find out?" -> (Q1b for the optimization answer) -> Q2 "Do you have data?"
-   -> "No, I will estimate" -> Canvas with the template's parameters open -> edit numbers -> Run -> Run monitor -> Results
-   -> "Yes, import a file"  -> Data -> import, map, fit -> Canvas -> Run -> Run monitor -> Results
+   -> "No, I will estimate" -> Your numbers -> edit numbers -> Run -> Run monitor -> Results
+   -> "Yes, import a file"  -> Data -> import, fit, use it -> Your numbers -> Run -> Run monitor -> Results
 ```
 
 | # | Screen | User does | System does | API |
@@ -86,8 +86,8 @@ Notes:
 
 - **Compare options (pending spec 4).** The owner approved a seventh Build answer for "Is option A or B better?" questions (persona walkthrough, business problem 4). Proposed behaviour: the form asks which template is closest to the user's process, opens it, and points to "Try a change" (`canvas-interactions.md`) to add each option as a scenario. Spec 4 "Build mode" lists six answers, so this answer and the coffee shop's audience change from "Students" to "Both" wait for the spec 4 update the owner scheduled after the design review; until then the form shows the six.
 - **Plain words.** The form, the Data screen and Results use everyday words with the technical term on hover (`design-system.md` "Type", Plain words): "how well the pattern fits" for fit score, "repeat runs" for replications.
-- **Build mode never requires a data file** (spec 4). Path B4a reaches a result changing only parameters, which is the spec 4 acceptance row "A Build-mode user without data reaches a completed run changing only parameters".
-- **The data path rejoins the canvas.** After B7b the Data screen offers "Go to the canvas"; the user can import more files first.
+- **Build mode never requires a data file** (spec 4). Path B4a reaches a result changing only the numbers that the template asks for, which is the spec 4 acceptance row "A Build-mode user without data reaches a completed run changing only parameters".
+- **The data path comes back to "Your numbers".** "Use it" goes back there, and so does "Back to your numbers"; the Canvas is one click from it (B8).
 - **Optimization answers** (Product mix, Transport plan, Staff rota) open an optimization model. Its Canvas screen is the variables, objective and constraints form (`canvas-interactions.md`, "The model and the canvas"); Run sends no `experiment_id`; Results shows the variable values, the objective and which constraints are tight (spec 2), with the `optimization_result` finding first.
 - **"How many machines?"** opens a process model whose experiment has a `search` (spec 2 "Simulation-based optimization"); the Run monitor shows the progress messages the service sends, and Results leads with the `optimization_result` finding.
 

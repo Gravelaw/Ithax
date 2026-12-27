@@ -19,7 +19,7 @@ import {
   typedQuantity,
   valueAt,
 } from "../canvas/model";
-import { componentIn, editsWrite } from "../canvas/plans";
+import { componentIn } from "../canvas/plans";
 import type { Commit } from "../canvas/waiting";
 import { GONE_WHY } from "../canvas/waiting";
 import { fieldsText } from "../charts/histogram";
@@ -158,28 +158,36 @@ export function filled(input: TemplateInput, text: string): string {
   return input.label.replace(BLANK, () => text);
 }
 
-/** The change that sets an input to `text`, in `unit` where its number has one. */
-export function inputCommit(
-  original: Model,
-  input: TemplateInput,
-  text: string,
-  { unit, units }: Pick<Typed, "unit" | "units">,
-): Commit {
+/** The text typed for an input, or the unit picked beside the number that it holds. */
+export type Change = { text: string } | { unit: string };
+
+/** The change to an input, made from what the model holds when its turn comes. */
+export function inputCommit(original: Model, input: TemplateInput, change: Change): Commit {
   const now = (model: Model): Held | null => {
     const held = heldAt(model, original, input);
     return held === null ? null : numberOf(model, held);
   };
-  const said = unit === null ? text.trim() : typedQuantity(text, unit, units);
+  // A value whose unit could not be read is typed again in the template's.
+  const usual = typedOf(now(original)?.value);
+  const written = (value: unknown): unknown => {
+    const held = typedOf(value);
+    if ("unit" in change) return held.unit === null ? value : `${held.text} ${change.unit}`;
+    if (typeof value !== "string") return readNumber(change.text);
+    const { unit, units } = held.unit === null ? usual : held;
+    return unit === null ? change.text.trim() : typedQuantity(change.text, unit, units);
+  };
   return {
     field: { place: JSON.stringify(input.place), words: `"${input.label}"` },
-    typed: said,
-    plan: editsWrite(filled(input, said), (model) => {
+    typed: "unit" in change ? change.unit : change.text,
+    plan: (model) => {
       const held = now(model);
-      if (held === null || text.trim() === "") return null;
-      const value = unit !== null || typeof held.value === "string" ? said : readNumber(text);
+      if (held === null || ("text" in change && change.text.trim() === "")) return null;
+      const value = written(held.value);
       const edit = value === held.value ? null : editOf(model, held, value);
-      return edit === null ? null : [edit];
-    }),
+      return edit === null
+        ? null
+        : { kind: "edits", label: filled(input, shown(value)), edits: [edit] };
+    },
     gone: (model) => (now(model) === null ? GONE_WHY : null),
   };
 }
