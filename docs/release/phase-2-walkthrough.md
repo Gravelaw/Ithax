@@ -114,7 +114,7 @@ M18 #253: `sketch` fidelity runs the first five replications of the standard run
 1. Open the folder `sketch` (the coffee shop, `examples/coffee_shop.json`, at sketch fidelity).
 2. **Run**, and at **Done**, **See the results**.
 
-**Expected.** The headline says what the run answers, and a finding "Sketch preview":
+**Expected.** The headline says what the run answers, and "What to watch out for" has "Sketch preview":
 
 > A sketch preview: 5 replications of the 30 asked for, so these numbers are rough. Run at Standard fidelity for the answer.
 
@@ -302,11 +302,11 @@ M19 #256: two shifts of one schedule that overlap are E198.
 
 M19 #257: the finding rule `pool_use` judges a resource pool's utilization, at the Bottleneck threshold in Settings (85% by default).
 
-1. Open the folder `resource-pool`. **Run**, **See the results**. The pools are 75% busy, below the threshold: under Findings no "Pool use", and "Busiest" names the busiest server or pool.
+1. Open the folder `resource-pool`. **Run**, **See the results**. The pools are 75% busy, below the threshold: the headline ends with the busiest server or pool, and Findings has no "Pool use".
 2. Press **Settings** in the left rail. Wait until "Loading the settings…" has gone (until then the fields take no typing, #422). Under "Findings thresholds (proposals)", type `0.7` in **Bottleneck at** and click the heading "Findings thresholds (proposals)". The hint reads "busy 70% of the time".
 3. Press **Results** in the left rail, and wait while it shows "Reading the results…".
 
-**Expected.** Findings now include "Bottleneck" (server_b, 75%) and two "Pool use" findings:
+**Expected.** The headline now says that server_b is the bottleneck (75%), and Findings has two "Pool use" findings:
 
 > pool_a is busy 75% of the time: server_a waits for its units.
 
@@ -364,7 +364,7 @@ M20 #348: nonlinear and mixed-integer nonlinear models (format 0.5), solved by S
 2. Open the folder `hs71`. The Canvas shows four decisions, but the Goal reads "Minimize: no decision has a coefficient yet" and the two limits are blank (#414): the goal and limits are nonlinear expressions in the model file.
 3. **Run**, **See the results**.
 
-**Expected.** "Status: optimal. Goal: 17.01.", x1 = 1, x2 = 4.743, x3 = 3.821, x4 = 1.379, and the footer "Engine: scip 6.3.0" (Hock and Schittkowski problem 71, f* = 17.0140173; `benchmarks/hs71/expected.json`, 4 figures). The Limits table shows "product" and "squares" fully used, with "Room left" of -0.000000795 and -0.0000008478 (#423).
+**Expected.** "Status: optimal. Goal: 17.01.", x1 = 1, x2 = 4.743, x3 = 3.821, x4 = 1.379, and under "Details" in the footer "Engine: scip 6.3.0" (Hock and Schittkowski problem 71, f* = 17.0140173; `benchmarks/hs71/expected.json`, 4 figures). The Limits table shows "product" and "squares" fully used, with "Room left" of -0.000000795 and -0.0000008478 (#423).
 
 **What to look at:** the Canvas for a nonlinear model, and the room left.
 

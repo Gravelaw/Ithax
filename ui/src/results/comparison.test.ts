@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, Summary } from "../api/types";
 import { comparison } from "./comparison";
+import { furtherFindings } from "./report";
 
 type Row = [before: number | null, after: number | null, apart?: boolean, half?: number];
 
@@ -197,6 +198,13 @@ describe("the headline of a comparison", () => {
     expect(comparison(summary, [])).toMatch(
       /^Option new raises the items that gave up waiting at s from .* It also raises the .* at exit /,
     );
+    // The cause is then in the middle, and Findings does not say it again either (issue 595).
+    const cause: Finding = {
+      ...{ rule: "bottleneck", severity: "info", component: "s", scenario: "base" },
+      ...{ text: "s is the bottleneck: busy 90% of the time.", evidence: {} },
+    };
+    expect(comparison(summary, [cause])).toMatch(/, because s is the bottleneck.* It also /);
+    expect(furtherFindings(summary, [cause])).toEqual([]);
   });
 
   it("says what more items finished cost in time, and what they gain", () => {

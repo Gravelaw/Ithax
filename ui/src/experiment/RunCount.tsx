@@ -143,6 +143,34 @@ export function RunCount({
   return <RunCountText {...shown} pace={pace} />;
 }
 
+/** One line on how many runs a plain experiment starts and how long they take. */
+export function RunLength({
+  client,
+  projectId,
+  model,
+  experiment,
+}: {
+  client: ApiClient;
+  projectId: string;
+  model: Model;
+  experiment: Experiment;
+}) {
+  const { settings } = useSettings();
+  const limit = settings.run_time_limit_s;
+  const pace = useRunPace(client, projectId, model, experiment);
+  if (pace === null) return null;
+  const count = runCountOf(model, experiment);
+  const estimate = pace.last === null ? null : estimateSeconds(pace.last, batchesOf(count, null));
+  return (
+    <p className="muted">
+      {countText(count, pace.atOnce)} {estimateText(estimate, pace.changed, null)}
+      {estimate !== null && estimate > limit
+        ? ` That is more than the run time limit of ${quantity(limit, "s")}.`
+        : ""}
+    </p>
+  );
+}
+
 /** How many runs Run starts, and once the pace is known how long they take. */
 export function RunCountText({
   model,
