@@ -509,6 +509,15 @@ test("each repeat run is a dot, and the range narrows to the key number's (issue
   }
 });
 
+/** The blocks that the answer card lies over. */
+const under = (page: Page) =>
+  page.evaluate(() => {
+    const top = document.querySelector(".answer-card")?.getBoundingClientRect().top ?? 0;
+    return [...document.querySelectorAll<HTMLElement>(".react-flow__node")]
+      .filter((node) => node.getBoundingClientRect().bottom > top + 1)
+      .map((node) => node.dataset.id);
+  });
+
 test("the canvas shows the last run on its blocks, and says when the model has changed (issue 269)", async ({
   page,
   service,
@@ -516,7 +525,7 @@ test("the canvas shows the last run on its blocks, and says when the model has c
   await page.setViewportSize({ width: 1440, height: 900 });
   const model = example("examples", "three_machine_line.json");
   const pid = await openProject(page, service, "Marks of a run", model);
-  await expect(page.locator(".after-run")).toHaveCount(0);
+  await expect(page.locator(".answer-card")).toHaveCount(0);
   await run(page);
   await done(page);
   await page.evaluate((hash) => {
@@ -552,8 +561,11 @@ test("the canvas shows the last run on its blocks, and says when the model has c
   await expect(weld).toHaveAccessibleName(
     /in the last run, busy 90.1%, average wait 15.7 min, the bottleneck$/,
   );
-  const bar = page.locator(".after-run");
-  await expect(bar).toContainText("Showing the run of");
+  const bar = page.locator(".answer-card");
+  await expect(bar).toContainText("Run of");
+  // The card gives the headline that Results gives (#1064), clear of every block.
+  const told = await bar.getByRole("heading").innerText();
+  await expect.poll(() => under(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("after-run.png") });
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 
@@ -570,6 +582,8 @@ test("the canvas shows the last run on its blocks, and says when the model has c
   await expect(page.locator(".block-ran")).toHaveCount(0);
   await page.getByRole("button", { name: "Show the last run" }).click();
   await expect(weld.locator(".block-ran")).toBeVisible();
+  await bar.getByRole("button", { name: "See all results" }).click();
+  await expect(page.locator(".headline-card")).toHaveText(told);
 });
 
 test("the report of a model over time has its chart over time (issue 270)", async ({

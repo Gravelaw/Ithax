@@ -46,7 +46,7 @@ async function edit(service: Service, pid: string, edits: unknown[]): Promise<vo
 }
 
 const PANES =
-  ".palette, .side-sheet:not(.closed), .zoom-controls, .canvas-notices > *, .after-run, .problems:not(.problems-none), .react-flow__minimap";
+  ".palette, .side-sheet:not(.closed), .zoom-controls, .canvas-notices > *, .answer-card, .problems:not(.problems-none), .react-flow__minimap";
 
 /** What lies over `item`, and "outside" when part of it is not in the drawing. */
 const over = (item: Locator) =>

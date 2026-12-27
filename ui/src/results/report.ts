@@ -76,12 +76,16 @@ export const NO_FINDINGS_YET = "None are made from numbers that depend on the le
 /** The measures the side panel names first, by the end of their name. */
 export const KEY_MEASURES = [".wait.mean", ".cycle_time.mean", ".throughput", ".queue_length.mean"];
 
-/** The measure a model is about, with its value in the run's first option: the first of the
+/** The measure a model is about, with its value in an option, the run's first at first: the first of the
  * headline's measures it has, else its first; `null` for a plan, whose goal is the headline, and
  * for a run whose numbers depend on its step. */
-export function keyMeasure(summary: Summary): { name: string; text: string } | null {
+export function keyMeasure(
+  summary: Summary,
+  option?: string,
+): { name: string; text: string } | null {
   if (dependsOnStep(summary)) return null;
-  const metrics = scenariosOf(summary)[0]?.metrics ?? [];
+  const options = scenariosOf(summary);
+  const metrics = (options.find(({ id }) => id === option) ?? options[0])?.metrics ?? [];
   const [name, estimate] =
     KEY_MEASURES.map((end) => metrics.find(([each]) => each.endsWith(end))).find(
       (found) => found !== undefined,

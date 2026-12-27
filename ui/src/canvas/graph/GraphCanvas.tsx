@@ -62,7 +62,8 @@ import { expanded, limitsOf } from "../../panes/sizes";
 import { scenariosOf } from "../../results/summary";
 import { useSettings } from "../../settings/SettingsContext";
 import { SETTLE_LIMIT_MS, whenSettled } from "../../theme/motion";
-import { AfterRunBar, type RanMark, ranMarks, ranWords } from "../AfterRun";
+import { type RanMark, ranMarks, ranWords } from "../AfterRun";
+import { AnswerCard } from "../AnswerCard";
 import { lock } from "../busy";
 import type { Carried } from "../carry";
 import { DeleteDialog, deleted } from "../Dialogs";
@@ -333,8 +334,7 @@ export function GraphCanvas({
   );
   const option = options.includes(picked) ? picked : (options[0] ?? "");
   const found = useMemo(() => (last === null ? null : ranMarks(last, option)), [last, option]);
-  const hasRun = graph.hasRunMarks === true && found !== null && found.size > 0;
-  const ran = hasRun && isRunShown ? found : null;
+  const ran = graph.hasRunMarks === true && isRunShown ? found : null;
 
   // The drawing follows the model, the issues, the review marks and the selection.
   useEffect(() => {
@@ -1335,12 +1335,15 @@ export function GraphCanvas({
           </div>
           <div ref={low} className="canvas-low" data-region-of="canvas">
             {fitted ? <Overview glide={glide} /> : null}
-            {hasRun && last !== null ? (
-              <AfterRunBar
+            {last !== null ? (
+              <AnswerCard
                 answer={last}
                 options={options}
                 option={option}
+                hasMarks={graph.hasRunMarks === true && found !== null && found.size > 0}
                 isShown={isRunShown}
+                projectId={project.id}
+                onGo={onGo}
                 onOption={setPicked}
                 onShow={setIsRunShown}
               />

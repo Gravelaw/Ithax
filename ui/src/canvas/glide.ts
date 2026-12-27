@@ -192,11 +192,12 @@ export function useGlide() {
       },
       /**
        * Fits again when something has come over a block, unless the user has moved the view or the
-       * side panel is open: it narrows what else lies over the drawing, and never zooms.
+       * side panel has opened since: it narrows what else lies over the drawing, and never zooms.
        */
       clearOver(canvas: HTMLElement | null) {
         const was = fitted.current;
-        if (canvas === null || was === null || isPanelOpen(canvas) || !isFitted()) return;
+        if (canvas === null || was === null || !isFitted()) return;
+        if (isPanelOpen(canvas) && !was.isBeside) return;
         if (isCovered(blocks(), was.view, roomOf(canvas))) void fitAgain(canvas);
       },
       /** Says which item the side panel shows, `null` for none. */

@@ -271,10 +271,10 @@ Phosphor Icons (`@phosphor-icons/react`, MIT), bundled with the app (`docs/resea
 - **Window:** designed at 1280 × 800 and usable at 1024 × 640. Below 1024 px wide the panes over the drawing have their smallest sizes (below). "1024 px" is 64 rem of the text size, so 200% text at 1280 px is narrow as well (#93, 2026-11-15); the columns of Home, Data, Experiment and Settings then stack (#710). In a window under 768 px, whatever the text size, the screens that change the model say that editing needs a wide window (#845). No style sheet asks a media query for the window's size, since its rem ignores the text-size setting. The top bar's 52 px is its least height: it grows with the text and wraps its tools, so none is clipped.
 - **Dropped files:** a file dropped outside a drop area does nothing, on every screen (#710). A drop area is a file input that covers it while a file is held over it, since the desktop shell's engine gives dropped files to nothing else (#715; `useFileDrop` in `ui/src/app/fileDrop.ts`). The Data screen is one: a dashed `accent` edge and "Drop a CSV, Excel or Parquet file to import it".
 
-The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). A model drawn as a graph has it, but for the answer card; until each of those is built, the rows below marked *until M21c* hold. The plan and the outline still have their panes beside the main view. On this screen:
+The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`; `wireframes/01-canvas.svg`, `01d-canvas-selected.svg`). A model drawn as a graph has the regions below. The plan and the outline still have their panes beside the main view. On this screen:
 
-- **Below 64 rem** of the text size nothing changes place, since nothing docks. The side panel is as wide as its smallest size, or as the drawing less the strip where that is less; the answer card's buttons go under its text; the names of the block types close again once a type is chosen. The project's name opens the panel on the model.
-- **What gives way.** The answer card stands above the problems list when both are shown. The problems list takes at most half the drawing's height, and the notices, the card and the list scroll in themselves before they cover more than two thirds of it.
+- **Below 64 rem** of the text size nothing changes place, since nothing docks. The side panel is as wide as its smallest size, or as the drawing less the strip where that is less; the answer card's buttons go under its text where the two do not fit side by side; the names of the block types close again once a type is chosen. The project's name opens the panel on the model.
+- **What gives way.** The answer card stands above the problems list when both are shown. The problems list takes at most half the drawing's height, each notice at most a third and the card at most half; each scrolls in itself, and the card's buttons stay in sight. Where they do not fit together the card and the list give up height first, and in a drawing under 17 rem high the card waits until the list is collapsed, and is then its buttons.
 - **The side panel** opens with a selection and closes with it, so it is not collapsed.
 
 | Region | Size at 1280 × 800 | Content |
@@ -283,7 +283,7 @@ The Model screen changes in M21c (#1064, #1030; `docs/decisions/2026-12-26-panes
 | Top bar | 52 px high | Project name, the run chip while a run goes on or has just ended, the reason Run waits, save state, "N changes to review" when present, Undo, Redo, Run, "Run options" (a caret); "Next run: …" beside the save state when the next run is not as usual; what comes and goes stands before Undo, so that no button moves |
 | Drawing | All but the rail and the top bar: 1204 × 748 px, 88% of the window | The model; everything below lies over it, 16 px from its edges, at the *raised* level |
 | Block types | A strip 52 px wide; opened to names 208 px, resizable | One icon button a type, 40 px high, in three groups, with its name as accessible name and tooltip; opened, a filter box and each type with its icon disc and name |
-| Answer card (from M21c) | Along the bottom, as high as its text | After a run: the headline, the run and its option, "Hide the run", "See all results"; an `accent` stripe at the left |
+| Answer card | Along the bottom, as high as its text | After a run: the headline, the run, its option and, where nothing stands out, the key measure, "Hide the run", "See all results"; an `accent` stripe at the left |
 | Main area | The rest | The current screen |
 | Side panel, only while something is selected, or a lesson, a review or the model is open | 320 px wide, right, resizable (Canvas screen only) | The selection's settings; or, from the project's name, the model's name, question, run length, key measure and last answer, then its parameters; or "Changes to review" |
 | Problems list | 160 px high, resizable, over the bottom of the drawing; absent while there are none | Issues from the last validation |
@@ -365,9 +365,8 @@ The canvas of a `process` model shows the project's newest finished run on the b
 - **Work blocks and pools** show a ring at the right with their busy share ("75%"), filled in proportion. On the block that the bottleneck finding names (spec 4) the ring is drawn in `error`, with a "Bottleneck" chip with a warning icon on the block's top edge.
 - **Queues and servers** show the average wait under their text ("average wait 4.5 min"), and a source and a sink the mean number of items ("2,880 arrived", "2,879 went out").
 - The marks stand inside the block (#1064). From before a change of the model they are in `text-muted`, and the chip is dashed.
-- A bar at the bottom right, above the overview, names the run shown ("Showing the run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), with its options and "Hide the run".
+- **The answer card** (#1064), for every model drawn as a graph: the headline of Results as an H2, after the run's warnings; in Small the run ("Run of 26 Dec 2026, 09:13", or "The model has changed since the run of …"), its option where it has several and the choice changes what is shown, and the key measure where nothing stands out; and the buttons "Hide the run" (secondary) and "See all results" (primary). It says only what a finding, a warning or the key measure says. Hidden, it is one button at the bottom right, "Show the last run".
 - **Flow lines** with items moving along them (see "Motion"), and "Pause flow" with them, are not built.
-- **From M21c** (#1064) the bar becomes the answer card: the headline of Results as an H2, the run and its option in Small, and the two buttons. The card says only what a finding or the key measure says.
 
 ### Block states
 
@@ -496,3 +495,4 @@ A larger change of the Model screen, with the drawing at about 88% of the window
 - 2026-12-26: the last run is shown on the canvas, and Results has a strip of the repeat runs (#269): "After a run" says what is built.
 - 2026-12-26: the Model screen's larger drawing is designed (#1064, #1030): what lies over the drawing, larger blocks with their own results, the answer card and a readable opening view; each part is marked until it is built.
 - 2026-12-26: on a drawn model the panes lie over the drawing, the block types are a strip, the side panel opens with what it shows, and the opening view stays readable (#1064, #1030).
+- 2026-12-27: a drawn model has all of it (#1064): the larger blocks hold their own results, and the answer card replaces the bar that named the run.
