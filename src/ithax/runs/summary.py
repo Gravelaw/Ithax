@@ -10,8 +10,9 @@ load-time warnings W200 to W204 and W206 to W209, then the adapter's ``validate`
 AKS-103), then the adapter's ``collect`` warnings, then W210 from the warm-up check
 (``ithax.runs.warmup``), which runs on the ``timeseries`` table of a plain experiment.
 
-An optimization run's summary is ``model``, then the adapter's ``solution``, then
-``fidelity_label`` and ``warnings``; the manager computes no statistics for it.
+The summary of a model solved once (its domain has no experiments) is ``model``, then the
+adapter's ``solution``, then ``fidelity_label`` and ``warnings``; the manager computes no
+statistics for it.
 
 A table the adapter did not return is treated as empty: no metrics, or no warm-up check.
 """
@@ -23,7 +24,7 @@ from typing import Any
 
 from ithax.engines.adapter import Results, Table
 from ithax.engines.run_tables import table_parts
-from ithax.model.catalogue import DETERMINISTIC_DOMAINS
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.model import Experiment, Model, ParameterValue
 from ithax.model.units import Quantity, in_unit
@@ -123,7 +124,7 @@ def build_summary(
     """The ``summary.json`` dict of a run of ``model``'s experiment ``experiment_id``.
 
     ``warnings`` are issues to list before the adapter's (its ``validate`` warnings). When
-    ``results.solution`` is set (an optimization run), ``experiment_id`` is not used.
+    ``results.solution`` is set (a model solved once), ``experiment_id`` is not used.
     An experiment the model does not have raises ``ValueError``. With ``stopped_early`` the
     results are of the replications that had finished (#813): ``partial`` counts them for each
     scenario, and a scenario with none is left out of the rest.
@@ -153,9 +154,11 @@ def build_summary(
         else []
     )
     issues = [*warnings, *results.warnings]
-    # The warm-up check is for process runs: an agent population is meant to change, and a
-    # system dynamics run has no warm-up (spec 5 "Experiments").
-    if "timeseries" in results.tables and experiment.search is None and model.domain == "process":
+    # An agent population is meant to change, and a system dynamics run has no warm-up
+    # (spec 5 "Experiments").
+    domain = domains()[model.domain]
+    settles = domain.experiments is not None and domain.experiments.settles
+    if "timeseries" in results.tables and experiment.search is None and settles:
         parts = table_parts(results.tables, "timeseries")
         drifts = warmup_check(parts, experiment.warmup.magnitude, scenario_ids)
         warning = warmup_warning(drifts, index)
@@ -171,7 +174,7 @@ def build_summary(
             experiment.length.magnitude,
             confidence,
             method=results.method,
-            deterministic=model.domain in DETERMINISTIC_DOMAINS,
+            deterministic=domain.deterministic,
             finished=None if finished is None else list(finished.values()),
         ),
         "replications": experiment.replications,

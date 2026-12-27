@@ -20,7 +20,6 @@ from ithax.service.projects_store import (
     MODEL_FILE,
     PROJECT_FILE,
     PROJECTS_FILE,
-    Domain,
     ProjectRecord,
     ProjectRegistry,
     default_model,
@@ -141,7 +140,7 @@ def test_a_project_of_a_spec_5_domain_starts_empty_and_validates(
     assert response.status_code == 200, response.text
     text = (Path(response.json()["path"]) / MODEL_FILE).read_text(encoding="utf-8")
     model = json.loads(text)
-    assert model == default_model("New", domain)  # type: ignore[arg-type]
+    assert model == default_model("New", domain)
     assert model["domain"] == domain and model["format_version"] == FORMAT_VERSION
     pid = response.json()["id"]
     checked = client.post(f"/v1/projects/{pid}/validate")
@@ -163,7 +162,7 @@ def test_the_spec_5_defaults(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("domain", ["system_dynamics", "agent", "chain"])
-def test_each_new_model_is_the_callers_own(domain: Domain) -> None:
+def test_each_new_model_is_the_callers_own(domain: str) -> None:
     """Review of #529: a change to one new model reaches no later one."""
     pristine = json.dumps(default_model("A", domain))
     changed = default_model("A", domain)

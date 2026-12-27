@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
 from pathlib import Path
@@ -49,11 +49,12 @@ BELOW_FILE = Path("output") / "below_zero.json"
 @dataclass(frozen=True)
 class Simulated:
     """What a run found: its measures in scenario and replication order, what halving the step
-    moved (``step_check.as_record``), and when a stock fell below zero (``Results``)."""
+    moved (``step_check.as_record``), and when a stock fell below zero (``Results``;
+    empty for an engine without stocks)."""
 
     series: Sequence[Series]
     step_check: Mapping[str, Any]
-    below_zero: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
+    below_zero: Mapping[str, Mapping[str, float]]
 
 
 class SteppedAdapter(ABC):
@@ -113,6 +114,8 @@ class SteppedAdapter(ABC):
         words = step_in_words(grid.time_step / UNIT_SIZES[unit], unit)
         workdir.mkdir(parents=True, exist_ok=True)
         engine_input = {
+            **self.prepare(model, experiment, unit, workdir),
+            # Last, so that no key of the engine's takes the place of the grid's.
             "experiment": index,
             "steps": int(grid.length / grid.time_step),
             "steps_per_record": int(grid.record_interval / grid.time_step),
@@ -121,7 +124,6 @@ class SteppedAdapter(ABC):
             "unit": unit,
             "method": self.method(words),
             "judged": self.judged(words),
-            **self.prepare(model, experiment, unit, workdir),
         }
         atomic_write(workdir / INPUT_FILE, encode_json(engine_input))
 

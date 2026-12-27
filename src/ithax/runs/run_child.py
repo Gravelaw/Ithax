@@ -33,6 +33,7 @@ from ithax.engines.adapter import (
 )
 from ithax.engines.time_limit import write_time_limit
 from ithax.files import move, remove, remove_tree, sync_folder
+from ithax.model.domain import solved_once
 from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import receive_task, send
@@ -99,9 +100,9 @@ class RunTask:
     deadline: float
 
     def translate(self, adapter: EngineAdapter) -> None:
-        """The engine input, and for a plan the time its solves have (#814)."""
+        """The engine input, and for a model solved once the time it has (#814)."""
         adapter.translate(self.model, self.experiment_id, self.workdir)
-        if self.model.program is not None:
+        if solved_once(self.model):
             write_time_limit(self.workdir, max(1.0, self.deadline - time.monotonic() - ENDING_S))
 
 

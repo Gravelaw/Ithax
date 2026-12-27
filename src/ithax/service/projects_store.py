@@ -31,10 +31,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from ithax.files import atomic_write, move
-from ithax.model.edits import NEW_EXPERIMENT
+from ithax.model.domain import domains
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model_file import too_large_to_write
 from ithax.service.commit import RECORD, CommitFailed, replay
@@ -49,7 +49,6 @@ __all__ = [
     "NOTE_FIELDS",
     "PROJECTS_FILE",
     "PROJECT_FILE",
-    "Domain",
     "ProjectRecord",
     "ProjectRegistry",
     "default_model",
@@ -61,8 +60,6 @@ __all__ = [
 ]
 
 _log = logging.getLogger(__name__)
-
-Domain = Literal["process", "optimization", "system_dynamics", "agent", "chain"]
 
 PROJECT_FILE = "project.json"
 MODEL_FILE = "model.json"
@@ -98,55 +95,18 @@ def edited_at(folder: Path) -> str | None:
     )
 
 
-def default_model(name: str, domain: Domain) -> dict[str, Any]:
+def default_model(name: str, domain: str) -> dict[str, Any]:
     """The model of a project created without a template (spec 3 "Endpoints" notes)."""
     model: dict[str, Any] = {"format_version": FORMAT_VERSION, "meta": {"name": name}}
-    if domain == "process":
-        model.update(
-            {
-                "domain": "process",
-                "parameters": {},
-                "components": [],
-                "connections": [],
-                "experiments": [{"id": "base", **NEW_EXPERIMENT["process"]}],
-            }
-        )
-    elif domain == "optimization":
-        model.update(
-            {
-                "domain": "optimization",
-                "variables": [],
-                "objective": {"sense": "maximize", "linear": {}},
-                "constraints": [],
-            }
-        )
-    else:
-        # A copy: the caller owns the model it gets (review of #529).
-        model.update(copy.deepcopy(_STEPPED_DEFAULTS[domain]))
+    keys = domains()[domain].new_model if domain in domains() else _CHAIN
+    # A copy: the caller owns the model it gets (review of #529).
+    model.update({"domain": domain, **copy.deepcopy(dict(keys))})
     model["run"] = {"target": "local", "fidelity": "standard"}
     return model
 
 
-#: A new project's model in spec 5's domains (#445; `docs/decisions/2026-12-15-new-domain-
-#: projects.md`): no components, and one experiment, `base`, in days.
-_STEPPED_DEFAULTS: dict[str, dict[str, Any]] = {
-    "system_dynamics": {
-        "domain": "system_dynamics",
-        "time_unit": "d",
-        "parameters": {},
-        "components": [],
-        "experiments": [
-            {"id": "base", **NEW_EXPERIMENT["system_dynamics"], "record_interval": "1 d"}
-        ],
-    },
-    "agent": {
-        "domain": "agent",
-        "parameters": {},
-        "components": [],
-        "experiments": [{"id": "base", **NEW_EXPERIMENT["agent"]}],
-    },
-    "chain": {"domain": "chain", "models": [], "links": []},
-}
+#: A new chain file (spec 5 "Combining engines"), which is no domain of its own.
+_CHAIN: Mapping[str, Any] = {"models": [], "links": []}
 
 
 @dataclass(frozen=True)
@@ -416,7 +376,7 @@ class ProjectRegistry:
     def create(
         self,
         name: str,
-        domain: Domain,
+        domain: str,
         path: Path | None,
         model: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:

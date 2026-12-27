@@ -2268,3 +2268,20 @@ def test_undeclared_model_reads_finds_each_form() -> None:
     ):
         assert undeclared_model_reads(f"MODEL_FILE = 1\n{call}\n") == [], call
     assert undeclared_model_reads("read_json(raw)\n") == []
+
+
+def test_every_caller_of_the_loader_outside_the_model_layer_passes_the_engines() -> None:
+    """The model layer knows no engine, and without them a model of an engine that is not
+    installed loads (#604)."""
+    loaders = {"build_document", "load_document", "load_model", "load_text"}
+    found = [
+        f"{path.relative_to(SRC).as_posix()}:{node.lineno}"
+        for path in sorted(SRC.rglob("*.py"))
+        if path.relative_to(SRC).parts[0] != "model"
+        for node in ast.walk(ast.parse(path.read_text("utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in loaders
+        and not any(keyword.arg == "engines" for keyword in node.keywords)
+    ]
+    assert found == []

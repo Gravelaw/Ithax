@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from ithax.model.catalogue import ALL_TYPES, COMPONENT_TYPES
+from ithax.model.domain import component_types, domains
 from ithax.model.edits import apply_edits
 from ithax.model.references import references
 from ithax.service.engines import describe_setting
@@ -63,7 +63,7 @@ def test_the_fixture_s_types_are_the_service_s_descriptions() -> None:
     (``describe_setting``), so both sides read the same settings."""
     used = {c["type"] for case in cases() for c in case["before"]["components"]}
     expected = {
-        name: {"settings": [describe_setting(spec) for spec in ALL_TYPES[name].settings]}
+        name: {"settings": [describe_setting(spec) for spec in component_types()[name][1].settings]}
         for name in used
     }
     assert fixture()["types"] == expected
@@ -72,7 +72,7 @@ def test_the_fixture_s_types_are_the_service_s_descriptions() -> None:
 @pytest.mark.parametrize("case", cases(), ids=lambda case: str(case["name"]))
 def test_rename_component_turns_each_case_into_its_after(case: dict[str, Any]) -> None:
     edit = {"edit": "rename_component", "id": case["old"], "new_id": case["new"]}
-    types = COMPONENT_TYPES[case["before"]["domain"]]
+    types = domains()[case["before"]["domain"]].component_types
     outcome = apply_edits(case["before"], [edit], types)
     assert outcome.issues == ()
     assert outcome.model == case["after"]
@@ -83,7 +83,7 @@ def test_the_cases_show_every_form_a_component_is_named_in() -> None:
     shown = {
         ref.how
         for case in cases()
-        for ref in references(case["before"], COMPONENT_TYPES[case["before"]["domain"]])
+        for ref in references(case["before"], domains()[case["before"]["domain"]].component_types)
         if ref.kind == "component" and ref.target == case["old"]
     }
     forms = component_forms()

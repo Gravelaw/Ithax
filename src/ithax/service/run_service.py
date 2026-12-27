@@ -140,11 +140,11 @@ def _not_allowed(message: str) -> ServiceError:
 
 def _experiment_issue(error: ExperimentChoiceError, experiment_id: str | None) -> ServiceError:
     if error.reason == "missing":
-        message = "The request has no 'experiment_id'; a process model runs one of its experiments."
+        message = "The request has no 'experiment_id'; this model runs one of its experiments."
         hint = 'Send the id of one of the model\'s experiments, such as {"experiment_id": "base"}.'
     elif error.reason == "unwanted":
         message = (
-            f"The request names the experiment '{experiment_id}', but an optimization model "
+            f"The request names the experiment '{experiment_id}', but this model "
             "has no experiments."
         )
         hint = "Leave 'experiment_id' out."

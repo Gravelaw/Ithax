@@ -243,9 +243,8 @@ def _link_issues(
     scenario_issue = _scenario_issue(number, members[source], members[target], parameter)
     if scenario_issue is not None:
         return [scenario_issue]
-    return _fit_issues(
-        number, metric_kind(upstream, metric), found.type, found.unit, unit, parameter
-    )
+    kind = metric_kind(upstream, metric) or MeasureKind.NUMBER  # not known: as a plain number
+    return _fit_issues(number, kind, found.type, found.unit, unit, parameter)
 
 
 def _member_hint(members: Mapping[str, ChainMember]) -> str:

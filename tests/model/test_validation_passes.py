@@ -15,13 +15,14 @@ from typing import Any
 import pytest
 
 import ithax.model.validation as validation
-from ithax.model.catalogue import STEPPED_DOMAINS
 from ithax.model.data import DataIndex
+from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.validation import APPLIED, PASSES, InstalledEngine, Pass, meaning_pass
 
+STEPPED = [name for name, domain in domains().items() if domain.stepped]
 ENGINES = (InstalledEngine("pysd", ("system_dynamics",)), InstalledEngine("mesa", ("agent",)))
 
 
@@ -80,7 +81,9 @@ def _public_groups() -> set[str]:
 def test_every_public_group_of_checks_is_a_row_or_named_as_outside_the_pass() -> None:
     rows = [row.name for row in PASSES]
     assert len(rows) == len(set(rows))
-    assert _public_groups() - set(NOT_IN_THE_PASS) == set(rows)
+    own = {check.__name__ for d in domains().values() for check in (*d.checks, *d.warnings)}
+    assert not own & set(rows)
+    assert _public_groups() - set(NOT_IN_THE_PASS) == (set(rows) - {"domain_warnings"}) | own
 
 
 def test_each_exempt_row_gives_a_reason_and_a_spec_line() -> None:
@@ -89,7 +92,7 @@ def test_each_exempt_row_gives_a_reason_and_a_spec_line() -> None:
             assert "spec" in row.stepped or "owner decision" in row.stepped, row.name
 
 
-@pytest.mark.parametrize("domain", sorted(STEPPED_DOMAINS))
+@pytest.mark.parametrize("domain", sorted(STEPPED))
 def test_a_stepped_model_runs_exactly_the_applied_rows(
     domain: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -177,17 +180,13 @@ EVERY_DOMAIN: dict[str, tuple[str, Change]] = {
     "unused_parameter_issues": ("W209", _scenario_of_an_unused_parameter),
 }
 FIXTURES: dict[tuple[str, str], tuple[str, Change]] = {
-    **{
-        (row, domain): fixture
-        for row, fixture in EVERY_DOMAIN.items()
-        for domain in STEPPED_DOMAINS
-    },
+    **{(row, domain): fixture for row, fixture in EVERY_DOMAIN.items() for domain in STEPPED},
     ("setting_issues", "system_dynamics"): ("E124", _flow_into_nowhere),
-    ("system_dynamics_issues", "system_dynamics"): ("E403", _equation_naming_nothing),
+    ("domain_issues", "system_dynamics"): ("E403", _equation_naming_nothing),
     ("setting_issues", "agent"): ("E124", lambda d: _agents(d, population="nobody")),
     ("reference_issues", "agent"): ("E150", lambda d: _agents(d, rate={"$param": "missing"})),
-    ("agent_issues", "agent"): ("E402", lambda d: _agents(d, to="gone")),
-    ("agent_step_issues", "agent"): ("W207", lambda d: _agents(d, rate="20 1/d")),
+    ("domain_issues", "agent"): ("E402", lambda d: _agents(d, to="gone")),
+    ("domain_warnings", "agent"): ("W207", lambda d: _agents(d, rate="20 1/d")),
     ("range_issues", "agent"): ("E123", lambda d: _agents(d, rate="-1 1/d")),
 }
 #: Applied rows that a file of a stepped domain cannot reach, and why.
@@ -196,9 +195,7 @@ UNREACHABLE = {
         "no system_dynamics setting takes a {'$param': id}: an expression names a parameter "
         "as $id, which system_dynamics_issues checks (E150, E152)"
     ),
-    ("system_dynamics_issues", "agent"): "it checks system_dynamics models only",
-    ("agent_issues", "system_dynamics"): "it checks agent models only",
-    ("agent_step_issues", "system_dynamics"): (
+    ("domain_warnings", "system_dynamics"): (
         "it reads agent rates; a system_dynamics run is checked at half its step (W212)"
     ),
     ("range_issues", "system_dynamics"): (
@@ -210,7 +207,7 @@ UNREACHABLE = {
 
 def test_every_applied_row_has_a_fixture_or_a_reason_in_each_stepped_domain() -> None:
     applied = {row.name for row in PASSES if row.stepped == APPLIED}
-    cases = {(row, domain) for row in applied for domain in STEPPED_DOMAINS}
+    cases = {(row, domain) for row in applied for domain in STEPPED}
     assert set(FIXTURES) | set(UNREACHABLE) == cases
     assert not set(FIXTURES) & set(UNREACHABLE)
 

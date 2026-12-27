@@ -112,7 +112,7 @@ export function OutlineScreen({
   const shownRows = { chosen, asked, marks, onShow: show };
   const heading = useRef<HTMLHeadingElement>(null);
   useAsked(shownRows, HEADING, heading);
-  const hasOptions = notation.noExperiments === null;
+  const hasOptions = notation.hasTarget;
   const choice = { model, experiments: { listed, shown, onChoose: setExperiment }, where };
 
   return (

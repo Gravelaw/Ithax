@@ -15,6 +15,7 @@ import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, shownTradeOff } from "./front";
 import { type PagedColumn, PagedTable } from "./PagedTable";
 import {
+  answerOf,
   type FrontPoint,
   noiseOf,
   type PlanLimit,
@@ -71,6 +72,24 @@ const NO_PLAN: Readonly<Record<string, string>> = {
 export function goalOf(findings: readonly Finding[]): string | null {
   const goal = findings.find(({ rule }) => rule === "optimization_result")?.evidence.goal;
   return typeof goal === "string" ? goal : null;
+}
+
+/** The answer of a model solved once that is no plan (issue 604). */
+export function Answer({ summary }: { summary: Summary }) {
+  const rows = [...answerOf(summary), ["Status", solutionOf(summary).status] as const];
+  return (
+    <>
+      <h2 className="heading">The answer</h2>
+      <dl className="outline-facts">
+        {rows.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
 }
 
 /** A point of the front as the solution that its plan is; its solve gives no duals. */

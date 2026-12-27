@@ -32,6 +32,7 @@ from starlette.routing import WebSocketRoute
 
 from ithax import __version__
 from ithax.engines.registry import Discovery, installed
+from ithax.model.domain import installed as installed_domains
 from ithax.service import (
     calculators,
     data,
@@ -111,7 +112,7 @@ def create_app(config: ServiceConfig) -> FastAPI:
         hardware=hardware,
         tier=tier,
         adapters=adapters,
-        engine_issues=engines.issues,
+        engine_issues=(*installed_domains().issues, *engines.issues),
         projects=registry,
         models=model_store,
         events=events,

@@ -24,7 +24,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ithax.model.catalogue import ALL_TYPES, BlockType, SettingKind
+from ithax.model.catalogue import BlockType, SettingKind
+from ithax.model.domain import domains
 from ithax.model.model import Distribution, Model, ParamRef
 from ithax.model.sd_expressions import SyntaxProblem, names, parameters, parse
 
@@ -88,8 +89,9 @@ def model_references(model: Model) -> Iterator[Reference]:
     """The references of a built ``model``'s components, the same walk over its typed
     settings (``ParamRef``, tuples, distributions), for validation (#485). Paths are the
     file's, as the loader keeps every component at its index."""
+    types = domains()[model.domain].component_types
     for index, component in enumerate(model.components):
-        block = ALL_TYPES.get(component.type)
+        block = types.get(component.type)
         yield from _setting_references(index, component.id, component.settings, block)
 
 

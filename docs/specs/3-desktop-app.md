@@ -370,7 +370,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `POST /v1/settings/remote/check` | `{destination, python?, folder?}` | `{problem, cores, lacks}`: what the host answers ("Service rules", Remote host); nothing is stored |
 | `GET /v1/ui/{path}` |  | A file of the built interface; no token needed |
 | `GET /v1/engines` |  | Installed adapters with their capabilities |
-| `GET /v1/engines/problems` |  | Array of E103 issues: each engine extension left out, its package and why (#816; not exposed as an MCP tool) |
+| `GET /v1/engines/problems` |  | Array of E103 issues: each engine or domain extension left out, its package and why (#816, #604; not exposed as an MCP tool) |
 | `GET /v1/licences` |  | `{product, engines, python, packages, crates}`: every package and engine with its licence and authors (not exposed as an MCP tool) |
 | `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`: the calculators, `inputs` a JSON Schema (#779), `rows` what a file's row is to its lists: `apart`, a row of each by itself, `together`, one row of all, or `periods`, one period of each (M36, #951) |
 | `POST /v1/calculators/{kind}` | `{inputs}` | `{kind, answer, citation, issues}`: the answer, or `null` with the issues (#779) |
@@ -446,6 +446,9 @@ Notes on the rows:
   Those are a `sense`, an `op`, a variable's and a parameter's `type` as `enum`s, and a search's `budget` (at least 1) and `replications` and an experiment's `replications` (at least 2) as integers.
   The schema pass itself still uses the static schema, so the meaning pass reports its own codes.
   It also adds one top-level annotation, `x-component-types`, mapping each installed adapter's component type to the description that `GET /v1/schema/components/{type}` returns.
+  A second annotation, `x-domains`, maps each domain that an installed engine runs to `{name, words, engine, component_types, experiment_kind, keys, model_measures}` (#604): `engine` is the default one, `keys` are the top-level keys that its model file must or may have beside those of every domain, and `experiment_kind` is `{new, stepped, deterministic, search}`, `new` being what a new experiment starts with, or `null` for a domain whose models are solved once.
+  The interface reads it for a domain that it has no notation for.
+  Results lists the answer of such a domain that is solved once: each key its engine gave, and its value.
   An annotation does not change what the schema accepts, so the composed schema validates exactly as the static one (AKS-110, owner to confirm).
 - `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807).
   `metrics_from` names the setting whose entries give more measures, each with the stepped statistics (a population's `states`; spec 5), or is `null`.
@@ -470,7 +473,7 @@ Notes on the rows:
 - `POST /v1/projects`: without `template` the project holds `{format_version, meta: {name}, domain: "process", parameters: {}, components: [], connections: [], experiments: [{id: "base", length: "8 h", warmup: "0 s", replications: 30}], run: {target: "local", fidelity: "standard"}}`, which validates with no errors and one warning, W204, since it has no blocks yet (#95).
   With `domain` `"optimization"` it holds `{format_version, meta: {name}, domain: "optimization", variables: [], objective: {sense: "maximize", linear: {}}, constraints: [], run: {target: "local", fidelity: "standard"}}`, which also validates with no errors under spec 1 as it stands (it then shows E179, an optimization model with nothing to decide, until a variable is added: #80, spec 1).
   With `system_dynamics` or `agent` it holds no components and one experiment `base`, in days, and loads with no issue; with `chain` it holds no models and no links and loads with one warning, W204 at `/models` (#445; `docs/decisions/2026-12-15-new-domain-projects.md`): `"system_dynamics"` gives `{..., domain: "system_dynamics", time_unit: "d", parameters: {}, components: [], experiments: [{id: "base", length: "100 d", time_step: "0.25 d", record_interval: "1 d"}], run}`, `"agent"` gives `{..., domain: "agent", parameters: {}, components: [], experiments: [{id: "base", length: "100 d", time_step: "1 d", replications: 30}], run}`, and `"chain"` gives `{..., domain: "chain", models: [], links: [], run}`, whose members are then set with `PUT .../model`.
-  `domain` is `"process"` (the default), `"optimization"` (AKS-110, owner design review 2026-11-06), `"system_dynamics"`, `"agent"` or `"chain"` (spec 5, #445).
+  `domain` is `"process"` (the default), `"optimization"` (AKS-110, owner design review 2026-11-06), `"system_dynamics"`, `"agent"` or `"chain"` (spec 5, #445), or a domain that an extension adds, whose project holds what the domain gives for a new model (spec 1 "Domains"; #604).
   Projects live under `<user data folder>/projects/<id>/` unless `path` is given (proposed); the service keeps `projects.json` in its configuration folder mapping id to the folder's canonical path: resolved to its real path, absolute, with symbolic links and Windows junctions followed before a `..` after them is applied (as the file system reads `alias/../project`), so `projects.json` stores the folder itself, not the name a client used; the configuration and data folders are made canonical the same way when the service starts (review of PR #34, owner to confirm).
   `path` must be a full path, on Windows with a drive or a share (`C:\...`, `\\server\share\...`; `\projects` has no drive and names a folder on whichever drive is current), else 400 with E184; it must name a folder that does not exist or is empty, else 400 with E186.
   `name` is non-empty text.
@@ -549,7 +552,7 @@ Notes on the rows:
   The chain run is listed first, and each member run, an ordinary run of the project, is added to the project's runs as it is made, in order; a member's state changes reach the project's `run` events, and the chain run's progress names the member running.
   Each member reads the project's data when it is made, as a run does, and is checked against it in the project's hold; its files are decoded ("Service rules"; #655) and a remote member's host is checked outside it, so a slow read or a host that does not answer holds up none of the project's requests.
   A member is cancelled by cancelling its chain run; a cancel of the member's own id is 409 with E188 naming the chain run.
-- `POST .../runs`: `experiment_id` is required for a `process` model and must be absent for an `optimization` model, which has no experiments (400 otherwise).
+- `POST .../runs`: `experiment_id` is required for a model of a domain that has experiments and must be absent for a model whose domain has no experiments, as `optimization` (400 otherwise).
   `target` overrides the file's `run.target` for this run and is recorded in the manifest; 422 when the model has errors; E172 with 422 when the target is unavailable.
   How it is checked (AKS-112, owner to confirm): the body is `{experiment_id?, target?}`, both text when present, and a request without a body is `{}`; another shape is 400 with E184.
   The run is made from the bytes of `model.json` as saved when the run is accepted, read while no write of the model is under way; while its data files are being decoded the model can be read and changed (#655).
@@ -733,9 +736,10 @@ One row per `domain` the service takes (`POST /v1/projects`), with how the Canva
 | `agent` | Populations with their states and transitions | On the canvas and in the side panel | Built (#586) |
 | `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is planned in M23b (#588) |
 | `physical` (M25), `multibody` (M25a) | The read-only outline, until each has a notation | Not in the interface until then | Not built, and the service does not take them yet; each notation is written with its domain's milestone (spec 5 "New engine adapters") |
-| Any other domain | The read-only outline | Not in the interface | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
+| Any other domain (an extension's) | The read-only outline | Not on the Canvas; its experiments under Study (#604) | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
 
-"New empty project" offers `process`, `optimization`, `system_dynamics` and `agent`, and Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
+"New empty project" offers `process`, `optimization`, `system_dynamics` and `agent`, and after them each domain that an extension adds, by its words (`x-domains` of `GET /v1/schema`; #604), whose model opens as the outline.
+Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
 
 ### Canvas behaviour
 
@@ -842,7 +846,7 @@ Each notation has its own rule below.
   The list holds 25 issues at a time, and so does the Parameters panel its parameters, which with more than 25 has a filter by id; an entry about a parameter turns to it and focuses the field it names, and a parameter just added is turned to (M23i, #752).
 - **Run.** Disabled while errors exist, or while a write or validation is pending, with the reason shown (owner design review, choice 9; AKS-136); and while the last validation gives W204, a `process` model with no blocks, with the reason "Add a block to run the model."
   Validation gives W204 only for a `process` model, and an empty `system_dynamics` or `agent` model loads with no issue ("Endpoints"), so for those the interface holds Run back itself while the model has no components, whatever validation says, with the reason in its notation's words ("Add a stock to run the model.", "Add a population to run the model.").
-  Run sends the experiment chosen under "Run options" for every domain that has experiments, and none for an `optimization` model or a chain.
+  Run sends the experiment chosen under "Run options" for every domain that has experiments, and none for a domain without them (`optimization`) or a chain.
   The blank canvas shows a short guide to the first block (#95; owner decision #188, option A).
   W204 is not in the run response; carrying warnings there is deferred to #191 (Phase 3).
 - **Rename.** Changing a component's id updates its connections and any references to it or to its metrics, in every domain: the side panel's Id field sends `rename_component`, and the service rewrites each connection end, each setting that names the component and each expression that names it.
@@ -1094,7 +1098,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   The headline, findings, charts of the key numbers and key numbers come from the summary and are shown as soon as it is read; the tables are read after it, each part that needs one saying that it is being read (#679).
   A stopped run with `partial` is shown when its address names it, first saying how many of its repeat runs the results are from, for each option, and that quick repeat runs finish first, so the averages can lean towards them; the report says the same (#813).
   Results says when the project's model has changed since the run shown (`model_changed`), with a way to the model, and when a newer run is in progress or done, with a way to it, as it happens (#592).
-  "Compare with another run" sets a finished run of the same kind, of this project or another, beside the one shown (#800, `docs/decisions/2026-12-26-two-runs-beside-each-other.md`): two plans by their goal and the decisions that differ, two simulations on chosen measures, in the units of the run shown.
+  "Compare with another run" sets a finished run of the same kind, of this project or another, beside the one shown (#800, `docs/decisions/2026-12-26-two-runs-beside-each-other.md`): two plans by their goal and the decisions that differ, two simulations on chosen measures, in the units of the run shown, and two answers of models solved once that are no plans, as an extension's domain can give, key by key, each said to be the same or to differ (#604).
   It says when the other run was stopped early, was warned of something or has a queue that grows, when other plans reach the same goal, found no plan, or was set up unlike, and judges no difference when either run has W212.
   A finished chain is shown by the results of its last model, saying which model of which chain it is (#1027), but not whether the chain has changed since; a page for the whole chain waits for #588.
   Any other run that is not `done` is said to be so, and "See the runs" goes to the Run monitor from there and from a run's results.
@@ -1171,7 +1175,7 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   It starts at the model's `run.target` and sends `target` only when the user chooses another, so it never overrides a file's `remote` silently; what is chosen is not stored, and the estimate of the run's time beside it is for the target chosen.
   A chain takes no target, so its screen has none.
   Hardware shows what `GET /v1/system` detected and the tier this start uses, with the stored `tier` or "detect again at the next start" (`null`).
-  Engines lists `GET /v1/engines`, and below it, when an extension is left out, each issue of `GET /v1/engines/problems` (#816).
+  Engines lists `GET /v1/engines`, and below it, when an engine or domain extension is left out, each issue of `GET /v1/engines/problems` (#816).
   About links to Help, "Open source licences" (#89), which reads `GET /v1/licences` and the interface's `third-party.json` when it opens and shows tables of the engines, the Python, the libraries built into it, the Python packages, the desktop shell's crates (or where they are listed, when the service has none) and the interface packages, each with its version, licence and, where known, authors; a refused or failed read shows its problem and the other table still shows.
   The idle timeout is a field under Service, "Stop when idle for", entered in minutes, hours or days with a "Never" box that writes 0, and its range in words, "From 1 minute to 7 days, or never" (M11, AKS-141; #87, owner decision D8; `docs/design/wireframes/07-settings.svg`).
   The time limit is entered in seconds, minutes or hours and the memory limit in MB or GB, each shown in the largest unit that shows it whole; the service keeps seconds and bytes (#96).

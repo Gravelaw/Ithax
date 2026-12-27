@@ -48,7 +48,13 @@ describe("usePendingRequest", () => {
 
 function pendingClient() {
   const answer = deferred<Response>();
-  const client = new ApiClient({ origin: ORIGIN, token: TOKEN, fetch: () => answer.promise });
+  // The schema that the New empty project dialog reads is not the request held.
+  const client = new ApiClient({
+    origin: ORIGIN,
+    token: TOKEN,
+    fetch: async (url) =>
+      String(url).endsWith("/v1/schema") ? new Response("{}") : answer.promise,
+  });
   return { client, answer };
 }
 
@@ -70,6 +76,7 @@ describe.each([
     return submit === "Create"
       ? render(
           <NewProjectDialog
+            client={client}
             projects={runIn(client)}
             onCreated={async () => onDone()}
             onCancel={onCancel}

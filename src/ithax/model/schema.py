@@ -32,17 +32,16 @@ import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
-from importlib import resources
 from types import MappingProxyType
 from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from ithax.model.catalogue import COMPONENT_TYPES
+from ithax.model.domain import domains, schema_with
 from ithax.model.issues import Issue, issue_limit, pointer, quoted
 from ithax.model.migration import FORMAT_VERSION, minor_below, version_issue
 from ithax.model.units import Dimension, QuantityError, parse_quantity, quantity_dimension
-from ithax.strict_json import is_whole, read_json
+from ithax.strict_json import is_whole
 
 __all__ = ["FORMAT_VERSION", "model_schema", "schema_pass"]
 
@@ -53,10 +52,7 @@ _INDEX = re.compile(r"[0-9]+")
 
 @cache
 def _schema() -> Mapping[str, Any]:
-    raw = resources.files("ithax.model").joinpath("schema.json").read_bytes()
-    loaded = read_json(raw)
-    assert isinstance(loaded, dict), "schema.json holds a JSON object"
-    return loaded
+    return schema_with(domains().values())
 
 
 @cache
@@ -104,6 +100,7 @@ def published_schema() -> dict[str, Any]:
     return schema
 
 
+@cache
 def _domain_keys() -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
     """From the schema: which domain owns each domain-only key, and each domain's keys.
 
@@ -127,9 +124,6 @@ def _domain_keys() -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
         for domain, keys in forbidden.items()
     }
     return owner, allowed
-
-
-_KEY_OWNER, _DOMAIN_KEYS = _domain_keys()
 
 
 def schema_pass(document: object) -> list[Issue]:
@@ -262,10 +256,6 @@ _OBJECTIVES_MINOR = "10"
 _SPEC_5_MINOR = "17"
 #: Chain files (spec 5 "Combining engines"; #443).
 _CHAIN_MINOR = "18"
-#: Domains added after format 0.0, with the minor that added each (#437).
-NEWER_DOMAINS: Mapping[str, str] = MappingProxyType(
-    {"system_dynamics": _SPEC_5_MINOR, "agent": _SPEC_5_MINOR, "chain": _CHAIN_MINOR}
-)
 
 
 def _newer_parameter_units(document: Mapping[str, Any]) -> list[_Problem]:
@@ -287,14 +277,13 @@ def _newer_parameter_units(document: Mapping[str, Any]) -> list[_Problem]:
 
 
 def _newer_domains(document: Mapping[str, Any]) -> list[_Problem]:
-    """E100 at ``domain`` for a domain of ``NEWER_DOMAINS`` in a file whose minor is older
-    than the one that added it: a reader of that minor would not know the domain or its
+    """E100 at ``domain`` for a domain, or a chain, in a file whose minor is older than the one
+    that added it: a reader of that minor would not know the domain or its
     keys."""
     domain = document.get("domain")
-    if not isinstance(domain, str) or domain not in NEWER_DOMAINS:
-        return []
-    minor = NEWER_DOMAINS[domain]
-    if not _older_than(document, minor):
+    known = domains().get(domain) if isinstance(domain, str) else None
+    minor = known.since if known is not None else _CHAIN_MINOR if domain == "chain" else None
+    if minor is None or not _older_than(document, minor):
         return []
     return [
         _issue(
@@ -387,7 +376,8 @@ def _newer_settings(document: Mapping[str, Any]) -> list[_Problem]:
     components, domain = document.get("components"), document.get("domain")
     if not isinstance(domain, str) or not isinstance(components, list):
         return []
-    types = COMPONENT_TYPES.get(domain, {})
+    known = domains().get(domain)
+    types = {} if known is None else known.component_types
     issues: list[_Problem] = []
     for index, component in enumerate(components):
         given = component.get("params") if isinstance(component, dict) else None
@@ -722,7 +712,7 @@ def _problems_from_error(error: ValidationError, document: object) -> list[_Prob
         ]
     if error.validator == "not" and len(at) == 1 and isinstance(document, dict):
         key = str(at[0])
-        owner = _KEY_OWNER[key]
+        owner = _domain_keys()[0][key]
         return [
             _issue(
                 at,
@@ -782,8 +772,9 @@ def _allowed_keys(at: Sequence[Segment], known: list[str], document: object) -> 
     domain = document.get("domain") if isinstance(document, dict) else None
     if not isinstance(domain, str):
         return known
-    if not at and domain in _DOMAIN_KEYS:
-        return list(_DOMAIN_KEYS[domain])
+    allowed = _domain_keys()[1]
+    if not at and domain in allowed:
+        return list(allowed[domain])
     if len(at) == 2 and at[0] == "experiments":
         return [key for key in known if key not in _experiment_keys_forbidden(domain)]
     return known

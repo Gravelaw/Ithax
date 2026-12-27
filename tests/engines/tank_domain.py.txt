@@ -1,0 +1,111 @@
+"""A domain of one block, from a package that is no part of Ithax (#604): a tank that drains by
+the same share of its level in every step. ``tests/engines/test_domain_extension.py`` installs
+it."""
+
+from fractions import Fraction
+
+import numpy as np
+
+from ithax.engines.adapter import Capabilities, Progress
+from ithax.engines.stepped import Recorder, Series
+from ithax.engines.stepped_adapter import Simulated, SteppedAdapter
+from ithax.engines.system_dynamics.step_check import as_record
+from ithax.model.catalogue import STEPPED_STATISTICS, BlockType, SettingKind, SettingSpec
+from ithax.model.domain import Domain, Experiments
+from ithax.model.issues import Issue
+from ithax.model.model import ParamRef
+
+TANK = BlockType(
+    name="tank",
+    inputs=(),
+    outputs=(),
+    outputs_from=None,
+    settings=(
+        SettingSpec("level", SettingKind.NUMBER, True, minimum=0),
+        SettingSpec("drain", SettingKind.NUMBER, True, minimum=0),
+    ),
+    metrics=tuple(f"level.{statistic}" for statistic in STEPPED_STATISTICS),
+    description="Holds 'level', and loses the share 'drain' of it in every step.",
+)
+NEW = {"length": "10 h", "time_step": "1 h"}
+
+
+def too_fast(model):
+    """A tank cannot lose more than it holds."""
+    return [
+        Issue(
+            "E900",
+            tank.id,
+            f"/components/{index}/params/drain",
+            f"The tank '{tank.id}' loses more than it holds.",
+            "Set 'drain' to 1 or less.",
+        )
+        for index, tank in enumerate(model.components)
+        if isinstance(tank.settings["drain"], int | float) and tank.settings["drain"] > 1
+    ]
+
+
+DOMAIN = Domain(
+    name="tank",
+    words="tank",
+    default_engine="drainer",
+    component_types={"tank": TANK},
+    required=("components", "experiments"),
+    allowed=("parameters",),
+    experiments=Experiments(new=NEW, stepped=True, deterministic=True),
+    new_model={"parameters": {}, "components": [], "experiments": [{"id": "base", **NEW}]},
+    checks=(too_fast,),
+)
+
+
+class Drainer(SteppedAdapter):
+    name = "drainer"
+    version = "1.0"
+
+    def capabilities(self):
+        return Capabilities(("tank",), {"tank": TANK}, (), (), "MIT", "in-process")
+
+    def unit(self, model, step):
+        return "h"
+
+    def prepare(self, model, experiment, unit, workdir):
+        def number(scenario, value):
+            if isinstance(value, ParamRef):
+                name = value.parameter
+                value = scenario.set.get(name, model.parameters[name].value)
+            return float(value)
+
+        return {
+            "scenarios": {
+                scenario.id: {
+                    tank.id: [number(scenario, tank.settings[key]) for key in ("level", "drain")]
+                    for tank in model.components
+                }
+                for scenario in experiment.scenarios
+            }
+        }
+
+    def simulate(self, workdir, engine_input, on_progress, cancel, workers):
+        series = []
+        for scenario, tanks in engine_input["scenarios"].items():
+            if cancel.is_set():
+                return None
+            for name, (level, drain) in tanks.items():
+                steps = np.arange(engine_input["steps"] + 1)
+                recorder = Recorder(
+                    1, Fraction(*engine_input["step_s"]), engine_input["steps_per_record"]
+                )
+                recorder.add((level * (1 - drain) ** steps).reshape(-1, 1))
+                series.append(
+                    Series(
+                        scenario,
+                        0,
+                        f"{name}.level",
+                        "1",
+                        recorder.times_s(),
+                        recorder.curve(0),
+                        recorder.statistics(0),
+                    )
+                )
+        on_progress(Progress(1.0, "Drained"))
+        return Simulated(series, as_record(0, [], None, None), below_zero={})

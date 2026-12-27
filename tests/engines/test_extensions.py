@@ -48,13 +48,14 @@ print(json.dumps(found))
 
 def test_a_package_with_broken_engines_is_refused_by_name(tmp_path: Path) -> None:
     engines = {"tides": "Tides", "simpy": "Simpy", "second": "Second"}
-    install(tmp_path, "broken_engines", BROKEN, engines)
+    install(tmp_path, "broken_engines", BROKEN, engines, {"tides": "Tides"})
     found = json.loads(run_with(tmp_path, SCRIPT.replace("FOLDER", repr(str(tmp_path)))))
     assert found["engines"] == sorted([*ENGINE_NAMES, "second"])
     # The shop names no engine, and a second one of its domain is installed.
     assert found["codes"] == [[], ["E102"]]
     problems = found["problems"]
-    assert [problem["code"] for problem in problems] == ["E103", "E103"]
+    assert [problem["code"] for problem in problems] == ["E103", "E103", "E103"]
     assert all("broken_engines 1.0" in problem["message"] for problem in problems)
-    assert "Ithax's own engine has this name" in problems[0]["message"]
-    assert "Ithax has no domain 'tides'" in problems[1]["message"]
+    assert "Ithax's own engine has this name" in problems[1]["message"]
+    assert "The domain extension 'tides'" in problems[0]["message"]
+    assert "Ithax has no domain 'tides'" in problems[2]["message"]

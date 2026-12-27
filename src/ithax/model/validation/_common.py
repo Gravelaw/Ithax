@@ -12,12 +12,12 @@ from fractions import Fraction
 from typing import Literal
 
 from ithax.model.catalogue import (
-    ALL_TYPES,
     DISTRIBUTIONS,
     FieldKind,
     SettingKind,
     SettingSpec,
 )
+from ithax.model.domain import component_types
 from ithax.model.issues import Issue, quoted
 from ithax.model.model import (
     Component,
@@ -177,7 +177,7 @@ def _setting_values(
                             False,
                         )
 
-    block = ALL_TYPES[component.type]
+    block = component_types()[component.type][1]
     for spec in block.settings:
         if spec.name in component.settings:
             walk(

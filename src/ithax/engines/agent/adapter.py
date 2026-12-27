@@ -155,7 +155,7 @@ class MesaAdapter(KeepsWorkers, SteppedAdapter):
         from ithax.engines.agent.step_check import TOLERANCE
 
         checks = as_record(engine_input["experiment"], moves, None, None, tolerance=TOLERANCE)
-        return Simulated(series, checks)
+        return Simulated(series, checks, below_zero={})
 
 
 def _at_most(agents: int) -> int:

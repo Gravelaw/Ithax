@@ -31,8 +31,6 @@ def population_states(component: Component) -> tuple[str, ...]:
 
 def agent_issues(model: Model) -> list[Issue]:
     """E402, E111 and E110 for an ``agent`` model."""
-    if model.domain != "agent":
-        return []
     issues: list[Issue] = []
     populations: dict[str, Component] = {}
     for index, component in enumerate(model.components):

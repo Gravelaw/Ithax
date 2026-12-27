@@ -530,6 +530,15 @@ describe("a run's results", () => {
     expect(screen.queryByRole("heading", { name: "The best plan" })).toBeNull();
   });
 
+  it("lists the answer of a model solved once that is no plan (issue 604)", async () => {
+    show(service({ model: "D", status: "feasible", depot: "middle", distance: 10 }, []));
+    expect(await screen.findByRole("heading", { name: "The answer" })).toBeVisible();
+    expect(screen.getAllByRole("definition").map((item) => item.textContent)).toEqual(
+      expect.arrayContaining(["middle", "10", "feasible"]),
+    );
+    expect(screen.queryByText(/^Goal/)).toBeNull();
+  });
+
   it("shows an optimization's plan and limits, without simulation tables", async () => {
     const fake = service(planSummary(), []);
     show(fake);
@@ -1413,6 +1422,39 @@ describe("another run beside the one shown (issue 800)", () => {
     await user.click(screen.getByRole("button", { name: "Close the comparison" }));
     expect(screen.getByRole("button", { name: "Compare with another run" })).toHaveFocus();
     expect(screen.queryByRole("table", { name: /^The chosen measures/ })).toBeNull();
+  });
+
+  it("sets the answers of two models solved once side by side (issue 604)", async () => {
+    const answer = (depot: string) => ({
+      model: "D",
+      status: "feasible",
+      depot,
+      route: `${"stop ".repeat(100)}${depot}`,
+      objective: 4,
+      // Equal, though its keys come in another order.
+      loads: depot === "east" ? { b: 2, a: 1 } : { a: 1, b: 2 },
+      warnings: depot === "east" ? [STEP_WARNING] : [],
+    });
+    const fake = other(answer("west"), [], { experiment_id: null }).answer(
+      "GET /v1/runs/before/summary",
+      {
+        summary: answer("east"),
+        findings: [],
+        issues: [],
+      },
+    );
+    await pick(fake);
+    const table = await screen.findByRole("table", { name: "The answers of the two runs" });
+    expect(within(table).getByRole("row", { name: /^depot/ })).toHaveTextContent(
+      "depotwesteastdiffers",
+    );
+    // Cut before they differ, and still said to differ.
+    expect(within(table).getByRole("row", { name: /^route/ })).toHaveTextContent(/differs$/);
+    expect(within(table).getByRole("row", { name: /^loads/ })).toHaveTextContent(/the same$/);
+    expect(within(table).getByRole("row", { name: /^objective/ })).toHaveTextContent(/the same$/);
+    expect(screen.getByRole("region", { name: "Warnings of the other run" })).toHaveTextContent(
+      "The results depend on the step",
+    );
   });
 
   it("says when another project has no run to compare with", async () => {

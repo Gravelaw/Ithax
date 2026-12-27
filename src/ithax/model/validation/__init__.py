@@ -62,8 +62,8 @@ cannot be built.
 
 from __future__ import annotations
 
-from ithax.model.catalogue import STEPPED_DOMAINS
 from ithax.model.data import EMPTY_DATA_INDEX, DataIndex
+from ithax.model.domain import domains
 from ithax.model.issues import Issue, issue_limit
 from ithax.model.model import Model
 from ithax.model.validation._common import (
@@ -188,16 +188,17 @@ def meaning_pass(model: Model, data: DataIndex | None = EMPTY_DATA_INDEX) -> lis
     E102 is not here: the loader checks it before building (``engine_issues``).
 
     The groups and their order are ``PASSES`` (``ithax.model.validation.passes``): a
-    model of a stepped domain (spec 5; #437) runs the rows marked ``APPLIED``, and each
-    other row says why it does not apply.
+    model of a domain without ``every_check`` runs the rows marked ``APPLIED``, its own checks
+    among them, and those that read distributions when its settings take them; each other row
+    says why it does not apply.
     """
-    stepped = model.domain in STEPPED_DOMAINS
+    domain = domains()[model.domain]
     with issue_limit() as listed:
         return list(
             listed(
                 issue
                 for row in PASSES
-                if (not stepped or row.stepped == APPLIED) and not (data is None and row.reads_data)
+                if row.applies(domain) and not (data is None and row.reads_data)
                 for issue in row.check(model, EMPTY_DATA_INDEX if data is None else data)
             )
         )

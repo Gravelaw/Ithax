@@ -27,12 +27,10 @@ meaning pass's: identifiers, settings that name components, and the connection g
 (AKS-89); parameters, ranges, consistency of distribution fields, data references,
 experiments and metric names (AKS-90); warnings follow (AKS-91).
 
-The installed engines for E102 are the ``engines`` argument of each function. When it is
-``None`` (the default), they are ``ithax.engines.registry.installed_engines()``: the
-discovered adapters (the model layer's stand-in for ``optimization`` is gone since
-AKS-108, when that domain got its adapter). The
-registry is imported when first needed, not at module level, because ``ithax.engines``
-imports the model layer; ``ithax.model`` therefore imports without ``ithax.engines``.
+The installed engines for E102 are the ``engines`` argument of each function, which every
+caller that has them passes (``ithax.engines.registry.installed_engines``): this layer knows
+no engine. Without it (``None``) a model needs only a domain that is installed
+(``ithax.model.domain``), and which engine runs it is not looked at.
 
 A file with any error issue gives no model. Building lists its issues in document order;
 the meaning pass's follow, grouped by rule. One limit bounds the text of all of them together
@@ -110,7 +108,7 @@ def load_model(
     ``seed_source`` gives the seed of an experiment that has none (default: a random
     integer from 0 to ``SEED_LIMIT`` - 1 from the operating system's generator). ``data``
     is the project's data index (default: nothing imported; the import endpoint builds
-    one at M6). ``engines`` are the installed engines (default: the discovered ones).
+    one at M6). ``engines`` are the installed engines (default: not looked at).
     """
     result = load_text(Path(path).read_bytes(), seed_source=seed_source, data=data, engines=engines)
     if result.model is None:
@@ -271,21 +269,13 @@ def _build(
     builder = _Builder(
         document,
         seed_source or _random_seed,
-        _installed_engines() if engines is None else engines,
+        engines,
     )
     model = builder.build()
     issues = tuple(builder.issues)
     if model is None or any(issue.severity == "error" for issue in issues):
         return LoadResult(None, issues), builder.partial
     return LoadResult(model, issues), None
-
-
-def _installed_engines() -> tuple[InstalledEngine, ...]:
-    # Imported here, not at module level: ithax.engines imports the model layer (see the
-    # module docstring and docs/DECISIONS.md, AKS-97).
-    from ithax.engines.registry import installed_engines
-
-    return installed_engines()
 
 
 def _random_seed() -> int:

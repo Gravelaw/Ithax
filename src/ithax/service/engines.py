@@ -25,18 +25,20 @@ from fastapi import APIRouter, Depends
 from fastapi import Path as PathParameter
 
 from ithax.engines.adapter import EngineAdapter
-from ithax.model.catalogue import TYPE_DOMAINS, BlockType, SettingKind, SettingSpec
+from ithax.model.catalogue import BlockType, SettingKind, SettingSpec
+from ithax.model.domain import Domain, component_types, domains
 from ithax.model.schema import published_schema
 from ithax.model.sd_expressions import HELP
 from ithax.model.units import Quantity
-from ithax.model.validation.engines import DEFAULT_ENGINES
 from ithax.service.errors import NOT_FOUND, ServiceError
 from ithax.service.state import ServiceState, service_state
 
 __all__ = [
     "COMPONENT_TYPES_KEY",
+    "DOMAINS_KEY",
     "composed_schema",
     "describe_component",
+    "describe_domain",
     "describe_engine",
     "describe_setting",
     "router",
@@ -48,6 +50,7 @@ State = Annotated[ServiceState, Depends(service_state)]
 
 #: The annotation the composed schema adds (spec 3 "Endpoints" notes).
 COMPONENT_TYPES_KEY = "x-component-types"
+DOMAINS_KEY = "x-domains"
 
 #: ``since`` is the version gates' (spec 1 "Versioning"), not part of what a setting takes.
 _SETTING_DEFAULTS = {
@@ -123,18 +126,45 @@ def _component_types(
     """Each component type once: (type, block, adapter name, domain), adapters by name. A
     domain's default engine comes first, so an extension does not take its types (#816)."""
     seen: set[str] = set()
-    defaults = DEFAULT_ENGINES.values()
+    defaults = {domain.default_engine for domain in domains().values()}
     for name in sorted(adapters, key=lambda name: (name not in defaults, name)):
         for type_name, block in adapters[name].capabilities().component_types.items():
             if type_name not in seen:
                 seen.add(type_name)
-                yield type_name, block, name, TYPE_DOMAINS[type_name]
+                yield type_name, block, name, component_types()[type_name][0]
+
+
+def describe_domain(domain: Domain) -> dict[str, Any]:
+    """A domain (``ithax.model.domain``) as ``GET /v1/schema`` describes it: what the interface
+    needs to show a model of one it has no notation for (#604)."""
+    kind = domain.experiments
+    return {
+        "name": domain.name,
+        "words": domain.words,
+        "engine": domain.default_engine,
+        "component_types": list(domain.component_types),
+        "experiment_kind": None
+        if kind is None
+        else {
+            "new": dict(kind.new),
+            "stepped": kind.stepped,
+            "deterministic": kind.deterministic,
+            "search": kind.search,
+        },
+        "keys": [*domain.required, *domain.allowed],
+        "model_measures": list(domain.model_measures),
+    }
 
 
 def composed_schema(adapters: Mapping[str, EngineAdapter]) -> dict[str, Any]:
-    """Spec 1's schema, with the words and bounds the meaning pass checks (#98) and the
-    installed component types under ``x-component-types``."""
+    """Spec 1's schema, with the words and bounds the meaning pass checks (#98), the installed
+    component types under ``x-component-types`` and, under ``x-domains``, the domains that an
+    installed engine runs."""
     schema = published_schema()
+    run = {name for adapter in adapters.values() for name in adapter.capabilities().domains}
+    schema[DOMAINS_KEY] = {
+        name: describe_domain(domain) for name, domain in domains().items() if name in run
+    }
     schema[COMPONENT_TYPES_KEY] = {
         type_name: describe_component(type_name, block, engine, domain)
         for type_name, block, engine, domain in _component_types(adapters)

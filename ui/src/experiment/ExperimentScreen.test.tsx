@@ -6,9 +6,10 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import type { Engine, Model, Project, Run, Settings } from "../api/types";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DomainDescription, Engine, Model, Project, Run, Settings } from "../api/types";
 import { WAIT_MODEL } from "../canvas/ModelFrame";
+import { learnDomains } from "../canvas/notations/registry";
 import { RUN_WAIT } from "../canvas/Toolbar";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
@@ -45,10 +46,13 @@ const MODEL = `/v1/projects/${PID}/model`;
 
 function renderScreen(
   model: Model = coffeeShop(),
-  options: { project?: Project | null; settings?: Settings } = {},
+  options: { project?: Project | null; settings?: Settings; domains?: object } = {},
 ) {
   const fake = new FakeService().answer("GET /v1/engines", [SIMPY]);
   const service = new ModelService(fake, { model, revision: 1 });
+  if (options.domains !== undefined) {
+    fake.answer("GET /v1/schema", { "x-component-types": {}, "x-domains": options.domains });
+  }
   const go = vi.fn();
   const client = fake.client();
   const toolbar = document.createElement("div");
@@ -81,6 +85,52 @@ function lastEdits(fake: FakeService): unknown {
 
 const box = (name: string) => screen.getByRole("textbox", { name });
 const picker = (name: string) => screen.getByRole("combobox", { name });
+
+describe("a model of a domain that an extension adds", () => {
+  const TIDES: DomainDescription = {
+    name: "tides",
+    words: "tide table",
+    engine: "moon",
+    component_types: [],
+    experiment_kind: { new: {}, stepped: false, deterministic: true, search: false },
+    keys: ["components", "experiments"],
+    model_measures: [],
+  };
+  const model = (): Model => ({ ...coffeeShop(), domain: "tides" });
+  afterEach(() => learnDomains(undefined));
+
+  it("shows only what an experiment of it may hold", async () => {
+    renderScreen(model(), { domains: { tides: TIDES } });
+    expect(await screen.findByRole("textbox", { name: "Run length" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Repeat runs" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Settling-in time" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add objective" })).toBeNull();
+    expect(screen.queryByText(/simulation-based optimization/)).toBeNull();
+  });
+
+  it("says that a model solved once has no experiments", async () => {
+    renderScreen(model(), { domains: { tides: { ...TIDES, experiment_kind: null } } });
+    expect(await screen.findByText(/it is solved once/)).toBeVisible();
+  });
+
+  it("shows no form on a guess when the service cannot describe it", async () => {
+    const { fake } = renderScreen(model(), { domains: {} });
+    cleanup();
+    fake.answer("GET /v1/schema", errorBody("E187", "The service failed."), 500);
+    render(
+      <SettingsProvider client={fake.client()} initial={SETTINGS} root={document.documentElement}>
+        <ExperimentScreen
+          client={fake.client()}
+          project={PROJECT}
+          toolbar={document.createElement("div")}
+          onGo={vi.fn()}
+        />
+      </SettingsProvider>,
+    );
+    expect(await screen.findByText(/The service failed/)).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Run length" })).toBeNull();
+  });
+});
 
 describe("the run settings of an experiment", () => {
   it("sets the coffee shop's base experiment from a new project's, field by field", async () => {
