@@ -52,8 +52,8 @@ test("a day of deliveries is learnt, changed, run and typed in", async ({ page, 
   await check(page, "results");
 
   // Two cells typed one after the other are both kept, and the plan runs again.
-  await page.getByRole("button", { name: "Back to the model" }).click();
-  await card.getByRole("button", { name: "Exit lesson" }).click();
+  await page.getByRole("button", { name: "Change it yourself" }).click();
+  await expect(card).toHaveCount(0);
   await page.getByRole("textbox", { name: "Demand of kiosk" }).fill("3");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
