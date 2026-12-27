@@ -445,6 +445,12 @@
   border-radius: var(--radius-card);
 }
 
+/* A lesson's panel has its height set, so that the step card's share of it holds: the settings
+   below the card keep their room however long its words are (issue 598). */
+.canvas-graph > .side-sheet > .side-pane:has(.step-card) {
+  height: 100%;
+}
+
 .canvas-graph > .palette > .pane-divider::after {
   inset-block: var(--radius-card);
 }
@@ -1373,6 +1379,20 @@ li[data-held] {
   width: var(--pane-min);
 }
 
+/* There a lesson's card and the settings below it scroll as one: neither has room for its own. */
+.canvas-graph.narrow .side-column {
+  overflow-y: auto;
+}
+
+.canvas-graph.narrow .step-card {
+  max-height: none;
+}
+
+.canvas-graph.narrow .side-column > .side-panel {
+  flex: none;
+  overflow: visible;
+}
+
 .react-flow__minimap-svg {
   width: 10rem;
   height: 6rem;
@@ -1903,7 +1923,7 @@ li[data-held] {
 
 /* The exercise shows its choices with its change; the panel below keeps its heading (issue 697). */
 .step-exercise {
-  max-height: calc(100% - 4rem);
+  max-height: calc(100% - 3rem);
 }
 
 .plan-learning .step-card {
@@ -1930,6 +1950,17 @@ li[data-held] {
 
 .step-actions .button-row {
   align-self: stretch;
+}
+
+/* The reason a button waits and the way out share a line, which the exercise's choices need. */
+.step-exercise > .step-actions {
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: var(--space-4);
+}
+
+.step-exercise > .step-actions .button-row {
+  flex: 1 0 100%;
 }
 
 .step-card p {

@@ -34,6 +34,9 @@ async function settingShown(page: Page, title: string, heading: string): Promise
   if (name === undefined) return;
   const field = page.locator(`[data-setting="${name}"] > *`).first();
   await expect(field, `${title}: ${heading}`).toBeInViewport();
+  // However many lines the card's words take, the settings below it keep their room.
+  const room = (await page.locator(".side-panel").boundingBox())?.height ?? 0;
+  expect(room, `${title}: ${heading}`).toBeGreaterThanOrEqual(44);
 }
 
 /** At least two of the exercise's choices are whole without scrolling the card (#697). */
@@ -110,3 +113,30 @@ async function steps(page: Page, url: string, titles: string[]): Promise<void> {
     }
   }
 }
+
+/** At 200% text the card and the settings below it scroll as one, each step from its start. */
+test("a lesson is read whole at 200% text", async ({ page, service }) => {
+  await service.api("PUT", "/v1/settings", {
+    interface: { text_size: 200, first_start_seen: true },
+  });
+  await page.goto(service.url);
+  await page.getByRole("button", { name: "Start the lesson Machine breakdowns" }).click();
+  const card = page.locator(".step-card");
+  const heading = card.locator("#step-heading");
+  for (const button of ["Next", "Exit lesson"]) {
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    // Nothing of the card is cut: it is as high as its words and buttons.
+    const cut = await card.evaluate((it) => {
+      const body = it.querySelector(".step-body");
+      return body === null ? null : body.scrollHeight - body.clientHeight;
+    });
+    expect(cut).toBeLessThanOrEqual(1);
+    const last = card.getByRole("button", { name: button });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    if (button === "Next") await last.click();
+  }
+  const setting = page.locator('[data-setting="service"] > *').first();
+  await setting.scrollIntoViewIfNeeded();
+  await expect(setting).toBeInViewport();
+});
