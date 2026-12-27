@@ -80,7 +80,7 @@ function shiftsOf(schedule: Component): Place["segments"][] {
  * The capacities that hold back the one at `place` once it is raised to `tried`, which the
  * option raises to the same number: the block's own for a shift that asks for more than it has;
  * for a block, those of its fullest shifts. The shifts with fewer units stay as they are, and so
- * do all where some units are spare now: off every shift, for a failure's crew to move to (#809).
+ * do all where some units are spare now: off every shift, for a failure's crew to move to (issue 809).
  */
 export function alongside(model: Model, place: Place, tried: string): Place[] {
   const all = components(model);
