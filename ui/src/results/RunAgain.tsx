@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Experiment, Model, Project } from "../api/types";
 import type { Route } from "../app/router";
+import { notationOf } from "../canvas/notations/registry";
 import { editsWrite } from "../canvas/plans";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { RunReason, runBlocked } from "../canvas/Toolbar";
@@ -38,7 +39,8 @@ export function RunAgain(props: Props) {
   const [state, session] = useSession(client, project.id, undoSteps(settings));
   const { model } = state;
   // The run may be a chain's member; the project's model is then the chain, which holds none.
-  if (session === null || model === null || model.domain === "chain") return null;
+  if (session === null || model === null || notationOf(model.domain).noExperiments !== null)
+    return null;
   const found = experimentIn(model, experiment);
   if (found === undefined) {
     return (

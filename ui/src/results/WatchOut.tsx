@@ -9,13 +9,14 @@ import { IssueList } from "../components/ServiceProblem";
 import { FindingList } from "./FindingList";
 import { RunAgain } from "./RunAgain";
 import { caveatsOf } from "./report";
-import { kindOf } from "./summary";
+import { isSimulation, searchesOf } from "./summary";
 
 /** The repeat runs that a run needs for every measure it lists as uncertain, over its options;
  * `null` when it had enough, and for a run that more would not help: a search spends them on
  * every trial, a sketch cuts them, and a chain's are its models' own. */
 export function runsNeeded(run: Run, summary: Summary, findings: readonly Finding[]) {
-  if (kindOf(summary) !== "process" || summary.fidelity === "sketch") return null;
+  if (!isSimulation(summary) || searchesOf(summary).length > 0 || summary.fidelity === "sketch")
+    return null;
   const needed = findings.flatMap(({ rule, evidence }) =>
     rule === "not_enough_runs" && typeof evidence.n_required === "number"
       ? [evidence.n_required]
