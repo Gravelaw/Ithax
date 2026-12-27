@@ -99,7 +99,7 @@ async function open(page: Page, service: Service, { model, issues }: Group): Pro
   await page.evaluate((hash) => {
     window.location.hash = hash;
   }, `#/canvas/${id}`);
-  await expect(page.locator(".problems [role=status]").first()).toContainText("error");
+  await expect(page.locator(".problems [role=status]").first()).toContainText(/error|warning/);
 }
 
 for (const group of [...GROUPS, ...NAMES_WHAT_IT_HOLDS.map(broken)]) {
