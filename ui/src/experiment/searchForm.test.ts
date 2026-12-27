@@ -7,13 +7,13 @@ import {
   addSearchPlan,
   goalMissing,
   limitUnits,
+  searchMissing as missingOf,
   NEW_SEARCH,
   objectiveOf,
   type Range,
   rangesOf,
   type SearchDraft,
   searchedInScenarios,
-  searchMissing,
 } from "./searchForm";
 
 function shop(): Model {
@@ -28,7 +28,10 @@ function shop(): Model {
   return model;
 }
 
+const METRICS = ["till.wait.mean", "till.utilization", "exit.throughput"];
 const GOAL = { metric: "till.wait.mean", sense: "minimize" };
+
+const searchMissing = (model: Model, draft: SearchDraft) => missingOf(model, draft, METRICS);
 
 function draftWith(ranges: Record<string, Partial<Range>>, rest: Partial<SearchDraft> = {}) {
   return { ...NEW_SEARCH, goal: GOAL, ranges: new Map(Object.entries(ranges)), ...rest };
@@ -40,7 +43,7 @@ const missing = (ranges: Record<string, Partial<Range>>, rest: Partial<SearchDra
 describe("what the form still needs", () => {
   it("asks for the goal, then for what may change, from the top", () => {
     expect(searchMissing(shop(), NEW_SEARCH)?.at).toBe("metric");
-    expect(goalMissing({ metric: "till.wait.mean", sense: "" })?.at).toBe("sense");
+    expect(goalMissing({ metric: "till.wait.mean", sense: "" }, METRICS)?.at).toBe("sense");
     expect(missing({ tills: { ticked: false } })).toEqual({
       at: "ranges",
       text: "Tick what may change.",
@@ -69,8 +72,19 @@ describe("what the form still needs", () => {
     const draft = draftWith({ tills: { min: "2" } });
     model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 9 } };
     expect(rangesOf(model, draft)).toEqual([["tills", { ticked: true, min: "2", max: "9" }]]);
-    model.parameters = {};
-    expect(searchMissing(model, draft)?.at).toBe("ranges");
+    // What was typed is not dropped without a word.
+    model.parameters = { other: { value: 2, type: "integer", min: 1, max: 9 } };
+    const ticked = draftWith({ tills: { ticked: true, min: "2" } });
+    expect(searchMissing(model, ticked)).toEqual({
+      at: "min:tills",
+      text: "The model no longer has the parameter tills: untick it.",
+    });
+    expect(searchMissing(model, draftWith({ tills: { ticked: false } }))).toBeNull();
+    model.objectives = [{ id: "theirs", metric: "till.utilization", sense: "maximize" }];
+    expect(objectiveOf(model, draft)).toBeNull();
+    expect(addSearchPlan("base", draftWith({}))(model)?.at(-1)).toMatchObject({
+      value: { objective: "objective_1" },
+    });
   });
 
   it.each([
@@ -140,6 +154,14 @@ describe("what the form still needs", () => {
   it("compares times whatever their units", () => {
     expect(missing({ service: { ticked: true, min: "1.5 min", max: "0.1 h" } })).toBeNull();
     expect(missing({ service: { ticked: true, min: "60", max: "90" } })).toBeNull();
+  });
+
+  it("says when the model no longer has a result that was chosen", () => {
+    const text = "The model no longer has the result shed: average wait: choose another.";
+    const metric = "shed.wait.mean";
+    expect(missing({}, { goal: { ...GOAL, metric } })).toEqual({ at: "metric", text });
+    const limit = { metric, op: "<=", value: "5", unit: "min" };
+    expect(missing({}, { limit })).toEqual({ at: "limit-metric", text });
   });
 
   it("asks for a limit's value only where there is a limit", () => {

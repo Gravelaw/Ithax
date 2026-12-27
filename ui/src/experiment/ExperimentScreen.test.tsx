@@ -737,6 +737,9 @@ describe("objectives, constraints and the search", () => {
     await waitFor(() => expect(within(toolbar).getByRole("status")).toHaveTextContent("Saving"));
     await user.click(within(form).getByRole("button", { name: "Cancel" }));
     await user.click(add);
+    expect(screen.getByText(WAIT_MODEL)).toBeVisible();
+    await user.selectOptions(picker("Smaller or larger"), "maximize");
+    expect(picker("Smaller or larger")).toHaveValue("minimize");
     expect(form).toBeInTheDocument();
     release();
     await settled(toolbar);

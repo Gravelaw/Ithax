@@ -16,7 +16,7 @@ import {
   typedQuantity,
 } from "../canvas/model";
 import { hasOwn } from "../canvas/own";
-import { inUnit } from "../results/display";
+import { inUnit, metricWords } from "../results/display";
 import {
   appendPlan,
   experimentIn,
@@ -76,16 +76,22 @@ export const NEW_SEARCH: SearchDraft = {
   limit: { metric: "", op: "<=", value: "", unit: "" },
 };
 
-/** The objective the search takes, or `null` where the model has none and the form makes one. */
-export function objectiveOf(model: Model, { objective }: SearchDraft): string | null {
+/** The objective the search takes, or `null` where the form makes one: the model has none, or
+ * had none when the user began to say what should be best. */
+export function objectiveOf(model: Model, { objective, goal }: SearchDraft): string | null {
   const [first] = idsOf(model, "objectives");
-  return first === undefined ? null : (objective ?? first);
+  const begun = goal.metric !== "" || goal.sense !== "";
+  return first === undefined || begun ? null : (objective ?? first);
 }
 
 /** Every parameter of the model, with what was typed for it or else its own Min and Max; one
- * that has both comes ticked. */
+ * that has both comes ticked. One that was ticked and has gone stays until it is unticked. */
 export function rangesOf(model: Model, { ranges }: SearchDraft): [string, Range][] {
-  return parameters(model).map(([name, { min, max }]) => [
+  const held = parameters(model);
+  const gone = [...ranges].filter(
+    ([name, { ticked }]) => ticked && parameterOf(model, name) === undefined,
+  );
+  const now: [string, Range][] = held.map(([name, { min, max }]) => [
     name,
     {
       ticked: min !== undefined && max !== undefined,
@@ -94,6 +100,13 @@ export function rangesOf(model: Model, { ranges }: SearchDraft): [string, Range]
       ...ranges.get(name),
     },
   ]);
+  return [
+    ...now,
+    ...gone.map(([name, range]): [string, Range] => [
+      name,
+      { ticked: true, min: "", max: "", ...range },
+    ]),
+  ];
 }
 
 function tickedOf(model: Model, draft: SearchDraft): [string, Range][] {
@@ -133,8 +146,13 @@ function kindOf(units: readonly string[] | null): string {
   return units === TIME_UNITS ? "a time, such as 5 min" : "a rate, such as 30 per hour";
 }
 
-export function goalMissing({ metric, sense }: Goal): Missing | null {
+const noResult = (metric: string) =>
+  `The model no longer has the result ${metricWords(metric)}: choose another.`;
+
+/** What a goal still needs; `metrics` are the names of those the model has. */
+export function goalMissing({ metric, sense }: Goal, metrics: readonly string[]): Missing | null {
   if (metric === "") return { at: "metric", text: "Choose what should be best." };
+  if (!metrics.includes(metric)) return { at: "metric", text: noResult(metric) };
   return sense === ""
     ? { at: "sense", text: "Choose whether to make it smaller or larger." }
     : null;
@@ -152,7 +170,11 @@ function valuesOf(model: Model, name: string): [string, unknown][] {
 }
 
 function rangeMissing(model: Model, name: string, range: Range): Missing | null {
-  const whole = parameterOf(model, name)?.type === "integer";
+  const parameter = parameterOf(model, name);
+  if (parameter === undefined) {
+    return { at: `min:${name}`, text: `The model no longer has the parameter ${name}: untick it.` };
+  }
+  const whole = parameter.type === "integer";
   const of = unitsOf(model, name);
   const units = of?.units ?? null;
   const sizes: number[] = [];
@@ -188,9 +210,13 @@ function limitValue({ metric, value, unit }: SearchDraft["limit"]): unknown {
 }
 
 /** The first thing the form still needs, from its top; `null` when it can be saved. */
-export function searchMissing(model: Model, draft: SearchDraft): Missing | null {
+export function searchMissing(
+  model: Model,
+  draft: SearchDraft,
+  metrics: readonly string[],
+): Missing | null {
   const objective = objectiveOf(model, draft);
-  const goal = objective === null ? goalMissing(draft.goal) : null;
+  const goal = objective === null ? goalMissing(draft.goal, metrics) : null;
   if (goal !== null) return goal;
   if (objective !== null && !idsOf(model, "objectives").includes(objective)) {
     const text = `The model no longer has the objective ${objective}: choose another.`;
@@ -203,6 +229,9 @@ export function searchMissing(model: Model, draft: SearchDraft): Missing | null 
     if (missing !== null) return missing;
   }
   if (draft.limit.metric === "") return null;
+  if (!metrics.includes(draft.limit.metric)) {
+    return { at: "limit-metric", text: noResult(draft.limit.metric) };
+  }
   if (draft.limit.value.trim() === "") return { at: "value", text: "Give the limit a value." };
   const units = limitUnits(draft.limit.metric);
   if (sizeOf(limitValue(draft.limit), units) !== null) return null;
@@ -225,7 +254,7 @@ export function addSearchPlan(experimentId: string, draft: SearchDraft): ModelPl
     const edits: Edit[] = [];
     const add = (plan: ModelPlan) => edits.push(...(plan(model) ?? []));
     const held = objectiveOf(model, draft);
-    const objective = held ?? nextName([], "objective");
+    const objective = held ?? nextName(idsOf(model, "objectives"), "objective");
     if (held === null) add(addGoalPlan(draft.goal));
     const { metric, op } = draft.limit;
     if (metric !== "") {

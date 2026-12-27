@@ -4,7 +4,7 @@
  * still missing, and then sends the whole as one batch, one undo step.
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, useId, useState } from "react";
 import type { Experiment, Model } from "../api/types";
 import { lock, useBusy } from "../canvas/busy";
 import type { ModelWrites } from "../canvas/ModelFrame";
@@ -65,7 +65,10 @@ function CompleteForm({
   const said = tried ? missing : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy) {
+      writes.free(); // shows the notice that the model is being saved
+      return;
+    }
     setTried(true);
     if (missing !== null) {
       document.getElementById(`${id}-${missing.at}`)?.focus();
@@ -98,14 +101,29 @@ function CompleteForm({
           className="secondary"
           {...lock(false, busy)}
           onClick={() => {
-            // A save on its way is not called back.
-            if (!busy) onDone();
+            // A save on its way is not called back, and the notice says so.
+            if (busy) writes.free();
+            else onDone();
           }}
         >
           Cancel
         </button>
       </div>
     </form>
+  );
+}
+
+/** A picker of a form, which holds its choice while a save is on its way. */
+function FormChoice({ onChoose, ...rest }: Omit<ComponentProps<typeof Choice>, "readOnly">) {
+  const busy = useBusy();
+  return (
+    <Choice
+      {...rest}
+      readOnly={false}
+      onChoose={(value) => {
+        if (!busy) onChoose(value);
+      }}
+    />
   );
 }
 
@@ -128,22 +146,20 @@ function GoalFields({
 }) {
   return (
     <>
-      <Choice
+      <FormChoice
         {...invalid("metric")}
         label="What should be best"
         empty="Choose a result"
         value={goal.metric}
         options={metrics}
-        readOnly={false}
         onChoose={(metric) => onChange({ ...goal, metric })}
       />
-      <Choice
+      <FormChoice
         {...invalid("sense")}
         label="Smaller or larger"
         empty="Choose smaller or larger"
         value={goal.sense}
         options={SENSES}
-        readOnly={false}
         onChoose={(sense) => onChange({ ...goal, sense })}
       />
     </>
@@ -159,7 +175,10 @@ export function GoalForm({ metrics, writes, onDone }: Omit<FormProps, "model">) 
       id={id}
       name="New objective"
       label="add an objective"
-      missing={goalMissing(goal)}
+      missing={goalMissing(
+        goal,
+        metrics.map(([name]) => name),
+      )}
       plan={addGoalPlan(goal)}
       writes={writes}
       onDone={onDone}
@@ -194,7 +213,11 @@ export function SearchForm({
       id={id}
       name="Search for the best parameter values"
       label="set up the search"
-      missing={searchMissing(model, draft)}
+      missing={searchMissing(
+        model,
+        draft,
+        metrics.map(([name]) => name),
+      )}
       plan={addSearchPlan(experiment.id, draft)}
       writes={writes}
       onDone={onDone}
@@ -211,7 +234,7 @@ export function SearchForm({
                 onChange={(goal) => change({ goal })}
               />
             ) : (
-              <Choice
+              <FormChoice
                 {...invalid("objective")}
                 label="Objective of the search"
                 value={objective}
@@ -220,7 +243,6 @@ export function SearchForm({
                   const least = found?.sense === "minimize" ? "smaller" : "larger";
                   return [name, `${name}: ${metricWords(shown(found?.metric))}, ${least}`] as const;
                 })}
-                readOnly={false}
                 onChoose={(chosen) => change({ objective: chosen })}
               />
             )}
@@ -337,11 +359,11 @@ function LimitFields({
   return (
     <fieldset className="group">
       <legend className="field-label">A limit to keep to (optional)</legend>
-      <Choice
+      <FormChoice
+        {...invalid("limit-metric")}
         label="Metric of the limit"
         value={limit.metric}
         options={[["", "No limit"], ...metrics]}
-        readOnly={false}
         onChoose={(metric) => {
           const offered = limitUnits(metric);
           const first = offered?.includes(timeUnit) ? timeUnit : (offered?.[0] ?? "");
@@ -350,11 +372,10 @@ function LimitFields({
       />
       {limit.metric === "" ? null : (
         <span className="limit-row">
-          <Choice
+          <FormChoice
             label="The limit must be"
             value={limit.op}
             options={OPS}
-            readOnly={false}
             onChoose={(op) => onChange({ ...limit, op })}
           />
           <input
@@ -365,11 +386,10 @@ function LimitFields({
             onChange={(event) => onChange({ ...limit, value: event.target.value })}
           />
           {units === null ? null : (
-            <Choice
+            <FormChoice
               label="Unit of the limit"
               value={limit.unit}
               options={units.map((unit) => [unit, unitLabel(unit)] as const)}
-              readOnly={false}
               onChoose={(unit) => onChange({ ...limit, unit })}
             />
           )}

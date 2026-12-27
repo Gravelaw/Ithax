@@ -908,7 +908,8 @@ function Optimization({
             aria-expanded={adding.open}
             {...lock(readOnly, busy)}
             onClick={() => {
-              if (!busy) adding.set(!adding.open);
+              if (busy) writes.free();
+              else adding.set(!adding.open);
             }}
           >
             <PlusIcon aria-hidden="true" size={14} />
@@ -1101,7 +1102,8 @@ function Search({
           {...lock(readOnly, busy)}
           onChange={() => {
             if (on) set("turn the search off", [], undefined);
-            else if (!busy) form.set(!form.open);
+            else if (busy) writes.free();
+            else form.set(!form.open);
           }}
         />
         Search for the best parameter values
