@@ -30,7 +30,7 @@ from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import ChildLink, receive_task, send
 from ithax.runs.reports import Report, UnreadableReport, progress_report
-from ithax.runs.run_child import HELD_RESULTS, RunTask, child_steps, hold_results
+from ithax.runs.run_child import HELD_RESULTS, RunTask, child_steps, hold_results, how_it_failed
 from ithax.runs.scenario_search import run_experiment_search
 from ithax.runs.summary import build_summary
 
@@ -152,7 +152,7 @@ class _Driver:
         except _Stopped:
             pass
         except Exception:
-            return Report("error", text=traceback.format_exc(), step=step)
+            return how_it_failed(step)
         return Report("finished")
 
     def search(self) -> Report:
@@ -177,7 +177,7 @@ class _Driver:
         except _StepFailed as failed:
             return failed.report
         except Exception:
-            return Report("error", text=traceback.format_exc(), step=step)
+            return how_it_failed(step)
         return Report("finished")
 
     def evaluate(

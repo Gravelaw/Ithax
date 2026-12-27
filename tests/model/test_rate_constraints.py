@@ -18,6 +18,7 @@ import pytest
 from ithax.model.loading import load_document
 from ithax.model.units import Dimension, Quantity, parse_quantity, units_of
 from ithax.runs import search as search_module
+from ithax.runs.pareto import satisfied
 from ithax.runs.statistics import Estimate, MetricEstimate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -158,6 +159,9 @@ def test_a_limit_too_large_for_a_float_is_judged_like_any_other(value: int, marg
     assert search is not None
     at = {"exit.throughput": MetricEstimate(Estimate(0.01, 0.0, 30), "1/s")}
     assert search_module._Judge(result.model, search, 0.95).margins(at) == [margin, -margin]
+    undefined = {"exit.throughput": MetricEstimate(Estimate(math.nan, 0.0, 30), "1/s")}
+    margins = search_module._Judge(result.model, search, 0.95).margins(undefined)
+    assert not any(satisfied(margin) for margin in margins)
 
 
 @pytest.mark.parametrize("version", ["0.2", "0.3"])

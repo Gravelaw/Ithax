@@ -3,7 +3,9 @@
 import multiprocessing
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import replace
+from multiprocessing.connection import Connection
 from multiprocessing.reduction import ForkingPickler
 from pathlib import Path
 
@@ -11,12 +13,15 @@ import pytest
 from dummy_adapters import DummyAdapter
 from scipy.stats import t
 
+from ithax.engines.adapter import CancelToken, Progress
 from ithax.files import atomic_write
 from ithax.model.loading import load_text
-from ithax.runs.reports import decode
+from ithax.runs.drive_child import _Driver
+from ithax.runs.reports import Report, decode
 from ithax.runs.run_child import (
     HELD_RESULTS,
     RunTask,
+    Steps,
     _run,
     _run_task,
     discard_results,
@@ -130,13 +135,24 @@ def test_a_task_that_cannot_be_read_is_reported_and_ends_the_worker() -> None:
         ours.close()
 
 
+def _driven(task: RunTask, token: CancelToken, connection: Connection) -> Report:
+    """As a remote run's driver does each step, but ``run`` itself."""
+
+    class Driver(_Driver):
+        def ask_run(self, folder: str, report: Callable[[Progress], None]) -> None:
+            self.adapter.run(task.workdir, report, token, 1)
+
+    return Driver(task, token, connection).whole(False)
+
+
+@pytest.mark.parametrize("steps", [_run, _driven])
 def test_results_too_large_to_open_again_end_the_run_with_e192(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: Steps
 ) -> None:
     """#1104: the run ended ``done``, and its results did not open."""
     monkeypatch.setattr("ithax.runs.tables.MAX_SUMMARY_BYTES", 100)
     ours, theirs = multiprocessing.Pipe()
-    report = _run(task_in(tmp_path), _Token(100), theirs)
+    report = steps(task_in(tmp_path), _Token(100), theirs)
     assert report.kind == "issue" and report.issue is not None
     assert report.issue.code == "E192"
     assert "than can be opened again" in report.issue.message

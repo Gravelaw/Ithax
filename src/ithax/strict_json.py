@@ -359,6 +359,15 @@ def floats_exactly(value: int | float) -> bool:
         return False
 
 
+def as_float(value: int | float) -> float:
+    """The JSON number ``value`` as a float; without end for a whole number too large for one,
+    which ``float`` raises on (#1102)."""
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
+
+
 def whole_in(value: object, minimum: int, maximum: int) -> int | None:
     """``value`` when it is a whole number (a JSON integer, not a ``bool`` or a float) from
     ``minimum`` to ``maximum``; otherwise ``None``."""

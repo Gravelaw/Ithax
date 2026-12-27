@@ -13,6 +13,7 @@ the finishing order of spec 1: ``tables/``, whole, then ``summary.json``, then t
 from __future__ import annotations
 
 import contextlib
+import sys
 import time
 import traceback
 from collections.abc import Callable, Mapping
@@ -21,7 +22,7 @@ from multiprocessing.connection import Connection
 from multiprocessing.reduction import ForkingPickler
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from ithax.engines.adapter import (
     CancelToken,
@@ -191,12 +192,8 @@ def _run(task: RunTask, token: CancelToken, connection: Connection) -> Report:
             step = "writing the results"
             if not token.is_set():
                 hold_results(task.folder / HELD_RESULTS, results, summary)
-    except RunIssue as stopped:  # the model stopped the run: its own issue (#74)
-        return Report("issue", text=traceback.format_exc(), step=step, issue=stopped.issue)
-    except SummaryTooLarge:
-        return Report("issue", text=traceback.format_exc(), step=step, issue=_TOO_MANY_RESULTS)
     except Exception:
-        return Report("error", text=traceback.format_exc(), step=step)
+        return how_it_failed(step)
     return Report("finished", text=_keep_finished(task, adapter) if token.is_set() else "")
 
 
@@ -222,9 +219,22 @@ def _keep_finished(task: RunTask, adapter: EngineAdapter) -> str:
 
 def hold_results(held: Path, results: Results, summary: Mapping[str, Any]) -> None:
     """Writes a run's results into ``held``, for the service to put in place; the summary
-    last, so that results with one are whole."""
+    last, so that results with one are whole. ``RunIssue`` (E192) for results that could not
+    be opened again."""
     write_tables(results.tables, held)
-    write_summary(summary, held)
+    try:
+        write_summary(summary, held)
+    except SummaryTooLarge:
+        raise RunIssue(_TOO_MANY_RESULTS) from None
+
+
+def how_it_failed(step: str) -> Report:
+    """What a run ends with for the exception being handled, raised in ``step``: the issue of
+    a run that its model stopped (#74), or an engine's error."""
+    stopped = sys.exception()
+    issue = stopped.issue if isinstance(stopped, RunIssue) else None
+    kind: Literal["issue", "error"] = "error" if issue is None else "issue"
+    return Report(kind, text=traceback.format_exc(), step=step, issue=issue)
 
 
 def place_results(folder: Path, name: str = HELD_RESULTS) -> None:

@@ -228,15 +228,6 @@ def _number(value: ParameterValue) -> int | float:
     return value.magnitude if isinstance(value, Quantity) else value
 
 
-def _difference(first: float, second: float) -> float:
-    """``first - second``, without end where a whole number is too large for a float, as two
-    floats' own difference is (#1102)."""
-    try:
-        return first - second
-    except OverflowError:
-        return math.inf if first > second else -math.inf
-
-
 def _bounds(parameter: Parameter) -> tuple[int | float, int | float]:
     # Validation (E171) refuses a search variable without both bounds.
     assert parameter.min is not None and parameter.max is not None
@@ -549,13 +540,13 @@ class _Judge:
         margins = []
         for constraint in self.constraints:
             mean = self.mean(metrics, constraint.metric)
-            value = _number(constraint.value)
+            value = constraint.limit
             if mean is None:
                 margins.append(math.inf)
             elif constraint.op == ">=":
-                margins.append(_difference(value, mean))
+                margins.append(value - mean)
             else:
-                margins.append(_difference(mean, value))
+                margins.append(mean - value)
         return margins
 
     def objective_values(self, results: Results) -> dict[int, float]:

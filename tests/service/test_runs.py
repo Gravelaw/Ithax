@@ -1117,6 +1117,27 @@ def test_a_search_runs_through_the_api_and_its_progress_messages_reach_the_strea
     assert "optimizer" in read_manifest(run_folder(client, pid, rid))
 
 
+@pytest.mark.parametrize(
+    ("op", "value", "words"),
+    [
+        (">=", 10**400, "at least a number too large"),
+        ("<=", -(10**400), "at most a number too far"),
+    ],
+)
+def test_a_limit_too_large_for_a_float_runs_and_opens(
+    client: TestClient, op: str, value: int, words: str
+) -> None:
+    """#1102: the search raised, and then its results did not open."""
+    model = search_model()
+    model["constraints"] = [{"id": "far", "metric": "till.utilization", "op": op, "value": value}]
+    pid = project(client, model)
+    rid = start(client, pid)
+    wait_state(client, rid, "done")
+    response = client.get(f"/v1/runs/{rid}/summary")
+    assert response.status_code == 200
+    assert words in response.text
+
+
 # --- Recovery, shutdown -----------------------------------------------------------------
 
 
