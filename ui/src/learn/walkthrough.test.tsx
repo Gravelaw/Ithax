@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Model, Project, Template } from "../api/types";
@@ -14,7 +14,7 @@ import { ResultsScreen } from "../results/ResultsScreen";
 import { SettingsProvider } from "../settings/SettingsContext";
 import { settled } from "../test/canvas";
 import { coffeeShop, ModelService, PID } from "../test/fakeModel";
-import { FakeService, SETTINGS } from "../test/fakes";
+import { errorBody, FakeService, SETTINGS } from "../test/fakes";
 import { aRun, lineSummary } from "../test/runs";
 import { type Learning, LearnProvider, newLearning, useLearning } from "./LearnContext";
 import { parseLesson } from "./lesson";
@@ -41,7 +41,8 @@ function packageOf(id: string): { template: Template; learning: Learning } {
   const template = JSON.parse(readFileSync(join(folder, "template.json"), "utf8")) as Template;
   const lesson = parseLesson(readFileSync(join(folder, "lesson.md"), "utf8"));
   if (lesson === null) throw new Error(`${id}'s lesson does not read`);
-  return { template, learning: newLearning(PID, template, lesson) };
+  const model = JSON.parse(readFileSync(join(folder, "model.json"), "utf8")) as Model;
+  return { template, learning: newLearning(PID, template, lesson, model) };
 }
 
 /** Shows the lesson's state, so a test can read what the context holds. */
@@ -199,7 +200,73 @@ describe("Learn mode on the Canvas", () => {
     model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
     const { toolbar } = renderLesson(model, { ...learning, step: 3 });
     await settled(toolbar);
-    expect(within(stepCard()).getByText(/You have changed the model/)).toBeVisible();
+    expect(within(stepCard()).getByText(/already has the exercise's change/)).toBeVisible();
+  });
+
+  it("says that a version of the learner's own is run, by what the model was at its start", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const own = structuredClone(learning.original);
+    const till = own.components?.find((each) => each.id === "till");
+    if (till === undefined) throw new Error("no till");
+    till.params = { ...till.params, service: { dist: "constant", value: "1 min" } };
+    const { toolbar } = renderLesson(own, { ...learning, step: 3 });
+    await settled(toolbar);
+    expect(within(stepCard()).getByText(/of your version of it/)).toBeVisible();
+    // A run of the lesson's own model stays that after an edit.
+    cleanup();
+    document.body.replaceChildren();
+    const again = renderLesson(own, { ...learning, step: 3, firstRun: "r1" });
+    again.fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(268));
+    await settled(again.toolbar);
+    await waitFor(() => expect(stepCard()).toHaveTextContent("Your run: Customers wait"));
+    expect(stepCard()).not.toHaveTextContent("of your version of it");
+  });
+
+  it("takes a refused summary, and a run that is gone, as an end without an answer", async () => {
+    const { learning } = packageOf("coffee_shop");
+    for (const isGone of [false, true]) {
+      const { fake, toolbar, user } = renderLesson(coffeeTemplateModel(), { ...learning, step: 3 });
+      const missing = errorBody("E185", "There is no such run.");
+      fake
+        .answer("GET /v1/runs/r1", isGone ? missing : aRun(), isGone ? 404 : 200)
+        .answer("GET /v1/runs/r1/summary", missing, 404);
+      await settled(toolbar);
+      await user.click(within(stepCard()).getByRole("button", { name: "Run the model" }));
+      await waitFor(() =>
+        expect(within(stepCard()).getByRole("status")).toHaveTextContent("without an answer"),
+      );
+      const again = within(stepCard()).getByRole("button", { name: "Run it again" });
+      expect(again).not.toHaveAttribute("aria-disabled");
+      cleanup();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("moves the focus to Next when the answer takes the place of Run", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const { fake, toolbar, user } = renderLesson(coffeeTemplateModel(), { ...learning, step: 3 });
+    fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(268));
+    await settled(toolbar);
+    within(stepCard()).getByRole("button", { name: "Run the model" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(stepCard()).toHaveTextContent("Your run: Customers wait"));
+    expect(within(stepCard()).queryByRole("button", { name: /^Run/ })).toBeNull();
+    expect(within(stepCard()).getByRole("button", { name: "Next" })).toHaveFocus();
+  });
+
+  it("selects the step's block again on the way back from Run it", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const { toolbar, user } = renderLesson(coffeeTemplateModel(), { ...learning, step: 2 });
+    await settled(toolbar);
+    const id = () => screen.getByRole("textbox", { name: "Id" });
+    await waitFor(() => expect(id()).toHaveValue("exit"));
+    await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
+    const till = block("till");
+    if (till === null) throw new Error("no till");
+    fireEvent.click(till);
+    await waitFor(() => expect(id()).toHaveValue("till"));
+    await user.click(within(stepCard()).getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(id()).toHaveValue("exit"));
   });
 
   it("runs the exercise on the host that is chosen beside Run (review)", async () => {
@@ -442,7 +509,7 @@ describe("Results of the exercise's run", () => {
         </LearnProvider>
       </SettingsProvider>,
     );
-    return { go, user: userEvent.setup() };
+    return { go, fake, user: userEvent.setup() };
   }
 
   it("shows the prediction, that it is right, and the explanation, first", async () => {
@@ -495,8 +562,10 @@ describe("Results of the exercise's run", () => {
   it("shows the exercise's value alone where the first run is gone", async () => {
     const { learning } = packageOf("coffee_shop");
     const exercised = { ...learning, step: 4, prediction: 1, runId: "r1", predicted: 1 };
-    renderResults({ ...exercised, firstRun: "r9" }, "r1", { r1: shopRun(14.6) });
+    const { fake } = renderResults({ ...exercised, firstRun: "r9" }, "r1", { r1: shopRun(14.6) });
     const answer = await screen.findByRole("region", { name: "Exercise: open a second till" });
+    await waitFor(() => expect(fake.requested("GET", "/v1/runs/r9")).toHaveLength(1));
+    await act(async () => undefined);
     expect(
       within(answer)
         .getAllByRole("definition")

@@ -1074,6 +1074,8 @@ export function GraphCanvas({
       centred.current = null;
       return;
     }
+    // "Run it" names no block: the step after it, or Back, then selects its own.
+    if (learnTarget === null) centred.current = stepKey;
     if (learnTarget === null || !targetReady || !fitted || centred.current === stepKey) return;
     const frame = requestAnimationFrame(() => {
       centred.current = stepKey;

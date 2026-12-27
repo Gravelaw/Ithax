@@ -4,7 +4,7 @@ The service serves the packages of ``ServiceConfig.templates_dir``, read at each
 (AKS-122, owner to confirm). A package with any issue (E195, or its model's own) is not
 served, and its issues are logged. ``GET /v1/templates`` is the served packages'
 ``template.json`` objects in ``id`` order; ``GET /v1/templates/{tid}`` is
-``{template, lesson, expected}``; an id that is not a served package is 404 with E185, with
+``{template, lesson, expected, model}``; an id that is not a served package is 404 with E185, with
 the package's issues when its folder exists. ``find_template`` is shared with
 ``POST /v1/projects``, which copies a template's model.
 """
@@ -85,10 +85,12 @@ def list_templates(state: State) -> list[dict[str, Any]]:
 
 @router.get("/{tid}")
 def get_template(tid: str, state: State) -> dict[str, Any]:
-    """One template's ``template.json``, ``lesson.md`` text and ``expected.json``."""
+    """One template's ``template.json``, ``lesson.md`` text, ``expected.json`` and
+    ``model.json``, which tells the learner's own version from the lesson's (#598)."""
     package = find_template(state, tid)
     return {
         "template": template_entry(package),
         "lesson": package.lesson_text,
         "expected": list(package.expected_document),
+        "model": package.model,
     }

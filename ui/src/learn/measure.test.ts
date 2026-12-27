@@ -35,9 +35,9 @@ describe("the key measure of a lesson's runs (issue 598)", () => {
 
   it("gives how much more it is after than before, with its sign", () => {
     expect(changeText(WAIT, waits(268), waits(14.6))).toBe("-4.22 min");
-    expect(changeText(PROFIT, plan(2200), plan(2400))).toBe("+200");
-    expect(changeText(PROFIT, plan(2400), plan(2200))).toBe("-200");
-    expect(changeText(PROFIT, plan(2200), plan(2200))).toBe("0");
+    expect(changeText(PROFIT, plan(2200), plan(2400))).toBe("+£200");
+    expect(changeText(PROFIT, plan(2400), plan(2200))).toBe("-£200");
+    expect(changeText(PROFIT, plan(2200), plan(2200))).toBe("£0");
   });
 
   it("gives no difference where a run has no value of it", () => {

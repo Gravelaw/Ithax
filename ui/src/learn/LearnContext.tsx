@@ -5,13 +5,19 @@
  * while it is open: the project folder holds only what spec 3 lists, so a reload ends it.
  */
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
-import type { Template } from "../api/types";
+import type { Model, Template } from "../api/types";
 import type { Lesson } from "./lesson";
+
+/** The model as the lesson has it, the learner's own version, or one that already holds the
+ * exercise's change. */
+export type Version = "original" | "own" | "exercised";
 
 export interface Learning {
   projectId: string;
   template: Template;
   lesson: Lesson;
+  /** The model the lesson is written for, as the template has it. */
+  original: Model;
   /** The step shown, a place in `stepsOf(lesson)`, whose last is the exercise. */
   step: number;
   /** The index of the choice picked, or `null`. */
@@ -20,15 +26,22 @@ export interface Learning {
   sent: boolean;
   /** The run of "Run it", of the model before the exercise. */
   firstRun: string | null;
+  /** What the model was when that run was started. */
+  firstOf: Version;
   /** The exercise's run, once started, and the choice picked when it was started. */
   runId: string | null;
   predicted: number | null;
 }
 
+type LearningChange = Partial<Omit<Learning, "projectId" | "template" | "lesson" | "original">>;
+
 export interface LearnControls {
   learning: Learning | null;
   start(learning: Learning): void;
-  update(change: Partial<Omit<Learning, "projectId" | "template" | "lesson">>): void;
+  update(change: LearningChange): void;
+  /** Keeps what a run started for a lesson answered, whether or not its card is still shown,
+   * unless another lesson was opened meanwhile. */
+  keep(of: Learning, change: LearningChange): void;
   exit(): void;
 }
 
@@ -36,6 +49,7 @@ const NONE: LearnControls = {
   learning: null,
   start: () => undefined,
   update: () => undefined,
+  keep: () => undefined,
   exit: () => undefined,
 };
 
@@ -64,21 +78,36 @@ export function LearnProvider({
     (change) => setLearning((current) => (current === null ? null : { ...current, ...change })),
     [],
   );
+  const keep = useCallback<LearnControls["keep"]>(
+    ({ lesson }, change) =>
+      setLearning((current) => (current?.lesson === lesson ? { ...current, ...change } : current)),
+    [],
+  );
   const exit = useCallback(() => setLearning(null), []);
-  const value = useMemo(() => ({ learning, start, update, exit }), [learning, start, update, exit]);
+  const value = useMemo(
+    () => ({ learning, start, update, keep, exit }),
+    [learning, start, update, keep, exit],
+  );
   return <LearnContext.Provider value={value}>{children}</LearnContext.Provider>;
 }
 
 /** A new lesson on `projectId`, at its first step. */
-export function newLearning(projectId: string, template: Template, lesson: Lesson): Learning {
+export function newLearning(
+  projectId: string,
+  template: Template,
+  lesson: Lesson,
+  original: Model,
+): Learning {
   return {
     projectId,
     template,
     lesson,
+    original,
     step: 0,
     prediction: null,
     sent: false,
     firstRun: null,
+    firstOf: "original",
     runId: null,
     predicted: null,
   };

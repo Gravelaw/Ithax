@@ -13,7 +13,7 @@
  * model) and opens the Run monitor. The right choice is not shown here.
  */
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosphor-icons/react";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Model, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
@@ -22,11 +22,12 @@ import { editsWrite } from "../canvas/plans";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { countAsTry, runBlocked, WAIT } from "../canvas/Toolbar";
 import { useMounted } from "../components/useMounted";
-import { type Learning, useLearning } from "./LearnContext";
+import { type Learning, useLearning, type Version } from "./LearnContext";
 import {
   changeMade,
   changeRows,
   type Inline,
+  isOwnVersion,
   paragraphs,
   RUN_IT,
   stepAt,
@@ -68,6 +69,19 @@ export function exerciseMade(learning: Learning, model: Model): boolean {
   return changeMade(model, edits) ?? learning.sent;
 }
 
+/** What the model shown is to the lesson. */
+function versionOf(learning: Learning, model: Model): Version {
+  if (exerciseMade(learning, model)) return "exercised";
+  return isOwnVersion(learning.original, model) ? "own" : "original";
+}
+
+/** Said beside a first run of anything but the lesson's own model. */
+const OF_WHICH: Record<Version, string | null> = {
+  original: null,
+  own: "You have changed the model, so this run is of your version of it.",
+  exercised: "The model already has the exercise's change, so both of your runs will have it.",
+};
+
 /** Whether the run has not ended yet, as far as is known. */
 function isGoing(run: LessonRun | null): boolean {
   return run !== null && run.body === null && run.state !== "gone" && !failed(run);
@@ -77,19 +91,18 @@ function isGoing(run: LessonRun | null): boolean {
 function FirstRun({
   learning,
   run,
-  isChanged,
+  of,
   onGo,
 }: {
   learning: Learning;
   run: LessonRun | null;
-  isChanged: boolean;
+  /** The model that ran, or that would. */
+  of: Version;
   onGo: (route: Route) => void;
 }) {
   return (
     <>
-      {isChanged && run?.body == null ? (
-        <p className="notice">You have changed the model, so this run is of your version of it.</p>
-      ) : null}
+      {OF_WHICH[of] !== null ? <p className="notice">{OF_WHICH[of]}</p> : null}
       <div role="status">
         {run === null ? null : run.body !== null ? (
           <p className="first-answer">
@@ -139,7 +152,7 @@ export function StepCard({
   target: RunTarget | null;
   onGo: (route: Route) => void;
 }) {
-  const { update, exit } = useLearning();
+  const { update, keep, exit } = useLearning();
   const mounted = useMounted();
   const [notice, setNotice] = useState<string | null>(null);
   const name = useId();
@@ -160,9 +173,17 @@ export function StepCard({
         ? CHOOSE_FIRST
         : null;
   const reason = missing ?? blocked?.reason ?? null;
-  // The exercise's change is not asked to be run as the answer before it.
-  const isBefore = isRunIt && !(made && first?.body);
-  const waits = isRunIt && first?.body == null ? RUN_FIRST : null;
+  // One answer is enough: another run could only lose it.
+  const isBefore = isRunIt && first?.body == null;
+  const waits = isBefore ? RUN_FIRST : null;
+  const next = useRef<HTMLButtonElement>(null);
+  // The button that ran the model goes when the answer comes; the focus goes on to Next.
+  const wasBefore = useRef(false);
+  useEffect(() => {
+    const answered = wasBefore.current && isRunIt && !isBefore;
+    wasBefore.current = isBefore;
+    if (answered && document.activeElement === document.body) next.current?.focus();
+  }, [isRunIt, isBefore]);
 
   const go = (to: number) => {
     setNotice(null);
@@ -187,13 +208,16 @@ export function StepCard({
     if (reason !== null || waits !== null) return;
     const experiment =
       notationOf(model.domain).noExperiments === null ? (template.experiment ?? null) : null;
+    const ran = session.getState().model ?? model;
     void session.startRun(experiment, target).then((result) => {
-      if (result?.kind !== "ok" || !mounted.current) return;
+      if (result?.kind !== "ok") return;
+      // The learner may have gone to another screen: the run is the lesson's all the same.
       if (isRunIt) {
-        update({ firstRun: result.data.run_id });
+        keep(learning, { firstRun: result.data.run_id, firstOf: versionOf(learning, ran) });
         return;
       }
-      update({ runId: result.data.run_id, predicted: learning.prediction });
+      keep(learning, { runId: result.data.run_id, predicted: learning.prediction });
+      if (!mounted.current) return;
       onGo({ screen: "monitor", projectId: learning.projectId, runId: result.data.run_id });
     });
   }, [
@@ -201,10 +225,10 @@ export function StepCard({
     missing,
     isRunIt,
     session,
-    model.domain,
+    model,
     template.experiment,
     target,
-    update,
+    keep,
     onGo,
     learning,
     mounted,
@@ -281,7 +305,7 @@ export function StepCard({
               <FirstRun
                 learning={learning}
                 run={first}
-                isChanged={made || state.undoLabel !== null}
+                of={isGoing(first) || first?.body ? learning.firstOf : versionOf(learning, model)}
                 onGo={onGo}
               />
             ) : null}
@@ -292,7 +316,7 @@ export function StepCard({
         {isBefore ? (
           <button
             type="button"
-            className={first?.body ? "secondary" : "primary"}
+            className="primary"
             aria-disabled={reason !== null || isGoing(first) || undefined}
             aria-describedby={reason !== null ? "lesson-run-reason" : undefined}
             onClick={() => {
@@ -327,6 +351,7 @@ export function StepCard({
           ) : (
             <button
               type="button"
+              ref={next}
               className={waits === null ? "primary" : "secondary"}
               aria-disabled={waits !== null || undefined}
               aria-describedby={waits !== null ? "lesson-next-reason" : undefined}

@@ -12,7 +12,8 @@ const ASK_AGAIN_MS = 3000;
 
 export interface LessonRun {
   id: string;
-  /** `null` until it is known, and `"gone"` where the service has no such run. */
+  /** `null` until it is known, and `"gone"` where the service will not give the run or what it
+   * found. */
   state: RunState | "gone" | null;
   /** What it found, once it is done. */
   body: SummaryBody | null;
@@ -34,7 +35,8 @@ export function useLessonRun(client: ApiClient, pid: string, rid: string | null)
       const state = read.kind === "ok" ? read.data.state : null;
       const summary = state === "done" ? await client.getSummary(rid) : null;
       if (!open) return;
-      if (read.kind === "refused" && read.status === 404) {
+      // A refusal is an answer: asking again would give the same.
+      if (read.kind === "refused" || summary?.kind === "refused") {
         setFound({ id: rid, state: "gone", body: null });
         return;
       }

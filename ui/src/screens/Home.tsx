@@ -145,7 +145,7 @@ export function Home({
       const earlier = lessonProjectIn(listed.data, template);
       if (earlier !== undefined) {
         const step = Math.min(earlier.lesson_step ?? 0, stepsOf(lesson).length - 1);
-        await actions.lesson(api, earlier, read.data.template, lesson, step);
+        await actions.lesson(api, earlier, read.data, lesson, step);
         return;
       }
       const made = await api.create({ name: read.data.template.title, template: template.id });
@@ -154,7 +154,7 @@ export function Home({
         setStartProblem(made);
         return;
       }
-      await actions.lesson(api, made.data, read.data.template, lesson, 0);
+      await actions.lesson(api, made.data, read.data, lesson, 0);
     });
     if (mounted.current) setStarting(null);
   };

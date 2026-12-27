@@ -9,9 +9,16 @@ import { CheckCircleIcon, InfoIcon } from "@phosphor-icons/react";
 import type { ApiClient } from "../api/client";
 import type { SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
-import type { Learning } from "./LearnContext";
+import type { Learning, Version } from "./LearnContext";
 import { answerOf, changeText } from "./measure";
 import { useLessonRun } from "./useLessonRun";
+
+/** Where the two values come from, by the model of the first run. */
+const TWO_RUNS: Record<Version, string> = {
+  original: "From your two runs.",
+  own: "From your two runs, of your own version of the model.",
+  exercised: "From your two runs. The first already had the exercise's change.",
+};
 
 /** The key measure of the run before the exercise beside that of the exercise's own. */
 function BeforeAndAfter({
@@ -46,7 +53,7 @@ function BeforeAndAfter({
           </div>
         )}
       </dl>
-      {before === null ? null : <p className="small muted">From your two runs.</p>}
+      {before === null ? null : <p className="small muted">{TWO_RUNS[learning.firstOf]}</p>}
     </>
   );
 }

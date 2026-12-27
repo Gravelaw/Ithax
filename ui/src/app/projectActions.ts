@@ -11,7 +11,7 @@
  * request outside an action cannot be written.
  */
 import type { ApiClient, ApiResult } from "../api/client";
-import type { ChangeProject, CreateProject, Project, Template, TemplateBody } from "../api/types";
+import type { ChangeProject, CreateProject, Project, TemplateBody } from "../api/types";
 import type { Lesson } from "../learn/lesson";
 
 /** The project requests, for use inside an action only. */
@@ -50,7 +50,7 @@ export interface ProjectActions {
   lesson(
     api: ProjectApi,
     project: Project,
-    template: Template,
+    template: TemplateBody,
     lesson: Lesson,
     step: number,
   ): Promise<void>;

@@ -55,6 +55,8 @@ export function changeText(
   }
   const [first, last] = [plannedOf(before.summary, metric), plannedOf(after.summary, metric)];
   if (first === null || last === null) return null;
-  const difference = last - first;
-  return `${difference > 0 ? "+" : ""}${planNumber(difference, noiseAmong([first, last]))}`;
+  const text = planNumber(last - first, noiseAmong([first, last]));
+  const [, currency = ""] = /(\p{Sc})…/u.exec(key_measure?.words ?? "") ?? [];
+  const sign = text.startsWith("-") ? "-" : last - first > 0 ? "+" : "";
+  return `${sign}${currency}${text.replace(/^-/, "")}`;
 }

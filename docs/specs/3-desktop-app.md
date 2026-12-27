@@ -378,7 +378,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `GET /v1/schema` |  | The composed JSON Schema (static schema plus installed adapters' component types) |
 | `GET /v1/schema/components/{type}` |  | One component type's settings, ports and description |
 | `GET /v1/templates` |  | Array of `template.json` |
-| `GET /v1/templates/{tid}` |  | `template.json`, `lesson.md` text, `expected.json` |
+| `GET /v1/templates/{tid}` |  | `template.json`, `lesson.md` text, `expected.json`, `model.json` |
 | `GET /v1/projects` |  | List of projects |
 | `POST /v1/projects` | `{name, template?, domain?, path?}` | The new project |
 | `POST /v1/projects/open` | `{path}` | Registers an existing project folder (not exposed as an MCP tool) |
@@ -461,7 +461,7 @@ Notes on the rows:
   It reads the folder at each request, so a package added or changed is served without a restart.
   Each subfolder whose name does not start with `.` is a package, loaded by `ithax.templates`; a package with any issue (E195, or its model's own issues) is not served and its issues are logged.
   `GET /v1/templates` is an array of the served packages' `template.json` objects as written, each with one key added, `domain`, its model's domain (#537), in the order of their `id`; `[]` when there are none.
-  `GET /v1/templates/{tid}` is `{template, lesson, expected}`: the `template.json` object with its `domain`, the text of `lesson.md` and the `expected.json` array.
+  `GET /v1/templates/{tid}` is `{template, lesson, expected, model}`: the `template.json` object with its `domain`, the text of `lesson.md`, the `expected.json` array and the model a project made from it starts with (#598).
   An id that is not a served package is 404 with E185; for a folder that exists but cannot be served, `issues` lists its issues.
 - `GET /v1/projects`: an array of projects in the order they were registered, each `{id, name, created, layout_version, model_revision, path, available, opened, template, lesson_step, edited}`; a registered folder whose `project.json` cannot be read, or holds another `id`, is listed with `available` `false` and the other fields of `project.json` `null` except `id` and `path` (AKS-110, owner to confirm).
   `opened` is when the interface last opened the project (ISO 8601 UTC), `template` the template it was made from, and `lesson_step` the step its lesson reached, each `null` until known; they are kept in `project-notes.json` in the configuration folder, not in the project folder, and a file that cannot be read gives `null` (#97).

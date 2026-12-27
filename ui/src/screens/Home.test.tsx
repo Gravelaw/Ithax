@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../api/client";
 import type { Project } from "../api/types";
+import { coffeeShop } from "../test/fakeModel";
 import { errorBody, FakeService, issue, ORIGIN, TOKEN } from "../test/fakes";
 import { type Given, testActions } from "../test/projects";
 import {
@@ -220,7 +221,12 @@ describe("Home", () => {
       lesson_step: 1,
     };
     const fake = service([earlier], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+        model: coffeeShop(),
+      })
       .answer("PATCH /v1/projects/made", earlier);
     renderHome(fake.client(), { lesson: onLesson });
     // The card offers to resume, in place of starting a new project (#97).
@@ -246,7 +252,12 @@ describe("Home", () => {
     let reads = 0;
     const onLesson = vi.fn();
     const fake = service([], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+        model: coffeeShop(),
+      })
       .answer("POST /v1/projects", project("made", "Coffee shop queue"))
       .on("GET /v1/projects", () => {
         reads += 1;
@@ -273,7 +284,12 @@ describe("Home", () => {
       "### Prediction\n\n- [x] Less.\n- [ ] More.\n\n### Explanation\n\nBecause.\n";
     const created = project("made", "Coffee shop queue");
     const fake = service([], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+        model: coffeeShop(),
+      })
       .answer("POST /v1/projects", created);
     renderHome(fake.client(), { lesson: onLesson });
     expect(await screen.findByText("Customers wait.")).toBeVisible();
@@ -289,7 +305,7 @@ describe("Home", () => {
     await waitFor(() => expect(onLesson).toHaveBeenCalledTimes(1));
     const [made, template, read] = onLesson.mock.calls[0] ?? [];
     expect(made).toEqual(created);
-    expect(template).toEqual(shop);
+    expect(template.template).toEqual(shop);
     expect(read.steps.map((step: { component: string }) => step.component)).toEqual(["arrivals"]);
     expect(read.exercise.choices).toHaveLength(2);
     // The lesson's action reads the list again before it decides to make a project, so it
@@ -314,7 +330,12 @@ describe("Home", () => {
       "# T\n## A\nComponent: `a`\nText\n## Exercise: x\nComponent: `a`\n### Change\nc\n" +
       "### Prediction\n- [x] y\n- [ ] n\n### Explanation\ne\n";
     const fake = service([], [shop])
-      .answer("GET /v1/templates/coffee_shop", { template: shop, lesson, expected: [] })
+      .answer("GET /v1/templates/coffee_shop", {
+        template: shop,
+        lesson,
+        expected: [],
+        model: coffeeShop(),
+      })
       .answer("POST /v1/projects", project("made", "Coffee shop queue"));
     const shown = renderHome(fake.client(), { lesson: onLesson });
     const release = fake.holdWrites();
@@ -358,7 +379,7 @@ describe("Home", () => {
     const fake = service([], [shop])
       .on("GET /v1/templates/coffee_shop", () => ({
         status: 200,
-        body: { template: shop, lesson, expected: [] },
+        body: { template: shop, lesson, expected: [], model: coffeeShop() },
       }))
       .answer("POST /v1/projects", errorBody("E186", "The folder cannot be written."), 400);
     renderHome(fake.client(), { lesson: onLesson });

@@ -80,6 +80,8 @@ export interface TemplateBody {
   template: Template;
   lesson: string;
   expected: unknown[];
+  /** The model a project made from it starts with (issue 598). */
+  model: Model;
 }
 
 export type Theme = "system" | "light" | "dark";
