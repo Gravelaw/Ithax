@@ -66,7 +66,7 @@ const list = (parts: string[]): string =>
 
 /** The refusal of a block wider than the table is from the focused cell on. */
 function tooWide(width: number, left: string[]): Paste {
-  const room = left.length === 1 ? "1 column fits" : `${left.length} columns fit`;
+  const room = left.length === 1 ? "1 column fits" : `${counted(left.length)} columns fit`;
   return {
     refused: `Nothing was pasted: the block is ${plural(width, "column")} wide, and only ${room} from this cell on (${list(left)}).`,
   };
