@@ -388,6 +388,16 @@ describe("files", () => {
     expect(screen.getByText("No files imported yet.")).toBeVisible();
   });
 
+  it("offers no fit for a plan, and says where its numbers go (issue 822)", async () => {
+    const model = { ...coffeeShop(), domain: "optimization" };
+    const { user, go } = renderScreen({ files: [entry("old.csv")], model });
+    await screen.findByRole("heading", { name: "old.csv" });
+    expect(screen.queryByText(/[Ff]it a distribution/)).toBeNull();
+    expect(screen.getByText(/paste them into the plan/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Go to the model" }));
+    expect(go).toHaveBeenCalled();
+  });
+
   it("names the file a problem is about, over the one shown (issue 754)", async () => {
     const { fake, user } = renderScreen({ files: [entry("old.csv")] });
     await screen.findByRole("heading", { name: "old.csv" });

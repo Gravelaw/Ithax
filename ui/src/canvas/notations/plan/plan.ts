@@ -381,20 +381,32 @@ export function references(model: Model): Reference[] {
  * service reports it).
  */
 export function renameDecision(model: Model, index: number, text: string): Edit[] | null {
+  const edits = renameDecisions(model, new Map([[index, text]]));
+  return edits.length === 0 ? null : edits;
+}
+
+/** The same for each decision in `names`, by its place, all at once: two may change names. */
+export function renameDecisions(model: Model, names: ReadonlyMap<number, string>): Edit[] {
   const variables = Array.isArray(model.variables) ? model.variables : [];
-  const variable = variables[index];
-  if (!isPlain(variable) || variable.id === text) return null;
-  const edits: Edit[] = [{ edit: "set_path", path: `/variables/${index}/id`, value: text }];
-  const from = variable.id;
-  const taken = variables.some((other, at) => at !== index && isPlain(other) && other.id === text);
-  if (typeof from !== "string" || taken) return edits;
-  const uses = references(model).filter((use) => use.decision === from);
-  // A holder's coefficients are written whole, with each key naming it renamed in place.
+  const nameAt = (item: unknown, at: number) => names.get(at) ?? (isPlain(item) ? item.id : null);
+  const after = variables.map(nameAt);
+  const edits: Edit[] = [];
+  // The new name of each decision whose uses follow it.
+  const to = new Map<string, string>();
+  for (const [index, name] of names) {
+    const variable = variables[index];
+    if (!isPlain(variable) || variable.id === name) continue;
+    edits.push({ edit: "set_path", path: `/variables/${index}/id`, value: name });
+    const taken = after.some((other, at) => at !== index && other === name);
+    if (typeof variable.id === "string" && !taken) to.set(variable.id, name);
+  }
+  const uses = references(model).filter((use) => to.has(use.decision));
+  // A holder's coefficients are written whole, with each key naming one renamed in place.
   const renamed = new Map<string, Map<string, string>>();
   for (const use of uses) {
     if (use.kind !== "linear") continue;
     const keys = renamed.get(use.holder) ?? new Map<string, string>();
-    keys.set(use.key, `${text}${use.members}`);
+    keys.set(use.key, `${to.get(use.decision)}${use.members}`);
     renamed.set(use.holder, keys);
   }
   for (const [holder, keys] of renamed) {
@@ -412,7 +424,7 @@ export function renameDecision(model: Model, index: number, text: string): Edit[
       edits.push({
         edit: "set_path",
         path: `${use.holder}/terms/${use.term}/variable`,
-        value: text,
+        value: to.get(use.decision),
       });
     }
   }

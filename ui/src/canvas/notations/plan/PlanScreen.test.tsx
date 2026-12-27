@@ -81,6 +81,31 @@ function lastEdits(fake: FakeService): unknown {
 
 const box = (name: string) => screen.getByRole("textbox", { name });
 
+describe("cells pasted from a spreadsheet (issue 822)", () => {
+  it("fill the table in one step that Undo takes back, and a block too wide is told", async () => {
+    const { fake, toolbar, user } = renderPlan(mix());
+    await user.click(await screen.findByRole("textbox", { name: "Coefficient of chairs in wood" }));
+    await user.paste("1\t2\n3\t4\n5\t6\n");
+    await settled(toolbar);
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    expect(box("Coefficient of chairs in wood")).toHaveValue("1");
+    expect(box("Coefficient of tables in labour")).toHaveValue("4");
+    expect(box("Coefficient of tables in limit_1")).toHaveValue("6");
+    await user.click(
+      within(toolbar).getByRole("button", { name: /Undo.*paste 6 cells into the limits/ }),
+    );
+    await waitFor(() => expect(box("Coefficient of tables in labour")).toHaveValue("15"));
+    expect(screen.queryByRole("textbox", { name: "Coefficient of tables in limit_1" })).toBeNull();
+    await user.click(box("Limit of wood"));
+    await user.paste("1\t2");
+    expect(screen.getByText(/Nothing was pasted: the block is 2 columns wide/)).toBeVisible();
+    // One cell is the box's own.
+    await user.clear(box("Limit of wood"));
+    await user.paste("500");
+    expect(box("Limit of wood")).toHaveValue("500");
+  });
+});
+
 describe("the Table view of a plan", () => {
   it("opens first, with Decisions, the Goal and Limits, and no experiment picker", async () => {
     const { toolbar } = renderPlan(mix());

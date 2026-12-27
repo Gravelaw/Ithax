@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { openPlan } from "./plans";
 
 const REPOSITORY = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -152,6 +153,41 @@ function hardToProve(more: Record<string, unknown>): Record<string, unknown> {
     ...more,
   };
 }
+
+test("a plan's numbers pasted from a spreadsheet fill its tables, one undo step each (issue 822)", async ({
+  page,
+  service,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const pid = await openPlan(page, service, {
+    variables: [{ id: "a", type: "continuous", lower: 0 }],
+    objective: { sense: "maximize", linear: {} },
+    constraints: [],
+  });
+  await settled(page);
+  const paste = async (name: string, text: string) => {
+    await page.evaluate((copied) => navigator.clipboard.writeText(copied), text);
+    await page.getByRole("textbox", { name, exact: true }).focus();
+    await page.keyboard.press("Control+V");
+    await settled(page);
+  };
+  await paste("Name of decision 1", "chairs\ntables\n");
+  await paste("Coefficient of chairs in the goal", "45\t80\n");
+  await page.getByRole("button", { name: "Add limit" }).click();
+  await settled(page);
+  await paste("Name of limit 1", "wood\t5\t20\t<=\t400\nlabour\t10\t15\t<=\t450\n");
+  const saved = (await service.api("GET", `/v1/projects/${pid}/model`)).body as {
+    model: Record<string, unknown>;
+  };
+  expect(saved.model.constraints).toEqual(benchmark.constraints);
+  expect(saved.model.objective).toEqual(benchmark.objective);
+  await accessible(page);
+  await page.getByRole("button", { name: /^Undo/ }).click();
+  await settled(page);
+  await expect(page.getByRole("textbox", { name: "Name of limit 1" })).toHaveValue("limit_1");
+  await expect(page.getByRole("textbox", { name: "Name of limit 2" })).toHaveCount(0);
+});
 
 test("a plan and a trade-off stopped at a limit show what was found, not proven", async ({
   page,
