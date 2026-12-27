@@ -41,8 +41,9 @@ export function useGlide() {
   const flow = useReactFlow();
   const { viewportStore: store, optionsStore: options } = useReactFlowStoreApi();
   const goal = useRef<Viewport | null>(null);
-  // The view the last fit gave, and whether it was asked to show the whole model.
-  const fitted = useRef<{ view: Viewport; isWhole: boolean } | null>(null);
+  // The view the last fit gave, whether it was asked to show the whole model, and whether it was
+  // made beside the side panel, which was open from the start and is open still.
+  const fitted = useRef<{ view: Viewport; isWhole: boolean; isBeside: boolean } | null>(null);
   // Where the view was before it was moved for the side panel, and where it was moved to.
   const aside = useRef<{ from: Viewport; to: Viewport } | null>(null);
   // The item the side panel shows.
@@ -104,6 +105,8 @@ export function useGlide() {
       aside.current = next === from ? null : { from, to: next };
       return to(next, ms);
     };
+    const isBeside = (canvas: HTMLElement) =>
+      isPanelOpen(canvas) && (fitted.current?.isBeside ?? true);
     /**
      * The model in `canvas`, clear of what lies over it (`fit.ts`): as much as can be read, or
      * the whole when the user asks for it.
@@ -112,20 +115,21 @@ export function useGlide() {
       const drawn = blocks();
       if (canvas === null || drawn.length === 0) return;
       const next = fitView(drawn, roomOf(canvas), true);
-      fitted.current = { view: next, isWhole: true };
+      fitted.current = { view: next, isWhole: true, isBeside: isBeside(canvas) };
       aside.current = null;
       await to(next);
     };
     /**
      * The view of a fit the canvas makes by itself: as far as it can be read, unless the whole was
-     * asked for last. It is clear of the side panel where that takes no smaller zoom.
+     * asked for last. It is clear of the side panel where that takes no smaller zoom, and at any
+     * zoom where the panel was open from the start, as in a lesson: that one never comes over it.
      */
     const ownFit = (canvas: HTMLElement, list = 0): Viewport => {
       const isWhole = fitted.current?.isWhole ?? false;
       const room = roomOf(canvas, list);
       const beside = fitView(blocks(), room, isWhole);
       const under = fitView(blocks(), { ...room, right: 0 }, isWhole);
-      return beside.zoom < under.zoom ? under : beside;
+      return beside.zoom < under.zoom && !isBeside(canvas) ? under : beside;
     };
     /** Goes to that view, or to where it shows the item in hand. */
     const fitItself = async (
@@ -134,7 +138,8 @@ export function useGlide() {
     ) => {
       if (canvas === null || blocks().length === 0) return;
       const next = ownFit(canvas, list);
-      fitted.current = { view: next, isWhole: fitted.current?.isWhole ?? false };
+      const isWhole = fitted.current?.isWhole ?? false;
+      fitted.current = { view: next, isWhole, isBeside: isBeside(canvas) };
       await goBeside(canvas, next, ms);
     };
     /** Fits again as the last fit did, unless the user has moved the view since. */
@@ -214,6 +219,7 @@ export function useGlide() {
        */
       backFrom(canvas: HTMLElement | null) {
         const was = aside.current;
+        if (fitted.current !== null) fitted.current.isBeside = false;
         if (canvas !== null && was !== null && isAt(was.to)) void goBeside(canvas, was.from);
         else aside.current = null;
       },

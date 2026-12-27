@@ -1,8 +1,8 @@
 /**
  * The last run on the canvas (spec 3 "Canvas behaviour", After a run;
- * `docs/design/design-system.md` "After a run"; issue 269): on each block that has them, a ring
- * with its busy share, a chip with its average wait and one that says it is the bottleneck; and a
- * bar that says of which run and option they are, and that they are old once the model changed.
+ * `docs/design/design-system.md` "After a run"; issues 269, 1064): in each block that has them, a
+ * ring with its busy share, a line with its average wait or the items that arrived or went out, and
+ * a chip on the edge of the bottleneck; and a bar that says of which run and option they are, and that they are old once the model changed.
  */
 import { WarningIcon } from "@phosphor-icons/react";
 import type { Finding } from "../api/types";
@@ -17,6 +17,8 @@ export interface RanMark {
   busy: { share: number; text: string } | null;
   /** The average wait: "4.5 min". */
   wait: string | null;
+  /** The items a source made or a sink took out: "2,880 arrived". */
+  items: string | null;
   isBottleneck: boolean;
   /** Whether the model has changed since. */
   isOld: boolean;
@@ -24,6 +26,13 @@ export interface RanMark {
 
 const isBottleneck = ({ rule, scenario, component }: Finding, option: string, id: string) =>
   rule === "bottleneck" && scenario === option && component === id;
+
+/** What a source and a sink count, in words. */
+const MOVED: Readonly<Record<string, string>> = { created: "arrived", count: "went out" };
+
+/** A mean number of items: whole, but for a few of them. */
+const counted = (mean: number) =>
+  mean.toLocaleString("en-US", { maximumFractionDigits: mean < 10 ? 1 : 0 });
 
 /** What the run says of each block it has a busy share or a wait of, by the block's id. */
 export function ranMarks({ body }: LastAnswer, option: string): Map<string, RanMark> {
@@ -33,63 +42,73 @@ export function ranMarks({ body }: LastAnswer, option: string): Map<string, RanM
   // Numbers that change with the length of the step give no answer (W212).
   if (dependsOnStep(summary)) return marks;
   const metrics = scenariosOf(summary).find(({ id }) => id === option)?.metrics ?? [];
+  // What is inside a batch or an assembly, where a sink took some: `count` has each as one (issue 820).
+  const inside = new Map(metrics.map(([name, { mean }]) => [name, mean]));
   for (const [name, estimate] of metrics) {
-    const [, id, measure] = /^(.+)\.(utilization|wait\.mean)$/.exec(name) ?? [];
+    const [, id, measure = ""] = /^(.+)\.(utilization|wait\.mean|created|count)$/.exec(name) ?? [];
     if (id === undefined || id === "model" || estimate.mean === null) continue;
     const mark = marks.get(id) ?? {
       busy: null,
       wait: null,
+      items: null,
       isBottleneck: findings.some((finding) => isBottleneck(finding, option, id)),
       isOld: body.model_changed === true,
     };
     const text = units.mean(name, estimate);
-    marks.set(
-      id,
-      measure === "utilization"
-        ? { ...mark, busy: { share: estimate.mean, text } }
-        : { ...mark, wait: text },
-    );
+    const moved = MOVED[measure];
+    if (moved !== undefined) {
+      const mean = inside.get(`${id}.items`) ?? estimate.mean;
+      marks.set(id, { ...mark, items: `${counted(mean)} ${moved}` });
+    } else if (measure === "utilization")
+      marks.set(id, { ...mark, busy: { share: estimate.mean, text } });
+    else marks.set(id, { ...mark, wait: text });
   }
   return marks;
 }
 
 /** The marks as a screen reader says them, after the block's name. */
-export function ranWords({ busy, wait, isBottleneck, isOld }: RanMark): string {
+export function ranWords({ busy, wait, items, isBottleneck, isOld }: RanMark): string {
   return [
     isOld ? "in the last run, before the model changed" : "in the last run",
     ...(busy === null ? [] : [`busy ${busy.text}`]),
     ...(wait === null ? [] : [`average wait ${wait}`]),
+    ...(items === null ? [] : [items]),
     ...(isBottleneck ? ["the bottleneck"] : []),
   ].join(", ");
 }
 
-const [RING, TURN] = [7, 2 * Math.PI * 7];
+const [RING, TURN] = [18, 2 * Math.PI * 18];
 
 export function RunMarks({ mark }: { mark: RanMark }) {
-  const { busy, wait, isOld } = mark;
+  const { busy, wait, items, isOld } = mark;
   const share = Math.min(1, Math.max(0, busy?.share ?? 0));
   const state = `${mark.isBottleneck ? " ran-bottleneck" : ""}${isOld ? " ran-old" : ""}`;
   return (
     <span className={`block-ran small${state}`} aria-hidden="true">
       {busy === null ? null : (
         <span className="ran-busy" title={`Busy ${busy.text} of the time in the last run`}>
-          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
-            <circle cx="9" cy="9" r={RING} className="ring-track" />
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="20" cy="20" r={RING} className="ring-track" />
             <circle
-              cx="9"
-              cy="9"
+              cx="20"
+              cy="20"
               r={RING}
               className="ring-share"
               strokeDasharray={`${share * TURN} ${TURN}`}
-              transform="rotate(-90 9 9)"
+              transform="rotate(-90 20 20)"
             />
           </svg>
-          {busy.text}
+          {Math.round(share * 100)}%
         </span>
       )}
       {wait === null ? null : (
         <span className="ran-wait" title="The average wait here in the last run">
-          wait {wait}
+          average wait {wait}
+        </span>
+      )}
+      {items === null ? null : (
+        <span className="ran-items" title="The mean number of items in the last run">
+          {items}
         </span>
       )}
       {mark.isBottleneck ? (

@@ -1,7 +1,7 @@
 /**
  * How the lines of a `process` drawing go round its blocks (spec 3 "Canvas behaviour"). A
  * connection runs right, down or up, and right again; one that leads back runs under or over. It
- * turns where React Flow would turn it unless a block stands there. Pure, at 100% text.
+ * turns where React Flow would turn it unless a block stands there. Pure, in the size of the places.
  */
 import type { Model } from "../../../api/types";
 import { type Box, centreOf } from "../../graph/box";

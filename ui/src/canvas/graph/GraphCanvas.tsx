@@ -107,7 +107,7 @@ import { useEnds } from "./ends";
 import { focusedSelection, useReached } from "./focused";
 import { ItemActionsContext } from "./itemActions";
 import { useNaming } from "./naming";
-import { drawnAt, placeOf, useTextScale } from "./textScale";
+import { drawnAt, placeOf, stretchOf, useTextScale } from "./textScale";
 import { tidied } from "./tidy";
 import type { BlockDelete, Drawing, End, Ends, GraphNotation } from "./types";
 
@@ -254,6 +254,7 @@ export function GraphCanvas({
   const { nodesStore } = useReactFlowStoreApi();
   const glide = useGlide();
   const scale = useTextScale();
+  const stretch = useMemo(() => stretchOf(scale, graph.spread), [scale, graph]);
   const readOnly = state.failing;
   // While a write (or a reload) awaits its answer no change is taken: every action is
   // computed from the model shown, which then holds every accepted write.
@@ -354,7 +355,7 @@ export function GraphCanvas({
         )
         // One being dragged is where the pointer has it, in the drawing already.
         .map((node) =>
-          node.dragging ? node : { ...node, position: drawnAt(node.position, scale) },
+          node.dragging ? node : { ...node, position: drawnAt(node.position, stretch) },
         )
         .map((node) => withRun(node, ran?.get(node.id))),
     );
@@ -372,7 +373,7 @@ export function GraphCanvas({
     marked,
     learn,
     drawing,
-    scale,
+    stretch,
     ran,
   ]);
 
@@ -525,17 +526,18 @@ export function GraphCanvas({
     [session, free],
   );
 
-  /** The blocks as they are at 100% text, the size their places are for. */
+  /** The blocks in the size their places are for, whole: the browser measures whole pixels. */
   const boxes = useCallback((): Box[] => {
     return nodes
       .filter((node) => node.type === "block")
       .map(({ id, position, measured }) => ({
         id,
-        ...placeOf(position, scale),
-        width: (measured?.width ?? BLOCK_WIDTH) / scale,
-        height: (measured?.height ?? BLOCK_HEIGHT) / scale,
+        ...placeOf(position, stretch),
+        width: measured?.width === undefined ? BLOCK_WIDTH : Math.round(measured.width / stretch.x),
+        height:
+          measured?.height === undefined ? BLOCK_HEIGHT : Math.round(measured.height / stretch.y),
       }));
-  }, [nodes, scale]);
+  }, [nodes, stretch]);
 
   /**
    * Adds a block at its place. It joins the connection it was let go on, and the blocks that
@@ -623,7 +625,7 @@ export function GraphCanvas({
     [graph, model, send, selectBlocks, setNotice],
   );
   const addPartAt = (x: number, y: number) => {
-    const at = placeOf(flow.screenToFlowPosition({ x, y }, { snapToGrid: false }), scale);
+    const at = placeOf(flow.screenToFlowPosition({ x, y }, { snapToGrid: false }), stretch);
     addPart(graph.parts?.ownerAt(model, at) ?? null, at);
   };
 
@@ -632,8 +634,8 @@ export function GraphCanvas({
     if (!box) return { x: 0, y: 0 };
     const { left, right } = roomOf(area.current as HTMLElement);
     const middle = { x: box.left + (left + box.width - right) / 2, y: box.top + box.height / 2 };
-    return placeOf(flow.screenToFlowPosition(middle), scale);
-  }, [flow, scale]);
+    return placeOf(flow.screenToFlowPosition(middle), stretch);
+  }, [flow, stretch]);
 
   const addAtCentre = useCallback(
     (type: string) => {
@@ -665,7 +667,7 @@ export function GraphCanvas({
    * and another is looked for only once the lines are drawn as the model has them.
    */
   const placeAt = (type: string, x: number, y: number): LandingPlace | null => {
-    const at = placeOf(flow.screenToFlowPosition({ x, y }), scale);
+    const at = placeOf(flow.screenToFlowPosition({ x, y }), stretch);
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
     const { width, height } = graph.sizeOf(type);
     const free = { x: snap(at.x - width / 2), y: snap(at.y - height / 2) };
@@ -819,7 +821,7 @@ export function GraphCanvas({
       for (const node of dragged) {
         const was = places.get(node.id);
         if (was === undefined) continue;
-        const drawn = placeOf(node.position, scale);
+        const drawn = placeOf(node.position, stretch);
         const at = { x: snap(drawn.x), y: snap(drawn.y) };
         const component = components(model).find((item) => item.id === node.id);
         const isNew = component !== undefined && component.ui === undefined;
@@ -827,7 +829,7 @@ export function GraphCanvas({
       }
       if (positions.size > 0 && free()) void movePlaces(positions, false);
     },
-    [model, places, movePlaces, free, scale],
+    [model, places, movePlaces, free, stretch],
   );
 
   /** `connect`; when it replaces a connection, a notice says so (canvas-interactions.md). */
@@ -880,9 +882,9 @@ export function GraphCanvas({
     if (moves === undefined || moves.size === 0) return nodes;
     return nodes.map((node) => {
       const to = moves.get(node.id);
-      return to === undefined ? node : { ...node, position: drawnAt(to, scale) };
+      return to === undefined ? node : { ...node, position: drawnAt(to, stretch) };
     });
-  }, [nodes, place, scale]);
+  }, [nodes, place, stretch]);
 
   const joined = place?.joins?.edge;
   const shownEdges = useMemo(
@@ -1105,7 +1107,7 @@ export function GraphCanvas({
   const ends = useEnds({
     between: graph.between,
     model,
-    scale,
+    stretch,
     choosing: isChoosing,
     locked,
     onAdd: addBetween,
@@ -1257,6 +1259,7 @@ export function GraphCanvas({
         <section
           ref={area}
           className="canvas-flow"
+          data-least-text={graph.leastText}
           data-region="canvas"
           // "early" is shown too: the check has not come, and the view may be fitted again.
           data-fitted={opened && guessed ? "early" : fitted}
@@ -1288,7 +1291,7 @@ export function GraphCanvas({
               minZoom={leastZoom(scale)}
               maxZoom={MAX_ZOOM}
               snapToGrid
-              snapGrid={[GRID * scale, GRID * scale]}
+              snapGrid={[GRID * stretch.x, GRID * stretch.y]}
               deleteKeyCode={null}
               onlyRenderVisibleElements
               nodesDraggable={!locked}
@@ -1300,12 +1303,12 @@ export function GraphCanvas({
               // Away from the buttons that come at the bottom right.
               attributionPosition="bottom-left"
             >
-              <Background variant={BackgroundVariant.Dots} gap={16 * scale} />
+              <Background variant={BackgroundVariant.Dots} gap={[16 * stretch.x, 16 * stretch.y]} />
               {carried !== null ? (
                 <Landing
                   carried={carried}
                   place={place}
-                  scale={scale}
+                  stretch={stretch}
                   nodes={nodes}
                   edges={edges}
                   onRedrawn={findPlaceAgain}

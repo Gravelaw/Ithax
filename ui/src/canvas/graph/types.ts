@@ -163,7 +163,7 @@ export interface GraphNotation {
   /** What an item is called: "block". */
   noun: string;
   /** What can be moved and where it is drawn, by its id in the drawing: every item, and what
-   * else has a place of its own. The sizes are those at 100% text, which the places are for.
+   * else has a place of its own. The sizes are those the places are for: at 100% text and before `spread`.
    * With the marks of a review, as the drawing under review has them. */
   places(model: Model, marks?: GraphMarks): ReadonlyMap<string, Box>;
   /** The edits that put them at new places. */
@@ -174,8 +174,13 @@ export interface GraphNotation {
   wordsOf?(model: Model, id: string): string;
   /** The setting a click on a line opens, when the line comes from that setting's text. */
   opens?(model: Model, line: Edge): { item: string; setting: string } | null;
-  /** The size an item is added at, at 100% text. */
+  /** The size an item is added at, at 100% text and before `spread`. */
   sizeOf(type: string): { width: number; height: number };
+  /** How much further apart the places of a model are drawn, where its items are drawn larger
+   * than the size their places are for; left out for not at all. */
+  spread?: Point;
+  /** The smallest text of the drawing at 100% zoom, in pixels; left out for 12. */
+  leastText?: number;
   /** What an item leads to, for the table that says the drawing in words; `null` when an item
    * of its kind can lead nowhere. */
   leadsTo(model: Model, component: Component, types: Types): string[] | null;

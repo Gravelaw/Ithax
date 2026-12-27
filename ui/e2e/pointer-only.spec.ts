@@ -180,9 +180,9 @@ test("the coffee shop is built, run and viewed by pointer, through documented ro
   const pid = decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "");
 
   // The Canvas: three blocks, the parameter, the settings and two connections.
-  await drop(page, "source", 140, 160, "source_1");
-  await drop(page, "server", 380, 160, "server_1");
-  await drop(page, "sink", 620, 160, "sink_1");
+  await drop(page, "source", 190, 160, "source_1");
+  await drop(page, "server", 455, 160, "server_1");
+  await drop(page, "sink", 720, 160, "sink_1");
   await rename(page, "source_1", "arrivals");
   await exponential(page, "Interarrival", "2");
   await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });

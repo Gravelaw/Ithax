@@ -767,12 +767,12 @@ Each notation has its own rule below.
   Under it stands the "Runs" section of the Experiment screen for the same experiment: how many runs Run starts, and how long they take; Run names the number when the pointer is on it (#636).
   In a window under 768 px wide, whatever the text size, the screens that change the model say that editing needs a wide window and that Results reads well in this one; it can be dismissed, and nothing is taken away.
 - **After a run** (#269; `docs/decisions/2026-12-26-the-last-run-on-the-canvas.md`).
-  The Canvas of a `process` model marks its blocks with the project's newest `done` run, from the summary the side panel already reads: a ring with the busy share, the average wait, and "Bottleneck" with an icon on the block that finding names.
+  The Canvas of a `process` model shows the project's newest `done` run in its blocks, from the summary the side panel already reads: a ring with the busy share, the average wait, the mean number of items that arrived at a source and went out at a sink (those inside a batch or an assembly counted each), and "Bottleneck" with an icon on the block that finding names.
   The same is said in words after the block's name, for a screen reader.
   A bar names the run by when it was asked for (`created`), picks the option of a run with several, and hides the marks until the Canvas is opened again.
-  From M21c (#1064) a block holds its own result inside its outline, and the bar is one answer card over the bottom of the drawing: the headline of Results, the run by its time, the option, "Hide the run" and "See all results".
+  A block holds its own result inside its outline; from M21c (#1064) the bar is one answer card over the bottom of the drawing: the headline of Results, the run by its time, the option, "Hide the run" and "See all results".
   The card says only what a finding or the key measure says; it offers a next step only where a finding names the setting to change.
-  When the model has changed since (`model_changed`, asked again after each change), the marks are dashed and the bar and each block say so.
+  When the model has changed since (`model_changed`, asked again after each change), the marks are muted, the "Bottleneck" chip is dashed, and the bar and each block say so.
   Nothing of it is in the model file.
 - **Add.** Dragging an item from the palette adds it with a generated id, such as `server_2`, and default settings.
   An item is added as its notation says: for most, one `add_component`.
@@ -806,7 +806,7 @@ Each notation has its own rule below.
   The opening view is the same fit, but does not go below the zoom at which the drawing's smallest text is 11 px (#1030): a model that needs less opens at that zoom on the start of its flow, and a button beside the zoom controls, "N outside the view", shows the whole model as "Fit" and Ctrl+0 do.
   While the user has not moved the view, a change of the canvas's size fits the drawing again by the same rule, and so does a notice, the answer card, the problems list or the names of the block types when it comes over a block; the side panel never does, and a view the user moved stays.
   While the side panel is open what comes over the drawing does not fit it again: the selected item is moved clear.
-  A fit the canvas makes by itself is clear of the panel where that takes no smaller zoom, and else leaves the panel out of account; a line counts as clear when its middle is.
+  A fit the canvas makes by itself is clear of the panel where that takes no smaller zoom, or where the panel has been open from the start, as in a lesson, and else leaves the panel out of account; a line counts as clear when its middle is.
   Once it has opened, the view never moves by itself while a button of the pointer is down, so that what is dragged stays under it.
 - **Connect.** A line is made by dragging from one end to the other, or by choosing one end and then the other; only ends the notation allows are offered.
   What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).

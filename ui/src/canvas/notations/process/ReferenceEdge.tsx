@@ -16,8 +16,9 @@ import {
 } from "@xyflow/react";
 import { memo } from "react";
 import { type Box, borderPoint, boxOf, centreOf } from "../../graph/box";
-import { useTextScale } from "../../graph/textScale";
+import { type Stretch, stretchOf, useTextScale } from "../../graph/textScale";
 import type { ReferenceKind } from "../../model";
+import { SPREAD } from "./places";
 
 export const REFERENCE_STYLE: Record<ReferenceKind, { dash: string; word: string; icon: Icon }> = {
   pool: { dash: "10 5", word: "staffs", icon: UsersThreeIcon },
@@ -34,11 +35,11 @@ const WORD = 28;
 
 /** The line from a helper to a block beyond another one of its column: out to the left of it,
  * along it, and in under the block's input. */
-function roundPath(from: Box, to: Box, scale: number) {
-  const x = Math.min(from.x, to.x) - BESIDE * scale;
+function roundPath(from: Box, to: Box, by: Stretch) {
+  const x = Math.min(from.x, to.x) - BESIDE * by.x;
   const out = centreOf(from).y;
   const end = { x: to.x, y: to.y + to.height * 0.8 };
-  const wordAt = from.y > to.y ? to.y + to.height + WORD * scale : to.y - WORD * scale;
+  const wordAt = from.y > to.y ? to.y + to.height + WORD * by.y : to.y - WORD * by.y;
   return { path: `M${from.x},${out}H${x}V${end.y}H${end.x}`, end, word: { x, y: wordAt } };
 }
 
@@ -49,7 +50,7 @@ function ReferenceEdgeView({ id, source, target, data }: EdgeProps<ReferenceEdge
   const style = REFERENCE_STYLE[kind];
   const from = boxOf(useInternalNode(source));
   const to = boxOf(useInternalNode(target));
-  const scale = useTextScale();
+  const stretch = stretchOf(useTextScale(), SPREAD);
   if (from === null || to === null) return null;
   const start = borderPoint(from, to);
   const end = borderPoint(to, from);
@@ -59,7 +60,7 @@ function ReferenceEdgeView({ id, source, target, data }: EdgeProps<ReferenceEdge
     targetX: end.x,
     targetY: end.y,
   });
-  const round = data?.round === true ? roundPath(from, to, scale) : null;
+  const round = data?.round === true ? roundPath(from, to, stretch) : null;
   const path = round?.path ?? straight;
   const { x: targetX, y: targetY } = round?.end ?? end;
   const { x: labelX, y: labelY } = round?.word ?? { x: middleX, y: middleY };

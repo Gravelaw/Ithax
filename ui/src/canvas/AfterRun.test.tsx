@@ -21,10 +21,27 @@ describe("the marks of the last run", () => {
     expect(marks.get("cut")).toEqual({
       busy: { share: 0.6, text: "60%" },
       wait: "1.8 min",
+      items: null,
       isBottleneck: false,
       isOld: false,
     });
     expect(marks.get("weld")).toMatchObject({ wait: "15.7 min", isBottleneck: true });
+  });
+
+  it("counts what arrived at a source and went out at a sink, whole but for a few", () => {
+    const summary = lineSummary();
+    const scenarios = summary.scenarios as Record<string, { metrics: Record<string, unknown> }>;
+    if (scenarios.default === undefined) throw new Error("no scenario");
+    const mean = (mean: number) => ({ mean, half_width: null, unit: "1", n: 30 });
+    scenarios.default.metrics = { "arrivals.created": mean(2879.6), "exit.count": mean(3.24) };
+    const marks = ranMarks(answer({ summary }), "default");
+    expect(marks.get("arrivals")).toMatchObject({ items: "2,880 arrived", busy: null, wait: null });
+    expect(marks.get("exit")?.items).toBe("3.2 went out");
+    const mark = marks.get("arrivals");
+    expect(mark && ranWords(mark)).toBe("in the last run, 2,880 arrived");
+    // Batches of ten: what is inside them, so that no item looks lost (issue 820).
+    scenarios.default.metrics = { "exit.count": mean(100), "exit.items": mean(1000) };
+    expect(ranMarks(answer({ summary }), "default").get("exit")?.items).toBe("1,000 went out");
   });
 
   it("shows the option asked for, whose findings are its own", () => {

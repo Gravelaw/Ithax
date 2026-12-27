@@ -93,8 +93,9 @@ for (const [name, width, height, textSize] of [
       await expect.poll(() => view(page)).not.toBe(opened);
       await page.keyboard.press("Control+0");
       await expect.poll(() => hidden(page)).toEqual([]);
-      // Where the whole model can be read, the two are one view.
-      if (isWhole) await expect.poll(() => view(page)).toBe(opened);
+      // Where the whole model can be read, the two are one view. At 200% text no block of the first
+      // view is cut off either, but its margins are less than a whole fit has.
+      if (isWhole && textSize === 100) await expect.poll(() => view(page)).toBe(opened);
       await expect(outside).toHaveCount(0);
     }
   });

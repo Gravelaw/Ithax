@@ -53,3 +53,11 @@ None.
   drag. The selected item is moved clear instead, and the fit is looked at again when the panel closes.
 - **The floor is 11 px to a tenth of a pixel,** so that a model which needs 10.99 px opens whole.
 - **Zoom in, zoom out and a chosen problem** work about the middle of what the panes leave free.
+
+### Added on 2026-12-26, the larger blocks
+
+- **The model's own sizes stay 176 × 64,** so a block is drawn at 211.2 × 96, for the 212 above. Tidying up, snapping and what a drag stores work in the model's places; only
+  the drawing is stretched, so a stored place reads the same in every version.
+- **The least text of a process drawing is 13 px,** in place of 12, so the floor of 11 px lets it open smaller.
+- **A panel that is open from the start,** as in a lesson, takes its room in the fits the canvas makes by itself, at any
+  zoom above the floor, until it is closed. A panel that opens later still changes no zoom.

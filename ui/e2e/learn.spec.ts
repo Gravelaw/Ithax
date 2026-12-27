@@ -82,6 +82,18 @@ logged(
     const panel = await page.locator(".side-sheet").boundingBox();
     const last = await block(page, "exit").boundingBox();
     expect((last?.x ?? 0) + (last?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
+    // Nor does a fit the canvas makes after one that was asked for put a block under it.
+    const size = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.getByRole("button", { name: "Fit the model in view" }).click();
+    await page.setViewportSize({ width: size.width - 40, height: size.height });
+    await expect
+      .poll(async () => {
+        const sheet = await page.locator(".side-sheet").boundingBox();
+        const end = await block(page, "exit").boundingBox();
+        return (sheet?.x ?? 0) - (end?.x ?? 0) - (end?.width ?? 0);
+      })
+      .toBeGreaterThanOrEqual(0);
+    await page.setViewportSize(size);
     // The panel closes at the first press, and comes back with the lesson in it.
     await page.getByRole("button", { name: "Close the side panel" }).click();
     await expect(page.locator(".side-sheet")).toBeHidden();

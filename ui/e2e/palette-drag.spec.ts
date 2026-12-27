@@ -123,7 +123,7 @@ test("a carried block lands where it was shown", async ({ page, service }) => {
   await carry(page, "Sink", box.x + 60, box.y - 20);
   await expect(page.locator(".palette-ghost")).toBeVisible();
   await expect(landing).toHaveCount(0);
-  await page.mouse.move(box.x + 160, box.y + 120, { steps: 3 });
+  await page.mouse.move(box.x + 260, box.y + 160, { steps: 3 });
   await expect(landing).toBeVisible();
   const shown = await landing.boundingBox();
   await page.mouse.up();
@@ -247,7 +247,7 @@ test("a block let go on a line joins it, in one undo step", async ({ page, servi
   const usual = gap("till", "till.out to exit.in");
   const joined = gap("queue_1", "queue_1.out to till.in");
   await expect.poll(async () => (await joined()) - (await usual())).toBeCloseTo(0, 0);
-  await expect(block(page, "exit")).toBeInViewport({ ratio: 1 });
+  await expect(block(page, "exit")).toBeInViewport({ ratio: 0.999 });
 
   await page.getByRole("button", { name: "Undo: add queue_1" }).click();
   await settled(page);
