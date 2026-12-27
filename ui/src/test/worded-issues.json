@@ -3443,7 +3443,8 @@
           "from": "desk.out",
           "to": "split.in"
         },
-        "/components/1/params/capacity": 2
+        "/components/1/params/capacity": 2,
+        "/components/5/params/shifts/0/capacity": 2
       },
       "remove": [],
       "issues": [

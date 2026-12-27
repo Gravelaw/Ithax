@@ -127,20 +127,19 @@ def test_another_pool_or_none_is_not_warned_of() -> None:
     assert warned(document) == []
 
 
-def test_a_line_that_comes_back_to_itself_ends() -> None:
-    """Triage sends its items back to its own queue: the pool is looked for once round."""
+def test_a_loop_is_looked_through_once() -> None:
     document = clinic(queue_capacity=1)
-    del params(document, EXAM)["pool"]
-    params(document, TRIAGE)["queue_capacity"] = 1
     document["connections"][2] = {"from": "exam.out", "to": "triage.in"}
-    assert warned(document) == []  # the pool has as many units as triage can keep
-    params(document, EXAM)["pool"] = "nurse"
+    params(document, TRIAGE)["queue_capacity"] = 1
     assert warned(document) == AT_TRIAGE
-    document["components"][NURSE]["id"] = "porter"
-    params(document, EXAM)["pool"] = "porter"
-    document["components"].append(
-        {"id": "nurse", "type": "resource_pool", "params": {"capacity": 1}}
-    )
+    # The items go round between the exam room and a desk, and no block there has the pool.
+    del params(document, EXAM)["pool"]
+    desk = {**DESK, "params": {**DESK["params"], "queue_capacity": 1}}
+    document["components"].append(desk)
+    document["connections"][2:] = [
+        {"from": "exam.out", "to": "desk.in"},
+        {"from": "desk.out", "to": "exam.in"},
+    ]
     assert warned(document) == []
 
 

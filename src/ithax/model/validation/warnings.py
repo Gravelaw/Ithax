@@ -6,10 +6,11 @@ lock the model).
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 from collections import Counter, deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -1303,77 +1304,127 @@ def _keeps_waiting(model: Model, component: Component, case: _Case) -> bool:
     return places is not None and ("patience" not in settings or places < 1)
 
 
-def _locked_by(model: Model, graph: _Graph, holder: Component, case: _Case) -> Component | None:
-    """The first server after ``holder`` that needs a unit of its pool, when each block up to
-    it can refuse an item; ``None`` when an item always has somewhere to go before that."""
-    name = holder.id
-    for _ in graph.nodes:
-        after = graph.feeds.get((name, "out"))
-        if after is None or not _keeps_waiting(model, graph.by_id[after], case):
+#: How many blocks on from a server W213 looks for its pool, so that a long line of servers is
+#: read in a time that grows as its length.
+_FARTHEST = 50
+
+
+@dataclass(frozen=True)
+class _Keeper:
+    """A server whose finished items can keep their pool units: the blocks from the next one to
+    the first server that needs the same pool, each of which can refuse an item."""
+
+    index: int
+    server: Component
+    way: tuple[Component, ...]
+
+    @property
+    def after(self) -> Component:
+        return self.way[-1]
+
+
+def _keeper(
+    graph: _Graph, index: int, server: Component, keeps: Callable[[str], bool]
+) -> _Keeper | None:
+    """What ``server`` can lock with; ``None`` when an item always has somewhere to go before
+    a server of the same pool."""
+    way: list[Component] = []
+    for _ in range(_FARTHEST):
+        after = graph.feeds.get((way[-1].id if way else server.id, "out"))
+        if after is None or not keeps(after):
             return None
-        if graph.by_id[after].settings.get("pool") == holder.settings["pool"]:
-            return graph.by_id[after]
-        name = after
+        way.append(graph.by_id[after])
+        if way[-1].settings.get("pool") == server.settings["pool"]:
+            return _Keeper(index, server, tuple(way))
     return None
 
 
 def locking_pool_issues(model: Model) -> list[Issue]:
     """W213 (#810) for a ``resource_pool`` whose every unit can be kept by finished items that
     wait for room at a block that needs a unit of the same pool: then none of them moves again
-    (spec 2 "Pool", "Blocking"). One for each pool, at the first such server's ``pool``.
-
-    Silent when the pool has more units than those servers have beyond the units of the server
-    they wait for: items ask for a unit in the order they move, and each that is served makes
-    room for one more, so the last one waited for still gets a unit. That is exact for one such
-    server; for a line of several it can warn where the times never bring the lock about.
-    Checked with the parameters at their ``value`` and in each scenario; the first case that
-    fails is named."""
+    (spec 2 "Pool", "Blocking"). One for each pool, at the first such server's ``pool``; silent
+    when the pool has enough units (``_enough``). Checked with the parameters at their ``value``
+    and in each scenario; the first case that fails is named."""
     graph = _graph(model)
     pooled: dict[str, list[tuple[int, Component]]] = {}
     for index, component in graph.nodes:
         pool = graph.by_id.get(str(component.settings.get("pool")))
         if component.type == "server" and pool is not None and pool.type == "resource_pool":
             pooled.setdefault(pool.id, []).append((index, component))
-    cases = _run_cases(model) if pooled else []
-    found = [
-        issue
-        for name, servers in pooled.items()
-        for issue in itertools.islice(
-            filter(None, (_lock_issue(model, graph, name, servers, case) for case in cases)), 1
-        )
-    ]
-    return sorted(found, key=lambda issue: int(issue.path.split("/")[2]))
+    feeders: dict[str, set[str]] = {}
+    for (origin, _), destination in graph.feeds.items():
+        feeders.setdefault(destination, set()).add(origin)
+    found: dict[str, Issue] = {}
+    for case in _run_cases(model) if pooled else []:
+
+        @functools.cache
+        def keeps(name: str, case: _Case = case) -> bool:
+            return _keeps_waiting(model, graph.by_id[name], case)
+
+        for name, servers in pooled.items():
+            keepers = [_keeper(graph, *each, keeps) for each in servers if name not in found]
+            issue = _lock_issue(model, graph, name, [k for k in keepers if k], feeders, case)
+            if issue is not None:
+                found[name] = issue
+    return sorted(found.values(), key=lambda issue: int(issue.path.split("/")[2]))
+
+
+def _most_units(model: Model, graph: _Graph, block: Component, case: _Case) -> Fraction | None:
+    """The most units of ``block`` at work at once: its ``capacity``, or its fullest shift's."""
+    capacity = _exact(model, _scalar(block.settings["capacity"]), "integer", case, None)
+    found = _shift_units(model, graph, block, case)
+    if capacity is None or found is None:
+        return capacity
+    return min(capacity, max(found[1], default=Fraction(0)))
+
+
+def _enough(
+    keepers: Sequence[_Keeper],
+    held: Sequence[Fraction],
+    needed: Sequence[Fraction],
+    feeders: Mapping[str, set[str]],
+) -> Fraction:
+    """How many units of a pool cannot all be kept: one more than its ``keepers`` have.
+
+    Fewer do where every item on the way comes from a keeper. Items ask for a unit in the order
+    they move, and each that a keeper serves then moves on into a room, so the servers waited for
+    must fill up too: their units, the smallest server's, count for the pool. An item from
+    elsewhere fills a room without that.
+    """
+    ways = {block.id for keeper in keepers for block in keeper.way}
+    own = ways | {keeper.server.id for keeper in keepers}
+    is_closed = all(feeders[name] <= own for name in ways)
+    return sum(held, Fraction(1)) - (min(needed) if is_closed else 0)
 
 
 def _lock_issue(
-    model: Model, graph: _Graph, pool: str, servers: list[tuple[int, Component]], case: _Case
+    model: Model,
+    graph: _Graph,
+    pool: str,
+    keepers: Sequence[_Keeper],
+    feeders: Mapping[str, set[str]],
+    case: _Case,
 ) -> Issue | None:
-    def units(component: Component) -> Fraction | None:
-        return _exact(model, _scalar(component.settings["capacity"]), "integer", case, None)
-
-    ends = [
-        (index, server, after)
-        for index, server in servers
-        if (after := _locked_by(model, graph, server, case)) is not None
-    ]
-    given = units(graph.by_id[pool])
-    held = [units(server) for _, server, _ in ends]
-    needed = [units(after) for _, _, after in ends]
-    if given is None or None in held or None in needed or not ends:
+    given = _most_units(model, graph, graph.by_id[pool], case)
+    held = [_most_units(model, graph, keeper.server, case) for keeper in keepers]
+    needed = [_most_units(model, graph, keeper.after, case) for keeper in keepers]
+    if not keepers or given is None or None in held or None in needed:
         return None
-    enough = sum(filter(None, held), Fraction(1)) - min(filter(None, needed), default=Fraction(0))
-    if given >= enough:
-        return None
-    index, server, after = ends[0]
+    known = [units for units in held if units is not None]
+    enough = _enough(keepers, known, [units for units in needed if units is not None], feeders)
+    if not 1 <= given < enough:
+        return None  # a pool without a unit at work is W201's and W206's
+    index, server, after = keepers[0].index, keepers[0].server, _quote(keepers[0].after.id)
     every = "the pool's one unit is" if given == 1 else f"all {_figures(given, 15)} units are"
+    on_shift = " on shift" if graph.schedules.get(pool) else ""
     return _issue(
         "W213",
         ("components", index, "params", "pool"),
         f"A finished item at {_quote(server.id)} keeps its unit of {_quote(pool)}, its 'pool', "
-        f"until there is room at the next block, and {_quote(after.id)}, which can be full, needs "
-        f"a unit of the same pool: once {every} kept like this{case.text}, no item moves again.",
-        f"Remove the 'queue_capacity' of {_quote(after.id)}, so that items can always wait "
-        f"there, or give {_quote(pool)} a 'capacity' of {_figures(enough, 15)} or more.",
+        f"until there is room at the next block, and {after}, which can be full, needs a unit of "
+        f"the same pool: once {every} kept like this{case.text}, no item moves again.",
+        f"Remove the 'queue_capacity' of {after}, so that items can always wait there, or give "
+        f"{_quote(pool)} a 'capacity' of {_figures(enough, 15)} or more{on_shift}.",
         server.id,
     )
 

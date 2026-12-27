@@ -19,16 +19,18 @@ Accepted, 2026-12-27 (#810, M21c).
 - It walks from each server with a pool along the blocks that can refuse an item. A branch, a
   delay, a batch, a store, an assembly, a server without `queue_capacity`, a queue that discards
   and one with `patience` always take the item in the end, so the walk stops there.
-- It is silent when the pool has more units than those servers have beyond the units of the
-  smallest server waited for. Items ask for a unit in the order they move, and each that is
-  served makes room for one more.
+- It is silent when the pool has enough units: one more than those servers have. Where nothing
+  else feeds the blocks on the way, the units of the smallest server waited for count too: items
+  ask for a unit in the order they move, so each that is served first has to fill a room.
+- Units are the `capacity`, or the fullest shift's when that is fewer.
+- It looks at most 50 blocks on from a server, so that the time to read a file grows as its size.
 - The same cases as W201 are checked: the parameters at their `value`, and each scenario.
 
 ## Consequences
 
-- 450 random lines of two to four servers were run for 3,000 h each beside the check. No line
-  locked without the warning. A line of several servers that all share the pool can be warned of
-  and still go on, because the times never bring the lock about; the message says "can be full".
+- Beside the check, 450 random lines and 450 random models with items from elsewhere and shifts
+  were run for 3,000 h each. No model locked without the warning. Of the second 450, 98 locked
+  and 26 were warned of and went on.
 - Two pools that wait for each other across two lines are not looked for.
 - No template or example gives the warning.
 

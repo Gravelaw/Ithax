@@ -489,4 +489,4 @@ E122 /components/3/params/order_quantity
   screen:  Say how much shelf orders: give an Order quantity, or an Order up to.
 W213 /components/1/params/pool
   service: A finished item at 'till' keeps its unit of 'clerk', its 'pool', until there is room at the next block, and 'desk', which can be full, needs a unit of the same pool: once the pool's one unit is kept like this, no item moves again.
-  screen:  Items can stop for ever at till: a finished one keeps its clerk while it waits for room, and desk needs clerk too. Clear the Queue capacity of desk, so that items can always wait there, or raise the Capacity of clerk.
+  screen:  Items can stop for ever at till: a finished one keeps its clerk while it waits for room, and desk needs clerk too. Clear the Queue capacity of desk, so that items can always wait there, or raise the Capacity of clerk to 2.
