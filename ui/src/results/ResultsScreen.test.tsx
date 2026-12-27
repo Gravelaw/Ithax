@@ -1279,6 +1279,26 @@ describe("a chain's results (issue 1027)", () => {
     show(fake, null);
     expect(await screen.findByText(/^These are the results of/)).toBeVisible();
   });
+
+  it("stay shown for the project while a newer chain goes on", async () => {
+    const next = [
+      { id: "arrivals", experiment_id: "base", run_id: "again", reused: false },
+      { id: "shop", experiment_id: "base", run_id: "later", reused: false },
+    ];
+    const fake = service()
+      .answer("GET /v1/projects/p1/runs", [
+        chain,
+        aRun({ run_id: "first" }),
+        aRun(),
+        aRun({ ...chain, run_id: "chain2", state: "running", chain: { members: next } }),
+        aRun({ run_id: "again" }),
+        aRun({ run_id: "later", state: "running" }),
+      ])
+      .answer("GET /v1/runs/chain", chain);
+    show(fake, null);
+    expect(await screen.findByText(/^These are the results of/)).toBeVisible();
+    expect(fake.requested("GET", "/v1/runs/again/summary")).toHaveLength(0);
+  });
 });
 
 describe("another run beside the one shown (issue 800)", () => {

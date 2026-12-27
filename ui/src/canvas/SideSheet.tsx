@@ -6,7 +6,7 @@
  * Closed, it is hidden and inert, so F6 passes it by and its fields keep what they hold; the
  * same elements stay at every width, so that none loses a draft (review of pull request 192).
  */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pane } from "../panes/Pane";
 
 export interface Sheet {
@@ -32,8 +32,9 @@ export function useSheet(learning: boolean, selected: string, starts: boolean): 
   useEffect(() => {
     if (learning) setOpen(true);
   }, [learning]);
-  // In a lesson it stays when the selection goes, until its Close.
-  useEffect(() => {
+  // In a lesson it stays when the selection goes, until its Close. It goes before the next paint:
+  // until then the panel, and the project's name, would say that it shows the model.
+  useLayoutEffect(() => {
     if (selected !== "") setOpen(true);
     else if (!learning && !asked.current) setOpen(false);
   }, [learning, selected]);

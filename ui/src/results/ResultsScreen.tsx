@@ -26,6 +26,7 @@ import {
   type SummaryBody,
   type TableRow,
 } from "../api/types";
+import { startedRuns } from "../app/RunChip";
 import type { Route } from "../app/router";
 import { editsWrite } from "../canvas/plans";
 import { undoSteps, useRunFeed, useSession } from "../canvas/useSession";
@@ -128,13 +129,9 @@ function LatestDone({
     );
   }
   if (listed.kind !== "ok") return <ServiceProblem result={listed} />;
-  const last = listed.data.filter((run) => run.state === "done").at(-1);
-  // A model that ran in a chain is shown as the chain's, which is what the user started.
-  const chain = listed.data.find(
-    ({ state, chain }) =>
-      state === "done" && chain?.members.some(({ run_id }) => run_id === last?.run_id),
-  );
-  const done = chain ?? last;
+  const isDone = ({ state }: Run) => state === "done";
+  // What the user started comes first: a chain, and not one of its models while it goes on.
+  const done = startedRuns(listed.data).filter(isDone).at(-1) ?? listed.data.filter(isDone).at(-1);
   if (done === undefined) {
     return (
       <section className="results-screen" aria-labelledby="results-heading">

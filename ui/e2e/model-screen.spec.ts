@@ -4,11 +4,13 @@
  * that what lies over it is reached by the keyboard, that nothing in hand is left under a pane,
  * and that nothing is cut off at 200% text. The pointer is in `panes.spec.ts`.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { block, settled, showModel, typeNames } from "./palette";
-import type { Service } from "./service";
+import { REPOSITORY_ROOT, type Service } from "./service";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -73,6 +75,13 @@ const over = (item: Locator) =>
     return [...(isOutside ? ["outside"] : []), ...names];
   }, PANES);
 
+/** The part of the window that `drawing` has. */
+const share = async (drawing: Locator, width: number, height: number) => {
+  const box = await drawing.boundingBox();
+  if (box === null) throw new Error("no drawing");
+  return (box.width * box.height) / (width * height);
+};
+
 for (const [width, height] of [
   [1280, 800],
   [1920, 1080],
@@ -96,6 +105,39 @@ for (const [width, height] of [
     }
   });
 }
+
+test("a plan and an outline have at least 85% of the window too", async ({ page, service }) => {
+  await service.api("PUT", "/v1/settings", { interface: { first_start_seen: true } });
+  await page.goto(service.url);
+  // template group: the plan; a chain has no template and is shown as an outline.
+  const chain = JSON.parse(
+    readFileSync(join(REPOSITORY_ROOT, "tests", "fixtures", "chain_training_shop.json"), "utf8"),
+  );
+  for (const [body, main] of [
+    [{ name: "Plan", template: "product_mix" }, ".plan-main"],
+    [{ name: "Chain", domain: "chain" }, ".outline-main"],
+  ] as const) {
+    const made = await service.api("POST", "/v1/projects", body);
+    const { id } = made.body as { id: string };
+    if (main === ".outline-main") {
+      expect((await service.api("PUT", `/v1/projects/${id}/model`, chain)).status).toBe(200);
+    }
+    await page.evaluate((pid) => {
+      window.location.hash = `#/canvas/${encodeURIComponent(pid)}`;
+    }, id);
+    await expect(page.locator(main)).toBeVisible();
+    await settled(page);
+    for (const [width, height] of [
+      [1280, 800],
+      [1920, 1080],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() => share(page.locator(main), width, height), main)
+        .toBeGreaterThanOrEqual(0.85);
+    }
+  }
+});
 
 test("the panes are reached and left by the keyboard alone", async ({ page, service }) => {
   const pid = await open(page, service);
@@ -240,6 +282,26 @@ test("a deleted block hands the focus to one far outside the view", async ({ pag
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(block(page, "exit")).toBeFocused();
   await expect.poll(() => isClear(block(page, "exit"))).toBe(true);
+});
+
+test("the panel of a block goes without showing the model first", async ({ page, service }) => {
+  await open(page, service);
+  const name = page.locator(".title-button");
+  await name.evaluate((button) => {
+    const seen: (string | null)[] = [];
+    (window as unknown as { seen: unknown }).seen = seen;
+    const look = () => seen.push(button.getAttribute("aria-expanded"));
+    new MutationObserver(look).observe(button, { attributeFilter: ["aria-expanded"] });
+  });
+  for (let time = 0; time < 5; time += 1) {
+    await block(page, "till").click();
+    await expect(page.locator(".side-sheet")).toBeInViewport({ ratio: 1 });
+    await page.locator(".react-flow__pane").click({ position: { x: 300, y: 30 } });
+    await expect(page.locator(".side-sheet")).toHaveClass(/closed/);
+  }
+  expect(await page.evaluate(() => (window as unknown as { seen: unknown }).seen)).not.toContain(
+    "true",
+  );
 });
 
 test("the window may change its size while the panel is open", async ({ page, service }) => {

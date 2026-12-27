@@ -19,6 +19,7 @@ import type { Model, Project } from "../../../api/types";
 import type { Route } from "../../../app/router";
 import { useLessonFor } from "../../../learn/LearnContext";
 import { StepCard } from "../../../learn/StepCard";
+import { LastAnswerCard } from "../../AnswerCard";
 import { hasExpression } from "../../expression";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../../frame";
 import { useModelKeys } from "../../modelKeys";
@@ -289,6 +290,13 @@ export function PlanScreen({
             />
             {views}
           </section>
+          <LastAnswerCard
+            client={client}
+            projectId={project.id}
+            revision={state.revision}
+            onGo={onGo}
+            region="plan"
+          />
           <ProblemsList
             model={model}
             issues={state.issues}

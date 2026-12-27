@@ -122,3 +122,31 @@ test("in a lesson no block is left under it", async ({ page, service }) => {
   await expect.poll(under).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("lesson.png") });
 });
+
+test("under a plan at 200% text the rows keep their room, and F6 goes on from the card", async ({
+  page,
+  service,
+}) => {
+  // template group: the plan.
+  const pid = await ran(page, service, "product_mix");
+  await page.setViewportSize({ width: 1024, height: 640 });
+  const path = `/v1/projects/${encodeURIComponent(pid)}/model`;
+  const { revision } = (await service.api("GET", path)).body as { revision: number };
+  const edits = [{ edit: "set_path", path: "/variables/0/upper", value: -1 }];
+  const answer = await service.api("POST", `${path}/edits`, { edits, base_revision: revision });
+  expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  await large(page, service);
+  await expect(page.locator(".problem-row").first()).toBeAttached();
+  await expect(page.locator(".answer-card").getByRole("heading")).toBeVisible();
+  const height = (await page.locator(".plan-main").boundingBox())?.height ?? 0;
+  expect(height).toBeGreaterThanOrEqual(440);
+  await page.screenshot({ path: test.info().outputPath("plan.png") });
+  // All of what stands under the rows is reached.
+  const see = page.locator(".answer-card").getByRole("button", { name: "See all results" });
+  await see.scrollIntoViewIfNeeded();
+  await expect(see).toBeInViewport({ ratio: 0.99 });
+  await see.focus();
+  await page.keyboard.press("F6");
+  await expect(page.locator(":focus")).toHaveAttribute("data-region", "problems");
+  await accessible(page);
+});

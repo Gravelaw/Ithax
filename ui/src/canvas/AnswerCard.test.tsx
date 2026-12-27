@@ -12,12 +12,13 @@ function card(
   options = ["default"],
   option = options[0],
   hasMarks = true,
+  run = aRun(),
 ) {
   const calls = { onOption: vi.fn(), onShow: vi.fn(), onGo: vi.fn() };
   const drawn = (isShown: boolean) => (
     <AnswerCard
       answer={{
-        run: aRun(),
+        run,
         body: { summary: lineSummary(), findings: LINE_FINDINGS, issues: [], ...body },
       }}
       option={option ?? ""}
@@ -76,6 +77,19 @@ describe("the answer card", () => {
     expect(screen.queryByRole("heading")).toBeNull();
     show(true);
     expect(screen.getByRole("button", { name: "Hide the run" })).toHaveFocus();
+  });
+
+  it("says which model of a chain it is of, and opens the chain's results", async () => {
+    const members = ["training", "shop"].map((id) => ({
+      id,
+      run_id: `run_${id}`,
+      experiment_id: "base",
+      reused: false,
+    }));
+    const { onGo } = card({}, undefined, undefined, false, aRun({ chain: { members } }));
+    expect(screen.getByText("shop, the last model of the chain")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "See all results" }));
+    expect(onGo).toHaveBeenCalledWith({ screen: "results", projectId: "p1", runId: RID });
   });
 
   it("says that the model has changed since", () => {

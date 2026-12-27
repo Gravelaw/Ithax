@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Experiment, Model, Run, SummaryBody } from "../api/types";
+import { startedRuns } from "../app/RunChip";
 import type { Route } from "../app/router";
 import { metricWords, whenText } from "../results/display";
 import { keyMeasure } from "../results/report";
@@ -20,6 +21,7 @@ import { useRunFeed } from "./useSession";
 
 /** The last run that is done, with what it answered. */
 export interface LastAnswer {
+  /** The run the user started: a chain, whose answer is its last model's (issue 1027). */
   run: Run;
   body: SummaryBody;
 }
@@ -31,6 +33,9 @@ function endedLast(done: readonly Run[]): Run | undefined {
     undefined,
   );
 }
+
+/** The run whose summary is the answer of `run`: itself, or the run of a chain's last model. */
+const answersOf = (run: Run): string => run.chain?.members.at(-1)?.run_id ?? run.run_id;
 
 /** What is known of the project's `done` runs: "none" where no run is done, and `null` while it
  * is not known or could not be read. */
@@ -52,7 +57,7 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
   const { changes } = useRunFeed(client, pid);
   const [answer, setAnswer] = useState<LastAnswer | "none" | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
-  const held = answer === "none" ? undefined : answer?.run.run_id;
+  const held = answer === null || answer === "none" ? undefined : answersOf(answer.run);
   // The run and the revision that the answer shown was asked at.
   const asked = useRef({ run: "", revision });
   const latest = useRef(revision);
@@ -68,15 +73,27 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
       if (!open || listed.kind !== "ok") return;
       const done = listed.data.filter((each) => each.state === "done");
       setEnded(endedLast(done)?.run_id ?? "none");
-      const run = done.at(-1);
+      // A chain's models are runs too, and one of them is not the answer to what was asked.
+      const run = startedRuns(listed.data)
+        .filter(({ state }) => state === "done")
+        .at(-1);
       if (run === undefined) setAnswer("none");
-      if (run === undefined || run.run_id === held) return;
+      if (run === undefined) return;
+      if (answersOf(run) === held) {
+        // A chain that took its last model's run again is newer, with the same answer.
+        setAnswer((before) =>
+          before === null || before === "none" || before.run.run_id === run.run_id
+            ? before
+            : { ...before, run },
+        );
+        return;
+      }
       const before = latest.current;
-      const summary = await client.getSummary(run.run_id);
+      const summary = await client.getSummary(answersOf(run));
       if (!open) return;
       // An edit saved meanwhile is asked about below.
       if (summary.kind === "ok") {
-        asked.current = { run: run.run_id, revision: before };
+        asked.current = { run: answersOf(run), revision: before };
         setAnswer({ run, body: summary.data });
       } else setAnswer((before) => (before === "none" ? null : before));
     })();
@@ -100,7 +117,7 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
         return;
       }
       setAnswer((before) =>
-        before === null || before === "none" || before.run.run_id !== run
+        before === null || before === "none" || answersOf(before.run) !== run
           ? before
           : { ...before, body: { ...before.body, model_changed: summary.data.model_changed } },
       );
