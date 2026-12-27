@@ -300,7 +300,7 @@ What a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-i
   A stock "ends at {value}" and a population "ends with {value} {state}".
   A component goes by its label where it has one, here and in `busiest`.
 - A search's `optimization_result` says what the run answers, so its scenarios have no `answer`; so does a plan's, unless its template has words for the goal.
-  Then `answer` comes first and adds "No plan within the limits does better." for an `optimal` plan and "It is not proven the best." for a `feasible` one.
+  Then `answer` comes first and adds "No other plan within these limits does better, for the rules as entered." for an `optimal` plan and "It is not proven the best." for a `feasible` one.
 - **`busiest`** reads a server by `utilization.working`, as `bottleneck` does, and a pool by its `utilization`; of a server and its pool that are equal it names the server, and stations that are equally busy it names all ("a and b are the busiest: each busy 50% of the time.").
   On the clinic template it names the nurses (0.80).
 - **`not_enough_runs`** is a caveat: it is never a run's first finding and never the headline (spec 3 "The answer first").
@@ -389,13 +389,14 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   (spec 2: the result states whether the best is separated).
   For a search whose `method` is `optuna`, or `pymoo` for several objectives (#401), which samples settings and proves nothing of those untried, the text ends with "It is the best of {tried} settings tried, not a proven optimum.", or, when the search is infeasible, "{tried} settings were tried, not every one."
   (#85, M5-23); an exhaustive search ran every setting and adds neither.
-  For a mathematical optimization, which has no starting point, the text's first sentence states the goal's value and the status and names no id: "The best plan reaches a goal of {objective} (status: optimal).", or for a `feasible` answer (#347) "The plan found reaches a goal of {objective} (status: feasible, not proven the best)."
+  For a mathematical optimization, which has no starting point, the text's first sentence states the goal's value and the status and names no id: "The best plan reaches a goal of {objective}; no other plan within these limits does better, for the rules as entered.", or for a `feasible` answer (#347) "The plan found reaches a goal of {objective}, not proven the best.", or, with a gap above 50%, "Good plan found, not proven: it reaches a goal of {objective}." (#596)
   A plan of at most five decisions then gives each its value, "It sets chairs to 24 and tables to 14."
   (#595), and "{t} of {m} limits are fully used."
   For a larger one come the counts, "{k} of {n} decisions are not at 0, and {t} of {m} limits are fully used.", without the part a model has none of (#693; it replaces the lists of #82 and AKS-125, `docs/decisions/2026-12-25-a-plans-headline-and-numbers.md`).
   The names and values are in the evidence, which holds every value as the run stored it.
   A `feasible` answer adds "The solve stopped at its limit; the best possible goal may be better than this one by up to {gap}%."
   (the gap to three significant figures, taken exactly, so a gap beyond the largest float once made a percentage is still written in full (review of PR #375); when it is not known, "The solve stopped at its limit; how much better the best possible plan is, is not known."), with `gap` in its evidence.
+  With a gap above 50% its number says nothing of the plan, so the sentence is "The solve stopped at its limit, too early to say how near the best plan is." (#596)
   Without a plan the text is "No values meet every constraint: the problem is infeasible." or "The objective can be improved without limit: a bound or a constraint is missing."
   When the summary's `warnings` hold W211 (spec 2, alternate optima; #176, owner option B), an optimal plan's text adds "Other plans reach the same goal; this is one of them." and its evidence `alternate`: true; the staff rota's does.
 - **Display units.** Times in the largest Phase 1 unit they reach and rates per hour, or per day in a run longer than a day (#593), to three significant figures, a half-width in its mean's unit, the averages of one metric in a run in one unit, as Results shows them (spec 3 "Results"; #593); utilizations as percentages (whole in `bottleneck` and `idle_capacity`).

@@ -735,6 +735,10 @@ describe("validation and Run", () => {
     expect(
       screen.getByText("Give capacity of server_1 a value.", { selector: ".field-issue *" }),
     ).toBeVisible();
+    // Once there, and not again at the top of the panel (issue 596).
+    expect(screen.getByRole("complementary", { name: /settings$/ })).toHaveTextContent(
+      /^(?:(?!Give capacity).)*Give capacity(?:(?!Give capacity).)*$/s,
+    );
     await user.click(run);
     expect(sentEdits(fake)).toHaveLength(1);
   });
@@ -1276,7 +1280,9 @@ describe("the properties panel", () => {
     model.components?.push({ id: "rush", type: "source", params: {}, ui: { x: 0, y: 200 } });
     const { fake, service, toolbar, user } = renderCanvas({ model });
     await select(user, "rush");
-    const group = screen.getByRole("group", { name: "Arrival rate (optional)" });
+    const group = screen.getByRole("group", {
+      name: "Arrival rate (or Interarrival: one is needed)",
+    });
     // Issue 424: one piece is "Piece 1"; the period's default, with no period set, in the
     // largest unit it reaches.
     expect(within(group).getByText("Default: 1 d")).toBeVisible();

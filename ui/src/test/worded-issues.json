@@ -3325,6 +3325,79 @@
           "hint": "Give one stock on the loop an 'initial' that does not depend on the others."
         }
       ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/format_version": "0.23",
+        "/objective": {
+          "sense": "maximize",
+          "expression": {
+            "product": [
+              {
+                "variable": "chairs"
+              },
+              {
+                "variable": "tables"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E523",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/expression",
+          "message": "HiGHS does not solve a nonlinear 'expression'.",
+          "hint": "Set 'engine' in 'run' to 'scip', which solves it, or remove it."
+        }
+      ]
+    },
+    {
+      "base": "plan",
+      "set": {
+        "/format_version": "0.23",
+        "/objective": {
+          "sense": "maximize",
+          "expression": {
+            "product": [
+              {
+                "variable": "chairs"
+              },
+              {
+                "variable": "tables"
+              }
+            ]
+          }
+        },
+        "/trade_off": {
+          "method": "epsilon_constraint",
+          "objectives": [
+            {
+              "id": "few",
+              "sense": "minimize",
+              "linear": {
+                "chairs": 1
+              }
+            }
+          ],
+          "points": 5
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E523",
+          "severity": "error",
+          "component": null,
+          "path": "/objective/expression",
+          "message": "HiGHS does not solve a nonlinear 'expression'.",
+          "hint": "No engine solves it together with a 'trade_off' of several objectives yet: remove one of them."
+        }
+      ]
     }
   ]
 }

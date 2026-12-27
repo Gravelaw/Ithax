@@ -1031,11 +1031,12 @@ Each says its milestone where it is not built yet, and until then the screens do
   The service's messages do not change: `/v1` and MCP give them as before.
   A screen uses one vocabulary, in its errors too: the Table view says Decisions, Goal and Limits; Results say options and repeat runs.
   Models broken in one place each, with the issues that the service finds in them, are a fixture that a test of the service holds to what the service says; tests of the interface fail on an issue of it that has no sentence, and on a main text that holds a pointer, a code or "spec".
-- **Shown once** (planned for M21c).
-  An issue is shown once beside its field and once in the problems list; the side panel does not repeat it at its top.
-- **Optional means optional** (planned for M21c; #600).
+- **Shown once** (#596).
+  An issue is shown once beside its field and once in the problems list; the side panel lists at its top only the issues that none of its fields shows.
+  A block's panel has its settings first, then its connections, then its id, label and place, so that an error stands at the field that a user came for (AUX-5 of the council of 2026-12-26).
+- **Optional means optional** (#596; #600).
   A field is labelled "optional" only when the item is valid without it.
-  Where one of two settings is needed (a source's `interarrival` or `arrival_rate`), both fields say so: "Interarrival or Arrival rate: one is needed".
+  Where one of two settings is needed (a source's `interarrival` or `arrival_rate`), both fields say so: "Interarrival (or Arrival rate: one is needed)".
 - **To fill in** (planned for M21c): "Canvas behaviour" holds the rule (owner decision #600).
   A required setting that is absent is shown as "To fill in", not as an error, until the first Run attempt.
 - **An empty plan** (planned for M21c) shows a short guide to the first decision, as the blank process canvas does to the first block, and no error; its issues are listed only once the first decision exists or Run is tried.

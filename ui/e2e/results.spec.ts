@@ -697,7 +697,7 @@ test("a plan of 800 decisions is read on a short page (issue 693)", async ({ pag
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
   await expect(page.locator(".headline-card")).toHaveText(
-    /^The best plan reaches a goal of [\d,.]+ \(status: optimal\)\.$/,
+    /^The best plan reaches a goal of [\d,.]+; no other plan within these limits does better, for the rules as entered\.$/,
   );
   // Every customer takes the same, so those left out are not smaller.
   await expect(

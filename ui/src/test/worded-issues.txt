@@ -478,3 +478,9 @@ E110 /components/0/params/states/3
 E405 /components/2/params/equation
   service: The 'equation' of 'zed' needs itself before the first step: 'zed' → 'eliminated' → 'zed'. Nothing on this loop is known before the others.
   screen:  Equation of zed depends on itself (zed, eliminated). Give a stock in the loop a starting value that does not use the others.
+E523 /objective/expression
+  service: HiGHS does not solve a nonlinear 'expression'.
+  screen:  The solver HiGHS cannot take a formula, which this plan has. Take it out, or name the solver scip as the engine in the model file.
+E523 /objective/expression
+  service: HiGHS does not solve a nonlinear 'expression'.
+  screen:  No solver in Ithax can take a formula together with several goals yet. Take one of them out of the model.

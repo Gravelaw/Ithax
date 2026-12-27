@@ -971,6 +971,12 @@ def _answer(
     return [Finding("answer", "info", component if is_one else None, scenario, text, evidence)]
 
 
+#: What a proven plan is (#596): the solver can only judge the rules that were entered.
+PROVEN = "no other plan within these limits does better, for the rules as entered."
+#: Above this gap, as a share of the goal, its number says nothing of how good the plan is (#596).
+WIDE_GAP = 0.5
+
+
 def _plan_answer(summary: Mapping[str, Any], key: KeyMeasure | None) -> list[Finding]:
     """What a plan answers, in its template's words; without them its result says it."""
     if key is None or summary["status"] not in ("optimal", "feasible"):
@@ -985,7 +991,7 @@ def _plan_answer(summary: Mapping[str, Any], key: KeyMeasure | None) -> list[Fin
         return []
     proven = summary["status"] == "optimal"
     text = key.words.replace(BLANK, plan_number(value, noise)) + (
-        " No plan within the limits does better." if proven else " It is not proven the best."
+        f" N{PROVEN[1:]}" if proven else " It is not proven the best."
     )
     return [Finding("answer", "info", None, None, text, {key.metric: value})]
 
@@ -1202,25 +1208,30 @@ def _count_text(part: int, total: int, noun: str, state: str) -> str:
 def _stopped_text(gap: object) -> str:
     """The sentence a ``feasible`` answer adds (#347): the solve stopped at its limit, and
     the gap, as a percentage to three significant figures, when it is known. It says how much
-    better a plan may be, since "within 86.9% of the best" sounds near (#692)."""
+    better a plan may be, since "within 86.9% of the best" sounds near (#692), and gives no
+    number above ``WIDE_GAP``: "2,420% better" is no measure of a plan (#596)."""
     if not isinstance(gap, int | float):
         return (
             " The solve stopped at its limit; how much better the best possible plan is, is "
             "not known."
         )
+    if gap > WIDE_GAP:
+        return " The solve stopped at its limit, too early to say how near the best plan is."
     return (
         " The solve stopped at its limit; the best possible goal may be better than this one "
         f"by up to {scaled(gap, 100, 3)}%."
     )
 
 
-def _plan_text(status: str, objective: float, noise: float) -> str:
-    """The headline: the goal's value and the status, in one sentence with no ids (#693). The
-    interface shows it alone, and the sentences after it under Findings."""
+def _plan_text(status: str, objective: float, noise: float, gap: object) -> str:
+    """The headline: the goal's value and whether it is proven, in one sentence with no ids
+    (#693). The interface shows it alone, and the sentences after it under Findings."""
     goal = plan_number(objective, noise)
-    if status == "feasible":
-        return f"The plan found reaches a goal of {goal} (status: feasible, not proven the best)."
-    return f"The best plan reaches a goal of {goal} (status: {status})."
+    if status != "feasible":
+        return f"The best plan reaches a goal of {goal}; {PROVEN}"
+    if isinstance(gap, int | float) and gap > WIDE_GAP:
+        return f"Good plan found, not proven: it reaches a goal of {goal}."
+    return f"The plan found reaches a goal of {goal}, not proven the best."
 
 
 #: The most decisions a plan's result gives the values of (#595); more are in its table.
@@ -1284,7 +1295,8 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         shares.append(_count_text(used, len(ordered), "decision", "not at 0"))
     if constraints:
         shares.append(_count_text(len(tight), len(constraints), "limit", "fully used"))
-    text = _plan_text(status, summary["objective"], goal_noise(ordered.values())) + listed
+    noise_of_goal = goal_noise(ordered.values())
+    text = _plan_text(status, summary["objective"], noise_of_goal, summary.get("gap")) + listed
     if shares:
         text += f" {', and '.join(shares)}."
     evidence: dict[str, JsonValue] = {

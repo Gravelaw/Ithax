@@ -168,7 +168,9 @@ describe("the report", () => {
 
   it("leads a long plan with one sentence, and lists only the decisions not at 0 (issue 693)", () => {
     const lines = texts(reportBlocks(networkSummary(), PLAN_FINDINGS, []));
-    expect(lines).toContain("The best plan reaches a goal of 1,040,444.375 (status: optimal).");
+    expect(lines).toContain(
+      "The best plan reaches a goal of 1,040,444.375; no other plan within these limits does better, for the rules as entered.",
+    );
     expect(lines).toContain(
       "Optimization result: 67 of 816 decisions are not at 0, and 26 of 66 limits are fully used.",
     );

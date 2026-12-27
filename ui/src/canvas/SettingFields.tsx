@@ -28,7 +28,9 @@ import {
 } from "react";
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
+import { useClaim } from "../issues/claims";
 import { IssueText } from "../issues/IssueText";
+import { ONE_OF_TWO } from "../issues/issueWords";
 import { figures, inUnit, quantity } from "../results/display";
 import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
 import {
@@ -91,8 +93,9 @@ export interface FieldContext {
 
 type Segments = readonly (string | number)[];
 
-export function FieldIssues({ issues }: { issues: Issue[] | undefined }) {
-  if (!issues || issues.length === 0) return null;
+export function FieldIssues({ issues = [] }: { issues?: Issue[] | undefined }) {
+  useClaim(issues);
+  if (issues.length === 0) return null;
   return (
     <ul className="field-issues">
       {issues.map((issue) => (
@@ -312,7 +315,16 @@ function Field({
 }
 
 function labelOf(setting: SettingDescription, required: boolean): string {
+  const other = otherOf(setting.name);
+  if (other !== null) return `${nameOf(setting)} (or ${nameOf({ name: other })}: one is needed)`;
   return required ? nameOf(setting) : `${nameOf(setting)} (optional)`;
+}
+
+/** The setting that may stand in the place of `name`, where one of the two is needed. */
+function otherOf(name: string): string | null {
+  const other = ONE_OF_TWO.get(name)?.other;
+  if (other !== undefined) return other;
+  return [...ONE_OF_TWO].find(([, pair]) => pair.other === name)?.[0] ?? null;
 }
 
 /** Settings and choices whose own names say too little beside a field (issue 809). */
@@ -325,7 +337,7 @@ const CHOICES: ReadonlyMap<string, string> = new Map([
   ["stays", "stays with its own units"],
 ]);
 
-function nameOf(setting: SettingDescription): string {
+function nameOf(setting: Pick<SettingDescription, "name">): string {
   return NAMES.get(setting.name) ?? words(setting.name);
 }
 

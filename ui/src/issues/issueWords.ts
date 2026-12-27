@@ -463,6 +463,24 @@ const ofNumbers: Write = ({ issue }) => ({
     : {}),
 });
 
+const unsolved: Write = ({ parts, issue }) => {
+  const what = parts[0] === "trade_off" ? "several goals" : "a formula";
+  if (/ together with /.test(issue.hint ?? "")) {
+    return {
+      text: "No solver in Ithax can take a formula together with several goals yet.",
+      hint: "Take one of them out of the model.",
+    };
+  }
+  const [solver] = issue.message.split(" ");
+  const other = /to '([^']+)'/.exec(issue.hint ?? "")?.[1];
+  if (other === undefined || !/^(trade_off|objective|constraints)$/.test(parts[0] ?? ""))
+    return null;
+  return {
+    text: `The solver ${solver} cannot take ${what}, which this plan has.`,
+    hint: `Take it out, or name the solver ${other} as the engine in the model file.`,
+  };
+};
+
 const SENTENCES: Readonly<Record<string, Write>> = {
   ...REQUESTS,
   E110: taken,
@@ -610,6 +628,7 @@ const SENTENCES: Readonly<Record<string, Write>> = {
     text: `Every rate of ${owner} is 0, so no items arrive.`,
     hint: "Give at least one piece a rate above 0.",
   }),
+  E523: unsolved,
   W501: ({ value, owner }) => ({
     text: `No source gives the attribute ${value} that ${owner} looks at, so every item counts as 0.`,
     hint: "Add it to a source's Attributes, or correct its spelling.",
@@ -653,6 +672,7 @@ const PLACELESS: ReadonlySet<string> = new Set([
   "E161",
   "E171",
   "E179",
+  "E523",
   "W204",
   "W210",
   "W212",

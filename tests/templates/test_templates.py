@@ -112,7 +112,11 @@ FINDINGS: dict[tuple[str, Run], list[tuple[str, str | None]]] = {
 #: The two wordings the re-check changed, as the templates give them (AKS-125).
 FINDING_TEXTS: dict[tuple[str, Run], str] = {
     ("three_machine_line", "template"): "weld is the bottleneck: busy 90% of the time.",
-    ("transport_plan", "template"): "The best plan reaches a goal of 2,690 (status: optimal). "
+    (
+        "transport_plan",
+        "template",
+    ): "The best plan reaches a goal of 2,690; no other plan within "
+    "these limits does better, for the rules as entered. "
     "6 of 12 decisions are not at 0, and 6 of 7 limits are fully used.",
 }
 
@@ -204,7 +208,7 @@ def test_the_template_reproduces_its_expected_values(tid: str, run: Run, tmp_pat
 def assert_one_of_several(finding: Finding, document: Mapping[str, Any]) -> None:
     """The staff rota's finding: a rota of 9 whole people that meets every day's need,
     said to be one of several (the 7 optimal rotas, #176)."""
-    assert finding.text.startswith("The best plan reaches a goal of 9 ") and finding.text.endswith(
+    assert finding.text.startswith("The best plan reaches a goal of 9; ") and finding.text.endswith(
         SEVERAL
     )
     assert finding.evidence["alternate"] is True and finding.evidence["objective"] == 9

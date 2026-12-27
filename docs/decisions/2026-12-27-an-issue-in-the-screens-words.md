@@ -47,3 +47,15 @@ value passes, is only in the service's message.
 ## Dependencies added
 
 None.
+
+### Added on 2026-12-27, shown once, and plans
+
+- **A field says which issues it shows**, and the panel lists the others. A list of the paths that
+  have a field would miss the next field added.
+- **The two settings of which one is needed keep a label each**, "Interarrival (or Arrival rate:
+  one is needed)". The spec's one text for both would leave a reader to guess which field is which.
+- **"Good plan found, not proven" starts at a gap of 50%**, as the council proposed. The gap stays
+  in the finding's evidence.
+- **What a solver cannot take is said in one sentence** for a formula with several goals, since
+  neither solver takes both. E521, E522 and E524 keep the service's message: a goal of a trade-off
+  is written in the model file alone.

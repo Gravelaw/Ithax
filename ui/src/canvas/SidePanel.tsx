@@ -1,6 +1,7 @@
 /**
  * The side panel follows the selection (`docs/design/canvas-interactions.md` "Selecting"):
- * one block shows its issues, id, label, position, settings and connections; one connection
+ * one block shows its settings, connections, id, label and position, with the issues that no field
+ * shows first; one connection
  * its ends and Disconnect; several items their count and Delete; nothing, the model's
  * parameters and a table of every block, which is the text alternative to the drawing
  * (`docs/design/accessibility.md` "Screen readers"). After an outside change the list of
@@ -14,6 +15,7 @@ import type { ApiClient, ApiResult } from "../api/client";
 import type { Component, ComponentType, Connection, Issue, Model } from "../api/types";
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
+import { useUnclaimed } from "../issues/claims";
 import { lock, useBusy } from "./busy";
 import type { GraphNotation } from "./graph/types";
 import {
@@ -33,7 +35,13 @@ import { PlaceFields, SizeFields } from "./PlaceFields";
 import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
-import { CommitInput, type FieldActions, type FieldContext, SettingField } from "./SettingFields";
+import {
+  CommitInput,
+  type FieldActions,
+  type FieldContext,
+  FieldIssues,
+  SettingField,
+} from "./SettingFields";
 
 export interface PanelActions extends FieldActions, ParameterActions {
   /** Sends one batch and gives the service's answer. */
@@ -144,6 +152,8 @@ function BlockPanel({
     const setting = issueSetting(issue);
     if (setting !== null) byField.set(setting, [...(byField.get(setting) ?? []), issue]);
   }
+  const ofId = issues.filter(({ path }) => /^\/components\/\d+\/id$/.test(path));
+  const { rest, claiming } = useUnclaimed(issues);
   const ctx: FieldContext = { model, component, issues: byField, readOnly, actions };
   const ports = portsOf(component, own(types, component.type));
   const targets = inputPorts(model, types);
@@ -170,124 +180,131 @@ function BlockPanel({
         {component.label ?? component.id}{" "}
         <span className="muted small">{typeName(component.type)}</span>
       </h2>
-      {issues.length > 0 ? <IssueList issues={issues} /> : null}
-      <div className="panel-pair">
-        <div className="panel-field">
-          <label htmlFor="block-id" className="field-label">
-            Id
-          </label>
-          <CommitInput
-            id="block-id"
-            value={component.id}
-            mono
-            readOnly={readOnly}
-            describedBy="block-id-hint"
-            onCommit={(text) => void rename(text.trim())}
-          />
-          <p className="hint" id="block-id-hint">
-            A lower-case letter, then lower-case letters, digits or _.
-          </p>
-          <ServiceProblem result={idProblem} />
-        </div>
-        <div className="panel-field">
-          <label htmlFor="block-label" className="field-label">
-            Label (optional)
-          </label>
-          <CommitInput
-            id="block-label"
-            value={component.label ?? ""}
-            readOnly={readOnly}
-            onCommit={(text) => void relabel(text.trim())}
-          />
-          <ServiceProblem result={labelProblem} />
-        </div>
-      </div>
-      {graph.placesOf(component).map(({ id, words }, place) => (
-        <PlaceFields
-          key={id}
-          words={words}
-          at={places.get(id)}
-          nth={place}
-          readOnly={readOnly}
-          onCommit={(axis, text) => move(id, axis, text)}
-        />
-      ))}
-      {graph.size?.has(component) ? (
-        <SizeFields
-          box={places.get(component.id)}
-          readOnly={readOnly}
-          onCommit={(side, text) =>
-            actions.edit(
-              `resize ${component.id}`,
-              (current) =>
-                graph.size?.set(current, component.id, { [side]: readNumber(text) }) ?? null,
-            )
-          }
-        />
-      ) : null}
-      <h3 className="subheading">Settings</h3>
-      {type === null ? <p className="muted">Loading the settings…</p> : null}
-      {type !== null && type.kind !== "ok" ? <ServiceProblem result={type} /> : null}
-      {type?.kind === "ok" ? (
-        type.data.settings.length === 0 ? (
-          <p className="muted">This {graph.noun} has no settings.</p>
-        ) : (
-          type.data.settings
-            .filter((setting) => isShown(setting, component.params))
-            .map((setting) => {
-              const Own = graph.fields?.get(`${component.type}.${setting.name}`);
-              if (Own === null) return null;
-              return Own === undefined ? (
-                <SettingField
-                  key={setting.name}
-                  ctx={ctx}
-                  setting={setting}
-                  segments={[setting.name]}
-                />
-              ) : (
-                <Own key={setting.name} ctx={ctx} setting={setting} actions={actions} />
-              );
-            })
-        )
-      ) : null}
-      {ports.outputs.length > 0 ? (
+      {/* Until its settings are here, no field can say that it shows an issue. */}
+      {rest.length > 0 && type !== null ? <IssueList issues={rest} /> : null}
+      {claiming(
         <>
-          <h3 className="subheading">Connections</h3>
-          {ports.outputs.map((port) => {
-            const from = `${component.id}.${port}`;
-            const current = connections(model).find((item) => item.from === from)?.to ?? "";
-            return (
-              <div className="panel-field" key={port}>
-                <label htmlFor={`connect-${port}`} className="field-label">
-                  <span className="mono">{port}</span> goes to
-                </label>
-                <select
-                  id={`connect-${port}`}
-                  className="mono"
-                  value={current}
-                  {...lock(readOnly, busy)}
-                  onChange={(event) => {
-                    const to = event.target.value;
-                    if (to === "")
-                      actions.edit(`disconnect ${from}`, [{ edit: "disconnect", from }]);
-                    else actions.connect(from, to);
-                  }}
-                >
-                  <option value="">Not connected</option>
-                  {current !== "" && !targets.includes(current) ? (
-                    <option value={current}>{current}</option>
-                  ) : null}
-                  {targets.map((end) => (
-                    <option key={end} value={end}>
-                      {end}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            );
-          })}
-        </>
-      ) : null}
+          <h3 className="subheading">Settings</h3>
+          {type === null ? <p className="muted">Loading the settings…</p> : null}
+          {type !== null && type.kind !== "ok" ? <ServiceProblem result={type} /> : null}
+          {type?.kind === "ok" ? (
+            type.data.settings.length === 0 ? (
+              <p className="muted">This {graph.noun} has no settings.</p>
+            ) : (
+              type.data.settings
+                .filter((setting) => isShown(setting, component.params))
+                .map((setting) => {
+                  const Own = graph.fields?.get(`${component.type}.${setting.name}`);
+                  if (Own === null) return null;
+                  return Own === undefined ? (
+                    <SettingField
+                      key={setting.name}
+                      ctx={ctx}
+                      setting={setting}
+                      segments={[setting.name]}
+                    />
+                  ) : (
+                    <Own key={setting.name} ctx={ctx} setting={setting} actions={actions} />
+                  );
+                })
+            )
+          ) : null}
+          {ports.outputs.length > 0 ? (
+            <>
+              <h3 className="subheading">Connections</h3>
+              {ports.outputs.map((port) => {
+                const from = `${component.id}.${port}`;
+                const current = connections(model).find((item) => item.from === from)?.to ?? "";
+                return (
+                  <div className="panel-field" key={port}>
+                    <label htmlFor={`connect-${port}`} className="field-label">
+                      <span className="mono">{port}</span> goes to
+                    </label>
+                    <select
+                      id={`connect-${port}`}
+                      className="mono"
+                      value={current}
+                      {...lock(readOnly, busy)}
+                      onChange={(event) => {
+                        const to = event.target.value;
+                        if (to === "")
+                          actions.edit(`disconnect ${from}`, [{ edit: "disconnect", from }]);
+                        else actions.connect(from, to);
+                      }}
+                    >
+                      <option value="">Not connected</option>
+                      {current !== "" && !targets.includes(current) ? (
+                        <option value={current}>{current}</option>
+                      ) : null}
+                      {targets.map((end) => (
+                        <option key={end} value={end}>
+                          {end}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </>
+          ) : null}
+          <h3 className="subheading">Name and place</h3>
+          <div className="panel-pair">
+            <div className="panel-field">
+              <label htmlFor="block-id" className="field-label">
+                Id
+              </label>
+              <CommitInput
+                id="block-id"
+                value={component.id}
+                mono
+                readOnly={readOnly}
+                describedBy="block-id-hint"
+                onCommit={(text) => void rename(text.trim())}
+              />
+              <p className="hint" id="block-id-hint">
+                A lower-case letter, then lower-case letters, digits or _.
+              </p>
+              <FieldIssues issues={ofId} />
+              <ServiceProblem result={idProblem} />
+            </div>
+            <div className="panel-field">
+              <label htmlFor="block-label" className="field-label">
+                Label (optional)
+              </label>
+              <CommitInput
+                id="block-label"
+                value={component.label ?? ""}
+                readOnly={readOnly}
+                onCommit={(text) => void relabel(text.trim())}
+              />
+              <ServiceProblem result={labelProblem} />
+            </div>
+          </div>
+          {graph.placesOf(component).map(({ id, words }, place) => (
+            <PlaceFields
+              key={id}
+              words={words}
+              at={places.get(id)}
+              nth={place}
+              readOnly={readOnly}
+              onCommit={(axis, text) => move(id, axis, text)}
+            />
+          ))}
+          {graph.size?.has(component) ? (
+            <SizeFields
+              box={places.get(component.id)}
+              readOnly={readOnly}
+              onCommit={(side, text) =>
+                actions.edit(
+                  `resize ${component.id}`,
+                  (current) =>
+                    graph.size?.set(current, component.id, { [side]: readNumber(text) }) ?? null,
+                )
+              }
+            />
+          ) : null}
+        </>,
+      )}
       {graph.Actions === undefined ? null : (
         <graph.Actions component={component} readOnly={readOnly} edit={actions.edit} />
       )}

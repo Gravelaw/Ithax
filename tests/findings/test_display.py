@@ -138,11 +138,10 @@ def test_a_scaled_value_beyond_a_float_keeps_its_magnitude() -> None:
     assert percent(math.inf) == "beyond any number%"
 
 
-def test_a_stopped_solve_states_a_huge_gap_in_full() -> None:
+def test_a_stopped_solve_states_a_small_gap() -> None:
     from ithax.findings.rules import _stopped_text
 
-    assert _stopped_text(1e307).endswith(",000%.")
-    assert "beyond any number" not in _stopped_text(1e307)
+    assert "by up to 50%." in _stopped_text(0.5)
     assert "by up to 0.065%." in _stopped_text(0.00065)
 
 
