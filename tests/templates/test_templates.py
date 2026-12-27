@@ -45,6 +45,8 @@ AKS_123 = {"transport_plan"}
 AKS_140 = {"product_mix", "staff_rota", "how_many_machines"}
 #: Spec 5's templates (M23, #442): one per new adapter, system dynamics and agents.
 M23 = {"drug_infusion", "epidemic_agents"}
+#: One for each later domain: vehicle routing (#627).
+LATER = {"delivery_day"}
 
 
 def load(tid: str) -> TemplatePackage:
@@ -103,6 +105,8 @@ FINDINGS: dict[tuple[str, Run], list[tuple[str, str | None]]] = {
     ("staff_rota", "exercise"): [("answer", None), ("optimization_result", None)],
     ("how_many_machines", "template"): [("optimization_result", None), ("busiest", "till")],
     ("how_many_machines", "exercise"): [("optimization_result", None), ("idle_capacity", "till")],
+    ("delivery_day", "template"): [("answer", None), ("optimization_result", None)],
+    ("delivery_day", "exercise"): [("answer", None), ("optimization_result", None)],
     ("drug_infusion", "template"): [("answer", "body")],
     ("drug_infusion", "exercise"): [("answer", "body")],
     ("epidemic_agents", "template"): [("answer", "people")],
@@ -127,6 +131,8 @@ HEADLINES: dict[tuple[str, Run], str] = {
     ("clinic_patient_flow", "exercise"): "Patients spend 9.58 min at the clinic on average.",
     ("coffee_shop", "template"): "Customers wait 4.46 min on average.",
     ("coffee_shop", "exercise"): "Customers wait 14.6 s on average.",
+    ("delivery_day", "template"): "The day's deliveries cost £185.787.",
+    ("delivery_day", "exercise"): "The day's deliveries cost £141.45.",
     ("drug_infusion", "template"): "The body holds 50 mg of the drug at the end.",
     ("drug_infusion", "exercise"): "The body holds 100 mg of the drug at the end.",
     ("epidemic_agents", "template"): "At the end, 199 people were never infected.",
@@ -174,10 +180,10 @@ ALTERNATE = {("staff_rota", "template")}
 SEVERAL = " Other plans reach the same goal; this is one of them."
 
 
-def test_spec_4s_ten_templates_and_spec_5s_two_exist() -> None:
+def test_every_template_of_spec_4_exists() -> None:
     """Spec 4 "Template library": the ten Phase 1 templates (AKS-122, AKS-139, AKS-123,
-    AKS-140), and spec 5's one per new adapter (#442)."""
-    assert set(IDS) == AKS_122 | AKS_139 | AKS_123 | AKS_140 | M23
+    AKS-140), spec 5's one per new adapter (#442), and one per later domain."""
+    assert set(IDS) == AKS_122 | AKS_139 | AKS_123 | AKS_140 | M23 | LATER
 
 
 @pytest.mark.template
@@ -234,7 +240,7 @@ def test_the_template_has_a_theory_or_benchmark_row(tid: str) -> None:
 @pytest.mark.parametrize("tid", IDS)
 def test_a_simulation_template_sets_a_non_zero_warmup(tid: str) -> None:
     package = load(tid)
-    if package.model["domain"] == "optimization":
+    if package.model["domain"] in ("optimization", "routing"):
         assert package.experiment is None
         return
     if package.model["domain"] != "process":
@@ -295,9 +301,10 @@ def without_places(document: Mapping[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("tid", IDS)
 def test_a_drawn_template_holds_a_place_for_every_item(tid: str) -> None:
-    """#817: a template opens as it was arranged. A plan is a table and has no places."""
+    """#817: a template opens as it was arranged. A plan is a table and has no places, and
+    neither has a routing model."""
     model = load(tid).model
-    if model["domain"] == "optimization":
+    if model["domain"] in ("optimization", "routing"):
         return
     for part in model["components"]:
         ui = part.get("ui", {})

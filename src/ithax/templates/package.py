@@ -29,8 +29,9 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
 from ithax.model.model import Model
 from ithax.model.validation import IDENTIFIER_PATTERN
+from ithax.model.validation.routing import number
 from ithax.strict_json import read_json, whole_in
-from ithax.templates.expected import ExpectedRow, Run, read_rows
+from ithax.templates.expected import ROUTE_MEASURES, ExpectedRow, Run, read_rows
 from ithax.templates.lesson import Lesson, parse_lesson
 
 __all__ = [
@@ -147,10 +148,12 @@ def model_metrics(model: Model, experiment: str | None) -> frozenset[str]:
     component's measures (spec 1 "Metric names"; a population's per state, spec 5), the
     whole model's (``model.wip.mean``, a process model's only, as validation reads them)
     and ``search.best.<variable>`` when ``experiment`` has a search; for an optimization
-    model ``objective`` and ``variables.<id>``."""
+    model ``objective`` and ``variables.<id>``, and for a routing model ``ROUTE_MEASURES``."""
     if model.program is not None:
         names = {f"variables.{variable.id}" for variable in model.program.variables}
         return frozenset({"objective", *names})
+    if model.domain == "routing":
+        return frozenset(ROUTE_MEASURES)
     types = installed_types(model.domain)
     metrics = {
         f"{component.id}.{measure}"
@@ -561,11 +564,18 @@ _TIES = ("population", "from", "to", "states", "target")
 
 def _shape(model: Model, metric: str) -> object:
     """What the words of a key measure rest on: the blocks and how they are connected, not
-    their numbers; of a plan the sense of its goal. A unit that shares its block with another
-    is down without the block being so (spec 2 "failure"), so availability rests on the
-    capacity too."""
+    their numbers; of a plan the sense of its goal, and of a routing model that some vehicle
+    has a price other than 0: without one its cost is its distance. A unit
+    that shares its block with another is down without the block being so (spec 2 "failure"),
+    so availability rests on the capacity too."""
     if model.declared is not None:
         return model.declared.objective.sense
+    if model.domain == "routing":
+        prices = ("fixed_cost", "distance_cost", "time_cost")
+        vehicles = [item.settings for item in model.components if item.type == "vehicle"]
+        return model.domain, any(
+            number(model, van.get(name)) for van in vehicles for name in prices
+        )
     ties = (*_TIES, "capacity") if metric.endswith(".availability") else _TIES
     blocks = {
         item.id: (item.type, [item.settings.get(name) for name in ties])

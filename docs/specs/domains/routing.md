@@ -48,7 +48,7 @@ PyVRP takes whole numbers only.
 
 ## The search
 
-- PyVRP improves a plan step by step. It ends after 10,000 steps with no better plan, or after 30 seconds, whichever is first. A first search with no plan ends at half the time, and the second has the rest. When time ended the first search, the answer says that time ended it, unless it was cancelled.
+- PyVRP improves a plan step by step. It ends after 10,000 steps with no better plan, or after 30 seconds, whichever is first. With ten stops or fewer, 40 short searches from other seeds follow in the same 30 seconds, each ending after 300 steps with no better plan, and the cheapest plan of all is kept: one search alone could cost half more than the best, however long it was (#1085). A first search with no plan ends at half the time, and the second has the rest. When time ended the first search, the answer says that time ended it, unless it was cancelled.
 - The same seed gives the same plan when it ends by steps. It may not when it ends by time, and the answer says which it was.
 - A cancel is seen at the start and between two steps. At 1,000 stops the first step comes within about a second, and the others about 0.2 s apart at most.
 
@@ -56,7 +56,7 @@ PyVRP takes whole numbers only.
 
 - For each route: the vehicle, when it leaves and returns, its distance, load and cost, and for each stop when the vehicle comes, starts and leaves. Then the totals.
 - Every number is worked out again from the problem's own numbers, not read from the solver. A plan that breaks a limit by more than a billionth of the numbers compared is refused, never shown.
-- **No claim of a proof.** The answer is "the best plan found", never "optimal". With no plan it says "no plan found", never "impossible", unless a check of its own proves it. Even four stops can get a plan that is not the best: of 20,000 small random problems with dates and windows, 1 to 6 in 1,000 plans, by the kind of problem, cost over 0.5% more than the best there is, with a short search (400 to 600 steps). A longer search does not always find the better plan. In 7,700 problems of one to four stops, 13 plans missed the best by more than 0.5%, and the worst cost about half more.
+- **No claim of a proof.** The answer is "the best plan found", never "optimal". With no plan it says "no plan found", never "impossible", unless a check of its own proves it. Even four stops can get a plan that is not the best: of 26,000 small random problems of one to four stops, each compared with every plan there is, one cost over 0.5% more than the best, and it cost 1.4% more (2026-12-27).
 
 ## The model file
 
@@ -104,7 +104,8 @@ PyVRP takes whole numbers only.
 - A route holds `vehicle`, `start` and `end` (its depots), `leaves_s`, `returns_s`, `distance`, `load`, `cost` and `visits`, in order: `stop`, `arrives_s`, `starts_s`, `leaves_s`.
 - A vehicle without a `speed`, in a model with no table of times, has no known times: they are `null`, and so is `time_s` when it is used.
 - `places` holds each place's `type`, `x` and `y`, and nothing when any has no coordinates.
-- One finding, `optimization_result`, says the cost, the number of routes, and that the plan is not proven the best.
+- With a template's words for its cost, the finding `answer` says it first (spec 4 "Template package").
+- The finding `optimization_result` says the cost, the number of routes, and that the plan is not proven the best.
 - `get_results` gives an assistant the routes of more than 50 stops without the times and the coordinates, and says so.
 
 ## In the app
@@ -124,7 +125,6 @@ Not built yet (draft):
 
 - On Home and the Canvas: stops from a table, and vehicle kinds as a short form.
 - A stop list and a table of distances read from CSV or Excel through the existing data import.
-- One template: a day of deliveries for a small firm.
 
 ## Benchmarks
 

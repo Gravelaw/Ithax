@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { isGraph } from "./gallery";
 import { REPOSITORY_ROOT, type Service } from "./service";
 
 interface Written {
@@ -16,14 +17,14 @@ interface Written {
   [key: string]: unknown;
 }
 
-/** The templates drawn as a graph, by name. A plan is a table and has no places. */
+/** The templates drawn as a graph, by name. */
 const TEMPLATES = join(REPOSITORY_ROOT, "templates");
 const GRAPHS = readdirSync(TEMPLATES)
   .map((name): [string, Written] => [
     name,
     JSON.parse(readFileSync(join(TEMPLATES, name, "model.json"), "utf8")),
   ])
-  .filter(([, { domain }]) => domain !== "optimization");
+  .filter(([, { domain }]) => isGraph(domain));
 
 const withoutPlaces = (model: Written): Written => ({
   ...model,
