@@ -46,7 +46,7 @@ from ithax.files import atomic_write, move, remove_tree
 from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.migration import FORMAT_VERSION
-from ithax.model.model_file import too_large_to_write
+from ithax.model.model_file import model_bytes
 from ithax.service.commit import FILE_ERRORS, RECORD, CommitFailed, replay
 from ithax.service.errors import NOT_FOUND, PROJECT_FOLDER, ServiceError
 from ithax.service.paths import canonical, same_folder
@@ -453,10 +453,9 @@ class ProjectRegistry:
             raise _folder_error(
                 f"'{folder}' is not an empty folder, so a project cannot be created there."
             )
-        data = encode_json(default_model(name, domain) if model is None else model)
-        too_large = too_large_to_write(data)
-        if too_large is not None:
-            raise ServiceError(400, too_large.code, too_large.message, [too_large])
+        data = model_bytes(default_model(name, domain) if model is None else model)
+        if isinstance(data, Issue):
+            raise ServiceError(400, data.code, data.message, [data])
         record = ProjectRecord(pid, name, utc_now(), LAYOUT_VERSION, 0, sha256(data))
         try:
             folder.mkdir(parents=True, exist_ok=True)

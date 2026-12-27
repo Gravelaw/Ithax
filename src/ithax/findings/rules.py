@@ -1200,12 +1200,13 @@ def _broken_limits(
     for limit in model.constraints:
         entry = metrics.get(limit.metric, {})
         reached, unit = entry.get("mean"), entry.get("unit", "")
-        value = limit.value
-        value = float(value.magnitude if isinstance(value, Quantity) else value)
+        value = limit.limit
         is_least = limit.op == ">="
         if reached is not None and (reached >= value if is_least else reached <= value):
             continue
         asked = units.text(limit.metric, value, unit)
+        if math.isinf(value):
+            asked = f"a number too {'large' if value > 0 else 'far below 0'} to show"
         given = "no value" if reached is None else units.text(limit.metric, reached, unit)
         if asked == given:  # the same once rounded
             given = f"just {'under' if is_least else 'over'} that"

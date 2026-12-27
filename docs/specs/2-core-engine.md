@@ -161,6 +161,7 @@ Rules that apply across blocks:
   On their way are the items the server has refused, which wait for space there, and those a `least_busy` branch has sent at this instant.
   A `queue` is looked through: its items count as on their way to the block behind it, and so on through each queue in a row.
   At a `store` the items are those without stock, this one included.
+  Nothing else is looked through: items inside a `delay` on the way are not counted, and the side panel says so.
   The route is not changed later, when another server frees; a unit whose item waits for its `pool` counts as any other, and a server whose pool has no unit left still counts as free.
   The Canvas gives a new branch `least_busy`; `rule` has no default in the file, so a saved model keeps the rule it names and its numbers.
   The route is chosen when the item reaches the branch.

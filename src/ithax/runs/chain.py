@@ -22,6 +22,7 @@ other error of its own fails it with E190.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import socket
 import sys
@@ -53,7 +54,7 @@ from ithax.runs.run_log import RunLog
 from ithax.runs.states import FINAL_STATES, JobState, check_move
 from ithax.runs.tables import MAX_SUMMARY_BYTES, SUMMARY_FILE
 from ithax.runs.targets import RunRefused
-from ithax.strict_json import encode_json, read_json, read_json_object_file, real_in
+from ithax.strict_json import read_json, read_json_object_file, real_in
 
 __all__ = ["CHAIN_ENGINE", "ChainRun", "ChainTarget", "MemberRun", "member_document"]
 
@@ -534,9 +535,7 @@ def member_document(
     """A member's model file with each linked parameter's ``value`` set from ``inputs``."""
     assert isinstance(chain_document, dict)
     raw = next(item for item in chain_document["models"] if item["id"] == member)
-    copied = read_json(encode_json(raw["model"]), unique_keys=True)  # a deep copy
-    assert isinstance(copied, dict)
-    document: dict[str, Any] = copied
+    document: dict[str, Any] = copy.deepcopy(raw["model"])
     for item in inputs:
         parameter = document["parameters"][item["parameter"]]
         value = item["value"]

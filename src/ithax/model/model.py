@@ -22,6 +22,7 @@ from typing import Literal, TypeAlias
 
 from ithax.model.catalogue import PROCESS_TYPES, output_ports
 from ithax.model.units import Quantity
+from ithax.strict_json import as_float
 
 __all__ = [
     "Chain",
@@ -287,6 +288,13 @@ class MetricConstraint:
     metric: str
     op: Literal["<=", ">="]
     value: int | float | Quantity
+
+    @property
+    def limit(self) -> float:
+        """``value`` in SI units, as every reader compares it with a mean: without end where a
+        file's whole number is too large for a float (#1102)."""
+        value = self.value
+        return as_float(value.magnitude if isinstance(value, Quantity) else value)
 
 
 @dataclass(frozen=True)

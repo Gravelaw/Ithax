@@ -1294,7 +1294,6 @@ EXEMPT: dict[str, str] = {
     "ithax.runs.targets:LocalRun._place_partial": "what this run's worker has just written; "
     "whatever it raises is caught there, and the run keeps nothing",
     "ithax.runs.chain:ChainRun.__init__": "the chain file, already loaded as a model",
-    "ithax.runs.chain:member_document": "a deep copy: it decodes its own encoding",
     "ithax.runs.manifest:read_manifest": "a manifest this process holds and writes",
     "ithax.runs.remote_host:pack": "writes an archive",
     "ithax.service.export:archive_project": "writes an archive",

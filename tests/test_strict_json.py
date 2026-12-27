@@ -15,6 +15,7 @@ from ithax.strict_json import (
     MAX_JSON_DEPTH,
     MAX_PLACES,
     RepeatedKeys,
+    TooMuchJSON,
     UnreadableJSON,
     encode_json,
     parse_json,
@@ -307,3 +308,24 @@ def test_the_places_take_memory_by_the_depth_and_not_by_the_width() -> None:
         assert tracemalloc.get_traced_memory()[1] < 100_000
     finally:
         tracemalloc.stop()
+
+
+def test_encode_json_stops_at_its_limit_without_making_the_whole_text() -> None:
+    """#1104: a model of under 2 MiB took gigabytes when it was written back."""
+    document: object = [0] * 20_000
+    for _ in range(MAX_JSON_DEPTH - 4):
+        document = [document]
+    document = [document] * 40  # over 100 MiB indented
+    tracemalloc.start()
+    try:
+        with pytest.raises(TooMuchJSON, match="more than 1,048,576 bytes"):
+            encode_json(document, 2**20)
+        assert tracemalloc.get_traced_memory()[1] < 40 * 2**20
+    finally:
+        tracemalloc.stop()
+
+
+def test_encode_json_counts_bytes_not_characters() -> None:
+    assert encode_json("éé", 7) == '"éé"\n'.encode()
+    with pytest.raises(TooMuchJSON):
+        encode_json("éé", 6)

@@ -9,6 +9,7 @@ minor would not know it.
 
 import copy
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ import pytest
 from ithax.model.loading import load_document
 from ithax.model.units import Dimension, Quantity, parse_quantity, units_of
 from ithax.runs import search as search_module
+from ithax.runs.pareto import satisfied
 from ithax.runs.statistics import Estimate, MetricEstimate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,6 +142,26 @@ def test_a_search_judges_a_rate_constraint_in_items_per_second(value: Any) -> No
     judge = search_module._Judge(model, model.experiments[0].search, 0.95)
     at = {"exit.throughput": MetricEstimate(Estimate(0.01, 0.0, 30), "1/s")}
     assert judge.margins(at) == [pytest.approx(30 / 3600 - 0.01, abs=1e-15)]
+
+
+@pytest.mark.parametrize(("value", "margin"), [(10**400, math.inf), (-(10**400), -math.inf)])
+def test_a_limit_too_large_for_a_float_is_judged_like_any_other(value: int, margin: float) -> None:
+    """#1102: the search raised. Nothing keeps ``>= 10**400``, and all keeps ``<=`` it."""
+    document = shop("exit.throughput", value)
+    document["parameters"]["tills"].update({"min": 1, "max": 3})
+    document["objectives"] = [{"id": "wait", "metric": "till.wait.mean", "sense": "minimize"}]
+    document["experiments"][0]["search"] = {"objective": "wait", "budget": 3}
+    limit = document["constraints"][0]
+    document["constraints"] = [{**limit, "op": ">="}, {**limit, "id": "most", "op": "<="}]
+    result = load_document(document)
+    assert result.issues == () and result.model is not None
+    search = result.model.experiments[0].search
+    assert search is not None
+    at = {"exit.throughput": MetricEstimate(Estimate(0.01, 0.0, 30), "1/s")}
+    assert search_module._Judge(result.model, search, 0.95).margins(at) == [margin, -margin]
+    undefined = {"exit.throughput": MetricEstimate(Estimate(math.nan, 0.0, 30), "1/s")}
+    margins = search_module._Judge(result.model, search, 0.95).margins(undefined)
+    assert not any(satisfied(margin) for margin in margins)
 
 
 @pytest.mark.parametrize("version", ["0.2", "0.3"])

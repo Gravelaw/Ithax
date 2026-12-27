@@ -540,7 +540,7 @@ class _Judge:
         margins = []
         for constraint in self.constraints:
             mean = self.mean(metrics, constraint.metric)
-            value = _number(constraint.value)
+            value = constraint.limit
             if mean is None:
                 margins.append(math.inf)
             elif constraint.op == ">=":

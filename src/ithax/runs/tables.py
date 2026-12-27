@@ -24,13 +24,14 @@ from typing import Any
 from ithax.engines.adapter import Table
 from ithax.engines.run_tables import RunTables
 from ithax.files import atomic_write, atomic_write_with
-from ithax.strict_json import encode_json
+from ithax.strict_json import TooMuchJSON, encode_json, over_limit
 
 __all__ = [
     "MAX_SUMMARY_BYTES",
     "SUMMARY_FILE",
     "TABLES_FOLDER",
     "TABLE_NAMES",
+    "SummaryTooLarge",
     "write_summary",
     "write_tables",
 ]
@@ -44,6 +45,10 @@ SUMMARY_FILE = "summary.json"
 #: The most a ``summary.json`` may hold to be read (proposed): the service reads the newest run's
 #: when a project is opened, and a project may come from anyone (#825).
 MAX_SUMMARY_BYTES = 64 * 2**20
+
+
+class SummaryTooLarge(ValueError):
+    """The results hold more than a ``summary.json`` may."""
 
 
 def write_tables(tables: Mapping[str, Table], folder: Path) -> list[Path]:
@@ -77,8 +82,14 @@ def _written(folder: Path, name: str, writer: Callable[[Path], object]) -> Path:
 
 
 def write_summary(summary: Mapping[str, Any], folder: Path) -> Path:
-    """Writes ``summary`` to ``folder/summary.json`` and returns the path."""
-    data = encode_json(summary)
+    """Writes ``summary`` to ``folder/summary.json`` and returns the path. ``SummaryTooLarge``
+    for one that could not be read back (#1104)."""
+    try:
+        data = encode_json(summary, MAX_SUMMARY_BYTES)
+    except TooMuchJSON:
+        raise SummaryTooLarge from None
+    if over_limit(data, MAX_SUMMARY_BYTES) is not None:
+        raise SummaryTooLarge
     path = folder / SUMMARY_FILE
     folder.mkdir(parents=True, exist_ok=True)
     atomic_write(path, data)

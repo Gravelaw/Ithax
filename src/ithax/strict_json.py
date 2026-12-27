@@ -166,19 +166,40 @@ def unicode_text(value: str | None) -> str | None:
     return value
 
 
-def encode_json(value: object) -> bytes:
+class TooMuchJSON(ValueError):
+    """A value that as JSON would hold more than the limit it was given."""
+
+
+def encode_json(value: object, limit: int | None = None) -> bytes:
     """The exact bytes the service writes for ``value``: JSON indented by two spaces and
     ending in a newline, encoded as strict UTF-8. ``ValueError`` when that is impossible:
     a NaN or an infinity, or text that is not valid Unicode (a lone surrogate such as
     ``"\\ud800"``, which a JSON escape can carry); ``UnicodeEncodeError`` is one; or nesting
-    deeper than ``MAX_JSON_DEPTH``."""
+    deeper than ``MAX_JSON_DEPTH``. ``TooMuchJSON`` when they would be more than ``limit``,
+    raised before more is made: a small and deep value takes gigabytes indented (#1104)."""
     if too_deep(value, MAX_JSON_DEPTH):
         raise ValueError(f"the value nests more than {MAX_JSON_DEPTH} levels deep")
     try:
-        text = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+        encoder = json.JSONEncoder(indent=2, ensure_ascii=False, allow_nan=False)
+        pieces = encoder.iterencode(value)
+        text = "".join(pieces if limit is None else _within(pieces, limit)) + "\n"
     except (TypeError, RecursionError) as error:
         raise ValueError("the value cannot be written as JSON") from error
-    return text.encode("utf-8")
+    data = text.encode("utf-8")
+    if limit is not None and len(data) > limit:
+        raise TooMuchJSON(f"more than {limit:,} bytes")
+    return data
+
+
+def _within(pieces: Iterable[str], limit: int) -> Iterator[str]:
+    """``pieces``, as long as they hold at most ``limit`` characters together: a character is
+    a byte or more."""
+    held = 0
+    for piece in pieces:
+        held += len(piece)
+        if held > limit:
+            raise TooMuchJSON(f"more than {limit:,} bytes")
+        yield piece
 
 
 def json_text(value: object, *, ascii_only: bool = False, compact: bool = False) -> str:
@@ -294,12 +315,18 @@ def read_json_file(path: Path, limit: int | None = None) -> object:
     memory (#825). For what is read from a project's folder, which may come from anyone."""
     with open_read(path) as file:
         raw = file.read() if limit is None else file.read(limit + 1)
-    if limit is not None:
-        if len(raw) > limit:
-            raise UnreadableJSON(f"more than {limit:,} bytes")
-        if raw.count(b",") + raw.count(b"[") + raw.count(b"{") > limit // BYTES_A_VALUE:
-            raise UnreadableJSON(f"more than {limit // BYTES_A_VALUE:,} values")
+    if limit is not None and (reason := over_limit(raw, limit)) is not None:
+        raise UnreadableJSON(reason)
     return read_json(raw)
+
+
+def over_limit(raw: bytes, limit: int) -> str | None:
+    """Why ``read_json_file`` does not read ``raw`` with ``limit``; ``None`` when it does."""
+    if len(raw) > limit:
+        return f"more than {limit:,} bytes"
+    if raw.count(b",") + raw.count(b"[") + raw.count(b"{") > limit // BYTES_A_VALUE:
+        return f"more than {limit // BYTES_A_VALUE:,} values"
+    return None
 
 
 def is_whole(value: object) -> TypeGuard[int]:
@@ -330,6 +357,15 @@ def floats_exactly(value: int | float) -> bool:
         return int(float(value)) == value
     except OverflowError:
         return False
+
+
+def as_float(value: int | float) -> float:
+    """The JSON number ``value`` as a float; without end for a whole number too large for one,
+    which ``float`` raises on (#1102)."""
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
 
 
 def whole_in(value: object, minimum: int, maximum: int) -> int | None:
