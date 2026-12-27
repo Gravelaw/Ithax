@@ -63,6 +63,14 @@ $.template.exercise.edits[].id string
 $.template.exercise.edits[].value number
 $.template.experiment string
 $.template.id string
+$.template.inputs array
+$.template.inputs[] object
+$.template.inputs[].help string
+$.template.inputs[].label string
+$.template.inputs[].place object
+$.template.inputs[].place.edit string
+$.template.inputs[].place.id string
+$.template.inputs[].place.path string
 $.template.key_measure object
 $.template.key_measure.metric string
 $.template.key_measure.words string

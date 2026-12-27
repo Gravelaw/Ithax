@@ -61,7 +61,7 @@ def _followed(value: object, path: str) -> object:
     if not segments:
         return _MISSING
     for segment in segments:
-        if isinstance(value, dict) and segment in value and segment != "$param":
+        if isinstance(value, dict) and segment in value and not segment.startswith("$"):
             value = value[segment]
         elif isinstance(value, list) and segment in map(str, range(len(value))):
             value = value[int(segment)]
