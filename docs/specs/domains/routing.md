@@ -1,6 +1,6 @@
 # Routing: which vehicle visits which stops, and in what order
 
-> Version 0.1 · first draft, 2026-12-26 (M33, #627) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
+> Version 0.2 · first draft, 2026-12-26 (M33, #627) · working copy in the repository (source of truth) · changes are listed under "Changes in this version".
 
 The first question it answers: "Which van takes which stops tomorrow?"
 
@@ -120,7 +120,7 @@ PyVRP takes whole numbers only.
 - The model's parameters are under the rows, for the cells that take one.
 - Of two parts with one name, only the first can be changed until it is renamed. A part whose type is mistyped is listed with its problem, to be removed.
 - When a place has a table of distances or times, a note says which and a column counts the ways given. The tables themselves are changed in the model file or by an assistant.
-- A new stop has no place until the user gives one: its East and North say "To fill in", and Run waits for them. While a depot, a stop or a vehicle is lacking Run says which to add (spec 3 "To fill in"). A new vehicle starts at the first depot.
+- A new stop has no place until the user gives one: its East and North say "To fill in", and Run waits for them. While a depot, a stop or a vehicle is lacking Run says which to add: first the depot, when a vehicle has none to start at, and the others once every vehicle has its start (spec 3 "To fill in"). A new vehicle starts at the first depot.
 
 **Results** shows, under the headline and the findings:
 
@@ -135,7 +135,7 @@ The PDF report has the plot on its first page and each route in words. "Compare 
 
 Not built yet (draft):
 
-- A stop list and a table of distances read from CSV or Excel through the existing data import.
+- A stop list and a table of distances read from CSV or Excel through the existing data import (#1093).
 
 ## Benchmarks
 
@@ -148,18 +148,28 @@ Measured on 2026-12-26 with ten seeds each, four at once on 4 cores: X-n101-k25 
 
 ## Acceptance tests
 
-- [ ] (M33) PyVRP is pinned, with a licence record, and the licences page lists it and what its wheel compiles in.
-- [ ] (M33) Depots, vehicles, stops, demands, time windows, and straight lines or a table: on 60 fixed random problems of four stops, two depots and two kinds of vehicle, the plan costs what the cheapest of all plans costs, and there is no plan when none exists.
-- [ ] (M33) Both benchmarks pass.
-- [ ] (M33) A plan never breaks a limit, whatever the sizes of the numbers, and hundreds of stops with a cost for each vehicle get a plan.
-- [ ] (M33) The day does not change the plan, and jobs that just miss sharing a shift get a vehicle each.
-- [ ] (M33) The same seed gives the same plan when the search ends by steps; a cancel ends it.
-- [ ] (M33) A `routing` model loads, checks, edits and runs, and every refused model gives an issue with its place.
-- [ ] (M33) The API and the MCP tool give the same answer, by a parity test.
-- [ ] (M33) Results show the route plot and its table; both work with a keyboard and a screen reader.
-- [ ] (M33) One template with a lesson and an expected answer.
-- [ ] (M33) Nothing is fetched: a run passes with the network off.
+- [x] (M33) PyVRP is pinned, with a licence record, and the licences page lists it and what its wheel compiles in. Evidence: `packaging/linux/licences.json`, `packaging/linux/engine-licences/pyvrp/`, `docs/decisions/2026-12-26-pyvrp-dependency.md`; the package test.
+- [x] (M33) Depots, vehicles, stops, demands, time windows, and straight lines or a table: on 60 fixed random problems of four stops, two depots and two kinds of vehicle, the plan costs what the cheapest of all plans costs, and there is no plan when none exists. Evidence: `test_the_plan_is_the_cheapest_there_is`.
+- [x] (M33) Both benchmarks pass. Evidence: `tests/benchmarks/test_routing.py`.
+- [x] (M33) A plan never breaks a limit, whatever the sizes of the numbers, and hundreds of stops with a cost for each vehicle get a plan. Evidence: `test_a_plan_never_breaks_a_limit_whatever_the_sizes`, `test_a_large_fleet_with_a_cost_for_each_van_has_a_plan`.
+- [x] (M33) The day does not change the plan, and jobs that just miss sharing a shift get a vehicle each. Evidence: `test_the_plan_does_not_depend_on_the_day`, `test_two_jobs_that_just_miss_one_shift_get_a_van_each`.
+- [x] (M33) The same seed gives the same plan when the search ends by steps; a cancel ends it. Evidence: `test_the_same_seed_gives_the_same_plan`, `test_a_search_ends_when_it_is_cancelled_or_out_of_time`.
+- [x] (M33) A `routing` model loads, checks, edits and runs, and every refused model gives an issue with its place. Evidence: `tests/model/test_routing.py`, `tests/engines/routing/test_pyvrp_adapter.py`.
+- [x] (M33) The API and the MCP tool give the same answer, by a parity test. Evidence: `test_a_routing_model_answers_the_same_through_the_api_and_through_mcp`.
+- [x] (M33) Results show the route plot and its table; both work with a keyboard and a screen reader. Evidence: `ui/e2e/routes.spec.ts`; the plot is a picture with a name, and the keyboard's way to what it shows is the two tables.
+- [x] (M33) One template with a lesson and an expected answer. Evidence: `tests/templates/test_delivery_day.py`, `ui/e2e/deliveries.spec.ts`.
+- [x] (M33) Nothing is fetched: a run passes with the network off. Evidence: `test_a_routing_plan_is_made_with_outbound_network_blocked`.
 
 ## Changes in this version
+
+2026-12-27, version 0.2, M33 closed (#627):
+
+- 2026-12-27 (#1085): a problem of ten stops or fewer is searched again from 40 other seeds; "The search" says so, and how often a small plan is not the best is measured anew.
+- 2026-12-27 (#627): "In the app" says how Results shows a plan, with the plot of the routes, its two tables and the report; a route in the summary names its two depots.
+- 2026-12-27, the Model screen (#627, M33): "In the app" says how stops, vehicles and depots are shown and typed, and the warning no longer says that the interface has none.
+- 2026-12-27, the template "A day of deliveries" (#627, M33): "In the app" no longer lists it as not built, and "The run and its summary" says that the finding `answer` comes first for a model made from it.
+- 2026-12-27 (#627): the `routing` domain is built. "The model file", "What is refused" and "The run and its summary" say how, in place of drafts; "Whole numbers" says how a road that is not there is written; the acceptance rows no longer wait for M35 (`docs/decisions/2026-12-27-the-routing-model-file.md`).
+
+Earlier:
 
 - 2026-12-26, version 0.1 (#627): first draft, with the core and its benchmarks built (`docs/decisions/2026-12-26-pyvrp-dependency.md`).
