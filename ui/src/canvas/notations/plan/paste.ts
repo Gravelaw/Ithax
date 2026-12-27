@@ -4,7 +4,7 @@
  * fills the cells from the focused one on, right and down. Rows past the last are added.
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
-import { counted, plural } from "../../../components/counts";
+import { counted, joined, plural } from "../../../components/counts";
 import { readNumber } from "../../model";
 import { sameValue } from "../../review";
 import {
@@ -61,14 +61,11 @@ const tooLarge = (rows: string[][]) =>
 /** What a paste does: its edits and the name of its undo step, or why it does nothing. */
 export type Paste = { label: string; edits: Edit[] } | { refused: string };
 
-const list = (parts: string[]): string =>
-  parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-
 /** The refusal of a block wider than the table is from the focused cell on. */
 function tooWide(width: number, left: string[]): Paste {
   const room = left.length === 1 ? "1 column fits" : `${left.length} columns fit`;
   return {
-    refused: `Nothing was pasted: the block is ${plural(width, "column")} wide, and only ${room} from this cell on (${list(left)}).`,
+    refused: `Nothing was pasted: the block is ${plural(width, "column")} wide, and only ${room} from this cell on (${joined(left)}).`,
   };
 }
 

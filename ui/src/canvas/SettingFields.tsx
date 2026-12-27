@@ -29,6 +29,7 @@ import {
 } from "react";
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
+import { joined } from "../components/counts";
 import { useClaim } from "../issues/claims";
 import { IssueModel, IssueText } from "../issues/IssueText";
 import { figures, inUnit, quantity } from "../results/display";
@@ -64,7 +65,7 @@ import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
 import { byLook, isTried } from "./toFillIn";
-import { isSearched, type ParameterKind, tryChangeEdits } from "./tryChange";
+import { alongside, isSearched, type ParameterKind, tryChangeEdits, valueIn } from "./tryChange";
 import { UnsetMark } from "./Unset";
 import type { FieldName } from "./waiting";
 
@@ -716,6 +717,17 @@ function TryChange({
     );
   }
   const experiment = actions.experiment;
+  const place = { component: ctx.component.id, segments };
+  const others = alongside(ctx.model, place, tried ?? shown(current));
+  const also = joined(
+    others.map((other) => {
+      const block = components(ctx.model).find((item) => item.id === other.component);
+      return settingWords(block ?? { id: other.component }, other.segments);
+    }),
+  );
+  const searched = [value, ...others.map((other) => valueIn(ctx.model, other))].find((one) =>
+    isSearched(ctx.model, experiment, one),
+  );
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (experiment === null) {
@@ -739,7 +751,7 @@ function TryChange({
       .then((result) => {
         if (result?.kind === "ok") {
           actions.say(
-            `Added an option to experiment ${experiment}. Compare it on the Study screen.`,
+            `Added an option to experiment ${experiment}${also === "" ? "" : `, which raises ${also} too`}. Compare it on the Study screen.`,
           );
         }
       });
@@ -758,6 +770,12 @@ function TryChange({
         readOnly={ctx.readOnly}
         onChange={(event) => setTried(event.target.value)}
       />
+      {/* There from the start, so that it is said when a typed value brings it (WCAG 4.1.3). */}
+      <p className="hint" role="status">
+        {also === ""
+          ? ""
+          : `The option raises ${also} to ${tried ?? shown(current)} too: with either alone, no more would be at work.`}
+      </p>
       <label htmlFor={`${base}-name`} className="field-label">
         Name for the option
       </label>
@@ -772,8 +790,8 @@ function TryChange({
         {experiment === null
           ? "The model has no experiment to add the option to."
           : `Added as a scenario of experiment ${experiment}, beside the current model.`}
-        {isSearched(ctx.model, experiment, value)
-          ? ` That experiment searches for the best ${bound}. Adding the option turns the search off, so that a run compares your options.`
+        {searched !== undefined
+          ? ` That experiment searches for the best ${paramOf(searched)}. Adding the option turns the search off, so that a run compares your options.`
           : ""}
       </p>
       <div className="try-actions">

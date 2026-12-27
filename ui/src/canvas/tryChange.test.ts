@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Model } from "../api/types";
 import { coffeeShop } from "../test/fakeModel";
-import { isSearched, triedValue, tryChangeEdits } from "./tryChange";
+import { alongside, isSearched, triedValue, tryChangeEdits } from "./tryChange";
 
 const plan = {
   component: "till",
@@ -117,5 +117,84 @@ describe("the batch", () => {
     expect(tryChangeEdits(coffeeShop(), { ...plan, component: "gone" })).toBeNull();
     expect(tryChangeEdits(coffeeShop(), { ...plan, experiment: "gone" })).toBeNull();
     expect(tryChangeEdits(coffeeShop(), { ...plan, segments: ["queue_capacity"] })).toBeNull();
+  });
+});
+
+describe("a capacity that a shift holds back (issue 1035)", () => {
+  const bakery = (capacity: unknown, shifts: unknown[], crew?: string): Model => ({
+    ...coffeeShop(),
+    parameters: { staff: { value: 1, type: "integer" } },
+    components: [
+      { id: "oven", type: "server", params: capacity === undefined ? {} : { capacity } },
+      {
+        id: "rota",
+        type: "schedule",
+        params: { target: "oven", shifts: shifts.map((units) => ({ capacity: units })) },
+      },
+      ...(crew === undefined
+        ? []
+        : [{ id: "breaks", type: "failure", params: { target: "oven", crew } }]),
+    ],
+  });
+  const oven = { component: "oven", segments: ["capacity"] };
+  const shift = (at: number) => ({ component: "rota", segments: ["shifts", at, "capacity"] });
+
+  it("raises both, each with its own parameter, in the one option", () => {
+    const tried = { ...plan, ...oven, kind: "integer" as const, option: "Two ovens", tried: "2" };
+    expect(tryChangeEdits(bakery(1, [1]), tried)).toEqual([
+      { edit: "set_parameter", id: "oven_capacity", value: 1, type: "integer" },
+      {
+        edit: "set_setting",
+        id: "oven",
+        path: "/capacity",
+        value: { $param: "oven_capacity" },
+      },
+      { edit: "set_parameter", id: "rota_shifts_0_capacity", value: 1, type: "integer" },
+      {
+        edit: "set_setting",
+        id: "rota",
+        path: "/shifts/0/capacity",
+        value: { $param: "rota_shifts_0_capacity" },
+      },
+      { edit: "set_scenario", experiment_id: "base", id: "baseline", set: {} },
+      {
+        edit: "set_scenario",
+        experiment_id: "base",
+        id: "two_ovens",
+        set: { oven_capacity: 2, rota_shifts_0_capacity: 2 },
+      },
+    ]);
+    // From the shift, a capacity left out counts as 1.
+    expect(tryChangeEdits(bakery(undefined, [1]), { ...tried, ...shift(0) })).toEqual(
+      expect.arrayContaining([
+        { edit: "set_parameter", id: "oven_capacity", value: 1, type: "integer" },
+        expect.objectContaining({ set: { rota_shifts_0_capacity: 2, oven_capacity: 2 } }),
+      ]),
+    );
+  });
+
+  it.each([
+    ["the fullest shifts, not a smaller one", bakery(2, [2, 1, 2, 0]), oven, "3", [0, 2]],
+    ["all below the block's own", bakery(3, [2, 1]), oven, "4", [0]],
+    ["one that has enough already", bakery(1, [3]), oven, "2", []],
+    ["nothing for fewer units", bakery(2, [2]), oven, "1", []],
+    ["nothing for no number", bakery(1, [1]), oven, "two", []],
+    ["spare units a crew moves to", bakery(1, [1], "moves"), oven, "2", []],
+    ["a crew that stays", bakery(1, [1], "stays"), oven, "2", [0]],
+    [
+      "a parameter that both use",
+      bakery({ $param: "staff" }, [{ $param: "staff" }]),
+      oven,
+      "2",
+      [],
+    ],
+  ])("finds the shifts: %s", (_name, model, place, tried, shifts) => {
+    expect(alongside(model, place, tried)).toEqual(shifts.map(shift));
+  });
+
+  it("raises the block for a shift that asks for more, and nothing else for its other settings", () => {
+    expect(alongside(bakery(2, [1]), shift(0), "2")).toEqual([]);
+    expect(alongside(bakery(2, [2]), shift(0), "3")).toEqual([oven]);
+    expect(alongside(bakery(2, [2]), { ...oven, segments: ["service", "mean"] }, "3")).toEqual([]);
   });
 });

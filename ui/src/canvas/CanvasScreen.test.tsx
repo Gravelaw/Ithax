@@ -2232,6 +2232,33 @@ describe("Try a change (AKS-120)", () => {
     ).toBeEnabled();
   });
 
+  it("raises a block and the shift that holds it back together, and says so (issue 1035)", async () => {
+    const model = coffeeShop();
+    model.components?.push({
+      id: "rota",
+      type: "schedule",
+      params: { target: "till", shifts: [{ start: "6 h", end: "14 h", capacity: 1 }] },
+    });
+    const { fake, toolbar, user } = renderCanvas({ model });
+    await select(user, "till");
+    await settled(toolbar);
+    await user.click(screen.getByRole("button", { name: "Try a change to Capacity" }));
+    const form = screen.getByRole("form", { name: "Try a change to Capacity" });
+    expect(within(form).getByRole("status")).toBeEmptyDOMElement();
+    const tried = within(form).getByRole("textbox", { name: "What value do you want to try?" });
+    await user.clear(tried);
+    await user.type(tried, "2");
+    expect(within(form).getByRole("status")).toHaveTextContent(
+      "The option raises capacity of shift 1 of rota to 2 too: with either alone, no more would be at work.",
+    );
+    await user.click(within(form).getByRole("button", { name: "Add the option" }));
+    await settled(toolbar);
+    expect((sentEdits(fake).at(-1) as unknown[]).at(-1)).toMatchObject({
+      set: { tills: 2, rota_shifts_0_capacity: 2 },
+    });
+    expect(screen.getByText(/which raises capacity of shift 1 of rota too\./)).toBeVisible();
+  });
+
   it("is refused while a write awaits its answer, and says what to do without an experiment", async () => {
     const model = coffeeShop();
     const { fake, toolbar, user } = renderCanvas({ model });
