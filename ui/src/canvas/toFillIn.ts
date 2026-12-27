@@ -134,9 +134,17 @@ function has(model: Model | null, path: string, id: string | null): boolean {
   return Array.isArray(entries) && entries.some((one) => valueAt(one, ["id"]) === id);
 }
 
+/** Whether `was` is now called as `now` is: its name has gone, and one that was not there before
+ * stands in its place. */
+function isRenamed(was: About, now: About, before: Model | null, model: Model | null): boolean {
+  return was.path === now.path && !has(model, was.path, was.id) && !has(before, now.path, now.id);
+}
+
 /** What was to fill in when Run was pressed: one for each session. */
 export class RunTried {
   private pressed: readonly About[] = [];
+  /** The model that they were last found in. */
+  private before: Model | null = null;
 
   /** Run was pressed: the issues, to be shown again with the look of errors. */
   press(issues: readonly Issue[], model: Model | null): Issue[] {
@@ -151,10 +159,8 @@ export class RunTried {
       if (this.pressed.length === 0 || !isToFillIn(issue, model)) return issue;
       const now = aboutOf(issue, model);
       const isPressed = this.pressed.some(
-        ({ path, id, rest }) =>
-          rest === now.rest &&
-          // Its own name, or the same place when that name has gone: it was renamed.
-          (id === now.id || (path === now.path && !has(model, path, id))),
+        (was) =>
+          was.rest === now.rest && (was.id === now.id || isRenamed(was, now, this.before, model)),
       );
       if (!isPressed) return issue;
       left.push(now);
@@ -164,6 +170,7 @@ export class RunTried {
       return copy;
     });
     this.pressed = left;
+    this.before = model;
     return marked;
   }
 }

@@ -9,7 +9,7 @@ import type { Route } from "../app/router";
 import { notationOf } from "../canvas/notations/registry";
 import { editsWrite } from "../canvas/plans";
 import type { CanvasSession, SessionState } from "../canvas/session";
-import { RunReason, runBlocked } from "../canvas/Toolbar";
+import { countAsTry, RunReason, runBlocked } from "../canvas/Toolbar";
 import { undoSteps, useSession } from "../canvas/useSession";
 import { counted, plural } from "../components/counts";
 import { ServiceProblem } from "../components/ServiceProblem";
@@ -72,8 +72,17 @@ function Again({
   const now = typeof found.replications === "number" ? found.replications : DEFAULT_RUNS;
   // Never fewer than the model asks for: it may have been raised since, or the run stopped early.
   const runs = Math.max(count, now);
+  const toFirst = () => {
+    session.wantFirst();
+    onGo({ screen: "canvas", projectId: project.id });
+  };
   const start = async () => {
-    if (runBlocked(session.getState()) !== null) return;
+    const waits = runBlocked(session.getState());
+    if (waits !== null) {
+      countAsTry(session, waits);
+      if (waits.pointer === "unset") toFirst();
+      return;
+    }
     setProblem(null);
     setNotice(null);
     let changed = "";
@@ -114,6 +123,7 @@ function Again({
         <RunReason
           state={state}
           onErrors={() => onGo({ screen: "canvas", projectId: project.id })}
+          onUnset={toFirst}
         />
       </div>
       <RunLength

@@ -17,7 +17,7 @@ import type { Route } from "../app/router";
 import { notationOf } from "../canvas/notations/registry";
 import { editsWrite } from "../canvas/plans";
 import type { CanvasSession, SessionState } from "../canvas/session";
-import { runBlocked, WAIT } from "../canvas/Toolbar";
+import { countAsTry, runBlocked, WAIT } from "../canvas/Toolbar";
 import { useMounted } from "../components/useMounted";
 import { type Learning, useLearning } from "./LearnContext";
 import { changeMade, changeRows, type Inline, paragraphs, valueText } from "./lesson";
@@ -110,7 +110,7 @@ export function StepCard({
   const run = useCallback(() => {
     const waits = runBlocked(session.getState());
     // It is a try of Run as any other, once the exercise is ready for one.
-    if (made && learning.prediction !== null && waits?.pointer === "unset") session.tryRun();
+    if (made && learning.prediction !== null) countAsTry(session, waits);
     if (reason !== null || waits !== null) return;
     const experiment =
       notationOf(model.domain).noExperiments === null ? (template.experiment ?? null) : null;

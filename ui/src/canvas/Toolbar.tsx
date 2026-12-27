@@ -74,6 +74,12 @@ export function runBlocked(
   return null;
 }
 
+/** A press of a button that runs, while the model waits for settings, is a try of Run: what is to
+ * fill in has the look of an error from then on (issue 600). */
+export function countAsTry(session: CanvasSession, blocked: ReturnType<typeof runBlocked>): void {
+  if (blocked?.pointer === "unset" || blocked?.pointer === "errors") session.tryRun();
+}
+
 /**
  * What Run does: it starts a run of `experiment` (`null` for a plan, which has none), and
  * opens the Run monitor at it. A refusal is the session's, which the screen's notices show
@@ -94,7 +100,7 @@ export function useRun(
   return useCallback(() => {
     const blocked = runBlocked(session.getState());
     if (blocked !== null) {
-      if (blocked.pointer === "unset" || blocked.pointer === "errors") session.tryRun();
+      countAsTry(session, blocked);
       if (blocked.pointer === "unset") latest.current?.();
       return;
     }
@@ -114,12 +120,12 @@ export function useRun(
 export function RunReason({
   state,
   onErrors,
-  onUnset = onErrors,
+  onUnset,
 }: {
   state: SessionState;
   onErrors?: () => void;
   /** Goes to the first setting to fill in. */
-  onUnset?: (() => void) | undefined;
+  onUnset: () => void;
 }) {
   const blocked = runBlocked(state);
   if (blocked === null) return null;
@@ -167,13 +173,7 @@ export function RunButton({
 }
 
 /** The start of a bar: why its Run waits, `null` in a bar without Run, then the save state. */
-export function SaveState({
-  state,
-  reason = <RunReason state={state} />,
-}: {
-  state: SessionState;
-  reason?: ReactNode;
-}) {
+export function SaveState({ state, reason }: { state: SessionState; reason: ReactNode }) {
   return (
     <>
       {reason}

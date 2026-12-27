@@ -122,6 +122,15 @@ describe("after a press of Run", () => {
     Object.assign(renamed.components?.[1] ?? {}, { id: "counter" });
     expect(tried.mark([service], renamed).some(isTried)).toBe(true);
     expect(tried.mark([service], renamed).some(isTried)).toBe(true);
+    // One added after the press, in the place of one that is deleted, is not it either.
+    const added = { ...line, components: [...(line.components ?? []), block("b", "server")] };
+    const at = (index: number) => issue(`/components/${index}/params/service`, "E122");
+    tried.press([service], line);
+    expect(tried.mark([service, at(5)], added as Model).map(isTried)).toEqual([true, false]);
+    const gone = { ...line, components: [line.components?.[0], block("b", "server")] };
+    tried.press([service], line);
+    tried.mark([service, at(5)], added as Model);
+    expect(tried.mark([service], gone as unknown as Model).some(isTried)).toBe(false);
     // Another block in the place of one that is still there is not it.
     const swapped = { ...line, components: [...(line.components ?? [])] } as Model;
     swapped.components?.splice(1, 0, block("new", "server") as never);
