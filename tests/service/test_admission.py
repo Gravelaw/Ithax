@@ -658,25 +658,14 @@ def test_a_project_whose_folder_cannot_be_looked_into_is_refused_and_listed_unav
 def test_a_data_folder_that_links_to_itself_never_escapes_as_an_exception(
     client: TestClient,
 ) -> None:
-    """The real case: E186 where ``resolve`` refuses the loop (Python 3.11), the model where
-    it does not (3.13); never an unexpected error."""
+    """E186 on every Python, whether ``resolve`` refuses the loop (3.11) or not (3.13)."""
     import shutil
 
     pid, where = project(client)
     shutil.rmtree(where / "data")
     (where / "data").symlink_to("data")
-    try:
-        (where / "data").resolve()
-        loops = False
-    except RuntimeError:
-        loops = True
-    answer = client.get(f"/v1/projects/{pid}/model")
+    coded_refusal(client.get(f"/v1/projects/{pid}/model"), "E186")
     listing = client.get("/v1/projects")
     assert listing.status_code == 200
     [listed] = [item for item in listing.json() if item["id"] == pid]
-    if loops:
-        coded_refusal(answer, "E186")
-        assert listed["available"] is False
-    else:
-        assert answer.status_code == 200
-        assert listed["available"] is True
+    assert listed["available"] is False
