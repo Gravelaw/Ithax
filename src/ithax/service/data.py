@@ -22,7 +22,7 @@ name and every text part pass ``ithax.service.form_text`` first (#480).
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -54,6 +54,8 @@ __all__ = [
     "FitRequest",
     "UnitsChange",
     "Uploaded",
+    "form_parts",
+    "read_form",
     "read_upload",
     "router",
 ]
@@ -94,23 +96,49 @@ def _not_a_form() -> ServiceError:
     return _bad(
         "",
         "The request is not a multipart form holding one file.",
-        "Send multipart/form-data with the file in the part 'file', and optionally 'units'.",
+        "Send multipart/form-data with the file in the part 'file'.",
     )
 
 
-async def _capped(request: Request) -> AsyncGenerator[bytes, None]:
-    """The request body, refused as soon as it is larger than ``MAX_REQUEST_BYTES``."""
+async def _capped(
+    request: Request, limit: int, refused: Callable[[], ServiceError]
+) -> AsyncGenerator[bytes, None]:
+    """The request body, ``refused`` as soon as it is larger than ``limit``."""
     received = 0
     async for chunk in request.stream():
         received += len(chunk)
-        if received > MAX_REQUEST_BYTES:
-            raise _too_large()
+        if received > limit:
+            raise refused()
         yield chunk
 
 
-def _parts(form: FormData, takes: Sequence[str]) -> tuple[UploadFile | None, dict[str, str]]:
-    """The upload's file part and its text parts by name; E184 for a part sent twice, of
-    the wrong kind, or not one of those the request ``takes``."""
+async def read_form(
+    request: Request, takes: Sequence[str], limit: int, refused: Callable[[], ServiceError]
+) -> FormData:
+    """The form of a request that has the parts it ``takes``, ``file`` among them, for the
+    caller to close; E184 when it is none, and ``refused`` over ``limit`` bytes."""
+    content_type = request.headers.get("content-type", "")
+    if not content_type.lower().startswith("multipart/form-data"):
+        raise _not_a_form()
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > limit:
+        raise refused()
+    parser = MultiPartParser(
+        request.headers,
+        _capped(request, limit, refused),
+        max_files=1,
+        max_fields=len(takes) - 1,
+        max_part_size=MAX_FORM_BYTES,
+    )
+    try:
+        return await parser.parse()
+    except MultiPartException:
+        raise _not_a_form() from None
+
+
+def form_parts(form: FormData, takes: Sequence[str]) -> tuple[UploadFile, dict[str, str]]:
+    """The upload's file part and its text parts by name; E184 without a file, and for
+    a part sent twice, of the wrong kind, or not one of those the request ``takes``."""
     upload: UploadFile | None = None
     texts: dict[str, str] = {}
     for key, value in form.multi_items():
@@ -141,6 +169,12 @@ def _parts(form: FormData, takes: Sequence[str]) -> tuple[UploadFile | None, dic
                 + ", ".join(f"'{part}'" for part in takes[:-1])
                 + f" and '{takes[-1]}'.",
             )
+    if upload is None:
+        raise _bad(
+            "/file",
+            "The form has no part 'file' holding the file.",
+            "Send the file in the part 'file'.",
+        )
     return upload, texts
 
 
@@ -156,31 +190,9 @@ class Uploaded:
 
 async def read_upload(request: Request, takes: Sequence[str] = UPLOAD_PARTS) -> Uploaded:
     """The file of a request, which may have the parts it ``takes``, ``file`` among them."""
-    content_type = request.headers.get("content-type", "")
-    if not content_type.lower().startswith("multipart/form-data"):
-        raise _not_a_form()
-    length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > MAX_REQUEST_BYTES:
-        raise _too_large()
-    parser = MultiPartParser(
-        request.headers,
-        _capped(request),
-        max_files=1,
-        max_fields=len(takes) - 1,
-        max_part_size=MAX_FORM_BYTES,
-    )
+    form = await read_form(request, takes, MAX_REQUEST_BYTES, _too_large)
     try:
-        form = await parser.parse()
-    except MultiPartException:
-        raise _not_a_form() from None
-    try:
-        upload, texts = _parts(form, takes)
-        if upload is None:
-            raise _bad(
-                "/file",
-                "The form has no part 'file' holding the file.",
-                "Send the file in the part 'file'.",
-            )
+        upload, texts = form_parts(form, takes)
         raw = await upload.read()
         # Each text part through ``form_text`` first (#480); only the form's own cap for the
         # name, whose limits are ``file_name_problem``'s, judged after NFC.

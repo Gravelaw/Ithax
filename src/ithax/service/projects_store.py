@@ -16,6 +16,14 @@ its ``data/`` (``ithax.service.commit.replay``; #71). A save this process is mak
 at that moment is left to finish itself. A recorded save that cannot be finished refuses
 the project with E186, and the next use tries again; a listing shows such a project as not
 available.
+
+A project folder may come from anyone, so one whose ``data`` or ``runs`` leads out of it by a
+link is refused with E186 at every use (#825): the service writes there.
+
+``open`` and ``take`` meet a project whose id is registered already, a copy, in one of the ways
+of ``COPY_WAYS``: ``copy`` makes it a project of its own, with a new id and new ids for its
+runs (``ithax.service.project_copy``); ``replace`` puts it in the place of the registered one,
+whose folder is kept.
 """
 
 from __future__ import annotations
@@ -28,21 +36,24 @@ import re
 import threading
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ithax.files import atomic_write, move
+from ithax.files import atomic_write, move, remove_tree
 from ithax.model.domain import domains
+from ithax.model.issues import Issue
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model_file import too_large_to_write
 from ithax.service.commit import RECORD, CommitFailed, replay
 from ithax.service.errors import NOT_FOUND, PROJECT_FOLDER, ServiceError
 from ithax.service.paths import canonical, same_folder
+from ithax.service.project_copy import renew_runs
 from ithax.strict_json import MAX_WHOLE, encode_json, read_json_file, whole_in
 
 __all__ = [
+    "COPY_WAYS",
     "LAYOUT_VERSION",
     "MODEL_FILE",
     "NOTES_FILE",
@@ -53,6 +64,7 @@ __all__ = [
     "ProjectRegistry",
     "default_model",
     "encode_json",
+    "project_record",
     "read_project",
     "sha256",
     "utc_now",
@@ -75,6 +87,12 @@ NOTE_FIELDS = ("opened", "template", "lesson_step")
 LAYOUT_VERSION = 1
 
 _FIELDS = ("id", "name", "created", "layout_version", "model_revision")
+
+#: What a copy of a registered project may be opened as (module docstring).
+COPY_WAYS = ("copy", "replace")
+
+#: The folders of a project that the service writes in, which no link may lead elsewhere.
+_WRITTEN = ("data", "runs")
 _DIGEST = re.compile("[0-9a-f]{64}")
 
 
@@ -142,9 +160,13 @@ def read_project(folder: Path) -> ProjectRecord | None:
     ``model_sha256`` that is not a digest is read as absent. A file the
     service could not write back (``ithax.strict_json.read_json``) cannot be read."""
     try:
-        loaded = read_json_file(folder / PROJECT_FILE)
+        return project_record(read_json_file(folder / PROJECT_FILE))
     except (OSError, ValueError):  # also a file that could not be written back (PR #36)
         return None
+
+
+def project_record(loaded: object) -> ProjectRecord | None:
+    """The record that the content of a ``project.json`` holds, as ``read_project`` reads it."""
     if not isinstance(loaded, dict) or not all(key in loaded for key in _FIELDS):
         return None
     texts = all(isinstance(loaded[key], str) for key in ("id", "name", "created"))
@@ -177,6 +199,28 @@ def write_json(path: Path, value: object) -> None:
 
 def _folder_error(message: str) -> ServiceError:
     return ServiceError(400, PROJECT_FOLDER, message)
+
+
+def _is_a_copy(name: str, known: str) -> ServiceError:
+    """The E186 answer to a copy opened without saying as what, at the field ``as``."""
+    message = (
+        f"{name} has the same id as the project open in '{known}', so it is a copy: open it as "
+        "a separate copy, or in the place of that one."
+    )
+    hint = "Send 'as': 'copy' for a separate copy, or 'as': 'replace' to replace the other."
+    issue = Issue(code=PROJECT_FOLDER, component=None, path="/as", message=message, hint=hint)
+    return ServiceError(400, PROJECT_FOLDER, message, [issue])
+
+
+def _keeps_inside(folder: Path) -> None:
+    """E186 when a folder that the service writes in leads out of the project ``folder``."""
+    for name in _WRITTEN:
+        if not canonical(folder / name).is_relative_to(canonical(folder)):
+            raise _folder_error(
+                f"The folder '{name}' in the project folder '{folder}' is a link to another "
+                "place, so the project cannot be used: its files must be inside it. Put the "
+                f"files in the place of the link '{name}'."
+            )
 
 
 def _usable(note: Mapping[str, Any]) -> dict[str, Any]:
@@ -259,7 +303,8 @@ class ProjectRegistry:
         """``folder``, with a recorded save there finished (module docstring); E186 when
         one cannot be. A model save finished here is told to ``on_replayed`` with the
         project's id and new revision, so its listeners hear of it (third review of PR
-        #182)."""
+        #182). E186 too when its files would be written elsewhere (``_keeps_inside``)."""
+        _keeps_inside(folder)
         try:
             finished = replay(folder)
             replay(folder / "data")
@@ -416,12 +461,9 @@ class ProjectRegistry:
                 self._save_notes(notes)
         return self.view(pid, folder, record, note)
 
-    def open(self, path: Path) -> dict[str, Any]:
-        """Register the existing project folder ``path`` (absolute) and return it. A
-        folder registered already, under any name for it, is returned unchanged; one
-        holding a registered project's id while that project's folder still holds it is a
-        copy (E186); otherwise the registration moves to ``path``."""
-        path = canonical(path)
+    def record_at(self, path: Path) -> ProjectRecord:
+        """The record of the project folder ``path`` (canonical); 404 with E185 when there is
+        no such folder, E186 when it is not a project's."""
         if not path.is_dir():
             raise ServiceError(404, NOT_FOUND, f"There is no folder '{path}'.")
         record = read_project(self._settle(path))
@@ -430,18 +472,76 @@ class ProjectRegistry:
                 f"'{path}' is not a project folder: its {PROJECT_FILE} is missing or "
                 "does not hold id, name, created, layout_version and model_revision."
             )
+        return record
+
+    def _original(self, pid: str) -> str | None:
+        """The registered folder that still holds project ``pid``, if there is one."""
+        with self._lock:
+            known = self._load().get(pid)
+        other = None if known is None else read_project(Path(known))
+        return known if other is not None and other.id == pid else None
+
+    def _registered(self, record: ProjectRecord, path: Path) -> dict[str, Any]:
+        """Registers ``path`` as the folder of ``record``'s project, and returns it."""
         with self._lock:
             projects = self._load()
-            known = projects.get(record.id)
-            if known is not None and same_folder(Path(known), path):
-                return self.view(record.id, Path(known), record, self._notes().get(record.id))
-            if known is not None:
-                other = read_project(Path(known))
-                if other is not None and other.id == record.id:
-                    raise _folder_error(
-                        f"The project in '{path}' has the same id as the one open in "
-                        f"'{known}', so it is a copy; open it from one folder only."
-                    )
             projects[record.id] = str(path)
             self._save(projects)
-        return self.view(record.id, path, record)
+            note = self._notes().get(record.id)
+        return self.view(record.id, path, record, note)
+
+    def _separate(self, folder: Path, record: ProjectRecord) -> ProjectRecord:
+        """``record``'s copy in ``folder`` made a project of its own (module docstring)."""
+        name = record.name if self._original(record.id) is None else f"{record.name} (copy)"
+        own = replace(record, id=self._new_id(), name=name, created=utc_now())
+        try:
+            renew_runs(folder, own.id)
+            write_json(folder / PROJECT_FILE, asdict(own))
+        except OSError:
+            _log.warning("Making %s a separate copy failed.", folder, exc_info=True)
+            raise _folder_error(
+                f"The project folder '{folder}' cannot be written, so it was not made a "
+                "separate copy."
+            ) from None
+        return own
+
+    def open(self, path: Path, way: str | None = None) -> dict[str, Any]:
+        """Register the existing project folder ``path`` (absolute) and return it. A
+        folder registered already, under any name for it, is returned unchanged; one
+        holding a registered project's id while that project's folder still holds it is a
+        copy, opened in ``way`` (module docstring) and refused without one (E186);
+        otherwise the registration moves to ``path``."""
+        path = canonical(path)
+        record = self.record_at(path)
+        with self._lock:
+            known = self._load().get(record.id)
+            note = self._notes().get(record.id)
+        if known is not None and same_folder(Path(known), path):
+            return self.view(record.id, Path(known), record, note)
+        if way == "copy":
+            return self._registered(self._separate(path, record), path)
+        original = self._original(record.id)
+        if way is None and original is not None:
+            raise _is_a_copy(f"The project in '{path}'", original)
+        return self._registered(record, path)
+
+    def take(
+        self, record: ProjectRecord, fill: Callable[[Path], None], way: str | None = None
+    ) -> dict[str, Any]:
+        """Makes a folder under the data folder for ``record``'s project, which ``fill`` writes
+        there from a zip (#825), and registers it as ``open`` does; nothing stays when that
+        fails."""
+        original = self._original(record.id)
+        if way is None and original is not None:
+            raise _is_a_copy(f"The project '{record.name}' in the zip", original)
+        folder = self.data_dir / "projects" / record.id
+        if folder.exists():
+            folder = folder.with_name(self._new_id())
+        try:
+            fill(folder)
+            if way == "copy":
+                record = self._separate(folder, record)
+            return self._registered(record, folder)
+        except BaseException:
+            remove_tree(folder)
+            raise

@@ -11,6 +11,7 @@ differs from the template model's is 400 with E184 at ``/domain``.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -26,7 +27,15 @@ from ithax.service.state import ServiceState, service_state
 from ithax.service.templates import find_template
 from ithax.strict_json import MAX_WHOLE, unicode_text
 
-__all__ = ["ChangeProject", "CreateProject", "OpenProject", "ProjectEntry", "router"]
+__all__ = [
+    "ChangeProject",
+    "CopyWay",
+    "CreateProject",
+    "OpenProject",
+    "ProjectEntry",
+    "opened",
+    "router",
+]
 
 router = APIRouter(prefix="/v1/projects")
 
@@ -59,12 +68,17 @@ class CreateProject(BaseModel):
         raise PydanticCustomError("literal_error", "unknown domain", {"expected": _domain_names()})
 
 
+#: What a copy of a registered project is opened as (``projects_store.COPY_WAYS``; #825).
+CopyWay = Literal["copy", "replace"]
+
+
 class OpenProject(BaseModel):
     """The body of ``POST /v1/projects/open``."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     path: str
+    way: CopyWay | None = Field(default=None, alias="as")
 
     _writable = field_validator("path")(lambda value: unicode_text(value))
 
@@ -211,19 +225,38 @@ def remove_project(pid: str, state: State) -> dict[str, Any]:
     # In the project's write hold, which starting a run takes too, so no run can start
     # between the check and the removal (review of PR #200).
     with state.models.locked(pid):
-        unfinished = state.runs.unfinished(pid)
-        if unfinished:
-            raise ServiceError(
-                409,
-                NOT_ALLOWED,
-                f"The project '{pid}' has a run that is queued or running "
-                f"({', '.join(unfinished)}), so it is not taken off the list: its run status "
-                "and cancel need it. Cancel the run or let it end, then remove the project.",
-            )
+        _needs_no_run(state, pid, "it is not taken off the list", "remove the project")
         return state.projects.remove(pid)
+
+
+def _needs_no_run(state: ServiceState, pid: str, refused: str, then: str) -> None:
+    """409 with E188 while project ``pid`` has a run that has not ended."""
+    unfinished = state.runs.unfinished(pid)
+    if unfinished:
+        raise ServiceError(
+            409,
+            NOT_ALLOWED,
+            f"The project '{pid}' has a run that is queued or running "
+            f"({', '.join(unfinished)}), so {refused}: its run status "
+            f"and cancel need it. Cancel the run or let it end, then {then}.",
+        )
+
+
+def opened(
+    state: ServiceState, pid: str, way: CopyWay | None, step: Callable[[], dict[str, Any]]
+) -> dict[str, Any]:
+    """``step``, which registers a folder of project ``pid``. In the place of another one it
+    is made in the project's write hold, as a removal is, once no run needs that one (#825)."""
+    if way != "replace":
+        return step()
+    with state.models.locked(pid):
+        _needs_no_run(state, pid, "it is not replaced", "open the copy")
+        return step()
 
 
 @router.post("/open")
 def open_project(body: OpenProject, state: State) -> dict[str, Any]:
     """Register an existing project folder."""
-    return state.projects.open(_absolute(body.path))
+    path = _absolute(body.path)
+    pid = state.projects.record_at(path).id
+    return opened(state, pid, body.way, lambda: state.projects.open(path, body.way))

@@ -15,7 +15,9 @@ names joined by ``/``, except:
   ``failed`` or ``cancelled``, so no file a run is still writing is read;
 - a link (symbolic link, Windows junction), which is never followed, anything whose real
   path lies outside the folder, and a name that is not valid Unicode (zip names are
-  UTF-8).
+  UTF-8);
+- ``data/`` or ``runs/`` when the request leaves it out (``?data=false``, ``?runs=false``;
+  #825): imported data may be about people, and a run keeps the columns it read.
 
 The zip is written to a temporary file while the project's write lock is held
 (``ModelStore.locked``), so no model write or data import meets half an export, and is then
@@ -27,7 +29,6 @@ with E186 for one whose ``project.json`` cannot be read.
 from __future__ import annotations
 
 import logging
-import os
 import tempfile
 import zipfile
 from collections.abc import Iterator
@@ -37,8 +38,9 @@ from typing import IO, Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from ithax.files import is_temporary
+from ithax.files import is_link, is_temporary
 from ithax.runs.index import INDEX_FILE, RUNS_FOLDER
+from ithax.runs.snapshots import DATA_FOLDER
 from ithax.runs.states import FINAL_STATES
 from ithax.service.paths import canonical
 from ithax.service.state import ServiceState, service_state
@@ -54,12 +56,6 @@ State = Annotated[ServiceState, Depends(service_state)]
 CHUNK = 1 << 16
 
 _log = logging.getLogger(__name__)
-
-
-def _is_link(path: Path) -> bool:
-    """Whether ``path`` is a symbolic link or a Windows junction (never followed)."""
-    is_junction = getattr(os.path, "isjunction", None)  # Python 3.12 and later
-    return path.is_symlink() or (is_junction is not None and bool(is_junction(path)))
 
 
 def _named(relative: Path) -> str | None:
@@ -84,7 +80,7 @@ def _files(folder: Path, root: Path, ended: set[str]) -> Iterator[tuple[Path, st
         if name is None:
             _log.warning("Left out of the export: a name that is not valid Unicode.")
             continue
-        if _is_link(entry) or not canonical(entry).is_relative_to(canonical(root)):
+        if is_link(entry) or not canonical(entry).is_relative_to(canonical(root)):
             continue
         top = len(relative.parts) == 1
         if entry.is_dir():
@@ -100,9 +96,13 @@ def _files(folder: Path, root: Path, ended: set[str]) -> Iterator[tuple[Path, st
             yield entry, name
 
 
-def archive_project(state: ServiceState, pid: str) -> IO[bytes]:
-    """The zip of project ``pid``'s folder, in a temporary file positioned at its start;
+def archive_project(
+    state: ServiceState, pid: str, *, data: bool = True, runs: bool = True
+) -> IO[bytes]:
+    """The zip of project ``pid``'s folder, with its imported ``data`` and past ``runs`` or
+    without, in a temporary file positioned at its start;
     the caller closes it."""
+    left_out = {name for name, kept in ((DATA_FOLDER, data), (RUNS_FOLDER, runs)) if not kept}
     with state.models.settled(pid) as (root, _record):
         ended = {run["run_id"] for run in state.runs.runs(pid) if run["state"] in FINAL_STATES}
         archive = tempfile.TemporaryFile()
@@ -111,7 +111,8 @@ def archive_project(state: ServiceState, pid: str) -> IO[bytes]:
                 archive, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False
             ) as zipped:
                 for path, name in _files(root, root, ended):
-                    zipped.write(path, name)
+                    if name.partition("/")[0] not in left_out:
+                        zipped.write(path, name)
         except BaseException:
             archive.close()
             raise
@@ -127,9 +128,12 @@ def parts(archive: IO[bytes]) -> Iterator[bytes]:
 
 
 @router.get("/{pid}/export", response_model=None)
-def export_project(pid: str, state: State) -> StreamingResponse:
-    """The project folder as a zip file."""
-    archive = archive_project(state, pid)
+def export_project(
+    pid: str, state: State, data: bool = True, runs: bool = True
+) -> StreamingResponse:
+    """The project folder as a zip file, without its imported data or its past runs when
+    ``data`` or ``runs`` is false."""
+    archive = archive_project(state, pid, data=data, runs=runs)
     return StreamingResponse(
         parts(archive),
         media_type="application/zip",

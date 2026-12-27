@@ -143,6 +143,12 @@ def open_read(path: Path) -> BinaryIO:
     return _while_held(lambda: path.open("rb"), lambda _refused: _WINDOWS and not path.is_dir())
 
 
+def is_link(path: Path) -> bool:
+    """Whether ``path`` is a symbolic link or a Windows junction."""
+    is_junction = getattr(os.path, "isjunction", None)  # Python 3.12 and later
+    return path.is_symlink() or (is_junction is not None and bool(is_junction(path)))
+
+
 def remove_tree(folder: Path) -> bool:
     """Removes ``folder`` and everything in it; whether nothing of that name is left. What
     cannot be removed stays, and never raises, however deep it is: ``shutil.rmtree`` calls

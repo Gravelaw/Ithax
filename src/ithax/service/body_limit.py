@@ -12,7 +12,9 @@ from what the middleware kept. The limits are ``limit_of``'s:
   set as much as a model holds; and for ``POST /v1/calculators/{kind}``, whose lists may hold
   a file's columns (#951);
 - none here for ``POST .../data`` and ``POST /v1/calculators/columns``, whose routes count
-  their own body against the upload's limit and refuse with E189 (``ithax.service.data``);
+  their own body against the upload's limit and refuse with E189 (``ithax.service.data``), nor
+  for ``POST /v1/projects/import``, whose route counts a project's zip and refuses with E186
+  (``ithax.service.project_import``; #825);
 - ``MAX_BODY_BYTES`` for every other body, none of which carries model content.
 
 ``MAX_MODEL_BYTES`` is also the most a ``model.json`` may hold (``ithax.model.model_file``).
@@ -46,6 +48,7 @@ _LARGE_BODIES = (
 _OWN_LIMIT = (
     ("POST", re.compile(r"/v1/projects/[^/]+/data")),
     ("POST", re.compile(r"/v1/calculators/columns")),
+    ("POST", re.compile(r"/v1/projects/import")),
 )
 
 

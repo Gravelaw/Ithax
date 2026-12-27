@@ -67,6 +67,7 @@ ISSUE_89_ROUTES = {("GET", "/v1/licences")}
 ISSUE_270_ROUTES = {("GET", "/v1/runs/{rid}/model")}
 ISSUE_591_ROUTES = {("POST", "/v1/settings/remote/check")}
 ISSUE_779_ROUTES = {("GET", "/v1/calculators"), ("POST", "/v1/calculators/{kind}")}
+ISSUE_825_ROUTES = {("POST", "/v1/projects/import")}
 ISSUE_951_ROUTES = {("POST", "/v1/calculators/columns")}
 
 
@@ -85,6 +86,7 @@ def test_the_app_has_the_aks_110_to_aks_113_aks_119_and_aks_138_routes_and_nothi
         | ISSUE_779_ROUTES
         | ISSUE_270_ROUTES
         | ISSUE_591_ROUTES
+        | ISSUE_825_ROUTES
         | ISSUE_951_ROUTES
     )
 
@@ -101,6 +103,7 @@ def test_there_is_one_router_per_area() -> None:
         "/v1/calculators",
         "/v1",
         "/v1/templates",
+        "/v1/projects",
         "/v1/projects",
         "/v1/projects",
         "/v1",
