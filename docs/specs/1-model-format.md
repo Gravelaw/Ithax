@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.56 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.57 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -928,6 +928,10 @@ If a finding contradicts this spec, update the spec first.
 | A test-only migration rewrites a 0.1 file to a test version and back; the first real format change replaces it with the real migration and a 0.1 fixture that must still open | M1 | agent | `tests/model/test_migration.py`; the 0.2 minor (AKS-123, M10), which needs no migration: the 0.1 examples and benchmarks still open under the 0.2 reader, and a 0.1 file holding a 0.2 key is E100 (`tests/model/test_migration.py`, `tests/model/test_indexed.py`) |
 
 ## Changes in this version
+
+2026-12-27, version 1.57, M33 closed (#627):
+
+- 2026-12-27 (#627): the domain `routing` in format 0.23, with E550 to E554 and W550 (M33's block, E550 to E559 and W550 to W559); E124 also covers the keys of a setting keyed by components, and E524 a routing plan.
 
 2026-12-27, version 1.56, M35 closed (#901):
 
