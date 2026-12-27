@@ -1,6 +1,6 @@
 # Build Guide
 
-Version 2.5, 2026-12-27. The version is raised once per milestone, in its closing PR (rule 6).
+Version 2.6, 2026-12-27. The version is raised once per milestone, in its closing PR (rule 6).
 
 This tab tells a coding session how to turn the specs into software: where things go, what order to build in, and what to do when a spec is unclear. The repository's `CLAUDE.md` is a short map that points here, so every session starts from it; milestone status is in `docs/STATUS.md` (retrospective P8, 2026-11-14).
 
@@ -255,6 +255,10 @@ If the real adapter and the prototype's reference values disagree on a result, t
 - [ ] The milestone summary is in the closing PR and the GitHub milestone.
 
 ## Changes in this version
+
+2026-12-27, version 2.6, M33 closed (#627):
+
+- 2026-12-26, owner decision (#1064, M21c; `docs/decisions/2026-12-26-the-drawing-takes-the-window.md`): "Milestones": M21c gives the drawing on the Model screen nearly the whole window.
 
 2026-12-27, version 2.5, M35 closed (#901):
 
