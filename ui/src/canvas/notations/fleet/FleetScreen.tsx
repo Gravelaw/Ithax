@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ApiClient } from "../../../api/client";
 import type { Issue, Model, Project } from "../../../api/types";
 import type { Route } from "../../../app/router";
+import { lackingParts } from "../../../issues/routingWords";
 import { useLessonFor } from "../../../learn/LearnContext";
 import { StepCard } from "../../../learn/StepCard";
 import { LastAnswerCard } from "../../AnswerCard";
@@ -123,7 +124,7 @@ export function FleetScreen({
       requestAnimationFrame(() => document.getElementById(issueField(issue, named))?.focus());
       return;
     }
-    if (issue.path === "/components") {
+    if (issue.path === "/components" || lackingParts(issue, model) !== null) {
       // Of the fleet as a whole: what is lacking, or how much the vehicles carry.
       const lacks = (["depot", "stop", "vehicle"] as const).find(
         (kind) => partsOf(model, kind).length === 0,
@@ -137,9 +138,11 @@ export function FleetScreen({
     const setting = issueSetting(issue)?.split("/")[1] ?? "id";
     if (place !== undefined) setAsked({ place, setting });
   };
-  /** The first thing to fill in: a setting, or a part that is lacking. */
+  /** The first thing to fill in: a part that is lacking, as the reason beside Run says, or else a
+   * setting. */
   const toFirst = () => {
-    const [first] = byLook(state.issues, model).unset;
+    const { unset } = byLook(state.issues, model);
+    const first = unset.find((issue) => lackingParts(issue, model) !== null) ?? unset[0];
     if (first !== undefined) show(first);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the screen opens

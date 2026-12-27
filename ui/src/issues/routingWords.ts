@@ -4,10 +4,11 @@
  * (`placeOf`).
  */
 
-import type { Issue } from "../api/types";
+import type { Issue, Model } from "../api/types";
 import { components } from "../canvas/model";
 import { counted } from "../components/counts";
 import type { Said, Words, Write } from "./issueWords";
+import { partsOf } from "./place";
 
 /** The two tables of ways, by what they give. */
 const WAYS: Readonly<Record<string, string>> = { distance_to: "distance", time_to: "time" };
@@ -16,7 +17,9 @@ const WAYS: Readonly<Record<string, string>> = { distance_to: "distance", time_t
 const MOST_STOPS = "1,000";
 
 /** An issue of any model that says more of a routing one; `null` where it does not. */
-export function ofRouting({ issue, parts, place, Place, value, owner }: Said): Words | null {
+export function ofRouting(said: Said): Words | null {
+  const { issue, parts, place, Place, value, owner, model } = said;
+  if (waitsForDepot(issue, model)) return { text: `${owner} needs a depot to start at: add one.` };
   const [, , , setting = "", to = ""] = parts;
   const way = WAYS[setting];
   if (way !== undefined && to !== "" && issue.code === "E122") {
@@ -53,14 +56,26 @@ export function ofRouting({ issue, parts, place, Place, value, owner }: Said): W
       };
 }
 
+/** Whether a vehicle has no start because there is no depot to choose. The service says that a depot
+ * is lacking (E550) only once every setting is given. */
+function waitsForDepot({ code, path }: Issue, model: Model | null): boolean {
+  const [list, index, part, setting, ...rest] = partsOf(path);
+  if (code !== "E122" || list !== "components" || part !== "params") return false;
+  if (setting !== "start" || rest.length > 0) return false;
+  const all = components(model);
+  return all[Number(index)]?.type === "vehicle" && !all.some(({ type }) => type === "depot");
+}
+
 /** "a depot and a stop": what a routing model needs and has none of; `null` of another issue. */
-export function lackingParts({ code, message }: Issue): string | null {
+export function lackingParts(issue: Issue, model: Model | null): string | null {
+  if (waitsForDepot(issue, model)) return "a depot";
+  const { code, message } = issue;
   return code === "E550" ? (/needs (an? [^'.]+)\./.exec(message)?.[1] ?? null) : null;
 }
 
 export const ROUTING: Readonly<Record<string, Write>> = {
-  E550: ({ issue }) => {
-    const parts = lackingParts(issue);
+  E550: ({ issue, model }) => {
+    const parts = lackingParts(issue, model);
     return parts === null ? null : { text: `There is nothing to plan yet: add ${parts}.` };
   },
   E551: ({ model }) =>

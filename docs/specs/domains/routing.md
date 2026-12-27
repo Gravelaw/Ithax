@@ -120,7 +120,7 @@ PyVRP takes whole numbers only.
 - The model's parameters are under the rows, for the cells that take one.
 - Of two parts with one name, only the first can be changed until it is renamed. A part whose type is mistyped is listed with its problem, to be removed.
 - When a place has a table of distances or times, a note says which and a column counts the ways given. The tables themselves are changed in the model file or by an assistant.
-- A new stop has no place until the user gives one: its East and North say "To fill in", and Run waits for them. In an empty model Run says which parts to add (spec 3 "To fill in"). A new vehicle starts at the first depot.
+- A new stop has no place until the user gives one: its East and North say "To fill in", and Run waits for them. While a depot, a stop or a vehicle is lacking Run says which to add (spec 3 "To fill in"). A new vehicle starts at the first depot.
 
 **Results** shows, under the headline and the findings:
 

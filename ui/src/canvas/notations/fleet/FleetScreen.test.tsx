@@ -234,6 +234,21 @@ describe("the screen of a routing model", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Add vehicle" })).toHaveFocus());
   });
 
+  it("asks for a depot when a vehicle has none to start at", async () => {
+    const components = PARTS.filter(({ type }) => type !== "depot").map((part) =>
+      part.type === "vehicle" ? { ...part, params: {} } : part,
+    );
+    const at = components.findIndex(({ type }) => type === "vehicle");
+    const start = issue("E122", "'start' is required.", `/components/${at}/params/start`);
+    const { user } = await open({ ...DELIVERIES, components }, [start]);
+    const add = screen.getByRole("button", { name: "Add depot" });
+    await user.click(await screen.findByRole("button", { name: "Add a depot to run." }));
+    await waitFor(() => expect(add).toHaveFocus());
+    const problem = screen.getByRole("button", { name: /van needs a depot to start at: add one/ });
+    await user.click(problem);
+    await waitFor(() => expect(add).toHaveFocus());
+  });
+
   it("lists a part whose type is mistyped, to be removed", async () => {
     const parts = PARTS.map((part) => (part.id === "hotel" ? { ...part, type: "stpo" } : part));
     const at = issue("E120", "No type stpo.", "/components/4/type");

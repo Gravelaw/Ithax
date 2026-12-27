@@ -59,7 +59,9 @@ export function runBlocked(
     };
   }
   if (hasNoDecisions(state.model)) return { reason: "Add a decision to run.", pointer: "unset" };
-  const lacking = unset.map(lackingParts).find((parts) => parts !== null);
+  const lacking = unset
+    .map((issue) => lackingParts(issue, state.model))
+    .find((parts) => parts !== null);
   if (lacking !== undefined) return { reason: `Add ${lacking} to run.`, pointer: "unset" };
   if (unset.length > 0) {
     return {
