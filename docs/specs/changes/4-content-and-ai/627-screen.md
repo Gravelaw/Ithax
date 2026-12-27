@@ -1,0 +1,1 @@
+- 2026-12-27, Home lists the routing template (#627, M33): "Template library" and "Starting" count it, and the Build form has a fourth answer to its second question, "A round of deliveries".

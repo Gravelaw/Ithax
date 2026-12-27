@@ -111,7 +111,7 @@ A run is a state of the project, not a place: the Run monitor is part of Results
 
 How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of each mode is spec 4 "Learn and Build modes" and "Build mode"):
 
-- **Home.** The gallery lists every template of `GET /v1/templates` whose `domain` the Canvas draws: `process`, `optimization`, `system_dynamics` and `agent` (#537, #538; a template of a domain shown only read-only is served but not listed), as a card with its title, summary, audience and estimated minutes, and "Start the lesson", which starts Learn mode on that template.
+- **Home.** The gallery lists every template of `GET /v1/templates` whose `domain` the Canvas draws: `process`, `optimization`, `system_dynamics`, `agent` and `routing` (#537, #538; a template of a domain shown only read-only is served but not listed), as a card with its title, summary, audience and estimated minutes, and "Start the lesson", which starts Learn mode on that template.
   Learn orders the gallery students first ("Students", "Both", "Business") and moves the focus to it; Build opens the Build form at `#/build`.
   Build is unavailable, with its reason, when the service lists none of the Build form's templates.
   "New empty project" and "Open a project folder" stay as they are.
@@ -736,12 +736,12 @@ One row per `domain` the service takes (`POST /v1/projects`), with how the Canva
 | `optimization` | A Table view and a Diagram view | In the Table view | Built (M9) |
 | `system_dynamics` | A stock-and-flow diagram | On the canvas and in the side panel | Built (#585) |
 | `agent` | Populations with their states and transitions | On the canvas and in the side panel | Built (#586) |
-| `routing` | The read-only outline, until M33's own view is built | Not in the interface yet: by an assistant or in the model file | Service built (#627); its models are not offered until the view is |
+| `routing` | Its own rows and forms: stops, vehicles, depots (`domains/routing.md` "In the app") | On the Model screen; a table of distances in the model file or by an assistant | Built (#627) |
 | `chain` | The read-only outline | Not in the interface: by an assistant or in the model file | Built (#581); a read-only drawing of a chain's members and links is planned in M23b (#588) |
 | `physical` (M25), `multibody` (M25a) | The read-only outline, until each has a notation | Not in the interface until then | Not built, and the service does not take them yet; each notation is written with its domain's milestone (spec 5 "New engine adapters") |
 | Any other domain (an extension's) | The read-only outline | Not on the Canvas; its experiments under Study (#604) | Built (#581; "Canvas behaviour", A domain the Canvas cannot draw) |
 
-"New empty project" offers `process`, `optimization`, `system_dynamics` and `agent`, and after them each domain that an extension adds, by its words (`x-domains` of `GET /v1/schema`; #604), whose model opens as the outline.
+"New empty project" offers `process`, `optimization`, `system_dynamics`, `agent` and `routing`, and after them each domain that an extension adds, by its words (`x-domains` of `GET /v1/schema`; #604), whose model opens as the outline.
 Home's gallery leaves out the templates of the other domains (#537), so such a model reaches the interface from Recent projects or "Open a project folder".
 
 ### Canvas behaviour
@@ -761,7 +761,7 @@ Each notation has its own rule below.
   A notation holds no state and sends nothing itself: every action is a batch of the edits of "Model edits", one undo step, under the Save rule, and no notation writes a whole model.
   The palette lists the component types of `GET /v1/schema` whose `domain` is the model's, so it never offers a type of another domain.
   A domain is named in one place in the interface, the list of notations; the screens ask it, and none compares a domain's name itself.
-- **Views.** A notation has one view or more of the same model, with a switch when there are several: the graph of a `process`, `system_dynamics` or `agent` model; the Table and the Diagram of an `optimization` model; the outline of a domain without a notation.
+- **Views.** A notation has one view or more of the same model, with a switch when there are several: the graph of a `process`, `system_dynamics` or `agent` model; the Table and the Diagram of an `optimization` model; the rows of a `routing` model; the outline of a domain without a notation.
   The top bar (the save state, Undo and Redo, the changes to review, Run and its "Run options"), the side panel, the problems list and the notices are the same in every view of every domain.
   The drawing takes the whole Model screen, at least 85% of the window at 1,280 × 800 and 1,920 × 1,080 while nothing is selected (#1064; `docs/decisions/2026-12-26-panes-over-the-drawing-and-a-readable-opening.md`).
   What else the screen shows with a model drawn as a graph lies over the drawing and never beside it, so that nothing that opens or closes changes the drawing's size: the block types, as a strip of icons 52 px wide that opens to their names; the side panel, while something is selected, a lesson or a review is open, or the project's name in the top bar is chosen, which shows the model; the problems list, while there are problems; the answer card, after a run; and the minimap, while part of the drawing is outside the view.
@@ -795,6 +795,7 @@ Each notation has its own rule below.
   Interface only: Add, `add_component`, the validation codes and messages of `/v1` and MCP, and the model file are unchanged, and nothing about the state is saved.
   It is derived from the last validation by one helper with one list of codes: an issue is "to fill in" when it is E122 and its path names a setting, or a required key of an object setting, that the file does not hold.
   So is E160 for a key of a distribution that the file does not hold, as the mean of one just chosen, and in a plan E179 for a limit that counts no decision.
+  In a routing model E550, for the depot, the stop or the vehicle that it has none of, is to fill in too, and Run says which to add (#627).
   E122 for an entry missing from a table that is there (a branch route with no weight or match, a place with a distance and no time) is not: that, and every other code, is an error.
   So it holds for any model that validates so, a reloaded project or an outside edit among them, not only for a block just added.
   Such an issue is shown with no error styling and no error text: the field and the block each carry a text label "To fill in" and an icon, not colour alone, and a screen reader hears the field as required and not yet set; Problems lists these items in a group of their own below the errors, each once.

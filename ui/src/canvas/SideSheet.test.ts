@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 const OWN_LOOKUPS = [
   "SideSheet.tsx",
   "ModelFrame.tsx",
+  join("notations", "fleet", "FleetScreen.tsx"),
   join("notations", "plan", "PlanScreen.tsx"),
   join("outline", "OutlineScreen.tsx"),
 ];
