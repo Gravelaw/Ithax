@@ -21,6 +21,7 @@ import {
 } from "./reportCharts";
 import { reportFaces } from "./reportFonts";
 import { FIRST_PAGE_OPTIONS, inputBlocks, modelledRows, type Ran } from "./reportInputs";
+import { planTotals, routePlanOf } from "./routes";
 import { linePoints, MOST_STATES, mayHaveStates, readStates, statesOf } from "./states";
 import {
   answerOf,
@@ -132,7 +133,9 @@ export function mainNumbers({ summary, findings }: SummaryBody): Block[] {
     ...{ text, size: 14, bold: true, before: 12, keep: true },
   });
   if (kindOf(summary) === "answer") {
-    const rows = [...answerOf(summary), ["Status", solutionOf(summary).status]];
+    const plan = routePlanOf(summary);
+    const answer = plan === null ? answerOf(summary) : planTotals(plan);
+    const rows = [...answer, ["Status", solutionOf(summary).status]];
     return [heading("The answer"), { rows, before: 4 }];
   }
   if (isPlan(summary)) {

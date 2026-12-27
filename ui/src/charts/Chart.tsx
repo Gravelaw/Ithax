@@ -102,6 +102,14 @@ class Drawing {
       const item = this.option.series?.[seriesIndex ?? -1]?.data?.[dataIndex ?? -1];
       light.set((item as { row?: number } | undefined)?.row ?? null, "chart");
     });
+    // On a map a mark is what is under the pointer, and says the row of its route.
+    chart.on("mouseover", ({ data }) => {
+      const route = (data as { route?: number } | undefined)?.route;
+      if (route !== undefined) light.set(route, "chart");
+    });
+    chart.on("mouseout", ({ data }) => {
+      if ((data as { route?: number } | undefined)?.route !== undefined) light.set(null, "chart");
+    });
     chart.on("globalout", () => light.set(null, "chart"));
     chart.getZr().on("click", () => {
       const row = light.atChart();

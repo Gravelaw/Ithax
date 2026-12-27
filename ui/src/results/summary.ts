@@ -9,6 +9,7 @@ import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
 import { confidenceText, isDetail, metricWords, NOISE, noiseAmong, type RateUnit } from "./display";
+import { planTotals, routeLines, routePlanOf } from "./routes";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
 export const NO_WARRANTY = "Simulation results are estimates and carry no warranty.";
@@ -460,13 +461,20 @@ export function solutionOf(summary: Summary): Solution {
 const MOST_ANSWER = 300;
 
 /** What the engine of a model solved once gave (`answer` of `kindOf`): each key, and its value as
- * text of at most `most` letters, an object's keys sorted, so that equal answers read alike. */
+ * text of at most `most` letters, an object's keys sorted, so that equal answers read alike. The
+ * routes of a routing model are told in words. */
 export function answerOf(summary: Summary, most = MOST_ANSWER): [name: string, value: string][] {
+  const cut = (text: string) => (text.length <= most ? text : `${text.slice(0, most)}…`);
+  const plan = routePlanOf(summary);
+  if (plan !== null) {
+    return [
+      ...planTotals(plan),
+      ...routeLines(plan).map(([name, text]): [string, string] => [name, cut(text)]),
+    ];
+  }
   return answerKeys(summary).map((key) => {
     const value = summary[key];
-    const text = typeof value === "string" ? value : canonical(value);
-    const shown = text.length <= most ? text : `${text.slice(0, most)}…`;
-    return [key.replaceAll("_", " "), shown];
+    return [key.replaceAll("_", " "), cut(typeof value === "string" ? value : canonical(value))];
   });
 }
 
