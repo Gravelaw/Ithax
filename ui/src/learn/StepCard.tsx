@@ -13,7 +13,7 @@
  * model) and opens the Run monitor. The right choice is not shown here.
  */
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, PlayIcon } from "@phosphor-icons/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { Model, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
@@ -191,6 +191,14 @@ export function StepCard({
     if (document.activeElement === document.body) next.current?.focus();
   }, [answered]);
 
+  // Where the card scrolls with what is below it, a step is read from its start.
+  const card = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: for each step
+  useLayoutEffect(() => {
+    const column = card.current?.closest(".side-column");
+    if (column) column.scrollTop = 0;
+  }, [step]);
+
   const go = (to: number) => {
     setNotice(null);
     update({ step: Math.max(0, Math.min(count - 1, to)) });
@@ -248,6 +256,7 @@ export function StepCard({
 
   return (
     <section
+      ref={card}
       className={exercise ? "step-card step-exercise" : "step-card"}
       aria-labelledby="step-heading"
       data-region="lesson"

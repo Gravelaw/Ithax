@@ -1239,7 +1239,8 @@ export function GraphCanvas({
       marks={marks}
       onShowChange={showChange}
       parameter={asked}
-      lesson={lessonSetting}
+      // Where the step card scrolls with the settings, a turn to one would take the card away.
+      lesson={narrow ? null : lessonSetting}
       about={
         <>
           <ModelAbout
