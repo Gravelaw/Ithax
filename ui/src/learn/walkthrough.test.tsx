@@ -310,6 +310,20 @@ describe("Learn mode on the Canvas", () => {
     );
   });
 
+  it("offers no first run again once the exercise's change is made", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const firstModel = structuredClone(learning.original);
+    firstModel.parameters = { tills: { value: 3, type: "integer", min: 1, max: 5 } };
+    const model = structuredClone(learning.original);
+    model.parameters = { tills: { value: 2, type: "integer", min: 1, max: 5 } };
+    const ran = { ...learning, step: 3, firstRun: "r1", firstOf: "own" as const, firstModel };
+    const { fake, toolbar } = renderLesson(model, ran);
+    fake.answer("GET /v1/runs/r1", aRun()).answer("GET /v1/runs/r1/summary", shopRun(14.6));
+    await settled(toolbar);
+    await waitFor(() => expect(stepCard()).toHaveTextContent("Your run: Customers wait"));
+    expect(within(stepCard()).queryByRole("button", { name: "Run it again" })).toBeNull();
+  });
+
   it("opens the panel at the setting a step is about, and folds the name and place", async () => {
     const { learning } = packageOf("coffee_shop");
     const seen = vi.fn();
@@ -335,6 +349,15 @@ describe("Learn mode on the Canvas", () => {
       await user.keyboard("{F2}");
       await waitFor(() => expect(document.querySelector("#block-id")).toHaveFocus());
       expect(folded()).toHaveAttribute("open");
+      // Under its new id the block is still the step's: its field and the focus stay.
+      for (const name of ["people", "customers"]) {
+        await user.clear(document.querySelector("#block-id") as Element);
+        await user.keyboard(`${name}{Enter}`);
+        await waitFor(() => expect(block(name)).not.toBeNull());
+        await waitFor(() => expect(document.querySelector("#block-id")).toHaveValue(name));
+        expect(document.querySelector("#block-id")).toHaveFocus();
+        expect(folded()).toHaveAttribute("open");
+      }
       await user.click(within(stepCard()).getByRole("button", { name: "Next" }));
       await waitFor(() => expect(seen).toHaveBeenCalledWith("service"));
       // The focus stays on the card.
@@ -597,7 +620,7 @@ describe("Results of the exercise's run", () => {
     const go = vi.fn();
     const lesson = vi.fn();
     const client = fake.client();
-    render(
+    const { unmount } = render(
       <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>
         <LearnProvider initial={learning}>
           <ResultsScreen
@@ -611,7 +634,7 @@ describe("Results of the exercise's run", () => {
         </LearnProvider>
       </SettingsProvider>,
     );
-    return { go, fake, lesson, user: userEvent.setup() };
+    return { go, fake, lesson, leave: unmount, user: userEvent.setup() };
   }
 
   it("shows the prediction, that it is right, and the explanation, first", async () => {
@@ -681,6 +704,31 @@ describe("Results of the exercise's run", () => {
     });
     expect(lesson.mock.calls[0]?.[0]).toMatchObject({ id: "p2" });
     expect(lesson.mock.calls[0]?.slice(3)).toEqual([0, PID]);
+  });
+
+  it("starts no next lesson once Results was left before its answer (issue 598)", async () => {
+    const { learning } = packageOf("coffee_shop");
+    const done = { ...learning, step: 4, runId: "r1", predicted: 1 };
+    const { fake, lesson, user, leave } = renderResults(done);
+    const { template, learning: following } = packageOf("how_many_machines");
+    fake.answer("GET /v1/templates/how_many_machines", {
+      template,
+      lesson: readFileSync(
+        join(__dirname, "..", "..", "..", "templates", "how_many_machines", "lesson.md"),
+        "utf8",
+      ),
+      expected: [],
+      model: following.original,
+    });
+    const next = await screen.findByRole("button", { name: "Next lesson: How many machines?" });
+    const release = fake.hold("GET /v1/templates/how_many_machines");
+    await user.click(next);
+    await waitFor(() => expect(fake.heldOn("GET /v1/templates/how_many_machines")).toBe(1));
+    leave();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
+    expect(lesson).not.toHaveBeenCalled();
   });
 
   it("shows the key measure before and after, from the two runs (issue 598)", async () => {

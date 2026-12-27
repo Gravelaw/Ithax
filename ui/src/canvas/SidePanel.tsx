@@ -165,7 +165,12 @@ function BlockPanel({
   // stays on the step card.
   const panel = useRef<HTMLElement>(null);
   const hasFields = type?.kind === "ok";
-  const about = lesson?.component === component.id ? lesson : null;
+  // The step's block stays the step's under a new id: its fields, and the focus in them, stay.
+  const [renamed, setRenamed] = useState<{ step: SettingShown; ids: string[] } | null>(null);
+  const isAbout =
+    lesson?.component === component.id ||
+    (renamed !== null && renamed.step === lesson && renamed.ids.includes(component.id));
+  const about = isAbout ? lesson : null;
   useEffect(() => {
     if (about === null || !hasFields || turned.current === about) return;
     turned.current = about;
@@ -189,6 +194,10 @@ function BlockPanel({
   const targets = inputPorts(model, types);
 
   const rename = async (text: string) => {
+    if (about !== null) {
+      // The id it has too: a second new name may be refused, and takes a moment.
+      setRenamed({ step: about, ids: [component.id, text] });
+    }
     const result = await actions.send(`rename ${component.id} to ${text}`, [
       { edit: "rename_component", id: component.id, new_id: text },
     ]);
