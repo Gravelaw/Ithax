@@ -1391,10 +1391,9 @@ def _part_text(variable: str, factor: float | str) -> str:
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     status = summary["status"]
     if status == "infeasible":
-        text = "No values meet every constraint: the problem is infeasible."
-        return [Finding("optimization_result", "warning", None, None, text, {"status": status})]
+        return [_no_plan(summary.get("why"))]
     if status == "unbounded":
-        return [_no_limit(model)]
+        return [_no_limit(model, summary.get("why"))]
     assert model.program is not None and model.declared is not None
     variables = summary["variables"]
     ordered = {
@@ -1441,9 +1440,75 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 
 
-def _no_limit(model: Model) -> Finding:
-    """An unbounded plan, with the decisions that have no upper or no lower bound (#597). The
-    bounds of a ``binary`` decision are 0 and 1, whatever the file holds."""
+def _no_plan(why: Mapping[str, Any] | None) -> Finding:
+    """That no plan keeps every limit, with the limits in conflict and the least change that
+    allows one, as far as the engine found them (#826; ``ithax.engines.optimize.why``). ``None``
+    for a run from before, and for SCIP, which does not look."""
+    text = "No plan keeps every limit."
+    if why is None:
+        return Finding("optimization_result", "warning", None, None, text, {"status": "infeasible"})
+    hollow, conflict, changes = why["no_whole_number"], why["conflict"], why["changes"]
+    if hollow:
+        what = "its own bounds" if len(hollow) == 1 else "their own bounds"
+        text += f" No whole number is within {what}: {_some(hollow)}."
+    elif conflict is not None:
+        text += _conflict_text(conflict)
+    elif changes is None:
+        text += " No small set of limits that rule each other out was found."
+    if changes:
+        least = (
+            "The least change that allows a plan"
+            if why["smallest"]
+            else "A change that allows a plan"
+        )
+        raised = [
+            f"{'raise' if item['to'] > item['from'] else 'lower'} {item['constraint']} from "
+            f"{plan_number(item['from'])} to {plan_number(item['to'])}"
+            for item in changes[:FEW_DECISIONS]
+        ]
+        more = why["in_all"] - len(raised)
+        if more:
+            raised.append(f"change {_count_words(more, 'more limit')}")
+        text += f" {least}: {_listed(raised)}."
+    evidence: dict[str, JsonValue] = {"status": "infeasible", "why": dict(why)}
+    return Finding("optimization_result", "warning", None, None, text, evidence)
+
+
+def _conflict_text(conflict: Mapping[str, Any]) -> str:
+    """The limits that rule each other out, with the decisions whose bounds have a part in it."""
+    names = conflict["constraints"]
+    bounds = list(dict.fromkeys(item["variable"] for item in conflict["bounds"] or ()))
+    within = "" if not bounds else f" within the bounds of {_some(bounds)}"
+    if len(names) == 1:
+        return f" The limit {names[0]} cannot be kept{within}."
+    return f" These cannot all be kept{within}: {_some(names)}."
+
+
+def _runs_away(why: Mapping[str, Any]) -> Finding:
+    """An unbounded plan whose ``why`` names the decisions that run away together (#826)."""
+    away = why["runs_away"]
+    ways = [
+        f"{item['variable']} can {'grow' if item['direction'] == 'up' else 'fall'}"
+        for item in away[:FEW_DECISIONS]
+    ]
+    more = why["in_all"] - len(ways)
+    if more:
+        ways.append(f"{_count_words(more, 'more decision')} can change")
+    together = " together" if len(away) > 1 else ""
+    text = (
+        f"The goal can be improved without limit: {_listed(ways)} without end{together}. "
+        "A bound or a limit is missing."
+    )
+    evidence: dict[str, JsonValue] = {"status": "unbounded", "why": dict(why)}
+    return Finding("optimization_result", "warning", None, None, text, evidence)
+
+
+def _no_limit(model: Model, why: Mapping[str, Any] | None) -> Finding:
+    """An unbounded plan, with the decisions that run away together (#826), or, when they are
+    not known, those that have no upper or no lower bound (#597). The bounds of a ``binary``
+    decision are 0 and 1, whatever the file holds."""
+    if why is not None and why["runs_away"]:
+        return _runs_away(why)
     assert model.declared is not None
     text = "The goal can be improved without limit: a bound or a limit is missing."
     evidence: dict[str, JsonValue] = {"status": "unbounded"}

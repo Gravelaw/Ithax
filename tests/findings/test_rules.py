@@ -1363,9 +1363,88 @@ def test_a_mathematical_optimization_that_no_plan_meets() -> None:
     run = read_run("optimization_result_program")
     run[0].update({"status": "infeasible", **NO_PLAN})
     found = program_finding(run[0], run)
-    text = "No values meet every constraint: the problem is infeasible."
-    assert (found.severity, found.text) == ("warning", text)
+    assert (found.severity, found.text) == ("warning", "No plan keeps every limit.")
     assert found.evidence == {"status": "infeasible"}
+
+
+def reason(**given: Any) -> dict[str, Any]:
+    """What the engine says when it found nothing, with ``given`` (#826)."""
+    nothing = {"conflict": None, "changes": None, "in_all": 0, "smallest": False}
+    return {**nothing, "no_whole_number": [], **given}
+
+
+CHANGES = [{"constraint": "order", "from": 50, "to": 45.0}]
+TWO = [*CHANGES, {"constraint": "labour", "from": 450, "to": 1500}]
+AWAY = [{"variable": "x", "direction": "up"}, {"variable": "y", "direction": "down"}]
+
+
+@pytest.mark.parametrize(
+    ("status", "why", "said"),
+    [
+        (
+            "infeasible",
+            reason(
+                conflict={"constraints": ["labour", "order"], "bounds": []},
+                changes=CHANGES,
+                in_all=1,
+                smallest=True,
+            ),
+            "No plan keeps every limit. These cannot all be kept: labour and order. "
+            "The least change that allows a plan: lower order from 50 to 45.",
+        ),
+        (
+            "infeasible",
+            reason(
+                conflict={
+                    "constraints": ["order"],
+                    "bounds": [{"variable": name, "bound": "upper"} for name in ("x", "y", "x")],
+                }
+            ),
+            "No plan keeps every limit. The limit order cannot be kept within the bounds of "
+            "x and y.",
+        ),
+        (
+            "infeasible",
+            reason(),
+            "No plan keeps every limit. No small set of limits that rule each other out was found.",
+        ),
+        (  # a whole-number plan: no claim of a conflict
+            "infeasible",
+            reason(changes=TWO, in_all=2),
+            "No plan keeps every limit. A change that allows a plan: lower order from 50 to 45 "
+            "and raise labour from 450 to 1,500.",
+        ),
+        (
+            "infeasible",
+            reason(changes=TWO, in_all=9, smallest=True),
+            "No plan keeps every limit. The least change that allows a plan: lower order from "
+            "50 to 45, raise labour from 450 to 1,500 and change 7 more limits.",
+        ),
+        (
+            "infeasible",
+            reason(no_whole_number=["x"]),
+            "No plan keeps every limit. No whole number is within its own bounds: x.",
+        ),
+        (
+            "unbounded",
+            {"runs_away": AWAY[:1], "in_all": 1},
+            "The goal can be improved without limit: x can grow without end. "
+            "A bound or a limit is missing.",
+        ),
+        (
+            "unbounded",
+            {"runs_away": AWAY, "in_all": 3},
+            "The goal can be improved without limit: x can grow, y can fall and 1 more decision "
+            "can change without end together. A bound or a limit is missing.",
+        ),
+    ],
+)
+def test_why_there_is_no_plan_is_said(status: str, why: dict[str, Any], said: str) -> None:
+    run = read_run("optimization_result_program")
+    run[0].update({"status": status, **NO_PLAN, "why": why})
+    found = program_finding(run[0], run)
+    assert (found.severity, found.text) == ("warning", said)
+    assert found.evidence == {"status": status, "why": why}
 
 
 @pytest.mark.parametrize(

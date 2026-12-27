@@ -771,6 +771,15 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   The slacks and the objective are read at the values reported.
   Other values are not rounded; the interface chooses the display.
   For `infeasible` and `unbounded`, `objective` is `null` and `variables` and `constraints` are empty objects: an unbounded program has no optimum to report.
+- **No plan** (#826, M21c; `docs/decisions/2026-12-27-why-there-is-no-plan.md`).
+  On HiGHS a run without a plan has `why` in its `summary.json`, looked for in at most 10 seconds (proposed) and within the run's own time; what was not found is `null`.
+  A run on SCIP has none.
+  For `infeasible` it is `{conflict, changes, in_all, smallest, no_whole_number}`.
+  `changes` is the least change of the limits that allows a plan, `{constraint, from, to}` for the first 100 of `in_all`: every limit may be missed, and the sum of the misses, each as a share of its limit's number, is made as small as can be; each `to` is rounded to few digits and checked to still allow the plan, and `smallest` says that no smaller sum exists.
+  `conflict` is `{constraints, bounds}`, limits that cannot all be kept and the bounds, `{variable, bound}`, that have a part in it: the limits with a price in that solve, cut down by HiGHS's `getIis`, and named only once a solve of them alone has found no plan.
+  It is `null` for a program with an `integer` or `binary` variable, for which HiGHS gives no valid set, and for more than 100 limits; `bounds` is `null` when it is not known.
+  `no_whole_number` has the whole variables whose own bounds hold no whole number, for which no change of a limit helps.
+  For `unbounded` it is `{runs_away, in_all}`: the decisions that can grow (`direction` `up`) or fall (`down`) together without end while the objective gets better, those of the objective first, the first 100.
 - **Plan check** (#787; `docs/decisions/2026-12-25-a-plan-meets-its-own-limits.md`).
   A plan is `optimal` or `feasible` only when it meets every bound and every constraint at the values reported, on HiGHS, on SCIP and for each point of a trade-off.
   A constraint is broken when it is missed by more than 10⁻⁶, or 10⁻⁶ times its largest term with a `continuous` variable when that is larger, beside 64 units in the last place of its largest number.

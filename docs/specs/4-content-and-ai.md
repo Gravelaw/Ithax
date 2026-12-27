@@ -327,7 +327,13 @@ A plan's bounds (#597, M21c):
   Its evidence lists them all, as the model declares them, in `no_upper` and `no_lower`; a `binary` decision is never among them.
 - Where a plan puts a decision that has no lower bound below 0, it adds "The plan puts chairs below 0: it has no lower bound.", with their number in `below_zero`: a file may leave the bound out by mistake.
 
-Planned for M21c: for an infeasible plan `optimization_result` says that no plan meets every limit, naming the limits in conflict (#826).
+Why there is no plan (#826, M21c), from `why` of spec 2 "No plan":
+
+- An infeasible plan's `optimization_result` begins "No plan keeps every limit.", and then names what cannot be kept, "These cannot all be kept: labour and order." or "The limit order cannot be kept within the bounds of x and y.", and the change that allows a plan, "The least change that allows a plan: lower order from 50 to 45.", five of each at most and then how many more.
+  A whole-number plan gets the change alone, since no set of its limits is proven to be in conflict; a linear plan without a named set says "No small set of limits that rule each other out was found.", and "A change that allows a plan" stands where it is not proven the least.
+  A whole-number decision whose bounds hold no whole number is named instead.
+- An unbounded plan names what runs away: "The goal can be improved without limit: x can grow and y can fall without end together. A bound or a limit is missing."; without `why`, it names the decisions without a bound, as above.
+- The evidence holds `why` whole, on `/v1` and in `get_results`.
 
 n_required = n × (half_width / (0.1 × mean))², rounded up to the next 10.
 Findings carry a `scenario` field.
@@ -422,7 +428,7 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
   A `feasible` answer adds "The solve stopped at its limit; the best possible goal may be better than this one by up to {gap}%."
   (the gap to three significant figures, taken exactly, so a gap beyond the largest float once made a percentage is still written in full (review of PR #375); when it is not known, "The solve stopped at its limit; how much better the best possible plan is, is not known."), with `gap` in its evidence.
   With a gap above 50% its number says nothing of the plan, so the sentence is "The solve stopped at its limit, too early to say how near the best plan is."
-  (#596) Without a plan the text is "No values meet every constraint: the problem is infeasible." or "The objective can be improved without limit: a bound or a constraint is missing."
+  (#596) Without a plan the text is "No plan keeps every limit." or that the goal can be improved without limit, with the reasons ("Why there is no plan", #826).
   When the summary's `warnings` hold W211 (spec 2, alternate optima; #176, owner option B), an optimal plan's text adds "Other plans reach the same goal; this is one of them." and its evidence `alternate`: true; the staff rota's does.
 - **Display units.** Times in the largest Phase 1 unit they reach and rates per hour, or per day in a run longer than a day (#593), to three significant figures, a half-width in its mean's unit, the averages of one metric in a run in one unit, as Results shows them (spec 3 "Results"; #593); utilizations as percentages (whole in `bottleneck` and `idle_capacity`).
   A mathematical optimization's numbers have three decimals, or six significant figures where that is more, and at most 15, so that a goal can be checked against a published optimum or a ledger (1040444.375 is "1,040,444.375"; #693).

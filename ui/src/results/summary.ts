@@ -469,6 +469,48 @@ export function solutionOf(summary: Summary): Solution {
   };
 }
 
+/** Why a run has no plan, as its engine found (issue 826; `ithax.engines.optimize.why`): what
+ * rules each other out, the change that allows a plan, and the decisions that run away. */
+export interface NoPlan {
+  conflict: { name: string; part: string }[];
+  changes: { name: string; from: number; to: number }[];
+  /** Whether no smaller change allows a plan. */
+  isLeast: boolean;
+  away: { name: string; direction: "up" | "down" }[];
+  /** The whole-number decisions whose own bounds hold no whole number. */
+  hollow: string[];
+}
+
+const recordsOf = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter(isRecord) : [];
+const textsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+
+export function noPlanOf({ why }: Summary): NoPlan | null {
+  if (!isRecord(why)) return null;
+  const conflict = isRecord(why.conflict) ? why.conflict : {};
+  return {
+    conflict: [
+      ...textsOf(conflict.constraints).map((name) => ({ name, part: "Limit" })),
+      ...recordsOf(conflict.bounds).map(({ variable, bound }) => ({
+        name: String(variable),
+        part: bound === "upper" ? "Upper bound" : "Lower bound",
+      })),
+    ],
+    changes: recordsOf(why.changes).flatMap(({ constraint, from, to }) =>
+      typeof from === "number" && typeof to === "number"
+        ? [{ name: String(constraint), from, to }]
+        : [],
+    ),
+    isLeast: why.smallest === true,
+    away: recordsOf(why.runs_away).map(({ variable, direction }) => ({
+      name: String(variable),
+      direction: direction === "down" ? "down" : "up",
+    })),
+    hollow: textsOf(why.no_whole_number),
+  };
+}
+
 /** The most of a value of an answer that a screen shows; the report has it whole. */
 const MOST_ANSWER = 300;
 

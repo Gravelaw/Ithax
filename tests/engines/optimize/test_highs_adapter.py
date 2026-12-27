@@ -205,7 +205,9 @@ def test_an_infeasible_model(tmp_path: Path) -> None:
     document["constraints"].append(
         {"id": "demand", "linear": {"chairs": 1}, "op": ">=", "rhs": 100}
     )
-    assert solved(document, tmp_path) == {
+    solution = solved(document, tmp_path)
+    assert solution.pop("why")["conflict"] is not None  # ``test_why.py`` (#826)
+    assert solution == {
         "status": "infeasible",
         "objective": None,
         "gap": None,
@@ -219,7 +221,9 @@ def test_an_unbounded_model(tmp_path: Path) -> None:
     document = copy.deepcopy(PRODUCT_MIX)
     document["constraints"] = [document["constraints"][0]]
     document["constraints"][0]["linear"] = {"chairs": 5, "tables": -20}
-    assert solved(document, tmp_path) == {
+    solution = solved(document, tmp_path)
+    assert solution.pop("why")["runs_away"] == [{"variable": "tables", "direction": "up"}]
+    assert solution == {
         "status": "unbounded",
         "objective": None,
         "gap": None,
