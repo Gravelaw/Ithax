@@ -180,6 +180,23 @@ describe("Learn mode on the Canvas", () => {
     expect(stepCard()).toHaveAccessibleName("Exercise: open a second till");
   });
 
+  it("plays a routing lesson, whose Run it names no part (issue 627)", async () => {
+    const { learning } = packageOf("delivery_day");
+    const { fake, toolbar, user } = renderLesson(learning.original, learning);
+    await settled(toolbar);
+    const ringed = () => document.querySelector(".learn-target")?.getAttribute("data-part");
+    expect(ringed()).toBe("school");
+    const next = () => within(stepCard()).getByRole("button", { name: "Next" });
+    for (const part of ["van", "bakery", "kiosk", undefined]) {
+      await user.click(next());
+      expect(ringed()).toBe(part);
+    }
+    expect(stepCard()).toHaveAccessibleName("Run it");
+    expect(stepCard()).not.toHaveTextContent(/no longer in the model/);
+    await user.click(within(stepCard()).getByRole("button", { name: "Run the model" }));
+    await waitFor(() => expect(fake.requested("POST", RUNS)).toHaveLength(1));
+  });
+
   it("says when the first run ends without an answer, and lets it run again", async () => {
     const { learning } = packageOf("coffee_shop");
     const { user, toolbar, fake, go } = renderLesson(coffeeTemplateModel(), {

@@ -12,13 +12,14 @@ import { nounOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { opening, partsOf, placeOf } from "./place";
 import { REQUESTS } from "./requestWords";
+import { ofRouting, ROUTING } from "./routingWords";
 
 export interface Words {
   text: string;
   hint?: string;
 }
 
-interface Said {
+export interface Said {
   issue: Issue;
   model: Model | null;
   parts: readonly string[];
@@ -31,7 +32,7 @@ interface Said {
   owner: string;
 }
 
-type Write = (said: Said) => Words | null;
+export type Write = (said: Said) => Words | null;
 
 /** Two settings of which one is needed: how each is asked for, and what stands in its place. */
 export const ONE_OF_TWO: ReadonlyMap<string, { other: string; ask: (id: string) => string }> =
@@ -490,6 +491,7 @@ const unsolved: Write = ({ parts, issue }) => {
 
 const SENTENCES: Readonly<Record<string, Write>> = {
   ...REQUESTS,
+  ...ROUTING,
   E110: taken,
   E111: (said) => ({
     text: `${nameAt(said)} cannot be a name here.`,
@@ -654,7 +656,7 @@ export function issueWords(issue: Issue, model: Model | null = null): Words | nu
   if (place === null && !isRequest && !PLACELESS.has(issue.code)) return null;
   const [list = "", at = ""] = parts;
   const id = issue.component ?? valueAt(model, [list, at, "id"]);
-  const words = write({
+  const said: Said = {
     issue,
     model,
     parts,
@@ -662,7 +664,8 @@ export function issueWords(issue: Issue, model: Model | null = null): Words | nu
     Place: opening(place ?? ""),
     value: heldBy(issue, valueAt(model, parts)),
     owner: typeof id === "string" ? id : list === "parameters" ? at : "",
-  });
+  };
+  const words = ofRouting(said) ?? write(said);
   if (words === null || NAMELESS.test(`${words.text} ${words.hint ?? ""}`)) return null;
   const where = words.text === issue.message ? "" : caseOf(issue);
   return where === "" ? words : { ...words, text: words.text + where };
@@ -680,6 +683,8 @@ const PLACELESS: ReadonlySet<string> = new Set([
   "E171",
   "E179",
   "E523",
+  "E550",
+  "W550",
   "W204",
   "W210",
   "W212",

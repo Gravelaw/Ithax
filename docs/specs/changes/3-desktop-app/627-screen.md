@@ -1,0 +1,1 @@
+- 2026-12-27, a routing model has a screen of its own (#627, M33): "Domains the interface opens" and "Canvas behaviour" (Views) say so, and "New empty project" and Home offer it. The issues of a routing model are worded by the titles of its fields ("Plain words"). "To fill in" counts the parts that a routing model lacks (E550).

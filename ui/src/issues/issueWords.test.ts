@@ -150,3 +150,12 @@ describe("a refused request in the screen's words", () => {
     expect(wordsOf(gone, null)).toEqual({ text: gone.message, hint: "Check it." });
   });
 });
+
+it("says how many stops a routing model has, and how many one plan takes", () => {
+  const stops = Array.from({ length: 1502 }, (_, at) => ({ id: `s${at}`, type: "stop" }));
+  const model = { domain: "routing", components: stops } as unknown as Model;
+  const found = issue("E551", "'s1000' is one stop too many.", "/components/1000");
+  expect(issueWords(found, model)?.text).toBe(
+    "The model has 1,502 stops, and one plan takes 1,000 at most.",
+  );
+});

@@ -65,8 +65,9 @@ What release 1.0 holds does not change.
 
 The owner said that "design changes look limited". The design seat agrees: version 3 improved states, panes and
 charts, and left the frame of the Model and Results screens as it was. Its strongest proposal gives the drawing
-about 88% of the window, against 46% today, with the block types in a slim strip and the answer on the drawing. A mock
-is in the project's files, `council-2026-12-26/model-screen-mock.html`. The owner has been asked; no user has tested it.
+about 88% of the window, against 46% today, with the block types in a slim strip and the answer on the drawing. The
+owner chose it on 2026-12-26 (`docs/decisions/2026-12-26-the-drawing-takes-the-window.md`), and M21c built it (#1064);
+no user has tested it.
 
 ## JAX
 

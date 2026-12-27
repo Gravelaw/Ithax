@@ -487,3 +487,105 @@ E523 /objective/expression
 E122 /components/3/params/order_quantity
   service: Component 'shelf' is missing the required setting 'order_quantity', or 'order_up_to' in its place.
   screen:  Say how much shelf orders: give an Order quantity, or an Order up to.
+E550 /components
+  service: There is nothing to plan yet: 'components' needs a depot, a stop and a vehicle.
+  screen:  There is nothing to plan yet: add a depot, a stop and a vehicle.
+E550 /components
+  service: There is nothing to plan yet: 'components' needs a vehicle.
+  screen:  There is nothing to plan yet: add a vehicle.
+E122 /components/4/params/x
+  service: 'stop_1' is missing 'x': without a 'distance_to', distances are straight lines.
+  screen:  Give "East (x)" of stop_1 a value.
+E122 /components/4/params/y
+  service: 'stop_1' is missing 'y': without a 'distance_to', distances are straight lines.
+  screen:  Give "North (y)" of stop_1 a value.
+E552 /components/1/params/latest
+  service: The window of 'cafe' ends before it starts, by its 'latest'.
+  screen:  "Not after" of cafe is earlier than its "Not before". Make the one later, or the other earlier. An empty "Not before" is 0:00.
+E552 /components/3/params/latest
+  service: The shift of 'van' holds no time, by its 'latest'.
+  screen:  "Back by" of van is not later than its "Leaves at or after". Make the one later, or the other earlier. An empty "Leaves at or after" is 0:00.
+E553 /components/3/params/distance_cost
+  service: The 'distance_cost' of 'van' is 0 and no vehicle costs anything, so every plan is as good as another.
+  screen:  No vehicle costs anything, so every plan is as good as another. Give a vehicle a cost: of one distance unit, of an hour out, or when it is used.
+W550 /components/1/params/demand
+  service: No vehicle can carry the 'demand' of 'cafe', so no plan exists.
+  screen:  No vehicle can carry the demand of cafe, so there is no plan. Split the stop in two, or add a larger vehicle.
+W550 /components
+  service: The stops of 'components' ask for more than all its vehicles carry: no plan exists.
+  screen:  The stops ask for more than all the vehicles carry, so there is no plan. Each vehicle makes one route: raise "How many" there are, or their "Capacity".
+E123 /components/1/params/demand
+  service: The 'demand' setting of 'cafe' is too small to plan with.
+  screen:  "Demand" of cafe is too small to plan with. Use 0, or a number from 1e-09 to 1e+12.
+E123 /components/1/params/x
+  service: The 'x' setting of 'cafe' is too large to plan with.
+  screen:  "East (x)" of cafe is too large to plan with. Use 0, or a number from 1e-09 to 1e+12.
+E123 /components/3/params/speed
+  service: In the 'speed' setting of 'van', 30 is a plain number, but a rate with a unit is expected.
+  screen:  "Speed, for each hour" of van takes a rate, not 30. Write a number and a unit: per second, minute, hour or day, as in 30 1/h.
+E141 /components/1/params/service
+  service: In the 'service' setting of 'cafe', '10min' cannot be read as a quantity; a time is expected.
+  screen:  10min is not a time for "Stay" of cafe. Write a number and a unit: s, min, h or d, as in 1.5 min.
+E123 /components/1/params/demand
+  service: The 'demand' setting of 'cafe' is -1; it must be at least 0.
+  screen:  "Demand" of cafe is -1; it must be at least 0.
+E123 /components/3/params/count
+  service: The 'count' setting of 'van' is 0; it must be at least 1.
+  screen:  "How many" of van is 0; it must be at least 1.
+E124 /components/3/params/start
+  service: The 'start' setting of 'van' names 'depot', but no component has that id.
+  screen:  "Starts at" of van names depot, which the model does not have. Choose another.
+E122 /components/3/params/speed
+  service: 'van' is missing 'speed': the model has times or a price on time, and no 'time_to' says them.
+  screen:  Give "Speed, for each hour" of van a value.
+E121 /components/1/params/earlist
+  service: Component 'cafe' has an unknown setting 'earlist'.
+  screen:  cafe has no setting earlist. Remove it, or correct its spelling.
+E150 /components/1/params/demand
+  service: The 'demand' setting of 'cafe' refers to the parameter 'trays', which is not in 'parameters'.
+  screen:  "Demand" of cafe uses the parameter trays, which the model does not have. Add trays to the parameters, or choose another.
+E141 /components/3/params/earliest
+  service: In the 'earliest' setting of 'van', '7' cannot be read as a quantity; a time is expected.
+  screen:  7 is not a time of day for "Leaves at or after" of van. Write it as 8:30.
+E554 /components/0/params/distance_to
+  service: No way leads from 'bakery' to 'hotel', not even through other places.
+  screen:  No way leads from bakery to hotel, not through other places either. Give the ways that are missing in the model file or with an assistant.
+E554 /components/1/params/distance_to
+  service: No way leads from 'cafe' to 'hotel', not even through other places.
+  screen:  No way leads from cafe to hotel, not through other places either. Give the ways that are missing in the model file or with an assistant.
+E554 /components/2/params/distance_to
+  service: No way leads from 'hotel' to 'bakery' and 1 more, not even through other places.
+  screen:  No way leads from hotel to bakery and 1 more, not through other places either. Give the ways that are missing in the model file or with an assistant.
+E122 /components/0/params/time_to/hotel
+  service: 'bakery' is missing 'time_to' for the way to 'hotel', which its 'distance_to' gives.
+  screen:  The time from bakery to hotel is not given, and the other table has that way. Give it in the model file or with an assistant, or take it out of the other table.
+E122 /components/1/params/time_to/bakery
+  service: 'cafe' is missing 'time_to' for the way to 'bakery', which its 'distance_to' gives.
+  screen:  The time from cafe to bakery is not given, and the other table has that way. Give it in the model file or with an assistant, or take it out of the other table.
+E122 /components/1/params/time_to/hotel
+  service: 'cafe' is missing 'time_to' for the way to 'hotel', which its 'distance_to' gives.
+  screen:  The time from cafe to hotel is not given, and the other table has that way. Give it in the model file or with an assistant, or take it out of the other table.
+E122 /components/2/params/time_to/bakery
+  service: 'hotel' is missing 'time_to' for the way to 'bakery', which its 'distance_to' gives.
+  screen:  The time from hotel to bakery is not given, and the other table has that way. Give it in the model file or with an assistant, or take it out of the other table.
+E122 /components/2/params/time_to/cafe
+  service: 'hotel' is missing 'time_to' for the way to 'cafe', which its 'distance_to' gives.
+  screen:  The time from hotel to cafe is not given, and the other table has that way. Give it in the model file or with an assistant, or take it out of the other table.
+E123 /components/0/params/distance_to/bakery
+  service: The 'distance_to' of 'bakery' gives a way to itself that is not 0.
+  screen:  bakery gives a distance to itself. Take it out, or make it 0.
+E124 /components/0/params/distance_to/pub
+  service: The 'distance_to' setting of 'bakery' names 'pub', but no component has that id.
+  screen:  bakery gives a distance to pub, which the model does not have. Add pub, or take the distance out in the model file or with an assistant.
+E124 /components/0/params/distance_to/van
+  service: The 'distance_to' setting of 'bakery' names 'van', which is a vehicle; it must name a depot or a stop.
+  screen:  bakery gives a distance to van, which is neither a depot nor a stop. Take the distance out in the model file or with an assistant.
+E123 /components/1/params/earliest
+  service: In the 'earliest' setting of 'cafe', 8 is a plain number, but a time with a unit is expected.
+  screen:  8 is not a time of day for "Not before" of cafe. Write it as 8:30.
+E140 /components/1/params/latest
+  service: In the 'latest' setting of 'cafe', '3 kg' has the wrong kind of unit: a time is expected.
+  screen:  3 kg is not a time of day for "Not after" of cafe. Write it as 8:30.
+E140 /components/1/params/latest
+  service: In the 'latest' setting of 'cafe', '3 1/h' has the wrong kind of unit: a time is expected.
+  screen:  3 1/h is not a time of day for "Not after" of cafe. Write it as 8:30.

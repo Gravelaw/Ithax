@@ -4,8 +4,7 @@
 
 The first question it answers: "Which van takes which stops tomorrow?"
 
-> **Warning: not in the interface yet.** A model loads, checks, edits and runs through the API and the MCP tools.
-> Results shows its plan. "In the app" says what is not built yet.
+> **Warning: young.** The app edits, runs and shows a routing model, but no outside user has tried it. "In the app" says what is not built yet.
 
 ## Scope
 
@@ -110,7 +109,20 @@ PyVRP takes whole numbers only.
 
 ## In the app
 
-Results shows, under the headline and the findings:
+**The Model screen** has the stops and the depots as rows, and each kind of vehicle as a short form.
+
+- "New empty project" offers "Deliveries (vehicles and stops)", and Home has the lesson "A day of deliveries".
+- A time of day is shown and typed as "8:30"; "8" is 8:00, and a time with a unit is taken as it is ("8.5 h"). The file holds "8:30" as `"510 min"`. A stay typed without a unit is in minutes.
+- "= trays" in a cell stands for the parameter `trays`. An emptied cell takes the setting out.
+- A speed and a price on time are for each hour, unless a unit is typed. A number whose unit the model file leaves out is shown with "(no unit)".
+- A cell or a field left while the model is being saved waits its turn, as in a plan's tables (spec 3 "Canvas behaviour").
+- With more than 25 stops the rows have pages. A problem chosen in the list turns to its row and its field. One of the whole fleet turns to what mends it: the button that adds what is lacking, or a vehicle's capacity.
+- The model's parameters are under the rows, for the cells that take one.
+- Of two parts with one name, only the first can be changed until it is renamed. A part whose type is mistyped is listed with its problem, to be removed.
+- When a place has a table of distances or times, a note says which and a column counts the ways given. The tables themselves are changed in the model file or by an assistant.
+- A new stop has no place until the user gives one: its East and North say "To fill in", and Run waits for them. While a depot, a stop or a vehicle is lacking Run says which to add (spec 3 "To fill in"). A new vehicle starts at the first depot.
+
+**Results** shows, under the headline and the findings:
 
 - **The plan in a few numbers:** cost, distance, the time all vehicles are out, stops, vehicles used, and why the search ended.
 - **The routes on the ground:** a plot on plain coordinates, to one scale both ways, with a line for each route. No map tiles. Pointing at a stop says its name, its place in its route and when the vehicle arrives, and lights the route in the table; a row of the table lights its route in the plot.
@@ -123,7 +135,6 @@ The PDF report has the plot on its first page and each route in words. "Compare 
 
 Not built yet (draft):
 
-- On Home and the Canvas: stops from a table, and vehicle kinds as a short form.
 - A stop list and a table of distances read from CSV or Excel through the existing data import.
 
 ## Benchmarks

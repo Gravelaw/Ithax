@@ -38,6 +38,7 @@ export const ANSWERS: readonly Answer[] = [
       { answer: "A product mix", template: "product_mix" },
       { answer: "A transport plan", template: "transport_plan" },
       { answer: "A staff rota", template: "staff_rota" },
+      { answer: "A round of deliveries", template: "delivery_day" },
     ],
   },
 ];

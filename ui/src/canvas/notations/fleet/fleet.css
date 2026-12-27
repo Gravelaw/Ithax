@@ -1,0 +1,82 @@
+/* The screen of a routing model (issue 627): the plan's tables, and a form for each kind of
+   vehicle. Colours are token variables only. */
+
+.model-screen:has(> .plan-screen) {
+  height: 100%;
+  gap: 0;
+}
+
+.model-screen:has(> .plan-screen) > :is(.screen-notices, .screen-review) {
+  flex: none;
+  max-height: 40%;
+  padding: var(--space-3) var(--space-6) 0;
+  overflow-y: auto;
+}
+
+.model-screen > .plan-screen {
+  flex: 1 1 0;
+}
+
+.fleet-vehicle {
+  min-width: 0;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.fleet-vehicle:is(.mark-added, .mark-changed) {
+  border: 2px dashed var(--color-accent);
+}
+
+.fleet-vehicle.learn-target {
+  outline: 3px solid var(--color-learn);
+  outline-offset: 2px;
+}
+
+.fleet-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.fleet-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.fleet-ways {
+  text-align: end;
+}
+
+.plan-table .fleet-short input {
+  width: 4.5rem;
+}
+
+.plan-table .fleet-time input {
+  width: 5.75rem;
+}
+
+.fleet-fields input:not([type="checkbox"]),
+.fleet-fields select {
+  max-width: 100%;
+}
+
+.plan-table .plan-cell .field-issues {
+  max-width: 14rem;
+}
+
+/* What is said of a cell stands under it, so that the columns keep their width. */
+.fleet-short .plan-cell,
+.fleet-time .plan-cell {
+  display: flex;
+  flex-direction: column;
+}
+
+.fleet-short .unset,
+.fleet-time .unset {
+  white-space: nowrap;
+}
