@@ -5,7 +5,7 @@
  */
 import type { Model } from "../api/types";
 import { settingWords, shown, titled, valueAt } from "../canvas/model";
-import { nounOf } from "../canvas/notations/registry";
+import { notationOf, nounOf } from "../canvas/notations/registry";
 import { fieldsOf } from "../experiment/experiment";
 
 export type Segments = readonly string[];
@@ -87,6 +87,12 @@ export function placeOf(
     // A key of these is a name the user gave, which never begins the words.
     if (rest.length === 3 && setting === "weights") return `weight of ${key} in ${id}`;
     if (rest.length === 3 && KEYED.has(setting)) return `value of ${key} in ${setting} of ${id}`;
+    if (rest.length === 2) {
+      const { titleOf } = notationOf(model?.domain);
+      const title = titleOf?.(valueAt(model, [list, first, "type"]), setting);
+      // In quotes: "Not before" or "How many" would run into the sentence.
+      if (title !== undefined) return `"${title}" of ${id}`;
+    }
     return settingWords({ id, params: valueAt(model, [list, first, "params"]) }, rest.slice(1));
   }
   if (list === "parameters") {

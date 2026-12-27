@@ -358,6 +358,57 @@
           "rhs": 450
         }
       ]
+    },
+    "routing": {
+      "format_version": "0.23",
+      "meta": {
+        "name": "Deliveries"
+      },
+      "domain": "routing",
+      "parameters": {},
+      "components": [
+        {
+          "id": "bakery",
+          "type": "depot",
+          "params": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "cafe",
+          "type": "stop",
+          "params": {
+            "x": 3,
+            "y": 4,
+            "demand": 4,
+            "service": "10 min",
+            "earliest": "510 min",
+            "latest": "525 min"
+          }
+        },
+        {
+          "id": "hotel",
+          "type": "stop",
+          "params": {
+            "x": 8,
+            "y": 9,
+            "demand": 5
+          }
+        },
+        {
+          "id": "van",
+          "type": "vehicle",
+          "params": {
+            "start": "bakery",
+            "count": 2,
+            "capacity": 10,
+            "speed": "30 1/h",
+            "earliest": "7 h",
+            "fixed_cost": 40
+          }
+        }
+      ]
     }
   },
   "cases": [
@@ -3411,6 +3462,582 @@
           "path": "/components/3/params/order_quantity",
           "message": "Component 'shelf' is missing the required setting 'order_quantity', or 'order_up_to' in its place.",
           "hint": "Add 'order_quantity' to the 'params' of 'shelf'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components": []
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E550",
+          "severity": "error",
+          "component": null,
+          "path": "/components",
+          "message": "There is nothing to plan yet: 'components' needs a depot, a stop and a vehicle.",
+          "hint": "Add a depot, a stop and a vehicle."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {},
+      "remove": ["/components/3"],
+      "issues": [
+        {
+          "code": "E550",
+          "severity": "error",
+          "component": null,
+          "path": "/components",
+          "message": "There is nothing to plan yet: 'components' needs a vehicle.",
+          "hint": "Add a vehicle."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/4": {
+          "id": "stop_1",
+          "type": "stop",
+          "params": {}
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "stop_1",
+          "path": "/components/4/params/x",
+          "message": "'stop_1' is missing 'x': without a 'distance_to', distances are straight lines.",
+          "hint": "Add 'x' to 'stop_1'."
+        },
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "stop_1",
+          "path": "/components/4/params/y",
+          "message": "'stop_1' is missing 'y': without a 'distance_to', distances are straight lines.",
+          "hint": "Add 'y' to 'stop_1'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/latest": "8 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E552",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/latest",
+          "message": "The window of 'cafe' ends before it starts, by its 'latest'.",
+          "hint": "Set 'latest' at or after 'earliest', which is 0 s when it is left out."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/3/params/latest": "7 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E552",
+          "severity": "error",
+          "component": "van",
+          "path": "/components/3/params/latest",
+          "message": "The shift of 'van' holds no time, by its 'latest'.",
+          "hint": "Set 'latest' after 'earliest', which is 0 s when it is left out."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/3/params/distance_cost": 0,
+        "/components/3/params/fixed_cost": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E553",
+          "severity": "error",
+          "component": "van",
+          "path": "/components/3/params/distance_cost",
+          "message": "The 'distance_cost' of 'van' is 0 and no vehicle costs anything, so every plan is as good as another.",
+          "hint": "Give a vehicle a cost: 'distance_cost', 'time_cost' or 'fixed_cost'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/demand": 11
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W550",
+          "severity": "warning",
+          "component": "cafe",
+          "path": "/components/1/params/demand",
+          "message": "No vehicle can carry the 'demand' of 'cafe', so no plan exists.",
+          "hint": "Split the stop in two, or add a larger vehicle."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/demand": 10,
+        "/components/2/params/demand": 10.5,
+        "/components/3/params/capacity": 10.5,
+        "/components/3/params/count": 1
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W550",
+          "severity": "warning",
+          "component": null,
+          "path": "/components",
+          "message": "The stops of 'components' ask for more than all its vehicles carry: no plan exists.",
+          "hint": "Each vehicle makes one route: raise a 'count' or a 'capacity'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/demand": 1e-300
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/demand",
+          "message": "The 'demand' setting of 'cafe' is too small to plan with.",
+          "hint": "Use 0, or a number from 1e-09 to 1e+12."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/x": 1e300
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/x",
+          "message": "The 'x' setting of 'cafe' is too large to plan with.",
+          "hint": "Use 0, or a number from 1e-09 to 1e+12."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/3/params/speed": 30
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "van",
+          "path": "/components/3/params/speed",
+          "message": "In the 'speed' setting of 'van', 30 is a plain number, but a rate with a unit is expected.",
+          "hint": "Write a number, one space and one of the units 1/s, 1/min, 1/h or 1/d, as in '30 1/h'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/service": "10min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/service",
+          "message": "In the 'service' setting of 'cafe', '10min' cannot be read as a quantity; a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/demand": -1
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/demand",
+          "message": "The 'demand' setting of 'cafe' is -1; it must be at least 0.",
+          "hint": "Use a value at least 0."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/3/params/count": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "van",
+          "path": "/components/3/params/count",
+          "message": "The 'count' setting of 'van' is 0; it must be at least 1.",
+          "hint": "Use a value at least 1."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/3/params/start": "depot"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "van",
+          "path": "/components/3/params/start",
+          "message": "The 'start' setting of 'van' names 'depot', but no component has that id.",
+          "hint": "Name a depot that is in the model, or add one called 'depot'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {},
+      "remove": ["/components/3/params/speed"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "van",
+          "path": "/components/3/params/speed",
+          "message": "'van' is missing 'speed': the model has times or a price on time, and no 'time_to' says them.",
+          "hint": "Add 'speed' to 'van'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/earlist": "8 h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/earlist",
+          "message": "Component 'cafe' has an unknown setting 'earlist'.",
+          "hint": "Remove 'earlist' or correct its spelling. The settings of a stop are: x, y, distance_to, time_to, demand, service, earliest, latest."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/demand": {
+          "$param": "trays"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E150",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/demand",
+          "message": "The 'demand' setting of 'cafe' refers to the parameter 'trays', which is not in 'parameters'.",
+          "hint": "Add a parameter 'trays' to 'parameters', or correct the name."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/3/params/earliest": "7"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E141",
+          "severity": "error",
+          "component": "van",
+          "path": "/components/3/params/earliest",
+          "message": "In the 'earliest' setting of 'van', '7' cannot be read as a quantity; a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/0/params/distance_to": {
+          "cafe": 4
+        },
+        "/components/1/params/distance_to": {
+          "bakery": 4
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E554",
+          "severity": "error",
+          "component": "bakery",
+          "path": "/components/0/params/distance_to",
+          "message": "No way leads from 'bakery' to 'hotel', not even through other places.",
+          "hint": "Add 'hotel' to the 'distance_to' of 'bakery', or of a place on the way. Each direction is given by itself."
+        },
+        {
+          "code": "E554",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/distance_to",
+          "message": "No way leads from 'cafe' to 'hotel', not even through other places.",
+          "hint": "Add 'hotel' to the 'distance_to' of 'cafe', or of a place on the way. Each direction is given by itself."
+        },
+        {
+          "code": "E554",
+          "severity": "error",
+          "component": "hotel",
+          "path": "/components/2/params/distance_to",
+          "message": "No way leads from 'hotel' to 'bakery' and 1 more, not even through other places.",
+          "hint": "Add 'bakery' to the 'distance_to' of 'hotel', or of a place on the way. Each direction is given by itself."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/0/params/distance_to": {
+          "cafe": 4,
+          "hotel": 9
+        },
+        "/components/1/params/distance_to": {
+          "bakery": 4,
+          "hotel": 9
+        },
+        "/components/2/params/distance_to": {
+          "bakery": 4,
+          "cafe": 9
+        },
+        "/components/0/params/time_to": {
+          "cafe": "4 min"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "bakery",
+          "path": "/components/0/params/time_to/hotel",
+          "message": "'bakery' is missing 'time_to' for the way to 'hotel', which its 'distance_to' gives.",
+          "hint": "Add 'time_to' to 'bakery'."
+        },
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/time_to/bakery",
+          "message": "'cafe' is missing 'time_to' for the way to 'bakery', which its 'distance_to' gives.",
+          "hint": "Add 'time_to' to 'cafe'."
+        },
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/time_to/hotel",
+          "message": "'cafe' is missing 'time_to' for the way to 'hotel', which its 'distance_to' gives.",
+          "hint": "Add 'time_to' to 'cafe'."
+        },
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "hotel",
+          "path": "/components/2/params/time_to/bakery",
+          "message": "'hotel' is missing 'time_to' for the way to 'bakery', which its 'distance_to' gives.",
+          "hint": "Add 'time_to' to 'hotel'."
+        },
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "hotel",
+          "path": "/components/2/params/time_to/cafe",
+          "message": "'hotel' is missing 'time_to' for the way to 'cafe', which its 'distance_to' gives.",
+          "hint": "Add 'time_to' to 'hotel'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/0/params/distance_to": {
+          "cafe": 4,
+          "hotel": 9,
+          "bakery": 2
+        },
+        "/components/1/params/distance_to": {
+          "bakery": 4,
+          "hotel": 9
+        },
+        "/components/2/params/distance_to": {
+          "bakery": 4,
+          "cafe": 9
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "bakery",
+          "path": "/components/0/params/distance_to/bakery",
+          "message": "The 'distance_to' of 'bakery' gives a way to itself that is not 0.",
+          "hint": "Remove 'bakery' from its 'distance_to'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/0/params/distance_to": {
+          "cafe": 4,
+          "hotel": 9,
+          "pub": 2
+        },
+        "/components/1/params/distance_to": {
+          "bakery": 4,
+          "hotel": 9
+        },
+        "/components/2/params/distance_to": {
+          "bakery": 4,
+          "cafe": 9
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "bakery",
+          "path": "/components/0/params/distance_to/pub",
+          "message": "The 'distance_to' setting of 'bakery' names 'pub', but no component has that id.",
+          "hint": "Name a depot or a stop that is in the model, or add one called 'pub'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/0/params/distance_to": {
+          "cafe": 4,
+          "hotel": 9,
+          "van": 2
+        },
+        "/components/1/params/distance_to": {
+          "bakery": 4,
+          "hotel": 9
+        },
+        "/components/2/params/distance_to": {
+          "bakery": 4,
+          "cafe": 9
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E124",
+          "severity": "error",
+          "component": "bakery",
+          "path": "/components/0/params/distance_to/van",
+          "message": "The 'distance_to' setting of 'bakery' names 'van', which is a vehicle; it must name a depot or a stop.",
+          "hint": "Name a depot or a stop instead of 'van'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/earliest": 8
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/earliest",
+          "message": "In the 'earliest' setting of 'cafe', 8 is a plain number, but a time with a unit is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/latest": "3 kg"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E140",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/latest",
+          "message": "In the 'latest' setting of 'cafe', '3 kg' has the wrong kind of unit: a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "routing",
+      "set": {
+        "/components/1/params/latest": "3 1/h"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E140",
+          "severity": "error",
+          "component": "cafe",
+          "path": "/components/1/params/latest",
+          "message": "In the 'latest' setting of 'cafe', '3 1/h' has the wrong kind of unit: a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
         }
       ]
     }
