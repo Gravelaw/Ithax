@@ -71,7 +71,8 @@ def test_a_child_that_raised_fails_the_property_and_an_abort_is_a_refusal(
 
 def test_every_reader_in_a_child_has_hostile_files_and_changes_inside_its_parts() -> None:
     kinds = {name for name, kind in KINDS.items() if kind.packing is not None}
-    assert {file.kind for file in CORPUS.values()} == kinds
+    # A project's zip is read in the service: its bounds are in ``test_project_import.py``.
+    assert {file.kind for file in CORPUS.values()} == kinds - {"project's zip"}
     for name in kinds:
         packing = KINDS[name].packing
         assert packing is not None
