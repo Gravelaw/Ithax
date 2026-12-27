@@ -12,7 +12,7 @@
   "minutes": 7,
   "experiment": null,
   "key_measure": {"metric": "objective", "words": "The plan covers the week with … staff."},
-  "next": null,
+  "next": "delivery_day",
   "origin": "Written for this project: the classic five-days-on, two-off pattern problem (the idea only, as in Winston's post office example; none of its numbers or wording), with its optimum proved by a counting bound and a rota that meets it (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
   "exercise": {
