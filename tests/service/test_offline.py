@@ -135,7 +135,28 @@ def test_the_app_works_with_outbound_network_blocked(
     csv = client.get(f"/v1/runs/{rid}/tables/timeseries", params={"format": "csv"})
     assert csv.status_code == 200 and csv.text.count("\n") > 1
     client.close()
+    no_process_tried_the_network(offline_service, guard_folder)
 
+
+def test_a_routing_plan_is_made_with_outbound_network_blocked(
+    offline_service: ServiceInfo, guard_folder: Path
+) -> None:
+    client = http(offline_service)
+    created = client.post("/v1/projects", json={"name": "Van", "template": "delivery_day"})
+    assert created.status_code == 200, created.text
+    pid = created.json()["id"]
+    started = client.post(f"/v1/projects/{pid}/runs", json={})
+    assert started.status_code == 202, started.text
+    run = f"/v1/runs/{started.json()['run_id']}"
+    wait_until(lambda: client.get(run).json()["state"] in ("done", "failed", "cancelled"))
+    assert client.get(run).json()["state"] == "done", client.get(run).json()
+    summary = client.get(f"{run}/summary").json()["summary"]
+    assert summary["status"] == "feasible", summary
+    client.close()
+    no_process_tried_the_network(offline_service, guard_folder)
+
+
+def no_process_tried_the_network(offline_service: ServiceInfo, guard_folder: Path) -> None:
     armed = {int(path.name.removeprefix("armed-")) for path in guard_folder.glob("armed-*")}
     assert offline_service.pid in armed, "the guard was not on in the service"
     assert len(armed - {offline_service.pid}) >= 1, "the guard was not on in any run worker"

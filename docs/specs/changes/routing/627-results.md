@@ -1,1 +1,0 @@
-- 2026-12-27 (#627): "In the app" says how Results shows a plan, with the plot of the routes, its two tables and the report; a route in the summary names its two depots.

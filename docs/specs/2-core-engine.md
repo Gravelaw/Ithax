@@ -1,6 +1,6 @@
 # Spec 2: Core Engine for Process Simulation and Optimization
 
-> Version 1.28 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.29 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 Three engine adapters, all in Python: discrete-event simulation on SimPy, optimization on HiGHS and, from M20, nonlinear optimization on SCIP; Optuna and pymoo are search drivers inside the experiment manager, not adapters.
 The first two, with the experiment manager, made Phase 1 a complete product.
@@ -1009,6 +1009,10 @@ If a finding contradicts this spec, update the spec first.
 | The machine-count test finds `tills` = 2 and equals the enumerated best | M5 | agent | `tests/runs/test_search.py`: `test_the_machine_count_search_finds_2_tills_equal_to_the_enumerated_best` (budget 10, the exhaustive path, against all five `tills` run as scenarios) and `test_the_machine_count_search_on_the_optuna_path_is_feasible_and_repeats` (budget 3); `benchmarks/machine_count` (AKS-109) |
 
 ## Changes in this version
+
+2026-12-27, version 1.29, M33 closed (#627):
+
+- 2026-12-27, a formula with several goals (#596, M21c; FRM-7 of the council of 2026-12-25): the hint of E523 no longer names an engine that refuses the rest of the model.
 
 2026-12-27, version 1.28, M35 closed (#901):
 
