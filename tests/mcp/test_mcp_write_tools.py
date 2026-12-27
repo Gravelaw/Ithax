@@ -444,7 +444,7 @@ def test_create_model_makes_a_project_the_other_tools_find(
         assert not error and model["revision"] == 0
         assert model["model"]["domain"] == "process"
         assert model["model"]["experiments"] == [
-            {"id": "base", "length": "8 h", "warmup": "0 s", "replications": 30}
+            {"id": "base", "length": "24 h", "warmup": "0 s", "replications": 30}
         ]
 
     run(check, client)

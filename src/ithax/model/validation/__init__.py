@@ -88,6 +88,7 @@ from ithax.model.validation.program import (
     decision_issues,
     program_issues,
 )
+from ithax.model.validation.run_length import run_length_issues
 from ithax.model.validation.structure import (
     connection_issues,
     identifier_issues,
@@ -151,6 +152,7 @@ __all__ = [
     "ran_case",
     "range_issues",
     "reference_issues",
+    "run_length_issues",
     "setting_issues",
     "shift_capacity_issues",
     "silent_source_issues",

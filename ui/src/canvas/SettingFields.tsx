@@ -33,6 +33,7 @@ import { useClaim } from "../issues/claims";
 import { IssueModel, IssueText } from "../issues/IssueText";
 import { figures, inUnit, quantity } from "../results/display";
 import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
+import { clockAt } from "./clock";
 import {
   components,
   DISTRIBUTIONS,
@@ -576,6 +577,8 @@ function ValueField({
   };
   const title = label ?? labelOf(ctx, setting, required);
   const name = label ?? nameOf(setting);
+  const clock =
+    time && (split !== null || value === undefined) ? clockAt(ctx.component, segments) : null;
   return (
     <Field
       label={title}
@@ -587,6 +590,18 @@ function ValueField({
       <div className="value-row">
         {bound !== null ? (
           <span className="bound mono">= {bound}</span>
+        ) : clock !== null ? (
+          <CommitInput
+            id={id}
+            value={clock.text(shown(value))}
+            placeholder={clock.example}
+            onCommit={(text) => {
+              if (text.trim() !== "") write(ctx, segments, clock.value(text));
+              else if (!required) clear(ctx, segments);
+            }}
+            readOnly={ctx.readOnly}
+            said={said}
+          />
         ) : units !== null && (split !== null || value === undefined) ? (
           <span className="quantity">
             <CommitInput

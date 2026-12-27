@@ -20,7 +20,7 @@
     ],
     "experiment_kind": {
       "new": {
-        "length": "8 h",
+        "length": "24 h",
         "warmup": "0 s",
         "replications": 30
       },

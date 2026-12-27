@@ -3,7 +3,7 @@
 from ithax.model.catalogue import MODEL_METRICS, PROCESS_TYPES
 from ithax.model.domain import Domain, Experiments
 
-_NEW = {"length": "8 h", "warmup": "0 s", "replications": 30}
+_NEW = {"length": "24 h", "warmup": "0 s", "replications": 30}
 
 DOMAIN = Domain(
     name="process",

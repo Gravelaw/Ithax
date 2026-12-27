@@ -131,8 +131,8 @@ def test_spec_1_lists_the_49_schema_and_meaning_codes() -> None:
     #809 adds W208 (a stop that never comes), so there are 50; #887 adds W209 (a scenario
     that changes a parameter no block uses), so there are 51; #627 adds E550 to E553 and W550
     (a routing model that cannot be planned), so there are 56; #810 adds W213 (a pool that can
-    lock the model), so there are 57."""
-    assert len(spec_1_issue_codes()) == 57
+    lock the model), so there are 57; #823 adds W214 (a run of no whole days), so there are 58."""
+    assert len(spec_1_issue_codes()) == 58
     assert ("E175", "meaning") in spec_1_issue_codes()
 
 

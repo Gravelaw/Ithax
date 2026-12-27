@@ -244,6 +244,21 @@ def parameter_dimension(parameter: Parameter) -> Dimension:
     return Dimension.TIME if parameter.unit is None else PHASE_1_UNITS[parameter.unit]
 
 
+def _exact(
+    model: Model, value: Scalar, expects: Expects, case: _Case, dimension: Dimension | None
+) -> Fraction | None:
+    """``value`` in the case, as an exact fraction; ``None`` for a reference with E150 or
+    E152. ``dimension`` is what a quantity is (``_fits``), ``None`` for a number."""
+    if not _fits(model, value, expects, dimension):
+        return None
+    return Fraction(_resolve(model, value, case))
+
+
+def _scalar(value: SettingValue) -> Scalar:
+    assert isinstance(value, int | float | Quantity | ParamRef)
+    return value
+
+
 def _first_by_id(components: Sequence[Component]) -> dict[str, Component]:
     """Components by id; with a repeated id (E110), the first of them."""
     by_id: dict[str, Component] = {}

@@ -19,6 +19,7 @@ import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
+import { clockSpan } from "../canvas/clock";
 import { experimentShown } from "../canvas/ExperimentPicker";
 import {
   ModelScreen,
@@ -394,6 +395,7 @@ function ExperimentForm({
             key={field.key}
             field={field}
             experiment={experiment}
+            clock={field.key === "length" ? clockSpan(model, experiment) : null}
             issues={issuesAt(issues, `${at}/${field.key}`)}
             readOnly={readOnly}
             writes={writes}
@@ -455,12 +457,15 @@ function TimeUnit({ model, issues, readOnly, writes }: Parts) {
 function ExperimentFieldInput({
   field,
   experiment,
+  clock,
   issues,
   readOnly,
   writes,
 }: {
   field: ExperimentField;
   experiment: Experiment;
+  /** What the results cover on the clock, for the run length. */
+  clock: string | null;
   issues: Issue[];
   readOnly: boolean;
   writes: ModelWrites;
@@ -510,6 +515,7 @@ function ExperimentFieldInput({
       <p className="hint" id={hintId}>
         {field.term}
         {field.empty ? `. ${field.empty}` : ""}
+        {clock === null ? "" : `. ${clock}`}
       </p>
       <FieldIssues issues={issues} />
     </div>

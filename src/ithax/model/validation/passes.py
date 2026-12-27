@@ -26,6 +26,7 @@ from ithax.model.validation.program import (
     decision_issues,
     program_issues,
 )
+from ithax.model.validation.run_length import run_length_issues
 from ithax.model.validation.structure import (
     absenteeism_issues,
     connection_issues,
@@ -170,6 +171,7 @@ PASSES: tuple[Pass, ...] = (
     _row(unreachable_issues, _NO_BLOCKS + "; W200 walks connections"),
     _row(load_issues, _NO_BLOCKS + "; W201 reads servers and pools"),
     _row(locking_pool_issues, _NO_BLOCKS + "; W213 reads servers and pools"),
+    _row(run_length_issues, _NO_BLOCKS + "; W214 reads schedules and sources"),
     _row(clipping_issues, _NO_DISTRIBUTIONS + "; W202"),
     _row(failure_capacity_issues, _NO_BLOCKS + "; W203 reads failures"),
     _row(stop_issues, _NO_BLOCKS + "; W208 reads failures"),

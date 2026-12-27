@@ -3578,6 +3578,117 @@
       ]
     },
     {
+      "base": "process",
+      "set": {
+        "/experiments/0/length": "11 h",
+        "/experiments/0/warmup": "1 h",
+        "/components/5/params/shifts/1/capacity": 0
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W214",
+          "severity": "warning",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' gives results over 10 h after its 'warmup', but schedule 'rota' repeats every 8 h: some of its hours count more often than others.",
+          "hint": "Set 'length' to 17 h, so that the results cover every hour of it equally often."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/length": "11 h",
+        "/components/0/params": {
+          "arrival_rate": {
+            "pieces": [
+              {
+                "start": "0 h",
+                "end": "8 h",
+                "rate": "4 1/h"
+              },
+              {
+                "start": "8 h",
+                "end": "24 h",
+                "rate": "8 1/h"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W214",
+          "severity": "warning",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' gives results over 11 h, but the 'arrival_rate' of 'arrivals' repeats every 1 d: some of its hours count more often than others.",
+          "hint": "Set 'length' to 1 d, so that the results cover every hour of it equally often."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/length": "11 h",
+        "/components/5/params/shifts/1/capacity": 0,
+        "/components/0/params": {
+          "arrival_rate": {
+            "period": "10.0001 h",
+            "pieces": [
+              {
+                "start": "0 h",
+                "end": "5 h",
+                "rate": "4 1/h"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W214",
+          "severity": "warning",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' gives results over 11 h, but the 'arrival_rate' of 'arrivals' repeats every 36000.36 s: some of its hours count more often than others.",
+          "hint": "Set 'length' to 72000.72 s to cover whole repeats of it; no length of up to a year does so for everything in the model that repeats."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/experiments/0/length": "1e308 s",
+        "/components/0/params": {
+          "arrival_rate": {
+            "period": "9.5e307 s",
+            "pieces": [
+              {
+                "start": "0 h",
+                "end": "5 h",
+                "rate": "4 1/h"
+              }
+            ]
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W214",
+          "severity": "warning",
+          "component": null,
+          "path": "/experiments/0/length",
+          "message": "The 'length' of experiment 'base' gives results over 1.1574074074074075e+303 d, but the 'arrival_rate' of 'arrivals' repeats every 1.0995370370370369e+303 d: some of its hours count more often than others.",
+          "hint": "Give a 'length' that covers whole repeats of it."
+        }
+      ]
+    },
+    {
       "base": "routing",
       "set": {
         "/components": []

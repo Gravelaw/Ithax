@@ -143,6 +143,9 @@ STATED_WARNINGS = {
     "Features that share capacity benchmark": {"W203"},
     "Crew and breakdowns benchmark": {"W206"},
     "Quantity linked to a yes/no decision benchmark": {"W520"},
+    # Their lengths are those of the published numbers (#823).
+    "Absenteeism benchmark": {"W214"},
+    "Arrival rate to noon, JaamSim's example": {"W214"},
 }
 
 MILESTONE = re.compile(r"^M(\d+)$")

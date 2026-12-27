@@ -182,7 +182,8 @@ test("the panes are reached and left by the keyboard alone", async ({ page, serv
   // The problems, once there are some, from the link beside Run.
   await edit(service, pid, [{ edit: "set_parameter", id: "tills", value: 0 }]);
   await expect(page.locator(".problem-row").first()).toBeVisible();
-  await page.locator("#run-reason").focus();
+  // A link once the check has ended: until then it is plain text, which takes no focus.
+  await page.locator("button#run-reason").focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".problems")).toBeFocused();
 });
