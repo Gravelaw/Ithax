@@ -56,6 +56,17 @@ export interface CreateProject {
   path?: string;
 }
 
+/** One number a template asks for: its sentence, with a "…" for the value, and a model edit
+ * without the value (spec 4 "Template package"; issue 599). */
+export interface TemplateInput {
+  label: string;
+  place:
+    | { edit: "set_parameter"; id: string }
+    | { edit: "set_setting"; id: string; path: string }
+    | { edit: "set_path"; path: string };
+  help?: string;
+}
+
 /** A template's `template.json` (spec 4 "Template package"; AKS-122). */
 export interface Template {
   id: string;
@@ -70,6 +81,8 @@ export interface Template {
   experiment?: string | null;
   /** The measure the template is about, and the sentence that states it, with a "…" for its value. */
   key_measure?: { metric: string; words: string };
+  /** The numbers a user replaces with their own. */
+  inputs?: TemplateInput[];
   /** The template whose lesson follows this one, if any. */
   next?: string | null;
   /** The exercise's change, as spec 3 model edits. */

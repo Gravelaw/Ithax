@@ -11,6 +11,7 @@ export type Screen =
   | "home"
   | "build"
   | "canvas"
+  | "numbers"
   | "data"
   | "experiment"
   | "monitor"
@@ -22,6 +23,7 @@ export type Screen =
 /** Screens that show one project, and so need one. */
 export const PROJECT_SCREENS: readonly Screen[] = [
   "canvas",
+  "numbers",
   "data",
   "experiment",
   "monitor",
@@ -43,6 +45,7 @@ export const SCREEN_WORDS: Readonly<Record<Screen, string>> = {
   home: "Home",
   build: "Build a model",
   canvas: "Model",
+  numbers: "Your numbers",
   data: "Data",
   experiment: "Study",
   monitor: "Runs",
@@ -55,8 +58,9 @@ export const SCREEN_WORDS: Readonly<Record<Screen, string>> = {
 export const HOME: Route = { screen: "home", projectId: null };
 
 /**
- * The Build form (`#/build`, AKS-124) is part of Home, and Help (`#/help`, its open source
- * licences; issue 89) part of Settings; neither is on the rail.
+ * The Build form (`#/build`, AKS-124) is part of Home, a template's numbers (`#/numbers`, issue
+ * 599) of Model, and Help (`#/help`, its open source
+ * licences; issue 89) of Settings; none is on the rail.
  */
 const SCREENS: readonly Screen[] = [
   "home",

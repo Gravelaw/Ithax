@@ -13,10 +13,11 @@ import { ProjectSession, undoSteps } from "../canvas/useSession";
 import { Presence } from "../components/Presence";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { useCurrent } from "../components/useCurrent";
-import { DataScreen } from "../data/DataScreen";
+import { DataScreen, type Filling } from "../data/DataScreen";
 import { ExperimentScreen } from "../experiment/ExperimentScreen";
 import { newLearning, useLearning } from "../learn/LearnContext";
 import { RunMonitor } from "../monitor/RunMonitor";
+import { NumbersScreen } from "../numbers/NumbersScreen";
 import { ResultsScreen } from "../results/ResultsScreen";
 import { BuildForm } from "../screens/BuildForm";
 import { FirstStartNotice } from "../screens/FirstStartNotice";
@@ -58,12 +59,19 @@ export function App({ client }: { client: ApiClient }) {
   const [noticeOpen, setNoticeOpen] = useState(!settings.interface.first_start_seen);
   const [saveProblem, setSaveProblem] = useState<ApiResult<SettingsBody> | null>(null);
   const [project, setProject] = useState<Project | null>(null);
-  // The project the Build form has just made: its Canvas starts on the model's parameters.
+  // The project whose numbers were last shown: its Canvas starts on the model's parameters.
   const [built, setBuilt] = useState<string | null>(null);
   const shown = useRef(route.screen);
   useEffect(() => {
     if (shown.current === "canvas" && route.screen !== "canvas") setBuilt(null);
     shown.current = route.screen;
+  }, [route.screen]);
+  // The setting the Data screen is asked to fill for "Your numbers", and whether the Build form
+  // was told that there is a file for one of them.
+  const [filling, setFilling] = useState<Filling | null>(null);
+  const [hasFile, setHasFile] = useState(false);
+  useEffect(() => {
+    if (route.screen !== "data") setFilling(null);
   }, [route.screen]);
   // The top bar's slot where a screen puts its own tools (the Canvas: save state, undo, Run).
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
@@ -102,7 +110,7 @@ export function App({ client }: { client: ApiClient }) {
    * Every way a project is opened goes through here or `built`, which note the time so
    * Recent projects lists it first (#97; review of pull request 201).
    */
-  const open = async (api: ProjectApi, opened: Project, screen: "canvas" | "data" = "canvas") => {
+  const open = async (api: ProjectApi, opened: Project, screen: "canvas" | "numbers" = "canvas") => {
     removed.current.delete(opened.id);
     setProject(opened);
     go({ screen, projectId: opened.id });
@@ -223,10 +231,9 @@ export function App({ client }: { client: ApiClient }) {
                 client={client}
                 run={run}
                 onCreated={(api, made, data) => {
-                  // A project the Build form made: the Data screen with data, else the Canvas.
                   exitLesson();
-                  setBuilt(made.id);
-                  return open(api, made, data ? "data" : "canvas");
+                  setHasFile(data);
+                  return open(api, made, "numbers");
                 }}
                 onBack={() => go(HOME)}
               />
@@ -240,8 +247,32 @@ export function App({ client }: { client: ApiClient }) {
                 showsModel={shownProject !== null && shownProject.id === built}
               />
             ) : null}
+            {route.screen === "numbers" ? (
+              <NumbersScreen
+                client={client}
+                project={shownProject}
+                toolbar={tools}
+                onGo={(next) => {
+                  if (next.screen === "canvas") setBuilt(next.projectId);
+                  go(next);
+                }}
+                hasFile={hasFile}
+                onFill={(next) => {
+                  setHasFile(false);
+                  if (next === null || shownProject === null) return;
+                  setFilling(next);
+                  go({ screen: "data", projectId: shownProject.id });
+                }}
+              />
+            ) : null}
             {route.screen === "data" ? (
-              <DataScreen client={client} project={shownProject} toolbar={tools} onGo={go} />
+              <DataScreen
+                client={client}
+                project={shownProject}
+                toolbar={tools}
+                onGo={go}
+                filling={filling}
+              />
             ) : null}
             {route.screen === "experiment" ? (
               <ExperimentScreen client={client} project={shownProject} toolbar={tools} onGo={go} />

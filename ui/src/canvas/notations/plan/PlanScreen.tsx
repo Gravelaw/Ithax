@@ -20,6 +20,7 @@ import type { Route } from "../../../app/router";
 import { useLessonFor } from "../../../learn/LearnContext";
 import { stepAt } from "../../../learn/lesson";
 import { StepCard } from "../../../learn/StepCard";
+import { NumbersLink } from "../../../numbers/NumbersLink";
 import { LastAnswerCard } from "../../AnswerCard";
 import { hasExpression } from "../../expression";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../../frame";
@@ -204,6 +205,7 @@ export function PlanScreen({
     >
       <RunButton state={state} onRun={run} />
       <RunOptions model={model} where={where} />
+      <NumbersLink {...{ client, project, model, onGo }} />
     </ModelTools>
   );
 

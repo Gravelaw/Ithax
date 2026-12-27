@@ -59,6 +59,7 @@ import { runsText } from "../../experiment/runCount";
 import { useLessonFor } from "../../learn/LearnContext";
 import { stepAt, stepsOf } from "../../learn/lesson";
 import { StepCard } from "../../learn/StepCard";
+import { NumbersLink } from "../../numbers/NumbersLink";
 import { expanded, limitsOf } from "../../panes/sizes";
 import { scenariosOf } from "../../results/summary";
 import { useSettings } from "../../settings/SettingsContext";
@@ -1218,6 +1219,7 @@ export function GraphCanvas({
       <RunOptions {...choice}>
         {graph.Tools === undefined ? null : <graph.Tools {...{ model, readOnly, busy, send }} />}
       </RunOptions>
+      <NumbersLink {...{ client, project, model, onGo }} />
     </ModelTools>
   );
 
