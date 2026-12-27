@@ -171,9 +171,9 @@ export function FleetScreen({
           <NextRun model={model} where={where} />
         </>
       )}
+      link={<NumbersLink {...{ client, project, model, onGo }} />}
       tools={({ state: now }) => (
         <>
-          <NumbersLink {...{ client, project, model, onGo }} />
           <RunButton state={now} onRun={run} />
           <RunOptions model={model} where={where} />
         </>

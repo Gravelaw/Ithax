@@ -251,7 +251,7 @@ How the AKS-139 templates read the blocks (each a proposed default, owner to con
 ### Build mode
 
 Build mode is a fixed form, not a conversation.
-Step 1 asks "What do you want to find out?" with answers and the template each opens: how long will people or items wait (Coffee shop); where is the bottleneck (Three-machine line); how much does downtime cost (Machine breakdowns); how many staff or machines do I need (How many machines); how much stock should I hold (Inventory reorder point); what mix, plan or rota is best (Product mix, Transport plan or Staff rota by a second question).
+Step 1 asks "What do you want to find out?" with answers and the template each opens: how long will people or items wait (Coffee shop); where is the bottleneck (Three-machine line); how much does downtime cost (Machine breakdowns); how many staff or machines do I need (How many machines); how much stock should I hold (Inventory reorder point); what mix, plan or rota is best (Product mix, Transport plan, Staff rota or A day of deliveries by a second question).
 Step 2 asks "Do you have data?": "Yes, import a file" or "No, I will estimate".
 Build mode never requires a data file.
 Both answers of step 2 lead to the project's "Your numbers" sheet (below; #599, M21c).
