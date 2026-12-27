@@ -175,10 +175,12 @@ export function StepCard({
   const reason = missing ?? blocked?.reason ?? null;
   const answered = first?.body != null;
   // An answer of the lesson's own model is not run for again, which could only lose it. One of
-  // another version is, once the model shown is no longer that version.
+  // another version is, once the model shown is no longer that version, unless it has the
+  // exercise's change: that run would be no "before".
   const isBefore =
     isRunIt &&
-    (!answered || (learning.firstModel !== null && isOwnVersion(learning.firstModel, model)));
+    (!answered ||
+      (!made && learning.firstModel !== null && isOwnVersion(learning.firstModel, model)));
   const waits = isRunIt && !answered ? RUN_FIRST : null;
   const next = useRef<HTMLButtonElement>(null);
   // The button that ran the model goes when the answer comes; the focus goes on to Next.
