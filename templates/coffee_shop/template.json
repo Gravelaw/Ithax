@@ -7,6 +7,11 @@
   "minutes": 7,
   "experiment": "base",
   "key_measure": {"metric": "till.wait.mean", "words": "Customers wait … on average."},
+  "inputs": [
+    {"label": "A customer arrives every …", "place": {"edit": "set_setting", "id": "arrivals", "path": "/interarrival"}, "help": "On average. Count the customers of a usual hour: 30 an hour is one every 2 minutes."},
+    {"label": "Serving one customer takes …", "place": {"edit": "set_setting", "id": "till", "path": "/service"}, "help": "On average, from the start of the order to the end of the payment."},
+    {"label": "… tills are open", "place": {"edit": "set_parameter", "id": "tills"}}
+  ],
   "next": "how_many_machines",
   "origin": "Written for this project: spec 1's example model (examples/coffee_shop.json), with answers from the M/M/1 queue, Little's law and Erlang C (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",

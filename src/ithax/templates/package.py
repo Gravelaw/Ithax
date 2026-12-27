@@ -24,13 +24,14 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_adapters, installed_engines
 from ithax.model.catalogue import BlockType, component_metrics
 from ithax.model.domain import domains, solved_once
-from ithax.model.edits import apply_edits, parse_pointer
+from ithax.model.edits import apply_edits
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading import load_document, load_text
 from ithax.model.model import Model
 from ithax.model.validation import IDENTIFIER_PATTERN
 from ithax.strict_json import read_json, whole_in
 from ithax.templates.expected import ExpectedRow, Run, read_rows
+from ithax.templates.inputs import BLANK, holds, input_problems
 from ithax.templates.lesson import Lesson, parse_lesson
 
 __all__ = [
@@ -68,6 +69,7 @@ TEMPLATE_KEYS = (
     "minutes",
     "experiment",
     "key_measure",
+    "inputs",
     "next",
     "origin",
     "licence",
@@ -76,10 +78,6 @@ TEMPLATE_KEYS = (
 #: Spec 4 "Template library", the "For" column.
 AUDIENCES = ("Students", "Business", "Both")
 MAX_MINUTES = 120
-
-#: Stands for the value in the words of a key measure, once (spec 4 "Template package"); the
-#: findings' ``BLANK``, a layer that this one does not read.
-BLANK = "\N{HORIZONTAL ELLIPSIS}"
 
 #: What ``_Loader.json`` returns for a file it could not read, whose issue is recorded:
 #: distinct from a file that holds JSON ``null``.
@@ -415,6 +413,12 @@ class _Loader:
                 "Name a metric as summary.json reports it, such as 'till.wait.mean'.",
             )
 
+    def inputs(self, document: Mapping[str, Any], template: Mapping[str, Any]) -> None:
+        """Whether each input names a number that the model holds (#599)."""
+        types = installed_types(document["domain"], self.adapters)
+        for path, message, hint in input_problems(template["inputs"], document, types):
+            self.issue(pointer(TEMPLATE_FILE, "inputs") + path, message, hint)
+
     def exercise(self, document: Mapping[str, Any], edits: Sequence[Any]) -> dict[str, Any] | None:
         where = pointer(TEMPLATE_FILE, "exercise", "edits")
         outcome = apply_edits(document, edits, installed_types(document["domain"], self.adapters))
@@ -442,7 +446,7 @@ class _Loader:
     # --- lesson.md ------------------------------------------------------------------
 
     def lesson(
-        self, title: object, names: frozenset[str] | None, document: object
+        self, title: object, names: frozenset[str] | None, document: Mapping[str, Any] | None
     ) -> tuple[str, Lesson] | None:
         raw = self.read(LESSON_FILE)
         if raw is None:
@@ -464,7 +468,7 @@ class _Loader:
                 f"The lesson's title '{lesson.title}' is not template.json's '{title}'.",
                 "Give the lesson the template's title.",
             )
-        if names is not None:
+        if names is not None and document is not None:
             for index, component in enumerate(lesson.components):
                 if component not in names:
                     self.issue(
@@ -475,7 +479,11 @@ class _Loader:
                         "variable, a constraint or 'objective').",
                     )
             for index, step in enumerate(lesson.all_steps):
-                if step.setting is not None and not _holds(document, step.component, step.setting):
+                if (
+                    document is not None
+                    and step.setting is not None
+                    and not holds(document, step.component, step.setting)
+                ):
                     self.issue(
                         pointer(LESSON_FILE, "steps", index),
                         f"Step {index + 1} is about the setting '{step.setting}' of "
@@ -622,24 +630,6 @@ def key_measure(root: Path, tid: str, model: Model) -> tuple[str, str] | None:
     return metric, words
 
 
-def _holds(document: object, component: str, path: str) -> bool:
-    """Whether the component of the model file holds a setting at the ``set_setting`` path."""
-    listed = document.get("components") if isinstance(document, dict) else None
-    segments = parse_pointer(path)
-    found = next((item for item in listed or () if item["id"] == component), None)
-    if found is None or not segments:
-        return False
-    value = found.get("params")
-    for segment in segments:
-        if isinstance(value, dict) and segment in value and segment != "$param":
-            value = value[segment]
-        elif isinstance(value, list) and segment in map(str, range(len(value))):
-            value = value[int(segment)]
-        else:
-            return False
-    return True
-
-
 def _names(model: Model) -> frozenset[str]:
     """What a lesson step may highlight: a component, or for an optimization model a
     variable, a constraint or ``objective``, by its declared id (``ship``) or, for an
@@ -691,6 +681,7 @@ def load_package(
         loader.runnable(model, template["experiment"])
         runs = len(loader.issues) == found
         loader.measured(model, template)
+        loader.inputs(document, template)
         exercise_model = loader.exercise(document, template["exercise"]["edits"])
         if exercise_model is not None and runs:
             # A problem the template's model already has is reported once, there.

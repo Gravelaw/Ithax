@@ -8,7 +8,7 @@ import pytest
 from findings_support import FIXTURES, read_run
 
 from ithax.findings import BLANK, Finding, KeyMeasure, Thresholds, find
-from ithax.templates import package
+from ithax.templates import inputs
 
 WAIT = KeyMeasure("till.wait.mean", f"Customers wait {BLANK} on average.")
 
@@ -18,7 +18,7 @@ def said(found: list[Finding], rule: str) -> list[str]:
 
 
 def test_a_key_measure_has_one_mark_for_its_value() -> None:
-    assert package.BLANK == BLANK
+    assert inputs.BLANK == BLANK
 
 
 @pytest.mark.parametrize("name", sorted(path.stem for path in FIXTURES.glob("*.json")))

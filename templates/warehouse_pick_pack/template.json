@@ -7,6 +7,13 @@
   "minutes": 11,
   "experiment": "base",
   "key_measure": {"metric": "dispatch.cycle_time.mean", "words": "An order takes … from arrival to dispatch on average."},
+  "inputs": [
+    {"label": "An order arrives every …", "place": {"edit": "set_setting", "id": "orders", "path": "/interarrival"}, "help": "On average, over the whole day and night."},
+    {"label": "A cart takes … orders", "place": {"edit": "set_setting", "id": "carts", "path": "/size"}},
+    {"label": "Picking one cart takes …", "place": {"edit": "set_setting", "id": "pickers", "path": "/service"}, "help": "On average, for one picker."},
+    {"label": "Wheeling a cart to packing takes …", "place": {"edit": "set_setting", "id": "to_packing", "path": "/time"}},
+    {"label": "Packing one order takes …", "place": {"edit": "set_setting", "id": "packer", "path": "/service"}, "help": "On average. How many pickers work, and when, is set in the model's shifts."}
+  ],
   "next": null,
   "origin": "Written for this project: a pick-and-pack warehouse with carts of five orders and day and night shifts, a new model rather than an extension of examples/warehouse.json; answers from the batch wait (n - 1)/(2 lambda), the shift table and flow conservation (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",

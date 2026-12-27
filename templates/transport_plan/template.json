@@ -12,6 +12,11 @@
   "minutes": 8,
   "experiment": null,
   "key_measure": {"metric": "objective", "words": "The plan costs £…."},
+  "inputs": [
+    {"label": "The north depot has … crates", "place": {"edit": "set_path", "path": "/tables/supply/values/north"}},
+    {"label": "The centre depot has … crates", "place": {"edit": "set_path", "path": "/tables/supply/values/centre"}},
+    {"label": "The south depot has … crates", "place": {"edit": "set_path", "path": "/tables/supply/values/south"}, "help": "The customers' orders and the cost of each route are tables of the model."}
+  ],
   "next": "staff_rota",
   "origin": "Written for this project: spec 2's transport example (benchmarks/transport), with its optimum proved by LP duality (docs/research/spec-4-template-sources.md); PuLP's MIT-licensed beer distribution problem was the fallback and is not used.",
   "licence": "AGPL-3.0-only",

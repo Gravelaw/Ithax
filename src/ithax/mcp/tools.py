@@ -308,8 +308,12 @@ LIST_TEMPLATES = ToolSpec(
         "List the ready-made templates a new project can start from (GET /v1/templates). "
         "Returns an array of every installed template's template.json, in id order, each "
         "with id, title, summary, audience, concepts, minutes, experiment (the experiment "
-        "its lesson runs; null for an optimization model), origin, licence and exercise, "
-        "and the domain of its model. "
+        "its lesson runs; null for an optimization model), inputs, origin, licence and "
+        "exercise, and the domain of its model. "
+        "inputs are the few numbers to ask the user for: each label is a sentence with … "
+        "where the number goes, and each place is an edit without its value. To set one, "
+        "add the value and send it with edit_model; get_model shows what is there now and "
+        "its form (a distribution is sent whole, the unit within its number). "
         "Start a project from one with create_model and its id as template_id. An empty "
         "array means no template is installed."
     ),
@@ -318,7 +322,9 @@ LIST_TEMPLATES = ToolSpec(
     example_result=(
         '[{"id": "coffee_shop", "title": "Coffee shop queue", "summary": "Customers arrive '
         'at random at a coffee shop with one till. ...", "audience": "Students", "concepts": '
-        '["arrivals", "service", "waiting", ...], "minutes": 15, "experiment": "base", ...}, '
+        '["arrivals", "service", "waiting", ...], "minutes": 7, "experiment": "base", '
+        '"inputs": [{"label": "Serving one customer takes …", "place": {"edit": '
+        '"set_setting", "id": "till", "path": "/service"}, "help": "..."}, ...], ...}, '
         '{"id": "machine_breakdowns", ...}, {"id": "three_machine_line", ...}]'
     ),
     calls=_get("/v1/templates"),

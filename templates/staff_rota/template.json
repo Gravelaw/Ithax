@@ -12,6 +12,12 @@
   "minutes": 7,
   "experiment": null,
   "key_measure": {"metric": "objective", "words": "The plan covers the week with … staff."},
+  "inputs": [
+    {"label": "On Monday … people are needed", "place": {"edit": "set_path", "path": "/tables/need/values/mon"}},
+    {"label": "On Friday … people are needed", "place": {"edit": "set_path", "path": "/tables/need/values/fri"}},
+    {"label": "On Saturday … people are needed", "place": {"edit": "set_path", "path": "/tables/need/values/sat"}},
+    {"label": "On Sunday … people are needed", "place": {"edit": "set_path", "path": "/tables/need/values/sun"}, "help": "The other days are in the model, in the table of what each day needs."}
+  ],
   "next": null,
   "origin": "Written for this project: the classic five-days-on, two-off pattern problem (the idea only, as in Winston's post office example; none of its numbers or wording), with its optimum proved by a counting bound and a rota that meets it (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",

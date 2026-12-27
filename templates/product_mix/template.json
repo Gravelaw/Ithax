@@ -13,6 +13,12 @@
   "minutes": 8,
   "experiment": null,
   "key_measure": {"metric": "objective", "words": "The plan earns £… a week."},
+  "inputs": [
+    {"label": "A chair earns £…", "place": {"edit": "set_path", "path": "/objective/linear/chairs"}, "help": "Its price less what it costs to make."},
+    {"label": "A table earns £…", "place": {"edit": "set_path", "path": "/objective/linear/tables"}, "help": "Its price less what it costs to make."},
+    {"label": "There are … units of wood a week", "place": {"edit": "set_path", "path": "/constraints/0/rhs"}},
+    {"label": "There are … hours of labour a week", "place": {"edit": "set_path", "path": "/constraints/1/rhs"}}
+  ],
   "next": "transport_plan",
   "origin": "Written for this project: spec 2's product mix (benchmarks/product_mix), written by the review council; the idea of a two-product linear programme is the textbook prototype (Hillier and Lieberman), but no number or wording of theirs is used (docs/research/spec-4-template-sources.md).",
   "licence": "AGPL-3.0-only",
