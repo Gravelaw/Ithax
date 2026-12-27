@@ -120,7 +120,7 @@ PyVRP takes whole numbers only.
 - The model's parameters are under the rows, for the cells that take one.
 - Of two parts with one name, only the first can be changed until it is renamed. A part whose type is mistyped is listed with its problem, to be removed.
 - When a place has a table of distances or times, a note says which and a column counts the ways given. The tables themselves are changed in the model file or by an assistant.
-- A new stop has no place until the user gives one: its East and North say "To fill in", and Run waits for them. While a depot, a stop or a vehicle is lacking Run says which to add, a missing depot at once and the others when every setting is given (spec 3 "To fill in"). A new vehicle starts at the first depot.
+- A new stop has no place until the user gives one: its East and North say "To fill in", and Run waits for them. While a depot, a stop or a vehicle is lacking Run says which to add: first the depot, when a vehicle has none to start at, and the others once every vehicle has its start (spec 3 "To fill in"). A new vehicle starts at the first depot.
 
 **Results** shows, under the headline and the findings:
 
@@ -156,7 +156,7 @@ Measured on 2026-12-26 with ten seeds each, four at once on 4 cores: X-n101-k25 
 - [x] (M33) The same seed gives the same plan when the search ends by steps; a cancel ends it. Evidence: `test_the_same_seed_gives_the_same_plan`, `test_a_search_ends_when_it_is_cancelled_or_out_of_time`.
 - [x] (M33) A `routing` model loads, checks, edits and runs, and every refused model gives an issue with its place. Evidence: `tests/model/test_routing.py`, `tests/engines/routing/test_pyvrp_adapter.py`.
 - [x] (M33) The API and the MCP tool give the same answer, by a parity test. Evidence: `test_a_routing_model_answers_the_same_through_the_api_and_through_mcp`.
-- [x] (M33) Results show the route plot and its table; both work with a keyboard and a screen reader. Evidence: `ui/e2e/routes.spec.ts`, `ui/e2e/deliveries.spec.ts`.
+- [x] (M33) Results show the route plot and its table; both work with a keyboard and a screen reader. Evidence: `ui/e2e/routes.spec.ts`; the plot is a picture with a name, and the keyboard's way to what it shows is the two tables.
 - [x] (M33) One template with a lesson and an expected answer. Evidence: `tests/templates/test_delivery_day.py`, `ui/e2e/deliveries.spec.ts`.
 - [x] (M33) Nothing is fetched: a run passes with the network off. Evidence: `test_a_routing_plan_is_made_with_outbound_network_blocked`.
 

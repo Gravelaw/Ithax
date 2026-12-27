@@ -57,7 +57,7 @@ export function ofRouting(said: Said): Words | null {
 }
 
 /** Whether a vehicle has no start because there is no depot to choose. The service says that a depot
- * is lacking (E550) only once every setting is given. */
+ * is lacking (E550) only once every vehicle has its start. */
 function waitsForDepot({ code, path }: Issue, model: Model | null): boolean {
   const [list, index, part, setting, ...rest] = partsOf(path);
   if (code !== "E122" || list !== "components" || part !== "params") return false;

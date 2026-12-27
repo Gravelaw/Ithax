@@ -8,8 +8,8 @@ machine: about 0.5 s. One drain is so short that the same code took 0.35 to 0.78
 (2026-12-25), so the nightly run compares the median of five.
 
 A full garbage collection in a drain also walks what every other test of the process loaded,
-which doubled the time of two or three drains of the five (2026-12-27, #1096), so the drains run
-with those objects set aside."""
+which doubled the time of some of the five drains, at times three (2026-12-27, #1096), so the
+drains run with those objects set aside."""
 
 import gc
 import json

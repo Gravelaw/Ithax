@@ -150,6 +150,8 @@ def test_a_routing_plan_is_made_with_outbound_network_blocked(
     run = f"/v1/runs/{started.json()['run_id']}"
     wait_until(lambda: client.get(run).json()["state"] in ("done", "failed", "cancelled"))
     assert client.get(run).json()["state"] == "done", client.get(run).json()
+    summary = client.get(f"{run}/summary").json()["summary"]
+    assert summary["status"] == "feasible", summary
     client.close()
     no_process_tried_the_network(offline_service, guard_folder)
 
