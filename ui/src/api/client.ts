@@ -25,6 +25,7 @@ import type {
   Edit,
   Engine,
   ErrorBody,
+  ExportContents,
   FileColumns,
   FitBody,
   ImportedFile,
@@ -571,6 +572,11 @@ export class ApiClient {
     return this.download(
       `/v1/runs/${encodeURIComponent(rid)}/tables/${encodeURIComponent(name)}?format=csv`,
     );
+  }
+
+  /** What the project's zip would hold besides its model (issue 825). */
+  exportContents(pid: string): Promise<ApiResult<ExportContents>> {
+    return this.request("GET", `/v1/projects/${encodeURIComponent(pid)}/export/contents`);
   }
 
   /** `GET .../export`: the project folder as a zip (AKS-138). */

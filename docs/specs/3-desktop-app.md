@@ -117,7 +117,7 @@ How Home leads to the two modes (AKS-124, owner to confirm; the behaviour of eac
   "New empty project" and "Open a project" stay in both modes.
   "Open a project" takes the zip that "Export project" made, or the full path of a project's folder (#825).
   A copy of a project in the list is asked about in the same dialog: "Open it as a separate copy", or "Put it in the place of the one in the list", with what becomes of the other.
-  "Export project", from a project's row on Home and from Results, first says what the zip holds: the imported files by name and the number of past runs, each with a tick box, both ticked.
+  "Export project", from a project's row on Home and from Results, first says what the zip holds, as `GET .../export/contents` finds it: the data files by name and the number of past runs, each with a tick box, both ticked, and by name any other file in the project's folder.
   With the data left out and the runs kept, it says that a past run holds the columns that it used.
   "New empty project" offers each domain the Canvas draws.
   Recent projects lists the newest used first, by the later of `opened` and `edited` (those with neither after, newest registered first), each with when it was last edited and last opened ("Edited 13 Nov 2026, 09:30 · last opened 10 Nov 2026, 10:00"), or, for a project neither edited nor opened since it was made, when it was made, a rename in place and "Remove from the list", which keeps the folder (#97); opening one notes the time.

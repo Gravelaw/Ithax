@@ -48,10 +48,23 @@ export interface ChangeProject {
   lesson_step?: number | null;
 }
 
-/** `POST /v1/projects`. */
 /** What a copy of a registered project is opened as (issue 825). */
 export type CopyWay = "copy" | "replace";
 
+/** One part of what an export holds: how many files, and the first of their names. */
+export interface NamedFiles {
+  count: number;
+  names: string[];
+}
+
+/** `GET /v1/projects/{pid}/export/contents` (issue 825). */
+export interface ExportContents {
+  data: NamedFiles;
+  runs: number;
+  other: NamedFiles;
+}
+
+/** `POST /v1/projects`. */
 export interface CreateProject {
   name: string;
   domain?: string;

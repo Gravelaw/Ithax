@@ -13,12 +13,12 @@ vi.mock("../results/save", async (original) => ({
 }));
 
 const PROJECT = { id: "p1", name: "Clinic", available: true, path: "/p" } as Project;
-const files = (...names: string[]) => names.map((name) => ({ name }));
+const files = (...names: string[]) => ({ count: names.length, names });
+const CONTENTS = "GET /v1/projects/p1/export/contents";
 
-function show(data: unknown, runs: unknown) {
+function show(data: unknown, runs: number, other = files()) {
   const fake = new FakeService()
-    .answer("GET /v1/projects/p1/data", data)
-    .answer("GET /v1/projects/p1/runs", runs)
+    .answer(CONTENTS, { data, runs, other })
     .answer("GET /v1/projects/p1/export", {});
   const onClose = vi.fn();
   render(<ExportProjectDialog client={fake.client()} project={PROJECT} onClose={onClose} />);
@@ -28,15 +28,15 @@ function show(data: unknown, runs: unknown) {
 afterEach(() => saved.splice(0));
 
 describe("Export project", () => {
-  it("names the imported files and counts the runs that have ended", async () => {
-    const runs = [{ state: "done" }, { state: "failed" }, { state: "running" }];
-    show(files("a.csv", "b.csv", "c.csv", "d.csv"), runs);
+  it("names the data files and the others, and counts the runs", async () => {
+    show(files("a.csv", "b.csv", "c.csv", "d.csv"), 2, files("staff.xlsx"));
+    expect(await screen.findByText(/which are sent as well: staff\.xlsx\./)).toBeInTheDocument();
     expect(await screen.findByText("a.csv, b.csv, c.csv and 1 more")).toBeInTheDocument();
     expect(await screen.findByText("2 runs, with the results")).toBeInTheDocument();
   });
 
   it("offers nothing that the project does not have", async () => {
-    const { user, fake, onClose } = show([], []);
+    const { user, fake, onClose } = show(files(), 0);
     expect(screen.getByText(/holds the model\./)).toBeInTheDocument();
     const make = screen.getByRole("button", { name: "Export" });
     await waitFor(() => expect(make).not.toHaveAttribute("aria-disabled"));
@@ -49,8 +49,8 @@ describe("Export project", () => {
   });
 
   it("leaves out what is not ticked, and says that the runs hold data", async () => {
-    const { user, fake } = show(files("patients.csv"), [{ state: "done" }]);
-    await user.click(await screen.findByRole("checkbox", { name: /Imported data/ }));
+    const { user, fake } = show(files("patients.csv"), 1);
+    await user.click(await screen.findByRole("checkbox", { name: /Data files/ }));
     expect(screen.getByText(/Each past run still holds the columns/)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Past runs/ }));
     expect(screen.queryByText(/Each past run still holds the columns/)).toBeNull();
@@ -59,16 +59,15 @@ describe("Export project", () => {
     expect(fake.requests.at(-1)?.search).toBe("?data=false&runs=false");
   });
 
-  it("offers both, without a number, when the service cannot say what there is", async () => {
-    const fake = new FakeService()
-      .answer("GET /v1/projects/p1/data", errorBody("E187", "It failed."), 500)
-      .answer("GET /v1/projects/p1/runs", errorBody("E187", "It failed."), 500);
+  it("offers both and says so when the service cannot say what there is", async () => {
+    const fake = new FakeService().answer(CONTENTS, errorBody("E187", "It failed."), 500);
     render(<ExportProjectDialog client={fake.client()} project={PROJECT} onClose={vi.fn()} />);
     expect(await screen.findAllByRole("checkbox", { checked: true })).toHaveLength(2);
+    expect(screen.getByText(/could not list what is in/)).toBeInTheDocument();
   });
 
   it("stays open with the reason when the project cannot be exported", async () => {
-    const { user, fake, onClose } = show([], []);
+    const { user, fake, onClose } = show(files(), 0);
     fake.answer("GET /v1/projects/p1/export", errorBody("E186", "It cannot be read."), 400);
     const make = screen.getByRole("button", { name: "Export" });
     await waitFor(() => expect(make).not.toHaveAttribute("aria-disabled"));

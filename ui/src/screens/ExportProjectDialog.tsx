@@ -1,25 +1,23 @@
 /**
  * "Export project" (issue 825; spec 3 `GET /v1/projects/{pid}/export`): says what the zip holds
- * before it is made, and lets the imported data and the past runs be left out, since either may
- * be about people. Opened from Home, for any project, and from Results.
+ * before it is made, as the service finds it in the project's folder, and lets the data and the
+ * past runs be left out, since either may be about people. What else is there is named. Opened from Home, for any project, and from Results.
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import { type DataFile, FINAL_STATES, type Project, type Run } from "../api/types";
+import type { ExportContents, NamedFiles, Project } from "../api/types";
 import { plural } from "../components/counts";
 import { Dialog } from "../components/Dialog";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
 import { fileName, saveFile } from "../results/save";
 
-const hasEnded = ({ state }: Run) => FINAL_STATES.includes(state);
-
 /** The files named in the dialog; more are counted. */
 const NAMED = 3;
 
-function filesText(files: readonly DataFile[]): string {
-  const named = files.slice(0, NAMED).map(({ name }) => name);
-  const more = files.length - named.length;
+function filesText({ count, names }: NamedFiles): string {
+  const named = names.slice(0, NAMED);
+  const more = count - named.length;
   return more > 0 ? `${named.join(", ")} and ${plural(more, "more", "more")}` : named.join(", ");
 }
 
@@ -33,8 +31,7 @@ export function ExportProjectDialog({
   onClose: () => void;
 }) {
   // `undefined` until the service has answered, `null` when it could not say.
-  const [files, setFiles] = useState<readonly DataFile[] | null>();
-  const [runs, setRuns] = useState<number | null>();
+  const [contents, setContents] = useState<ExportContents | null>();
   const [withData, setWithData] = useState(true);
   const [withRuns, setWithRuns] = useState(true);
   const [problem, setProblem] = useState<ApiResult<unknown> | null>(null);
@@ -44,19 +41,15 @@ export function ExportProjectDialog({
 
   useEffect(() => {
     let open = true;
-    void client.listData(project.id).then((listed) => {
-      if (open) setFiles(listed.kind === "ok" ? listed.data : null);
-    });
-    void client.listRuns(project.id).then((listed) => {
-      const ended = listed.kind !== "ok" ? null : listed.data.filter(hasEnded).length;
-      if (open) setRuns(ended);
+    void client.exportContents(project.id).then((read) => {
+      if (open) setContents(read.kind === "ok" ? read.data : null);
     });
     return () => {
       open = false;
     };
   }, [client, project.id]);
 
-  const isRead = files !== undefined && runs !== undefined;
+  const isRead = contents !== undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!isRead) return;
@@ -74,8 +67,8 @@ export function ExportProjectDialog({
     );
   };
 
-  const hasData = isRead && (files === null || files.length > 0);
-  const hasRuns = isRead && (runs === null || runs > 0);
+  const hasData = isRead && (contents === null || contents.data.count > 0);
+  const hasRuns = isRead && (contents === null || contents.runs > 0);
   return (
     <Dialog
       labelledBy="export-project-heading"
@@ -100,8 +93,8 @@ export function ExportProjectDialog({
                 onChange={(event) => setWithData(event.target.checked)}
               />
               <span>
-                <strong>Imported data</strong>
-                <span className="hint">{files === null ? "" : filesText(files)}</span>
+                <strong>Data files</strong>
+                <span className="hint">{contents ? filesText(contents.data) : ""}</span>
               </span>
             </label>
           ) : null}
@@ -115,12 +108,24 @@ export function ExportProjectDialog({
               <span>
                 <strong>Past runs</strong>
                 <span className="hint">
-                  {runs === null ? "" : `${plural(runs, "run")}, with the results`}
+                  {contents ? `${plural(contents.runs, "run")}, with the results` : ""}
                 </span>
               </span>
             </label>
           ) : null}
         </div>
+        {contents === null ? (
+          <p className="hint">
+            The service could not list what is in the project's folder. Whatever else is in it is
+            sent too.
+          </p>
+        ) : null}
+        {contents && contents.other.count > 0 ? (
+          <p>
+            The project's folder holds other files too, which are sent as well:{" "}
+            {filesText(contents.other)}.
+          </p>
+        ) : null}
         {hasData && !withData ? (
           <p className="hint" role="status">
             {hasRuns && withRuns

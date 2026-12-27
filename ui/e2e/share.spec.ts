@@ -46,7 +46,7 @@ test("a project is exported without its data, and its zip opens as a copy or in 
   const exporting = page.getByRole("dialog", { name: "Export project" });
   await expect(exporting).toContainText("patients.csv");
   await meetsWcag(page, "Export project");
-  await exporting.getByRole("checkbox", { name: /Imported data/ }).uncheck();
+  await exporting.getByRole("checkbox", { name: /Data files/ }).uncheck();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     exporting.getByRole("button", { name: "Export" }).click(),
