@@ -3,19 +3,16 @@
  */
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { TablePart, TableRow } from "../api/types";
+import type { Summary, TablePart, TableRow } from "../api/types";
 import { Chart } from "../charts/Chart";
 import { useRowLight } from "../charts/RowLight";
-import { counted } from "../components/counts";
 import { ServiceProblem } from "../components/ServiceProblem";
 import { Waiting } from "../components/Waiting";
-import { overTime, overTimeOption, timeseriesMetrics } from "./charts";
+import { type OverTime, overTime, overTimeOption, timeseriesMetrics } from "./charts";
 import { figures, metricWords } from "./display";
 import { ShowAsTable } from "./ShowAsTable";
+import { linePoints, timesCaption } from "./states";
 
-/** The most points of a line, and the most rows asked for at once. */
-const LINE_POINTS = 400;
-const LINE_ROWS = 1_000_000;
 /** How long a choice rests before its values are read, as the arrow keys pass many. */
 const SETTLED_MS = 200;
 
@@ -25,12 +22,6 @@ function namesPart(replications: readonly TableRow[] | null): TablePart {
   return typeof first === "number" ? { points: 1, replication: first } : { points: 1 };
 }
 
-/** How many points of each repeat run's line are asked for: fewer when there are many runs. */
-export function linePoints(replications: readonly TableRow[] | null): number {
-  const runs = new Set(replications?.map((row) => `${row.replication} ${row.scenario}`));
-  return Math.max(2, Math.min(LINE_POINTS, Math.floor(LINE_ROWS / Math.max(1, runs.size))));
-}
-
 /**
  * The values over time, read apart from the rest of the screen (issue 606): first their names,
  * then the rows of the one that is shown, so that a long run's table is never read whole.
@@ -38,11 +29,13 @@ export function linePoints(replications: readonly TableRow[] | null): number {
 export function OverTimeValues({
   client,
   rid,
+  summary,
   replications,
   isReady,
 }: {
   client: ApiClient;
   rid: string;
+  summary: Summary;
   replications: readonly TableRow[] | null;
   /** Whether `replications` were read, or refused: they tell which values to ask for. */
   isReady: boolean;
@@ -53,7 +46,7 @@ export function OverTimeValues({
   const [refused, setRefused] = useState<ApiResult<TableRow[]> | null>(null);
   const metrics = useMemo(() => timeseriesMetrics(dataOf(names) ?? []), [names]);
   const metric = metrics.includes(picked) ? picked : (metrics[0] ?? "");
-  const points = useMemo(() => linePoints(replications), [replications]);
+  const points = useMemo(() => linePoints(summary, replications), [summary, replications]);
   const missing = metric !== "" && read[metric] === undefined && refused === null;
 
   useEffect(() => {
@@ -129,13 +122,16 @@ function dataOf(result: ApiResult<TableRow[]> | null): TableRow[] | null {
 }
 
 /** Why nothing was read, which may pass, as when other files are being read. */
-function Refused({
+export function Refused({
   result,
   onAgain,
   again,
+  what,
 }: {
-  result: ApiResult<TableRow[]>;
+  result: ApiResult<unknown>;
   onAgain: () => void;
+  /** Which values, where the page has another button that reads some. */
+  what?: string;
   again?: RefObject<HTMLButtonElement | null>;
 }) {
   return (
@@ -143,6 +139,7 @@ function Refused({
       <ServiceProblem result={result} />
       <button ref={again} type="button" className="secondary" onClick={onAgain}>
         Read the values again
+        {what === undefined ? null : <span className="visually-hidden">: {what}</span>}
       </button>
     </>
   );
@@ -187,12 +184,7 @@ function OverTimeChart({
       {rows !== null ? (
         <>
           <Chart draw={draw} label={`${title}. Show as table gives the numbers.`} light={light} />
-          <p className="chart-caption">
-            {data.times.length <= points
-              ? "The value at each recorded time"
-              : `The value at ${counted(data.times.length)} of the recorded times, evenly spread`}
-            , averaged over the repeat runs; the settling-in time is included.
-          </p>
+          <p className="chart-caption">{timesCaption(data, points)}</p>
         </>
       ) : refused !== null ? (
         <Refused result={refused} onAgain={onAgain} />
@@ -201,32 +193,49 @@ function OverTimeChart({
           Reading the values over time…
         </Waiting>
       )}
-      <ShowAsTable label={title} isReady={rows !== null}>
-        <table className="data-table">
-          <caption className="visually-hidden">{title}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Time ({data.timeSymbol})</th>
-              {data.lines.map((line) => (
-                <th key={line.scenario} scope="col" className="mono">
-                  {line.scenario}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody {...light.body}>
-            {data.times.map((time, index) => (
-              <tr key={time} data-row={index}>
-                <th scope="row">{figures(time, 4)}</th>
-                {data.lines.map((line) => {
-                  const value = line.values[index] ?? null;
-                  return <td key={line.scenario}>{value === null ? "—" : figures(value, 4)}</td>;
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ShowAsTable>
+      <OverTimeTable title={title} data={data} light={light} isReady={rows !== null} />
     </figure>
+  );
+}
+
+/** The numbers of a chart over time: a row for each time, a column for each line. */
+export function OverTimeTable({
+  title,
+  data,
+  light,
+  isReady,
+}: {
+  title: string;
+  data: OverTime;
+  light: ReturnType<typeof useRowLight>;
+  isReady: boolean;
+}) {
+  return (
+    <ShowAsTable label={title} isReady={isReady}>
+      <table className="data-table">
+        <caption className="visually-hidden">{title}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Time ({data.timeSymbol})</th>
+            {data.lines.map((line) => (
+              <th key={line.scenario} scope="col" className="mono">
+                {line.scenario}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody {...light.body}>
+          {data.times.map((time, index) => (
+            <tr key={time} data-row={index}>
+              <th scope="row">{figures(time, 4)}</th>
+              {data.lines.map((line) => {
+                const value = line.values[index] ?? null;
+                return <td key={line.scenario}>{value === null ? "—" : figures(value, 4)}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ShowAsTable>
   );
 }

@@ -47,3 +47,15 @@ wrong or twice.
 ## Dependencies added
 
 None.
+
+### Added on 2026-12-27, the rest of the page
+
+- **The notation says which values open the results of a run in steps.** The council asked for a
+  layout for each domain, chosen as the drawing is. The registry of notations names the measures:
+  a stock's value, or how many are in each state of a population. The results alone do not tell a
+  stock from an auxiliary, so the model that ran is read. A domain that names none has no such
+  chart. Four at most share it, as many as the theme has colours and marks to tell apart.
+
+- **Only the run id and the engine are folded.** The order of 2026-12-17 ends in "the details,
+  folded". The tables after the charts keep their headings and stay open: they are what a reader
+  who checks an answer looks for, and each long one is already shown in part.

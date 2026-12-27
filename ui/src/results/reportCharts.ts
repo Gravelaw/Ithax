@@ -5,7 +5,7 @@
 import type { Summary, TableRow } from "../api/types";
 import { rowsHeight, rowsThatFit } from "../charts/names";
 import type { Draw } from "../charts/theme";
-import { counted } from "../components/counts";
+import { counted, plural } from "../components/counts";
 import {
   type BarGroup,
   barGroups,
@@ -22,11 +22,14 @@ import {
 import { metricWords } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
 import { KEY_MEASURES } from "./report";
+import { FIRST_PAGE_OPTIONS } from "./reportInputs";
 import { stripOf, stripOption } from "./runCharts";
+import { MOST_STATES, type State, statesCaption, statesOverTime, statesTitle } from "./states";
 import {
   isPlan,
   isSimulation,
   rateUnitOf,
+  type Scenario,
   scenariosOf,
   searchesOf,
   solutionOf,
@@ -87,6 +90,32 @@ export function timeChart(rows: readonly TableRow[], metric: string): ReportChar
     draw: overTimeOption(overTime(rows, metric)),
     rem: FLAT,
   };
+}
+
+/** Where a reader of the report finds each value over time: the report has no chart of each. */
+const ON_PAGE = '"Over time" on the Results page';
+
+/** The states of a model that runs in steps, a chart for each of the first options. */
+export function statesCharts(
+  rows: readonly TableRow[],
+  states: readonly State[],
+  points: number,
+  options: readonly Scenario[],
+): ReportChart[] {
+  const drawn = states.slice(0, MOST_STATES);
+  const charts = options.slice(0, FIRST_PAGE_OPTIONS).flatMap(({ id }): ReportChart[] => {
+    const data = statesOverTime(rows, drawn, id);
+    if (data.lines.length === 0) return [];
+    const title = `${statesTitle(drawn)}${options.length > 1 ? `, option ${id}` : ""}`;
+    const note = statesCaption(data, points, states, ON_PAGE);
+    return [{ title, note, draw: overTimeOption(data), rem: FLAT }];
+  });
+  const last = charts.at(-1);
+  const left = options.length - FIRST_PAGE_OPTIONS;
+  if (last !== undefined && left > 0) {
+    last.note = `${last.note} ${plural(left, "more option is", "more options are")} not drawn here.`;
+  }
+  return charts;
 }
 
 function planCharts(summary: Summary): ReportChart[] {

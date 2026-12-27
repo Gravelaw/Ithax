@@ -608,10 +608,33 @@ test("the report of a model over time has its chart over time (issue 270)", asyn
   await page.getByRole("button", { name: "See the results" }).click();
   const pdf = await saved(page, "Export PDF");
   const pages = await readPdf(readFileSync(pdf.path));
-  expect(pages[0]?.text).toContain("Over time: ");
+  // The three stocks on one chart, on the screen and in the report (issue 595).
+  const together = "bag, body and eliminated over time";
+  expect(pages[0]?.text).toContain(together);
+  const charts = page.locator(".result-chart .subheading");
+  await expect(charts.first()).toHaveText(together);
+  await expect(
+    page.getByRole("img", { name: `${together}. Show as table gives the numbers.` }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: `Show as table: ${together}` }).click();
+  const last = page.getByRole("table", { name: together }).getByRole("row").last();
+  await expect(last).toHaveText("252050430");
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
   expect(pages[0]?.pictures).toHaveLength(1);
   const told = pages.map(({ text }) => text).join(" ");
   expect(told).toContain("infusion_rate 10 any not given");
+
+  // A refusal is said in the report, not passed over.
+  const issue = { code: "E185", message: "Other files are being read." };
+  await page.route(/tables\/timeseries/, (route) =>
+    route.fulfill({ status: 503, json: { error: issue, issues: [] } }),
+  );
+  const without = await saved(page, "Export PDF");
+  const plain = await readPdf(readFileSync(without.path));
+  expect(plain[0]?.pictures).toHaveLength(0);
+  expect(plain.map(({ text }) => text).join(" ")).toContain(
+    "The values over time could not be read, so their chart is not here.",
+  );
 });
 
 test("an optimization model's run shows the best plan", async ({ page, service }) => {

@@ -28,10 +28,10 @@ import {
   STEP_WARNING,
   searchSummary,
 } from "../test/runs";
-import { linePoints } from "./OverTimeValues";
 import { AT_BEST, planHeading } from "./Plan";
 import { neededText } from "./RepeatRuns";
 import { EXPORT_WAIT, FEEDBACK_URL, fileName, ResultsScreen } from "./ResultsScreen";
+import { linePoints } from "./states";
 import { NO_WARRANTY } from "./summary";
 import { runsNeeded } from "./WatchOut";
 
@@ -72,6 +72,8 @@ const PROJECT: Project = {
   lesson_step: null,
   edited: null,
 };
+
+const PEOPLE = { id: "people", type: "population" };
 
 /** What ends every chart's name. */
 const AS_TABLE = ". Show as table gives the numbers.";
@@ -1093,6 +1095,81 @@ describe("the values over time", () => {
     expect(await screen.findByRole("img", { name: /^Over time/ })).toBeVisible();
   });
 
+  it("opens a run in steps with its states on one chart, an option at a time (issue 595)", async () => {
+    const end = { mean: 1, half_width: 0, unit: "1", n: 2 };
+    const names = ["a", "b", "c", "d", "e"].map((state) => `people.${state}`);
+    const metrics = Object.fromEntries(names.map((name) => [`${name}.final`, end]));
+    const scenarios = { default: { set: {}, metrics }, faster: { set: {}, metrics } };
+    const fake = service({ ...lineSummary(), scenarios }, []);
+    let isBusy = true;
+    fake.on(`GET ${TABLE}`, (_, url) => {
+      const metric = url.searchParams.get("metric");
+      if (isBusy && metric === "people.b") {
+        const error = { code: "E185", message: "Other files are being read." };
+        return { status: 503, body: { error, issues: [] } };
+      }
+      const row = { replication: 0, metric, time_s: 0, unit: "1" };
+      const rows = [
+        { ...row, scenario: "default", value: 7 },
+        { ...row, scenario: "faster", value: 8 },
+      ];
+      return { status: 200, body: metric === null ? [] : rows };
+    });
+    const params = { count: 10, states: names.map((name) => name.split(".")[1]) };
+    fake.answer(`GET /v1/runs/${RID}/model`, {
+      model: { ...coffeeShop(), domain: "agent", components: [{ ...PEOPLE, params }] },
+    });
+    const { user } = show(fake);
+    expect(await screen.findByText("Other files are being read.")).toBeVisible();
+    // It stops at the first refusal, and the keyboard's place stays at the chart.
+    const read = fake.requested("GET", TABLE).map(({ search }) => search);
+    expect(read.filter((url) => url.includes("people.c"))).toEqual([]);
+    isBusy = false;
+    const again = "Read the values again: a, b, c and d over time";
+    await user.click(screen.getByRole("button", { name: again }));
+    expect(screen.getByRole("figure", { name: "a, b, c and d over time" })).toHaveFocus();
+    const chart = (option: string) =>
+      screen.findByRole("img", { name: `a, b, c and d over time, option ${option}${AS_TABLE}` });
+    expect(await chart("default")).toHaveAttribute("data-series", "a,b,c,d");
+    expect(screen.getAllByRole("img")[0]).toBe(await chart("default"));
+    expect(screen.getByText(/These are the first 4 of 5; "Over time" has each\./)).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Option" }), "faster");
+    await user.click(screen.getByRole("button", { name: /^Show as table: a, b, c and d/ }));
+    expect(await chart("faster")).toBeVisible();
+    const table = screen.getByRole("table", { name: "a, b, c and d over time, option faster" });
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("08888");
+  });
+
+  it("says when the model that ran cannot be read, and reads it again (issue 595)", async () => {
+    const end = { mean: 1, half_width: 0, unit: "1", n: 2 };
+    const metrics = { "a.value.final": end, "b.value.final": end };
+    const summary = { ...lineSummary(), scenarios: { default: { set: {}, metrics } } };
+    const fake = service(summary, []);
+    const error = { code: "E185", message: "The model is being read." };
+    fake.answer(`GET /v1/runs/${RID}/model`, { error, issues: [] }, 503);
+    const { user } = show(fake);
+    expect(await screen.findByText("The model is being read.")).toBeVisible();
+    const stocks = ["a", "b"].map((id) => ({ id, type: "stock" }));
+    fake.answer(`GET /v1/runs/${RID}/model`, {
+      model: { ...coffeeShop(), domain: "system_dynamics", components: stocks },
+    });
+    const again = "Read the values again: the values on one chart";
+    await user.click(screen.getByRole("button", { name: again }));
+    expect(document.body).not.toHaveFocus();
+    expect(await screen.findByRole("figure", { name: "a and b over time" })).toBeVisible();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it("draws no states from numbers that hang on the step (W212)", async () => {
+    const end = { mean: 1, half_width: 0, unit: "1", n: 2 };
+    const metrics = { "a.value.final": end, "b.value.final": end };
+    const summary = { ...lineSummary(), scenarios: { default: { set: {}, metrics } } };
+    const fake = service({ ...summary, warnings: [STEP_WARNING] }, []);
+    show(fake);
+    await screen.findByRole("img", { name: /^Over time/ });
+    expect(fake.requested("GET", `/v1/runs/${RID}/model`)).toEqual([]);
+  });
+
   it("shows a refusal of one value, and lets another be chosen", async () => {
     const fake = service();
     fake.on(`GET ${TABLE}`, (_, url) =>
@@ -1172,10 +1249,11 @@ describe("the values over time", () => {
   it("asks for fewer points of each of many repeat runs", () => {
     const runs = (count: number) =>
       Array.from({ length: count }, (_, replication) => ({ scenario: "a", replication }));
-    expect(linePoints(null)).toBe(400);
-    expect(linePoints(runs(30))).toBe(400);
-    expect(linePoints(runs(20_000))).toBe(50);
-    expect(linePoints(runs(600_000))).toBe(2);
+    const summary = { scenarios: { a: {} } } as unknown as Summary;
+    expect(linePoints(summary, null)).toBe(400);
+    expect(linePoints(summary, runs(30))).toBe(400);
+    expect(linePoints(summary, runs(20_000))).toBe(50);
+    expect(linePoints(summary, runs(600_000))).toBe(2);
   });
 });
 

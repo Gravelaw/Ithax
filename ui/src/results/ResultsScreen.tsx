@@ -53,6 +53,7 @@ import { RunNews } from "./RunNews";
 import { furtherFindings, headline, noFindings } from "./report";
 import { ShowAsTable } from "./ShowAsTable";
 import { SpreadTable } from "./SpreadTable";
+import { StatesOverTime } from "./StatesOverTime";
 import { StationTime } from "./StationTime";
 import { saveFile } from "./save";
 import {
@@ -477,6 +478,9 @@ function Shown({
       {further.length === 0 ? <p>{noFindings(summary, findings)}</p> : null}
       <FindingList labelledBy="findings-heading" shown={further} {...{ summary, findings }} />
 
+      {isSimulated ? (
+        <StatesOverTime {...{ client, rid, summary, replications }} isReady={repeats !== null} />
+      ) : null}
       {kind === "answer" ? <Answer summary={summary} /> : null}
       {kind === "optimization" ? (
         <Plans
@@ -499,6 +503,7 @@ function Shown({
           <OverTimeValues
             client={client}
             rid={rid}
+            summary={summary}
             replications={replications}
             isReady={repeats !== null}
           />
