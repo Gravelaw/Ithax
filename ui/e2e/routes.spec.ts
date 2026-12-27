@@ -69,6 +69,18 @@ test("a routing model's plan is drawn, and its tables say the same", async ({
   await expect(routes.locator("tr[data-lit]")).toHaveCount(1);
   const stops = page.getByRole("table", { name: "The stops, in the order of each route" });
   await expect(stops.locator("tbody tr")).toHaveCount(4);
+  // The keyboard's way to what the plot shows: the tables, one after the other.
+  await page.getByRole("region", { name: "The routes", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("region", { name: /^The stops/ })).toBeFocused();
+  await page.keyboard.press("Tab");
+  const [byStop, byRoute] = await stops.getByRole("button").all();
+  if (byStop === undefined || byRoute === undefined) throw new Error("No button sorts the stops.");
+  await expect(byStop).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(byRoute).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(stops.locator("th[aria-sort]")).toHaveText(/^Route/);
   await info.attach("routes", { body: await page.screenshot({ fullPage: true }) });
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
