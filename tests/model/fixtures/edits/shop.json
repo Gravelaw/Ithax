@@ -58,6 +58,7 @@
       "type": "schedule",
       "params": {
         "target": "staff",
+        "period": "8 h",
         "shifts": [
           {
             "start": "0 h",

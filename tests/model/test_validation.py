@@ -855,6 +855,7 @@ def test_meaning_pass_runs_every_rule_group_in_order() -> None:
         ("E111", "/components/2/id"),
         ("E124", "/components/3/params/target"),
         ("E132", "/connections/2/from"),
+        ("W214", "/experiments/0/length"),
     ]
 
 
