@@ -54,7 +54,7 @@ test("the coffee shop's base experiment set by pointer equals the example's", as
     .getByRole("button", { name: "Study" })
     .click();
   await expect(page.getByRole("heading", { name: "base", exact: true })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Run length" })).toHaveValue("8");
+  await expect(page.getByRole("textbox", { name: "Run length" })).toHaveValue("24");
   await expect(page.getByRole("combobox", { name: "Unit of Run length" })).toHaveValue("h");
 
   const before = sent.length;

@@ -628,14 +628,19 @@ const SENTENCES: Readonly<Record<string, Write>> = {
   },
   W214: ({ owner, issue }) => {
     const found = / over (\S+ [a-z]+).*? but (.*) repeats every (\S+ [a-z]+):/.exec(issue.message);
-    const length = /to (\S+ [a-z]+),/.exec(issue.hint ?? "")?.[1];
-    if (found === null || length === undefined) return null;
+    const [, length, alone] = /to (\S+ [a-z]+)(?:,| (to cover))/.exec(issue.hint ?? "") ?? [];
+    if (found === null) return null;
     const [, over, what = "", every] = found;
     const name = /'([^']*)'$/.exec(what)?.[1];
     const who = what.startsWith("schedule") ? `the shifts of ${name}` : `the arrivals at ${name}`;
     return {
       text: `The results of ${owner} cover ${over}, but ${who} repeat every ${every}, so some hours count more often than others.`,
-      hint: `Set the Run length to ${length}, so that every hour counts equally.`,
+      hint:
+        length === undefined
+          ? "Give a Run length that covers whole repeats of them."
+          : alone === undefined
+            ? `Set the Run length to ${length}, so that every hour counts equally.`
+            : `Set the Run length to ${length} for these; no run of up to a year fits everything in the model that repeats.`,
     };
   },
   W211: () => ({

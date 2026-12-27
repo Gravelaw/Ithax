@@ -502,6 +502,12 @@ W214 /experiments/0/length
 W214 /experiments/0/length
   service: The 'length' of experiment 'base' gives results over 11 h, but the 'arrival_rate' of 'arrivals' repeats every 1 d: some of its hours count more often than others.
   screen:  The results of base cover 11 h, but the arrivals at arrivals repeat every 1 d, so some hours count more often than others. Set the Run length to 1 d, so that every hour counts equally.
+W214 /experiments/0/length
+  service: The 'length' of experiment 'base' gives results over 11 h, but the 'arrival_rate' of 'arrivals' repeats every 36000.36 s: some of its hours count more often than others.
+  screen:  The results of base cover 11 h, but the arrivals at arrivals repeat every 36000.36 s, so some hours count more often than others. Set the Run length to 72000.72 s for these; no run of up to a year fits everything in the model that repeats.
+W214 /experiments/0/length
+  service: The 'length' of experiment 'base' gives results over 1.1574074074074075e+303 d, but the 'arrival_rate' of 'arrivals' repeats every 1.0995370370370369e+303 d: some of its hours count more often than others.
+  screen:  The results of base cover 1.1574074074074075e+303 d, but the arrivals at arrivals repeat every 1.0995370370370369e+303 d, so some hours count more often than others. Give a Run length that covers whole repeats of them.
 E550 /components
   service: There is nothing to plan yet: 'components' needs a depot, a stop and a vehicle.
   screen:  There is nothing to plan yet: add a depot, a stop and a vehicle.

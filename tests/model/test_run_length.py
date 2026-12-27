@@ -76,37 +76,13 @@ def test_whole_days_are_silent_wherever_they_start(length: str, warmup: str) -> 
 
 
 @pytest.mark.parametrize(
-    ("length", "warmup"), [("22 h", "0 s"), ("22 h", "6 h"), ("46 h", "2 h"), ("30 h", "4 h")]
-)
-def test_leaving_out_hours_in_which_all_is_closed_is_silent(length: str, warmup: str) -> None:
-    """The run starts or ends within the night, when nobody works and nobody calls."""
-    document = desk(length, warmup)
-    pieces = ("6 h", "9 h", "8 1/h"), ("9 h", "21 h", "4 1/h")
-    document["components"][CALLS]["params"] = rates(*pieces)
-    assert warned(document) == []
-    # Calls that go on through the night wait for the morning, so the nights count too.
-    document["components"][CALLS]["params"] = rates(
-        *pieces, ("0 h", "5 h", "1 1/h"), ("22 h", "24 h", "1 1/h")
-    )
-    assert len(warned(document)) == 1
-    assert len(warned(desk(length, warmup))) == 1
-    # And nor is the model closed with a second source that never stops.
-    document["components"][CALLS]["params"] = rates(*pieces)
-    always = {"interarrival": {"dist": "constant", "value": "1 h"}}
-    document["components"].append({"id": "mail", "type": "source", "params": always})
-    document["connections"].append({"from": "mail.out", "to": "desk.in"})
-    assert len(warned(document)) == 1
-    document["components"][-1]["params"] = rates(("0 h", "24 h", "1 1/h"))
-    assert len(warned(document)) == 1
-
-
-@pytest.mark.parametrize(
     ("length", "warmup", "needed"),
     [
         ("14 h", "0 s", "1 d"),  # the morning shift, and never the afternoon's
         ("46 h", "16 h", "64 h"),  # two hours short of the first afternoon
         ("38 h", "0 s", "2 d"),  # two mornings and one afternoon
         ("5 h", "0 s", "1 d"),  # nobody at work
+        ("22 h", "6 h", "30 h"),  # both shifts, and not the night in which calls wait
     ],
 )
 def test_a_part_of_the_day_left_out_is_warned_of(length: str, warmup: str, needed: str) -> None:
@@ -129,8 +105,8 @@ def test_arrivals_that_change_over_the_day_count_too() -> None:
     assert "but the 'arrival_rate' of 'calls' repeats every 1 d:" in issue.message
     assert "'warmup'" not in issue.message
     assert issue.hint == to("1 d")[0][1]
-    assert warned(rated(desk("20 h", "0 s"), *pieces)) == []
-    assert warned(rated(desk("8 h", "0 s"), ("0 h", "8 h", "4 1/h"))) == []
+    # After the last arrival the desk works on, so those hours count too.
+    assert warned(rated(desk("20 h", "0 s"), *pieces)) == to("1 d")
     assert warned(rated(desk("8 h", "0 s"), ("0 h", "24 h", "4 1/h"))) == []
 
 
@@ -146,6 +122,13 @@ def test_two_repeats_are_covered_together_where_a_year_can_hold_both() -> None:
         "Set 'length' to 108001.08 s to cover whole repeats of it; no length of up to a year does "
         "so for everything in the model that repeats."
     ]
+
+
+def test_what_never_changes_has_no_part_in_it() -> None:
+    document = desk("30 h", "0 s")
+    calls = rates(("0 h", "10.0001 h", "2 1/h"), period="10.0001 h")
+    document["components"][CALLS]["params"] = calls
+    assert warned(document) == to("2 d")
 
 
 @pytest.mark.parametrize(("length", "warmup"), [("24.001 h", "0.001 h"), ("86400.1 s", "0.1 s")])

@@ -15,11 +15,10 @@ Accepted, 2026-12-27 (#823, M21c).
 - A new project's experiment runs for 24 h. Saved projects keep the length they have.
 - W214 warns of an experiment whose observed time, its `length` less its `warmup`, is not whole
   periods of each schedule and each `arrival_rate`, and gives the next length that is.
-- It stays silent where the schedule or the rate is level all the time, and where the run leaves
-  out only hours in which the whole model is closed: no source creates items and no schedule has a
-  unit at work. A clinic whose patients and nurses keep the same hours may run until closing time.
-  With items that arrive at night the night counts, since they wait for the morning: over 16 h in
-  place of 24 h the throughput of such a model read 49% higher.
+- It stays silent where the schedule or the rate is level all the time, and nowhere else. A run
+  that leaves out only the night was tried as an exception and dropped: items that arrive then
+  wait for the morning, and a server without a shift works on after the last arrival, so over
+  16 h in place of 24 h one model's throughput read 49% higher and another's wait 25% shorter.
 - It is a warning. A run of one morning can be just what is asked, as in the benchmark
   `arrival_rate_noon`, and two benchmarks keep their lengths because their numbers are published.
 - With two different periods the length covers both, unless that would be over a year; then it
