@@ -153,12 +153,15 @@ Rules that apply across blocks:
   A `store` always accepts too (AKS-106): an item that finds no stock waits at the store, and an item that has taken its unit but is refused by the next block keeps the unit and waits at the store, in the order refused, until space frees there.
 - **Branch rules.** `probability` draws from the branch's own stream and picks a route with probability weight/sum of weights.
   `shortest_queue` picks the route whose next block has the fewest waiting items (0 for a block without a queue); ties go to the earliest route in `routes`.
-  `least_busy` (#827) picks the route whose next block would have the fewest items for each unit once this item is there; ties go to the earliest route in `routes`.
-  For a server that is (items waiting or holding a unit + 1) / units that may hold an item now, so an item never waits at one server while another route's server has a free unit.
-  With no such unit (closed, off shift or all failed) the route comes after every other, and among such routes the fewest items decide.
+  `least_busy` (#827) picks the earliest route in `routes` on which the item would not wait; with none, the route with the fewest items for each unit once this item is there, ties to the earliest.
+  It would not wait at a server with a unit free for it, at a store with stock for it, or at any block that has no line; so an item is never sent to wait at one server while another route's server has a free unit.
+  At a server the items are those waiting or holding a unit, those on their way to it, and this one, over the units that may hold an item now.
+  A server without such a unit (closed, off shift or all failed) comes after every other, and among such servers the fewest items decide.
   An item on a failed unit is not counted, as its unit is not.
-  A `queue`, and a `store` without stock, count their waiting items + 1; a store with stock and every other block count 0, since no item waits for room there.
-  Only the next block is read: behind a `queue` that feeds a server, the item in service is not seen, and a unit whose item waits for its `pool` counts as any other.
+  On their way are the items the server has refused, which wait for space there, and those a `least_busy` branch has sent at this instant.
+  A `queue` is looked through: its items count as on their way to the block behind it, and so on through each queue in a row.
+  At a `store` the items are those without stock, this one included.
+  The route is not changed later, when another server frees; a unit whose item waits for its `pool` counts as any other, and a server whose pool has no unit left still counts as free.
   The Canvas gives a new branch `least_busy`; `rule` has no default in the file, so a saved model keeps the rule it names and its numbers.
   The route is chosen when the item reaches the branch.
   `probability` draws one number per item, even when only one weight is above 0: a uniform u in [0, 1), and the first route whose running sum of weights, in `routes` order, exceeds u × sum of weights; a route of weight 0 is never chosen.

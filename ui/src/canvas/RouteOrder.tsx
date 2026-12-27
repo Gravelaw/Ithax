@@ -11,7 +11,7 @@ import type { FieldContext } from "./SettingFields";
 
 const MEANINGS: Readonly<Record<string, string>> = {
   least_busy:
-    "When the next blocks are equally busy, an item takes the first of these routes. How busy counts the items that wait or are served, for each unit.",
+    "An item takes the first of these routes where it does not have to wait. If it has to on all, it takes the one with the fewest items for each unit, waiting or in service.",
   shortest_queue:
     "When queues are equally short, an item takes the first of these routes. Only items that wait count, so an item can wait behind one that is served while another route is free.",
   attribute:

@@ -318,6 +318,8 @@ class Block:
         self.targets: dict[str, Block] = {}
         # Moves of items this block refused, waiting for space, oldest first.
         self.blocked: deque[Callable[[], None]] = deque()
+        # Items that a ``least_busy`` branch has sent here and that are not yet offered.
+        self.coming = 0
         self.configure(settings)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
@@ -365,11 +367,9 @@ class Block:
         without a queue."""
         return 0
 
-    def load_with_one_more(self) -> tuple[float, int]:
-        """What the rule ``least_busy`` compares (spec 2 "Branch rules"; #827): the items
-        waiting or in service, with the one to be sent, for each unit that may hold one now;
-        with no such unit, without end and then the items. A queue counts as one unit, and a
-        block that never makes an item wait as 0."""
+    def load(self, ahead: int) -> tuple[float, int]:
+        """What the rule ``least_busy`` compares (spec 2 "Branch rules"; #827) for one more
+        item with ``ahead`` items on their way before it: 0 where it would not wait."""
         return (0.0, 0)
 
     def send(
@@ -378,17 +378,22 @@ class Block:
         target: Block,
         then: Callable[[], None],
         refused: Callable[[], None] | None = None,
+        counted: bool = False,
     ) -> None:
         """Moves ``item`` to ``target`` and runs ``then``, now if ``target`` accepts it,
         otherwise as soon as ``target`` frees space (spec 2 "Blocking"), with ``refused`` run
-        first."""
+        first. With ``counted`` the item is among the ``target``'s ``coming`` until then."""
         transfers = self.context.transfers
+        if counted:
+            target.coming += 1
 
         def move() -> None:
             target.receive(item)
             transfers.run(then)
 
         def offer() -> None:
+            if counted:
+                target.coming -= 1
             if target.accepts():
                 move()
             else:
@@ -920,10 +925,14 @@ class Server(Units):
     def waiting_items(self) -> int:
         return len(self.waiting) + self.reserved
 
-    def load_with_one_more(self) -> tuple[float, int]:
-        # An item on a failed unit is left out of ``held``, as its unit is of ``available``.
-        items = len(self.waiting) + self.held + 1
+    def load(self, ahead: int) -> tuple[float, int]:
+        """0 with a free unit for the item; otherwise the items for each unit with it, and
+        without a unit, no end and then the items. An item on a failed unit is left out of
+        ``held``, as its unit is of ``available``."""
+        items = len(self.waiting) + self.held + ahead + 1
         units = self.available
+        if items <= units:
+            return (0.0, 0)
         return (items / units, 0) if units > 0 else (math.inf, items)
 
     def _note_queue(self) -> None:
@@ -1323,7 +1332,7 @@ class Branch(Block):
             route = self._least_busy()
         else:
             route = self._by_weight() if self.rule == "probability" else self._shortest()
-        self.send(item, self.target(route), _nothing)
+        self.send(item, self.target(route), _nothing, counted=self.rule == "least_busy")
 
     def _by_weight(self) -> str:
         """One draw u in [0, 1): the first route whose running sum of weights exceeds u
@@ -1345,9 +1354,23 @@ class Branch(Block):
         return min(self.routes, key=lambda route: self.target(route).waiting_items())
 
     def _least_busy(self) -> str:
-        """The route whose next block would have the fewest items for each unit with this one;
-        the earliest on a tie. So no item waits while another route has a free unit (#827)."""
-        return min(self.routes, key=lambda route: self.target(route).load_with_one_more())
+        """The first route on which the item would not wait; otherwise the one with the fewest
+        items for each unit, the earliest on a tie (#827)."""
+        return min(self.routes, key=self._load)
+
+    def _load(self, route: str) -> tuple[float, int]:
+        """The ``load`` of the first block on ``route`` that is no ``queue``, with every item
+        on its way there: in the queues before it, refused by a full one, or sent at this
+        instant and not yet there."""
+        target = self.target(route)
+        ahead = target.coming + len(target.blocked)
+        passed: set[str] = set()
+        while isinstance(target, Queue) and target.id not in passed:
+            passed.add(target.id)
+            ahead += target.held_back()
+            target = target.target("out")
+            ahead += target.coming + len(target.blocked)
+        return target.load(ahead)
 
 
 class Queue(Block):
@@ -1403,8 +1426,14 @@ class Queue(Block):
     def waiting_items(self) -> int:
         return len(self.waiting) + len(self._arrivals)
 
-    def load_with_one_more(self) -> tuple[float, int]:
-        return (float(self.waiting_items() + 1), 0)
+    def held_back(self) -> int:
+        """The items here that are not in the next block's ``blocked`` line, where the queue
+        has one place for all it holds."""
+        return self.waiting_items() - self._stalled
+
+    def load(self, ahead: int) -> tuple[float, int]:
+        """Read only where queues lead round to each other (``Branch._load``)."""
+        return (float(ahead + 1), 0)
 
     def receive(self, item: Item) -> None:
         item.arrived = self.now
@@ -1698,9 +1727,9 @@ class Store(Block):
     def waiting_items(self) -> int:
         return len(self.waiting)
 
-    def load_with_one_more(self) -> tuple[float, int]:
-        # An item that finds stock goes on at once.
-        return (0.0, 0) if self.on_hand > 0 else (float(self.waiting_items() + 1), 0)
+    def load(self, ahead: int) -> tuple[float, int]:
+        """0 with a unit in stock for the item; otherwise the items without one."""
+        return (float(max(0, self.waiting_items() + ahead + 1 - self.on_hand)), 0)
 
     def receive(self, item: Item) -> None:
         item.arrived = self.now

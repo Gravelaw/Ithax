@@ -17,7 +17,7 @@ import pytest
 import simpy
 from conftest import ContextMaker, ModelMaker, Recorder, recorder
 
-from ithax.engines.process.blocks import BLOCK_TYPES, Block, Branch, Context, Item, Server
+from ithax.engines.process.blocks import BLOCK_TYPES, Block, Branch, Context, Item, Queue, Server
 from ithax.engines.process.replication import run_replication
 from ithax.engines.process.translate import engine_input
 from ithax.model.catalogue import PROCESS_TYPES
@@ -164,6 +164,43 @@ def test_shortest_queue_counts_a_server_s_queue_not_its_units(
     assert servers["b"].busy == 1 and len(servers["b"].waiting) == 1
 
 
+def queue(context: Context, name: str) -> Queue:
+    settings = {"capacity": 50, "discipline": "fifo"}
+    return Queue(name, settings, context, generator_for(5, 0, name))
+
+
+def tills(
+    rule: str, settings: Mapping[str, Any]
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """A customer a minute at a branch before two tills of 1.5 minutes, both at random."""
+    till = {"capacity": 1, "service": {"dist": "exponential", "mean": "1.5 min"}, **settings}
+    arrivals = {"interarrival": {"dist": "exponential", "mean": "1 min"}}
+    components = [
+        {"id": "arrivals", "type": "source", "params": arrivals},
+        {"id": "choose", "type": "branch", "params": {"routes": ["a", "b"], "rule": rule}},
+        {"id": "till_a", "type": "server", "params": till},
+        {"id": "till_b", "type": "server", "params": till},
+        {"id": "exit", "type": "sink", "params": {}},
+    ]
+    return components, [
+        ("arrivals.out", "choose.in"),
+        ("choose.a", "till_a.in"),
+        ("choose.b", "till_b.in"),
+        ("till_a.out", "exit.in"),
+        ("till_b.out", "exit.in"),
+    ]
+
+
+def two_tills(
+    make_model: ModelMaker, rule: str, settings: Mapping[str, Any], length: str, replication: int
+) -> dict[str, float]:
+    components, connections = tills(rule, settings)
+    engine = engine_input(make_model(components, connections, length=length), "e")
+    outcome = run_replication(engine, 0, replication, lambda: False)
+    assert outcome is not None
+    return {metric: value for metric, value, _ in outcome.rows if value is not None}
+
+
 def test_least_busy_counts_the_item_in_service(make_context: ContextMaker) -> None:
     """#827: item 1 goes to a, item 2 to b, which is free, where ``shortest_queue`` sends it
     to a's queue; then ties go to a."""
@@ -215,17 +252,83 @@ def test_least_busy_leaves_out_units_that_are_gone(make_context: ContextMaker) -
     assert [target.held + len(target.waiting) for target in servers.values()] == [1, 3]
 
 
-def test_least_busy_prefers_a_block_where_nothing_waits(make_context: ContextMaker) -> None:
+def test_least_busy_takes_a_free_server_before_a_way_out(make_context: ContextMaker) -> None:
+    """A free unit and a block without a line are equal: the order of the routes decides."""
     context = make_context(0.0, 100.0)
-    settings = {"capacity": 5, "discipline": "fifo"}
-    line = BLOCK_TYPES["queue"]("line", settings, context, generator_for(5, 0, "line"))
-    line.connect("out", recorder(context, name="line_out"))
-    block = branch(context, ["line", "hall"], "least_busy")
-    block.connect("line", line)
-    hall = recorder(context, name="hall")
-    block.connect("hall", hall)
-    send(context, block, 2)
-    assert len(hall.items) == 2
+    block = branch(context, ["serve", "leave"], "least_busy")
+    till, leave = server(context, "till", 2), recorder(context, name="leave")
+    till.connect("out", recorder(context, name="till_out"))
+    block.connect("serve", till)
+    block.connect("leave", leave)
+    send(context, block, 5)
+    assert (till.busy, len(till.waiting), len(leave.items)) == (2, 0, 3)
+
+
+def test_least_busy_looks_through_the_queues_before_a_server(make_context: ContextMaker) -> None:
+    context = make_context(0.0, 100.0)
+    block = branch(context, ["a", "b"], "least_busy")
+    servers = {}
+    for name in ("a", "b"):
+        servers[name] = Server(
+            name,
+            {"capacity": 1, "queue_capacity": 0, "service": {"dist": "constant", "value": 10.0}},
+            context,
+            generator_for(5, 0, name),
+        )
+        servers[name].connect("out", recorder(context, name=f"{name}_out"))
+        line = queue(context, f"{name}_line")
+        line.connect("out", servers[name])
+        block.connect(name, line)
+    send(context, block, 7)
+    lines = [block.target(name).waiting_items() for name in ("a", "b")]
+    assert [target.busy for target in servers.values()] == [1, 1]
+    assert lines == [3, 2]
+
+
+def test_least_busy_ends_where_queues_lead_round(make_context: ContextMaker) -> None:
+    context = make_context(0.0, 100.0)
+    lines = [queue(context, "one"), queue(context, "two")]
+    lines[0].connect("out", lines[1])
+    lines[1].connect("out", lines[0])
+    block = branch(context, ["round", "till"], "least_busy")
+    block.connect("round", lines[0])
+    till = server(context, "till")
+    till.connect("out", recorder(context, name="till_out"))
+    block.connect("till", till)
+    send(context, block, 1)
+    assert till.busy == 1
+
+
+@pytest.mark.parametrize("room", [0, 1])
+def test_least_busy_counts_the_items_a_full_server_refused(
+    make_model: ModelMaker, room: int
+) -> None:
+    """Where the items wait, in the server's line or at the branch, changes no wait."""
+    limited = two_tills(make_model, "least_busy", {"queue_capacity": room}, "100 h", 0)
+    free = two_tills(make_model, "least_busy", {}, "100 h", 0)
+    assert limited["exit.cycle_time.mean"] == pytest.approx(free["exit.cycle_time.mean"])
+
+
+def test_least_busy_spreads_items_that_arrive_together(make_model: ModelMaker) -> None:
+    """Pairs, each to two free tills: nobody waits."""
+    components, connections = tills("least_busy", {})
+    components[0]["params"] = {"interarrival": {"dist": "constant", "value": "5 min"}}
+    components[3]["params"] = components[2]["params"] = {
+        "capacity": 1,
+        "service": {"dist": "constant", "value": "1 min"},
+    }
+    components += [
+        {"id": "batch", "type": "batch", "params": {"size": 2}},
+        {"id": "unbatch", "type": "unbatch", "params": {}},
+    ]
+    connections[0] = ("arrivals.out", "batch.in")
+    connections += [("batch.out", "unbatch.in"), ("unbatch.out", "choose.in")]
+    engine = engine_input(make_model(components, connections, length="10 h"), "e")
+    outcome = run_replication(engine, 0, 0, lambda: False)
+    assert outcome is not None
+    metrics = {metric: value for metric, value, _ in outcome.rows}
+    assert metrics["till_a.wait.mean"] == metrics["till_b.wait.mean"] == 0.0
+    assert metrics["till_a.utilization"] == metrics["till_b.utilization"] == pytest.approx(0.1)
 
 
 def two_tills_wait(rule: str, rate: float, service: float) -> float:
@@ -256,31 +359,9 @@ def test_the_wait_at_two_tills_is_the_exact_one(
     lies within four standard errors of the chain's (#827, council finding SIM-6)."""
     exact = two_tills_wait(rule, 1.0, 1.5)
     assert exact == pytest.approx(minutes, abs=0.005)
-    till = {"capacity": 1, "service": {"dist": "exponential", "mean": "1.5 min"}}
-    components = [
-        {
-            "id": "arrivals",
-            "type": "source",
-            "params": {"interarrival": {"dist": "exponential", "mean": "1 min"}},
-        },
-        {"id": "choose", "type": "branch", "params": {"routes": ["a", "b"], "rule": rule}},
-        {"id": "till_a", "type": "server", "params": till},
-        {"id": "till_b", "type": "server", "params": till},
-        {"id": "exit", "type": "sink", "params": {}},
-    ]
-    connections = [
-        ("arrivals.out", "choose.in"),
-        ("choose.a", "till_a.in"),
-        ("choose.b", "till_b.in"),
-        ("till_a.out", "exit.in"),
-        ("till_b.out", "exit.in"),
-    ]
-    engine = engine_input(make_model(components, connections, length="100 h"), "e")
     waits = []
     for replication in range(40):
-        outcome = run_replication(engine, 0, replication, lambda: False)
-        assert outcome is not None
-        metrics = {metric: value for metric, value, _ in outcome.rows}
+        metrics = two_tills(make_model, rule, {}, "100 h", replication)
         waits.append(metrics["exit.cycle_time.mean"] / 60 - 1.5)
     error = float(np.std(waits, ddof=1)) / math.sqrt(len(waits))
     assert error < 0.05

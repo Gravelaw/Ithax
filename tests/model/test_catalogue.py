@@ -285,15 +285,16 @@ def test_a_branch_has_at_least_one_route() -> None:
 
 def test_word_settings_list_their_choices_and_defaults() -> None:
     # Spec 2 "Discipline": `fifo` (default) or `lifo`; `on_full` `block` (default) or
-    # `discard`; branch `rule` `probability`, `shortest_queue` or `attribute` (#358).
+    # `discard`; branch `rule` one of four words, `attribute` from #358 and
+    # `least_busy` from #827.
     for type_name in ("server", "queue"):
         discipline = spec(type_name, "discipline")
         assert discipline.choices == ("fifo", "lifo", "priority")
         assert discipline.default == "fifo"
     assert spec("queue", "on_full").choices == ("block", "discard")
     assert spec("queue", "on_full").default == "block"
-        rules = ("probability", "least_busy", "shortest_queue", "attribute")
-        assert spec("branch", "rule").choices == rules
+    rules = ("probability", "least_busy", "shortest_queue", "attribute")
+    assert spec("branch", "rule").choices == rules
     assert spec("branch", "rule").default is None
 
 
