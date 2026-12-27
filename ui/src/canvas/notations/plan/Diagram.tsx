@@ -5,7 +5,10 @@
 import { GaugeIcon, SlidersHorizontalIcon, TargetIcon } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Issue, Model } from "../../../api/types";
+import { wordsOf } from "../../../issues/issueWords";
 import { own } from "../../own";
+import { byLook, isTried } from "../../toFillIn";
+import { UnsetWords, unsetClass } from "../../Unset";
 import {
   type Card,
   constraintsOf,
@@ -17,18 +20,6 @@ import {
   variablesOf,
 } from "./plan";
 import { CARD_HEIGHT, CARD_WIDTH, LABEL_HEIGHT, placeLabels } from "./planLabels";
-
-import { nothingToDecide } from "./warnings";
-
-/** A card's warning badge, drawn for the eye; the card's own title carries the words. */
-function CardWarning({ messages }: { messages: string[] }) {
-  if (messages.length === 0) return null;
-  return (
-    <span className="badge badge-warning" aria-hidden="true">
-      <span className="badge-mark badge-triangle">!</span>
-    </span>
-  );
-}
 
 /** A length of the Diagram view, which grows with the text size. */
 const rem = (length: number) => `${length / 16}rem`;
@@ -66,7 +57,7 @@ function PlanCard({
   icon,
   name,
   words,
-  warnings = [],
+  unset = [],
   onOpen,
 }: {
   card: Card;
@@ -77,7 +68,8 @@ function PlanCard({
   /** `null` for the goal, which has no id. */
   name: string | null;
   words: string;
-  warnings?: string[];
+  /** Its issues that are to fill in: a limit on nothing. */
+  unset?: Issue[];
   onOpen: () => void;
 }) {
   const [whole, setWhole] = useState(false);
@@ -106,7 +98,7 @@ function PlanCard({
         width: rem(CARD_WIDTH),
         height: rem(CARD_HEIGHT),
       }}
-      title={warnings.length > 0 ? warnings.join("\n") : undefined}
+      title={unset.length > 0 ? unset.map((one) => wordsOf(one, null).text).join("\n") : undefined}
       onClick={onOpen}
       onPointerEnter={(event) => show(event.currentTarget)}
       onPointerLeave={hide}
@@ -117,7 +109,11 @@ function PlanCard({
         else if (scrollWords(shownWords.current, event.key)) event.preventDefault();
       }}
     >
-      <CardWarning messages={warnings} />
+      {unset.length === 0 ? null : (
+        <span className={`badge ${unsetClass(unset.some(isTried))}`}>
+          <UnsetWords />
+        </span>
+      )}{" "}
       <span className="plan-card-title">
         {icon}
         <span className={`plan-cut${name === null ? "" : " mono"}`}>{name ?? "Goal"}</span>
@@ -225,10 +221,9 @@ export function Diagram({
       {layout.targets.map((card) => {
         const limit = limits.get(card.index);
         const goal = card.kind === "goal";
-        const warnings = nothingToDecide(
-          issues,
+        const { unset } = byLook(
+          goal ? [] : issues.filter(({ path }) => path === `/constraints/${card.index}/linear`),
           model,
-          goal ? undefined : `/constraints/${card.index}/linear`,
         );
         return (
           <PlanCard
@@ -245,7 +240,7 @@ export function Diagram({
             }
             name={goal ? null : text(limit?.id)}
             words={goal ? goalSentence(model) : limit ? limitText(limit, model) : ""}
-            warnings={warnings}
+            unset={unset}
             onOpen={() => onOpen(goal ? "/objective/sense" : `/constraints/${card.index}/id`)}
           />
         );

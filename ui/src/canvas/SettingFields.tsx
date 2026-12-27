@@ -13,6 +13,7 @@
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import {
+  type AriaAttributes,
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
@@ -29,7 +30,7 @@ import {
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
 import { useClaim } from "../issues/claims";
-import { IssueText } from "../issues/IssueText";
+import { IssueModel, IssueText } from "../issues/IssueText";
 import { figures, inUnit, quantity } from "../results/display";
 import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
 import {
@@ -58,7 +59,9 @@ import {
 import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
+import { byLook, isTried } from "./toFillIn";
 import { type ParameterKind, tryChangeEdits } from "./tryChange";
+import { UnsetMark } from "./Unset";
 import type { FieldName } from "./waiting";
 
 export type { EditPlan } from "./plans";
@@ -94,21 +97,55 @@ export interface FieldContext {
 
 type Segments = readonly (string | number)[];
 
-export function FieldIssues({ issues = [] }: { issues?: Issue[] | undefined }) {
+/** The issues of a field: "To fill in" while it has no value, else what is wrong with it. `of` is
+ * the id of the control that they are about. */
+export function FieldIssues({
+  issues = [],
+  of,
+}: {
+  issues?: Issue[] | undefined;
+  of?: string | undefined;
+}) {
   useClaim(issues);
-  if (issues.length === 0) return null;
+  const { unset, error, warning } = byLook(issues, useContext(IssueModel));
+  const wrong = [...error, ...warning];
   return (
-    <ul className="field-issues">
-      {issues.map((issue) => (
-        <li key={`${issue.code} ${issue.message}`} className={`field-issue ${issue.severity}`}>
-          <WarningCircleIcon aria-hidden="true" size={14} weight="fill" />
-          <div>
-            <IssueText issue={issue} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      {unset.length === 0 ? null : <UnsetMark {...(of ? { id: unsetId(of) } : {})} of={unset} />}
+      {wrong.length === 0 ? null : (
+        <ul className="field-issues">
+          {wrong.map((issue) => (
+            <li key={`${issue.code} ${issue.message}`} className={`field-issue ${issue.severity}`}>
+              <WarningCircleIcon aria-hidden="true" size={14} weight="fill" />
+              <div>
+                <IssueText issue={issue} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
+}
+
+/** The id of the mark beside the control `id`, which describes it. */
+const unsetId = (id: string) => `${id}-unset`;
+
+/** What a control says of its issues: that it is wrong, or needed and not yet set. */
+export function saidOf(
+  id: string,
+  issues: Issue[] | undefined,
+  model: Model,
+  hint?: string,
+): Pick<AriaAttributes, "aria-describedby" | "aria-invalid" | "aria-required"> {
+  const { unset, error, warning } = byLook(issues ?? [], model);
+  const isWrong = error.length + warning.length > 0 || unset.some(isTried);
+  const described = [hint, unset.length > 0 ? unsetId(id) : undefined].filter(Boolean).join(" ");
+  return {
+    ...(described === "" ? {} : { "aria-describedby": described }),
+    ...(isWrong ? { "aria-invalid": true } : {}),
+    ...(unset.length > 0 ? { "aria-required": true } : {}),
+  };
 }
 
 /** What a control beside a text box does with the draft in it. */
@@ -128,6 +165,7 @@ export function CommitInput({
   mono,
   describedBy,
   invalid,
+  said,
   label,
   placeholder,
   keeps,
@@ -141,6 +179,8 @@ export function CommitInput({
   mono?: boolean;
   describedBy?: string;
   invalid?: boolean;
+  /** Both of these for a setting: what describes it, and whether it is wrong or needed (`saidOf`). */
+  said?: ReturnType<typeof saidOf>;
   /** Its accessible name, where no `<label>` names it (a table cell). */
   label?: string;
   /** Shown while the box is empty, such as the value used when it is left empty. */
@@ -262,10 +302,11 @@ export function CommitInput({
       className={mono ? "mono" : undefined}
       value={text}
       readOnly={readOnly}
-      aria-describedby={describedBy}
       aria-label={label}
       placeholder={placeholder}
+      aria-describedby={describedBy}
       aria-invalid={invalid ? true : undefined}
+      {...said}
       onChange={(event) => setText(event.target.value)}
       onFocus={() => {
         focused.current = true;
@@ -310,14 +351,18 @@ function Field({
           {hint}
         </p>
       ) : null}
-      <FieldIssues issues={issues} />
+      <FieldIssues issues={issues} of={htmlFor} />
     </div>
   );
 }
 
 /** "(optional)" where the block is valid without the setting; and where another setting may stand
  * in its place, or it in theirs, which (spec 3 "Optional means optional"). */
-function labelOf(ctx: FieldContext, setting: SettingDescription, required: boolean): string {
+export function labelOf(
+  ctx: Pick<FieldContext, "settings">,
+  setting: SettingDescription,
+  required: boolean,
+): string {
   const name = nameOf(setting);
   const { required_unless: other } = setting;
   const instead =
@@ -501,6 +546,7 @@ function ValueField({
   }, [savedUnit]);
   const issues = ctx.issues.get(pointer(segments));
   const hint = hintOf(setting, units === TIME_UNITS && split !== null ? unit : undefined);
+  const said = saidOf(id, issues, ctx.model, hint ? hintId : undefined);
   const commitText = (text: string) => {
     if (text.trim() === "") {
       if (!required) clear(ctx, segments);
@@ -541,8 +587,7 @@ function ValueField({
               value={split?.number ?? ""}
               onCommit={commitText}
               readOnly={ctx.readOnly}
-              describedBy={hint ? hintId : undefined}
-              invalid={issues !== undefined}
+              said={said}
             />
             <select
               aria-label={`Unit of ${title}`}
@@ -573,8 +618,7 @@ function ValueField({
             value={shown(value)}
             onCommit={commitText}
             readOnly={ctx.readOnly}
-            describedBy={hint ? hintId : undefined}
-            invalid={issues !== undefined}
+            said={said}
           />
         )}
       </div>
@@ -748,6 +792,7 @@ function DistributionField({
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : null;
+  const issues = ctx.issues.get(pointer(segments));
   const dist = typeof object?.dist === "string" ? object.dist : "";
   const fields = own<(typeof DISTRIBUTIONS)[string]>(DISTRIBUTIONS, dist) ?? [];
   const choose = (next: string) => {
@@ -772,9 +817,10 @@ function DistributionField({
   return (
     <fieldset className="distribution">
       <legend className="field-label">{label ?? labelOf(ctx, setting, required)}</legend>
-      <Field label="Distribution" htmlFor={id} issues={ctx.issues.get(pointer(segments))}>
+      <Field label="Distribution" htmlFor={id} issues={issues}>
         <select
           id={id}
+          {...saidOf(id, issues, ctx.model)}
           value={dist}
           {...lock(ctx.readOnly, busy)}
           onChange={(event) => choose(event.target.value)}
@@ -843,14 +889,12 @@ function ChoiceField({
         : "None";
   // A `null` is a choice of its own, unlike a setting that is not there.
   const isOutside = setting.nullable === true && value === null;
+  const issues = ctx.issues.get(pointer(segments));
   return (
-    <Field
-      label={labelOf(ctx, setting, required)}
-      htmlFor={id}
-      issues={ctx.issues.get(pointer(segments))}
-    >
+    <Field label={labelOf(ctx, setting, required)} htmlFor={id} issues={issues}>
       <select
         id={id}
+        {...saidOf(id, issues, ctx.model)}
         value={isOutside ? OUTSIDE : current}
         {...lock(ctx.readOnly, busy)}
         onChange={(event) => {
@@ -894,20 +938,21 @@ function ListField({
   const hintId = `${id}-hint`;
   const value = valueAt(ctx.component.params, segments);
   const text = Array.isArray(value) ? value.map(shown).join(", ") : shown(value);
+  const issues = ctx.issues.get(pointer(segments));
   return (
     <Field
       label={required ? label : `${label} (optional)`}
       htmlFor={id}
       hint="Separate the entries with commas."
       hintId={hintId}
-      issues={ctx.issues.get(pointer(segments))}
+      issues={issues}
     >
       <CommitInput
         id={id}
         value={text}
         mono={!numbers}
         readOnly={ctx.readOnly}
-        describedBy={hintId}
+        said={saidOf(id, issues, ctx.model, hintId)}
         onCommit={(typed) => {
           const items = typed
             .split(",")
@@ -922,6 +967,18 @@ function ListField({
       />
     </Field>
   );
+}
+
+/** What a group of fields is found by, which takes the focus while the group is to fill in. */
+function groupOf(ctx: FieldContext, segments: Segments) {
+  const id = fieldOf(ctx.component.id, segments);
+  // A group has no "required" or "invalid" of its own (WAI-ARIA).
+  const { "aria-describedby": described } = saidOf(
+    id,
+    ctx.issues.get(pointer(segments)),
+    ctx.model,
+  );
+  return { id, tabIndex: -1, "aria-describedby": described };
 }
 
 /** An object keyed by the entries of another setting, such as a branch's `weights`. */
@@ -942,9 +999,9 @@ function KeyedField({
     : [];
   const values = setting.values ?? PLAIN;
   return (
-    <fieldset className="group">
+    <fieldset className="group" {...groupOf(ctx, segments)}>
       <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
-      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} of={groupOf(ctx, segments).id} />
       {listed.length === 0 ? (
         <p className="hint">One entry for each of {words(setting.keyed_by ?? "")}; none yet.</p>
       ) : (
@@ -990,9 +1047,9 @@ function NamedField({
   const values = setting.values ?? PLAIN;
   const name = words(setting.name).toLowerCase();
   return (
-    <fieldset className="group">
+    <fieldset className="group" {...groupOf(ctx, segments)}>
       <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
-      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} of={groupOf(ctx, segments).id} />
       {keys.map((key) => (
         <div key={key} className="row-group">
           {values.kind === "distribution" ? (
@@ -1069,9 +1126,9 @@ function RowsField({
     });
   };
   return (
-    <fieldset className="group">
+    <fieldset className="group" {...groupOf(ctx, segments)}>
       <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
-      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} of={groupOf(ctx, segments).id} />
       {rows.map((_, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
         <fieldset key={index} className="row-group">
@@ -1127,9 +1184,9 @@ function GroupField({
   const busy = useBusy();
   const value = valueAt(ctx.component.params, segments);
   return (
-    <fieldset className="group">
+    <fieldset className="group" {...groupOf(ctx, segments)}>
       <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
-      <FieldIssues issues={ctx.issues.get(pointer(segments))} />
+      <FieldIssues issues={ctx.issues.get(pointer(segments))} of={groupOf(ctx, segments).id} />
       {(setting.fields ?? []).map((field) => (
         <SettingField
           key={field.name}
@@ -1322,11 +1379,10 @@ function ExpressionField({
         <CommitInput
           id={id}
           draft={draft}
-          {...(unit === null ? {} : { describedBy: `${id}-unit` })}
+          said={saidOf(id, issues, ctx.model, unit === null ? undefined : `${id}-unit`)}
           value={shown(valueAt(ctx.component.params, segments))}
           mono
           readOnly={ctx.readOnly}
-          invalid={issues !== undefined}
           onCommit={(text) => {
             if (text.trim() !== "") return write(ctx, segments, text.trim());
             if (required) return false;
@@ -1389,16 +1445,14 @@ function TextSetting({
   segments: Segments;
   required: boolean;
 }) {
-  const id = useId();
+  const id = fieldOf(ctx.component.id, segments);
   const value = valueAt(ctx.component.params, segments);
+  const issues = ctx.issues.get(pointer(segments));
   return (
-    <Field
-      label={labelOf(ctx, setting, required)}
-      htmlFor={id}
-      issues={ctx.issues.get(pointer(segments))}
-    >
+    <Field label={labelOf(ctx, setting, required)} htmlFor={id} issues={issues}>
       <CommitInput
         id={id}
+        said={saidOf(id, issues, ctx.model)}
         value={shown(value)}
         mono
         readOnly={ctx.readOnly}

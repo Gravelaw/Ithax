@@ -7,14 +7,26 @@
  * in a polite live region. With no issues it is not seen (issue 1064), and
  * a long list is read a page at a time (issue 752).
  */
-import { WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
-import { forwardRef, useId } from "react";
+import { PencilSimpleIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
+import { forwardRef, type ReactNode, useId } from "react";
 import type { Issue, Model } from "../api/types";
 import { PageButtons, placeText, usePages } from "../components/pages";
 import { IssueDetails } from "../issues/IssueText";
 import { wordsOf } from "../issues/issueWords";
 import { Pane } from "../panes/Pane";
-import { countsText, issueComponent } from "./model";
+import { issueComponent } from "./model";
+import { byLook, countsText, isTried, type Look, lookOf, TO_FILL_IN } from "./toFillIn";
+import { unsetClass } from "./Unset";
+
+/** What each look is called in the list, and its icon. */
+const LOOKS: Readonly<Record<Look, { title: string; icon: ReactNode }>> = {
+  error: {
+    title: "Error",
+    icon: <WarningCircleIcon aria-hidden="true" size={18} weight="fill" />,
+  },
+  unset: { title: TO_FILL_IN, icon: <PencilSimpleIcon aria-hidden="true" size={18} /> },
+  warning: { title: "Warning", icon: <WarningIcon aria-hidden="true" size={18} weight="fill" /> },
+};
 
 export const ProblemsList = forwardRef<
   HTMLElement,
@@ -25,10 +37,8 @@ export const ProblemsList = forwardRef<
     onChoose: (issue: Issue, component: string | null) => void;
   }
 >(function ProblemsList({ model, issues, checking, onChoose }, ref) {
-  const ordered = [
-    ...issues.filter((issue) => issue.severity === "error"),
-    ...issues.filter((issue) => issue.severity !== "error"),
-  ];
+  const { error, unset, warning } = byLook(issues, model);
+  const ordered = [...error, ...unset, ...warning];
   const at = usePages(ordered.length);
   const base = useId();
   // It takes no room then, and still says the counts to a screen reader (issue 1064).
@@ -51,7 +61,7 @@ export const ProblemsList = forwardRef<
             Problems
           </h2>
           <p className="muted" role="status" aria-live="polite">
-            {countsText(issues)}
+            {countsText(issues, model)}
             {checking ? " · Checking…" : ""}
           </p>
         </>
@@ -67,21 +77,19 @@ export const ProblemsList = forwardRef<
         {ordered.slice(at.first, at.end).map((issue, place) => {
           const component = issueComponent(issue, model);
           const { text, hint } = wordsOf(issue, model);
+          const look = lookOf(issue, model);
+          const className = look === "unset" ? unsetClass(isTried(issue)) : look;
           return (
             <li key={`${issue.code} ${issue.path} ${issue.message}`}>
               <button
                 type="button"
-                className={`problem-row ${issue.severity}`}
+                className={`problem-row ${className}`}
                 onClick={() => onChoose(issue, component)}
               >
-                {issue.severity === "error" ? (
-                  <WarningCircleIcon aria-hidden="true" size={18} weight="fill" />
-                ) : (
-                  <WarningIcon aria-hidden="true" size={18} weight="fill" />
-                )}
+                {LOOKS[look].icon}
                 <span className="problem-text">
                   <span className="problem-title">
-                    {issue.severity === "error" ? "Error" : "Warning"}
+                    {LOOKS[look].title}
                     {component ? <span className="mono"> {component}</span> : null}
                   </span>
                   <span id={`${base}-${at.first + place}`}>{text}</span>

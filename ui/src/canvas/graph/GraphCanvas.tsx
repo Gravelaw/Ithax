@@ -82,7 +82,9 @@ import {
   fieldOf,
   freePlace,
   GRID,
+  issueComponent,
   issueParameter,
+  issueSetting,
   nextId,
   type Point,
   snap,
@@ -101,6 +103,7 @@ import { type PanelActions, type Selection, SidePanel } from "../SidePanel";
 import { SideSheet, useSheet } from "../SideSheet";
 import { marksOf, type SessionState } from "../session";
 import { RunButton, RunReason, useRun, WAIT } from "../Toolbar";
+import { byLook } from "../toFillIn";
 import type { useSession } from "../useSession";
 import { leastZoom, MAX_ZOOM } from "../zoom";
 import { useClearItem, useWhenUp } from "./clearItem";
@@ -977,6 +980,7 @@ export function GraphCanvas({
     chosenExperiment === "" ? null : chosenExperiment,
     onGo,
     targetSent(where, model),
+    () => toFirst(),
   );
 
   // The side panel goes with what it shows, and gives the focus back to where it came from.
@@ -1085,7 +1089,9 @@ export function GraphCanvas({
   const chooseProblem = (issue: Issue, component: string | null) => {
     if (component !== null && components(model).some((item) => item.id === component)) {
       centreOn(component);
-      reveal();
+      // The kind of a distribution is chosen in the field of the whole.
+      const setting = issueSetting(issue)?.replace(/\/dist$/, "");
+      reveal(setting === undefined ? undefined : `${fieldOf(component, [])}${setting}`);
     } else if (issue.path.startsWith("/experiments")) {
       onGo({ screen: "experiment", projectId: project.id });
     } else {
@@ -1094,6 +1100,14 @@ export function GraphCanvas({
       if (parameter !== null) setAsked({ id: parameter });
       reveal(parameter === null ? undefined : issueField(issue, parameter));
     }
+  };
+
+  /** To the first setting to fill in. */
+  const toFirst = () => {
+    const [first] = byLook(state.issues, model).unset;
+    const component = first === undefined ? null : issueComponent(first, model);
+    if (first === undefined || component === null) return;
+    chooseProblem(first, component);
   };
 
   /** A row of the changes list selects its block, when the change is a block's. */
@@ -1166,6 +1180,7 @@ export function GraphCanvas({
               setPane("problems", expanded);
               problems.current?.focus();
             }}
+            onUnset={toFirst}
           />
           <NextRun {...choice} />
         </>

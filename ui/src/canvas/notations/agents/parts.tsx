@@ -5,10 +5,10 @@ import type { Component, Issue } from "../../../api/types";
 import { Dialog } from "../../../components/Dialog";
 import { lock, useBusy } from "../../busy";
 import type { Between, GraphNotation, OwnFieldProps, Parts } from "../../graph/types";
-import { components, farEnd, pointer, readNumber, shown } from "../../model";
+import { components, farEnd, fieldOf, pointer, readNumber, shown } from "../../model";
 import { own } from "../../own";
 import { PlaceFields } from "../../PlaceFields";
-import { CommitInput, FieldIssues } from "../../SettingFields";
+import { CommitInput, FieldIssues, saidOf } from "../../SettingFields";
 import type { PanelActions } from "../../SidePanel";
 import { addState, nameProblem, renameState, setInitial } from "./edits";
 import { drawingOf, type State, stateOf, statesOf } from "./populations";
@@ -110,7 +110,7 @@ export function StatesField({ ctx, actions }: OwnFieldProps) {
   const { component, issues, readOnly } = ctx;
   const states = statesOf(component);
   return (
-    <fieldset className="group">
+    <fieldset className="group" id={fieldOf(component.id, ["states"])} tabIndex={-1}>
       <legend className="field-label">States and how many start there</legend>
       {states.length === 0 ? <p className="muted">No states yet.</p> : null}
       <ul className="ag-states">
@@ -155,9 +155,9 @@ const STATE_WORDS: ReadonlyMap<string, string> = new Map([
 /** A picker of one of the population's states. */
 export function StateField({ ctx, setting }: OwnFieldProps) {
   const words = STATE_WORDS.get(setting.name) ?? setting.name;
-  const id = useId();
   const busy = useBusy();
   const { component, issues, readOnly, actions } = ctx;
+  const id = fieldOf(component.id, [setting.name]);
   const far = farEnd(component, setting.name);
   const names = statesFor(ctx).flatMap(({ name }) => (name === far ? [] : [name]));
   const held = own(component.params, setting.name);
@@ -172,7 +172,7 @@ export function StateField({ ctx, setting }: OwnFieldProps) {
         id={id}
         className="mono"
         value={value}
-        aria-invalid={issues.has(path)}
+        {...saidOf(id, issues.get(path), ctx.model)}
         {...lock(readOnly, busy)}
         onChange={({ target }) =>
           actions.edit(`set ${setting.name} of ${component.id}`, [
@@ -194,7 +194,7 @@ export function StateField({ ctx, setting }: OwnFieldProps) {
           </option>
         ))}
       </select>
-      <FieldIssues issues={issues.get(path)} />
+      <FieldIssues issues={issues.get(path)} of={id} />
     </div>
   );
 }

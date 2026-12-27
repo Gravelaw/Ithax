@@ -168,6 +168,88 @@ test("a coffee shop built by pointer equals the example except ui", async ({
   );
 });
 
+test("new blocks ask calmly for what they need, and Run leads to it (#600)", async ({
+  page,
+  service,
+}) => {
+  const pid = await openCanvas(page, service, "First blocks");
+  await drop(page, "source", 190, 160, "source_1");
+  await drop(page, "server", 455, 160, "server_1");
+  await drop(page, "sink", 720, 160, "sink_1");
+  await settled(page);
+  const wrong = page.locator(".block-error, .badge-error, .problem-row.error, .field-issue.error");
+  await expect(block(page, "source_1").locator(".badge")).toHaveText("To fill in");
+  await expect(block(page, "server_1").locator(".badge")).toHaveText("To fill in");
+  await expect(block(page, "sink_1").locator(".badge")).toHaveCount(0);
+  await expect(page.locator(".problems [role=status]")).toHaveText("3 to fill in");
+  await expect(wrong).toHaveCount(0);
+  // The model and the service say what they always did.
+  expect((await model(service, pid)).components.map((item) => item.params)).toEqual([{}, {}, {}]);
+  const { issues } = (await service.api("POST", `/v1/projects/${pid}/validate`)).body as {
+    issues: { code: string; component: string }[];
+  };
+  expect(issues.map(({ code, component }) => `${code} ${component}`)).toEqual([
+    "E122 source_1",
+    "E122 server_1",
+    "E122 server_1",
+  ]);
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(violations).toEqual([]);
+
+  // The reason leads to the first of them, which is still no error.
+  await page.getByRole("button", { name: "3 settings to fill in before you can run." }).click();
+  const source = page
+    .getByRole("group", { name: /^Interarrival/ })
+    .getByRole("combobox", { name: "Distribution" });
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAccessibleDescription("To fill in");
+  await expect(wrong).toHaveCount(0);
+
+  // A wrong value is an error at once, before any press of Run.
+  await block(page, "server_1").click();
+  const capacity = page.getByRole("textbox", { name: "Capacity", exact: true });
+  await expect(capacity).not.toHaveAttribute("aria-invalid", "true");
+  await capacity.fill("abc");
+  await capacity.press("Enter");
+  await settled(page);
+  await expect(capacity).toHaveAttribute("aria-invalid", "true");
+  await expect(block(page, "server_1").locator(".badge-error")).toBeVisible();
+  await capacity.fill("1");
+  await capacity.press("Enter");
+  await settled(page);
+  await expect(wrong).toHaveCount(0);
+
+  // Pressing Run starts nothing; what is left looks like an error until it is filled in.
+  // It is aria-disabled, so Playwright would wait for it.
+  await page.getByRole("button", { name: "Run", exact: true }).click({ force: true });
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAttribute("aria-invalid", "true");
+  await expect(block(page, "source_1").locator(".block-error")).toBeVisible();
+  expect((await service.api("GET", `/v1/projects/${pid}/runs`)).body).toEqual([]);
+  const tried = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(tried.violations).toEqual([]);
+  await distribution(page, "Interarrival", "2");
+  await expect(block(page, "source_1").locator(".badge")).toHaveCount(0);
+  await expect(block(page, "server_1").locator(".block-error")).toBeVisible();
+
+  // A number out of its range, once the service can read the whole block.
+  await block(page, "server_1").click();
+  await distribution(page, "Service", "1.5");
+  await capacity.fill("0");
+  await capacity.press("Enter");
+  await settled(page);
+  await expect(capacity).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Undo: set capacity of server_1" }).click();
+  await settled(page);
+  await page.getByRole("button", { name: /^Undo: set .*service/ }).click();
+  await settled(page);
+
+  // A load of the screen forgets the press.
+  await page.reload();
+  await expect(block(page, "server_1").locator(".badge")).toHaveText("To fill in");
+  await expect(wrong).toHaveCount(0);
+});
+
 test("a renamed branch route can be connected by pointer, and its line is drawn", async ({
   page,
   service,

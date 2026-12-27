@@ -8,11 +8,16 @@ import { wordsOf } from "../../issues/issueWords";
 import type { RanMark } from "../AfterRun";
 import { MarkButtons, MarkChip } from "../ReviewParts";
 import { type Change, type ChangeKind, changeKind } from "../review";
+import { byLook, isTried } from "../toFillIn";
+import { UnsetWords, unsetClass } from "../Unset";
 
 export interface ItemData extends Record<string, unknown> {
   component: Component;
   errors: number;
   warnings: number;
+  /** Its settings that are to fill in (issue 600), and whether Run was pressed meanwhile. */
+  unset: number;
+  tried: boolean;
   /** The messages of its issues, for the badge's title. */
   messages: string;
   /** Its review mark after an outside change, if any. */
@@ -31,11 +36,13 @@ export function itemData(
   learn: { id: string; tag: string } | null,
   model: Model,
 ): ItemData {
-  const errors = issues.filter((issue) => issue.severity === "error").length;
+  const { error, warning, unset } = byLook(issues, model);
   return {
     component,
-    errors,
-    warnings: issues.length - errors,
+    errors: error.length,
+    warnings: warning.length,
+    unset: unset.length,
+    tried: unset.some(isTried),
     messages: issues.map((issue) => wordsOf(issue, model).text).join("\n"),
     ...(review ? { review } : {}),
     ...(learn?.id === component.id ? { learn: learn.tag } : {}),
@@ -60,6 +67,7 @@ export function namesOf(component: Component): string[] {
 export function markWords(data: ItemData): string[] {
   const parts: string[] = [];
   if (data.errors) parts.push(plural(data.errors, "error"));
+  if (data.unset) parts.push(`${plural(data.unset, "setting")} to fill in`);
   if (data.warnings) parts.push(plural(data.warnings, "warning"));
   if (data.review) {
     parts.push(`${MARK_WORDS[changeKind(data.review)]} by another client, to review`);
@@ -71,7 +79,7 @@ export function markWords(data: ItemData): string[] {
 /** The classes of the item's state, after those of its shape. */
 export function stateClasses(data: ItemData, selected: boolean): string {
   const mark = data.review ? ` block-mark block-mark-${changeKind(data.review)}` : "";
-  return `${data.errors > 0 ? " block-error" : ""}${selected ? " block-selected" : ""}${mark}${
+  return `${data.errors > 0 || data.tried ? " block-error" : ""}${selected ? " block-selected" : ""}${mark}${
     data.learn ? " block-learn" : ""
   }`;
 }
@@ -84,6 +92,13 @@ export function Badge({ data }: { data: ItemData }) {
         <span className="badge-mark" aria-hidden="true">
           !
         </span>
+      </span>
+    );
+  }
+  if (data.unset > 0) {
+    return (
+      <span className={`badge ${unsetClass(data.tried)}`} title={data.messages}>
+        <UnsetWords />
       </span>
     );
   }

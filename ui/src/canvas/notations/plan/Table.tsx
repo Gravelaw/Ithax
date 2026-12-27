@@ -18,7 +18,7 @@ import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import { type Change, changeKind } from "../../review";
 import type { RowKeys } from "../../rows";
-import { CommitInput, FieldIssues } from "../../SettingFields";
+import { CommitInput, FieldIssues, saidOf } from "../../SettingFields";
 import { type FieldName, type PlanRows, planField } from "../../waiting";
 import {
   addDecision,
@@ -41,6 +41,9 @@ import {
   textEdits,
   variablesOf,
 } from "./plan";
+
+/** The id of the button that adds a decision, where an empty plan starts. */
+export const ADD_DECISION = "add-decision";
 
 /** Builds one change's edits from the model shown; `null` or `[]` sends nothing. */
 export type Build = (model: Model) => Edit[] | null;
@@ -198,6 +201,7 @@ function Cell({
   /** What an empty cell means, shown in it. */
   blank?: string;
 }) {
+  const id = `plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`;
   const issues = at(ctx.issues, path);
   const field = planField(ctx.keys, path, label.replace(" (optional)", ""), rows);
   return (
@@ -207,13 +211,13 @@ function Cell({
       title={path.endsWith("/id") ? text(value) : undefined}
     >
       <CommitInput
-        id={`plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`}
+        id={id}
         value={text(value)}
         label={label}
         mono={mono}
         {...(blank === undefined ? {} : { placeholder: blank })}
         readOnly={ctx.readOnly}
-        invalid={issues.some((issue) => issue.severity === "error")}
+        said={saidOf(id, issues, ctx.model)}
         keeps={field}
         onCommit={(typed) =>
           ctx.commit(field, typed, stepName(undo, typed), rows, (model, at) =>
@@ -221,7 +225,7 @@ function Cell({
           )
         }
       />
-      <FieldIssues issues={issues} />
+      <FieldIssues issues={issues} of={id} />
     </span>
   );
 }
@@ -251,17 +255,19 @@ function RemoveButton({
 }
 
 function AddButton({
+  id,
   label,
   onAdd,
   readOnly,
 }: {
+  id?: string;
   label: string;
   onAdd: () => void;
   readOnly: boolean;
 }) {
   const busy = useBusy();
   return (
-    <button type="button" className="secondary" {...lock(readOnly, busy)} onClick={onAdd}>
+    <button id={id} type="button" className="secondary" {...lock(readOnly, busy)} onClick={onAdd}>
       <PlusIcon aria-hidden="true" size={16} />
       {label}
     </button>
@@ -402,6 +408,7 @@ export function Decisions({ ctx }: { ctx: PlanContext }) {
         </table>
       </TableBox>
       <AddButton
+        id={ADD_DECISION}
         label="Add decision"
         readOnly={ctx.readOnly}
         onAdd={() => ctx.edit("add a decision", addDecision)}

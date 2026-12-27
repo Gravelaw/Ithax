@@ -693,6 +693,8 @@ export function foundIn(model: Model | null, issues: Issue[]): Issue[] {
   return issues;
 }
 
+export const modelOf = (issue: Issue): Model | null => FOUND_IN.get(issue) ?? null;
+
 /** What to show of `issue`: the interface's sentence, else the service's own. */
 export function wordsOf(issue: Issue, model: Model | null): Words {
   return (

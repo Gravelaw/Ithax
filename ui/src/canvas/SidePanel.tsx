@@ -16,6 +16,7 @@ import type { Component, ComponentType, Connection, Issue, Model } from "../api/
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { useUnclaimed } from "../issues/claims";
+import { wordsOf } from "../issues/issueWords";
 import { lock, useBusy } from "./busy";
 import type { GraphNotation } from "./graph/types";
 import {
@@ -42,6 +43,8 @@ import {
   FieldIssues,
   SettingField,
 } from "./SettingFields";
+import { byLook } from "./toFillIn";
+import { UnsetMark } from "./Unset";
 
 export interface PanelActions extends FieldActions, ParameterActions {
   /** Sends one batch and gives the service's answer. */
@@ -154,6 +157,8 @@ function BlockPanel({
   }
   const ofId = issues.filter(({ path }) => /^\/components\/\d+\/id$/.test(path));
   const { rest, claiming } = useUnclaimed(issues);
+  const { error, warning, unset } = byLook(rest, model);
+  const wrong = [...error, ...warning];
   const settings = type?.kind === "ok" ? type.data.settings : [];
   const ctx: FieldContext = { model, component, issues: byField, readOnly, actions, settings };
   const ports = portsOf(component, own(types, component.type));
@@ -182,7 +187,15 @@ function BlockPanel({
         <span className="muted small">{typeName(component.type)}</span>
       </h2>
       {/* Until its settings are here, no field can say that it shows an issue. */}
-      {rest.length > 0 && type !== null ? <IssueList issues={rest} /> : null}
+      {type !== null && wrong.length > 0 ? <IssueList issues={wrong} /> : null}
+      {type === null
+        ? null
+        : unset.map((issue) => (
+            <div key={issue.path}>
+              <UnsetMark of={[issue]} />
+              <p className="hint">{wordsOf(issue, model).text}</p>
+            </div>
+          ))}
       {claiming(
         <>
           <h3 className="subheading">Settings</h3>
