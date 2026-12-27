@@ -4,14 +4,14 @@
  * fills the cells from the focused one on, right and down. Rows past the last are added.
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
-import { plural } from "../../../components/counts";
+import { counted, plural } from "../../../components/counts";
 import { readNumber } from "../../model";
 import { sameValue } from "../../review";
 import {
-  addDecision,
-  addLimit,
   constraintsOf,
   linearOf,
+  newDecisions,
+  newLimits,
   renameDecisions,
   setsOf,
   tableOf,
@@ -25,7 +25,7 @@ export function cellsOf(clipboard: string): string[][] | null {
   const rows = lines.map((line) => line.split("\t").map((cell) => cell.trim()));
   if (rows.length === 1 && rows[0]?.length === 1) return null;
   // Rows of unequal length are filled up, as the spreadsheet showed them.
-  const width = Math.max(...rows.map((row) => row.length));
+  const width = rows.reduce((widest, row) => Math.max(widest, row.length), 0);
   return rows.map((row) => [...row, ...Array<string>(width - row.length).fill("")]);
 }
 
@@ -46,6 +46,11 @@ const OPS: ReadonlyMap<string, string> = new Map([
   ["exactly", "=="],
 ]);
 
+/** The largest block taken: a longer one is a copied column or sheet more often than a plan,
+ * and would hold the window for seconds. */
+const MOST_ROWS = 1_000;
+const MOST_CELLS = 50_000;
+
 /** What a paste does: its edits and the name of its undo step, or why it does nothing. */
 export type Paste = { label: string; edits: Edit[] } | { refused: string };
 
@@ -63,6 +68,12 @@ function tooWide(width: number, left: string[]): Paste {
 /** Pastes `cells` with their top left at `path`, the field that has the focus. */
 export function pasteEdits(model: Model, path: string, cells: string[][]): Paste | null {
   const [, list, ...rest] = path.split("/");
+  const size = cells.length * (cells[0]?.length ?? 0);
+  if (cells.length > MOST_ROWS || size > MOST_CELLS) {
+    return {
+      refused: `Nothing was pasted: the block has ${plural(cells.length, "row")} and ${plural(size, "cell")}, and one paste takes at most ${counted(MOST_ROWS)} rows and ${counted(MOST_CELLS)} cells. Paste it in parts.`,
+    };
+  }
   if (list === "objective" && rest[0] === "linear") return pasteGoal(model, path, cells);
   const row = Number(rest[0]);
   if (list === "variables") return pasteDecisions(model, row, rest.slice(1), cells);
@@ -115,24 +126,23 @@ function pasteGoal(model: Model, path: string, cells: string[][]): Paste | null 
   };
 }
 
-/** The first `count` edits that `add` makes one after the other, for rows past the last, with
- * the entries they add. */
-function added<T>(
-  model: Model,
-  key: "variables" | "constraints",
+/** A row of a list: its place there, or `null` for one that the paste adds. */
+interface Row<T> {
+  index: number | null;
+  item: T;
+}
+
+/** The `count` rows that a block fills: those drawn from place `from` on, then new ones, which
+ * start as `fresh` makes them. An entry that is no object is not drawn, so no cells fall on it. */
+function rowsFor<T>(
+  drawn: { index: number; item: T }[],
+  from: number,
   count: number,
-  add: (model: Model) => Edit[],
-): { model: Model; items: T[] } {
-  let grown = model;
-  const items: T[] = [];
-  for (let n = 0; n < count; n += 1) {
-    const [edit] = add(grown);
-    const value = edit?.edit === "set_path" ? edit.value : undefined;
-    const item = (Array.isArray(value) ? value[0] : value) as T;
-    items.push(item);
-    grown = { ...grown, [key]: [...(Array.isArray(grown[key]) ? grown[key] : []), item] };
-  }
-  return { model: grown, items };
+  fresh: (past: number) => T,
+): Row<T>[] {
+  const there: Row<T>[] = drawn.filter(({ index }) => index >= from).slice(0, count);
+  const more = Array.from({ length: count - there.length }, (_, past) => past);
+  return [...there, ...more.map((past) => ({ index: null, item: fresh(past) }))];
 }
 
 /** The edits that add `items`, already filled in, at the end of a list. */
@@ -149,23 +159,14 @@ function pasteDecisions(model: Model, row: number, field: string[], cells: strin
   const from = Math.max(0, DECISION_FIELDS.indexOf(field[0] as "id"));
   const width = cells[0]?.length ?? 0;
   if (from + width > DECISION_FIELDS.length) return tooWide(width, DECISION_WORDS.slice(from));
-  const had = Array.isArray(model.variables) ? model.variables.length : 0;
-  const grown = added<Variable>(
-    model,
-    "variables",
-    Math.max(0, row + cells.length - had),
-    addDecision,
-  );
+  const rows = rowsFor<Variable>(variablesOf(model), row, cells.length, newDecisions(model));
   const names = new Map<number, string>();
   const edits: Edit[] = [];
-  const fresh = grown.items.map((item) => ({ ...item }) as Record<string, unknown>);
-  const rows = new Map(variablesOf(grown.model).map(({ index, item }) => [index, item]));
-  cells.forEach((line, down) => {
-    const index = row + down;
-    const item = rows.get(index);
-    if (item === undefined) return;
-    const target = fresh[index - had];
-    line.forEach((cell, along) => {
+  const fresh: Record<string, unknown>[] = [];
+  rows.forEach(({ index, item }, down) => {
+    const target = index === null ? ({ ...item } as Record<string, unknown>) : undefined;
+    if (target !== undefined) fresh.push(target);
+    cells[down]?.forEach((cell, along) => {
       const key = DECISION_FIELDS[from + along] ?? "id";
       const isBound = key === "lower" || key === "upper";
       // A name or a kind cannot be left out, so an empty cell leaves it as it is.
@@ -174,6 +175,8 @@ function pasteDecisions(model: Model, row: number, field: string[], cells: strin
       if (target !== undefined) {
         if (cell === "") delete target[key];
         else target[key] = value;
+      } else if (index === null) {
+        return;
       } else if (key === "id") {
         names.set(index, cell);
       } else if (cell === "") {
@@ -184,10 +187,32 @@ function pasteDecisions(model: Model, row: number, field: string[], cells: strin
       }
     });
   });
+  const twice = from === 0 ? nameTwice(model, names, fresh) : null;
+  if (twice !== null) {
+    return {
+      refused: `Nothing was pasted: two decisions would have the name ${twice}, and their numbers in the goal and the limits could not be told apart.`,
+    };
+  }
   return {
     label: `paste ${plural(cells.length * width, "cell")} into the decisions`,
     edits: [...renameDecisions(model, names), ...edits, ...appended(model, "variables", fresh)],
   };
+}
+
+/** A name that a pasted one would share with another decision, if there is one. */
+function nameTwice(
+  model: Model,
+  names: ReadonlyMap<number, string>,
+  fresh: Record<string, unknown>[],
+): string | null {
+  const count = new Map<string, number>();
+  const after = [
+    ...variablesOf(model).map(({ index, item }) => names.get(index) ?? text(item.id)),
+    ...fresh.map((item) => text(item.id)),
+  ];
+  for (const name of after) count.set(name, (count.get(name) ?? 0) + 1);
+  const pasted = [...names.values(), ...fresh.map((item) => text(item.id))];
+  return pasted.find((name) => (count.get(name) ?? 0) > 1) ?? null;
 }
 
 /** A choice's word without what the table adds to it: "Binary (yes or no)", "at most (≤)". */
@@ -205,20 +230,11 @@ function pasteLimits(model: Model, row: number, field: string[], cells: string[]
       : Math.max(0, columns.indexOf(field[0] ?? "id"));
   const width = cells[0]?.length ?? 0;
   if (from + width > columns.length) return tooWide(width, words.slice(from));
-  const had = Array.isArray(model.constraints) ? model.constraints.length : 0;
-  const grown = added<LinearConstraint>(
-    model,
-    "constraints",
-    Math.max(0, row + cells.length - had),
-    addLimit,
-  );
-  const rows = new Map(constraintsOf(grown.model).map(({ index, item }) => [index, item]));
+  const rows = rowsFor<LinearConstraint>(constraintsOf(model), row, cells.length, newLimits(model));
   const edits: Edit[] = [];
   const fresh: unknown[] = [];
-  for (const [down, line] of cells.entries()) {
-    const index = row + down;
-    const item = rows.get(index);
-    if (item === undefined) continue;
+  for (const [down, { index, item }] of rows.entries()) {
+    const line = cells[down] ?? [];
     const cellAt = (column: number) => line[column - from];
     const changed: Record<string, unknown> = {};
     const id = cellAt(0);
@@ -241,7 +257,7 @@ function pasteLimits(model: Model, row: number, field: string[], cells: string[]
       }
       changed.rhs = numberOf(rhs);
     }
-    if (index >= had) {
+    if (index === null) {
       fresh.push({ ...item, ...changed });
       continue;
     }

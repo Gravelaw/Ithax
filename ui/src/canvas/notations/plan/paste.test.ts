@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Model } from "../../../api/types";
 import { cellsOf, pasteEdits } from "./paste";
+import { renameDecisions } from "./plan";
 
 const mix = (): Model => ({
   domain: "optimization",
@@ -91,6 +92,30 @@ describe("a block pasted into the limits", () => {
     });
   });
 
+  it("fills the rows as they are drawn, past an entry that is no limit", () => {
+    const model = mix();
+    const [wood, labour] = mix().constraints as unknown[];
+    model.constraints = [wood, 7, labour] as never;
+    expect(paste("/constraints/0/rhs", "1\n2\n3", model)).toMatchObject({
+      edits: [
+        set("/constraints/0/rhs", 1),
+        set("/constraints/2/rhs", 2),
+        set("/constraints/-", { id: "limit_1", linear: {}, op: "<=", rhs: 3 }),
+      ],
+    });
+  });
+
+  it("is refused past 1,000 rows, and says to paste it in parts", () => {
+    const column = (rows: number) => "1\n".repeat(rows);
+    expect(paste("/constraints/0/rhs", column(1_000))).toMatchObject({
+      edits: expect.arrayContaining([set("/constraints/1/rhs", 1)]),
+    });
+    expect(paste("/constraints/0/rhs", column(200_000))).toEqual({
+      refused:
+        "Nothing was pasted: the block has 200,000 rows and 200,000 cells, and one paste takes at most 1,000 rows and 50,000 cells. Paste it in parts.",
+    });
+  });
+
   it("does not write over a limit's table", () => {
     const model = mix();
     model.constraints = [{ id: "supply", linear: {}, op: "<=", rhs: { $table: "supply" } }];
@@ -140,6 +165,31 @@ describe("a block pasted into the decisions", () => {
         set("/variables/-", { id: "lamps", type: "binary" }),
       ],
     });
+  });
+
+  it("is refused when two decisions would share a name, and a coefficient is never lost", () => {
+    const model = mix();
+    model.variables = ["a", "b", "c"].map((id) => ({ id, type: "continuous" }));
+    model.objective = { sense: "maximize", linear: { a: 1, b: 2, c: 3 } };
+    model.constraints = [];
+    expect(paste("/variables/0/id", "b\nc", model)).toMatchObject({
+      refused: expect.stringContaining("two decisions would have the name c"),
+    });
+    expect(paste("/variables/2/id", "d\na", model)).toMatchObject({
+      refused: expect.stringContaining("the name a,"),
+    });
+    // Typed one at a time, what is under a name in use stays there.
+    const names = new Map([
+      [0, "b"],
+      [1, "c"],
+    ]);
+    expect(renameDecisions(model, names)).toEqual([
+      set("/variables/0/id", "b"),
+      set("/variables/1/id", "c"),
+    ]);
+    // Nor is a coefficient written over that names no decision yet.
+    model.objective = { sense: "maximize", linear: { a: 1, z: 2 } };
+    expect(renameDecisions(model, new Map([[0, "z"]]))).toEqual([set("/variables/0/id", "z")]);
   });
 
   it("is refused past the last column, and leaves other fields to themselves", () => {

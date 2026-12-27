@@ -393,6 +393,8 @@ describe("files", () => {
     const { user, go } = renderScreen({ files: [entry("old.csv")], model });
     await screen.findByRole("heading", { name: "old.csv" });
     expect(screen.queryByText(/[Ff]it a distribution/)).toBeNull();
+    expect(screen.queryByRole("radio", { name: /^Fit / })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Fit" })).toBeNull();
     expect(screen.getByText(/paste them into the plan/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Go to the model" }));
     expect(go).toHaveBeenCalled();

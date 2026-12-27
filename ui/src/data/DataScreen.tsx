@@ -690,6 +690,7 @@ function DataParts({
             </h2>
             <Columns
               file={file}
+              fits={!isPlan}
               chosen={chosenColumn}
               busy={acting}
               onChoose={setColumn}
@@ -1033,12 +1034,15 @@ function RemoveDialog({
 
 function Columns({
   file,
+  fits,
   chosen,
   busy,
   onChoose,
   onUnit,
 }: {
   file: DataFile;
+  /** Whether a column can be chosen for the fit; a plan has none. */
+  fits: boolean;
   chosen: string | null;
   busy: boolean;
   onChoose: (name: string) => void;
@@ -1054,7 +1058,7 @@ function Columns({
         <table className="data-table columns-table" aria-labelledby={`${group}-heading`}>
           <thead>
             <tr>
-              <th scope="col">Fit</th>
+              {fits ? <th scope="col">Fit</th> : null}
               <th scope="col">Column</th>
               <th scope="col">Type</th>
               <th scope="col">Unit</th>
@@ -1064,20 +1068,22 @@ function Columns({
             {file.columns.map((item) => (
               <tr
                 key={item.name}
-                data-selected={item.name === chosen}
+                data-selected={fits && item.name === chosen}
                 onClick={(event) => {
-                  if (!(event.target instanceof HTMLSelectElement)) onChoose(item.name);
+                  if (fits && !(event.target instanceof HTMLSelectElement)) onChoose(item.name);
                 }}
               >
-                <td>
-                  <input
-                    type="radio"
-                    name={group}
-                    aria-label={`Fit ${item.name}`}
-                    checked={item.name === chosen}
-                    onChange={() => onChoose(item.name)}
-                  />
-                </td>
+                {fits ? (
+                  <td>
+                    <input
+                      type="radio"
+                      name={group}
+                      aria-label={`Fit ${item.name}`}
+                      checked={item.name === chosen}
+                      onChange={() => onChoose(item.name)}
+                    />
+                  </td>
+                ) : null}
                 <th scope="row" className="mono">
                   {item.name}
                 </th>

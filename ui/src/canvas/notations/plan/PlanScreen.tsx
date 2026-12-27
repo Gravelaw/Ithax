@@ -173,13 +173,18 @@ export function PlanScreen({
     if (path === undefined || cells === null || readOnly) return;
     const paste = pasteEdits(model, path, cells);
     if (paste === null) return;
+    // The field itself, told by `preventDefault`, then forgets what was typed in it; it keeps
+    // that when nothing is pasted, so it is not told.
     event.preventDefault();
     if ("refused" in paste) say(paste.refused);
-    else
-      edit(paste.label, (now) => {
-        const again = pasteEdits(now, path, cells);
-        return again !== null && "edits" in again ? again.edits : null;
-      });
+    if ("refused" in paste || !free()) {
+      event.stopPropagation();
+      return;
+    }
+    edit(paste.label, (now) => {
+      const again = pasteEdits(now, path, cells);
+      return again !== null && "edits" in again ? again.edits : null;
+    });
   };
 
   // An optimization model's run takes no experiment (spec 3 `POST .../runs`).
@@ -257,7 +262,7 @@ export function PlanScreen({
         ));
   const views: ReactNode =
     view === "table" ? (
-      <div className="plan-table-view" onPaste={onPaste}>
+      <div className="plan-table-view" onPasteCapture={onPaste}>
         {readOnly ? null : (
           <p className="muted small">
             Numbers in a spreadsheet? Copy the cells and paste them into a field here: they fill it

@@ -200,15 +200,16 @@ export function limitText(limit: LinearConstraint, model: Model = {}): string {
   return `${each}${side} ${op} ${amountText(model, limit.rhs)}`;
 }
 
-/** `<prefix>_<n>`, `n` one more than the highest of any id of that form in the list. */
-function nextName(list: unknown, prefix: string): string {
+/** The names a list's new rows get: `<prefix>_<n>`, `n` counting on from the highest of any id
+ * of that form in the list. */
+function newNames(list: unknown, prefix: string): (past: number) => string {
   let highest = 0;
   for (const { item } of rows<{ id?: unknown }>(list)) {
     const found =
       typeof item.id === "string" ? new RegExp(`^${prefix}_(\\d+)$`).exec(item.id) : null;
     if (found) highest = Math.max(highest, Number(found[1]));
   }
-  return `${prefix}_${highest + 1}`;
+  return (past) => `${prefix}_${highest + 1 + past}`;
 }
 
 /** Appends to a list, or writes the list whole when the model has none. */
@@ -220,21 +221,22 @@ function append(model: Model, key: string, value: unknown): Edit[] {
 
 /** A new decision starts at 0, since most amounts cannot be negative (issue 1020). The format's
  * own default stays "no lower bound", so a saved model keeps its answer. */
+export function newDecisions(model: Model): (past: number) => Variable {
+  const name = newNames(model.variables, "decision");
+  return (past) => ({ id: name(past), type: "continuous", lower: 0 });
+}
+
+export function newLimits(model: Model): (past: number) => LinearConstraint {
+  const name = newNames(model.constraints, "limit");
+  return (past) => ({ id: name(past), linear: {}, op: "<=", rhs: 0 });
+}
+
 export function addDecision(model: Model): Edit[] {
-  return append(model, "variables", {
-    id: nextName(model.variables, "decision"),
-    type: "continuous",
-    lower: 0,
-  });
+  return append(model, "variables", newDecisions(model)(0));
 }
 
 export function addLimit(model: Model): Edit[] {
-  return append(model, "constraints", {
-    id: nextName(model.constraints, "limit"),
-    linear: {},
-    op: "<=",
-    rhs: 0,
-  });
+  return append(model, "constraints", newLimits(model)(0));
 }
 
 function valueAtPath(model: Model, path: string): unknown {
@@ -375,6 +377,13 @@ export function references(model: Model): Reference[] {
   return found;
 }
 
+/** Every name with a coefficient in the goal or a limit, a decision's or not. */
+function coefficientNames(model: Model): Set<string> {
+  const holders = [model.objective, ...constraintsOf(model).map(({ item }) => item)];
+  const keys = holders.flatMap((holder) => Object.keys(linearOf(holder)));
+  return new Set(keys.flatMap((key) => [key, EXPANDED.exec(key)?.[1] ?? key]));
+}
+
 /**
  * Renames decision `index` to `text`, and its uses in the goal and the limits (coefficients,
  * expanded names and terms) in the same batch, unless another decision has that name (the
@@ -399,6 +408,16 @@ export function renameDecisions(model: Model, names: ReadonlyMap<number, string>
     edits.push({ edit: "set_path", path: `/variables/${index}/id`, value: name });
     const taken = after.some((other, at) => at !== index && other === name);
     if (typeof variable.id === "string" && !taken) to.set(variable.id, name);
+  }
+  // A name whose coefficients stay where they are is not written over: those that would move
+  // onto it stay too, and so on along a chain of names.
+  const used = coefficientNames(model);
+  let kept = true;
+  while (kept) {
+    kept = false;
+    for (const [old, name] of to) {
+      if (used.has(name) && !to.has(name)) kept = to.delete(old);
+    }
   }
   const uses = references(model).filter((use) => to.has(use.decision));
   // A holder's coefficients are written whole, with each key naming one renamed in place.

@@ -99,6 +99,20 @@ describe("cells pasted from a spreadsheet (issue 822)", () => {
     await user.click(box("Limit of wood"));
     await user.paste("1\t2");
     expect(screen.getByText(/Nothing was pasted: the block is 2 columns wide/)).toBeVisible();
+    // What was typed before a block is pasted is not committed over it; a refused one keeps it.
+    const wood = "Coefficient of chairs in wood";
+    await user.clear(box(wood));
+    await user.paste("1\t2\n3\t4");
+    await settled(toolbar);
+    const writes = fake.requested("POST", EDITS).length;
+    await user.tab();
+    await settled(toolbar);
+    expect(fake.requested("POST", EDITS)).toHaveLength(writes);
+    expect(box(wood)).toHaveValue("1");
+    await user.clear(box("Limit of wood"));
+    await user.type(box("Limit of wood"), "7");
+    await user.paste("1\t2");
+    expect(box("Limit of wood")).toHaveValue("7");
     // One cell is the box's own.
     await user.clear(box("Limit of wood"));
     await user.paste("500");
