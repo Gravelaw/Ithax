@@ -4,6 +4,8 @@ import {
   clockText,
   confidenceText,
   dateText,
+  dayTimeText,
+  dayTimeValue,
   figures,
   inUnit,
   isShare,
@@ -250,4 +252,22 @@ it("tells a time as a clock does", () => {
     "1 h",
     "2 h 3 min",
   ]);
+});
+
+it.each([
+  // Typed, in the model file, and shown again.
+  ["8:30", "510 min", "8:30"],
+  ["08:05", "485 min", "8:05"],
+  ["8", "8 h", "8:00"],
+  ["24:00", "1440 min", "24:00"],
+  ["8.5 h", "8.5 h", "8:30"],
+  ["472230:45", "28333845 min", "472230:45"],
+  ["90 s", "90 s", "90 s"],
+  ["10min", "10min", "10min"],
+  ["0830", "0830", "0830"],
+  ["8:5", "8:5", "8:5"],
+  ["-1:00", "-1:00", "-1:00"],
+])("a time of day typed as %s is %s in the file, shown as %s", (typed, written, text) => {
+  expect(dayTimeValue(typed)).toBe(written);
+  expect(dayTimeText(written)).toBe(text);
 });
