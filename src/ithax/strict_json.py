@@ -296,9 +296,9 @@ def read_json_file(path: Path, limit: int | None = None) -> object:
         raw = file.read() if limit is None else file.read(limit + 1)
     if limit is not None:
         if len(raw) > limit:
-            raise UnreadableJSON(f"more than {limit} bytes")
+            raise UnreadableJSON(f"more than {limit:,} bytes")
         if raw.count(b",") + raw.count(b"[") + raw.count(b"{") > limit // BYTES_A_VALUE:
-            raise UnreadableJSON(f"more than {limit // BYTES_A_VALUE} values")
+            raise UnreadableJSON(f"more than {limit // BYTES_A_VALUE:,} values")
     return read_json(raw)
 
 

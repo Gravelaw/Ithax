@@ -46,7 +46,7 @@ from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model_file import too_large_to_write
-from ithax.service.commit import RECORD, CommitFailed, replay
+from ithax.service.commit import FILE_ERRORS, RECORD, CommitFailed, replay
 from ithax.service.errors import NOT_FOUND, PROJECT_FOLDER, ServiceError
 from ithax.service.paths import canonical, same_folder
 from ithax.service.project_copy import renew_runs
@@ -218,9 +218,17 @@ def _is_a_copy(name: str, known: str) -> ServiceError:
 
 
 def _keeps_inside(folder: Path) -> None:
-    """E186 when a folder that the service writes in leads out of the project ``folder``."""
+    """E186 when a folder that the service writes in leads out of the project ``folder``, or
+    cannot be followed."""
     for name in _WRITTEN:
-        if not canonical(folder / name).is_relative_to(canonical(folder)):
+        try:
+            inside = canonical(folder / name).is_relative_to(canonical(folder))
+        except FILE_ERRORS:
+            raise _folder_error(
+                f"The folder '{name}' in the project folder '{folder}' cannot be read, so the "
+                "project cannot be used."
+            ) from None
+        if not inside:
             raise _folder_error(
                 f"The folder '{name}' in the project folder '{folder}' is a link to another "
                 "place, so the project cannot be used: its files must be inside it. Put the "
