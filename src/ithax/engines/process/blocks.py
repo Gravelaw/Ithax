@@ -485,11 +485,11 @@ class Source(Block):
         env = self.context.env
         passed, made = exact(self.first_arrival), 0
         while True:  # bound: max_items, else the run's end time
-            due = clock.time_of(passed)
+            due, opens = clock.item_at(passed)
             if due == math.inf:
                 return
             yield env.timeout(delay_until(env.now, due))
-            if clock.just_opened(passed, due):
+            if opens:
                 yield env.timeout(0.0)  # after the units that open at this instant
             self._make_one()
             made += 1

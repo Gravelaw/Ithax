@@ -72,14 +72,34 @@ def test_first_arrival_counts_from_the_first_opening_and_max_items_ends_it(
     assert created(make_context, 5000.0, **settings) == [130.0, 180.0, 280.0, 530.0]
 
 
-def test_the_clock_is_exact_where_a_float_would_round_to_the_wrong_opening() -> None:
-    """Ten times 0.1 s, summed exactly, is just over the second that the source is open, and so
-    just after the next opening; and a time beyond the floats is never reached."""
+def test_the_clock_takes_a_time_within_rounding_of_closing_as_closing() -> None:
     clock = OpenClock([(0.0, 1.0)], 10.0)
-    assert clock.time_of(Fraction(1)) == 10.0
-    assert clock.time_of(Fraction(0.1) * 10) == 10.0
-    assert clock.time_of(Fraction(1) - Fraction(1, 2**50)) < 1.0
-    assert clock.time_of(Fraction(10) ** 400) == math.inf
+    for almost in (Fraction(1), Fraction(0.1) * 10, 1 - Fraction(1, 2**52)):
+        assert clock.item_at(almost) == (10.0, True)
+    assert clock.item_at(1 - Fraction(1, 2**40))[0] < 1.0
+    assert clock.item_at(Fraction(0)) == (0.0, True)
+    assert clock.item_at(Fraction(1, 2)) == (0.5, False)
+    assert clock.item_at(Fraction(10) ** 400) == (math.inf, False)
+    split = OpenClock([(8.0, 12.0), (13.0, 17.0)], 24.0)
+    assert split.item_at(Fraction(4)) == (13.0, True)
+    assert split.item_at(Fraction(12) - Fraction(1, 2**52)) == (37.0, True)
+
+
+@pytest.mark.parametrize(("every_s", "count"), [(4.8, 6750), (1.2, 27000), (7.2, 4500)])
+def test_an_item_due_at_closing_does_not_wait_the_night(
+    make_model: ModelMaker, every_s: float, count: int
+) -> None:
+    """4.8 s is held as a little less, so 6,750 of them fall just short of the 9 h (review)."""
+    hours = [{"start": "8 h", "end": "17 h"}]
+    params = {"targets": ["arrivals", "till"], "hours": hours}
+    components = line(
+        {"type": "opening_hours", "params": params}, capacity=1, service=constant("1 s")
+    )
+    components[0]["params"] = {"interarrival": constant(f"{every_s} s")}
+    model = make_model(components, LINE, length="48 h", format_version="0.23")
+    metrics = metrics_of_model(model)
+    assert metrics["arrivals.created"] == 2 * count
+    assert metrics["till.wait.max"] == 0.0
 
 
 def line(changer: dict[str, Any], **till: Any) -> list[dict[str, Any]]:
