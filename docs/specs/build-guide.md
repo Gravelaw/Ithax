@@ -1,6 +1,6 @@
 # Build Guide
 
-Version 2.4, 2026-12-26. The version is raised once per milestone, in its closing PR (rule 6).
+Version 2.5, 2026-12-27. The version is raised once per milestone, in its closing PR (rule 6).
 
 This tab tells a coding session how to turn the specs into software: where things go, what order to build in, and what to do when a spec is unclear. The repository's `CLAUDE.md` is a short map that points here, so every session starts from it; milestone status is in `docs/STATUS.md` (retrospective P8, 2026-11-14).
 
@@ -255,6 +255,15 @@ If the real adapter and the prototype's reference values disagree on a result, t
 - [ ] The milestone summary is in the closing PR and the GitHub milestone.
 
 ## Changes in this version
+
+2026-12-27, version 2.5, M35 closed (#901):
+
+- 2026-12-26, owner decision (`docs/decisions/2026-12-26-m35-before-the-beta.md`): "Milestones": M35 starts once M21a closes, not after the beta.
+- 2026-12-26, M23a's close (#538): "Milestones", row M23a, says that the drawing of a chain (#588) moved to M23b.
+- 2026-12-26, change notes in files (#902, M35; `docs/decisions/2026-12-26-change-notes-in-files.md`): rule 6 puts a spec's dated line in `docs/specs/changes/<spec>/<issue>.md`, folded in by the closing PR, and keeps `docs/TREE.md` and `docs/STATUS.md` to closing PRs, but for a line in the second that a milestone started or the owner decided about the plan. The transition for PRs opened before #550 merged is deleted, since none is open.
+- 2026-12-25, owner decision (#848; `docs/decisions/2026-12-25-native-windows.md`): the M27 row is the native Windows installer, no longer an install under WSL 2, and the Beta row asks for the native preview.
+- 2026-12-25, owner decision (#942; `docs/decisions/2026-12-25-new-domains-start-now.md`): rule 2 allows three milestones at once, two for release 1.0 and one for a new domain, and "Lanes" is approved, with M36 first.
+- 2026-12-25, the expert council's second round (owner request: "a full fledge product for all domains"; `docs/decisions/2026-12-25-every-domain-planned.md`, `docs/decisions/2026-12-25-base-packages-and-add-ons.md`): "Milestones" adds M24b and M35 to M51, proposes lanes for the rows after release 1.0 (#942), moves #604 and #605 to M35, and corrects M31 (CP-SAT in its own process) and M34 (statsmodels).
 
 2026-12-26, version 2.4, M23f closed (#1047):
 

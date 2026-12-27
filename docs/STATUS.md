@@ -54,7 +54,7 @@ table above in its closing PR.
 
 | Milestone | State |
 | --- | --- |
-| M35 A new domain is a folder | In progress since 2026-12-26 (#901; `docs/decisions/2026-12-26-m35-before-the-beta.md`), beside M21c. Routing (M33) goes on after it; its core is built (#1037). |
+| M35 A new domain is a folder | Done 2026-12-27, beside M21c (stabilisation #1077: fix #1080; the checks below ran on its merge, ace9e04a, but for `fuzz`, on #1075's, 1dcacc36). A kind of model is described by one `Domain` object, found by an entry point as an engine is, and the loader, the checks, edits, the service, MCP and the interface all read it (#604); the four domains stand on it. A package outside the repository adds one with no change to Ithax: tests do it for a model that advances in steps and one that is solved once. The two stepped engines share one base (#605). An extension that is broken is refused when it is found, with E103 or E104 (#816). Change notes are files that a close folds in (#902), and each pre-release has one format number (#903). How to add a domain: `docs/specs/domains/README.md`. PRs #1070, #1071, #1072, #1074, #1075 and #1080. `checks` (run 52045691849) with 10,849 tests per Python version, 6 skipped, coverage 99.122%, 2,112 interface tests and 227 in the browser; `nightly` (52045699535) with 14 package, 44 performance and 168 benchmark and template tests; `fuzz` (52035634591) with 346. #605 stays open for the FMU adapter, in M25; #1078 is later work. The closing PR and the GitHub milestone hold the summary. |
 | M21c First use: the answer, the words and the starting state | Started beside M21a (#1067). The product review's High findings 1 to 5 (#595 to #599), with the owner decision #600. Parent: #555. |
 | M21b Editing indexed models, and the review follow-ups | Planned. #118 at option A of #546; #506, #507, #508. Parent: #554. |
 | Beta checkpoint, `v0.2.0-beta.1` | Planned, after M21c and M21b: a stabilisation ticket and a tag, not a numbered milestone. Tracked in the GitHub milestone "Beta checkpoint v0.2.0-beta.1": parent #556, with #601 to #603, #844, #1028, #1029, the native Windows preview (#833) and the owner's #102. |
@@ -66,7 +66,7 @@ table above in its closing PR.
 | M29 Phase 2 release | Planned (#276). |
 | M25 Spec 5: physical models | Planned (#287). |
 | M25a Spec 5: multibody models | Planned (#557). |
-| M38 to M51 | Every other domain, added by the council's second round on 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`), in lanes in the guide's "Milestones", approved by the owner (#942). M36 and M37 are done; M38 and routing (M33, which needs M35) follow, beside release 1.0's milestones. |
+| M38 to M51 | Every other domain, added by the council's second round on 2026-12-25 (`docs/decisions/2026-12-25-every-domain-planned.md`), in lanes in the guide's "Milestones", approved by the owner (#942). M36 and M37 are done; M38 and routing (M33, which M35 makes room for) follow, beside release 1.0's milestones. |
 
 Released: the pre-releases `v0.2.0-alpha.1` on 79bf9af, published 2026-12-17, and
 `v0.2.0-alpha.2` on d9d5a39 (M21's close), published 2026-12-22 (read from
