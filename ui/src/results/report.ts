@@ -8,7 +8,7 @@
 import type { Finding, Issue, Summary } from "../api/types";
 import { own } from "../canvas/own";
 import { plural } from "../components/counts";
-import { comparison } from "./comparison";
+import { becauseOf, comparison } from "./comparison";
 import {
   figures,
   isDetail,
@@ -118,20 +118,54 @@ export function keyMeasure(
  * depend on its step gets no other verdict (W212).
  */
 export function headline(findings: readonly Finding[], summary?: Summary): string {
-  if (summary !== undefined && dependsOnStep(summary)) return STEP_TOO_LONG;
+  return leading(findings, summary).text;
+}
+
+/** The headline, and the findings that it says in full. */
+function leading(
+  findings: readonly Finding[],
+  summary?: Summary,
+): { text: string; said: readonly Finding[] } {
+  if (summary !== undefined && dependsOnStep(summary)) return { text: STEP_TOO_LONG, said: [] };
   const compared = summary === undefined ? null : comparison(summary, findings);
-  if (compared !== null) return compared;
-  if (summary !== undefined && kindOf(summary) === "answer") return SOLVED;
+  if (compared !== null) {
+    const cause = findings.find((finding) => compared.includes(becauseOf(finding)));
+    return { text: compared, said: cause === undefined ? [] : [cause] };
+  }
+  if (summary !== undefined && kindOf(summary) === "answer") return { text: SOLVED, said: [] };
   const first = findings.find(({ rule }) => !CAVEATS.includes(rule));
-  if (first === undefined) return NO_ANSWER;
-  if (first.rule !== "answer") return planSentences(first)?.[0] ?? first.text;
+  if (first === undefined) return { text: NO_ANSWER, said: [] };
+  if (first.rule !== "answer") {
+    const plan = planSentences(first);
+    return plan === null ? { text: first.text, said: [first] } : { text: plan[0], said: [] };
+  }
   const reason = findings.find(
     (finding) =>
       REASONS.includes(finding.rule) &&
       finding.scenario === first.scenario &&
       !explainsNothing(finding),
   );
-  return reason === undefined ? first.text : `${first.text} ${reason.text}`;
+  if (reason === undefined) return { text: first.text, said: [first] };
+  return { text: `${first.text} ${reason.text}`, said: [first, reason] };
+}
+
+/** The findings to watch out for; none are made from numbers that depend on the step. */
+export function caveatsOf(summary: Summary, findings: readonly Finding[]): Finding[] {
+  if (dependsOnStep(summary)) return [];
+  return findings.filter(({ rule }) => CAVEATS.includes(rule));
+}
+
+/** The findings that Findings lists: neither a caveat nor in the headline (issue 595). */
+export function furtherFindings(summary: Summary, findings: readonly Finding[]): Finding[] {
+  if (dependsOnStep(summary)) return [];
+  const { said } = leading(findings, summary);
+  return findings.filter((each) => !CAVEATS.includes(each.rule) && !said.includes(each));
+}
+
+/** What stands under Findings where there is none to list. */
+export function noFindings(summary: Summary, findings: readonly Finding[]): string {
+  if (dependsOnStep(summary)) return NO_FINDINGS_YET;
+  return leading(findings, summary).said.length > 0 ? "None besides the answer above." : "None.";
 }
 
 /** A pool that is hardly used (`pool_use` tells of both ends), and items left inside that
@@ -189,15 +223,21 @@ export function reportBlocks(
   const stopped = partialText(summary);
   if (stopped !== null) line(stopped, 4);
 
-  heading("Findings");
-  const made = dependsOnStep(summary) ? [] : findings;
-  if (made.length === 0) line(dependsOnStep(summary) ? NO_FINDINGS_YET : "None.");
   const options = scenariosOf(summary).length > 1;
-  for (const finding of made) {
-    const option = options && finding.scenario !== null ? ` (option ${finding.scenario})` : "";
-    line(`${ruleName(finding.rule)}${option}: ${findingText(finding, findings)}`, 4);
-  }
+  const list = (shown: readonly Finding[]) => {
+    for (const finding of shown) {
+      const option = options && finding.scenario !== null ? ` (option ${finding.scenario})` : "";
+      line(`${ruleName(finding.rule)}${option}: ${findingText(finding, findings)}`, 4);
+    }
+  };
+  const caveats = caveatsOf(summary, findings);
+  if (caveats.length > 0 || issues.length > 0) heading("What to watch out for");
+  list(caveats);
   for (const issue of issues) line(`${issue.code} ${issue.message}`, 4);
+  heading("Findings");
+  const further = furtherFindings(summary, findings);
+  if (further.length === 0) line(noFindings(summary, findings));
+  list(further);
   blocks.push(...between);
 
   const kind = kindOf(summary);

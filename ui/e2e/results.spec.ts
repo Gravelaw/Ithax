@@ -167,7 +167,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 
   const csv = await saved(page, "Export repeat runs (CSV)");
-  expect(csv.name).toBe(`${rid}-replications.csv`);
+  expect(csv.name).toBe(`Coffee shop ${rid}-replications.csv`);
   expect(readFileSync(csv.path, "utf8").split("\r\n")[0]).toBe(
     "scenario,replication,metric,value,unit",
   );
@@ -220,7 +220,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   }
 });
 
-test("the three-machine line shows its bottleneck and not-enough-runs findings before its charts", async ({
+test("the three-machine line leads with its bottleneck, and its not-enough-runs caveat runs it again", async ({
   page,
   service,
 }) => {
@@ -233,13 +233,15 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   await run(page);
   await done(page);
   await page.getByRole("button", { name: "See the results" }).click();
-  const findings = page.getByRole("list", { name: "Findings" }).getByRole("listitem");
-  await expect(findings).toHaveCount(3);
-  await expect(findings.nth(1)).toContainText("Bottleneck");
-  await expect(findings.nth(1)).toContainText("weld is the bottleneck: busy 90% of the time");
-  await expect(findings.nth(2)).toContainText("Not enough runs");
-  await expect(findings.nth(2)).toContainText("15.7 min plus or minus 2.09 min");
-  await expect(page.locator(".headline-card")).toContainText("weld is the bottleneck");
+  await expect(page.locator(".headline-card")).toContainText(
+    "weld is the bottleneck: busy 90% of the time",
+  );
+  const caveats = page.getByRole("list", { name: "What to watch out for" }).getByRole("listitem");
+  await expect(caveats).toHaveCount(1);
+  await expect(caveats).toContainText("Not enough runs");
+  await expect(caveats).toContainText("15.7 min plus or minus 2.09 min");
+  // The answer is not said twice (issue 595).
+  await expect(page.getByText("None besides the answer above.")).toBeVisible();
   const before = await page.evaluate(() => {
     const list = document.querySelector(".findings");
     const chart = document.querySelector(".result-chart");
@@ -248,6 +250,15 @@ test("the three-machine line shows its bottleneck and not-enough-runs findings b
   expect(before).toBe(true);
   await expect(page.getByRole("img", { name: /^Over time: / })).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+
+  // The caveat's own way out: the repeat runs it asks for, in the model and run (issue 595).
+  const again = page.getByRole("button", { name: /^Run again with \d+ repeat runs$/ });
+  const count = /\d+/.exec((await again.textContent()) ?? "")?.[0];
+  await expect(caveats).toContainText(`About ${count} repeat runs`);
+  await again.click();
+  await done(page);
+  await page.getByRole("button", { name: "See the results" }).click();
+  await expect(page.locator(".results-footer")).toContainText(`Replications: ${count}`);
 });
 
 test("a blocked station is told from a working one, and a batch from its items (issue 820)", async ({

@@ -1223,6 +1223,8 @@ def _plan_text(status: str, objective: float, noise: float) -> str:
     return f"The best plan reaches a goal of {goal} (status: {status})."
 
 
+#: The most decisions a plan's result gives the values of (#595); more are in its table.
+FEW_DECISIONS = 5
 #: The most parts of a goal that its words name.
 PARTS = 4
 
@@ -1274,11 +1276,15 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     noise = noise_among(ordered.values())
     used = sum(1 for value in ordered.values() if abs(value) > noise)
     shares = []
-    if ordered:
+    listed = ""
+    if 0 < len(ordered) <= FEW_DECISIONS:
+        values = [f"{name} to {plan_number(value, noise)}" for name, value in ordered.items()]
+        listed = f" It sets {_listed(values)}."
+    elif ordered:
         shares.append(_count_text(used, len(ordered), "decision", "not at 0"))
     if constraints:
         shares.append(_count_text(len(tight), len(constraints), "limit", "fully used"))
-    text = _plan_text(status, summary["objective"], goal_noise(ordered.values()))
+    text = _plan_text(status, summary["objective"], goal_noise(ordered.values())) + listed
     if shares:
         text += f" {', and '.join(shares)}."
     evidence: dict[str, JsonValue] = {

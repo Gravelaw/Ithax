@@ -317,5 +317,5 @@ export function neededText(
   });
   if (wanted.length === 0) return "";
   const what = isForMore ? " of every measure that needs more" : "";
-  return ` To be sure enough${what} takes ${wanted.join(", ")} (see Findings).`;
+  return ` To be sure enough${what} takes ${wanted.join(", ")} (see What to watch out for).`;
 }

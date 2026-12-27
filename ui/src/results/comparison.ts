@@ -166,9 +166,13 @@ function causeText(findings: readonly Finding[], against: string, name: string):
       component !== null &&
       name.startsWith(`${component}.`),
   );
-  if (cause === undefined) return ".";
-  const text = cause.text.replace(/\.$/, "");
-  return `, because ${text.charAt(0).toLowerCase()}${text.slice(1)}.`;
+  return cause === undefined ? "." : becauseOf(cause);
+}
+
+/** How a comparison ends with the finding that gives its cause. */
+export function becauseOf({ text }: Finding): string {
+  const said = text.replace(/\.$/, "");
+  return `, because ${said.charAt(0).toLowerCase()}${said.slice(1)}.`;
 }
 
 /** What to say of the whole when neither the time in the system nor the items finished lead. */
