@@ -26,6 +26,7 @@ import ithax.service.projects_store as store
 import ithax.service.run_service as run_service
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
+from ithax.service.errors import ServiceError
 from ithax.service.folder_checks import FolderChecks, FolderSilent
 from ithax.strict_json import read_json_file
 from service.service_support import AUTH, BASE_URL, assert_error
@@ -498,3 +499,82 @@ def test_a_damaged_list_leaves_out_a_folder_whose_name_it_cannot_hold(
     for _ in range(2):
         assert [each["id"] for each in client.get("/v1/projects").json()] == [pid]
     assert json.loads(listed.read_text()) == {pid: str(folder)}
+
+
+def test_a_list_that_cannot_be_read_at_the_start_is_read_at_its_first_use(
+    config: ServiceConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with client_of(config) as client:
+        rid = run_to_end(client, new(client, tmp_path / "one")["id"])
+
+    def busy(path: Path, *args: Any) -> Any:
+        raise OSError(24, "Too many open files")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "read_json_file", busy)
+        client = client_of(config)
+        client.__enter__()
+        assert client.get(f"/v1/runs/{rid}").status_code == 503
+    assert client.get(f"/v1/runs/{rid}").json()["state"] == "done"
+    client.__exit__(None, None, None)
+
+
+def test_a_run_found_before_is_looked_for_in_the_list_as_it_is_now(
+    config: ServiceConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with client_of(config) as client:
+        made = new(client, tmp_path / "one")
+        rid = run_to_end(client, made["id"])
+        assert client.get(f"/v1/runs/{rid}").status_code == 200
+
+        def busy(path: Path, *args: Any) -> Any:
+            raise OSError(24, "Too many open files")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "read_json_file", busy)
+            assert client.get(f"/v1/runs/{rid}").status_code == 503  # not "there is no run"
+        client.post(f"/v1/projects/{made['id']}/remove")
+        assert client.get(f"/v1/runs/{rid}").status_code == 404
+
+
+def test_runs_that_cannot_be_read_hide_no_run_of_another_project(
+    config: ServiceConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with client_of(config) as client:
+        new(client, tmp_path / "bad")
+        rid = run_to_end(client, new(client, tmp_path / "good")["id"])
+    real = index_module.RunIndex.contains
+
+    def contains(self: index_module.RunIndex, run_id: str) -> bool:
+        if self.path.parent.name == "bad":
+            raise OSError(5, "Input/output error")
+        return real(self, run_id)
+
+    monkeypatch.setattr(index_module.RunIndex, "contains", contains)
+    with client_of(config) as client:
+        assert client.get(f"/v1/runs/{rid}").json()["state"] == "done"
+
+
+def test_a_place_that_cannot_be_written_takes_no_project(
+    config: ServiceConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "file"
+    file.write_text("")
+    registry = store.ProjectRegistry(tmp_path / "config", file)
+    with pytest.raises(ServiceError) as refused, registry.arriving():
+        pass
+    assert (refused.value.status, refused.value.code) == (400, "E186")
+    registry = store.ProjectRegistry(tmp_path / "config", tmp_path / "data")
+
+    def full(source: Path, target: Path) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(store, "move", full)
+    record = store.ProjectRecord("p", "P", "2026-12-28T00:00:00Z", 1, 0)
+    with registry.arriving() as folder, pytest.raises(ServiceError) as refused:
+        registry.take(record, folder)
+    assert (refused.value.status, refused.value.code) == (400, "E186")
+    assert not folder.exists()
+    with pytest.raises(ServiceError) as unknown:
+        registry.note("p", {"opened": True})
+    assert unknown.value.status == 404
