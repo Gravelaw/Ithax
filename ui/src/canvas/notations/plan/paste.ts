@@ -62,6 +62,8 @@ const OPS: ReadonlyMap<string, string> = new Map([
   ["exactly", "=="],
 ]);
 
+const isOp = (cell: string) => OPS.has(wordOf(cell)) || [...OPS.values()].includes(cell);
+
 /** The largest block taken: a longer one is a copied column or sheet more often than a plan,
  * and would hold the window for seconds. */
 const MOST_ROWS = 1_000;
@@ -337,6 +339,17 @@ function wordOf(cell: string): string {
   return cell.toLowerCase().replace(/\s*\(.*\)$/, "");
 }
 
+/** The lines of a block of limits, one cell for each column of the table from `from` on. A sheet
+ * often has the hours right after the uses, with no column for how a limit must hold: its numbers
+ * there are the limits (issue 1139). `null` where such a column is not the last one. */
+function limitLines(cells: string[][], from: number, holds: number): string[][] | null {
+  const typed = cells.map((line) => line[holds - from] ?? "").filter((cell) => cell !== "");
+  // One known word makes it that column; else a digit tells a limit, "1,234" or "240 h" too.
+  if (from > holds || typed.some(isOp) || !typed.some((cell) => /\d/.test(cell))) return cells;
+  if ((cells[0]?.length ?? 0) > holds - from + 1) return null;
+  return cells.map((line) => [...line.slice(0, -1), "", line.at(-1) ?? ""]);
+}
+
 function pasteLimits(model: Model, row: number, field: string[], cells: string[][]): Paste {
   const names = columnsOf(model);
   const columns = ["id", ...names.map(() => "linear"), "op", "rhs"];
@@ -347,11 +360,18 @@ function pasteLimits(model: Model, row: number, field: string[], cells: string[]
       : Math.max(0, columns.indexOf(field[0] ?? "id"));
   const width = cells[0]?.length ?? 0;
   if (from + width > columns.length) return tooWide(width, words.slice(from));
+  const lines = limitLines(cells, from, columns.length - 2);
+  if (lines === null) {
+    return {
+      refused:
+        "Nothing was pasted: the column for how each limit must hold has numbers in it. Give it at most, at least or exactly, or leave it out.",
+    };
+  }
   const rows = rowsFor<LinearConstraint>(constraintsOf(model), row, cells.length, newLimits(model));
   const edits: Edit[] = [];
   const fresh: unknown[] = [];
   for (const [down, { index, item }] of rows.entries()) {
-    const line = cells[down] ?? [];
+    const line = lines[down] ?? [];
     const cellAt = (column: number) => line[column - from];
     const changed: Record<string, unknown> = {};
     const id = cellAt(0);

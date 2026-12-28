@@ -979,6 +979,7 @@ Each notation has its own rule below.
   A block of cells copied in a spreadsheet and pasted into a field of the decisions, the goal or the limits fills that field and those to the right and below, in one batch and one undo step (#822).
   Rows past the last are added; the goal takes a row or a column.
   An empty cell takes a coefficient or a bound out, and leaves a name, a kind, a "Must be" or a limit as it is.
+  A block of limits whose last column would fall on "Must be" and has a digit but none of its words ("at most", "at least", "exactly") gives the limits themselves, "1,234" and "240 h" too, since a sheet often has the hours right after the uses; such cells with a further column after them are refused (#1139).
   A name carries its uses, "Must be" and the kind are read by the view's own words or the file's, and `1,234.50` or `1,234,567` is read without its commas; `1,234` alone stays as typed, since it may be a decimal comma, and validation says that it is no number.
   A block wider than the table from that field on, one of more than 1,000 rows or 50,000 cells, one of names that would give two decisions one name or part a decision from its coefficients, or one that would replace a limit's table changes nothing, and a notice says why.
   What was typed in the field and not yet committed is forgotten once a block is taken.
@@ -1074,6 +1075,7 @@ Each notation has its own rule below.
   - *Changing.*
     A transition's end moved to another state is `set_setting` at `/from` or `/to`; its contact state `set_setting` at `/contact`, cleared with `remove_setting`.
     A state's starting count is `set_setting` at `/initial/<state>`.
+    A state that is renamed stays selected, and the focus stays in the side panel's field it went to (#1143).
     The interface does not check that the counts sum to `count`; the service's issue (E402) is shown on the population.
   - *Renaming a state* is one batch, one undo step: `set_setting` at its place in `/states`; its key of `/initial` moved (`remove_setting`, `set_setting`) when `initial` holds it, and left alone when it does not, since `remove_setting` needs its path to exist and a state `initial` leaves out is legal (the template's `recovered`); `set_setting` on every transition of that population whose `from`, `to` or `contact` is the old name; and `set_ui`.
     One reader in the interface gives both the transitions drawn at a state and the settings a rename writes, so the two cannot differ; a name that another state of the population has is refused, and nothing is sent.

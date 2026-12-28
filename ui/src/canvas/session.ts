@@ -676,6 +676,7 @@ export class CanvasSession {
           if (edit.edit === "rename_component") renamed[edit.id] = edit.new_id;
         }
       }
+      for (const [id, to] of Object.entries(commit?.renames?.() ?? {})) renamed[id] = to;
       // The user's own change goes into the baseline; a rename (B) or an added block
       // (issue 512) it builds on first. An undo or a redo restores the baseline its step
       // recorded instead.

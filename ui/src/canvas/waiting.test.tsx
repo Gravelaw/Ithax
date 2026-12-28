@@ -713,6 +713,26 @@ describe("a block's setting typed while another is saved (issue 872)", () => {
     await waitFor(() => expect(params(service.model, "people")?.initial).toEqual({ i: 55 }));
   });
 
+  it("keeps the focus in the panel of a state that was renamed (issue 1143)", async () => {
+    const people = { id: "people", type: "population", params: { size: 100, states: [] } };
+    const model = { ...coffeeShop(), domain: "agent", components: [people], connections: [] };
+    const { service, user } = await open(model as unknown as Model);
+    const add = within(await drawn("people")).getByRole("button", { name: "Add state" });
+    fireEvent.click(add);
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "waiting");
+    await user.tab();
+    const start = screen.getByRole("textbox", { name: /^How many start here/ });
+    expect(start).toHaveFocus();
+    await waitFor(() => expect(params(service.model, "people")?.states).toEqual(["waiting"]));
+    await screen.findByRole("heading", { name: /^waiting/ });
+    expect(start).toHaveFocus();
+    await user.keyboard("500");
+    await user.tab();
+    await waitFor(() => expect(params(service.model, "people")?.initial).toEqual({ waiting: 500 }));
+  });
+
   it("is not saved in the row that a Reject puts in the place of its own", async () => {
     const { fake, service, outside, user } = await open(rota());
     outside((model) => {
