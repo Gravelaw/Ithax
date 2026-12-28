@@ -455,6 +455,74 @@ describe("an indexed plan (AKS-123)", () => {
   });
 });
 
+describe("a decision in the goals weighed against the first, and in expressions (issue 1124)", () => {
+  const weighed = () =>
+    ({
+      domain: "optimization",
+      variables: [
+        { id: "ship", type: "continuous", over: ["depots"] },
+        { id: "agency", type: "integer" },
+      ],
+      objective: { sense: "minimize", linear: { "ship[north]": 1 } },
+      constraints: [
+        { id: "cap", expression: { product: [{ variable: "agency" }, 2] }, op: "<=", rhs: 9 },
+      ],
+      trade_off: {
+        method: "weighted_sum",
+        objectives: [
+          { id: "carbon", sense: "minimize", linear: { agency: 3, "ship[north]": 2 } },
+          {
+            id: "noise",
+            sense: "minimize",
+            linear: {},
+            terms: [{ variable: "ship" }],
+            expression: { sum: [{ variable: "ship[north]" }, { variable: "agency" }] },
+          },
+        ],
+      },
+    }) as unknown as Model;
+  const goals = "/trade_off/objectives";
+
+  it("renames it in their coefficients, terms and expressions", () => {
+    expect(renameDecision(weighed(), 0, "send")).toEqual([
+      { edit: "set_path", path: "/variables/0/id", value: "send" },
+      { edit: "set_path", path: "/objective/linear", value: { "send[north]": 1 } },
+      { edit: "set_path", path: `${goals}/0/linear`, value: { agency: 3, "send[north]": 2 } },
+      { edit: "set_path", path: `${goals}/1/terms/0/variable`, value: "send" },
+      {
+        edit: "set_path",
+        path: `${goals}/1/expression`,
+        value: { sum: [{ variable: "send[north]" }, { variable: "agency" }] },
+      },
+    ]);
+    expect(renameDecision(weighed(), 1, "temp")).toContainEqual({
+      edit: "set_path",
+      path: "/constraints/0/expression",
+      value: { product: [{ variable: "temp" }, 2] },
+    });
+  });
+
+  it("removes its coefficients and terms there, and draws no card for those goals", () => {
+    expect(removeDecision(weighed(), 0)).toEqual([
+      { edit: "remove_path", path: "/variables/0" },
+      { edit: "remove_path", path: "/objective/linear/ship[north]" },
+      { edit: "remove_path", path: `${goals}/0/linear/ship[north]` },
+      { edit: "remove_path", path: `${goals}/1/terms/0` },
+    ]);
+    expect(diagramLayout(weighed()).lines).toEqual([
+      { from: "ship", to: "goal", label: "1 [north]" },
+    ]);
+  });
+
+  it("does not merge it with a name that an expression holds already", () => {
+    const model = weighed();
+    model.variables = (model.variables as unknown[]).slice(0, 1) as never;
+    expect(renameDecision(model, 0, "agency")).toEqual([
+      { edit: "set_path", path: "/variables/0/id", value: "agency" },
+    ]);
+  });
+});
+
 describe("the solver's limits (issue 416)", () => {
   it("writes solver whole when the model has none, then one key at a time", () => {
     const model = { domain: "optimization" };

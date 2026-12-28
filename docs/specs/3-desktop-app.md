@@ -939,7 +939,8 @@ Each notation has its own rule below.
   Every change is one batch of `set_path` and `remove_path` edits on `/variables`, `/objective` and `/constraints`, one undo step, under the Save rule.
   "Solver limits" sets the `solver`'s `time_limit` (a time) and `mip_gap` (a share), each optional, with `set_path` on `/solver`, written whole when the model has none (#416).
   Emptying an optional field (a bound, a coefficient) removes it with `remove_path`; a number is sent as a number when it follows spec 1's number grammar and as typed otherwise.
-  Renaming a decision also renames its coefficients in the goal and the limits, in the same batch, unless another decision has the new name (the service then reports the duplicate); removing one removes its coefficients with it.
+  Renaming a decision also renames its coefficients in the goal, the limits and the goals of a `trade_off`, its terms there and its name in an `expression`, in the same batch, unless another decision has the new name (the service then reports the duplicate); removing one removes its coefficients and terms with it.
+  An `expression` that names a removed decision stays as it is, and the service reports it (E175): what it should be without the decision is not for Ithax to guess (#1124).
   A new decision is `{"id": "decision_<n>", "type": "continuous"}` and a new limit `{"id": "limit_<n>", "linear": {}, "op": "<=", "rhs": 0}` (the schema needs `op` and `rhs`), `n` as in Add.
   A field shows the issues whose `path` names it.
   The Diagram view draws each decision as a card on the left and the goal and each limit as a card on the right, with a line from a decision to each card whose coefficients name it, labelled with the coefficient; the layout is computed and nothing about it is stored, and choosing a card opens its row in the Table view.

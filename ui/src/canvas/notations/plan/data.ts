@@ -15,7 +15,7 @@ import { pointer, readNumber, singular, valueAt } from "../../model";
 import { hasOwn, own, setOwn } from "../../own";
 import { sameValue } from "../../review";
 import type { MemberAt } from "../../waiting";
-import { constraintsOf, setsOf, tableOf, variablesOf } from "./plan";
+import { holders, renamedNode, setsOf, tableOf, variablesOf } from "./plan";
 
 type Plain = Record<string, unknown>;
 
@@ -386,22 +386,6 @@ function usesEdits(model: Model, set: string, rename: Rename): Edit[] {
   return edits;
 }
 
-/** What has coefficients: the goal, the limits, and the goals weighed against the first. */
-function holders(model: Model): { path: string; holder: unknown }[] {
-  const goals = own(own(model, "trade_off"), "objectives");
-  return [
-    { path: "/objective", holder: model.objective },
-    ...constraintsOf(model).map(({ index, item }) => ({
-      path: `/constraints/${index}`,
-      holder: item,
-    })),
-    ...(Array.isArray(goals) ? goals : []).map((holder, at) => ({
-      path: `/trade_off/objectives/${at}`,
-      holder,
-    })),
-  ];
-}
-
 /** `held` with its keys renamed, in their places; a key that another becomes goes. */
 function renamedKeys(held: Plain, rename: Rename): Plain {
   const made: Plain = {};
@@ -446,18 +430,6 @@ function renamedDecision(
   if (places === undefined || members.length !== places.length) return text;
   const names = members.map((name, at) => (places[at] ? rename(name) : name));
   return names.includes(null) ? null : `${id}[${names.join(",")}]`;
-}
-
-/** An expression with each decision that it names renamed. The file's depth is limited. */
-function renamedNode(node: unknown, rename: (text: string) => string): unknown {
-  if (Array.isArray(node)) return node.map((item) => renamedNode(item, rename));
-  if (!isPlain(node)) return node;
-  const made: Plain = {};
-  for (const [key, value] of Object.entries(node)) {
-    const isName = key === "variable" && typeof value === "string";
-    setOwn(made, key, isName ? rename(value) : renamedNode(value, rename));
-  }
-  return made;
 }
 
 /** The tables that a decision over `over` may take a bound from: those over its sets alone. */

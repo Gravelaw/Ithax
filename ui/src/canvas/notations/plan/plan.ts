@@ -18,7 +18,7 @@
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
 import { expressionText } from "../../expression";
 import { pointer, readNumber, shown } from "../../model";
-import { hasOwn, own } from "../../own";
+import { hasOwn, own, setOwn } from "../../own";
 import { sameValue } from "../../review";
 import { CARD_HEIGHT, CARD_WIDTH, gapFor } from "./planLabels";
 
@@ -298,8 +298,50 @@ export function coefficientEdits(
   return [{ edit: "set_path", path: `${holder}/linear`, value: { [name]: readNumber(text) } }];
 }
 
+/** What has coefficients: the goal, the limits, and the goals weighed against the first. */
+export function holders(model: Model): { path: string; card: string; holder: unknown }[] {
+  const goals = own(own(model, "trade_off"), "objectives");
+  return [
+    { path: "/objective", card: "goal", holder: model.objective },
+    ...constraintsOf(model).map(({ index, item }) => ({
+      path: `/constraints/${index}`,
+      card: `limit:${index}`,
+      holder: item,
+    })),
+    ...(Array.isArray(goals) ? goals : []).map((holder, at) => ({
+      path: `/trade_off/objectives/${at}`,
+      card: "",
+      holder,
+    })),
+  ];
+}
+
+/** An expression with each decision that it names renamed. The file's depth is limited. */
+export function renamedNode(node: unknown, rename: (text: string) => string): unknown {
+  if (Array.isArray(node)) return node.map((item) => renamedNode(item, rename));
+  if (!isPlain(node)) return node;
+  const made: Plain = {};
+  for (const [key, value] of Object.entries(node)) {
+    const isName = key === "variable" && typeof value === "string";
+    setOwn(made, key, isName ? rename(value) : renamedNode(value, rename));
+  }
+  return made;
+}
+
+/** The names of the decisions that the expressions of the plan hold, as they are written. */
+function namesInExpressions(model: Model): string[] {
+  const names: string[] = [];
+  for (const { holder } of holders(model)) {
+    renamedNode(own(holder, "expression"), (text) => {
+      names.push(text);
+      return text;
+    });
+  }
+  return names;
+}
+
 /**
- * One place where the goal or a limit uses a decision: a `linear` coefficient, keyed by the
+ * One place where a goal or a limit uses a decision: a `linear` coefficient, keyed by the
  * decision's id or, for an indexed decision, by one of its expanded names
  * (`ship[north,park]`, spec 2 "Indexed problems"), or a term naming it (AKS-123).
  *
@@ -310,9 +352,10 @@ export function coefficientEdits(
 export interface Reference {
   /** The declared id of the decision used. */
   decision: string;
-  /** The goal (`/objective`) or a limit (`/constraints/<i>`). */
+  /** The goal (`/objective`), a limit (`/constraints/<i>`) or a goal weighed against the first
+   * (`/trade_off/objectives/<i>`). */
   holder: string;
-  /** The Diagram card of the holder: `goal` or `limit:<i>`. */
+  /** The Diagram card of the holder: `goal` or `limit:<i>`; `""` for a weighed goal, which has none. */
   card: string;
   kind: "linear" | "term";
   /** The `linear` key, as written (`ship`, `ship[north,park]`). */
@@ -327,32 +370,29 @@ export interface Reference {
 
 const EXPANDED = /^(.+)(\[[^[\]]*\])$/;
 
-/** Every use of a declared decision in the goal and the limits, in model order: within each
+/** The declared decision that `text` names, by its id or an expanded name, and the members. */
+function named(
+  text: string,
+  ids: ReadonlySet<string>,
+): { decision: string; members: string } | null {
+  if (ids.has(text)) return { decision: text, members: "" };
+  const decision = EXPANDED.exec(text)?.[1] ?? "";
+  return ids.has(decision) ? { decision, members: text.slice(decision.length) } : null;
+}
+
+/** Every use of a declared decision in the goals and the limits, in model order: within each
  * holder its `linear` keys first, then its terms. Keys and terms naming no decision are not
- * listed (the service reports them, E175). */
+ * listed (the service reports them, E175), nor are the names in an `expression`. */
 export function references(model: Model): Reference[] {
   const ids = new Set(
     variablesOf(model).flatMap(({ item }) => (typeof item.id === "string" ? [item.id] : [])),
   );
-  const holders: [string, string, unknown][] = [
-    ["/objective", "goal", model.objective],
-    ...constraintsOf(model).map(({ index, item }): [string, string, unknown] => [
-      `/constraints/${index}`,
-      `limit:${index}`,
-      item,
-    ]),
-  ];
   const found: Reference[] = [];
-  for (const [holder, card, item] of holders) {
+  for (const { path: holder, card, holder: item } of holders(model)) {
     for (const [key, value] of Object.entries(linearOf(item))) {
-      const expanded = EXPANDED.exec(key);
-      const decision = ids.has(key)
-        ? key
-        : expanded && ids.has(expanded[1] ?? "")
-          ? expanded[1]
-          : null;
-      if (decision === null || decision === undefined) continue;
-      const members = decision === key ? "" : key.slice(decision.length);
+      const use = named(key, ids);
+      if (use === null) continue;
+      const { decision, members } = use;
       const label = members === "" ? shown(value) : `${shown(value)} ${members}`;
       found.push({ decision, holder, card, kind: "linear", key, members, term: -1, label });
     }
@@ -377,16 +417,16 @@ export function references(model: Model): Reference[] {
   return found;
 }
 
-/** Every name with a coefficient in the goal or a limit, a decision's or not. */
+/** Every name in a coefficient or an expression of a goal or a limit, a decision's or not. */
 function coefficientNames(model: Model): Set<string> {
-  const holders = [model.objective, ...constraintsOf(model).map(({ item }) => item)];
-  const keys = holders.flatMap((holder) => Object.keys(linearOf(holder)));
+  const keys = holders(model).flatMap(({ holder }) => Object.keys(linearOf(holder)));
+  keys.push(...namesInExpressions(model));
   return new Set(keys.flatMap((key) => [key, EXPANDED.exec(key)?.[1] ?? key]));
 }
 
 /**
- * Renames decision `index` to `text`, and its uses in the goal and the limits (coefficients,
- * expanded names and terms) in the same batch, unless another decision has that name (the
+ * Renames decision `index` to `text`, and its uses in the goals and the limits (coefficients,
+ * expanded names, terms and expressions) in the same batch, unless another decision has that name (the
  * service reports it).
  */
 export function renameDecision(model: Model, index: number, text: string): Edit[] | null {
@@ -415,6 +455,11 @@ export function followers(model: Model, names: ReadonlyMap<number, string>) {
   // onto it stay too, and so on along a chain of names.
   const used = coefficientNames(model);
   const uses = new Set(references(model).map((use) => use.decision));
+  const moving = new Set(to.keys());
+  for (const name of namesInExpressions(model)) {
+    const use = named(name, moving);
+    if (use !== null) uses.add(use.decision);
+  }
   let kept = true;
   while (kept) {
     kept = false;
@@ -472,10 +517,21 @@ export function renameDecisions(model: Model, names: ReadonlyMap<number, string>
       });
     }
   }
+  const moved = new Set(to.keys());
+  for (const { path, holder } of holders(model)) {
+    const before = own(holder, "expression");
+    const value = renamedNode(before, (text) => {
+      const use = named(text, moved);
+      return use === null ? text : `${to.get(use.decision)}${use.members}`;
+    });
+    if (!sameValue(before, value))
+      edits.push({ edit: "set_path", path: `${path}/expression`, value });
+  }
   return edits;
 }
 
-/** Removes decision `index` and its uses in the goal and the limits. */
+/** Removes decision `index` with its coefficients and terms in the goals and the limits. An
+ * expression that names it stays: what it would be without the decision is for the user to say. */
 export function removeDecision(model: Model, index: number): Edit[] | null {
   const variable = Array.isArray(model.variables) ? model.variables[index] : undefined;
   if (variable === undefined) return null;
@@ -559,7 +615,7 @@ export function diagramLayout(model: Model): {
   const known = new Set(decisions.map((card) => card.id));
   const parts = new Map<string, Line>();
   for (const use of references(model)) {
-    if (!known.has(use.decision)) continue;
+    if (use.card === "" || !known.has(use.decision)) continue;
     const key = `${use.decision}>${use.card}`;
     const line = parts.get(key);
     if (line) line.label = `${line.label} + ${use.label}`;
