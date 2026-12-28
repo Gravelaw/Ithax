@@ -26,6 +26,7 @@ from typing import Any
 from ithax.engines.adapter import Results, Table
 from ithax.engines.run_tables import table_parts
 from ithax.model.domain import domains
+from ithax.model.hours import load_period
 from ithax.model.issues import Issue
 from ithax.model.model import Experiment, Model, ParameterValue
 from ithax.model.units import Quantity, in_unit
@@ -159,9 +160,16 @@ def build_summary(
     # (spec 5 "Experiments").
     domain = domains()[model.domain]
     settles = domain.experiments is not None and domain.experiments.settles
+    periods = {each.id: load_period(model, each.set) for each in scenarios}
     if "timeseries" in results.tables and experiment.search is None and settles:
         parts = table_parts(results.tables, "timeseries")
-        drifts = warmup_check(parts, experiment.warmup.magnitude, scenario_ids)
+        drifts = warmup_check(
+            parts,
+            experiment.warmup.magnitude,
+            scenario_ids,
+            length=experiment.length.magnitude,
+            periods=periods,
+        )
         warning = warmup_warning(drifts, index)
         if warning is not None:
             issues.append(warning)
@@ -191,6 +199,8 @@ def build_summary(
         # taken at the same ones (#111).
         "length": experiment.length.magnitude,
         "warmup": experiment.warmup.magnitude,
+        # Where the load comes and goes, the seconds after which it begins again (#1141).
+        **({"load_period": max(periods.values())} if any(periods.values()) else {}),
         "scenarios": {
             scenario.id: {
                 "set": {name: _si(value) for name, value in scenario.set.items()},

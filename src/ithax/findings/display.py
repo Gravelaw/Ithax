@@ -18,10 +18,13 @@ units as in `summary.json`; the text uses display units"; research note
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Context, Decimal
 from fractions import Fraction
+from typing import Any
 
 from ithax.model.units import UNIT_SIZES, in_unit
+from ithax.strict_json import is_number
 
 __all__ = [
     "STATISTICS",
@@ -122,10 +125,17 @@ def _time_unit(seconds: float) -> str:
     return "s"
 
 
-def rate_unit(length: float | None) -> str:
-    """The unit of the rates of a run of ``length`` seconds, as the interface's ``rateUnitOf``
-    chooses it (#593): per hour up to a day, per day in a longer run."""
-    return "1/d" if length is not None and length > UNIT_SIZES["d"] else "1/h"
+def rate_unit(summary: Mapping[str, Any]) -> str:
+    """The unit of a run's rates, as the interface's ``rateUnitOf`` chooses it: per hour up to a
+    day, per day in a longer run (#593), and per day from one observed day where the load comes
+    and goes (``load_period``), whose average hour is no hour of it (#1141)."""
+    length, day = summary.get("length"), UNIT_SIZES["d"]
+    if not is_number(length):
+        return "1/h"
+    warmup = summary.get("warmup", 0)
+    observed = length - (warmup if is_number(warmup) else 0)
+    is_by_day = length > day or ("load_period" in summary and observed >= day)
+    return "1/d" if is_by_day else "1/h"
 
 
 def quantity(value: float, unit: str, *, like: float | None = None, rate: str = "1/h") -> str:

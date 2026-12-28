@@ -47,6 +47,9 @@ export interface Commit {
   plan(model: Model, keys: RowKeys): Write | null;
   /** Why it can be made no more: what it changes has gone; `null` while it is there. */
   gone(model: Model, keys: RowKeys): string | null;
+  /** What the write renamed that is no block, old id to new, such as a state of a population:
+   * asked once it is saved, so the selection and the side panel follow it (issue 1143). */
+  renames?(): Readonly<Record<string, string>>;
   /** Called once it is saved, with the model then shown. */
   saved?(): void;
 }

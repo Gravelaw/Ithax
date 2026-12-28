@@ -12,7 +12,7 @@ import type { EditPlan } from "../../plans";
 import { insideBlock, type RowKeys } from "../../rows";
 import { CommitInput, FieldIssues, saidOf } from "../../SettingFields";
 import type { PanelActions } from "../../SidePanel";
-import { blockCommit, blockField, GONE_WHY, innerKey, innerRow } from "../../waiting";
+import { blockCommit, blockField, type Commit, GONE_WHY, innerKey, innerRow } from "../../waiting";
 import { addState, nameProblem, renameState, setInitial } from "./edits";
 import { drawingOf, type State, stateOf, statesOf } from "./populations";
 
@@ -28,7 +28,6 @@ function useStateFields(
   { state, population, rowKey }: StateShown,
   model: Model,
   actions: PanelActions,
-  onRenamed: (id: string) => void,
 ) {
   const [problem, setProblem] = useState<string | null>(null);
   const block = { key: rowKey, id: population.id };
@@ -49,7 +48,7 @@ function useStateFields(
     label: string,
     edits: (id: string) => EditPlan,
     refuses?: (id: string, model: Model) => string | null,
-    saved?: () => void,
+    also?: Pick<Commit, "renames">,
   ): boolean =>
     actions.commit({
       ...blockCommit(
@@ -64,7 +63,7 @@ function useStateFields(
           return at === undefined ? GONE_WHY : (refuses?.(at.id, model) ?? null);
         },
       ),
-      ...(saved === undefined ? {} : { saved }),
+      ...also,
     });
   const [called, starts] = [field("name", "Name"), field("start", "How many start")];
   const placed = (axis: "x" | "y") => field(axis, axis);
@@ -78,19 +77,19 @@ function useStateFields(
         const wrong = nameProblem(model, state.id, name);
         setProblem(wrong);
         if (wrong !== null) return;
-        let made: string | null = null;
+        let made: [from: string, to: string] | null = null;
         return commit(
           called,
           text,
           `rename ${state.name}`,
           (id) => (now) => {
             const plan = renameState(now, id, name);
-            made = plan?.id ?? null;
+            made = plan === null ? null : [id, plan.id];
             return plan?.edits ?? null;
           },
           (id, now) => nameProblem(now, id, name),
-          () => {
-            if (made !== null) onRenamed(made);
+          {
+            renames: () => (made === null ? {} : Object.fromEntries([made])),
           },
         );
       },
@@ -137,7 +136,7 @@ function StateRow({
   const { state } = about;
   const id = useId();
   const busy = useBusy();
-  const { problem, name, start } = useStateFields(about, model, actions, () => {});
+  const { problem, name, start } = useStateFields(about, model, actions);
   return (
     <li>
       <div className="ag-state-row">
@@ -322,9 +321,7 @@ function StateFields({
 }: Omit<ComponentProps<Parts["Panel"]>, "id" | "keys"> & { shown: StateShown }) {
   const { state, population } = about;
   const busy = useBusy();
-  const { problem, name, start, place } = useStateFields(about, model, actions, (id) =>
-    actions.select([id]),
-  );
+  const { problem, name, start, place } = useStateFields(about, model, actions);
   const uses = drawingOf(model).transitions.filter(({ ends }) =>
     Object.values(ends).includes(state.id),
   );

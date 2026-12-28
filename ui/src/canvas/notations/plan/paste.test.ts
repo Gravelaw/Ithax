@@ -57,6 +57,45 @@ describe("a block pasted into the limits", () => {
     });
   });
 
+  it("takes the hours after the uses as the limit, where no column says how it holds (issue 1139)", () => {
+    expect(paste("/constraints/0/id", "cutting\t1\t3\t240\nspace\t2\t1\t30")).toEqual({
+      label: "paste 8 cells into the limits",
+      edits: [
+        set("/constraints/0/id", "cutting"),
+        set("/constraints/0/linear", { chairs: 1, tables: 3 }),
+        set("/constraints/0/rhs", 240),
+        set("/constraints/1/id", "space"),
+        set("/constraints/1/linear", { chairs: 2, tables: 1 }),
+        set("/constraints/1/rhs", 30),
+      ],
+    });
+    expect(paste("/constraints/0/id", "cutting\t1\t3\t240\t5")).toEqual({
+      refused:
+        "Nothing was pasted: the column for how each limit must hold has numbers in it. Give it at most, at least or exactly, or leave it out.",
+    });
+  });
+
+  it("reads the column for how a limit must hold by its words, not by what its numbers look like", () => {
+    const rhs = (cells: string, path = "/constraints/0/linear/chairs") => {
+      const edits = (paste(path, cells) as { edits: { path: string; value: unknown }[] }).edits;
+      return edits
+        .filter((edit) => /(op|rhs)$/.test(edit.path))
+        .map(({ path, value }) => [path, value]);
+    };
+    const limits = (one: unknown, two: unknown) => [
+      ["/constraints/0/rhs", one],
+      ["/constraints/1/rhs", two],
+    ];
+    expect(rhs("1\t3\t1,234\n2\t1\t30")).toEqual(limits("1,234", 30));
+    expect(rhs("1\t3\t240 h\n2\t1\t$240")).toEqual(limits("240 h", "$240"));
+    expect(rhs("241\n31", "/constraints/0/op")).toEqual(limits(241, 31));
+    expect(rhs("1\t3\tat least\n2\t1\t31")).toEqual([
+      ["/constraints/0/op", ">="],
+      ["/constraints/1/op", "31"],
+    ]);
+    expect(paste("/constraints/0/linear/chairs", "1\t3\t1,234\t5")).toHaveProperty("refused");
+  });
+
   it("starts the list of a plan that has none", () => {
     const { constraints: _, ...bare } = mix();
     expect(paste("/constraints/0/linear/chairs", "1\t2\n3\t4", bare)).toMatchObject({

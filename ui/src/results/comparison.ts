@@ -194,27 +194,211 @@ function wholeText(
 }
 
 /**
- * The change between the first pair of options the summary compares, or `null` for a run of
- * one. In order: fewer items finished or more lost; the time in the system, with more items
- * finished beside it; the items finished; else, after what is known of the whole, a station's
- * wait or queue. A share of time alone never leads, nor does a difference too small to be seen
- * in the numbers shown.
+ * What a run that compares options says, or `null` for a run of one. Of two options it is the
+ * change between them; of more it is what the best of them does to the first, whatever the order
+ * they were added in (issue 1136).
  */
 export function comparison(summary: Summary, findings: readonly Finding[]): string | null {
-  const [pair] = differencesOf(summary);
-  if (pair === undefined) return null;
-  const separate = pair.metrics.filter(
-    ({ name, separated, estimate }) =>
-      separated && !isDetail(name) && estimate.mean !== null && estimate.mean !== 0,
+  const pairs = differencesOf(summary);
+  const [first] = pairs;
+  if (first === undefined) return null;
+  if (pairs.length === 1) return changeOf(summary, findings, first);
+  // Else the first that differs from the first option, so that one that changed nothing hides none.
+  const told =
+    pairs.find(
+      (pair) => pair.against === first.against && toldApart(summary, pair).apart.length > 0,
+    ) ?? first;
+  return amongMany(summary, findings, pairs) ?? changeOf(summary, findings, told);
+}
+
+/** The measures that say which option is the best, in order, and whether less of it is better. */
+const JUDGED: readonly [end: string, isLessBetter: boolean][] = [
+  [".cycle_time.mean", true],
+  [".throughput", false],
+  [".wait.mean", true],
+  [".queue_length.mean", true],
+];
+
+/** An option beside the first one: what is told apart and seen in the numbers shown, whether it
+ * finishes fewer items or loses more, and whether it finishes more over all the exits together. */
+interface Rival {
+  id: string;
+  pair: Difference;
+  apart: Item[];
+  isHarmed: boolean;
+  more: Item | undefined;
+}
+
+function rivalOf(summary: Summary, pair: Difference): Rival {
+  const { apart, before, after } = toldApart(summary, pair);
+  const { harm, more } = flow(apart, before, after);
+  return { id: pair.scenario, pair, apart, isHarmed: harm !== undefined, more };
+}
+
+/** The measures that end in `end` on which `rival` does better than the first option. */
+function gains({ apart, more }: Rival, end: string, isLessBetter: boolean): Item[] {
+  if (end === ".throughput") return more === undefined ? [] : [more];
+  return apart.filter(
+    ({ name, estimate }) => name.endsWith(end) && (estimate.mean ?? 0) < 0 === isLessBetter,
   );
+}
+
+const losesOn = ({ apart }: Rival, end: string) =>
+  apart.some(({ name, estimate }) => name.endsWith(end) && (estimate.mean ?? 0) > 0);
+
+const SLOWER = ["is slower elsewhere", "are slower elsewhere"] as const;
+
+const isApartOn = ({ metrics }: Difference, name: string) =>
+  metrics.some((item) => item.name === name && item.separated);
+
+/** Whether two options are known to finish different numbers of items over all the exits. */
+function isTotalApart(summary: Summary, pair: Difference): boolean {
+  const { apart, before, after } = toldApart(summary, pair);
+  const { harm, more } = flow(apart, before, after);
+  return more !== undefined || (harm !== undefined && endsWith(harm.name, FINISHED));
+}
+
+/** Why options are left out: " Option b finishes fewer items or loses more, so ...". */
+function leftOutText(rivals: readonly Rival[], one: string, many: string): string {
+  if (rivals.length === 0) return "";
+  const isOne = rivals.length === 1;
+  return ` ${optionsText(rivals.map(({ id }) => id))} ${isOne ? one : many}, so ${isOne ? "it is" : "they are"} not counted.`;
+}
+
+/** The best of three options or more, on the first measure on which one of them is known to do
+ * better than the first; an option that finishes fewer items or loses more is not judged on its
+ * shorter time, nor one that is slower at another exit or station on the time here. Where none
+ * does better on any measure it says so; `null` where that cannot be said either. */
+function amongMany(
+  summary: Summary,
+  findings: readonly Finding[],
+  pairs: readonly Difference[],
+): string | null {
+  const base = pairs[0]?.against ?? "";
+  const rivals = pairs
+    .filter(({ against }) => against === base)
+    .map((each) => rivalOf(summary, each));
+  const harmed = leftOutText(
+    rivals.filter(({ isHarmed }) => isHarmed),
+    "finishes fewer items or loses more",
+    "finish fewer items or lose more",
+  );
+  const tiesOf = (id: string, isApart: (pair: Difference) => boolean, others: readonly Rival[]) => {
+    const alikeOnes = others.filter((each) => {
+      const pair = pairs.find((of) =>
+        [id, each.id].every((one) => one === of.scenario || one === of.against),
+      );
+      return each.id !== id && !(pair !== undefined && isApart(pair));
+    });
+    return alikeOnes.length === 0
+      ? ""
+      : ` ${optionsText(alikeOnes.map((each) => each.id))} cannot be told apart from it on that yet.`;
+  };
+  const sound = rivals.filter(({ isHarmed }) => !isHarmed);
+  for (const [end, isLessBetter] of JUDGED) {
+    const better = sound.filter((each) => gains(each, end, isLessBetter).length > 0);
+    const isSlower = (each: Rival) =>
+      isLessBetter && (losesOn(each, end) || losesOn(each, ".cycle_time.mean"));
+    const counted = better.filter((each) => !isSlower(each));
+    const estimates = new Map(
+      [base, ...counted.map(({ id }) => id)].map((id) => [id, estimatesOf(summary, id)]),
+    );
+    const meanOf = (id: string, name: string) => {
+      const of = estimates.get(id) ?? new Map<string, Estimate>();
+      return end === ".throughput" ? total(of, FINISHED) : (of.get(name)?.mean ?? 0);
+    };
+    // Of several places the one where the most is gained, for its size.
+    const [top] = counted
+      .flatMap((rival) =>
+        gains(rival, end, isLessBetter).map((item) => {
+          const [now, then] = [meanOf(rival.id, item.name), meanOf(base, item.name)];
+          return { item, gain: Math.abs(now - then) / Math.abs(then) };
+        }),
+      )
+      .sort((one, other) => other.gain - one.gain);
+    if (top === undefined) continue;
+    const { name } = top.item;
+    const [best] = counted
+      .flatMap((rival) => {
+        const item = gains(rival, end, isLessBetter).find(
+          (each) => end === ".throughput" || each.name === name,
+        );
+        return item === undefined ? [] : [{ rival, item, mean: meanOf(rival.id, name) }];
+      })
+      .sort((one, other) => (isLessBetter ? one.mean - other.mean : other.mean - one.mean));
+    if (best === undefined) continue;
+    const { id, pair } = best.rival;
+    const change = changeOf(summary, findings, pair, best.item);
+    if (change === null) continue;
+    const named = `Option ${id} `;
+    const isOfBest = change.startsWith(named) && !change.startsWith(`${named}and `);
+    const said = isOfBest ? `Against option ${base}, it ${change.slice(named.length)}` : change;
+    const exits = [...(estimates.get(base)?.keys() ?? [])].filter((each) => each.endsWith(end));
+    const isWhole = end === ".throughput" && exits.length > 1;
+    const measure = isWhole ? "the items finished at all exits together" : metricPhrase(name);
+    // Of all the exits the totals are compared, not each exit alone.
+    const isApart = (each: Difference) =>
+      isWhole ? isTotalApart(summary, each) : isApartOn(each, name);
+    const slower = leftOutText(better.filter(isSlower), ...SLOWER);
+    const lead = `Option ${id} is the best of the ${scenariosOf(summary).length} options on ${measure}.`;
+    return `${lead} ${said}${tiesOf(
+      id,
+      isApart,
+      sound.filter((each) => !isSlower(each)),
+    )}${harmed}${slower}`;
+  }
+  // One does better somewhere and is left out for what it does elsewhere: whatever the order.
+  const gaining = rivals.filter((each) =>
+    JUDGED.some(([end, less]) => gains(each, end, less).length > 0),
+  );
+  const onTheWhole = `No other option is known to do better than option ${base} on the whole.${harmed}`;
+  if (gaining.length > 0) {
+    const slower = leftOutText(
+      gaining.filter(({ isHarmed }) => !isHarmed),
+      ...SLOWER,
+    );
+    return `${onTheWhole}${slower}`;
+  }
+  // Else none does better: said of a measure on which one is known to do worse.
+  const now = estimatesOf(summary, base);
+  const worse = JUDGED.flatMap(([end]) =>
+    [...now.keys()].filter((name) => name.endsWith(end)),
+  ).find((name) => rivals.some(({ apart }) => apart.some((item) => item.name === name)));
+  const value = worse === undefined ? undefined : now.get(worse);
+  // More finished at one exit and as many at all of them is no gain, but no less there either.
+  const isMore = ({ apart }: Rival) =>
+    apart.some(
+      ({ name, estimate }) =>
+        name === worse && name.endsWith(FINISHED[0] ?? "") && (estimate.mean ?? 0) > 0,
+    );
+  if (worse === undefined || value === undefined || rivals.some(isMore)) {
+    return harmed === "" ? null : onTheWhole;
+  }
+  const ties = tiesOf(base, (pair) => isApartOn(pair, worse), rivals);
+  return `No other option does better than option ${base} on ${metricPhrase(worse)}, ${unitsOf(summary).mean(worse, value)}.${ties}${harmed}`;
+}
+
+/** "Option a", "Options a and b", "Options a, b and c". */
+function optionsText(ids: readonly string[]): string {
+  if (ids.length === 1) return `Option ${ids[0]}`;
+  return `Options ${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
+}
+
+/**
+ * The change between two options. In order: fewer items finished or more lost; the time in the system, with more items
+ * finished beside it; the items finished; else, after what is known of the whole, a station's
+ * wait or queue. A share of time alone never leads, nor does a difference too small to be seen
+ * in the numbers shown. `chosen` is the measure to lead with, where the option was picked by it.
+ */
+function changeOf(
+  summary: Summary,
+  findings: readonly Finding[],
+  pair: Difference,
+  chosen?: Item,
+): string | null {
+  const { separate, apart, before, after, units } = toldApart(summary, pair);
   if (separate.length === 0) return alike(summary, pair);
-  const before = estimatesOf(summary, pair.against);
-  const after = estimatesOf(summary, pair.scenario);
-  const units = unitsOf(summary);
   const option = `Option ${pair.scenario}`;
-  const apart = separate.filter(({ name }) =>
-    shows(before.get(name), after.get(name), name, units),
-  );
   if (apart.length === 0) {
     return `${option} and option ${pair.against} differ by too little to matter: the numbers shown are the same.`;
   }
@@ -223,11 +407,13 @@ export function comparison(summary: Summary, findings: readonly Finding[]): stri
     return text === null ? null : `${text}${causeText(findings, pair.against, item.name)}`;
   };
   const { harm, more, little, elsewhere } = flow(apart, before, after);
+  const isOfWhole = chosen !== undefined && endsWith(chosen.name, [...TIME, ...FINISHED]);
   const time = firstOf(apart, TIME);
-  const first = harm ?? time;
+  const first = harm ?? (isOfWhole ? chosen : time);
   if (first !== undefined) {
     const lead = said(first);
-    const also = more === undefined ? null : said(more, "It also");
+    const next = first === more ? time : more;
+    const also = next === undefined ? null : said(next, "It also");
     return lead === null || also === null ? lead : `${lead} ${also}`;
   }
   if (more !== undefined) return said(more);
@@ -236,6 +422,7 @@ export function comparison(summary: Summary, findings: readonly Finding[]): stri
   }
   const main = pair.metrics.filter(({ name }) => endsWith(name, [...TIME, ...FINISHED]));
   const other =
+    chosen ??
     firstOf(apart, STATION) ??
     apart.find(({ name }) => !endsWith(name, [...SHARES, ...LOSSES, ...FINISHED]));
   const overall = wholeText(option, main, separate, little);
@@ -247,6 +434,21 @@ export function comparison(summary: Summary, findings: readonly Finding[]): stri
   if (main.length === 0) return said(other);
   const detail = said(other, "It");
   return detail === null ? overall : `${overall} ${detail}`;
+}
+
+/** What two options are told apart on, and of that what is seen in the numbers shown. */
+function toldApart(summary: Summary, pair: Difference) {
+  const before = estimatesOf(summary, pair.against);
+  const after = estimatesOf(summary, pair.scenario);
+  const units = unitsOf(summary);
+  const separate = pair.metrics.filter(
+    ({ name, separated, estimate }) =>
+      separated && !isDetail(name) && estimate.mean !== null && estimate.mean !== 0,
+  );
+  const apart = separate.filter(({ name }) =>
+    shows(before.get(name), after.get(name), name, units),
+  );
+  return { separate, apart, before, after, units };
 }
 
 /** Whether a measure's two averages read differently as the headline writes them. */

@@ -1231,6 +1231,7 @@ export function GraphCanvas({
       graph={graph}
       places={places}
       keys={state.rowKeys.components}
+      renamed={state.renamed}
       selection={selection}
       types={types}
       issues={state.issues}

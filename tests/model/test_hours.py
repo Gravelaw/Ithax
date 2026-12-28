@@ -7,6 +7,7 @@ import pytest
 
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.edits import apply_edits
+from ithax.model.hours import load_period, load_periods
 from ithax.model.loading import load_document
 
 DAY = [{"start": "8 h", "end": "16 h"}]
@@ -180,3 +181,33 @@ def test_edits_follow_the_names_in_the_list() -> None:
     # As for a schedule, a block that is removed is still named, and E124 says so.
     removed = edited({"edit": "remove_component", "id": "desk"})
     assert removed[OPEN - 1]["params"]["targets"] == ["calls", "desk"]
+
+
+def test_the_load_begins_again_after_whole_periods_of_each_part() -> None:
+    """What the warm-up check compares, and what says that a run's rates read by the day."""
+    document = shop()
+    loaded = load_document(document).model
+    assert loaded is not None
+    assert load_periods(loaded, {}) == [86_400.0]
+    assert load_period(loaded, {}) == 86_400.0
+    pieces = [{"start": "0 h", "end": "5 h", "rate": "4 1/h"}]
+    rates = {"arrival_rate": {"period": "10 h", "pieces": pieces}}
+    document["components"].append({"id": "web", "type": "source", "params": rates})
+    document["connections"].append({"from": "web.out", "to": "desk.in"})
+    loaded = load_document(document).model
+    assert loaded is not None
+    assert load_periods(loaded, {}) == [86_400.0, 36_000.0]
+    assert load_period(loaded, {}) == 432_000.0  # five days
+
+
+def test_periods_that_never_begin_again_together_do_not_raise() -> None:
+    """The common multiple of long decimals may be more than a float holds (#1141)."""
+    document = shop()
+    for at in range(40):
+        pieces = [{"start": "0 h", "end": "5 h", "rate": "4 1/h"}]
+        rates = {"arrival_rate": {"period": f"{10 + at / 7919} h", "pieces": pieces}}
+        document["components"].append({"id": f"web{at}", "type": "source", "params": rates})
+        document["connections"].append({"from": f"web{at}.out", "to": "desk.in"})
+    loaded = load_document(document).model
+    assert loaded is not None
+    assert load_period(loaded, {}) == 1e300

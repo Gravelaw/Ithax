@@ -564,12 +564,23 @@ function BlocksTable({
   );
 }
 
+/** The key of the panel of the part `id`, which has no row of its own: that of the part it was
+ * before the last write renamed it, so the focus stays in its panel (issue 1143). */
+function useKeyThroughRenames(id: string, renamed: Readonly<Record<string, string>>): number {
+  const [shown, setShown] = useState({ id, key: 0 });
+  if (shown.id === id) return shown.key;
+  const now = { id, key: own<string>(renamed, shown.id) === id ? shown.key : shown.key + 1 };
+  setShown(now);
+  return now.key;
+}
+
 export function SidePanel({
   client,
   model,
   graph,
   places,
   keys,
+  renamed,
   selection,
   types,
   issues,
@@ -585,6 +596,8 @@ export function SidePanel({
   model: Model;
   /** The key of each block, its own through a rename, so the focus stays in its panel. */
   keys: readonly string[];
+  /** What the last write renamed, old id to new. */
+  renamed: Readonly<Record<string, string>>;
   selection: Selection;
   types: Record<string, ComponentType>;
   issues: Issue[];
@@ -602,6 +615,7 @@ export function SidePanel({
 }) {
   const busy = useBusy();
   const turned = useRef<SettingShown | null>(null);
+  const partKey = useKeyThroughRenames(selection.blocks[0] ?? "", renamed);
   const count = selection.blocks.length + selection.connections.length;
   let body: ReactNode;
   if (count === 0) {
@@ -674,7 +688,7 @@ export function SidePanel({
     if (component === undefined && graph.parts !== undefined && places.has(id)) {
       body = (
         <graph.parts.Panel
-          key={id}
+          key={partKey}
           {...{ model, id, places, readOnly, actions, keys }}
           moves={(id, axis, text) => movePlan(graph, marks, id, axis, text)}
         />

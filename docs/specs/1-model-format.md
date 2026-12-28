@@ -760,6 +760,7 @@ How the experiment manager fills `summary.json` for a process run (AKS-102, prop
 - **Metrics.** Each scenario's `metrics` holds every metric of the `replications` table, in its row order, as `{mean, half_width, unit, n}`: the mean and half-width across replications of spec 2 "Statistic definitions", the table's `unit`, and `n`, the number of replication values they are over (a NaN value is left out, spec 2).
   An undefined `mean` or `half_width` is `null`, since JSON has no NaN.
 - **Length.** `length` and `warmup` are the experiment's run length and warm-up in seconds, as the run used them, so the interface can tell whether a later experiment runs as long before it takes the run's pace for an estimate (spec 3 "Screens" 4; #111).
+  A run whose load comes and goes, by a `schedule`, an `opening_hours` or an `arrival_rate`, adds `load_period`, the seconds after which the whole load begins again (whole periods of each of them; the longest of the scenarios', and at most 10^300; #1141).
 - **Scenarios.** `scenarios` follows the experiment's scenario order.
   A scenario's `set` gives each parameter value in SI units: a `quantity` parameter as seconds.
   A scenario of a `system_dynamics` run in which stocks fell below zero without `can_be_negative` also has `below_zero`, `{stock: time}`: the first such step, in seconds from the run's start (#818).

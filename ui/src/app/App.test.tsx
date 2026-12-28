@@ -40,7 +40,7 @@ function projectService() {
     available: true,
     template: "coffee_shop",
     opened,
-    lesson_step: null as number | null,
+    lesson_step: 0 as number | null,
   });
   let listed = [made("p1", "2026-11-15T10:00:00Z"), made("p2", "2026-11-15T09:00:00Z")];
   window.location.hash = "#/";

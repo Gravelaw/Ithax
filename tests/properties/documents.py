@@ -519,8 +519,10 @@ def finished_run() -> dict[str, bytes]:
     with tempfile.TemporaryDirectory() as folder:
         name = document["experiments"][0]["id"]
         done = run_experiment(installed_adapters()["simpy"], model, name, Path(folder))
-    assert done.state == "done"
-    return {MODEL_FILE: as_json(document), SUMMARY_FILE: as_json(done.summary)}
+    assert done.state == "done" and done.summary is not None
+    # As of a run whose load comes and goes by the day.
+    summary = {**done.summary, "load_period": 86_400.0}
+    return {MODEL_FILE: as_json(document), SUMMARY_FILE: as_json(summary)}
 
 
 def _manifest(folder: Path, raw: bytes) -> bool:

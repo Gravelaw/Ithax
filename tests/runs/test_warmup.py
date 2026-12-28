@@ -288,3 +288,94 @@ def test_the_slow_fill_with_a_50_hour_warmup_is_silent(tmp_path: Path) -> None:
     drifts = run_slow_fill("50 h", tmp_path)
     assert drifts[0].samples == 25
     assert warmup_warning(drifts, 0) is None
+
+
+DAY = {0: [0.0, 1.0, 5.0, 3.0], 1: [0.0, 2.0, 6.0, 2.0]}  # a day's queue, a sample every 6 h
+
+
+def by_day(days: int, more: float = 0.0) -> pa.Table:
+    """The day's queue for ``days`` days, ``more`` higher each day, and the sample at the end."""
+    rows = [
+        ("default", rep, "x.queue_length", 6 * HOUR * (4 * day + at), value + more * day)
+        for rep, samples in DAY.items()
+        for day in range(days)
+        for at, value in enumerate(samples)
+    ]
+    end = [("default", rep, "x.queue_length", 24 * HOUR * days, 0.0) for rep in DAY]
+    return series([*rows, *end])
+
+
+def daily(days: int, more: float = 0.0) -> list[Drift]:
+    length = 24 * HOUR * days
+    periods = {"default": 24 * HOUR}
+    return warmup_check([by_day(days, more)], 0.0, ["default"], length=length, periods=periods)
+
+
+@pytest.mark.parametrize("days", [1, 2, 3, 7])
+def test_what_the_clock_changes_is_not_still_settling(days: int) -> None:
+    """Whole days are compared (#1142): three days cut in half differ by the time of day."""
+    [drift] = daily(days)
+    assert (drift.change, drift.changed) == (0.0, False)
+    assert drift.mean > 0
+
+
+def test_a_queue_that_grows_from_day_to_day_is_still_told() -> None:
+    [drift] = daily(3, more=2.0)
+    assert drift.change == pytest.approx(4.0)  # the third day less the first
+    assert drift.changed
+
+
+Hours = tuple[tuple[int, int], ...]
+
+
+def opened(days: int, hours: Hours, more: float = 0.0, warmup: float = 0.0) -> Drift:
+    """The check of 200 samples of a station busy in each of ``hours`` and busier by ``more``
+    over the run, ``warmup`` a share of it."""
+    period = 24 * HOUR
+    length = 24 * HOUR * days
+    rows = [
+        ("default", rep, "x.utilization", at, busy * (0.8 + rep / 100) + more * at / length)
+        for rep in range(3)
+        for at in (length * place / 200 for place in range(201))
+        for busy in [any(start * HOUR <= at % period < end * HOUR for start, end in hours)]
+    ]
+    [drift] = warmup_check(
+        [series(rows)], warmup * length, ["default"], length=length, periods={"default": period}
+    )
+    return drift
+
+
+@pytest.mark.parametrize(
+    "hours", [((8, 12),), ((9, 17),), ((8, 12), (13, 17)), ((12, 13),), ((22, 24),)]
+)
+def test_a_load_that_repeats_never_reads_as_settling_whatever_the_length(
+    hours: Hours,
+) -> None:
+    """200 samples over 199 or 201 days fall a little earlier or later each day: a first half of
+    nights beside a second half of days is no change (#1141)."""
+    for days in range(2, 421):
+        for warmup in (0, 0.1):
+            assert not opened(days, hours, warmup=warmup).changed, days
+
+
+def test_what_has_not_settled_is_told_at_all_but_a_few_lengths() -> None:
+    """At those the two halves hardly ever sampled the same time of day."""
+    untold = [days for days in range(2, 421) if not opened(days, ((8, 18),), more=0.8).changed]
+    assert len(untold) == 25
+    assert not {*range(2, 47), 60, 90, 120, 180, 182, 270, 360, 364, 365, 366} & {*untold}
+
+
+def test_one_moment_of_the_day_is_compared_with_no_other() -> None:
+    rows = [
+        ("default", rep, "x.queue", at * HOUR, at % 24 + rep / 9)
+        for rep in (0, 1)
+        for at in (0, 20, 40)
+    ]
+    [drift] = warmup_check(
+        [series(rows)], 0.0, ["default"], length=48 * HOUR, periods={"default": 24 * HOUR}
+    )
+    assert (drift.change, drift.changed) == (0.0, False)
+
+
+def test_halves_by_the_clock_would_differ() -> None:
+    assert warmup_check([by_day(1)], 0.0, ["default"])[0].change != 0

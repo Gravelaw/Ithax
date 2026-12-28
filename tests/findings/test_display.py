@@ -88,7 +88,19 @@ def test_a_rate_is_shown_per_hour() -> None:
     assert quantity(0.00833495, "1/s", rate="1/d") == "720 per day"
     assert quantity(1e308, "1/s", rate="1/d").endswith(" per second")
     # Per hour up to a day, and where a run does not say how long it was (#593).
-    assert [rate_unit(length) for length in (None, 86_400.0, 86_401.0)] == ["1/h", "1/h", "1/d"]
+    assert [rate_unit({"length": each}) for each in (None, 86_400.0, 86_401.0)] == [
+        "1/h",
+        "1/h",
+        "1/d",
+    ]
+
+
+def test_a_rate_is_shown_per_day_where_a_day_has_hours_of_its_own() -> None:
+    """19 loads a day were "0.792 per hour" in a shop that is open for ten (#1141)."""
+    day = {"length": 86_400.0, "warmup": 0.0, "load_period": 86_400.0}
+    assert rate_unit(day) == "1/d"
+    assert rate_unit({**day, "warmup": 3600.0}) == "1/h"  # not a whole day observed
+    assert rate_unit({**day, "length": 28_800.0}) == "1/h"
 
 
 def test_a_fraction_metric_is_a_percentage_and_another_plain_number_is_a_number() -> None:
