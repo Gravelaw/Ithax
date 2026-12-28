@@ -22,6 +22,7 @@ function project(id: string, name: string, available = true): Project {
     template: null,
     lesson_step: null,
     edited: null,
+    problem: null,
   };
 }
 
@@ -53,6 +54,19 @@ describe("Home", () => {
     expect(names).toEqual(["Second", "First"]);
     expect(within(recent).getAllByText("Created 8 Nov 2026")).toHaveLength(2);
     expect(within(recent).getByText("/data/projects/a")).toBeInTheDocument();
+  });
+
+  it("says what is wrong with a project's folder", async () => {
+    const problems = ["silent", "missing", "damaged", "read_only"] as const;
+    const listed = problems.map((problem) => ({
+      ...project(problem, "", problem === "read_only"),
+      problem,
+    }));
+    renderHome(service(listed).client());
+    expect(await screen.findByText(/its folder does not answer/)).toBeInTheDocument();
+    expect(screen.getByText(/its folder is not there/)).toBeInTheDocument();
+    expect(screen.getByText(/its project file is damaged/)).toBeInTheDocument();
+    expect(screen.getByText(/^Can be read but not changed/)).toBeInTheDocument();
   });
 
   it("opens a project, but not one that is not available", async () => {

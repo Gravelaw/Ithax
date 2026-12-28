@@ -25,11 +25,15 @@
   its queue place is free (``RunQueue.on_finished``); then its lifetime hold is released.
   Until then the run endpoints show the run as the service last published it, from the
   feed, even though its manifest already says final.
-- **Finding.** A ``run_id`` is looked up in the index of each registered project, in
-  ``projects.json`` order; the run's manifest is the source of truth for its state.
-- **Recovering.** The first time the service uses a project's runs (on start for every
-  registered project, otherwise when an opened project is first used), it fails with E191
-  every run whose process is gone and makes the index match the run folders.
+- **Finding.** A run used before is found in the project that had it (``_where``), so no other
+  project's folder is looked at. Another ``run_id`` is looked up in the index of each
+  registered project, in ``projects.json`` order; the run's manifest is the source of truth
+  for its state.
+- **Recovering.** The first time the service uses a project's runs (soon after its start for
+  every registered project, one after another beside the requests, or at a first use that
+  comes earlier), it fails with E191 every run whose process is gone and makes the index
+  match the run folders. A project where that fails, or whose folder does not answer, holds
+  up no other one (#844, #1028).
 - **Stopping.** ``stop`` starts no more runs and interrupts every unfinished one (E191),
   then waits for them to end.
 - **Findings** (AKS-135). ``summary`` reads a done run's ``summary.json`` and the run
@@ -49,8 +53,10 @@ import contextlib
 import logging
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import IO, Any
 
@@ -92,10 +98,11 @@ from ithax.service.errors import (
 )
 from ithax.service.events import Event, ProjectEvents
 from ithax.service.finding_settings import read_finding_settings
+from ithax.service.folder_checks import LISTED_S, USED_S, FolderLook, FolderSilent
 from ithax.service.lifetime import Lifetime
 from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
-from ithax.service.projects_store import ProjectRegistry
+from ithax.service.projects_store import ProjectRegistry, silent
 from ithax.service.recent_findings import RecentFindings
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
@@ -113,6 +120,10 @@ _log = logging.getLogger(__name__)
 STOP_WAIT_S = 30.0
 #: The folder in the configuration folder that holds the records of ``HostFolders``.
 HOST_FOLDERS = "remote-folders"
+
+#: The most runs whose project is remembered (``RunService._where``), far more than are used
+#: at once; one forgotten is looked up again.
+MOST_PLACES = 10_000
 
 #: How often a run's start reads data files, in all its steps, before it is refused: again only
 #: when a file, or the model, was changed while they were read (#655).
@@ -354,12 +365,17 @@ class RunService:
         self.queue = RunQueue(settings.max_concurrent_runs, on_finished=self._finished)
         self._lock = threading.Lock()
         self._submitting = threading.Lock()
-        self._preparing = threading.Lock()
         self._active: dict[str, _Active] = {}
         # An unfinished chain member's run id -> its project and its chain run's id.
         self._members: dict[str, tuple[str, str]] = {}
         self._indexes: dict[str, RunIndex] = {}
         self._prepared: set[str] = set()
+        # The preparations under way, each by its project folder.
+        self._preparing: dict[str, FolderLook[None]] = {}
+        # A run id used before -> its project and that project's folder.
+        self._where: OrderedDict[str, tuple[str, Path]] = OrderedDict()
+        self._stopping = threading.Event()
+        self._starting: threading.Thread | None = None
 
     # --- projects ----------------------------------------------------------------------
 
@@ -367,36 +383,73 @@ class RunService:
         with self._lock:
             return self._indexes.setdefault(str(folder), RunIndex(folder))
 
-    def _prepare(self, pid: str, folder: Path) -> None:
+    def _prepare(self, pid: str, folder: Path, limit_s: float = USED_S) -> None:
         """E191 for the project's orphaned runs and an index that matches its run
-        folders, the first time the service uses the project's runs."""
-        with self._preparing:
+        folders, the first time the service uses the project's runs. Uses that come
+        meanwhile wait for the same preparation, each up to ``limit_s``: ``FolderSilent``."""
+        with self._lock:
             if str(folder) in self._prepared:
                 return
+            look = self._preparing.get(str(folder))
+            if look is None:
+                step = partial(self._prepare_now, pid, folder)
+                look = self.projects.checks.begin(folder, step, limit_s)
+                self._preparing[str(folder)] = look
+        look.answer(time.monotonic() + limit_s)
+
+    def _prepare_now(self, pid: str, folder: Path) -> None:
+        try:
             for rid in recover_interrupted(folder / RUNS_FOLDER):
                 _log.warning("The run %s was interrupted by a service restart (E191).", rid)
                 self.events.run_changed(pid, rid, "failed")
             self._index(folder).sync()
-            self._prepared.add(str(folder))
+        except OSError:
+            # What cannot be read now is read at its use, which says what is wrong with it.
+            _log.warning("The runs in %s could not be made ready.", folder, exc_info=True)
+        finally:
+            # Not tried again: once the service starts runs there, one that is queued would be
+            # taken for a run whose process is gone.
+            with self._lock:
+                self._prepared.add(str(folder))
+                self._preparing.pop(str(folder), None)
 
     def _project(self, pid: str) -> Path:
         """The folder of project ``pid``, prepared; 404 with E185 for an unknown project,
         400 with E186 for one that cannot be read."""
         # Settled and its project.json read in one hold of the lock (fifth review of PR #182).
         folder = self.models.project_folder(pid)
-        self._prepare(pid, folder)
+        try:
+            self._prepare(pid, folder)
+        except FolderSilent:
+            raise silent(folder) from None
         return folder
 
     def start(self) -> None:
-        """Prepares every registered project that can be read (on service start)."""
-        for entry in self.projects.entries():
+        """Begins to prepare every registered project that can be read (on service start),
+        beside the requests, so that no project's folder holds up the start (#844)."""
+        self._stopping.clear()
+        self._starting = threading.Thread(target=self._prepare_all, name="prepare", daemon=True)
+        self._starting.start()
+
+    def _prepare_all(self) -> None:
+        try:
+            entries = self.projects.entries()
+        except ServiceError:  # the list cannot be read now; each project's first use prepares it
+            return
+        for entry in entries:
+            if self._stopping.is_set():
+                return
             if entry["available"]:
-                self._prepare(entry["id"], Path(entry["path"]))
+                with contextlib.suppress(FolderSilent):
+                    self._prepare(entry["id"], Path(entry["path"]))
 
     def stop(self, timeout_s: float = STOP_WAIT_S) -> None:
         """Starts no more runs, interrupts every unfinished run (E191), ends the checks of
         remote hosts and waits up to ``timeout_s`` for all of them to end."""
         ends = time.monotonic() + timeout_s
+        self._stopping.set()
+        if self._starting is not None:
+            self._starting.join(LISTED_S)  # a folder that does not answer ends with the process
         self.queue.close()
         with self._lock:
             active = list(self._active.values())
@@ -589,6 +642,7 @@ class RunService:
             hold.enter_context(self.lifetime.hold())
             with self._lock:
                 self._active[run.run_id] = _Active(pid, run, hold)
+            self._remember(run.run_id, pid, folder)
             self.feed.begin(run.run_id)
             self._index(folder).add(run.run_id, run.manifest["created"], experiment_id)
             self.events.run_changed(pid, run.run_id, "queued")
@@ -757,29 +811,87 @@ class RunService:
         for rid in self._index(folder).run_ids():
             manifest = read_run_manifest(folder / RUNS_FOLDER / rid)
             if manifest is not None:
+                self._remember(rid, pid, folder)
                 views.append(self._view(manifest))
         return views
 
+    def _remember(self, rid: str, pid: str, folder: Path) -> None:
+        with self._lock:
+            self._where[rid] = (pid, folder)
+            self._where.move_to_end(rid)
+            while len(self._where) > MOST_PLACES:
+                self._where.popitem(last=False)
+
+    def _known(self, rid: str) -> Path | None:
+        """The project folder that run ``rid`` was in when it was last used, while its project
+        is still listed there."""
+        with self._lock:
+            pid, folder = self._where.get(rid, (None, None))
+        if pid is None or folder is None:
+            return None
+        try:
+            return folder if self.projects.registered(pid) == folder else None
+        except ServiceError as error:
+            if error.status != 404:  # the list cannot be read just now
+                raise
+            return None
+
+    def _search(self, rid: str) -> tuple[Path | None, list[Path]]:
+        """The folder of the project whose run ``rid`` is, looked for in every available one,
+        and the folders that did not answer."""
+        silent_ones: list[Path] = []
+        for entry in self.projects.entries():
+            folder = Path(entry["path"])
+            if entry["problem"] == "silent":
+                silent_ones.append(folder)
+            if not entry["available"]:
+                continue
+            try:
+                self._prepare(entry["id"], folder)
+                held = self.projects.checks.run(folder, partial(self._holds, folder, rid))
+            except FolderSilent:
+                silent_ones.append(folder)
+                continue
+            if held:
+                self._remember(rid, entry["id"], folder)
+                return folder, silent_ones
+        return None, silent_ones
+
+    def _holds(self, folder: Path, rid: str) -> bool:
+        """Whether the project in ``folder`` has the run ``rid``; not when that cannot be
+        read, which is that project's fault alone (#1028)."""
+        index = self._index(folder)
+        try:
+            if not index.contains(rid) and (folder / RUNS_FOLDER / rid).is_dir():
+                index.sync()  # a run folder the index lacks: the index is a cache
+            return index.contains(rid)
+        except OSError:
+            _log.warning("The runs in %s cannot be read.", folder, exc_info=True)
+            return False
+
     def find(self, rid: str) -> tuple[Path, dict[str, Any]]:
         """The folder and manifest of run ``rid``; 404 with E185 when no registered
-        project has it, or its manifest cannot be read."""
-        if RUN_ID_PATTERN.fullmatch(rid) is not None:
-            folders = []
-            for entry in self.projects.entries():
-                if entry["available"]:
-                    folder = Path(entry["path"])
-                    self._prepare(entry["id"], folder)
-                    folders.append(folder)
-            for folder in folders:
-                index = self._index(folder)
-                if not index.contains(rid) and (folder / RUNS_FOLDER / rid).is_dir():
-                    index.sync()  # a run folder the index lacks: the index is a cache
-                if index.contains(rid):
-                    manifest = read_run_manifest(folder / RUNS_FOLDER / rid)
-                    if manifest is None:
-                        raise _not_found(f"The manifest of the run '{rid}' cannot be read.")
-                    return folder / RUNS_FOLDER / rid, manifest
-        raise _not_found(f"There is no run '{rid}'.")
+        project has it, or its manifest cannot be read; E186 when its project's folder does
+        not answer."""
+        if RUN_ID_PATTERN.fullmatch(rid) is None:
+            raise _not_found(f"There is no run '{rid}'.")
+        folder = self._known(rid)
+        silent_ones: list[Path] = []
+        if folder is None:
+            folder, silent_ones = self._search(rid)
+        if folder is None and silent_ones:
+            unseen = ", ".join(f"'{each}'" for each in silent_ones)
+            raise _not_found(
+                f"There is no run '{rid}' in the projects that answer; these folders do not: "
+                f"{unseen}."
+            )
+        if folder is None:
+            raise _not_found(f"There is no run '{rid}'.")
+        place = folder / RUNS_FOLDER / rid
+        manifest = self.projects.look(folder, lambda: read_run_manifest(place))
+        if manifest is None:
+            raise _not_found(f"The manifest of the run '{rid}' cannot be read.")
+        return place, manifest
 
     def run(self, rid: str) -> dict[str, Any]:
         """Run ``rid`` as the API shows it."""

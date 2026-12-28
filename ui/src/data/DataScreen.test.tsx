@@ -55,6 +55,7 @@ const PROJECT: Project = {
   template: null,
   lesson_step: null,
   edited: null,
+  problem: null,
 };
 const DATA = `/v1/projects/${PID}/data`;
 const EDITS = `/v1/projects/${PID}/model/edits`;

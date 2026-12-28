@@ -28,6 +28,7 @@ const projectOf = (template: string | null): Project => ({
   template,
   lesson_step: null,
   edited: null,
+  problem: null,
 });
 
 function read(id: string, name: string) {

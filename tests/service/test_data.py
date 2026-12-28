@@ -590,14 +590,46 @@ def test_the_list_holds_the_files_in_the_order_first_imported(client: TestClient
     ]
 
 
-def test_an_index_that_cannot_be_read_lists_nothing_and_is_replaced(client: TestClient) -> None:
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        (lambda index: index.write_text('{"index_version": 1, "files": [NaN]}'), "damaged"),
+        (lambda index: index.write_text(index.read_text()[:-20]), "damaged"),
+        (lambda index: index.write_text('{"index_version": 2, "files": []}'), "newer version"),
+    ],
+)
+def test_an_index_that_cannot_be_used_is_refused_and_never_written_over(
+    client: TestClient, change: Callable[[Path], object], words: str
+) -> None:
+    """#1028: an import then made the empty list true."""
     pid = project(client)
     upload(client, pid, "a.csv", b"x\n1\n")
     index = folder_of(client, pid) / "data" / INDEX_FILE
-    index.write_text('{"index_version": 1, "files": [NaN]}', encoding="utf-8")
-    assert client.get(f"/v1/projects/{pid}/data").json() == []
-    upload(client, pid, "b.csv", b"y\n1\n")
-    assert [entry["name"] for entry in client.get(f"/v1/projects/{pid}/data").json()] == ["b.csv"]
+    change(index)
+    held = index.read_bytes()
+    for answer in (
+        client.get(f"/v1/projects/{pid}/data"),
+        upload(client, pid, "b.csv", b"y\n1\n"),
+        client.delete(f"/v1/projects/{pid}/data/a.csv"),
+    ):
+        refusal(answer, 400, "E186")
+        assert words in answer.json()["error"]["message"]
+    assert index.read_bytes() == held
+    assert data_listing(folder_of(client, pid)) == ["a.csv", INDEX_FILE]
+
+
+def test_files_listed_with_a_later_field_show_and_the_list_is_not_written(
+    client: TestClient,
+) -> None:
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x\n1\n")
+    listed = client.get(f"/v1/projects/{pid}/data").json()
+    index = folder_of(client, pid) / "data" / INDEX_FILE
+    index.write_text(index.read_text().replace('"rows"', '"later": 1, "rows"'))
+    held = index.read_bytes()
+    assert client.get(f"/v1/projects/{pid}/data").json() == listed
+    refusal(upload(client, pid, "b.csv", b"y\n1\n"), 400, "E186")
+    assert index.read_bytes() == held
 
 
 # --- DELETE .../data/{file} -------------------------------------------------------------
@@ -894,7 +926,7 @@ def test_a_data_folder_that_cannot_be_made_is_e186(client: TestClient) -> None:
 def test_an_index_that_is_a_folder_cannot_be_written_and_is_e186(client: TestClient) -> None:
     pid = project(client)
     (folder_of(client, pid) / "data" / INDEX_FILE).mkdir()
-    assert client.get(f"/v1/projects/{pid}/data").json() == []
+    refusal(client.get(f"/v1/projects/{pid}/data"), 400, "E186")
     refusal(upload(client, pid), 400, "E186")
     assert data_listing(folder_of(client, pid)) == [INDEX_FILE]
 

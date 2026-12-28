@@ -192,10 +192,15 @@ class DataIndex:
     ``folder`` is the ``data/`` folder itself; ``files`` maps each imported file's name to
     its entry. An index with files needs its folder, so that a file can be hashed now and
     compared with the hash recorded at import.
+
+    ``problem`` says that the index file holds more than ``files`` shows, so it must not be
+    written over (#1028): ``unread``, it cannot be read just now; ``damaged``, its content is
+    not an index; ``newer``, a later version of Ithax wrote it.
     """
 
     folder: Path | None = None
     files: Mapping[str, DataFile] = field(default_factory=dict)
+    problem: Literal["unread", "damaged", "newer"] | None = None
 
     def __post_init__(self) -> None:
         for name, entry in self.files.items():
@@ -423,18 +428,26 @@ def index_bytes(files: Iterable[DataFile]) -> bytes:
 
 def read_data_index(folder: Path) -> DataIndex:
     """The column index of the ``data/`` folder ``folder``: ``data/index.json`` read by the
-    strict reader. A folder without one has nothing imported; one that cannot be read, or
-    does not hold the layout ``index_bytes`` writes, is taken as empty and logged."""
+    strict reader. A folder without one has nothing imported. One that cannot be used is logged
+    and has its ``problem``: no files, or, for one that a later version wrote with fields this
+    one does not know, the files as this one knows them."""
     path = folder / INDEX_FILE
     if not path.exists():
         return DataIndex(folder)
+    problem: Literal["unread", "damaged", "newer"]
     try:
         document = read_json_file(path, MAX_INDEX_BYTES)
-        files = _files(document)
-    except (OSError, ValueError):  # the strict reader's refusal is a ValueError
-        _log.warning("The column index %s cannot be read; it is taken as empty.", path)
-        return DataIndex(folder)
-    return DataIndex(folder, {entry.name: entry for entry in files})
+        known, newer = _without_new_fields(document)
+        files = _files(known)
+        return DataIndex(folder, {each.name: each for each in files}, "newer" if newer else None)
+    except OSError:
+        problem = "unread"
+    except _NewerIndex:
+        problem = "newer"
+    except ValueError:  # the strict reader's refusal is a ValueError
+        problem = "damaged"
+    _log.warning("The column index %s cannot be used (%s).", path, problem)
+    return DataIndex(folder, problem=problem)
 
 
 _ENTRY_KEYS = {"name", "format", "sheet", "size", "sha256", "imported", "rows", "columns"}
@@ -443,6 +456,36 @@ _CSV_KEYS = {"encoding", "delimiter"}
 _COLUMN_KEYS = {"name", "type", "unit", "largest"}
 # Written since #694 (M23i); an older column lacks it.
 _ID_KEYS = {"evenly_rising"}
+
+
+class _NewerIndex(ValueError):
+    """An index of a later ``index_version``."""
+
+
+def _without_new_fields(document: object) -> tuple[object, bool]:
+    """``document`` without the fields this version does not know, and whether it had any."""
+    if not isinstance(document, dict):
+        return document, False
+    if whole_in(document.get("index_version"), INDEX_VERSION + 1, MAX_WHOLE) is not None:
+        raise _NewerIndex
+    dropped = False
+
+    def known(item: object, keys: set[str]) -> object:
+        nonlocal dropped
+        if not isinstance(item, dict):
+            return item
+        dropped = dropped or not set(item) <= keys
+        return {key: value for key, value in item.items() if key in keys}
+
+    kept = known(document, {"index_version", "files"})
+    assert isinstance(kept, dict)
+    if isinstance(kept.get("files"), list):
+        files = [known(entry, _ENTRY_KEYS | _CSV_KEYS) for entry in kept["files"]]
+        for entry in files:
+            if isinstance(entry, dict) and isinstance(entry.get("columns"), list):
+                entry["columns"] = [known(c, _COLUMN_KEYS | _ID_KEYS) for c in entry["columns"]]
+        kept["files"] = files
+    return kept, dropped
 
 
 def _files(document: object) -> list[DataFile]:

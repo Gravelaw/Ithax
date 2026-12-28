@@ -227,7 +227,6 @@ def spoil(document: dict[str, Any], change: str) -> object:
         "version": lambda: document.update(index_version=2),
         "files not a list": lambda: document.update(files={}),
         "entry not an object": lambda: document.update(files=[1]),
-        "unknown key": lambda: entry.update(extra=1),
         "missing key": lambda: entry.pop("rows"),
         "bad name": lambda: entry.update(name="../x.csv"),
         "reserved name": lambda: entry.update(name="con.csv"),
@@ -248,7 +247,6 @@ def spoil(document: dict[str, Any], change: str) -> object:
         "bad type": lambda: column.update(type="date"),
         "bad unit": lambda: column.update(unit="ms"),
         "unit on text": lambda: entry["columns"][1].update(unit="min"),
-        "column extra key": lambda: column.update(x=1),
         "number without largest": lambda: column.update(largest=None),
         "largest negative": lambda: column.update(largest=-1.0),
         "largest a bool": lambda: column.update(largest=True),
@@ -274,7 +272,6 @@ def spoil(document: dict[str, Any], change: str) -> object:
         "not an object",
         "files not a list",
         "entry not an object",
-        "unknown key",
         "missing key",
         "bad name",
         "reserved name",
@@ -295,7 +292,6 @@ def spoil(document: dict[str, Any], change: str) -> object:
         "bad type",
         "bad unit",
         "unit on text",
-        "column extra key",
         "number without largest",
         "largest negative",
         "largest a bool",
@@ -307,7 +303,7 @@ def spoil(document: dict[str, Any], change: str) -> object:
         "two names one file on windows",
     ],
 )
-def test_an_index_that_cannot_be_read_is_taken_as_empty(
+def test_an_index_that_cannot_be_read_lists_nothing_and_says_why(
     tmp_path: Path, change: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     document = good_document()
@@ -317,7 +313,27 @@ def test_an_index_that_cannot_be_read_is_taken_as_empty(
         index = read_data_index_of(tmp_path, spoilt)
     assert dict(index.files) == {}
     assert index.folder == tmp_path
-    assert "cannot be read" in caplog.text
+    assert index.problem == ("newer" if change == "version" else "damaged")
+    assert "cannot be used" in caplog.text
+
+
+@pytest.mark.parametrize("place", ["document", "entry", "column"])
+def test_an_index_with_a_field_of_a_later_version_is_read_without_it(
+    tmp_path: Path, place: str
+) -> None:
+    """As a version that adds a field writes it (#1028): the files show, and ``problem`` says
+    that a write would drop the field."""
+    document = good_document()
+    entry = document["files"][0]
+    {"document": document, "entry": entry, "column": entry["columns"][0]}[place]["later"] = 1
+    index = read_data_index_of(tmp_path, document)
+    assert index.file("times.csv") == imported()
+    assert index.problem == "newer"
+
+
+def test_an_index_that_cannot_be_read_now_is_not_called_damaged(tmp_path: Path) -> None:
+    (tmp_path / INDEX_FILE).mkdir()
+    assert read_data_index(tmp_path).problem == "unread"
 
 
 def read_data_index_of(folder: Path, document: object) -> DataIndex:
@@ -450,7 +466,6 @@ def test_an_encoding_or_delimiter_outside_the_lists_is_e189_never_a_fallback(
         {"encoding": 8},
         {"delimiter": [","]},
         {"format": "xlsx", "sheet": "Log"},
-        {"surplus": None},
     ],
 )
 def test_an_entry_with_another_layout_of_the_options_is_not_read(

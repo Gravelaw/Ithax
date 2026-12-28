@@ -98,8 +98,9 @@ export interface FileColumns {
 /**
  * A project as `GET /v1/projects` lists it (`ProjectRegistry.view`): its record's fields, each
  * `null` when the project cannot be read (`available` `false`), the interface's notes, each
- * `null` when unknown (issue 97), and when its model was last saved, `edited` (issue 265). The
- * route's `response_model` (issue 250).
+ * `null` when unknown (issue 97), and when its model was last saved, `edited` (issue 265), and
+ * what is wrong with its folder, `problem` (issue 1028). The route's `response_model` (issue
+ * 250).
  */
 export interface ProjectEntry {
   id: string;
@@ -113,6 +114,7 @@ export interface ProjectEntry {
   template: string | null;
   lesson_step: number | null;
   edited: string | null;
+  problem: "silent" | "missing" | "damaged" | "read_only" | null;
 }
 
 /**

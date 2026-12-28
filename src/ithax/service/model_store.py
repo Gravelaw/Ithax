@@ -246,7 +246,9 @@ class ModelStore:
         gives the folder and its record. Every read of the folder's model, ``project.json``
         or column index is made inside one such hold, so no save can be left unfinished
         between the settling and the read (fifth review of PR #182;
-        ``tests/test_conventions.py`` checks it)."""
+        ``tests/test_conventions.py`` checks it). A folder that does not answer is refused
+        before the lock is waited for, which a use that it holds up may hold (#844)."""
+        self.projects.answers(pid)
         with self.locked(pid):
             yield self._record(pid)
 
