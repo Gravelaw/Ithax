@@ -1217,6 +1217,8 @@ def test_orphaned_runs_are_failed_with_e191_when_the_service_starts(
     lock = take_lock(held / LOCK_FILE)
     try:
         with TestClient(create_app(run_config), base_url=BASE_URL, headers=AUTH) as client:
+            # The service recovers beside the requests, and a use of the project waits for it.
+            assert client.get(f"/v1/projects/{pid}/runs").status_code == 200
             for run in (running, queued):
                 manifest = read_manifest(run)
                 assert manifest["state"] == "failed"
@@ -1467,6 +1469,8 @@ def test_a_run_folder_the_index_lacks_is_found_and_added(client: TestClient) -> 
     with sqlite3.connect(index) as connection:
         connection.execute("DELETE FROM runs")
     connection.close()
+    # As for a run folder this service has not used, whose project it does not remember.
+    client.app.state.service.runs._where.clear()  # type: ignore[attr-defined]
     assert get_run(client, rid)["state"] == "cancelled"
     assert [run["run_id"] for run in client.get(f"/v1/projects/{pid}/runs").json()] == [rid]
 

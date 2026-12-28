@@ -1071,7 +1071,7 @@ KINDS: dict[str, DocumentKind] = {
     "project-notes.json": DocumentKind(
         _in_folder(_notes),
         _always({PID: {"opened": "2026-12-23", "template": "coffee_shop", "lesson_step": 2}}),
-        (f"{_SERVICE}.projects_store:ProjectRegistry._notes",),
+        (f"{_SERVICE}.projects_store:ProjectRegistry._read_notes",),
     ),
     "service.json": DocumentKind(
         _in_folder(_service_file),

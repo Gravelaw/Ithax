@@ -31,6 +31,7 @@ it("is a plain line soon after, whether it was drawn or not", async () => {
     template: null,
     lesson_step: null,
     edited: null,
+    problem: null,
   };
   render(
     <SettingsProvider client={client} initial={SETTINGS} root={document.documentElement}>

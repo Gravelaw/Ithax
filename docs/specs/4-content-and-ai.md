@@ -446,7 +446,7 @@ Inputs and outputs are JSON.
 | --- | --- | --- | --- |
 | `list_templates` | none | Array of `template.json`, each with at least `{id, title, summary}` and its model's `domain` (#537) | `GET /v1/templates` |
 | `get_schema` | optional `component_type` | The JSON Schema, or one component type's settings, ports and description, with how an expression is written for a type that has one | `GET /v1/schema` or `GET /v1/schema/components/{type}` |
-| `list_projects` | none | Array of `{id, name, created, layout_version, model_revision, path, available, opened, template, lesson_step, edited}`, as spec 3 lists projects; `id` is the `project_id` the other tools take | `GET /v1/projects` |
+| `list_projects` | none | Array of `{id, name, created, layout_version, model_revision, path, available, opened, template, lesson_step, edited, problem}`, as spec 3 lists projects; `id` is the `project_id` the other tools take | `GET /v1/projects` |
 | `create_model` | `name`, optional `template_id`, optional `domain` | The new project, as `list_projects` lists it; its `id` is the `project_id` the other tools take | `POST /v1/projects` |
 | `rename_project` | `project_id`, `name` | The project, as `list_projects` lists it; only its name changes | `PATCH /v1/projects/{pid}` |
 | `remove_project` | `project_id` | `{id, path}`; the folder and its files are kept | `POST /v1/projects/{pid}/remove` |

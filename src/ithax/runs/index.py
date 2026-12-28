@@ -9,7 +9,9 @@ and ``sync`` also adds the run folders it lacks and drops those that are gone.
 
 Each operation opens its own connection, so the index can be used from any thread; one lock
 per ``RunIndex`` makes them one at a time. A rebuild writes a new file beside the old one
-and renames it into place, so a reader never sees half an index.
+and renames it into place, so a reader never sees half an index. Where the file cannot be
+written (a folder that may only be read, a full disk), each operation uses an index made from
+the run folders in memory, and the next one tries the file again (#1028).
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ def readable_runs(runs_root: Path) -> list[tuple[str, dict[str, Any]]]:
 
 
 @contextlib.contextmanager
-def _connected(path: Path) -> Iterator[sqlite3.Connection]:
+def _connected(path: Path | str) -> Iterator[sqlite3.Connection]:
     connection = sqlite3.connect(path, timeout=30, isolation_level=None)
     try:
         yield connection
@@ -73,22 +75,29 @@ class RunIndex:
         self.path = project_folder / INDEX_FILE
         self.runs_root = project_folder / RUNS_FOLDER
         self._lock = threading.Lock()
+        #: Whether a write to the file failed, so that it may lack a run: made again before it
+        #: is read.
+        self._behind = False
 
     # --- building --------------------------------------------------------------------
 
+    def _fill(self, connection: sqlite3.Connection) -> None:
+        """An index of the run folders as they are now, in the empty ``connection``."""
+        connection.execute(_SCHEMA)
+        connection.executemany(
+            "INSERT INTO runs (run_id, created, experiment_id) VALUES (?, ?, ?)",
+            [
+                (rid, manifest["created"], _text(manifest.get("experiment_id")))
+                for rid, manifest in readable_runs(self.runs_root)
+            ],
+        )
+
     def _rebuild(self) -> None:
         """Writes a new index from the run folders and renames it into place."""
-        rows = [
-            (rid, manifest["created"], _text(manifest.get("experiment_id")))
-            for rid, manifest in readable_runs(self.runs_root)
-        ]
 
         def write(temporary: Path) -> None:
             with _connected(temporary) as connection:
-                connection.execute(_SCHEMA)
-                connection.executemany(
-                    "INSERT INTO runs (run_id, created, experiment_id) VALUES (?, ?, ?)", rows
-                )
+                self._fill(connection)
 
         atomic_write_with(self.path, write)
 
@@ -96,7 +105,7 @@ class RunIndex:
         """``action`` on the index, rebuilding it once when it is missing or cannot be
         read."""
         with self._lock:
-            if self.path.is_file():
+            if not self._behind and self.path.is_file():
                 try:
                     with _connected(self.path) as connection:
                         return action(connection)
@@ -104,8 +113,16 @@ class RunIndex:
                     _log.warning(
                         "%s cannot be read; it is rebuilt from the run folders.", self.path
                     )
-            self._rebuild()
-            with _connected(self.path) as connection:
+            try:
+                self._rebuild()
+                self._behind = False
+                with _connected(self.path) as connection:
+                    return action(connection)
+            except (OSError, sqlite3.DatabaseError):
+                self._behind = True
+                _log.warning("%s cannot be written; it is made in memory.", self.path)
+            with _connected(":memory:") as connection:
+                self._fill(connection)
                 return action(connection)
 
     # --- using -----------------------------------------------------------------------

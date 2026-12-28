@@ -275,6 +275,23 @@ def _file_problem(problem: ColumnProblem, changed: ServiceError) -> ServiceError
     return _unusable("/file", _sentence(problem.message), problem.hint)
 
 
+#: What is wrong with a list of files that cannot be used, and what to do (``DataIndex``).
+_LIST_PROBLEMS = {
+    "unread": "cannot be read just now. Nothing was changed; try again.",
+    "damaged": "is damaged. Nothing was changed. Put back a copy of it, or move it away and "
+    "import the files again; they are beside it.",
+    "newer": "was written by a newer version of Ithax. Update Ithax to change the project's data.",
+}
+
+
+def _not_listed(folder: Path, index: DataIndex) -> ServiceError:
+    """The E186 answer about the index of ``folder``, whose ``problem`` is set."""
+    assert index.problem is not None
+    file = folder / INDEX_FILE
+    message = f"The list of imported files, '{file}', {_LIST_PROBLEMS[index.problem]}"
+    return ServiceError(400, PROJECT_FOLDER, message)
+
+
 class DataStore:
     """The data files of the registered projects, through the model store's projects and
     write locks."""
@@ -297,10 +314,23 @@ class DataStore:
         return folder
 
     def files(self, pid: str) -> list[dict[str, Any]]:
-        """The imported files of project ``pid``, in the order first imported."""
+        """The imported files of project ``pid``, in the order first imported; E186 when the
+        index that lists them cannot be used (#1028)."""
         with self.models.settled(pid) as (root, _record):
-            index = read_data_index(self._folder(root))
+            folder = self._folder(root)
+            index = read_data_index(folder)
+        if index.problem is not None and not index.files:
+            raise _not_listed(folder, index)
         return [entry.as_dict() for entry in index.entries()]
+
+    @staticmethod
+    def _writable(folder: Path) -> DataIndex:
+        """The index of ``folder``, to be written again; E186 when that would lose what it
+        lists (#1028)."""
+        index = read_data_index(folder)
+        if index.problem is not None:
+            raise _not_listed(folder, index)
+        return index
 
     def check_project(self, pid: str) -> None:
         """404 with E185 or 400 with E186 unless project ``pid`` can be used; before an
@@ -333,7 +363,7 @@ class DataStore:
         entry = new_entry(name, raw, table, units, _now())
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
-            current = read_data_index(folder)
+            current = self._writable(folder)
             clash = next(
                 (
                     other
@@ -400,6 +430,7 @@ class DataStore:
         names the file as stored once the index is written (#266)."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
+            self._writable(folder)
             current, removed = self._entry(folder, name)
             stored = removed.name  # as stored, whatever the spelling (review of PR #480)
             remaining = [entry for entry in current.entries() if entry.name != stored]
@@ -424,6 +455,7 @@ class DataStore:
         that does not hold numbers; nothing changes then."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
+            self._writable(folder)
             current, entry = self._entry(folder, name)
             _check_declared(entry, units)
             changed = dataclasses.replace(

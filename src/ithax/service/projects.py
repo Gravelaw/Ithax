@@ -22,7 +22,7 @@ from pydantic_core import PydanticCustomError
 from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.service.errors import NOT_ALLOWED, ServiceError, malformed
-from ithax.service.paths import canonical, fully_qualified
+from ithax.service.paths import fully_qualified
 from ithax.service.state import ServiceState, service_state
 from ithax.service.templates import find_template
 from ithax.strict_json import MAX_WHOLE, unicode_text
@@ -101,7 +101,8 @@ class ProjectEntry(BaseModel):
     """A project as ``GET /v1/projects`` lists it (``ProjectRegistry.view``): its record's
     fields, each ``null`` when the project cannot be read (``available`` ``false``), the
     interface's notes, each ``null`` when unknown (#97), and when its model was last saved,
-    ``edited`` (#265). The route's ``response_model`` (#250)."""
+    ``edited`` (#265), and what is wrong with its folder, ``problem`` (#1028). The route's
+    ``response_model`` (#250)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -116,9 +117,10 @@ class ProjectEntry(BaseModel):
     template: str | None
     lesson_step: int | None
     edited: str | None
+    problem: Literal["silent", "missing", "damaged", "read_only"] | None
 
 
-def _absolute(path: str) -> Path:
+def _absolute(state: ServiceState, path: str) -> Path:
     """``path`` as its canonical path; 400 with E184 when it is not fully qualified."""
     if not fully_qualified(path):
         raise malformed(
@@ -133,7 +135,7 @@ def _absolute(path: str) -> Path:
                 )
             ]
         )
-    return canonical(path)
+    return state.projects.named(Path(path))
 
 
 @router.get("", response_model=list[ProjectEntry])
@@ -182,7 +184,7 @@ def create_project(body: CreateProject, state: State) -> dict[str, Any]:
                 )
             ]
         )
-    folder = None if body.path is None else _absolute(body.path)
+    folder = None if body.path is None else _absolute(state, body.path)
     if body.template is None:
         return state.projects.create(body.name, body.domain or "process", folder)
     model = _template_model(state, body)
@@ -264,6 +266,6 @@ def opened(
 @router.post("/open")
 def open_project(body: OpenProject, state: State) -> dict[str, Any]:
     """Register an existing project folder."""
-    path = _absolute(body.path)
+    path = _absolute(state, body.path)
     pid = state.projects.record_at(path).id
     return opened(state, pid, body.way, lambda: state.projects.open(path, body.way))

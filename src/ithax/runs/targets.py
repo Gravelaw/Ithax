@@ -53,6 +53,7 @@ the manifest's ``data_files``, and gives the adapter the model with the columns'
 from __future__ import annotations
 
 import contextlib
+import logging
 import multiprocessing
 import os
 import signal
@@ -142,6 +143,8 @@ __all__ = [
 
 MODEL_FILE = "model.json"
 ENGINE_FOLDER = "engine"
+
+_log = logging.getLogger(__name__)
 
 #: How long a cancelled worker may take to stop before it is terminated.
 CANCEL_GRACE_S = 5.0
@@ -1196,25 +1199,33 @@ def recover_interrupted(runs_root: Path) -> list[str]:
         return []
     marked: list[str] = []
     for folder in sorted(runs_root.iterdir()):
-        found = read_run_manifest(folder)
-        if found is None:
-            continue
-        if found["state"] not in ("queued", "running"):
-            # What was left as the service ended, after the run was made final.
-            discard_leftovers(folder)
-            continue
-        # The service runs this on start, before it starts any run, and is the only one
-        # (spec 3 "One service per user"), so no live run finishes between these reads.
-        lock_path = folder / LOCK_FILE
-        if is_held(lock_path):
-            continue
-        discard_leftovers(folder)  # never put in place
-        manifest = found
-        check_move(manifest["state"], "failed")
-        manifest.update(state="failed", ended=utc_text(now()), error=_interrupted().as_dict())
-        write_manifest(folder, manifest)
-        RunLog(folder).write(now(), "state failed: E191, the run's process is gone")
-        with contextlib.suppress(OSError):  # what cannot be removed never stops the start
-            remove(lock_path)
-        marked.append(folder.name)
+        try:
+            if _interrupted_run(folder):
+                marked.append(folder.name)
+        except OSError:  # a folder that may only be read, or a full disk (#1028)
+            _log.warning("The end of the run %s cannot be written.", folder, exc_info=True)
     return marked
+
+
+def _interrupted_run(folder: Path) -> bool:
+    """Whether ``folder`` holds a run whose process is gone, now marked ``failed`` (E191)."""
+    manifest = read_run_manifest(folder)
+    if manifest is None:
+        return False
+    if manifest["state"] not in ("queued", "running"):
+        # What was left as the service ended, after the run was made final.
+        discard_leftovers(folder)
+        return False
+    # The service runs this before it starts any run of the project, and is the only one
+    # (spec 3 "One service per user"), so no live run finishes between these reads.
+    lock_path = folder / LOCK_FILE
+    if is_held(lock_path):
+        return False
+    discard_leftovers(folder)  # never put in place
+    check_move(manifest["state"], "failed")
+    manifest.update(state="failed", ended=utc_text(now()), error=_interrupted().as_dict())
+    write_manifest(folder, manifest)
+    RunLog(folder).write(now(), "state failed: E191, the run's process is gone")
+    with contextlib.suppress(OSError):  # what cannot be removed never stops the start
+        remove(lock_path)
+    return True

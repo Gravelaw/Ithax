@@ -286,7 +286,13 @@ SETTLED_READERS = frozenset({"read_data_index", "data_index", "read_project"})
 SETTLED_HELPERS = frozenset(
     {
         *("_record", "_raw", "_stored", "_check_revision", "_entry", "_submit", "_local_target"),
-        *("_taken_in", "_usable", "_commit", "_overtaken"),  # an outside change taken in (#811)
+        *(
+            "_taken_in",
+            "_usable",
+            "_commit",
+            "_overtaken",
+            "_writable",
+        ),  # an outside change taken in (#811)
     }
 )
 

@@ -42,6 +42,7 @@ function made(name: string): Project {
     template: null,
     lesson_step: null,
     edited: null,
+    problem: null,
   };
 }
 

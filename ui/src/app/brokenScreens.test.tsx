@@ -38,6 +38,7 @@ const PROJECT: Project = {
   template: null,
   lesson_step: null,
   edited: null,
+  problem: null,
 };
 const FILE: DataFile = {
   name: "times.csv",

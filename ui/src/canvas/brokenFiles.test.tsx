@@ -30,6 +30,7 @@ const PROJECT: Project = {
   template: null,
   lesson_step: null,
   edited: null,
+  problem: null,
 };
 
 /** Opens the Canvas on `model`; the service has a problem with it. Gives what

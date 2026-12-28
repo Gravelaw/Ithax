@@ -76,6 +76,7 @@ const PROJECT: Project = {
   template: null,
   lesson_step: null,
   edited: null,
+  problem: null,
 };
 
 const PEOPLE = { id: "people", type: "population" };

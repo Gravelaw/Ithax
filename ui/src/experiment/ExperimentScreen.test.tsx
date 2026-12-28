@@ -29,6 +29,7 @@ const PROJECT: Project = {
   template: null,
   lesson_step: null,
   edited: null,
+  problem: null,
 };
 /** The process engine as `GET /v1/engines` lists it: it runs replications at the same time. */
 const SIMPY: Engine = {

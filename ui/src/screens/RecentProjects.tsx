@@ -41,7 +41,16 @@ export function recentOrder(projects: readonly Project[]): Project[] {
     .map(({ project }) => project);
 }
 
+/** What is wrong with a project's folder (issue 1028); the others stay usable. */
+const PROBLEMS: Record<NonNullable<Project["problem"]>, string> = {
+  silent: "Not available: its folder does not answer. Connect its drive again, then reload.",
+  missing: "Not available: its folder is not there. It was moved, renamed or removed.",
+  damaged: "Not available: its project file is damaged, or another project's.",
+  read_only: "Can be read but not changed: its folder is read-only.",
+};
+
 function when(project: Project): string {
+  if (project.problem !== null) return PROBLEMS[project.problem];
   if (!project.available) return "Not available";
   const used = [
     ...(project.edited ? [`Edited ${whenText(project.edited)}`] : []),

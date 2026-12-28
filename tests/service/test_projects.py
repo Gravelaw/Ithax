@@ -66,6 +66,7 @@ def test_a_new_project_holds_the_spec_3_folder(client: TestClient) -> None:
         "template",
         "lesson_step",
         "edited",
+        "problem",
     }
     assert uuid.UUID(project["id"]).version == 4
     assert project["name"] == "Coffee shop"
@@ -298,6 +299,7 @@ def test_a_project_whose_folder_is_gone_is_listed_unavailable(
             "template": None,
             "lesson_step": None,
             "edited": None,
+            "problem": "damaged",
         }
     ]
 

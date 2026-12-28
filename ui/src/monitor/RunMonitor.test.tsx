@@ -26,6 +26,7 @@ const PROJECT: Project = {
   template: null,
   lesson_step: null,
   edited: null,
+  problem: null,
 };
 const OLD_AT = "2026-11-08T09:00:00.000Z";
 const NEXT_AT = "2026-11-08T11:00:00.000Z";

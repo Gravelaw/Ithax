@@ -16,6 +16,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- Home says what is wrong with a project whose folder does not answer, is gone, is damaged or can
+  only be read (#1028).
 - The PDF of a run's results holds its fonts and charts. Its first page has the answer, the options
   side by side and what was modelled, and its last pages list the inputs and where each comes
   from (#270).
@@ -108,6 +110,10 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- One project folder that does not answer, as on a network drive that has gone, or that cannot be
+  written, no longer stops Ithax from starting or holds up the other projects (#844, #1028).
+- A list of projects or of imported files that cannot be read is never replaced by an empty one
+  (#1028).
 - After an update, a chain no longer reuses a part that an older build computed, and a remote host
   with another build of the same version is refused (#1019).
 - The headline of a comparison leads with fewer items finished or more lost, then the time in the

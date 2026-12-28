@@ -24,6 +24,13 @@ link is refused with E186 at every use (#825): the service writes there.
 of ``COPY_WAYS``: ``copy`` makes it a project of its own, with a new id and new ids for its
 runs (``ithax.service.project_copy``); ``replace`` puts it in the place of the registered one,
 whose folder is kept.
+
+A project's folder is asked whether it answers before it is read
+(``ithax.service.folder_checks``; #844), and a
+fault in one project is that project's own: the list says it in ``problem``, one of
+``PROBLEMS`` (#1028). ``projects.json`` that cannot be read just now refuses the request and is
+left as it is; one whose content is damaged is kept aside, and the list is made again from
+what can still be read of it and the projects under the data folder.
 """
 
 from __future__ import annotations
@@ -31,6 +38,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import itertools
 import logging
 import os
 import re
@@ -48,10 +56,18 @@ from ithax.model.issues import Issue
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model_file import model_bytes
 from ithax.service.commit import FILE_ERRORS, RECORD, CommitFailed, replay
-from ithax.service.errors import NOT_FOUND, PROJECT_FOLDER, ServiceError
+from ithax.service.errors import INTERNAL, NOT_FOUND, PROJECT_FOLDER, ServiceError
+from ithax.service.folder_checks import FolderChecks, FolderSilent
 from ithax.service.paths import canonical, same_folder
 from ithax.service.project_copy import renew_runs
-from ithax.strict_json import MAX_WHOLE, encode_json, read_json_file, whole_in
+from ithax.strict_json import (
+    MAX_WHOLE,
+    encode_json,
+    is_unicode,
+    json_text,
+    read_json_file,
+    whole_in,
+)
 
 __all__ = [
     "COPY_WAYS",
@@ -59,6 +75,7 @@ __all__ = [
     "MODEL_FILE",
     "NOTES_FILE",
     "NOTE_FIELDS",
+    "PROBLEMS",
     "PROJECTS_FILE",
     "PROJECT_FILE",
     "ProjectRecord",
@@ -68,6 +85,7 @@ __all__ = [
     "project_record",
     "read_project",
     "sha256",
+    "silent",
     "utc_now",
     "write_json",
 ]
@@ -93,6 +111,10 @@ _FIELDS = ("id", "name", "created", "layout_version", "model_revision")
 
 #: What a copy of a registered project may be opened as (module docstring).
 COPY_WAYS = ("copy", "replace")
+
+#: What is wrong with a listed project: its folder does not answer, is not there, holds no
+#: project that can be read, or can be read and not written.
+PROBLEMS = ("silent", "missing", "damaged", "read_only")
 
 #: What the name of a folder starts with while a project is unpacked there (``arriving``).
 ARRIVING = ".arriving-"
@@ -207,6 +229,22 @@ def _folder_error(message: str) -> ServiceError:
     return ServiceError(400, PROJECT_FOLDER, message)
 
 
+def silent(folder: Path) -> ServiceError:
+    """The E186 answer to a use of a project whose folder does not answer (#844)."""
+    return _folder_error(
+        f"The project folder '{folder}' does not answer, so the project cannot be used now. If "
+        "it is on a network drive or a removable disk, connect it again."
+    )
+
+
+def _no_list() -> ServiceError:
+    return ServiceError(
+        503,
+        INTERNAL,
+        "The list of projects cannot be read just now. Nothing is lost; try again.",
+    )
+
+
 def _is_a_copy(name: str, known: str) -> ServiceError:
     """The E186 answer to a copy opened without saying as what, at the field ``as``."""
     message = (
@@ -272,6 +310,7 @@ class ProjectRegistry:
         self._new_id = new_id
         self._on_replayed = on_replayed
         self._lock = threading.Lock()
+        self.checks = FolderChecks()
 
     # --- projects.json --------------------------------------------------------------
 
@@ -284,38 +323,113 @@ class ProjectRegistry:
             loaded = read_json_file(self._file)
         except FileNotFoundError:
             return {}
-        except (OSError, ValueError):
+        except OSError:
+            # Not damaged: moving it aside would lose the list to a passing fault (#1028).
+            _log.warning("%s cannot be read now.", self._file, exc_info=True)
+            raise _no_list() from None
+        except ValueError:
             loaded = None
-        if isinstance(loaded, dict) and all(
-            isinstance(key, str) and isinstance(value, str) for key, value in loaded.items()
-        ):
-            return loaded
+        held = loaded if isinstance(loaded, dict) else {}
+        kept = {pid: path for pid, path in held.items() if isinstance(path, str)}
+        if isinstance(loaded, dict) and len(kept) == len(held):
+            return kept
         # Kept aside, not overwritten: the registrations may be recovered by hand.
-        aside = self._file.with_name(PROJECTS_FILE + ".unreadable")
+        text = self._kept_aside(self._file)
+        if text is None:
+            raise _no_list()
+        found = self._under_data(text)
+        if held:  # the others were taken off the list, or are elsewhere
+            found = {pid: path for pid, path in found.items() if pid in held}
+        found = {**found, **kept}
+        with contextlib.suppress(OSError):  # the damaged file is still there for the next try
+            self._save(found)
+        return found
+
+    @staticmethod
+    def _kept_aside(file: Path) -> bytes | None:
+        """The bytes of ``file``, whose content is damaged, once a copy of it is beside it, under
+        a name that no other copy has; ``None`` when that cannot be, and ``file`` may not be
+        written over (#1028). ``file`` stays until the next write replaces it."""
+        try:
+            data = file.read_bytes()
+            for n in itertools.count(1):  # bound: the copies that are there
+                copied = file.with_name(f"{file.name}.unreadable{'' if n == 1 else f'-{n}'}")
+                if not os.path.lexists(copied):
+                    atomic_write(copied, data)
+                    _log.warning("%s cannot be read; it is kept as %s.", file, copied)
+                    break
+                if copied.is_file() and copied.read_bytes() == data:
+                    break
+        except OSError:
+            _log.warning("%s is damaged and cannot be kept aside.", file, exc_info=True)
+            return None
+        return data
+
+    def _under_data(self, damaged: bytes) -> dict[str, str]:
+        """The projects in the folders of the data folder, oldest first: what is left of the
+        list when ``projects.json`` is ``damaged``. Of two folders with one id, a project and
+        the one that it replaced, the one that the damaged text still names, or else the one
+        changed last."""
+        text = damaged.decode("utf-8", "replace")
+        found: list[tuple[str, bool, int, str, Path]] = []
         with contextlib.suppress(OSError):
-            # A move of the file as it is, not a write: nothing to flush.
-            move(self._file, aside)
-        _log.warning("%s cannot be read; it is kept as %s.", self._file, aside)
-        return {}
+            for folder in (self.data_dir / "projects").iterdir():
+                if not is_unicode(str(folder)):  # projects.json cannot hold its name
+                    _log.warning("%r is left out: its name is not valid Unicode.", str(folder))
+                    continue
+                record = None if folder.name.startswith(ARRIVING) else read_project(folder)
+                if record is not None:
+                    is_named = json_text(str(folder)) in text
+                    # Not a file's own time, which an import sets to the zip's.
+                    changed = folder.stat().st_ctime_ns
+                    found.append((record.created, is_named, changed, record.id, folder))
+        found.sort(key=lambda item: item[:3])
+        return {pid: str(folder) for _, _, _, pid, folder in found}
 
     def _save(self, projects: dict[str, str]) -> None:
         self.config_dir.mkdir(parents=True, exist_ok=True)
         write_json(self._file, projects)
 
-    def _notes(self) -> dict[str, dict[str, Any]]:
-        """``project-notes.json``: each project's notes; a file that cannot be read is
-        taken as none, since the notes are a convenience the next write replaces."""
+    def _read_notes(self) -> dict[str, Any]:
+        """The content of ``project-notes.json``, with what this version does not know;
+        ``OSError`` when it cannot be read now, ``ValueError`` when it is damaged."""
         try:
             loaded = read_json_file(self.config_dir / NOTES_FILE)
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return {}
         if not isinstance(loaded, dict):
-            return {}
-        return {pid: _usable(note) for pid, note in loaded.items() if isinstance(note, dict)}
+            raise ValueError("not a project's notes")
+        return loaded
 
-    def _save_notes(self, notes: dict[str, dict[str, Any]]) -> None:
+    def _notes(self) -> dict[str, dict[str, Any]]:
+        """Each project's notes, to show; none while they cannot be read, since they are a
+        convenience."""
+        try:
+            notes = self._read_notes()
+        except (OSError, ValueError):
+            return {}
+        return {pid: _usable(note) for pid, note in notes.items() if isinstance(note, dict)}
+
+    def _change_notes(self, pid: str, change: Mapping[str, Any] | None) -> None:
+        """``change`` made to project ``pid``'s notes, or its notes dropped (``None``). What
+        cannot be read now is never written over, and a damaged file is kept aside (#1028)."""
+        file = self.config_dir / NOTES_FILE
+        try:
+            notes = self._read_notes()
+        except OSError:
+            _log.warning("The projects' notes cannot be read now.", exc_info=True)
+            return
+        except ValueError:
+            if self._kept_aside(file) is None:
+                return
+            notes = {}
+        held = notes.pop(pid, None)
+        if change is not None:
+            notes[pid] = {**(held if isinstance(held, dict) else {}), **change}
+        elif held is None:
+            return
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        write_json(self.config_dir / NOTES_FILE, notes)
+        write_json(file, notes)
 
     def _settle(self, folder: Path) -> Path:
         """``folder``, with a recorded save there finished (module docstring); E186 when
@@ -354,11 +468,13 @@ class ProjectRegistry:
         folder: Path,
         record: ProjectRecord | None,
         note: Mapping[str, Any] | None = None,
+        problem: str | None = None,
     ) -> dict[str, Any]:
         """A project as the API shows it; ``record`` ``None`` for one that cannot be
         read, which is ``available`` ``false``. ``note`` gives ``opened``, ``template`` and
         ``lesson_step``, each ``null`` when unknown (#97); ``edited`` is ``edited_at`` once
-        the model has been saved since the project was made, else ``null`` (#265)."""
+        the model has been saved since the project was made, else ``null`` (#265); ``problem``
+        is one of ``PROBLEMS``, or ``null`` (#1028)."""
         noted = {field: (note or {}).get(field) for field in NOTE_FIELDS}
         if record is None or record.id != pid:
             empty: dict[str, Any] = dict.fromkeys(_FIELDS)
@@ -369,6 +485,7 @@ class ProjectRegistry:
                 "available": False,
                 **noted,
                 "edited": None,
+                "problem": problem or "damaged",
             }
         # Revision 0 is the model as the project was made: not yet edited (review of #520).
         edited = edited_at(folder) if record.model_revision > 0 else None
@@ -378,24 +495,47 @@ class ProjectRegistry:
             "available": True,
             **noted,
             "edited": edited,
+            "problem": problem,
         }
+
+    def _look(self, pid: str, folder: Path, note: Mapping[str, Any] | None) -> dict[str, Any]:
+        """Project ``pid`` as the list shows it, read from its folder, which answers."""
+        try:
+            there = folder.is_dir()
+        except OSError:
+            there = True  # there, and closed to this user
+        if not there:
+            return self.view(pid, folder, None, note, "missing")
+        problem = None if os.access(folder, os.W_OK) else "read_only"
+        record = self._settled(folder)
+        return self.view(pid, folder, record, note, problem if record else None)
 
     def entries(self) -> list[dict[str, Any]]:
         """Every registered project, in the order registered."""
         with self._lock:
             projects = self._load()
             notes = self._notes()
+        silent_ones = self.checks.silent([Path(path) for path in projects.values()])
         return [
-            self.view(pid, Path(path), self._settled(Path(path)), notes.get(pid))
+            self.view(pid, folder, None, notes.get(pid), "silent")
+            if (folder := Path(path)) in silent_ones
+            else self._look(pid, folder, notes.get(pid))
             for pid, path in projects.items()
         ]
 
     def entry(self, pid: str) -> dict[str, Any]:
         """Project ``pid`` as ``entries`` lists it; 404 with E185 when no project has it."""
-        folder = self.folder(pid)
+        folder = self.answering(pid)
         with self._lock:
             note = self._notes().get(pid)
-        return self.view(pid, folder, self._settled(folder), note)
+        return self._look(pid, folder, note)
+
+    def ask(self, folder: Path) -> None:
+        """E186 when ``folder`` does not answer (#844)."""
+        try:
+            self.checks.ask(folder)
+        except FolderSilent:
+            raise silent(folder) from None
 
     # --- notes and removing (#97) --------------------------------------------------
 
@@ -405,12 +545,8 @@ class ProjectRegistry:
         with self._lock:
             if pid not in self._load():
                 raise ServiceError(404, NOT_FOUND, f"There is no project '{pid}'.")
-            notes = self._notes()
-            note = dict(notes.get(pid, {}))
-            for field, value in changes.items():
-                note[field] = utc_now() if field == "opened" else value
-            notes[pid] = note
-            self._save_notes(notes)
+            stamped = {key: utc_now() if key == "opened" else to for key, to in changes.items()}
+            self._change_notes(pid, stamped)
 
     def remove(self, pid: str) -> dict[str, Any]:
         """Take project ``pid`` off the list, with its notes; its folder is kept, so
@@ -421,18 +557,30 @@ class ProjectRegistry:
             if path is None:
                 raise ServiceError(404, NOT_FOUND, f"There is no project '{pid}'.")
             self._save(projects)
-            notes = self._notes()
-            if notes.pop(pid, None) is not None:
-                self._save_notes(notes)
+            self._change_notes(pid, None)
         return {"id": pid, "path": path}
 
-    def folder(self, pid: str) -> Path:
-        """The folder of project ``pid``; 404 with E185 when no project has that id."""
+    def registered(self, pid: str) -> Path:
+        """The folder that project ``pid`` is listed at, not looked at; 404 with E185 when no
+        project has that id."""
         with self._lock:
             path = self._load().get(pid)
         if path is None:
             raise ServiceError(404, NOT_FOUND, f"There is no project '{pid}'.")
-        return self._settle(Path(path))
+        return Path(path)
+
+    def folder(self, pid: str) -> Path:
+        """The folder of project ``pid``, a save recorded there finished; 404 with E185 when no
+        project has that id, E186 when the folder cannot be used or does not answer."""
+        return self._settle(self.answering(pid))
+
+    def answering(self, pid: str) -> Path:
+        """The folder that project ``pid`` is listed at, which answers: E186 when it does not.
+        Asked before the project's write lock is waited for too, which a use that such a
+        folder holds up may hold."""
+        folder = self.registered(pid)
+        self.ask(folder)
+        return folder
 
     # --- creating and opening ------------------------------------------------------
 
@@ -447,6 +595,8 @@ class ProjectRegistry:
         under the data folder, and register it. Its model is ``model`` (a template's,
         AKS-122) or, when ``None``, the default model of ``domain``; E100 when its file
         would be over the size limit (#564), before the folder is made."""
+        with self._lock:
+            self._load()  # no folder is made while the list cannot take it
         pid = self._new_id()
         folder = self.data_dir / "projects" / pid if path is None else canonical(path)
         if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
@@ -473,14 +623,13 @@ class ProjectRegistry:
             projects[pid] = str(folder)
             self._save(projects)
             if note is not None:
-                notes = self._notes()
-                notes[pid] = note
-                self._save_notes(notes)
+                self._change_notes(pid, note)
         return self.view(pid, folder, record, note)
 
     def record_at(self, path: Path) -> ProjectRecord:
         """The record of the project folder ``path`` (canonical); 404 with E185 when there is
-        no such folder, E186 when it is not a project's."""
+        no such folder, E186 when it is not a project's, or does not answer."""
+        self.ask(path)
         if not path.is_dir():
             raise ServiceError(404, NOT_FOUND, f"There is no folder '{path}'.")
         record = read_project(self._settle(path))
@@ -495,8 +644,19 @@ class ProjectRegistry:
         """The registered folder that still holds project ``pid``, if there is one."""
         with self._lock:
             known = self._load().get(pid)
-        other = None if known is None else read_project(Path(known))
+        if known is None:
+            return None
+        folder = Path(known)
+        if self.checks.silent([folder]):  # it may still hold it, so the user is asked
+            return known
+        other = read_project(folder)
         return known if other is not None and other.id == pid else None
+
+    def _is_at(self, known: str, path: Path) -> bool:
+        """Whether the registered folder ``known`` is ``path``, which answers; one that does not
+        is another."""
+        folder = Path(known)
+        return folder == path or (not self.checks.silent([folder]) and same_folder(folder, path))
 
     def _registered(self, record: ProjectRecord, path: Path) -> dict[str, Any]:
         """Registers ``path`` as the folder of ``record``'s project, and returns it."""
@@ -522,6 +682,11 @@ class ProjectRegistry:
             ) from None
         return own
 
+    def named(self, path: Path) -> Path:
+        """``path`` made canonical, which follows its links; E186 when it does not answer."""
+        self.ask(path)
+        return canonical(path)
+
     def open(self, path: Path, way: str | None = None) -> dict[str, Any]:
         """Register the existing project folder ``path`` (absolute) and return it. A
         folder registered already, under any name for it, is returned unchanged; one
@@ -533,7 +698,7 @@ class ProjectRegistry:
         with self._lock:
             known = self._load().get(record.id)
             note = self._notes().get(record.id)
-        if known is not None and same_folder(Path(known), path):
+        if known is not None and self._is_at(known, path):
             return self.view(record.id, Path(known), record, note)
         if way == "copy":
             return self._registered(self._separate(path, record), path)
