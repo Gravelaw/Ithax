@@ -79,7 +79,7 @@ function useStateFields(
         setProblem(wrong);
         if (wrong !== null) return;
         let made: string | null = null;
-        commit(
+        return commit(
           called,
           text,
           `rename ${state.name}`,

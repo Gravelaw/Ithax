@@ -66,7 +66,7 @@ schedule's shifts, a population's states, scenarios, objectives): a removal ther
 list, so after each write its rows are followed by name, or by all that they hold (`matched` in
 `rows.ts`). The screen draws the rows by those keys, so a value still being typed when a row before it
 goes stays with its own. Of rows that hold the same, which one was removed cannot be told, so what was typed in any of
-them is told, not saved.
+them is told, not saved; an undo puts it back as the last of them.
 A unit picked waits, since it is part of a number just typed; the other choices
 of a block or an experiment are still refused while a write is answered: many change which
 fields there are, so what was typed next would be meant for fields not yet drawn.
