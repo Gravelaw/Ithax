@@ -657,6 +657,7 @@ EDITS: dict[str, Callable[[int], list[dict[str, Any]]]] = {
         {"edit": "remove_parameter_field", "id": f"p{n}", "field": "min"}
     ],
     "remove_parameter": lambda n: [{"edit": "remove_parameter", "id": f"p{n}"}],
+    "rename_parameter": lambda n: [{"edit": "rename_parameter", "id": f"q{n}", "new_id": f"r{n}"}],
     "set_experiment": lambda n: [{"edit": "set_experiment", "id": f"new{n}", "seed": n}],
     "remove_experiment_field": lambda n: [
         {"edit": "remove_experiment_field", "id": f"e{n}", "field": "seed"}

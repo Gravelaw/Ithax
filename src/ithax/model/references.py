@@ -30,9 +30,11 @@ from ithax.model.domain import domains
 from ithax.model.model import Distribution, Model, ParamRef
 from ithax.model.sd_expressions import SyntaxProblem, names, parameters, parse
 
-__all__ = ["Reference", "model_references", "references"]
+__all__ = ["PARAM_KEY", "Kind", "Reference", "model_references", "references"]
 
 Kind = Literal["component", "parameter"]
+#: The one key of an object that stands for a parameter's value.
+PARAM_KEY = "$param"
 
 
 @dataclass(frozen=True)
@@ -150,8 +152,8 @@ def _param_objects(value: object, at: tuple[str | int, ...], where: str) -> Iter
             stack += [(item, (*path, key)) for key, item in current.fields.items()]
             stack += [(item, (*path, "values", n)) for n, item in enumerate(current.values or ())]
         elif isinstance(current, Mapping):
-            if list(current) == ["$param"] and isinstance(current["$param"], str):
-                yield Reference("parameter", current["$param"], path, "param", where)
+            if list(current) == [PARAM_KEY] and isinstance(current[PARAM_KEY], str):
+                yield Reference("parameter", current[PARAM_KEY], path, "param", where)
                 continue
             stack += [(item, (*path, key)) for key, item in current.items()]
         elif isinstance(current, list | tuple):

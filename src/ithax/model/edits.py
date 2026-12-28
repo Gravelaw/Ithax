@@ -51,6 +51,7 @@ __all__ = [
     "edit_schemas",
     "first_unstorable",
     "parse_pointer",
+    "renames_of",
 ]
 
 # The JSON kind each field takes.
@@ -95,6 +96,7 @@ _FIELDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     ),
     "remove_parameter_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_parameter": ({"id": _TEXT}, {}),
+    "rename_parameter": ({"id": _TEXT, "new_id": _TEXT}, {}),
     "set_experiment": ({"id": _TEXT}, dict.fromkeys(_EXPERIMENT_FIELDS, _ANY)),
     "remove_experiment_field": ({"id": _TEXT, "field": _TEXT}, {}),
     "remove_experiment": ({"id": _TEXT}, {}),
@@ -634,7 +636,9 @@ def _set_parameter(batch: Batch, edit: Mapping[str, Any], _types: object) -> Non
             "Write a whole model with PUT to repair it.",
         )
     with batch.changing(WHOLE, batch.model, "parameters", ident):
-        parameters.setdefault(ident, {}).update(copy.deepcopy(fields))
+        if ident not in parameters:
+            batch.add_parameter(ident)
+        parameters[ident].update(copy.deepcopy(fields))
 
 
 # The fields of a parameter that may be removed: its bounds (#262) and its unit (#530).
@@ -682,7 +686,28 @@ def _remove_parameter(
             "Replace each use with a value first, then remove the parameter.",
         )
     with batch.changing(WHOLE, batch.model, "parameters", ident):
-        del parameters[ident]
+        batch.remove_parameter(ident)
+
+
+def _rename_parameter(
+    batch: Batch, edit: Mapping[str, Any], types: Mapping[str, BlockType]
+) -> None:
+    """Renames a parameter in its place, and wherever the model names it (#508)."""
+    old, new = edit["id"], edit["new_id"]
+    parameters = _parameters(batch.model)
+    if old not in parameters:
+        raise _Rejected(
+            f"The model has no parameter '{old}'.",
+            "Name a parameter by its id; GET the model to see them.",
+        )
+    if new == old:
+        return
+    if new in parameters:
+        raise _Rejected(
+            f"The model already has a parameter '{new}', so '{old}' cannot take that id.",
+            "Choose an id no other parameter has.",
+        )
+    batch.rename_parameter(old, new, types)
 
 
 def _new_experiment(batch: Batch) -> dict[str, Any]:
@@ -824,6 +849,7 @@ _APPLY: dict[str, _Apply] = {
     "set_parameter": _set_parameter,
     "remove_parameter_field": _remove_parameter_field,
     "remove_parameter": _remove_parameter,
+    "rename_parameter": _rename_parameter,
     "set_experiment": _set_experiment,
     "remove_experiment_field": _remove_experiment_field,
     "remove_experiment": _remove_experiment,
@@ -867,6 +893,17 @@ def _copied(value: Any) -> Any:  # noqa: ANN401
     if type(value) is list:
         return [_copied(item) for item in value]
     return value if value is None or isinstance(value, str | int | float) else copy.deepcopy(value)
+
+
+def renames_of(edits: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """What the applied batch ``edits`` renamed, in order: ``{"kind": "component" or
+    "parameter", "from", "to"}`` (#506). One name can be in several."""
+    kinds = {"rename_component": "component", "rename_parameter": "parameter"}
+    return [
+        {"kind": kinds[edit["edit"]], "from": edit["id"], "to": edit["new_id"]}
+        for edit in edits
+        if edit["edit"] in kinds and edit["id"] != edit["new_id"]
+    ]
 
 
 def apply_edits(
