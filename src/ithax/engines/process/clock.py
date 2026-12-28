@@ -12,11 +12,10 @@ process engine takes its delay from here; ``tests/test_conventions.py`` finds a 
 that subtracts ``now``.
 """
 
+import heapq
 import math
 import struct
-from collections.abc import Generator
 from fractions import Fraction
-from typing import Any
 
 import simpy
 
@@ -60,14 +59,16 @@ def delay_until(now: float, end: float) -> float:
     return _float(low)
 
 
-def reach(env: simpy.Environment, due: float) -> Generator[simpy.Event, Any, None]:
-    """Waits until ``env.now`` is ``due`` itself. One delay may end at the float before
-    ``due``; from there the delay is exact, so a second wait always reaches it. Only so do
-    blocks that wait for one time from different times meet there, such as a source and a
-    server that open together (#1117)."""
-    yield env.timeout(delay_until(env.now, due))
-    if env.now < due:
-        yield env.timeout(delay_until(env.now, due))
+def event_at(env: simpy.Environment, due: float) -> simpy.Event:
+    """An event at ``due`` itself, or now when that has passed: for blocks that wait for one
+    time from different times before it, such as a source and a server that open together
+    (#1117). A timeout can fall one float short of ``due``, and a second one from there would
+    come after the others due then, so this event takes its time and its place in the queue
+    as the wait begins, as a ``simpy.Timeout`` does."""
+    event = simpy.Event(env)
+    event._ok, event._value = True, None
+    heapq.heappush(env._queue, (max(env.now, due), simpy.events.NORMAL, next(env._eid), event))
+    return event
 
 
 def _bits(value: float) -> int:

@@ -8,12 +8,13 @@ delay."""
 
 import math
 import sys
+from collections.abc import Generator
 
 import simpy
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from ithax.engines.process.clock import delay_until, reach
+from ithax.engines.process.clock import delay_until, event_at
 from properties.profiles import examples
 
 #: Times across the whole range of the floats, 0 and the subnormals included.
@@ -47,16 +48,31 @@ def test_an_end_reached_by_some_delay_is_kept(now: float, step: float) -> None:
 
 @settings(max_examples=examples(500))
 @given(TIMES, TIMES)
-def test_a_wait_for_a_time_ends_at_it_in_two_delays(first: float, second: float) -> None:
-    """So blocks that wait for one time from different times meet there (#1117)."""
+def test_an_event_at_a_time_comes_at_it_in_the_order_asked(first: float, second: float) -> None:
+    """So blocks that wait for one time from different times meet there (#1117), and one that
+    began to wait first is there first, as with SimPy's own timeouts."""
     now, due = min(first, second), max(first, second)
     env = simpy.Environment(initial_time=now)
-    waits = 0
-    for _ in reach(env, due):
-        waits += 1
-        env.run(until=None)
-    assert env.now == due
-    assert waits <= 2
+    came: list[tuple[str, float]] = []
+
+    def wait(name: str, event: simpy.Event) -> Generator[simpy.Event, None, None]:
+        yield event
+        came.append((name, env.now))
+
+    waits = {
+        "a": event_at(env, due),
+        "b": simpy.Timeout(env, 0.0) if due == now else event_at(env, due),
+    }
+    for name, event in waits.items():
+        env.process(wait(name, event))
+    env.run()
+    assert came == [("a", due), ("b", due)]
+
+
+def test_an_event_at_a_time_that_has_passed_comes_now() -> None:
+    env = simpy.Environment(initial_time=5.0)
+    env.run(until=event_at(env, 3.0))
+    assert env.now == 5.0
 
 
 def test_the_review_cases() -> None:

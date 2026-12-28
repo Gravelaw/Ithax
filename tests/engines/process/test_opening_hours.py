@@ -217,6 +217,40 @@ def test_an_opening_at_a_fraction_of_a_second_turns_nobody_away(make_model: Mode
         assert discarded(make_model, start, end, period)[1] == 0.0, (start, end, period)
 
 
+@pytest.mark.parametrize("kind", ["schedule", "opening_hours"])
+@pytest.mark.parametrize(
+    ("hours", "first", "every_s", "served"),
+    [
+        ([(0.0, 9470.7), (47203.9, 70000.0)], 403.9, 1800.0, 19),
+        ([(24931.7, 62370.9)], 270.9, 300.0, 124),
+    ],
+)
+def test_a_change_of_units_keeps_its_place_among_what_is_due_with_it(
+    make_model: ModelMaker,
+    kind: str,
+    hours: list[tuple[float, float]],
+    first: float,
+    every_s: float,
+    served: int,
+) -> None:
+    """The server opens (then closes) as an item comes, and waited for that time longer than the
+    item did, so it goes first, as in whole seconds (review of #1121)."""
+    spans: list[dict[str, Any]] = [{"start": f"{a} s", "end": f"{b} s"} for a, b in hours]
+    params: dict[str, Any] = {"targets": ["till"], "hours": spans}
+    if kind == "schedule":
+        shifts = [{**span, "capacity": 1} for span in spans]
+        params = {"target": "till", "period": "86400 s", "shifts": shifts}
+    components = line(
+        {"type": kind, "params": params}, capacity=1, queue_capacity=0, service=constant("1 s")
+    )
+    components[0]["params"] = {
+        "interarrival": constant(f"{every_s} s"),
+        "first_arrival": f"{first} s",
+    }
+    model = make_model(components, LINE, length="86400 s", format_version="0.23")
+    assert metrics_of_model(model)["exit.count"] == served
+
+
 def test_an_infinite_draw_ends_the_source(make_model: ModelMaker) -> None:
     """An exponential time of mean 1.7e308 s is often beyond the floats: no more items, as
     without opening hours."""
