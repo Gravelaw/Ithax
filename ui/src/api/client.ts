@@ -543,11 +543,12 @@ export class ApiClient {
   }
 
   /** A run's summary and findings; an option whose values its search replaced has the name that
-   * says so (`withOptionNames`). */
-  async getSummary(rid: string): Promise<ApiResult<SummaryBody>> {
+   * says so (`withOptionNames`). Without `values` it holds none of a plan's decisions and limits,
+   * which are megabytes for a large one (issue 1120). */
+  async getSummary(rid: string, { values = true } = {}): Promise<ApiResult<SummaryBody>> {
     const result = await this.request<SummaryBody>(
       "GET",
-      `/v1/runs/${encodeURIComponent(rid)}/summary`,
+      `/v1/runs/${encodeURIComponent(rid)}/summary${values ? "" : "?values=false"}`,
     );
     return result.kind === "ok" ? { ...result, data: withOptionNames(result.data) } : result;
   }

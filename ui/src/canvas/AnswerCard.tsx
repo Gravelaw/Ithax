@@ -5,7 +5,7 @@
  * says only what a finding or a warning says.
  */
 import { WarningIcon } from "@phosphor-icons/react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { SummaryBody } from "../api/types";
 import type { Route } from "../app/router";
@@ -125,11 +125,28 @@ interface LastAnswerProps {
 
 /** The card of a view that shows none of the run's numbers itself: a plan's and the outline's.
  * It asks for the run once the model is first checked, as the service does one thing at a time
- * and a large plan's answer takes it as long as the check does (issue 1107). */
+ * and a large plan's answer takes it as long as the check does (issue 1107). Where the check took
+ * long, it asks once the model has then been left alone for a while: the first edit would wait
+ * for it (issue 1120). */
 export function LastAnswerCard({ checking, ...props }: LastAnswerProps & { checking: boolean }) {
-  const [isChecked, setIsChecked] = useState(!checking);
-  if (!isChecked && !checking) setIsChecked(true);
-  return isChecked ? <LastAnswer {...props} /> : null;
+  const [isRested, setIsRested] = useState(!checking);
+  const [opened] = useState(() => performance.now());
+  const rests = useRef<number | null>(null);
+  const { revision } = props;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each saved change begins the rest again
+  useEffect(() => {
+    if (isRested || checking) return;
+    rests.current ??= restAfter(performance.now() - opened);
+    const timer = window.setTimeout(() => setIsRested(true), rests.current);
+    return () => window.clearTimeout(timer);
+  }, [isRested, checking, opened, revision]);
+  return isRested ? <LastAnswer {...props} /> : null;
+}
+
+/** How long a model rests before its last run is asked for, by how long its check took: not at
+ * all where nobody would notice the wait for it. */
+export function restAfter(checkMs: number): number {
+  return checkMs < 200 ? 0 : Math.min(4 * checkMs, 3000);
 }
 
 function LastAnswer({ client, projectId, revision, onGo, region }: LastAnswerProps) {
