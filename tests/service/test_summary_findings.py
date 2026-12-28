@@ -16,10 +16,12 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from starlette.testclient import TestClient
 
 from ithax.findings import find
 from ithax.model.loading import load_document
+from ithax.service import recent_findings, run_service
 from ithax.service.config import ServiceConfig
 from ithax.service.hardware import SETTINGS_FILE
 from ithax.strict_json import read_json_file
@@ -215,3 +217,35 @@ def test_the_coffee_shop_fires_neither_and_its_findings_read_the_run_s_model(
         "/finding_thresholds/bottleneck_utilization",
         "/idle_timeout_minutes",
     ]
+
+
+def test_a_runs_findings_are_made_once_until_what_they_are_made_from_changes(
+    client: TestClient, config: ServiceConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Model screen asks at each opening and after each edit (#1107)."""
+    monkeypatch.setattr(recent_findings, "TICK_NS", -1)  # the files are written this moment
+    made: list[int] = []
+
+    def counted(*asked: Any) -> Any:
+        made.append(1)
+        return find(*asked)
+
+    monkeypatch.setattr(run_service, "find", counted)
+    pid, rid = run_example(client, "three_machine_line")
+    body = summary(client, rid)
+    assert summary(client, rid) == body and len(made) == 1
+
+    # Whether the model has changed since is told afresh.
+    model = example("three_machine_line")
+    model["components"][1]["params"]["capacity"] = 2
+    assert client.put(f"/v1/projects/{pid}/model", content=json.dumps(model)).status_code == 200
+    assert summary(client, rid) == {**body, "model_changed": True} and len(made) == 1
+
+    set_thresholds(config, {"bottleneck_utilization": 0.99})
+    assert rules(summary(client, rid)) == [("not_enough_runs", None)] and len(made) == 2
+
+    for count, name in enumerate(("summary.json", "model.json"), start=3):
+        [file] = config.data_dir.glob(f"**/{rid}/{name}")
+        file.write_text(file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        summary(client, rid)
+        assert len(made) == count

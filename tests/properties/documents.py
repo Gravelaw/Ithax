@@ -85,6 +85,7 @@ from ithax.service.projects_store import (
     ProjectRegistry,
     read_project,
 )
+from ithax.service.recent_findings import RecentFindings
 from ithax.service.run_service import RunService, _is_chain
 from ithax.service.run_table import LAYOUT, TABLE_LIMITS, UnreadableTable, read_run_table
 from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
@@ -589,6 +590,8 @@ def _run_service(folder: Path, model: bytes) -> Any:
     service._run_model = functools.partial(RunService._run_model, service)
     service._summary_file = functools.partial(RunService._summary_file, service)
     service._key_measure = lambda model: None
+    service._found = functools.partial(RunService._found, service)
+    service._recent = RecentFindings()
     return service
 
 

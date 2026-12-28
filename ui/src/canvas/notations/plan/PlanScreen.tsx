@@ -357,6 +357,7 @@ export function PlanScreen({
           </section>
           <LastAnswerCard
             client={client}
+            checking={state.checking}
             projectId={project.id}
             revision={state.revision}
             onGo={onGo}

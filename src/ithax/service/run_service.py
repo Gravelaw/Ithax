@@ -56,7 +56,7 @@ from typing import IO, Any
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines
-from ithax.findings import KeyMeasure, find
+from ithax.findings import KeyMeasure, Thresholds, find
 from ithax.model.data import read_data_index
 from ithax.model.issues import Issue
 from ithax.model.loading import build_document, load_text
@@ -96,6 +96,7 @@ from ithax.service.lifetime import Lifetime
 from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry
+from ithax.service.recent_findings import RecentFindings
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
 from ithax.service.run_table import CONVERGENCE, UnreadableTable, read_run_table, write_run_csv
@@ -330,6 +331,7 @@ class RunService:
         self.host_folders = HostFolders(config_dir / HOST_FOLDERS)
         self.host_checks = HostChecks()
         self.feed = RunFeed()
+        self._recent = RecentFindings()
         self.queue = RunQueue(settings.max_concurrent_runs, on_finished=self._finished)
         self._lock = threading.Lock()
         self._submitting = threading.Lock()
@@ -854,9 +856,28 @@ class RunService:
         ``settings.json`` read now, the W220 issues of reading them (AKS-135), and whether the
         project's model has changed since (``ithax.service.model_changed``; #592)."""
         folder, manifest = self._done(rid)
+        settings = read_finding_settings(self.config_dir)
+        summary, findings = self._recent.of(
+            (folder / SUMMARY_FILE, folder / MODEL_FILE),
+            manifest.get("seed"),
+            settings.thresholds,
+            make=lambda: self._found(rid, folder, manifest, settings.thresholds),
+        )
+        return {
+            "summary": summary,
+            "findings": findings,
+            "issues": [issue.as_dict() for issue in settings.issues],
+            "model_changed": model_changed(
+                folder, folder.parent.parent, manifest.get("experiment_id")
+            ),
+        }
+
+    def _found(
+        self, rid: str, folder: Path, manifest: Mapping[str, Any], thresholds: Thresholds
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """The ``summary.json`` of run ``rid``, and its findings at ``thresholds``."""
         summary = self._summary_file(rid, folder)
         model = self._run_model(rid, folder, manifest)
-        settings = read_finding_settings(self.config_dir)
         not_results = _not_found(
             f"The {SUMMARY_FILE} of the run '{rid}' does not hold a run's results, so its "
             "findings cannot be made."
@@ -864,21 +885,14 @@ class RunService:
         if not isinstance(summary, dict):
             raise not_results
         try:
-            findings = find(summary, model, settings.thresholds, self._key_measure(model))
+            findings = find(summary, model, thresholds, self._key_measure(model))
         except Exception:
             # The rules read a summary.json the product wrote; one changed outside it into
             # JSON of another layout cannot be read, which is E185, never a 500. The
             # traceback goes to the log.
             _log.warning("The findings of the run %s cannot be made.", rid, exc_info=True)
             raise not_results from None
-        return {
-            "summary": summary,
-            "findings": [finding.as_dict() for finding in findings],
-            "issues": [issue.as_dict() for issue in settings.issues],
-            "model_changed": model_changed(
-                folder, folder.parent.parent, manifest.get("experiment_id")
-            ),
-        }
+        return summary, [finding.as_dict() for finding in findings]
 
     def _confidence(self, rid: str, folder: Path) -> float | None:
         """The confidence level that the run's estimates were made at; ``None`` for a run whose
