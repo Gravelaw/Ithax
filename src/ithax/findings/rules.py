@@ -46,7 +46,11 @@ The rules, in spec 4's order (``RULES``):
 - ``busiest``: in each scenario where no server or pool is said to be the bottleneck, busy or
   unable to keep up, the busiest of them, from ``idle_utilization`` on (#595).
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
-  optimization"), a mathematical optimization's solution or a routing model's plan.
+  optimization"), a mathematical optimization's solution or a routing model's plan. A search's
+  says that no setting tried is an answer when ``unstable`` fires with the best of them, and
+  names the end of a range that the best is at (#1134).
+- ``no_answer``: a run whose numbers depend on the length of its step (W212), and then nothing
+  else: every other rule would state those numbers (#1135).
 
 - ``unfinished``: in each scenario, the items still inside at the end are more than the servers
   had in service on average and the batches hold, and at least 5% of those inside after the
@@ -70,7 +74,7 @@ The readings of spec 4 these rules make are proposed defaults, owner to confirm
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from fractions import Fraction
 from typing import Any, Literal
@@ -130,6 +134,7 @@ Rule = Literal[
     "sketch_preview",
     "answer",
     "busiest",
+    "no_answer",
 ]
 Severity = Literal["info", "warning"]
 
@@ -147,6 +152,7 @@ RULES: tuple[Rule, ...] = (
     "sketch_preview",
     "answer",
     "busiest",
+    "no_answer",
 )
 
 Metrics = Mapping[str, Mapping[str, Any]]
@@ -1081,17 +1087,106 @@ def _search_sense(summary: Mapping[str, Any], model: Model) -> str:
     return next(item.sense for item in model.objectives if item.id == objective_id)
 
 
-def _search_results(summary: Mapping[str, Any], model: Model, units: _Units) -> list[Finding]:
-    """The search result: of the one search, or of each scenario's search (#254)."""
+def _search_results(
+    summary: Mapping[str, Any],
+    model: Model,
+    units: _Units,
+    unstable: Mapping[str, Sequence[Finding]],
+) -> list[Finding]:
+    """The search result: of the one search, or of each scenario's search (#254); ``unstable``
+    is what each scenario's best setting leaves overloaded."""
     if "search" in summary:
-        return _search_result(
-            summary["search"], next(iter(summary["scenarios"]), None), summary, model, units
-        )
+        scenario = next(iter(summary["scenarios"]), None)
+        grows = _overloaded(unstable, scenario)
+        return _search_result(summary["search"], scenario, summary, model, units, grows)
     return [
         finding
         for scenario, search in summary.get("searches", {}).items()
-        for finding in _search_result(search, scenario, summary, model, units)
+        for finding in _search_result(
+            search, scenario, summary, model, units, _overloaded(unstable, scenario)
+        )
     ]
+
+
+def _overloaded(unstable: Mapping[str, Sequence[Finding]], scenario: str | None) -> list[str]:
+    """The servers and pools that cannot keep up in ``scenario``."""
+    found = [] if scenario is None else unstable.get(scenario, ())
+    return list(dict.fromkeys(item.component for item in found if item.component is not None))
+
+
+def _si(value: ParameterValue) -> float:
+    return value.magnitude if isinstance(value, Quantity) else value
+
+
+#: How near the end of its range a value that is no whole number counts as at it, a share of
+#: the range: a search that samples hardly ever tries the end itself.
+_AT_END = 0.01
+
+
+def _ends(best: Mapping[str, float], model: Model) -> list[dict[str, JsonValue]]:
+    """Each searched parameter whose best value is at an end of the range tried, where one
+    beyond it may exist (#1134), with that range and the bound to try ``next``, in SI units. Not
+    one machine or fewer, nor 0 of what is no whole number, nor a share at 1."""
+    found: list[dict[str, JsonValue]] = []
+    for name, value in best.items():
+        parameter = model.parameters.get(name)
+        if parameter is None or parameter.min is None or parameter.max is None:
+            continue
+        low, high = _si(parameter.min), _si(parameter.max)
+        is_whole = parameter.type == "integer"
+        near = 0 if is_whole else _AT_END * (high - low)
+        is_share = parameter.type == "number" and high == 1
+        if low < high and value >= high - near and not is_share:
+            end, beyond = "max", high + max(high - low, high if is_whole else 0)
+        elif low < high and value <= low + near and not 0 <= low <= (1 if is_whole else 0):
+            end, beyond = "min", (low - (high - low) if low < 0 else low / 2)
+            beyond = math.floor(beyond) if is_whole else beyond
+        else:
+            continue
+        found.append({"parameter": name, "end": end, "min": low, "max": high, "next": beyond})
+    return found
+
+
+def _ends_text(ends: Sequence[Mapping[str, Any]], model: Model) -> str:
+    """That the best is at an end of what was tried, so that one beyond it may be better."""
+    said = ""
+    for item in ends:
+        name, is_high = item["parameter"], item["end"] == "max"
+        said += (
+            f" {_setting_text(name, item[item['end']], model)} is the "
+            f"{'highest' if is_high else 'lowest'} allowed in this search "
+            f"({_range_text(name, item['min'], item['max'], model)}), and a "
+            f"{'higher' if is_high else 'lower'} one may be better."
+        )
+    return said
+
+
+def _range_text(name: str, low: float, high: float, model: Model) -> str:
+    first, last = (_setting_text(name, each, model).split(" = ", 1)[1] for each in (low, high))
+    return f"{first} to {last}"
+
+
+def _tried_text(names: Iterable[str], model: Model) -> str:
+    """The range of each searched parameter: "The search allowed tills from 1 to 5."."""
+    ranges = [
+        f"{name} from {_range_text(name, _si(item.min), _si(item.max), model)}"
+        for name in names
+        if (item := model.parameters.get(name)) is not None
+        and item.min is not None
+        and item.max is not None
+    ]
+    return f" The search allowed {_listed(ranges)}." if ranges else ""
+
+
+def _grows_text(settings: str, grows: Sequence[str], ends: Sequence[Mapping[str, Any]]) -> str:
+    """What a search says whose best setting leaves a queue that keeps growing: no answer."""
+    queues = "its queue keeps" if len(grows) == 1 else "their queues keep"
+    more = "" if ends else " Change something else, or let the search change more."
+    return (
+        f"No setting tried is an answer. Even with the best of them, {settings}, "
+        f"{_listed(grows)} cannot keep up and {queues} growing, so the numbers depend on how "
+        f"long the run is.{more}"
+    )
 
 
 def _search_result(
@@ -1100,6 +1195,7 @@ def _search_result(
     summary: Mapping[str, Any],
     model: Model,
     units: _Units,
+    grows: Sequence[str],
 ) -> list[Finding]:
     metric = search["objective"]["metric"]  # in words as Results names it (#419)
     before, after = search["objective"]["before"], search["objective"]["after"]
@@ -1121,10 +1217,17 @@ def _search_result(
             f"No setting tried keeps every limit. With the starting values, {settings}, "
             f"{metric_phrase(metric)} is {units.text(metric, before, unit)}."
             f"{_broken_text(baseline, model, units)}"
-            f"{_sampled_text(search, infeasible=True)}"
+            f"{_tried_text(best, model)}{_sampled_text(search, infeasible=True)}"
         )
         return [Finding("optimization_result", "warning", None, scenario, text, evidence)]
     is_front = "front" in search
+    ends = [] if is_front else _ends(best, model)  # a front holds the ends by its nature
+    if ends:
+        evidence["at_end"] = [*ends]
+    if grows:
+        evidence["cannot_keep_up"] = list(grows)
+        text = _grows_text(settings, grows, ends) + _ends_text(ends, model)
+        return [Finding("optimization_result", "warning", None, scenario, text, evidence)]
     ruled_out = "" if is_front else _ruled_out_text(search, summary, model, units)
     text = _found_text(search, summary, model, units, is_limited=ruled_out != "")
     if is_front:
@@ -1134,7 +1237,7 @@ def _search_result(
         runner_up = _runner_up_text(search, best, summary, model)
         if ruled_out:  # better ones were tried, and broke a limit
             runner_up = runner_up.replace("setting tried", "setting that keeps the limits")
-        text += runner_up + ruled_out
+        text += runner_up + ruled_out + _ends_text(ends, model)
     text += _sampled_text(search, infeasible=False)
     return [Finding("optimization_result", "info", None, scenario, text, evidence)]
 
@@ -1599,6 +1702,19 @@ def _sketch_preview(summary: Mapping[str, Any]) -> list[Finding]:
     return [Finding("sketch_preview", "info", None, None, text, evidence)]
 
 
+def _no_answer(summary: Mapping[str, Any]) -> list[Finding]:
+    """That the run gives no answer, when its numbers depend on the length of its step."""
+    for warning in summary.get("warnings", ()):
+        if warning["code"] == "W212":
+            text = (
+                "The numbers depend on the length of the step, so this run gives no answer yet. "
+                "Its warning says what to change."
+            )
+            evidence = {"warning": "W212", "path": warning["path"], "message": warning["message"]}
+            return [Finding("no_answer", "warning", None, None, text, evidence)]
+    return []
+
+
 def find(
     summary: Mapping[str, Any],
     model: Model,
@@ -1615,28 +1731,31 @@ def find(
         return _routes_answer(summary, key_measure) + _routes_result(summary)
     if solved_once(model):  # what its answer holds is its domain's
         return []
+    if no_answer := _no_answer(summary):
+        return no_answer
     found += _sketch_preview(summary)
     units = _Units.of(summary)
-    searched = _search_results(summary, model, units)
-    found += searched
     scenarios: Mapping[str, Mapping[str, Any]] = summary["scenarios"]
+    unstable = {
+        scenario: _unstable(scenario, results, summary, model)
+        for scenario, results in scenarios.items()
+    }
+    searched = _search_results(summary, model, units, unstable)
+    found += searched
     if not searched:
         for scenario, results in scenarios.items():
             found += _answer(scenario, results["metrics"], model, units, key_measure)
-    overloaded: set[str] = set()
     for scenario, results in scenarios.items():
-        unstable = _unstable(scenario, results, summary, model)
-        found += unstable
-        overloaded |= {scenario for _ in unstable}
+        found += unstable[scenario]
         found += _lost_items(scenario, results, _period(summary), model)
         found += _below_zero(scenario, results, model)
-        found += _left_inside(scenario, results, summary, model, bool(unstable))
+        found += _left_inside(scenario, results, summary, model, bool(unstable[scenario]))
     for scenario, results in scenarios.items():
         metrics: Metrics = results["metrics"]
         found += _bottleneck(scenario, metrics, model, thresholds, units)
         found += _idle_capacity(scenario, metrics, model, thresholds)
         found += _pool_use(scenario, metrics, model, thresholds)
-        if scenario not in overloaded:
+        if not unstable[scenario]:
             found += _the_busiest(scenario, metrics, model, thresholds)
         found += _not_enough_runs(scenario, metrics, model, thresholds, units)
     for pair in summary["differences"]:

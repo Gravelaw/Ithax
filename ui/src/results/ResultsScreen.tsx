@@ -54,6 +54,7 @@ import { OverTimeValues } from "./OverTimeValues";
 import { Answer, goalOf, Plans } from "./Plan";
 import { RepeatRuns } from "./RepeatRuns";
 import { RoutesFound } from "./RoutesFound";
+import { rangeEnds, SearchFurther } from "./RunAgain";
 import { RunNews } from "./RunNews";
 import { furtherFindings, headline, noFindings } from "./report";
 import { routePlanOf } from "./routes";
@@ -351,6 +352,7 @@ function Shown({
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
   const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
+  const ends = useMemo(() => rangeEnds(findings), [findings]);
   const kind = kindOf(summary);
   const plan = useMemo(() => routePlanOf(summary), [summary]);
   const scenarios = useMemo(() => scenariosOf(summary), [summary]);
@@ -514,6 +516,9 @@ function Shown({
         </section>
       ) : null}
       <p className="headline-card">{headline(findings, summary)}</p>
+      {ends.length > 0 && run.experiment_id !== null && models === null ? (
+        <SearchFurther {...{ client, project, ends, onGo }} experiment={run.experiment_id} />
+      ) : null}
 
       {isComparing ? (
         <LoadedWhenShown

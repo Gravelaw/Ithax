@@ -13,9 +13,10 @@ says.
 import json
 import threading
 from collections.abc import Mapping
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from findings_support import Run, read_run
@@ -59,6 +60,7 @@ FIXTURES = {
     "answer_silent": "optimization_result_fires",
     "busiest_fires": "pool_use_silent",
     "busiest_silent": "bottleneck_fires",
+    "no_answer_silent": "below_zero_fires",
 }
 
 
@@ -95,6 +97,7 @@ def test_the_rules_are_those_of_spec_4() -> None:
         "sketch_preview",
         "answer",
         "busiest",
+        "no_answer",
     )
 
 
@@ -929,6 +932,89 @@ def without_ruled_out(run: Run) -> Run:
     return run
 
 
+def test_a_search_whose_best_cannot_keep_up_is_no_answer() -> None:
+    """Work for 5.98 tills, and 5 the most that the search may open (#1134)."""
+    run = read_run("search_range_too_small")
+    found = search_finding(run[0], run)
+    assert found.severity == "warning"
+    assert found.text == (
+        "No setting tried is an answer. Even with the best of them, tills = 5, till cannot keep "
+        "up and its queue keeps growing, so the numbers depend on how long the run is. tills = 5 "
+        "is the highest allowed in this search (1 to 5), and a higher one may be better."
+    )
+    assert found.evidence["cannot_keep_up"] == ["till"]
+    assert found.evidence["at_end"] == [
+        {"parameter": "tills", "end": "max", "min": 1, "max": 5, "next": 10}
+    ]
+
+
+def test_a_search_whose_best_cannot_keep_up_within_its_range_names_no_end() -> None:
+    def wider(model: dict[str, Any]) -> None:
+        model["parameters"]["tills"]["max"] = 9
+
+    run = read_run("search_range_too_small", wider)
+    found = search_finding(run[0], run)
+    assert "at_end" not in found.evidence
+    assert found.text.endswith("Change something else, or let the search change more.")
+
+
+@pytest.mark.parametrize(
+    ("bounds", "end", "beyond"),
+    [
+        ({"type": "integer", "min": 1, "max": 2}, "max", 4),
+        ({"type": "integer", "min": 2, "max": 9}, "min", 1),
+        ({"type": "integer", "min": 1, "max": 9}, None, None),
+        ({"type": "number", "min": 0.5, "max": 2.0}, "max", 3.5),
+        ({"type": "number", "min": 1.99, "max": 5.0}, "min", 0.995),
+        ({"type": "number", "min": 1.5, "max": 5.0}, None, None),
+        ({"type": "integer", "min": 2, "max": 2}, None, None),
+        ({"type": "integer"}, None, None),
+    ],
+)
+def test_a_search_names_the_end_of_the_range_its_best_is_at(
+    bounds: dict[str, Any], end: str | None, beyond: float | None
+) -> None:
+    summary, model = read_run("optimization_result_fires")  # best: tills = 2
+    given: dict[str, Any] = {"min": None, "max": None, **bounds}
+    parameter = replace(model.parameters["tills"], **given)
+    model = replace(model, parameters={"tills": parameter})
+    found = search_finding(summary, (summary, model))
+    if end is None:
+        assert "at_end" not in found.evidence
+        assert "may be better" not in found.text
+        return
+    [named] = cast(list[dict[str, Any]], found.evidence["at_end"])
+    assert (named["parameter"], named["end"], named["next"]) == ("tills", end, beyond)
+    word, more = ("highest", "a higher") if end == "max" else ("lowest", "a lower")
+    assert f"tills = {bounds[end]:g} is the {word} allowed in this search" in found.text
+    assert found.text.endswith(f"and {more} one may be better.")
+    assert found.severity == "info"
+
+
+def test_a_share_at_1_and_a_time_at_0_have_nothing_beyond() -> None:
+    summary, model = read_run("optimization_result_fires")
+    for value, low, high in ((1.0, 0.2, 1), (0.0, 0, 3)):
+        for each in (summary["search"]["best"], *summary["search"]["candidates"]):
+            each["set"] = {"tills": value}
+        tills = replace(model.parameters["tills"], type="number", min=low, max=high)
+        changed = replace(model, parameters={"tills": tills})
+        assert "at_end" not in search_finding(summary, (summary, changed)).evidence
+
+
+def test_a_run_whose_numbers_depend_on_its_step_has_no_other_finding() -> None:
+    """The rule of the interface, for an assistant too (#1135)."""
+    summary, model = read_run("no_answer_fires")
+    [found] = find(summary, model)
+    assert (found.rule, found.severity, found.component, found.scenario) == (
+        *("no_answer", "warning"),
+        *(None, None),
+    )
+    assert "gives no answer yet" in found.text
+    assert found.evidence["message"] == summary["warnings"][0]["message"]
+    summary["warnings"] = []
+    assert "answer" in rules_of(find(summary, model))
+
+
 def test_a_ruled_out_setting_better_by_chance_does_not_hide_one_that_is_clearly_better() -> None:
     """Review of #824: those within chance are left out before the best of the rest is taken."""
     run = read_run("optimization_result_fires")
@@ -1008,11 +1094,11 @@ def test_a_search_names_the_limit_that_the_starting_values_break() -> None:
     run[0]["search"]["status"] = "infeasible"
     # A limit missed by less than is shown never reads as kept, and one with no value says so.
     start["metrics"]["till.utilization"]["mean"] = 0.34999
-    assert search_finding(run[0], run).text.endswith(
+    assert (
         "The busy share at till must be at least 35%, and the starting values gave just under that."
-    )
+    ) in search_finding(run[0], run).text
     start["metrics"]["till.utilization"]["mean"] = None
-    assert search_finding(run[0], run).text.endswith("the starting values gave no value.")
+    assert search_finding(run[0], run).text.count("the starting values gave no value.") == 1
 
 
 def test_a_better_value_that_may_be_chance_is_not_called_better() -> None:
@@ -1064,7 +1150,7 @@ def test_an_infeasible_search() -> None:
     assert found.severity == "warning"
     assert found.text == (
         "No setting tried keeps every limit. With the starting values, tills = 1, "
-        "the average wait at till is 262 s."
+        "the average wait at till is 262 s. The search allowed tills from 1 to 5."
     )
 
 
@@ -1144,7 +1230,8 @@ def test_an_infeasible_optuna_search_says_how_many_were_tried() -> None:
     search["best"]["set"] = dict(search["candidates"][0]["set"])
     assert search_finding(run[0], run).text == (
         "No setting tried keeps every limit. With the starting values, tills = 1, "
-        "the average wait at till is 262 s. 12 settings were tried, not every one."
+        "the average wait at till is 262 s. The search allowed tills from 1 to 5. "
+        "12 settings were tried, not every one."
     )
 
 

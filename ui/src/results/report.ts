@@ -60,6 +60,7 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   sketch_preview: "Sketch preview",
   answer: "The answer",
   busiest: "Busiest",
+  no_answer: "No answer yet",
 };
 
 /** A finding's rule in plain words; an unknown rule as the service named it. */
@@ -129,6 +130,9 @@ function leading(
   summary?: Summary,
 ): { text: string; said: readonly Finding[] } {
   if (summary !== undefined && dependsOnStep(summary)) return { text: STEP_TOO_LONG, said: [] };
+  // A search whose best setting leaves a queue that keeps growing has no answer to compare.
+  const grows = findings.find(({ evidence }) => Array.isArray(evidence.cannot_keep_up));
+  if (grows !== undefined) return { text: grows.text, said: [grows] };
   const compared = summary === undefined ? null : comparison(summary, findings);
   if (compared !== null) {
     const cause = findings.find((finding) => compared.includes(becauseOf(finding)));

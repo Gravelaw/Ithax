@@ -304,6 +304,7 @@ Thresholds are defaults, checked on the ten templates at M10 and kept (AKS-125, 
 | `busiest` | No `bottleneck`, `unstable` or busy `pool_use` names a server or pool in the scenario, and the one with the largest share of its available time worked is at least at the `idle_capacity` threshold (#595) | "{name} is the busiest: busy {utilization} of the time."; "{name} is busy {utilization} of the time." where the model has no other |
 | `sketch_preview` | The run is at `sketch` fidelity (spec 2 "Fidelity for process models"; #253), always, whatever its numbers; it comes first | "A sketch preview: {n} replications of the {requested} asked for, so these numbers are rough. Run at Standard fidelity for the answer." |
 | `optimization_result` | An optimization finishes | "Best found: {settings}. {metric} improved from {before} to {after}." where {before} is the baseline candidate's confirmed objective, and {metric} is the objective's metric in words as Results names it, "the average wait at till" ("The average wait at till" to start a sentence; #419) |
+| `no_answer` | The run has W212: its numbers depend on the length of its step (#1135). No other rule is then judged, since each would state those numbers | "The numbers depend on the length of the step, so this run gives no answer yet. Its warning says what to change." |
 
 What a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-it-answers.md`, readings):
 
@@ -313,6 +314,11 @@ What a run answers (#595, M21c; `docs/decisions/2026-12-27-every-run-says-what-i
   A component goes by its label where it has one, here and in `busiest`.
 - A search's `optimization_result` says what the run answers, so its scenarios have no `answer`; so does that of a plan or a routing run, unless its template has words for the goal.
   Then `answer` comes first and adds "No other plan within these limits does better, for the rules as entered." for an `optimal` plan and "It is not proven the best." for a `feasible` one and for every routing run.
+  A search whose best setting is at an end of a parameter's range adds "{setting} is the highest allowed in this search ({min} to {max}), and a higher one may be better.", or "lowest" and "lower" (#1134).
+  Its evidence has `at_end`: each such `parameter` with the `end` (`min` or `max`), the range tried and the bound to try `next`, in SI units (twice a whole number's highest, or the range again if that is more; the range again for another; half the lowest).
+  A value that is no whole number is at the end from 1% of the range; a lowest whole number of 0 or 1, a lowest of 0 and a plain number's highest of 1 have nothing beyond; a trade-off front, which holds the ends by its nature, says nothing of them.
+  Where `unstable` fires with the best setting, the finding is a warning, "No setting tried is an answer. Even with the best of them, {settings}, {stations} cannot keep up and its queue keeps growing, so the numbers depend on how long the run is.", then the end of the range as above, and its evidence has the stations as `cannot_keep_up`.
+  Where no setting keeps every limit, it says what the search allowed: "The search allowed tills from 1 to 5."
 - **`busiest`** reads a server by `utilization.working`, as `bottleneck` does, and a pool by its `utilization`; of a server and its pool that are equal it names the server, and stations that are equally busy it names all ("a and b are the busiest: each busy 50% of the time.").
   On the clinic template it names the nurses (0.80).
 - **`not_enough_runs`** is a caveat: it is never a run's first finding and never the headline (spec 3 "The answer first").
@@ -379,7 +385,7 @@ How the rules read this table (AKS-117, research note `docs/research/spec-4-find
 
 - **Input and output.** `ithax.findings.find(summary, model, thresholds, key_measure)` reads a finished run's `summary.json`, the model that ran and its template's key measure, and computes nothing from the replications: every number is the summary's.
   It is a pure function (no run, file, network, solver, model or random number).
-  Findings come in a fixed order: `sketch_preview`, `optimization_result` (after a plan's `answer`), `answer` for each scenario, `unstable`, `lost_items`, `below_zero` and `unfinished` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order), `busiest` and `not_enough_runs`, then the scenario pairs.
+  Findings come in a fixed order (`no_answer` comes alone): `sketch_preview`, `optimization_result` (after a plan's `answer`), `answer` for each scenario, `unstable`, `lost_items`, `below_zero` and `unfinished` for each scenario, then for each scenario in the summary's order `bottleneck`, `idle_capacity` (servers in model order), `pool_use` (pools in model order), `busiest` and `not_enough_runs`, then the scenario pairs.
   `severity` is `info` for `answer`, `busiest`, `bottleneck`, `idle_capacity` and a found optimum, `warning` for `unstable`, `lost_items`, `below_zero`, `not_enough_runs` and an optimization without one; `pool_use` is `info`, and `unfinished` is `warning` when it says that the number was growing, else `info`.
   `component` and `scenario` are `null` when a finding is not about one.
 - **Thresholds** are an input with the defaults above: the two utilizations from 0 to 1, the share above 0 and at most 1, the floors (60 s, 1 per hour) at least 0.

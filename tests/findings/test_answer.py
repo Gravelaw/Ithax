@@ -27,6 +27,9 @@ def test_every_run_says_what_it_answers_first(name: str) -> None:
     uncertain is never the first finding."""
     summary, model = read_run(name)
     rules = [item.rule for item in find(summary, model) if item.rule != "sketch_preview"]
+    if name == "no_answer_fires":  # its numbers are no answer, and that comes first (#1135)
+        assert rules == ["no_answer"]
+        return
     is_solved = "search" in summary or "status" in summary
     assert rules[0] == ("optimization_result" if is_solved else "answer")
     assert rules.count("answer") == (0 if is_solved else len(summary["scenarios"]))

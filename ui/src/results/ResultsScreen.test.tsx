@@ -272,6 +272,63 @@ describe("a run's results", () => {
     expect(screen.getByText("None besides the answer above.")).toBeVisible();
   });
 
+  describe("a search that ended at the end of its range (issue 1134)", () => {
+    const text =
+      "No setting tried is an answer. Even with the best of them, tills = 5, till cannot keep up and its queue keeps growing.";
+    const ended = (scenario = "default", next = 10): Finding => ({
+      ...(LINE_FINDINGS[0] as Finding),
+      ...{ rule: "optimization_result", severity: "warning", component: null, scenario, text },
+      evidence: {
+        at_end: [{ parameter: "tills", end: "max", min: 1, max: 5, next }],
+        cannot_keep_up: ["till"],
+      },
+    });
+    const searching = (tills: Record<string, unknown> = {}) => {
+      const model = coffeeShop();
+      model.parameters = { tills: { type: "integer", value: 1, min: 1, max: 5, ...tills } };
+      const search = { objective: "wait", budget: 10 };
+      model.experiments = [{ id: "base", length: "8 h", replications: 30, search }];
+      return model;
+    };
+    const button = (words: string) =>
+      screen.findByRole("button", { name: `Run again and allow ${words}` });
+
+    it("says that it found no answer, and widens the range and runs again", async () => {
+      const fake = service(optionsSummary(), [ended(), ended("faster", 12)]);
+      const runId = "20261108T110000-BBBBBB";
+      fake.answer("POST /v1/projects/p1/runs", { run_id: runId }, 202);
+      const model = new ModelService(fake, { model: searching(), revision: 3 });
+      const { go, user } = show(fake);
+      const widen = await button("tills up to 12");
+      expect(screen.getByText(text, { selector: ".headline-card" })).toBeVisible();
+      await waitFor(() => expect(widen).not.toHaveAttribute("aria-disabled"));
+      await user.click(widen);
+      await waitFor(() =>
+        expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: "p1", runId }),
+      );
+      expect(model.model.parameters?.tills).toEqual({ type: "integer", value: 1, min: 1, max: 12 });
+    });
+
+    it("never narrows a range that was widened since", async () => {
+      const fake = service(lineSummary(), [ended()]);
+      new ModelService(fake, { model: searching({ max: 40 }), revision: 3 });
+      show(fake);
+      expect(await button("tills up to 40")).toBeVisible();
+    });
+
+    it("offers nothing where the model has no such parameter or searches no more", async () => {
+      for (const change of [{ parameters: {} }, { experiments: [{ id: "base", length: "8 h" }] }]) {
+        const fake = service(lineSummary(), [ended()]);
+        new ModelService(fake, { model: { ...searching(), ...change }, revision: 3 });
+        const { view } = show(fake);
+        await screen.findByText(text, { selector: ".headline-card" });
+        await waitFor(() => expect(fake.requested("GET", "/v1/projects/p1/model")).not.toEqual([]));
+        expect(screen.queryByRole("button", { name: /^Run again and allow/ })).toBeNull();
+        view.unmount();
+      }
+    });
+  });
+
   describe("Run again with the repeat runs a run needs (issue 595)", () => {
     const [bottleneck, uncertain] = LINE_FINDINGS as [Finding, Finding];
     const asks = (count: number, scenario = "default"): Finding => {
