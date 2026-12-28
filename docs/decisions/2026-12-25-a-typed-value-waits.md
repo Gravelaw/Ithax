@@ -63,9 +63,7 @@ row of that name, and a notice that stays can be dismissed, but a lost value nob
 
 None.
 
-## Added 2026-12-28, for issue 872
-
-A block's settings, its id, label, place and size, and the fields of
+Added 2026-12-28, for issue 872: a block's settings, its id, label, place and size, and the fields of
 the Experiment screen wait too, by the same `Commit`, and `CommitInput` now needs `keeps`.
 A block is found by its row's key, and so now is each row of a list inside a block or an experiment (a
 schedule's shifts, a population's states, scenarios, objectives): a removal there writes the whole
