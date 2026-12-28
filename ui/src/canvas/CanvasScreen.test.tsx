@@ -1595,6 +1595,8 @@ describe("why Run waits", () => {
     outside: null,
     reviewNotice: null,
     writers: {},
+    announcedRenames: {},
+    told: [],
     eventsClosed: null,
     busy: false,
     starting: false,

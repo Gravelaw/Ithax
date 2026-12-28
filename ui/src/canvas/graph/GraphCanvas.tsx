@@ -308,8 +308,8 @@ export function GraphCanvas({
   const drawn = useRef(new Set<string>());
   drawn.current = new Set(nodes.map((node) => node.id));
   const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model, types: state.types }),
-    [state.baseline, model, state.types],
+    () => marksOf({ baseline: state.baseline, model, types: state.types, told: state.told }),
+    [state.baseline, model, state.types, state.told],
   );
   const marked = useMemo(() => graph.marks(marks), [graph, marks]);
   const places = useMemo(() => graph.places(model, marked), [graph, model, marked]);

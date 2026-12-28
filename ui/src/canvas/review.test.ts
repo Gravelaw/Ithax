@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import renameCases from "../../../tests/fixtures/rename_cases.json";
-import type { Model } from "../api/types";
+import type { Edit, Model, Rename } from "../api/types";
 import componentTypes from "../test/component-types.json";
 import { coffeeShop } from "../test/fakeModel";
 import {
@@ -15,12 +15,15 @@ import {
   type Change,
   changeKind,
   changesBetween,
+  composedRenames,
   describeChange,
   fieldChanges,
   fieldName,
   putItem,
   type RenameTypes,
+  renameBackEdits,
   renamedItem,
+  renamedModel,
   restore,
   reviewChanges,
   sameValue,
@@ -44,6 +47,16 @@ interface RenameCase {
   after: Model;
 }
 const CASES = renameCases.cases as unknown as RenameCase[];
+const PARAMETERS = renameCases.parameters as unknown as RenameCase[];
+/** A rename and other changes to what it renamed, in one write. */
+interface EditedCase {
+  name: string;
+  renames: Rename[];
+  before: Model;
+  after: Model;
+  reject: Edit[];
+}
+const EDITED = renameCases.edited as unknown as EditedCase[];
 const CASE_TYPES = renameCases.types as unknown as RenameTypes;
 
 const till = (model: Model) => model.components?.find((item) => item.id === "till");
@@ -324,6 +337,8 @@ function renamedTill(from: Model = coffeeShop()): Model {
   }, from);
 }
 
+const TILL = { kind: "component", from: "till", to: "counter" } as const;
+
 describe("a rename is one change (issue 263, M9-44)", () => {
   it("renames only what the service's rename changes: ids, named settings, ends and metrics", () => {
     const server = {
@@ -333,7 +348,7 @@ describe("a rename is one change (issue 263, M9-44)", () => {
       params: { pool: "till", capacity: 1 },
     };
     const components = { kind: "list", key: "components", id: "till" } as const;
-    expect(renamedItem(components, server, "till", "counter", TYPES)).toEqual({
+    expect(renamedItem(components, server, TILL, TYPES)).toEqual({
       id: "counter",
       type: "server",
       label: "till",
@@ -341,15 +356,15 @@ describe("a rename is one change (issue 263, M9-44)", () => {
     });
     const connection = { from: "till.out", to: "tills.in" };
     const ends = { kind: "list", key: "connections", id: "till.out" } as const;
-    expect(renamedItem(ends, connection, "till", "counter", TYPES)).toEqual({
+    expect(renamedItem(ends, connection, TILL, TYPES)).toEqual({
       from: "counter.out",
       to: "tills.in",
     });
     // A type the schema does not describe names nothing.
     const unknown = { id: "x", type: "gadget", params: { pool: "till" } };
-    expect(
-      renamedItem({ kind: "list", key: "components", id: "x" }, unknown, "till", "c", TYPES),
-    ).toEqual(unknown);
+    expect(renamedItem({ kind: "list", key: "components", id: "x" }, unknown, TILL, TYPES)).toEqual(
+      unknown,
+    );
   });
 
   // The service and the review read one fixture (owner-delegated decision on issue 498).
@@ -359,17 +374,68 @@ describe("a rename is one change (issue 263, M9-44)", () => {
       const changes = reviewChanges(item.before, item.after, CASE_TYPES);
       expect(changes).toHaveLength(1);
       const [only] = changes;
-      expect(only?.renamed).toEqual({ from: item.old, to: item.new });
+      expect(only?.renamed).toEqual({ kind: "component", from: item.old, to: item.new });
       expect(restore(item.after, only as Change)).toEqual(item.before);
     },
   );
+
+  it.each(PARAMETERS.map((item) => [item.name, item] as const))(
+    "sees the service's rename of a parameter as one change: %s",
+    (_name, item) => {
+      const [only, ...others] = reviewChanges(item.before, item.after, CASE_TYPES);
+      expect(others).toEqual([]);
+      const renamed = { kind: "parameter", from: item.old, to: item.new } as const;
+      expect(only?.renamed).toEqual(renamed);
+      expect(renameBackEdits(only as Change)).toEqual([
+        { edit: "rename_parameter", id: item.new, new_id: item.old },
+      ]);
+      // Accepted, it is taken into whatever else names it, as the service took it.
+      expect(renamedModel(item.before, renamed, CASE_TYPES)).toEqual(item.after);
+      expect(describeChange(only as Change, item.before.domain)).toMatch(
+        new RegExp(`^Renamed: parameter ${item.old} → ${item.new} \\(\\d reference`),
+      );
+    },
+  );
+
+  it.each(EDITED.map((item) => [item.name, item] as const))(
+    "sees a rename told of, with what else its write changed (issue 507): %s",
+    (_name, item) => {
+      const [only, ...others] = reviewChanges(item.before, item.after, CASE_TYPES, item.renames);
+      expect(others).toEqual([]);
+      expect(only?.renamed).toEqual(item.renames[0]);
+      // The service's own test makes the model before of these edits.
+      expect(renameBackEdits(only as Change)).toEqual(item.reject);
+      expect(changesBetween(adopt(item.before, only as Change), item.after)).toEqual([]);
+      // Not told, it is a removal and an addition.
+      const untold = reviewChanges(item.before, item.after, CASE_TYPES);
+      expect(untold.some((change) => change.renamed)).toBe(false);
+    },
+  );
+
+  it("says what else changed, with a rename", () => {
+    const text = ({ before, after, renames }: EditedCase) =>
+      describeChange(reviewChanges(before, after, CASE_TYPES, renames)[0] as Change, "process");
+    expect(EDITED.map(text)).toEqual([
+      "Renamed: block till → counter (label: Till → Counter; capacity: 1 → 2; mean of service: 1.5 min → 2 min; 3 more; 5 references)",
+      "Renamed: parameter tills → counters (value: 1 → 2; max: 3 → (none); 1 reference)",
+    ]);
+  });
+
+  it("composes the renames of several writes", () => {
+    const [ab, bc, ca] = ["ab", "bc", "ca"].map((to) => {
+      return { kind: "component", from: to[0] ?? "", to: to[1] ?? "" } as const;
+    }) as [Rename, Rename, Rename];
+    expect(composedRenames([ab], [bc])).toEqual([{ kind: "component", from: "a", to: "c" }]);
+    expect(composedRenames([], [ab, bc, ca])).toEqual([]);
+    expect(composedRenames([ab], [{ ...bc, kind: "parameter" }])).toHaveLength(2);
+  });
 
   it("groups the block's removal and addition with the references the rename changed", () => {
     const after = renamedTill();
     const changes = reviewChanges(coffeeShop(), after, TYPES);
     expect(changes).toHaveLength(1);
     const [item] = changes;
-    expect(item?.renamed).toEqual({ from: "till", to: "counter" });
+    expect(item?.renamed).toEqual(TILL);
     expect(item?.key).toBe("rename:components:till");
     expect(changeKind(item as Change)).toBe("changed");
     // The block's two halves and the three connection changes.
@@ -472,7 +538,7 @@ describe("adoptRename follows the service's rename (tests/fixtures/rename_cases.
       ref: ref(item.old),
       before: old,
       after: made,
-      renamed: { from: item.old, to: item.new },
+      renamed: { kind: "component", from: item.old, to: item.new },
       parts: [
         { key: `list:components:${item.old}`, ref: ref(item.old), before: old, after: undefined },
         { key: `list:components:${item.new}`, ref: ref(item.new), before: undefined, after: made },

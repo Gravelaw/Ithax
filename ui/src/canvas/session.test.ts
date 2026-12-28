@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import renameCases from "../../../tests/fixtures/rename_cases.json";
 import type { Edit, Model } from "../api/types";
 import componentTypes from "../test/component-types.json";
-import { coffeeShop, ModelService, PID } from "../test/fakeModel";
+import { applyEdit, coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { FakeService } from "../test/fakes";
 import { adopt, changesBetween, missingBlocks, type RenameTypes } from "./review";
 import { CanvasSession, clientsOf, MOVE_BURST_MS, RETRY_MS, VALIDATE_MS } from "./session";
@@ -624,6 +624,98 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(session.getState().baseline).toBeNull();
   });
 
+  /** A write of `edits` by another client, whose event says what it `renames`. */
+  function outsideEdits(service: ModelService, edits: Edit[]) {
+    const renames = edits.flatMap((edit) => {
+      if (edit.edit !== "rename_component" && edit.edit !== "rename_parameter") return [];
+      const kind = edit.edit === "rename_component" ? "component" : "parameter";
+      return [{ kind, from: edit.id, to: edit.new_id } as const];
+    });
+    service.outsideWrite((model) => {
+      for (const edit of edits) expect(applyEdit(model, edit)).toBeNull();
+    });
+    return { type: "model", revision: service.revision, client: "mcp", renames } as const;
+  }
+  const RENAMED: Edit[] = [
+    { edit: "rename_component", id: "till", new_id: "counter" },
+    { edit: "set_setting", id: "counter", path: "/capacity", value: 5 },
+  ];
+
+  it("shows a rename told of with what else its write changed, and Reject undoes both (issue 507)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const before = session.getState().model;
+    fake.sockets[0]?.emit(outsideEdits(service, RENAMED));
+    await vi.advanceTimersByTimeAsync(0);
+    const [mark, ...others] = session.marks();
+    expect(others).toEqual([]);
+    expect(mark?.renamed).toEqual({ kind: "component", from: "till", to: "counter" });
+    // A second write composes with it.
+    const again: Edit[] = [{ edit: "rename_component", id: "counter", new_id: "desk" }];
+    fake.sockets[0]?.emit(outsideEdits(service, again));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
+    expect((await session.reject("rename:components:till"))?.kind).toBe("ok");
+    expect(changesBetween(before as Model, session.getState().model as Model)).toEqual([]);
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    expect(session.getState().baseline).toBeNull();
+    await session.undo();
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
+    session.stop();
+  });
+
+  it("goes by the comparison alone where a write was not announced (issue 506)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    outsideEdits(service, RENAMED);
+    fake.sockets[0]?.emit(outsideEdits(service, [label("exit", "Door")]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().some((item) => item.renamed)).toBe(false);
+    session.stop();
+  });
+
+  it("takes the renames of an event that comes after its change was read (issue 506)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const event = outsideEdits(service, RENAMED);
+    await write(session, [label("exit", "Door")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().some((item) => item.renamed)).toBe(false);
+    fake.sockets[0]?.emit(event);
+    fake.sockets[0]?.emit(event);
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
+    session.stop();
+  });
+
+  it("takes a renamed parameter in with a change that uses it, and an undo marks it again (issue 508)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const uses = [
+      { edit: "set_parameter", id: "tills", type: "integer", value: 7 },
+      { edit: "set_setting", id: "till", path: "/capacity", value: { $param: "tills" } },
+    ] as Edit[];
+    expect((await write(session, uses))?.kind).toBe("ok");
+    const before = session.getState().model as Model;
+    const renamedTo: Edit = { edit: "rename_parameter", id: "tills", new_id: "counters" };
+    fake.sockets[0]?.emit(outsideEdits(service, [renamedTo]));
+    await vi.advanceTimersByTimeAsync(0);
+    const key = "rename:parameters:tills";
+    expect(session.marks().map((item) => item.key)).toEqual([key]);
+    expect((await write(session, [label("till", "Till")]))?.kind).toBe("ok");
+    expect(session.marks()).toEqual([]);
+    expect(session.getState().reviewNotice?.text).toBe(
+      "Your change uses the renamed parameter, so the rename tills → counters was accepted. To review it again, undo your change.",
+    );
+    await session.undo();
+    expect(session.marks().map((item) => item.key)).toEqual([key]);
+    expect((await session.reject(key))?.kind).toBe("ok");
+    expect(fake.requested("POST", EDITS).at(-1)?.body).toMatchObject({
+      edits: [{ edit: "rename_parameter", id: "counters", new_id: "tills" }],
+    });
+    expect(changesBetween(before, session.getState().model as Model)).toEqual([]);
+    session.stop();
+  });
+
   it("shows renames a to b to c as one rename of a to c, and Reject all restores a", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);
@@ -634,7 +726,7 @@ describe("the review of an outside change (AKS-137)", () => {
     // One mark (issue 263): the block's rename with the connections it changed.
     const [mark] = session.marks();
     expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
-    expect(mark?.renamed).toEqual({ from: "till", to: "c" });
+    expect(mark?.renamed).toEqual({ kind: "component", from: "till", to: "c" });
     expect(mark?.parts).toHaveLength(5);
     await session.rejectAll();
     expect(service.model).toEqual(coffeeShop());
