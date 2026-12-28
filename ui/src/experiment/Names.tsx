@@ -3,8 +3,8 @@
  * refused where it is typed, with a name it takes one press away, so no E111 waits at Run.
  */
 import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { type FormEvent, useId, useRef, useState } from "react";
-import { useDraft } from "../canvas/busy";
+import { type FormEvent, useContext, useId, useRef, useState } from "react";
+import { KeepingContext } from "../canvas/busy";
 import { type NameRefusal, nameRefusal } from "../canvas/identifiers";
 import { CommitInput } from "../canvas/SettingFields";
 import type { FieldName } from "../canvas/waiting";
@@ -38,6 +38,15 @@ function Refused({
   );
 }
 
+/** Why a typed name was refused. It stays while the canvas's own changes are saved, until a name is
+ * typed again; another client's change ends it, as it ends what is typed. */
+function useRefusal() {
+  const { outside } = useContext(KeepingContext);
+  const [held, setHeld] = useState<{ refusal: NameRefusal | null; outside: number } | null>(null);
+  const refusal = held?.outside === outside ? held.refusal : null;
+  return [refusal, (next: NameRefusal | null) => setHeld({ refusal: next, outside })] as const;
+}
+
 /** A box and a button that adds a `what` by the typed id. What is typed stays while the model
  * changes, and one added while another change is saved waits its turn (issue 872). */
 export function AddForm({
@@ -54,7 +63,7 @@ export function AddForm({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
-  const [refusal, setRefusal] = useDraft<NameRefusal | null>(null);
+  const [refusal, setRefusal] = useRefusal();
   const add = (name: string) => {
     setRefusal(null);
     setText("");
@@ -131,7 +140,7 @@ export function NameInput({
   /** `false` means nothing is saved for it, and the box shows the saved name. */
   onRename: (name: string) => boolean;
 }) {
-  const [refusal, setRefusal] = useDraft<NameRefusal | null>(null);
+  const [refusal, setRefusal] = useRefusal();
   const refused = `${id}-refused`;
   return (
     <span className="name-input">

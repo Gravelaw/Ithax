@@ -14,11 +14,11 @@
  * (`"200 h"`); the service's issues say what is wrong with one.
  */
 import { MinusCircleIcon, PlusIcon } from "@phosphor-icons/react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useContext, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
-import { lock, useBusy, usePicked } from "../canvas/busy";
+import { lock, RowKeysContext, useBusy, usePicked } from "../canvas/busy";
 import { clockSpan } from "../canvas/clock";
 import { experimentShown } from "../canvas/ExperimentPicker";
 import {
@@ -43,10 +43,11 @@ import { isDeterministic, notationOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { editsWrite } from "../canvas/plans";
 import { RunTargetPicker, type TargetChoice, targetSent, useRunTarget } from "../canvas/RunTarget";
+import { scenariosIn } from "../canvas/rows";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
-import { type Commit, type FieldName, GONE_WHY } from "../canvas/waiting";
+import { type Commit, type FieldName, GONE_WHY, innerKey } from "../canvas/waiting";
 import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
@@ -93,8 +94,10 @@ import { searchedInScenarios } from "./searchForm";
 import {
   experimentCommit,
   experimentField,
+  type GoalAt,
   goalCommit,
   goalField,
+  goalKey,
   roundedWhy,
   scenarioCommit,
   scenarioField,
@@ -727,6 +730,7 @@ function Scenarios({
   const busy = useBusy();
   const columns = scenarioColumns(model, scenarios);
   const names = scenarios.map((item) => item.id);
+  const keys = useContext(RowKeysContext);
   const ordered = canOrder(experiment);
   const renamed = named(experiment);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -750,6 +754,10 @@ function Scenarios({
     return false;
   };
   const written = scenarios.filter((scenario) => isAsWritten(model, scenario));
+  const rows = scenarios.map((scenario, index) => ({
+    ...{ scenario, index },
+    at: { experiment, id: scenario.id, index, keys },
+  }));
   const { row, controls, said } = useRowOrder({
     names,
     off: readOnly || busy,
@@ -787,9 +795,11 @@ function Scenarios({
               </tr>
             </thead>
             <tbody>
-              {scenarios.map((scenario, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a renamed row keeps its boxes, and so the focus in one
-                <tr key={index} {...(ordered ? row(index) : {})}>
+              {rows.map(({ scenario, index, at }) => (
+                <tr
+                  key={innerKey(keys, scenariosIn(experiment.id), index)}
+                  {...(ordered ? row(index) : {})}
+                >
                   {ordered ? <td>{controls(index)}</td> : null}
                   <th scope="row">
                     {renamed ? (
@@ -800,13 +810,13 @@ function Scenarios({
                         value={scenario.id}
                         taken={names.filter((name) => name !== scenario.id)}
                         readOnly={readOnly}
-                        keeps={scenarioField(experiment.id, "name", "Name", scenario.id)}
+                        keeps={scenarioField(at, "name", "Name")}
                         onRename={(name) =>
                           commit(
                             scenarioCommit(
-                              { experiment, index },
+                              at,
                               {
-                                field: scenarioField(experiment.id, "name", "Name", scenario.id),
+                                field: scenarioField(at, "name", "Name"),
                                 typed: name,
                                 label: `rename scenario ${scenario.id} to ${name}`,
                               },
@@ -832,7 +842,7 @@ function Scenarios({
                         value={shown(own(scenario.set, name))}
                         placeholder={shown(parameterOf(model, name)?.value)}
                         readOnly={readOnly}
-                        keeps={scenarioField(experiment.id, name, name, scenario.id)}
+                        keeps={scenarioField(at, name, name)}
                         onCommit={(text) => {
                           const value =
                             text.trim() === ""
@@ -840,9 +850,9 @@ function Scenarios({
                               : typedValue(parameterKind(model, name), text);
                           return commit(
                             scenarioCommit(
-                              { experiment, index },
+                              at,
                               {
-                                field: scenarioField(experiment.id, name, name, scenario.id),
+                                field: scenarioField(at, name, name),
                                 typed: text,
                                 label: `set ${name} in scenario ${scenario.id}`,
                               },
@@ -986,6 +996,7 @@ function Optimization({
   const metrics = metricNames(model, types).map((name) => [name, metricWords(name)] as const);
   const { goals } = notationOf(model.domain);
   const adding = useForm<HTMLButtonElement>();
+  const keys = useContext(RowKeysContext);
   const objectives = listOf<MetricObjective>(model, "objectives");
   const constraints = listOf<MetricConstraint>(model, "constraints");
   const path = (key: string, index: number, field: string) => `/${key}/${index}/${field}`;
@@ -1015,9 +1026,9 @@ function Optimization({
           <ul className="rows" aria-labelledby="objectives-heading">
             {objectives.map((item, index) => {
               const name = shown(item?.id);
+              const at: GoalAt = { list: "objectives", index, keys };
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
-                <li key={index} className="row">
+                <li key={goalKey(at)} className="row">
                   <NameInput
                     id={`objective-${index}-id`}
                     what="objective"
@@ -1025,19 +1036,17 @@ function Optimization({
                     value={name}
                     taken={idsOf(model, "objectives").filter((id) => id !== name)}
                     readOnly={readOnly}
-                    keeps={goalField("objectives", `Name of objective ${name}`)}
+                    keeps={goalField(at, "name", `Name of objective ${name}`)}
                     onRename={(text) =>
                       writes.commit(
                         goalCommit(
-                          model,
-                          "objectives",
-                          index,
+                          at,
                           {
-                            field: goalField("objectives", `Name of objective ${name}`),
+                            field: goalField(at, "name", `Name of objective ${name}`),
                             typed: text,
                             label: `rename objective ${name}`,
                           },
-                          (at) => renameObjectivePlan(at, text),
+                          (place) => renameObjectivePlan(place, text),
                           (others) => takenWhy(text, others, "objective"),
                         ),
                       )
@@ -1109,9 +1118,9 @@ function Optimization({
           <ul className="rows" aria-labelledby="constraints-heading">
             {constraints.map((item, index) => {
               const name = shown(item?.id);
+              const at: GoalAt = { list: "constraints", index, keys };
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
-                <li key={index} className="row">
+                <li key={goalKey(at)} className="row">
                   <NameInput
                     id={`constraint-${index}-id`}
                     what="constraint"
@@ -1119,20 +1128,22 @@ function Optimization({
                     value={name}
                     taken={idsOf(model, "constraints").filter((id) => id !== name)}
                     readOnly={readOnly}
-                    keeps={goalField("constraints", `Name of constraint ${name}`)}
+                    keeps={goalField(at, "name", `Name of constraint ${name}`)}
                     onRename={(text) =>
                       writes.commit(
                         goalCommit(
-                          model,
-                          "constraints",
-                          index,
+                          at,
                           {
-                            field: goalField("constraints", `Name of constraint ${name}`),
+                            field: goalField(at, "name", `Name of constraint ${name}`),
                             typed: text,
                             label: `rename constraint ${name}`,
                           },
-                          (at) => () => [
-                            { edit: "set_path", path: path("constraints", at, "id"), value: text },
+                          (place) => () => [
+                            {
+                              edit: "set_path",
+                              path: path("constraints", place, "id"),
+                              value: text,
+                            },
                           ],
                           (others) => takenWhy(text, others, "constraint"),
                         ),
@@ -1162,23 +1173,21 @@ function Optimization({
                     label={`Value of constraint ${name}`}
                     value={shown(item?.value)}
                     readOnly={readOnly}
-                    keeps={goalField("constraints", `Value of constraint ${name}`)}
+                    keeps={goalField(at, "value", `Value of constraint ${name}`)}
                     onCommit={(text) => {
                       const value = /^\S+ (s|min|h|d)$/.test(text.trim())
                         ? text.trim()
                         : typedValue("number", text);
                       return writes.commit(
                         goalCommit(
-                          model,
-                          "constraints",
-                          index,
+                          at,
                           {
-                            field: goalField("constraints", `Value of constraint ${name}`),
+                            field: goalField(at, "value", `Value of constraint ${name}`),
                             typed: text,
                             label: `set the value of ${name}`,
                           },
-                          (at) => () => [
-                            { edit: "set_path", path: path("constraints", at, "value"), value },
+                          (place) => () => [
+                            { edit: "set_path", path: path("constraints", place, "value"), value },
                           ],
                         ),
                       );

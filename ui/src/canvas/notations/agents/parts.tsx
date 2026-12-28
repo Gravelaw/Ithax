@@ -1,17 +1,18 @@
 /** What the canvas of an `agent` model shows beside its drawing. */
 import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
-import { type ComponentProps, useId, useState } from "react";
+import { type ComponentProps, useContext, useId, useState } from "react";
 import type { Component, Issue, Model } from "../../../api/types";
 import { Dialog } from "../../../components/Dialog";
-import { lock, useBusy } from "../../busy";
+import { lock, RowKeysContext, useBusy } from "../../busy";
 import type { Between, GraphNotation, OwnFieldProps, Parts } from "../../graph/types";
 import { components, farEnd, fieldOf, pointer, readNumber, shown } from "../../model";
 import { own } from "../../own";
 import { PlaceFields } from "../../PlaceFields";
 import type { EditPlan } from "../../plans";
+import { insideBlock, type RowKeys } from "../../rows";
 import { CommitInput, FieldIssues, saidOf } from "../../SettingFields";
 import type { PanelActions } from "../../SidePanel";
-import { blockCommit, blockField, GONE_WHY, itemNow } from "../../waiting";
+import { blockCommit, blockField, GONE_WHY, innerKey, innerRow } from "../../waiting";
 import { addState, nameProblem, renameState, setInitial } from "./edits";
 import { drawingOf, type State, stateOf, statesOf } from "./populations";
 
@@ -31,21 +32,15 @@ function useStateFields(
 ) {
   const [problem, setProblem] = useState<string | null>(null);
   const block = { key: rowKey, id: population.id };
-  const names = statesOf(population).map(({ name }) => name);
-  const nth = names.indexOf(state.name);
+  const list = insideBlock(rowKey, "/states");
+  const rowKeys = useContext(RowKeysContext);
   /** The state as it is when the change is made: the write before it may have renamed it. */
-  const stateNow = (now: Component): State | undefined => {
-    const states = statesOf(now);
-    return states[
-      itemNow(
-        names,
-        nth,
-        states.map(({ name }) => name),
-      )
-    ];
+  const stateNow = (now: Component, keys: RowKeys): State | undefined => {
+    const at = innerRow(rowKeys, list, state.index, keys);
+    return statesOf(now).find(({ index }) => index === at);
   };
   const field = (place: string, name: string) => ({
-    place: `state ${state.name} ${place}`,
+    place: `state ${innerKey(rowKeys, list, state.index)} ${place}`,
     name: `${name} of ${state.name}`,
   });
   const commit = (
@@ -60,12 +55,12 @@ function useStateFields(
       ...blockCommit(
         block,
         { ...named, typed, label },
-        (now) => {
-          const at = stateNow(now);
+        (now, keys) => {
+          const at = stateNow(now, keys);
           return at === undefined ? [] : edits(at.id);
         },
-        (now, model) => {
-          const at = stateNow(now);
+        (now, model, keys) => {
+          const at = stateNow(now, keys);
           return at === undefined ? GONE_WHY : (refuses?.(at.id, model) ?? null);
         },
       ),
@@ -207,7 +202,7 @@ export function StatesField({ ctx, actions }: OwnFieldProps) {
       >
         {states.map((state) => (
           <StateRow
-            key={state.index}
+            key={innerKey(ctx.rowKeys, insideBlock(ctx.rowKey, "/states"), state.index)}
             shown={{ state, population: component, rowKey: ctx.rowKey }}
             {...{ model: ctx.model, readOnly, actions }}
           />

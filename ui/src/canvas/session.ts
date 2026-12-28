@@ -452,7 +452,7 @@ export class CanvasSession {
   /** The state that shows `model`, its rows at `places` or, `null`, where their ids say. */
   private shows(model: Model, places: Places | null): Pick<SessionState, "model" | "rowKeys"> {
     const to = places ?? rowPlaces(this.state.model, model, null);
-    return { model, rowKeys: movedKeys(this.state.rowKeys, to, model) };
+    return { model, rowKeys: movedKeys(this.state.rowKeys, to, model, this.state.model) };
   }
 
   /**

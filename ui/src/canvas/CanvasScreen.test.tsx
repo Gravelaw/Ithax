@@ -1810,7 +1810,7 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     expect(service.component("exit")?.ui).toEqual({ x: 512, y: 0 });
   });
 
-  it("puts no draft into another row when a row is removed meanwhile", async () => {
+  it("saves a value in its own row when a row before it is removed meanwhile", async () => {
     const { fake, service, toolbar, user } = renderCanvas({
       model: {
         ...coffeeShop(),
@@ -1835,20 +1835,16 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     await user.clear(second);
     await user.type(second, "9{Enter}");
     open();
-    expect(
-      await screen.findByText(
-        'Not saved: capacity of shift 2 of shifts, "9". Its list has changed since. Make the change again.',
-      ),
-    ).toBeVisible();
+    await waitFor(() => expect(sentEdits(fake)).toHaveLength(2));
     await settled(toolbar);
-    expect(sentEdits(fake)).toHaveLength(1);
-    expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }, { capacity: 3 }]);
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 9 }, { capacity: 3 }]);
     const shown = [1, 2].map((row) =>
       within(screen.getByRole("group", { name: `Shift ${row}` })).getByRole("textbox", {
         name: "Capacity",
       }),
     );
-    expect(shown.map((box) => (box as HTMLInputElement).value)).toEqual(["2", "3"]);
+    expect(shown.map((box) => (box as HTMLInputElement).value)).toEqual(["9", "3"]);
   });
 
   it("shows the saved value in a box whose draft was not committed when the model changes", async () => {

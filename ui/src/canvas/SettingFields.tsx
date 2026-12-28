@@ -67,6 +67,7 @@ import { hasOwn, own } from "./own";
 import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from "./plans";
 import { RouteOrder, routeOrder } from "./RouteOrder";
 import { sameValue } from "./review";
+import { insideBlock, type RowKeys } from "./rows";
 import { byLook, isTried } from "./toFillIn";
 import {
   alongside,
@@ -84,7 +85,9 @@ import {
   type Commit,
   type FieldName,
   GONE_WHY,
-  MOVED_WHY,
+  innerKey,
+  innerRow,
+  type TypedIn,
 } from "./waiting";
 
 export type { EditPlan } from "./plans";
@@ -114,6 +117,8 @@ export interface FieldContext {
   component: Component;
   /** The block's key, its own through a rename (`rows.ts`). */
   rowKey: string;
+  /** The keys of all the rows drawn with it. */
+  rowKeys: RowKeys;
   /** The block's issues whose `path` lies inside its `params`, by that path. */
   issues: Map<string, Issue[]>;
   readOnly: boolean;
@@ -461,21 +466,29 @@ function clear(ctx: FieldContext, segments: Segments): void {
   ctx.actions.edit(`clear ${settingWords(ctx.component, segments)}`, clearPlan(id, segments));
 }
 
-/** Why the value at `segments` of the block drawn cannot be set in the block as it is now: a write
- * before it may have removed its row, or chosen a distribution that has no such field. */
-function refusesAt(ctx: FieldContext, segments: Segments, now: Component): string | null {
+/**
+ * `segments`, of the block as drawn, with the place that each row on the way has by `now`; `null`
+ * where one has gone.
+ */
+function segmentsNow(ctx: FieldContext, segments: Segments, now: RowKeys): Segments | null {
+  const places = segments.map((at, depth) =>
+    typeof at === "number" ? innerRow(ctx.rowKeys, listAt(ctx, segments, depth), at, now) : at,
+  );
+  return places.includes(-1) ? null : places;
+}
+
+/** The name in `rows.ts` of the list that `segments` go through at `depth`. */
+const listAt = (ctx: FieldContext, segments: Segments, depth: number): string =>
+  insideBlock(ctx.rowKey, pointer(segments.slice(0, depth)));
+
+/** Why the value at `segments` of the block drawn, now at `at`, cannot be set in the block as it is
+ * now: a write before it may have removed its row, or chosen a distribution without that field. */
+function refusesAt(ctx: FieldContext, segments: Segments, now: Component, at: Segments | null) {
+  if (at === null) return GONE_WHY;
   const [drawn, held] = [ctx.component.params, now.params];
   const setting = ctx.settings?.find(({ name }) => name === segments[0]);
   if (setting !== undefined && !isShown(setting, held)) return GONE_WHY;
-  for (const [depth, at] of segments.entries()) {
-    if (typeof at !== "number") continue;
-    const [was, is] = [drawn, held].map((params) => valueAt(params, segments.slice(0, depth)));
-    if (!Array.isArray(was) || !Array.isArray(is)) return GONE_WHY;
-    const isThere =
-      was.length === is.length || sameValue(was.slice(0, at + 1), is.slice(0, at + 1));
-    if (!isThere) return MOVED_WHY;
-  }
-  const [was, is] = [drawn, held].map((params) => valueAt(params, segments.slice(0, -1)));
+  const [was, is] = [valueAt(drawn, segments.slice(0, -1)), valueAt(held, at.slice(0, -1))];
   if (was !== undefined && is === undefined) return GONE_WHY;
   const dist = valueAt(is, ["dist"]);
   const fields =
@@ -485,9 +498,30 @@ function refusesAt(ctx: FieldContext, segments: Segments, now: Component): strin
 }
 
 /**
+ * The change `typed` to the block's field at `segments`, which `plan` makes of the block's id and
+ * of the place that the field then has (`waiting.ts`; issue 872).
+ */
+function fieldCommit(
+  ctx: FieldContext,
+  segments: Segments,
+  typed: TypedIn,
+  plan: (id: string, at: Segments) => EditPlan,
+): Commit {
+  return blockCommit(
+    { key: ctx.rowKey, id: ctx.component.id },
+    typed,
+    ({ id }, keys) => {
+      const at = segmentsNow(ctx, segments, keys);
+      return at === null ? [] : plan(id, at);
+    },
+    (now, _, keys) => refusesAt(ctx, segments, now, segmentsNow(ctx, segments, keys)),
+  );
+}
+
+/**
  * Saves `value`, typed in the field at `segments` as `typed`, or clears the field where that is
- * `undefined`: now, or after the write under way (`waiting.ts`; issue 872). A function is given
- * the value there then. `false` when nothing is saved for it.
+ * `undefined`: now, or after the write under way. A function is given the value there then.
+ * `false` when nothing is saved for it.
  */
 function writeTyped(
   ctx: FieldContext,
@@ -496,25 +530,26 @@ function writeTyped(
   value: unknown | ((current: unknown) => unknown),
 ): boolean {
   const isCleared = value === undefined;
+  const label = isCleared
+    ? `clear ${settingWords(ctx.component, segments)}`
+    : settingLabel(ctx.component, segments);
   return ctx.actions.commit(
-    blockCommit(
-      { key: ctx.rowKey, id: ctx.component.id },
-      {
-        ...fieldPlace(ctx, segments),
-        typed,
-        label: isCleared
-          ? `clear ${settingWords(ctx.component, segments)}`
-          : settingLabel(ctx.component, segments),
-      },
-      ({ id }) => (isCleared ? clearPlan(id, segments) : settingPlan(id, segments, value)),
-      (now) => refusesAt(ctx, segments, now),
+    fieldCommit(ctx, segments, { ...fieldPlace(ctx, segments), typed, label }, (id, at) =>
+      isCleared ? clearPlan(id, at) : settingPlan(id, at, value),
     ),
   );
 }
 
-/** Where the field at `segments` is in the block, and what a notice calls it. */
-function fieldPlace(ctx: FieldContext, segments: Segments) {
-  return { place: pointer(segments), name: settingPlaceWords(ctx.component.params, segments) };
+/** Where the field at `segments` is in the block, its rows by their keys, and what a notice calls
+ * it. */
+function fieldPlace(ctx: FieldContext, segments: Segments, part = "") {
+  const keyed = segments.map((at, depth) =>
+    typeof at === "number" ? innerKey(ctx.rowKeys, listAt(ctx, segments, depth), at) : at,
+  );
+  return {
+    place: pointer(keyed) + part,
+    name: settingPlaceWords(ctx.component.params, segments),
+  };
 }
 
 /** What `CommitInput` keeps for the field at `segments`. */
@@ -660,24 +695,19 @@ function ValueField({
       return writeTyped(ctx, segments, text, typedQuantity(text, unit, units));
     return writeTyped(ctx, segments, text, setting.kind === "number" ? readNumber(text) : text);
   };
-  const commitUnit = (chosen: string) =>
+  const commitUnit = (chosen: string) => {
+    const { place, name } = fieldPlace(ctx, segments, "#unit");
+    const label = settingLabel(ctx.component, segments);
+    const named = { place, name: `Unit of ${name}`, typed: chosen, label };
     ctx.actions.commit(
-      blockCommit(
-        { key: ctx.rowKey, id: ctx.component.id },
-        {
-          place: `${pointer(segments)}#unit`,
-          name: `Unit of ${settingPlaceWords(ctx.component.params, segments)}`,
-          typed: chosen,
-          label: settingLabel(ctx.component, segments),
-        },
-        ({ id }) =>
-          settingPlan(id, segments, (current: unknown) => {
-            const saved = splitQuantity(current, units ?? []);
-            return saved ? `${saved.number} ${chosen}` : undefined;
-          }),
-        (now) => refusesAt(ctx, segments, now),
+      fieldCommit(ctx, segments, named, (id, at) =>
+        settingPlan(id, at, (current: unknown) => {
+          const saved = splitQuantity(current, units ?? []);
+          return saved ? `${saved.number} ${chosen}` : undefined;
+        }),
       ),
     );
+  };
   const unlink = () => {
     const id = ctx.component.id;
     ctx.actions.edit(settingLabel(ctx.component, segments), (model) => {
@@ -1304,8 +1334,8 @@ function NamedField({
           value=""
           keeps={blockField(
             { key: ctx.rowKey, id: ctx.component.id },
-            `${pointer(segments)}#new`,
-            `New entry of ${settingPlaceWords(ctx.component.params, segments)}`,
+            fieldPlace(ctx, segments, "#new").place,
+            `New entry of ${fieldPlace(ctx, segments).name}`,
           )}
           mono
           readOnly={ctx.readOnly}
@@ -1356,8 +1386,10 @@ function RowsField({
       <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} of={groupOf(ctx, segments).id} />
       {rows.map((_, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
-        <fieldset key={index} className="row-group">
+        <fieldset
+          key={innerKey(ctx.rowKeys, insideBlock(ctx.rowKey, pointer(segments)), index)}
+          className="row-group"
+        >
           <legend className="small">
             {one} {index + 1}
           </legend>

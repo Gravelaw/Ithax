@@ -1,12 +1,15 @@
 /**
  * Which row is which after a write (issue 795): a plan's decisions, limits and members of its sets
- * (issue 118), and the blocks.
+ * (issue 118), the blocks, and the rows of the lists inside a block or an experiment (issue 872).
  *
  * Each row has a key of its own from when it is first shown. The session carries the keys through
  * every change of the model (`SessionState.rowKeys`): after its own edits by what those edits did,
  * and after an undo or a redo by the same places read backwards or again. So a rename, or two
  * rows of one name, never confuse them. A write of a whole model (Reject, another client's) says
  * nothing of its rows, so there an id is followed only where one row has it.
+ *
+ * The rows of an inner list have no edit of their own (a removal writes the whole list), and some no
+ * name, so they are followed by what they hold (`matched`), one write at a time.
  */
 import type { Edit, Model } from "../api/types";
 import { components, pointer } from "./model";
@@ -30,6 +33,8 @@ export const UNKNOWN = -2;
 export type RowKeys = Record<List, readonly string[]> & {
   /** The key of each member of each set. */
   sets: Readonly<Record<string, readonly string[]>>;
+  /** The key of each row of each inner list, by the list's name (`insideBlock`, `SCENARIOS`). */
+  inside: Readonly<Record<string, readonly string[]>>;
   /** The keys of the rows that could not be followed. */
   lost: ReadonlySet<string>;
 };
@@ -38,8 +43,15 @@ export const NO_ROWS: RowKeys = {
   constraints: [],
   components: [],
   sets: {},
+  inside: {},
   lost: new Set(),
 };
+
+/** The name of the list at `path` (`/shifts`) of the block with the key `block`. */
+export const insideBlock = (block: string, path: string): string => `${block} ${path}`;
+/** The name of an experiment's scenarios. */
+export const scenariosIn = (experiment: string): string => `scenarios ${experiment}`;
+export const OBJECTIVES = "objectives";
 
 function listOf(model: Model | null, list: List): readonly unknown[] {
   // The blocks are those the canvas can read, as it draws them.
@@ -205,10 +217,102 @@ export function undone(places: Places, after: Model): Places {
   };
 }
 
+/** The lists inside the blocks and the experiments, by name; `blocks` are the blocks' keys. */
+function innerLists(model: Model | null, blocks: readonly string[]) {
+  const lists = record<readonly unknown[]>();
+  if (model === null) return lists;
+  const walk = (block: string, path: string[], value: unknown): void => {
+    if (typeof value !== "object" || value === null) return;
+    if (Array.isArray(value)) {
+      const isRows = path[0] === "states" || value.some((row) => typeof row === "object");
+      if (isRows) lists[insideBlock(block, pointer(path))] = value;
+      return;
+    }
+    for (const [key, held] of Object.entries(value)) walk(block, [...path, key], held);
+  };
+  components(model).forEach(({ params }, at) => {
+    walk(blocks[at] ?? "", [], params);
+  });
+  const { experiments, objectives } = model as Record<string, unknown>;
+  for (const one of Array.isArray(experiments) ? experiments : []) {
+    const [id, scenarios] = [idOf(one), own(one, "scenarios")];
+    if (typeof id === "string" && Array.isArray(scenarios)) lists[scenariosIn(id)] = scenarios;
+  }
+  if (Array.isArray(objectives)) lists[OBJECTIVES] = objectives;
+  return lists;
+}
+
+/**
+ * Where one write takes each row of an inner list, by what the rows hold. A row is known by its
+ * name, or by all it holds: first those at the start and at the end that are as they were, then each that
+ * is there once before and after, wherever it went. What is left between two of those was changed in
+ * its place where there are as many as before; else it has gone.
+ */
+export function matched(before: readonly unknown[], after: readonly unknown[]): number[] {
+  const marks = (rows: readonly unknown[]) =>
+    rows.map((row) => {
+      const id = idOf(row);
+      return typeof id === "string" ? id : JSON.stringify(row);
+    });
+  const [was, is] = [marks(before), marks(after)];
+  const places = was.map(() => GONE);
+  const from = is.map(() => GONE);
+  const pair = (old: number, now: number) => {
+    places[old] = now;
+    from[now] = old;
+  };
+  let start = 0;
+  while (start < was.length && start < is.length && was[start] === is[start]) {
+    pair(start, start);
+    start += 1;
+  }
+  let end = 0;
+  while (
+    end < was.length - start &&
+    end < is.length - start &&
+    was[was.length - 1 - end] === is[is.length - 1 - end]
+  ) {
+    end += 1;
+    pair(was.length - end, is.length - end);
+  }
+  const once = (all: readonly string[], mark: string) =>
+    all.indexOf(mark) === all.lastIndexOf(mark);
+  was.forEach((mark, old) => {
+    const now = is.indexOf(mark);
+    if (places[old] === GONE && now >= 0 && from[now] === GONE && once(was, mark) && once(is, mark))
+      pair(old, now);
+  });
+  // The rows left after each one that was followed, -1 being the start of the list.
+  const left = (ends: readonly number[]) => {
+    const gaps = new Map<number, number[]>();
+    let after = -1;
+    ends.forEach((other, at) => {
+      if (other === GONE) gaps.set(after, [...(gaps.get(after) ?? []), at]);
+      else after = at;
+    });
+    return gaps;
+  };
+  const fresh = left(from);
+  for (const [prior, olds] of left(places)) {
+    const news = fresh.get(prior < 0 ? prior : (places[prior] ?? GONE)) ?? [];
+    if (news.length === olds.length)
+      olds.forEach((old, at) => {
+        pair(old, news[at] ?? GONE);
+      });
+  }
+  return places;
+}
+
 let made = 0;
 
-/** The keys once the rows have gone to `places` in `after`; a row not there before gets a new one. */
-export function movedKeys(keys: RowKeys, places: Places, after: Model): RowKeys {
+/** The keys once the rows of `before` have gone to `places` in `after`; a row not there before gets a
+ * new one. */
+export function movedKeys(
+  keys: RowKeys,
+  places: Places,
+  after: Model,
+  before: Model | null,
+): RowKeys {
   const lost = new Set(keys.lost);
   const moved = (
     was: readonly string[],
@@ -228,12 +332,17 @@ export function movedKeys(keys: RowKeys, places: Places, after: Model): RowKeys 
     });
   };
   const of = (list: List) => moved(keys[list], places[list], listOf(after, list));
+  const blocks = of("components");
+  const inner = innerLists(before, keys.components);
   return {
     variables: of("variables"),
     constraints: of("constraints"),
-    components: of("components"),
+    components: blocks,
     sets: eachOf(setLists(after), (members, id) =>
       moved(own(keys.sets, id) ?? [], own(places.sets, id) ?? [], members),
+    ),
+    inside: eachOf(innerLists(after, blocks), (rows, list) =>
+      moved(own(keys.inside, list) ?? [], matched(own(inner, list) ?? [], rows), rows),
     ),
     lost,
   };

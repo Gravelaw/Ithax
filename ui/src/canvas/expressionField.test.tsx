@@ -17,7 +17,7 @@ const MODEL: Model = {
     { id: "infusion", type: "flow", params: { from: "bag", to: null, rate: "2 * bag" } },
   ],
 };
-const KEYS = movedKeys(NO_ROWS, rowPlaces(null, MODEL, null), MODEL);
+const KEYS = movedKeys(NO_ROWS, rowPlaces(null, MODEL, null), MODEL, null);
 const RATE: SettingDescription = { name: "rate", kind: "expression", required: true };
 const end = (name: string): SettingDescription => ({
   name,
@@ -50,6 +50,7 @@ function show(setting: SettingDescription, issues: Issue[] = []) {
           readOnly: false,
           actions: { edit, commit },
           rowKey: KEYS.components[2] ?? "",
+          rowKeys: KEYS,
         }}
         setting={setting}
         segments={[setting.name]}

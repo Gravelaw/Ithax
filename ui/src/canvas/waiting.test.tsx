@@ -45,7 +45,7 @@ async function open(model: Model) {
     </SettingsProvider>,
   );
   if (model.domain === "optimization") await screen.findByRole("heading", { name: /^Decisions/ });
-  else await drawn("till");
+  else await drawn(model.components?.[0]?.id ?? "");
   const outside = (change: (model: Model) => void) => {
     const next = structuredClone(service.model);
     change(next);
@@ -621,28 +621,134 @@ describe("a block's setting typed while another is saved (issue 872)", () => {
     expect(JSON.stringify(params(service.model, "desk"))).not.toContain("mean");
   });
 
-  it("goes to its own row when a later row is removed, and is told when an earlier one is", async () => {
+  /** The capacity of a shift, and those saved. */
+  const shift = (at: number) =>
+    within(screen.getByRole("group", { name: `Shift ${at}` })).getByRole("textbox", {
+      name: "Capacity",
+    });
+  const capacities = (model: Model) =>
+    ((params(model, "rota")?.shifts ?? []) as { capacity: number }[]).map(
+      ({ capacity }) => capacity,
+    );
+
+  it("goes to its own row when a row after it or before it is removed", async () => {
     const { fake, service, user } = await open(rota());
     fireEvent.click(await drawn("rota"));
-    const second = () =>
-      within(screen.getByRole("group", { name: "Shift 2" })).getByRole("textbox", {
-        name: "Capacity",
-      });
     await screen.findByRole("group", { name: "Shift 2" });
     let release = fake.holdWrites();
     await user.click(screen.getByRole("button", { name: "Remove shift 3" }));
-    await type(user, second(), "9");
+    await type(user, shift(2), "9");
     release();
-    await waitFor(() =>
-      expect(params(service.model, "rota")?.shifts).toEqual([{ capacity: 1 }, { capacity: 9 }]),
-    );
+    await waitFor(() => expect(capacities(service.model)).toEqual([1, 9]));
     await saved();
     release = fake.holdWrites();
     await user.click(screen.getByRole("button", { name: "Remove shift 1" }));
-    await type(user, second(), "7");
+    await type(user, shift(2), "7");
     release();
-    expect(await screen.findByText(/^Not saved: capacity of shift 2 of rota, "7"\./)).toBeVisible();
-    expect(params(service.model, "rota")?.shifts).toEqual([{ capacity: 9 }]);
+    await waitFor(() => expect(capacities(service.model)).toEqual([7]));
+    // The row that is removed takes no value, and one typed for it is told.
+    await saved();
+    release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove shift 1" }));
+    await type(user, shift(1), "5");
+    release();
+    expect(
+      await screen.findByText(/^Not saved: capacity of shift 1 of rota, "5"\. It was removed\./),
+    ).toBeVisible();
+    expect(capacities(service.model)).toEqual([]);
+  });
+
+  it("goes to its own row when it is still being typed as a row before it is removed", async () => {
+    const { fake, service, user } = await open(rota());
+    fireEvent.click(await drawn("rota"));
+    await screen.findByRole("group", { name: "Shift 2" });
+    let release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove shift 1" }));
+    await user.clear(shift(2));
+    await user.type(shift(2), "9");
+    release();
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Shift 3" })).toBeNull());
+    // The box moved up with its row, with the focus and what is typed in it.
+    expect(shift(1)).toHaveFocus();
+    expect(shift(1)).toHaveValue("9");
+    await user.tab();
+    await waitFor(() => expect(capacities(service.model)).toEqual([9, 3]));
+    await saved();
+    // Undo twice, the second time while another shift is typed in.
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(capacities(service.model)).toEqual([2, 3]));
+    await saved();
+    release = fake.holdWrites();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await user.clear(shift(1));
+    await user.type(shift(1), "77");
+    release();
+    await screen.findByRole("group", { name: "Shift 3" });
+    await user.tab();
+    await waitFor(() => expect(capacities(service.model)).toEqual([1, 77, 3]));
+  });
+
+  it("goes to its own state while a state before it is removed", async () => {
+    const people = {
+      id: "people",
+      type: "population",
+      params: { size: 100, states: ["s", "i", "r"], initial: { s: 90, i: 10 } },
+    };
+    const model = { ...coffeeShop(), domain: "agent", components: [people], connections: [] };
+    const { fake, service, user } = await open(model as unknown as Model);
+    fireEvent.click(await drawn("people"));
+    await screen.findByRole("textbox", { name: "How many start i" });
+    const release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove s" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
+    );
+    await user.clear(box("How many start i"));
+    await user.type(box("How many start i"), "55");
+    release();
+    await waitFor(() => expect(params(service.model, "people")?.states).toEqual(["i", "r"]));
+    await user.tab();
+    await waitFor(() => expect(params(service.model, "people")?.initial).toEqual({ i: 55 }));
+  });
+
+  it("is not saved in the row that a Reject puts in the place of its own", async () => {
+    const { fake, service, outside, user } = await open(rota());
+    outside((model) => {
+      const block = model.components?.find(({ id }) => id === "rota");
+      if (block) block.params = { shifts: [{ capacity: 2 }, { capacity: 3 }, { capacity: 4 }] };
+    });
+    fireEvent.click(await drawn("rota"));
+    await waitFor(() => expect(shift(1)).toHaveValue("2"));
+    const release = fake.holdWrites();
+    await user.click(
+      screen.getAllByRole("button", { name: /^Reject the change/ })[0] as HTMLElement,
+    );
+    await type(user, shift(1), "20");
+    release();
+    await waitFor(() => expect(capacities(service.model)).toEqual([1, 20, 3]));
+  });
+
+  it("takes its notice away when the id or the label is typed again and saved", async () => {
+    const { fake, outside, user } = await open(rota());
+    fireEvent.click(await drawn("desk"));
+    await screen.findByRole("textbox", { name: "Id" });
+    const release = fake.holdWrites();
+    await type(user, box("Mean"), "2");
+    await type(user, box("Label (optional)"), "Window");
+    await type(user, box("Id"), "wdw");
+    outside((model) => {
+      model.meta = { name: "Other" };
+    });
+    release();
+    expect(await screen.findByText(/^Not saved: Label of desk, "Window"/)).toBeVisible();
+    expect(screen.getByText(/^Not saved: Id of desk, "wdw"/)).toBeVisible();
+    await saved();
+    await type(user, box("Label (optional)"), "Window");
+    await saved();
+    await type(user, box("Id"), "wdw");
+    await waitFor(() => expect(screen.queryByText(/^Not saved: (Id|Label)/)).toBeNull());
   });
 
   it("is told no more once the value the model holds is typed in its field again", async () => {
@@ -668,6 +774,7 @@ describe("the notice a saved value answers", () => {
     variables: ["d1", "d2"],
     constraints: ["c1", "c2"],
     sets: {},
+    inside: {},
     lost: new Set(),
   };
   const cell = (keys: RowKeys, variables: number, constraints: number, typed: string): Commit => ({

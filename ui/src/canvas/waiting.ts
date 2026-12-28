@@ -62,7 +62,6 @@ export const OUTSIDE_WHY = "Another client changed the model. Make the change ag
 export const GONE_WHY = "It was removed.";
 export const LOST_WHY =
   "Another has the same name, so its place is not known. Make the change again.";
-export const MOVED_WHY = "Its list has changed since. Make the change again.";
 export const UNREAD_WHY = "The service's answer could not be read. Make the change again.";
 
 export function unsaved(field: FieldName, typed: string, why: string): Unsaved {
@@ -225,8 +224,8 @@ export interface TypedIn {
 export function blockCommit(
   block: { key: string; id: string },
   { place, name, typed, label }: TypedIn,
-  edits: (now: Component) => EditPlan,
-  refuses?: (now: Component, model: Model) => string | null,
+  edits: (now: Component, keys: RowKeys) => EditPlan,
+  refuses?: (now: Component, model: Model, keys: RowKeys) => string | null,
 ): Commit {
   const { key } = block;
   const blockIn = (model: Model, rowKeys: RowKeys) =>
@@ -236,27 +235,26 @@ export function blockCommit(
     typed,
     plan: (model, keys) => {
       const now = blockIn(model, keys);
-      return now === undefined ? null : editsWrite(label, edits(now))(model);
+      return now === undefined ? null : editsWrite(label, edits(now, keys))(model);
     },
     gone: (model, keys) => {
       const now = blockIn(model, keys);
       if (now === undefined) return keys.lost.has(key) ? LOST_WHY : GONE_WHY;
-      return refuses?.(now, model) ?? null;
+      return refuses?.(now, model, keys) ?? null;
     },
   };
 }
 
+/** The key of the row at `index` of the inner list `list`, or its place where the rows have none. */
+export const innerKey = (keys: RowKeys, list: string, index: number): string =>
+  own<readonly string[]>(keys.inside, list)?.[index] ?? String(index);
+
 /**
- * Where the item `index` of a list of names is now, `-1` where it has gone: by its name, or at
- * its place where the write before renamed it there.
+ * Where the row `index` of an inner list, as drawn with `drawn`, is by `now`: `-1` where it has gone
+ * (`rows.ts`; issue 872).
  */
-export function itemNow(drawn: readonly string[], index: number, now: readonly string[]): number {
-  const name = drawn[index] ?? "";
-  // Two may have one name until the service reports it: where nothing moved, it is the same one.
-  if (now.length === drawn.length && now[index] === name) return index;
-  const at = now.indexOf(name);
-  if (at >= 0) return at;
-  const there = now[index];
-  const isRenamed = now.length === drawn.length && there !== undefined && !drawn.includes(there);
-  return isRenamed ? index : -1;
+export function innerRow(drawn: RowKeys, list: string, index: number, now: RowKeys): number {
+  const key = own<readonly string[]>(drawn.inside, list)?.[index];
+  if (key === undefined) return index;
+  return own<readonly string[]>(now.inside, list)?.indexOf(key) ?? -1;
 }

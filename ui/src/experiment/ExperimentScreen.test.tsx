@@ -982,6 +982,68 @@ describe("the one-write rule and outside changes", () => {
     expect(service.model.experiments?.[0]?.scenarios).toEqual([{ id: "now", set: {} }]);
   });
 
+  it("keeps what is still being typed with its own scenario and constraint", async () => {
+    const model = coffeeShop();
+    model.parameters = { tills: { type: "number", value: 1 } };
+    Object.assign(model.experiments?.[0] ?? {}, {
+      scenarios: ["a", "b", "c"].map((id) => ({ id, set: { tills: 2 } })),
+    });
+    model.constraints = ["c1", "c2", "c3"].map((id) => ({
+      ...{ id, metric: "till.utilization", op: "<=", value: 1 },
+    }));
+    const { fake, service, toolbar, user } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    /** Presses `button`, types 9 in `field` before the answer, and leaves it after. */
+    const typeOver = async (button: string, field: string) => {
+      const release = fake.holdWrites();
+      await user.click(screen.getByRole("button", { name: button }));
+      await user.clear(box(field));
+      await user.type(box(field), "9");
+      const before = service.revision;
+      release();
+      await waitFor(() => expect(service.revision).toBeGreaterThan(before));
+      await settled(toolbar);
+      // A row that moved past another has left its box, which saved it.
+      if (document.activeElement === box(field)) await user.tab();
+      await waitFor(() => expect(service.revision).toBe(before + 2));
+      await settled(toolbar);
+    };
+    const tills = () =>
+      (
+        (service.model.experiments?.[0]?.scenarios ?? []) as {
+          id: string;
+          set: { tills: number };
+        }[]
+      ).map(({ id, set }) => `${id} ${set.tills}`);
+    await typeOver("Move a down", "tills in a");
+    expect(tills()).toEqual(["b 2", "a 9", "c 2"]);
+    await typeOver("Remove scenario b", "tills in c");
+    expect(tills()).toEqual(["a 9", "c 9"]);
+    await typeOver("Remove constraint c1", "Value of constraint c2");
+    expect(service.model.constraints).toMatchObject([
+      { id: "c2", value: 9 },
+      { id: "c3", value: 1 },
+    ]);
+  });
+
+  it("goes on saying why a name was refused while another change is saved", async () => {
+    const model = coffeeShop();
+    Object.assign(model.experiments?.[0] ?? {}, { scenarios: [{ id: "b", set: {} }] });
+    const { fake, toolbar, user } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    const release = fake.holdWrites();
+    await user.type(box("Seed"), "7{Enter}");
+    await user.clear(box("Name of scenario b"));
+    await user.type(box("Name of scenario b"), "faster till{Enter}");
+    release();
+    await settled(toolbar);
+    await user.click(screen.getByRole("button", { name: "Use faster_till" }));
+    await waitFor(() => expect(box("Name of scenario faster_till")).toBeVisible());
+    expect(screen.queryByRole("button", { name: "Use faster_till" })).toBeNull();
+  });
+
   it("reloads after another client's write, names it and lists the changes to review", async () => {
     const { fake, service, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });

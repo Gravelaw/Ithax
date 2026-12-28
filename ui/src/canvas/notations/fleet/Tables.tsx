@@ -377,7 +377,7 @@ function Vehicle({ ctx, part }: { ctx: FleetContext; part: Part }) {
         {ENDS.map((setting) => (
           <div key={setting.name} data-setting={setting.name}>
             <SettingField
-              ctx={{ model, component, issues, readOnly, actions, rowKey }}
+              ctx={{ model, component, issues, readOnly, actions, rowKey, rowKeys: ctx.rowKeys }}
               setting={setting}
               segments={[setting.name]}
             />

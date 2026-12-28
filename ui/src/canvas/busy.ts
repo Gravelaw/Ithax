@@ -7,6 +7,7 @@
  * change waits its turn (`waiting.ts`; issue 795).
  */
 import { createContext, useCallback, useContext, useState } from "react";
+import { NO_ROWS, type RowKeys } from "./rows";
 import type { FieldName } from "./waiting";
 
 export const BusyContext = createContext(false);
@@ -29,6 +30,9 @@ export const KeepingContext = createContext<Keeping>({
   lose: () => undefined,
   settle: () => undefined,
 });
+
+/** The key of each row shown (`rows.ts`), for the lists inside a block or an experiment. */
+export const RowKeysContext = createContext<RowKeys>(NO_ROWS);
 
 export function useBusy(): boolean {
   return useContext(BusyContext);
