@@ -166,7 +166,6 @@ export function experimentPointer(model: Model, id: string): string | null {
 export function typedValue(kind: FieldKind | "quantity-parameter", text: string): unknown {
   const trimmed = text.trim();
   if (kind === "quantity" || kind === "quantity-parameter") return trimmed;
-  if (/^-?[0-9]+$/.test(trimmed) && !Number.isSafeInteger(Number(trimmed))) return trimmed;
   return readNumber(trimmed);
 }
 

@@ -489,7 +489,9 @@ export function readNumber(text: string): unknown {
   const trimmed = text.trim();
   if (NUMBER.test(trimmed)) {
     const value = Number(trimmed);
-    if (Number.isFinite(value)) return value;
+    // A whole number that the browser would round (issue 873) is sent as typed, too.
+    const isRounded = /^-?[0-9]+$/.test(trimmed) && !Number.isSafeInteger(value);
+    if (Number.isFinite(value) && !isRounded) return value;
   }
   return text;
 }
