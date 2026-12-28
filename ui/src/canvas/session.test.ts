@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import renameCases from "../../../tests/fixtures/rename_cases.json";
 import type { Edit, Model } from "../api/types";
 import componentTypes from "../test/component-types.json";
-import { coffeeShop, ModelService, PID } from "../test/fakeModel";
+import { applyEdit, coffeeShop, ModelService, PID } from "../test/fakeModel";
 import { FakeService } from "../test/fakes";
 import { adopt, changesBetween, missingBlocks, type RenameTypes } from "./review";
 import { CanvasSession, clientsOf, MOVE_BURST_MS, RETRY_MS, VALIDATE_MS } from "./session";
@@ -624,6 +624,301 @@ describe("the review of an outside change (AKS-137)", () => {
     expect(session.getState().baseline).toBeNull();
   });
 
+  /** A write of `edits` by another client, whose event says what it `renames`. */
+  function outsideEdits(service: ModelService, edits: Edit[]) {
+    const renames = edits.flatMap((edit) => {
+      if (edit.edit !== "rename_component" && edit.edit !== "rename_parameter") return [];
+      const kind = edit.edit === "rename_component" ? "component" : "parameter";
+      return [{ kind, from: edit.id, to: edit.new_id } as const];
+    });
+    service.outsideWrite((model) => {
+      for (const edit of edits) expect(applyEdit(model, edit)).toBeNull();
+    });
+    return { type: "model", revision: service.revision, client: "mcp", renames } as const;
+  }
+  const RENAMED: Edit[] = [
+    { edit: "rename_component", id: "till", new_id: "counter" },
+    { edit: "set_setting", id: "counter", path: "/capacity", value: 5 },
+  ];
+
+  it("shows a rename told of with what else its write changed, and Reject undoes both (issue 507)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const before = session.getState().model;
+    fake.sockets[0]?.emit(outsideEdits(service, RENAMED));
+    await vi.advanceTimersByTimeAsync(0);
+    const [mark, ...others] = session.marks();
+    expect(others).toEqual([]);
+    expect(mark?.renamed).toEqual({ kind: "component", from: "till", to: "counter" });
+    // A second write composes with it.
+    const again: Edit[] = [{ edit: "rename_component", id: "counter", new_id: "desk" }];
+    fake.sockets[0]?.emit(outsideEdits(service, again));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
+    expect((await session.reject("rename:components:till"))?.kind).toBe("ok");
+    expect(changesBetween(before as Model, session.getState().model as Model)).toEqual([]);
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    expect(session.getState().baseline).toBeNull();
+    await session.undo();
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
+    session.stop();
+  });
+
+  it("goes by the comparison alone where a write was not announced (issue 506)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    outsideEdits(service, RENAMED);
+    fake.sockets[0]?.emit(outsideEdits(service, [label("exit", "Door")]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().some((item) => item.renamed)).toBe(false);
+    session.stop();
+  });
+
+  it("takes the renames of an event that comes after its change was read (issue 506)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const event = outsideEdits(service, RENAMED);
+    await write(session, [label("exit", "Door")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().some((item) => item.renamed)).toBe(false);
+    fake.sockets[0]?.emit(event);
+    fake.sockets[0]?.emit(event);
+    expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
+    session.stop();
+  });
+
+  it("takes a renamed parameter in with a change that uses it, and an undo marks it again (issue 508)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const uses = [
+      { edit: "set_parameter", id: "tills", type: "integer", value: 7 },
+      { edit: "set_setting", id: "till", path: "/capacity", value: { $param: "tills" } },
+    ] as Edit[];
+    expect((await write(session, uses))?.kind).toBe("ok");
+    const before = session.getState().model as Model;
+    const renamedTo: Edit = { edit: "rename_parameter", id: "tills", new_id: "counters" };
+    fake.sockets[0]?.emit(outsideEdits(service, [renamedTo]));
+    await vi.advanceTimersByTimeAsync(0);
+    const key = "rename:parameters:tills";
+    expect(session.marks().map((item) => item.key)).toEqual([key]);
+    expect((await write(session, [label("till", "Till")]))?.kind).toBe("ok");
+    expect(session.marks()).toEqual([]);
+    expect(session.getState().reviewNotice?.text).toBe(
+      "Your change uses the renamed parameter, so the rename tills → counters was accepted. To review it again, undo your change.",
+    );
+    await session.undo();
+    expect(session.marks().map((item) => item.key)).toEqual([key]);
+    expect((await session.reject(key))?.kind).toBe("ok");
+    expect(fake.requested("POST", EDITS).at(-1)?.body).toMatchObject({
+      edits: [{ edit: "rename_parameter", id: "counters", new_id: "tills" }],
+    });
+    expect(changesBetween(before, session.getState().model as Model)).toEqual([]);
+    session.stop();
+  });
+
+  const keys = (session: { marks(): { key: string }[] }) =>
+    session
+      .marks()
+      .map((one) => one.key)
+      .sort();
+
+  it("leaves what else changed in a renamed item marked when an own change takes the rename in (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const uses = [
+      { edit: "set_parameter", id: "tills", type: "integer", value: 7 },
+      { edit: "set_setting", id: "till", path: "/capacity", value: { $param: "tills" } },
+    ] as Edit[];
+    await write(session, uses);
+    const outside = [
+      { edit: "rename_parameter", id: "tills", new_id: "counters" },
+      { edit: "set_parameter", id: "counters", value: 4 },
+      { edit: "rename_component", id: "exit", new_id: "door" },
+      { edit: "set_label", id: "door", label: "Door" },
+    ] as Edit[];
+    fake.sockets[0]?.emit(outsideEdits(service, outside));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keys(session)).toEqual(["rename:components:exit", "rename:parameters:tills"]);
+    await write(session, [label("till", "Till")]);
+    await write(session, [{ edit: "disconnect", from: "till.out" }]);
+    expect(keys(session)).toEqual(["list:components:door", "map:parameters:counters"]);
+    expect((await session.reject("map:parameters:counters"))?.kind).toBe("ok");
+    expect(service.model.parameters?.counters).toMatchObject({ value: 7 });
+    session.stop();
+  });
+
+  it("refuses a Reject that would name a parameter by its old name (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const uses = [
+      { edit: "set_parameter", id: "tills", type: "integer", value: 7 },
+      { edit: "set_setting", id: "till", path: "/capacity", value: { $param: "tills" } },
+    ] as Edit[];
+    await write(session, uses);
+    const outside: Edit[] = [
+      { edit: "rename_parameter", id: "tills", new_id: "counters" },
+      label("till", "Other"),
+    ];
+    fake.sockets[0]?.emit(outsideEdits(service, outside));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await session.reject("list:components:till")).toBeNull();
+    expect(session.getState().reviewNotice?.text).toBe(
+      "This change names tills, which is now counters. Reject the rename of tills → counters first, or reject all.",
+    );
+    session.stop();
+  });
+
+  it("restores a rename that no edit can set back through its other renames (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const uses = [
+      { edit: "set_parameter", id: "tills", type: "integer", value: 7 },
+      { edit: "set_setting", id: "till", path: "/capacity", value: { $param: "tills" } },
+    ] as Edit[];
+    await write(session, uses);
+    const before = session.getState().model as Model;
+    const outside = [
+      { edit: "rename_component", id: "till", new_id: "counter" },
+      { edit: "rename_parameter", id: "tills", new_id: "counters" },
+      { edit: "set_ui", id: "counter", ui: { x: 1, y: 2 } },
+    ] as Edit[];
+    fake.sockets[0]?.emit(outsideEdits(service, outside));
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await session.reject("rename:components:till"))?.kind).toBe("ok");
+    const till = service.model.components?.find((one) => one.id === "till");
+    expect(till?.params?.capacity).toEqual({ $param: "counters" });
+    expect(keys(session)).toEqual(["rename:parameters:tills"]);
+    expect((await session.reject("rename:parameters:tills"))?.kind).toBe("ok");
+    expect(changesBetween(before, session.getState().model as Model)).toEqual([]);
+    session.stop();
+  });
+
+  it("joins no rename to one accepted before it (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const first: Edit[] = [
+      { edit: "rename_component", id: "till", new_id: "b" },
+      label("exit", "Door"),
+    ];
+    fake.sockets[0]?.emit(outsideEdits(service, first));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.accept("rename:components:till")).toBe(true);
+    const second: Edit[] = [
+      { edit: "rename_component", id: "b", new_id: "c" },
+      { edit: "set_setting", id: "c", path: "/capacity", value: 4 },
+    ];
+    fake.sockets[0]?.emit(outsideEdits(service, second));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keys(session)).toEqual(["list:components:exit", "rename:components:b"]);
+    session.stop();
+  });
+
+  it("keeps the renames told before a write whose event comes late (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    fake.sockets[0]?.emit(outsideEdits(service, RENAMED));
+    await vi.advanceTimersByTimeAsync(0);
+    const late = outsideEdits(service, [
+      { edit: "rename_component", id: "counter", new_id: "desk" },
+    ]);
+    const later = outsideEdits(service, [label("exit", "Door")]);
+    await write(session, [label("exit", "Way out")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().some((one) => one.renamed)).toBe(false);
+    fake.sockets[0]?.emit(later);
+    fake.sockets[0]?.emit(late);
+    expect(keys(session)).toEqual(["list:components:exit", "rename:components:till"]);
+    session.stop();
+  });
+
+  it("does not take another parameter's rename for a part of a block's (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    await write(session, [{ edit: "set_parameter", id: "crew", type: "integer", value: 7 }]);
+    const outside: Edit[] = [
+      { edit: "rename_component", id: "exit", new_id: "door" },
+      { edit: "rename_parameter", id: "crew", new_id: "staff" },
+    ];
+    fake.sockets[0]?.emit(outsideEdits(service, outside));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keys(session)).toEqual(["rename:components:exit", "rename:parameters:crew"]);
+    session.stop();
+  });
+
+  it("forgets a rename told of once the user decided on one of its names (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    await write(session, [
+      { edit: "set_parameter", id: "tills", type: "integer", value: 7 },
+      { edit: "set_parameter", id: "spare", type: "integer", value: 1 },
+    ]);
+    const outside: Edit[] = [
+      { edit: "rename_parameter", id: "tills", new_id: "q" },
+      { edit: "rename_parameter", id: "spare", new_id: "tills" },
+      label("exit", "Door"),
+    ];
+    fake.sockets[0]?.emit(outsideEdits(service, outside));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.accept("map:parameters:tills")).toBe(true);
+    const again: Edit[] = [{ edit: "rename_parameter", id: "tills", new_id: "z" }];
+    fake.sockets[0]?.emit(outsideEdits(service, again));
+    await vi.advanceTimersByTimeAsync(0);
+    const renames = session.marks().flatMap(({ renamed }) => renamed ?? []);
+    expect(renames).toEqual([{ kind: "parameter", from: "tills", to: "z" }]);
+    session.stop();
+  });
+
+  it("takes in an added parameter that an own change uses (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const added = [{ edit: "set_parameter", id: "extra", type: "integer", value: 7 }] as Edit[];
+    fake.sockets[0]?.emit(outsideEdits(service, added));
+    await vi.advanceTimersByTimeAsync(0);
+    const use = { edit: "set_setting", id: "till", path: "/capacity", value: { $param: "extra" } };
+    await write(session, [use as Edit]);
+    expect(session.marks()).toEqual([]);
+    expect(session.getState().reviewNotice?.text).toBe(
+      "Your change uses the added parameter extra, so its addition was accepted. To take it back, remove the parameter.",
+    );
+    session.stop();
+  });
+
+  it("takes a name removed, given again and renamed for no rename of the first (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    fake.sockets[0]?.emit(outsideEdits(service, [{ edit: "remove_component", id: "till" }]));
+    await vi.advanceTimersByTimeAsync(0);
+    const again = [
+      { edit: "add_component", id: "till", type: "sink", params: {} },
+      { edit: "rename_component", id: "till", new_id: "desk" },
+    ] as unknown as Edit[];
+    fake.sockets[0]?.emit(outsideEdits(service, again));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.marks().some(({ renamed }) => renamed)).toBe(false);
+    session.stop();
+  });
+
+  it("redoes a Reject all to a sound baseline after a rename was accepted between (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const outside: Edit[] = [
+      { edit: "rename_component", id: "exit", new_id: "d" },
+      label("d", "Door"),
+      { edit: "rename_component", id: "till", new_id: "a" },
+      label("a", "Desk"),
+    ];
+    fake.sockets[0]?.emit(outsideEdits(service, outside));
+    await vi.advanceTimersByTimeAsync(0);
+    await session.rejectAll();
+    await session.undo();
+    expect(session.accept("rename:components:exit")).toBe(true);
+    expect(keys(session)).toEqual(["rename:components:till"]);
+    await session.redo();
+    const { baseline } = session.getState();
+    expect(baseline === null ? [] : missingBlocks(baseline, TYPES)).toEqual([]);
+    session.stop();
+  });
+
   it("shows renames a to b to c as one rename of a to c, and Reject all restores a", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);
@@ -634,7 +929,7 @@ describe("the review of an outside change (AKS-137)", () => {
     // One mark (issue 263): the block's rename with the connections it changed.
     const [mark] = session.marks();
     expect(session.marks().map((item) => item.key)).toEqual(["rename:components:till"]);
-    expect(mark?.renamed).toEqual({ from: "till", to: "c" });
+    expect(mark?.renamed).toEqual({ kind: "component", from: "till", to: "c" });
     expect(mark?.parts).toHaveLength(5);
     await session.rejectAll();
     expect(service.model).toEqual(coffeeShop());

@@ -87,7 +87,7 @@ def test_the_fixtures_load_with_no_other_issues() -> None:
     assert codes(plan()) == []
 
 
-def test_there_are_nineteen_edit_kinds_in_spec_order() -> None:
+def test_there_are_twenty_edit_kinds_in_spec_order() -> None:
     assert EDIT_KINDS == (
         "add_component",
         "remove_component",
@@ -99,6 +99,7 @@ def test_there_are_nineteen_edit_kinds_in_spec_order() -> None:
         "set_parameter",
         "remove_parameter_field",
         "remove_parameter",
+        "rename_parameter",
         "set_experiment",
         "remove_experiment_field",
         "remove_experiment",
@@ -564,6 +565,44 @@ def test_remove_parameter_removes_an_unused_parameter() -> None:
 def test_remove_parameter_of_an_unknown_id_is_e180() -> None:
     issue = rejected(shop(), {"edit": "remove_parameter", "id": "speed"})
     assert "'speed'" in issue["message"]
+
+
+def test_rename_parameter_renames_it_in_its_place_and_wherever_it_is_named() -> None:
+    model = applied(
+        shop(),
+        {
+            "edit": "set_setting",
+            "id": "shifts",
+            "path": "/shifts/0/capacity",
+            "value": {"$param": "tills"},
+        },
+        {"edit": "rename_parameter", "id": "tills", "new_id": "counters"},
+    )
+    assert list(model["parameters"]) == ["counters", "spare"]
+    assert model["parameters"]["counters"] == shop()["parameters"]["tills"]
+    used = json.dumps(model["components"])
+    assert used.count('{"$param": "counters"}') == 2 and "tills" not in used
+    back = applied(model, {"edit": "rename_parameter", "id": "counters", "new_id": "tills"})
+    renamed = applied(shop(), {"edit": "rename_parameter", "id": "spare", "new_id": "extra"})
+    assert "tills" in back["parameters"] and "counters" not in json.dumps(back)
+    assert renamed["experiments"][0]["scenarios"][0]["set"] == {"extra": 3}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("speed", "pace", "The model has no parameter 'speed'."),
+        ("tills", "spare", "The model already has a parameter 'spare', so 'tills' cannot take"),
+    ],
+)
+def test_rename_parameter_that_cannot_be_made_is_e180(old: str, new: str, message: str) -> None:
+    issue = rejected(shop(), {"edit": "rename_parameter", "id": old, "new_id": new})
+    assert message in issue["message"]
+
+
+def test_rename_parameter_to_its_own_id_changes_nothing() -> None:
+    same = {"edit": "rename_parameter", "id": "tills", "new_id": "tills"}
+    assert applied(shop(), same) == shop()
 
 
 def test_remove_parameter_used_by_a_setting_is_e180() -> None:
@@ -1113,6 +1152,7 @@ EVERY_KIND: list[dict[str, Any]] = [
     {"edit": "set_parameter", "id": "tills", "value": 2},
     {"edit": "remove_parameter_field", "id": "tills", "field": "max"},
     {"edit": "remove_parameter", "id": "spare"},
+    {"edit": "rename_parameter", "id": "spare", "new_id": "extra"},
     {"edit": "set_experiment", "id": "base", "replications": 5},
     {"edit": "remove_experiment_field", "id": "base", "field": "replications"},
     {"edit": "remove_experiment", "id": "base"},

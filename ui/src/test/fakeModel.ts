@@ -78,7 +78,7 @@ function tokens(path: string): string[] {
     .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
 }
 
-function apply(model: Model, edit: Edit): string | null {
+export function applyEdit(model: Model, edit: Edit): string | null {
   model.components ??= [];
   model.connections ??= [];
   const all = model.components;
@@ -173,6 +173,28 @@ function apply(model: Model, edit: Edit): string | null {
         return `Parameter '${edit.id}' is still used.`;
       }
       if (model.parameters) delete model.parameters[edit.id];
+      return null;
+    }
+    case "rename_parameter": {
+      const { id, new_id: to } = edit;
+      if (!hasOwn(model.parameters, id)) return `There is no parameter '${id}'.`;
+      if (hasOwn(model.parameters, to)) return `A parameter '${to}' already exists.`;
+      const named = (held: unknown): unknown => {
+        if (Array.isArray(held)) return held.map(named);
+        if (typeof held !== "object" || held === null) return held;
+        if (JSON.stringify(held) === JSON.stringify({ $param: id })) return { $param: to };
+        return Object.fromEntries(Object.entries(held).map(([key, value]) => [key, named(value)]));
+      };
+      const renamed = (held: object) =>
+        Object.fromEntries(
+          Object.entries(held).map(([key, item]) => [key === id ? to : key, item]),
+        );
+      model.parameters = renamed(model.parameters ?? {}) as NonNullable<Model["parameters"]>;
+      for (const item of all) item.params = named(item.params) as typeof item.params;
+      for (const experiment of model.experiments ?? []) {
+        const scenarios = (experiment.scenarios ?? []) as { set: object }[];
+        for (const scenario of scenarios) scenario.set = renamed(scenario.set);
+      }
       return null;
     }
     case "set_ui": {
@@ -280,7 +302,7 @@ function apply(model: Model, edit: Edit): string | null {
 export function edited(model: Model, edits: readonly Edit[]): Model {
   const made = structuredClone(model);
   for (const edit of edits) {
-    const refused = apply(made, structuredClone(edit));
+    const refused = applyEdit(made, structuredClone(edit));
     if (refused !== null) throw new Error(refused);
   }
   // `apply` gives every model its lists of blocks and lines, which a plan has not.
@@ -387,7 +409,7 @@ export class ModelService {
     if (stale) return stale;
     const next = structuredClone(this.model);
     for (const [index, edit] of body.edits.entries()) {
-      const problem = apply(next, edit);
+      const problem = applyEdit(next, edit);
       if (problem !== null) return rejected(index, problem);
     }
     return this.saved(next);

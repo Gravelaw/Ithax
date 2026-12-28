@@ -20,9 +20,9 @@ rename in it goes through ``Batch``, which keeps its index right.
   ``scenarios``) is a new list, so it gets a new index.
 - What reads an experiment by its position (``position``) counts those still in the list.
 - The uses of the components and parameters (``Uses``) are indexed when an edit first renames
-  a component or removes a parameter. Every change to the model's JSON is made inside
-  ``changing``, or by a method here, so that the uses, and ``SchemaProblems`` for a batch that
-  is applied again, are counted as they change (#717).
+  a component or a parameter, or removes a parameter. Every change to the model's JSON is made
+  inside ``changing``, or by a method here, so that the uses, and ``SchemaProblems`` for a batch
+  that is applied again, are counted as they change (#717).
 
 The objects are told apart by identity: a model read from JSON holds no object twice.
 """
@@ -249,6 +249,34 @@ class _Connections(_Removals):
         self._remove(list(self._at.get(ident, {}).values()))
 
 
+class _KeyOrder:
+    """The order of an object's keys while some are renamed: a renamed key is put back in its
+    place by ``settle``, once for a batch, as making the object again takes its whole length."""
+
+    def __init__(self, held: dict[str, Any]) -> None:
+        self._held = held
+        self._places = {key: place for place, key in enumerate(held)}
+        self._next = len(held)
+
+    def entered(self, key: str) -> None:
+        self._places[key] = self._next
+        self._next += 1
+
+    def left(self, key: str) -> None:
+        del self._places[key]
+
+    def renamed(self, old: str, new: str) -> None:
+        self._places[new] = self._places.pop(old)
+
+    def items(self) -> list[tuple[str, Any]]:
+        return sorted(self._held.items(), key=lambda item: self._places[item[0]])
+
+    def settle(self) -> None:
+        items = self.items()
+        self._held.clear()
+        self._held.update(items)
+
+
 class Batch:
     """The model a batch of edits changes, and the indexes of its lists. ``problems`` are the
     schema's, counted as the edits change them."""
@@ -259,6 +287,7 @@ class Batch:
         self._uses: Uses | None = None
         self._by_id: dict[int, _ById] = {}  # by its list's identity; each keeps its list
         self._connections: _Connections | None = None
+        self._parameters: _KeyOrder | None = None
 
     def _ids(self, items: list[Any]) -> _ById:
         found = self._by_id.get(id(items))
@@ -358,6 +387,34 @@ class Batch:
         if isinstance(connections := self.model.get("connections"), list):
             self._ends(connections).rename_component(old, new)
 
+    def rename_parameter(self, old: str, new: str, types: Mapping[str, BlockType]) -> None:
+        """Gives the parameter ``old`` the id ``new``, which none has, wherever it is named."""
+        uses = self._used(types)
+        uses.rename_values(old, new)
+        for place in uses.places(old, "parameter"):
+            with self.changing(place.kind, place.item, *place.path):
+                place.rename(old, new)
+        parameters = self.model["parameters"]
+        if self._parameters is None:
+            self._parameters = _KeyOrder(parameters)
+        with (
+            self.changing(WHOLE, self.model, "parameters", old),
+            self.changing(WHOLE, self.model, "parameters", new),
+        ):
+            parameters[new] = parameters.pop(old)
+        self._parameters.renamed(old, new)
+
+    def add_parameter(self, ident: str) -> None:
+        """Makes the parameter ``ident``, which there is none of, with no fields yet."""
+        self.model["parameters"][ident] = {}
+        if self._parameters is not None:
+            self._parameters.entered(ident)
+
+    def remove_parameter(self, ident: str) -> None:
+        del self.model["parameters"][ident]
+        if self._parameters is not None:
+            self._parameters.left(ident)
+
     def drop_keys(self, ident: str, types: Mapping[str, BlockType]) -> None:
         """Takes the entry for the component ``ident`` out of each object setting keyed by
         components: a distance to a place goes with the place, as a connection does."""
@@ -392,6 +449,8 @@ class Batch:
             held.settle()
         if self._connections is not None:
             self._connections.settle()
+        if self._parameters is not None:
+            self._parameters.settle()
 
     def settle_list(self, items: object) -> None:
         """Takes what was removed out of ``items``, for a reader of it by position."""

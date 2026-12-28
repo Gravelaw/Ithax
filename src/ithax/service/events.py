@@ -7,8 +7,9 @@ thread (the routes that write the model run in FastAPI's thread pool, and the ru
 of AKS-112 in its own threads) and reach each listener's loop through
 ``call_soon_threadsafe``, in the order they were published. Three kinds are published:
 
-- ``model_written(pid, revision, client)``: ``{"type": "model", "revision", "client"}``,
-  on every write of the model (AKS-111);
+- ``model_written(pid, revision, client, renames)``: ``{"type": "model", "revision",
+  "client"}``, on every write of the model (AKS-111), with ``renames`` where its edits renamed
+  a component or a parameter (#506);
 - ``run_changed(pid, run_id, state)``: ``{"type": "run", "run_id", "state"}``, when a run
   is created (``queued``) and on every run state change (``ithax.service.run_service``,
   AKS-112);
@@ -36,7 +37,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-from collections.abc import Coroutine, Iterator, Mapping
+from collections.abc import Coroutine, Iterator, Mapping, Sequence
 from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -49,12 +50,15 @@ __all__ = [
     "Event",
     "Listener",
     "ProjectEvents",
+    "Rename",
     "attend",
     "forward",
     "until_closed",
 ]
 
 Event = Mapping[str, Any]
+#: ``{"kind": "component" | "parameter", "from", "to"}``.
+Rename = Mapping[str, str]
 
 #: The most events a listener's queue holds (spec 3 "Bounded queues and registries";
 #: proposed).
@@ -145,10 +149,16 @@ class ProjectEvents:
         for listener in listeners:
             listener.deliver(event)
 
-    def model_written(self, pid: str, revision: int, client: str | None) -> None:
+    def model_written(
+        self, pid: str, revision: int, client: str | None, renames: Sequence[Rename] = ()
+    ) -> None:
         """A write of the model of ``pid``, now at ``revision``, by ``client``; ``None``
-        for a save a replay finished, whose writer is not known (#71)."""
-        self.publish(pid, {"type": "model", "revision": revision, "client": client})
+        for a save a replay finished, whose writer is not known (#71). ``renames`` are those
+        that its edits made, in their order (#506)."""
+        event: dict[str, Any] = {"type": "model", "revision": revision, "client": client}
+        if renames:
+            event["renames"] = [dict(rename) for rename in renames]
+        self.publish(pid, event)
 
     def data_changed(self, pid: str, file: str, change: str, client: str) -> None:
         """A data file of ``pid``, ``file`` as stored, that ``client`` has ``imported``,

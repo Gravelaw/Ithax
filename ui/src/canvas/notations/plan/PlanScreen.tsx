@@ -105,8 +105,8 @@ export function PlanScreen({
     setAsked({ path });
   }, []);
   const marks = useMemo(
-    () => marksOf({ baseline: state.baseline, model, types: state.types }),
-    [state.baseline, model, state.types],
+    () => marksOf({ baseline: state.baseline, model, types: state.types, told: state.told }),
+    [state.baseline, model, state.types, state.told],
   );
   // A Learn lesson on this project: the step card, and the row its step highlights.
   const { learning } = useLessonFor(project.id);

@@ -251,14 +251,21 @@ function readUses(text: string): Use[] {
 
 /**
  * `text` with each use of the component `from` renamed `to`, spliced in at its position so
- * the rest stays as written; a text that does not parse is returned unchanged.
+ * the rest stays as written (or, with `parameter`, each `$from`); a text that does not parse
+ * is returned unchanged.
  */
-export function renamedExpression(text: string, from: string, to: string): string {
-  const names = readerOf(text)?.names ?? null;
-  if (names === null) return text;
-  const starts = names
+export function renamedExpression(
+  text: string,
+  from: string,
+  to: string,
+  parameter = false,
+): string {
+  const reader = readerOf(text);
+  if (reader === null) return text;
+  const skip = parameter ? 1 : 0; // A parameter's position is its `$`.
+  const starts = (parameter ? reader.params : reader.names)
     .filter((name) => name.id === from)
-    .map((name) => name.position)
+    .map((name) => name.position + skip)
     .sort((a, b) => a - b);
   let done = 0;
   let out = "";

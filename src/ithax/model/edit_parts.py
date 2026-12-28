@@ -12,13 +12,12 @@ parts and tells what counts of each.
 from __future__ import annotations
 
 import itertools
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from ithax.model.catalogue import BlockType
-from ithax.model.references import Reference, references
+from ithax.model.references import PARAM_KEY, Kind, Reference, references
 from ithax.model.schema import known_keys, problem_count
 from ithax.model.sd_expressions import renamed
 
@@ -108,13 +107,16 @@ class SchemaProblems:
 
 @dataclass
 class Place:
-    """What is at ``path`` in ``item``, an entry of the model's list ``kind``, and names a
-    component as ``how`` says (``Reference.how``), ``uses`` times (a list can repeat it)."""
+    """What is at ``path`` in ``item``, an entry of the model's list ``kind`` (``"scenarios"``:
+    of an experiment), and names a component, or a parameter where ``is_parameter``, as ``how``
+    says (``Reference.how``), ``uses`` times (a list can repeat it). Where a
+    parameter stands for a value, ``item`` is that value's object: a setting can hold many."""
 
     kind: str
     item: dict[str, Any]
     path: tuple[str, ...]
     how: str
+    is_parameter: bool = False
     uses: int = 0
 
     def rename(self, old: str, new: str) -> None:
@@ -127,7 +129,7 @@ class Place:
         if self.how == "metric":
             holder[key] = new + value[len(old) :]
         elif self.how == "expression":
-            holder[key] = renamed(value, old, new)
+            holder[key] = renamed(value, old, new, parameter=self.is_parameter)
         elif self.how == "item":
             holder[key] = [new if entry == old else entry for entry in value]
         elif self.how == "key":  # in its place among the keys; one that named nothing goes
@@ -144,25 +146,30 @@ class Place:
         del holder[name]
 
 
+def _object_at(document: dict[str, Any], path: Sequence[Segment]) -> dict[str, Any]:
+    """The object that ``document`` holds at ``path``."""
+    held: Any = document
+    for step in path:
+        held = held[int(step) if isinstance(held, list) else step]
+    found: dict[str, Any] = held
+    return found
+
+
 class Uses:
-    """The uses of a model's parameters, counted, and the places that name each component,
-    connections apart. Both are what ``references`` finds in the model as it stands: a change
-    takes out what its part held before it and enters what the part holds after."""
+    """The places in a model that name each parameter and each component, connections apart:
+    what ``references`` finds in the model as it stands. A change takes out what its part held
+    before it and enters what the part holds after."""
 
     def __init__(self, model: dict[str, Any], types: Mapping[str, BlockType]) -> None:
         self._types = types
-        self._parameters: Counter[str] = Counter()
-        # By the component's name, then by the identity of the entry and the path in it.
-        self._places: dict[str, dict[tuple[int, tuple[str, ...]], Place]] = {}
+        # By the kind and the name of what is named, then by the identity of the entry and the
+        # path in it.
+        self._places: dict[tuple[str, str], dict[tuple[int, tuple[str, ...]], Place]] = {}
         self.note(Change(model, (), model, 1))
 
     def note(self, change: Change) -> None:
         for use in references(change.part, self._types):
-            if use.kind == "parameter":
-                self._parameters[use.target] += change.sign
-                if not self._parameters[use.target]:
-                    del self._parameters[use.target]
-            elif use.how != "end":
+            if use.how != "end":
                 self._count(change, use)
 
     def _count(self, change: Change, use: Reference) -> None:
@@ -170,18 +177,40 @@ class Uses:
         # The part's lists hold one entry; the change's path says which.
         at = change.path[1] if len(change.path) > 1 else use.path[1]
         item = change.document[kind][int(at)]
-        path = tuple(map(str, use.path[2:4]))  # the metric, or the setting in ``params``
-        places = self._places.setdefault(use.target, {})
-        place = places.setdefault((id(item), path), Place(kind, item, path, use.how))
+        path = tuple(map(str, use.path[2:4]))  # the metric, the setting, a search's variables
+        if path[0] == "scenarios":
+            kind, path = path[0], ("set",)
+            at = change.path[3] if len(change.path) > 3 else use.path[3]
+            item = item[kind][int(at)]
+        elif use.how == "param":
+            depth = len(change.path)
+            item = _object_at(change.document, (*change.path[: len(use.path)], *use.path[depth:]))
+            path = (PARAM_KEY,)
+        named = (use.kind, use.target)
+        places = self._places.setdefault(named, {})
+        found = Place(kind, item, path, use.how, use.kind == "parameter")
+        place = places.setdefault((id(item), path), found)
         place.uses += change.sign
         if not place.uses:
             del places[id(item), path]
             if not places:
-                del self._places[use.target]
+                del self._places[named]
 
     def has(self, parameter: str) -> bool:
-        return parameter in self._parameters
+        return ("parameter", parameter) in self._places
 
-    def places(self, component: str) -> list[Place]:
-        """The places that name ``component`` now."""
-        return list(self._places.get(component, {}).values())
+    def rename_values(self, old: str, new: str) -> None:
+        """Writes ``new`` where the parameter ``old`` stands for a value, each found by itself: a
+        setting can hold very many. The schema reads no parameter's name in a setting, so its
+        count stays."""
+        held = self._places.get(("parameter", old), {})
+        for key, place in list(held.items()):
+            if place.how == "param":
+                place.item[PARAM_KEY] = new
+                self._places.setdefault(("parameter", new), {})[key] = held.pop(key)
+        if not held:
+            self._places.pop(("parameter", old), None)
+
+    def places(self, name: str, kind: Kind = "component") -> list[Place]:
+        """The places that name the component, or the parameter, ``name`` now."""
+        return list(self._places.get((kind, name), {}).values())

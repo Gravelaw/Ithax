@@ -35,6 +35,13 @@ from properties.profiles import examples
 Json = dict[str, Any]
 
 
+def rekey(holder: Json, old: str, new: str) -> None:
+    """The key ``old`` called ``new`` in its place; a ``new`` there before goes."""
+    entries = [(name, item) for name, item in holder.items() if name != new]
+    holder.clear()
+    holder.update((new if name == old else name, item) for name, item in entries)
+
+
 class Walks(Batch):
     """Every operation as a walk of the list, with nothing remembered between edits."""
 
@@ -101,11 +108,32 @@ class Walks(Batch):
             elif use.how in ("end", "metric"):
                 holder[last] = new + holder[last][len(old) :]
             elif use.how == "key":
-                entries = [(name, item) for name, item in holder.items() if name != new]
-                holder.clear()
-                holder.update((new if name == old else name, item) for name, item in entries)
+                rekey(holder, old, new)
             else:
                 holder[last] = new
+
+    def rename_parameter(self, old: str, new: str, types: Any) -> None:
+        uses = references(self.model, types)
+        for use in [use for use in uses if (use.kind, use.target) == ("parameter", old)]:
+            *above, last = use.path
+            holder: Any = self.model
+            for step in above:
+                holder = holder[step]
+            if use.how == "expression":
+                holder[last] = renamed(holder[last], old, new, parameter=True)
+            elif use.how == "param":
+                holder[last] = {"$param": new}
+            elif use.how == "key":
+                rekey(holder, old, new)
+            else:
+                holder[last] = new
+        rekey(self.model["parameters"], old, new)
+
+    def add_parameter(self, ident: str) -> None:
+        self.model["parameters"][ident] = {}
+
+    def remove_parameter(self, ident: str) -> None:
+        del self.model["parameters"][ident]
 
     def drop_keys(self, ident: str, types: Any) -> None:
         for use in list(references(self.model, types)):
@@ -298,6 +326,7 @@ EDITS: dict[str, st.SearchStrategy[Json]] = {
     ),
     "remove_parameter_field": _edit("remove_parameter_field", id=PARAMETERS, field=st.just("max")),
     "remove_parameter": _edit("remove_parameter", id=PARAMETERS),
+    "rename_parameter": _edit("rename_parameter", id=PARAMETERS, new_id=st.sampled_from("pqr")),
     "set_experiment": _edit("set_experiment", id=NAMES, seed=st.integers(0, 9))
     | _edit("set_experiment", id=NAMES, scenarios=often(SCENARIOS, NOT_OBJECTS))
     | _edit("set_experiment", id=NAMES, search=often(SEARCHES, NOT_OBJECTS)),
@@ -564,6 +593,13 @@ def _index_all(batch: Batch) -> None:
     batch._used(TYPES)
 
 
+def _held(model: Json, path: Sequence[str | int]) -> Any:
+    held: Any = model
+    for step in path:
+        held = held[step]
+    return held
+
+
 def contents(batch: Batch) -> Json:
     """The model as it stands, without what was removed, and what each index made says of it,
     with the entries of a list told by their positions."""
@@ -590,6 +626,8 @@ def contents(batch: Batch) -> Json:
     model = {
         key: standing(key, value) if key in lists else value for key, value in batch.model.items()
     }
+    if batch._parameters is not None:
+        model["parameters"] = dict(batch._parameters.items())
     if isinstance(model.get("experiments"), list):
         model["experiments"] = [
             {**entry, "scenarios": standing(f"scenarios of {n}", entry["scenarios"])}
@@ -603,9 +641,17 @@ def contents(batch: Batch) -> Json:
                 key: [at[id(held[order])] for order in sorted(held)] for key, held in index.items()
             }
     if (uses := batch._uses) is not None:
-        found["parameters"] = dict(uses._parameters)
+        # A parameter's object, by its place among all that the components hold.
+        values = [
+            use
+            for use in references(batch.model, TYPES)
+            if use.how == "param" and at.get(id(_held(batch.model, use.path[:2]))) is not None
+        ]
+        at.update({id(_held(batch.model, use.path)): n for n, use in enumerate(values)})
         found["places"] = {
-            name: sorted((p.kind, at[id(p.item)], p.path, p.how, p.uses) for p in held.values())
+            " ".join(name): sorted(
+                (p.kind, at[id(p.item)], p.path, p.how, p.uses) for p in held.values()
+            )
             for name, held in uses._places.items()
         }
     return {**found, "model": json.dumps(model)}

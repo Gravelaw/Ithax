@@ -304,6 +304,7 @@ export type Edit =
   /** Removes a parameter's `min` or `max` (issue 262) or `unit` (issue 530). */
   | { edit: "remove_parameter_field"; id: string; field: "min" | "max" | "unit" }
   | { edit: "remove_parameter"; id: string }
+  | { edit: "rename_parameter"; id: string; new_id: string }
   | { edit: "set_ui"; id: string; ui: Record<string, unknown> }
   | { edit: "set_label"; id: string; label: string | null }
   | { edit: "set_experiment"; id: string; [field: string]: unknown }
@@ -389,9 +390,16 @@ export interface SchemaBody {
   [key: string]: unknown;
 }
 
+/** What a write's edits renamed, in their order, on its `model` event (issue 506). */
+export interface Rename {
+  kind: "component" | "parameter";
+  from: string;
+  to: string;
+}
+
 /** The first and every later event of `GET /v1/projects/{pid}/events`. */
 export type ProjectEvent =
-  | { type: "model"; revision: number; client: string | null }
+  | { type: "model"; revision: number; client: string | null; renames?: Rename[] }
   | { type: "run"; run_id: string; state: string }
   /** A data file imported, removed or with its units changed (`change`: `imported`, `removed`,
    * `units`; issue 266): every screen reads the data again. */

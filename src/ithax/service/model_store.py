@@ -45,7 +45,7 @@ from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines, select_adapter
 from ithax.model.catalogue import BlockType
 from ithax.model.data import DataIndex, read_data_index
-from ithax.model.edits import apply_edits, check_edits, first_unstorable
+from ithax.model.edits import apply_edits, check_edits, first_unstorable, renames_of
 from ithax.model.issues import SCHEMA_CODES, Issue, issue_limit, pointer
 from ithax.model.loading import LoadResult, load_document, load_text
 from ithax.model.model import Model
@@ -59,7 +59,7 @@ from ithax.model.new_step import fit_new_step
 from ithax.model.schema import schema_pass
 from ithax.service.commit import CommitFailed, Overtaken, Planned, replace_in_order
 from ithax.service.errors import MALFORMED, PROJECT_FOLDER, ServiceError, malformed
-from ithax.service.events import ProjectEvents
+from ithax.service.events import ProjectEvents, Rename
 from ithax.service.lock_table import LockTable
 from ithax.service.projects_store import (
     MODEL_FILE,
@@ -495,8 +495,10 @@ class ModelStore:
         client: str,
         *,
         over: bool = False,
+        renames: Sequence[Rename] = (),
     ) -> int:
-        """Save the admitted model bytes ``data`` as the next revision. Unless ``over`` says
+        """Save the admitted model bytes ``data`` as the next revision, and tell the listeners,
+        with the ``renames`` it made. Unless ``over`` says
         the write is meant to replace whatever is there, the file is looked at once more just
         before the commit point, and a change by another program is kept (#811)."""
         revision = record.model_revision + 1
@@ -527,7 +529,7 @@ class ModelStore:
             ) from None
         self._seen[pid] = _Seen(revision, sha256(data), None)
         self._passed[pid] = sha256(data)
-        self.events.model_written(pid, revision, client)
+        self.events.model_written(pid, revision, client, renames)
         return revision
 
     def _as_seen(self, pid: str, folder: Path) -> bool:
@@ -646,7 +648,9 @@ class ModelStore:
                     hint=admitted.hint,
                 )
                 raise ServiceError(400, EDIT_REJECTED, issue.message, [issue])
-            revision = self._commit(pid, folder, record, admitted, client)
+            revision = self._commit(
+                pid, folder, record, admitted, client, renames=renames_of(edits)
+            )
         loaded = self._load(pid, None, outcome.model)
         self._keep(pid, admitted, loaded)
         return Written(outcome.model, revision, loaded.result.issues)

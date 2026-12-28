@@ -519,6 +519,11 @@ def _parameter_removed(model: Json) -> None:
     assert list(model["parameters"]) == ["tills"]
 
 
+def _parameter_renamed(model: Json) -> None:
+    assert list(model["parameters"]) == ["counters", "spare"]
+    assert '"$param": "counters"' in json.dumps(model["components"])
+
+
 def _experiment(model: Json) -> None:
     assert model["experiments"][1] == {
         "id": "long",
@@ -596,6 +601,11 @@ APPLIED: list[tuple[str, list[Json], Check]] = [
             {"edit": "remove_parameter", "id": "spare"},
         ],
         _parameter_removed,
+    ),
+    (
+        "rename_parameter",
+        [{"edit": "rename_parameter", "id": "tills", "new_id": "counters"}],
+        _parameter_renamed,
     ),
     ("set_experiment", [{"edit": "set_experiment", "id": "long", "length": "40 h"}], _experiment),
     (
@@ -777,6 +787,10 @@ REJECTED: list[tuple[str, list[Json]]] = [
     ),
     ("remove_parameter: unknown", [{"edit": "remove_parameter", "id": "speed"}]),
     ("remove_parameter: referenced", [{"edit": "remove_parameter", "id": "tills"}]),
+    (
+        "rename_parameter: duplicate id",
+        [{"edit": "rename_parameter", "id": "tills", "new_id": "spare"}],
+    ),
     ("set_experiment: schema", [{"edit": "set_experiment", "id": "base", "scenarios": 3}]),
     ("remove_experiment: unknown", [{"edit": "remove_experiment", "id": "long"}]),
     (

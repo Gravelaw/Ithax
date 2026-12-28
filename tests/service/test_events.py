@@ -98,6 +98,27 @@ def test_a_listener_gets_the_revision_then_one_event_per_write(client: TestClien
         assert socket.receive_json() == {"type": "model", "revision": 3, "client": "mcp"}
 
 
+def test_an_event_says_what_the_write_renamed(client: TestClient) -> None:
+    pid = new_project(client)
+    add = {"edit": "add_component", "type": "sink", "params": {}}
+    parameter = {"edit": "set_parameter", "id": "p", "value": 1, "type": "integer"}
+    made = {"edits": [{**add, "id": "a"}, {**add, "id": "b"}, parameter]}
+    path = f"/v1/projects/{pid}/model/edits"
+    assert client.post(path, json=made).status_code == 200
+    names = [("component", "a", "c"), ("component", "b", "a"), ("parameter", "p", "q")]
+    edits = [{"edit": f"rename_{kind}", "id": old, "new_id": new} for kind, old, new in names]
+    same = {"edit": "rename_component", "id": "a", "new_id": "a"}
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_json({"token": TOKEN})
+        socket.receive_json()
+        assert client.post(path, json={"edits": [*edits, same]}).status_code == 200
+        assert socket.receive_json()["renames"] == [
+            {"kind": kind, "from": old, "to": new} for kind, old, new in names
+        ]
+        assert client.post(path, json={"edits": [same]}).status_code == 200
+        assert "renames" not in socket.receive_json()
+
+
 def test_a_refused_write_sends_no_event(client: TestClient) -> None:
     pid = new_project(client)
     with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:

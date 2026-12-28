@@ -14,7 +14,8 @@ To record after an intended, compatible change (new fields only), or for a new r
 a recorded line may be added, never removed or changed, without a new API version and an
 owner decision record.
 
-Not recorded: the WebSocket event streams, ``GET /v1/ui/{path}`` and the project export
+Of the WebSocket streams, the project's ``model`` event is recorded (#506). Not recorded: the
+other events, ``GET /v1/ui/{path}`` and the project export
 (not JSON), and the data upload, fit and delete and the run cancel routes (they need their
 own scenarios).
 """
@@ -123,6 +124,16 @@ def responses(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Js
         )
         pid = project["id"]
         ok("put-model", client.put(f"/v1/projects/{pid}/model", content=json.dumps(model)))
+        # What a write renamed is told with it (#506): any other `model` event has the rest.
+        with client.websocket_connect(
+            f"{BASE_URL.replace('http', 'ws')}/v1/projects/{pid}/events"
+        ) as socket:
+            socket.send_json({"token": TOKEN})
+            socket.receive_json()
+            rename = {"edit": "rename_component", "id": "till", "new_id": "counter"}
+            back = {**rename, "id": "counter", "new_id": "till"}
+            client.post(f"/v1/projects/{pid}/model/edits", json={"edits": [rename, back]})
+            bodies["event-model"] = socket.receive_json()
         # After a save, so the list records `edited` as a project once edited has it (#265).
         ok("get-projects", client.get("/v1/projects"))
         ok("get-model", client.get(f"/v1/projects/{pid}/model"))
