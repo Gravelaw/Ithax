@@ -3,6 +3,7 @@ hours. A server or pool has all its units inside them and none outside, as with 
 source's interarrival time stands still while it is closed. Times are worked out by hand."""
 
 import math
+import random
 from fractions import Fraction
 from typing import Any
 
@@ -185,6 +186,69 @@ def test_the_units_are_there_when_the_source_opens_with_them(
     metrics = metrics_of_model(make_model(components, LINE, length=length, format_version="0.23"))
     assert metrics["arrivals.created"] >= 1000.0
     assert metrics["arrivals.discarded"] == 0.0
+
+
+def discarded(make_model: ModelMaker, start: float, end: float, period: float) -> list[float]:
+    """What a source makes and loses in 30 periods, where nobody waits and seven items are due
+    in each opening, the first as it opens."""
+    hours = [{"start": f"{start} s", "end": f"{end} s"}]
+    params = {"targets": ["arrivals", "till"], "period": f"{period} s", "hours": hours}
+    components = line(
+        {"type": "opening_hours", "params": params},
+        capacity=50,
+        queue_capacity=0,
+        service=constant("1 s"),
+    )
+    components[0]["params"] = {"interarrival": constant(f"{(end - start) / 7} s")}
+    length = f"{30 * period} s"
+    metrics = metrics_of_model(make_model(components, LINE, length=length, format_version="0.23"))
+    return [metrics["arrivals.created"], metrics["arrivals.discarded"]]
+
+
+def test_an_opening_at_a_fraction_of_a_second_turns_nobody_away(make_model: ModelMaker) -> None:
+    """The source reached some openings one float before the server did (#1117)."""
+    assert discarded(make_model, 32551.2, 52551.6, 86400.0) == [210.0, 0.0]
+    draw = random.Random(1117)
+    for _ in range(60):
+        start = draw.randrange(1, 400_000) / 10
+        end = start + draw.randrange(1_000, 400_000) / 10
+        assert discarded(make_model, start, end, 86400.0)[1] == 0.0, (start, end)
+        period = 86400 + draw.randrange(1, 100) / 10
+        assert discarded(make_model, start, end, period)[1] == 0.0, (start, end, period)
+
+
+@pytest.mark.parametrize("kind", ["schedule", "opening_hours"])
+@pytest.mark.parametrize(
+    ("hours", "first", "every_s", "served"),
+    [
+        ([(0.0, 9470.7), (47203.9, 70000.0)], 403.9, 1800.0, 19),
+        ([(24931.7, 62370.9)], 270.9, 300.0, 124),
+    ],
+)
+def test_a_change_of_units_keeps_its_place_among_what_is_due_with_it(
+    make_model: ModelMaker,
+    kind: str,
+    hours: list[tuple[float, float]],
+    first: float,
+    every_s: float,
+    served: int,
+) -> None:
+    """The server opens (then closes) as an item comes, and waited for that time longer than the
+    item did, so it goes first, as in whole seconds (review of #1121)."""
+    spans: list[dict[str, Any]] = [{"start": f"{a} s", "end": f"{b} s"} for a, b in hours]
+    params: dict[str, Any] = {"targets": ["till"], "hours": spans}
+    if kind == "schedule":
+        shifts = [{**span, "capacity": 1} for span in spans]
+        params = {"target": "till", "period": "86400 s", "shifts": shifts}
+    components = line(
+        {"type": kind, "params": params}, capacity=1, queue_capacity=0, service=constant("1 s")
+    )
+    components[0]["params"] = {
+        "interarrival": constant(f"{every_s} s"),
+        "first_arrival": f"{first} s",
+    }
+    model = make_model(components, LINE, length="86400 s", format_version="0.23")
+    assert metrics_of_model(model)["exit.count"] == served
 
 
 def test_an_infinite_draw_ends_the_source(make_model: ModelMaker) -> None:

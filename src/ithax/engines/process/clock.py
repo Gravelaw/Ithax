@@ -12,9 +12,12 @@ process engine takes its delay from here; ``tests/test_conventions.py`` finds a 
 that subtracts ``now``.
 """
 
+import heapq
 import math
 import struct
 from fractions import Fraction
+
+import simpy
 
 
 def exact(value: float | Fraction) -> Fraction:
@@ -54,6 +57,18 @@ def delay_until(now: float, end: float) -> float:
         else:
             high = middle
     return _float(low)
+
+
+def event_at(env: simpy.Environment, due: float) -> simpy.Event:
+    """An event at ``due`` itself, or now when that has passed: for blocks that wait for one
+    time from different times before it, such as a source and a server that open together
+    (#1117). A timeout can fall one float short of ``due``, and a second one from there would
+    come after the others due then, so this event takes its time and its place in the queue
+    as the wait begins, as a ``simpy.Timeout`` does."""
+    event = simpy.Event(env)
+    event._ok, event._value = True, None
+    heapq.heappush(env._queue, (max(env.now, due), simpy.events.NORMAL, next(env._eid), event))
+    return event
 
 
 def _bits(value: float) -> int:
