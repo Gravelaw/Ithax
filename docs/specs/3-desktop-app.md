@@ -415,7 +415,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `POST /v1/runs/{rid}/cancel` |  | New state |
 | `GET /v1/runs/{rid}/events` | WebSocket | Stream of progress events |
 | `GET /v1/runs/{rid}/model` |  | `{model}`: the model file as the run read it, in any state of the run; 404 with E185 when it cannot be read |
-| `GET /v1/runs/{rid}/summary` |  | `summary.json`, its findings and the issues of the finding thresholds |
+| `GET /v1/runs/{rid}/summary` | Query `values` (`true`, the default, or `false`) | `summary.json`, its findings and the issues of the finding thresholds; with `values=false` without the values of a plan's decisions and limits |
 | `GET /v1/runs/{rid}/tables/{name}` | `?format=json` or `csv`; `scenario`, `replication`, `metric`, `points`, `offset`, `limit` | Table rows, all of them or the part asked for; `{name}` is `replications`, `timeseries` or `convergence` (spec 1); unknown names return 404 |
 
 Notes on the rows:
@@ -594,6 +594,7 @@ Notes on the rows:
 - `POST .../cancel`: a `queued` run moves to `cancelled` at once; for a `running` run the cancel is accepted and the run stays `running` until its worker stops (spec 1 "Cancel"), a repeat being accepted the same way; the response is the run.
   A run that has ended is 409 with E188 (AKS-112, owner to confirm).
 - `GET .../summary`: `{summary, findings, issues, model_changed}`: `summary` as `summary.json` holds it; `findings` the findings of spec 4 "Finding rules" (`ithax.findings.find`), each `{rule, severity, component, scenario, text, evidence}`, in the rules' fixed order, made at the request from the run folder's `summary.json` and `model.json` (the model that ran, never the project's current model, which may have changed since) at the thresholds of "Service rules", Finding thresholds; and `issues` the W220 issues of reading those thresholds, usually empty (AKS-135).
+  With `values=false` every field stays, but `variables` and `constraints` of `summary`, those of its `trade_off` and of each plan of its `front`, and `variables` and `tight` of an `optimization_result` finding's `evidence`, are empty: they are megabytes for a large plan, and the Model screen's card shows none of them (#1120).
   The service keeps the findings of the last 4 runs asked for, while their files hold 16 MiB at most together, and makes them again when a file of the run or a threshold has changed (#1107).
   `model_changed` is whether the project's `model.json` now differs from the run's in what the run read (#592): not where a component is drawn, a label or a description, the model's `meta` and `format_version`, `run.target`, or an experiment other than the run's; `null` where it cannot be told, as for a chain's member.
   A data file imported again under the same name is not looked at.
@@ -809,7 +810,7 @@ Each notation has its own rule below.
   "Hide the run" takes the card and the marks away until "Show the last run" or until the Canvas is opened again, and "See all results" opens Results.
   A chain has the answer of its last model, by that model's name; a run of another of its models is never given as the answer.
   The card says only what a finding or a warning says; it offers a next step only where a finding names the setting to change, which none does yet.
-  A plan, a fleet and the outline ask for it once the model has been checked, so that a large plan opens without waiting for its last run (#1107).
+  A plan, a fleet and the outline ask for it once the model has been checked, so that a large plan opens without waiting for its last run (#1107); where the check took long, once the model has then rested for a while, so that the first edit does not wait either (#1120).
   When the model has changed since (`model_changed`, asked again after each change), the marks are muted, the "Bottleneck" chip is dashed, and the card and each block say so.
   Nothing of it is in the model file.
 - **Add.** Dragging an item from the palette adds it with a generated id, such as `server_2`, and default settings.

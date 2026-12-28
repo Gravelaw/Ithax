@@ -195,6 +195,12 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Two parts, each with half of the end-to-end tests: all of them on one slow machine took the
+    # job past its limit (run 52231421271). The first also checks and builds.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     defaults:
       run:
         working-directory: ui
@@ -219,10 +225,12 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
-      - run: npm run check
+      - if: matrix.part == 1
+        run: npm run check
       - run: npm run build
       # The package job takes this build instead of making its own (#575).
-      - uses: actions/upload-artifact@v4
+      - if: matrix.part == 1
+        uses: actions/upload-artifact@v4
         with:
           name: ui-dist
           path: ui/dist/
@@ -238,13 +246,13 @@ jobs:
       # trace in test-results/, uploaded below: a failure that does not repeat still shows its
       # cause (#516). Three workers: each test starts its own service on its own port, in its
       # own folders (e2e/service.ts; #575).
-      - run: npm run e2e -- --trace retain-on-failure --workers=3
+      - run: npm run e2e -- --trace retain-on-failure --workers=3 --shard=${{ matrix.part }}/2
         env:
           ITHAX_PYTHON: python
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-failures
+          name: e2e-failures-${{ matrix.part }}
           path: ui/test-results/
           if-no-files-found: ignore
           retention-days: 7

@@ -302,6 +302,25 @@ class _MemberTarget:
         return self._reuse_record(model_file, experiment_id)
 
 
+#: What a plan's summary and its finding hold for each decision or limit.
+_OF_EACH_PART = ("variables", "constraints", "tight")
+
+
+def _without_values(held: Mapping[str, Any]) -> dict[str, Any]:
+    """``held``, a plan's summary or its finding's evidence, with what it holds for each
+    decision and limit empty, in each plan of a trade-off too. Its fields stay, as a reader of
+    ``/v1`` may count on them."""
+    short = {
+        name: type(value)() if name in _OF_EACH_PART and isinstance(value, dict | list) else value
+        for name, value in held.items()
+    }
+    if isinstance(trade_off := short.get("trade_off"), dict):
+        short["trade_off"] = _without_values(trade_off)
+    if isinstance(front := short.get("front"), list):
+        short["front"] = [_without_values(at) if isinstance(at, dict) else at for at in front]
+    return short
+
+
 class RunService:
     """The runs of the registered projects."""
 
@@ -850,11 +869,12 @@ class RunService:
         found = key_measure(self.templates_dir, tid, model)
         return None if found is None else KeyMeasure(*found)
 
-    def summary(self, rid: str) -> dict[str, Any]:
+    def summary(self, rid: str, *, values: bool = True) -> dict[str, Any]:
         """``{summary, findings, issues, model_changed}`` of run ``rid``: ``summary.json``, the
         findings of ``ithax.findings`` for it and the model that ran, at the thresholds of
         ``settings.json`` read now, the W220 issues of reading them (AKS-135), and whether the
-        project's model has changed since (``ithax.service.model_changed``; #592)."""
+        project's model has changed since (``ithax.service.model_changed``; #592). Without
+        ``values`` it holds none of a plan's decisions and limits (#1120)."""
         folder, manifest = self._done(rid)
         settings = read_finding_settings(self.config_dir)
         summary, findings = self._recent.of(
@@ -863,6 +883,14 @@ class RunService:
             settings.thresholds,
             make=lambda: self._found(rid, folder, manifest, settings.thresholds),
         )
+        if not values:
+            summary = _without_values(summary)
+            findings = [
+                {**item, "evidence": _without_values(item["evidence"])}
+                if item["rule"] == "optimization_result"
+                else item
+                for item in findings
+            ]
         return {
             "summary": summary,
             "findings": findings,

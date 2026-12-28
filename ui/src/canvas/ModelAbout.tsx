@@ -88,7 +88,7 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
         return;
       }
       const before = latest.current;
-      const summary = await client.getSummary(answersOf(run));
+      const summary = await client.getSummary(answersOf(run), { values: false });
       if (!open) return;
       // An edit saved meanwhile is asked about below.
       if (summary.kind === "ok") {
@@ -109,7 +109,7 @@ export function useLastDone(client: ApiClient, pid: string, revision = 0): LastD
     let open = true;
     let timer = 0;
     const ask = async (triesLeft: number) => {
-      const summary = await client.getSummary(run);
+      const summary = await client.getSummary(run, { values: false });
       if (!open) return;
       if (summary.kind !== "ok") {
         if (triesLeft > 0) timer = window.setTimeout(ask, ASK_AGAIN_MS, triesLeft - 1);

@@ -98,9 +98,10 @@ def get_run_model(rid: str, state: State) -> dict[str, Any]:
 
 
 @router.get("/runs/{rid}/summary")
-def get_summary(rid: str, state: State) -> dict[str, Any]:
-    """``summary.json``, its findings and the issues of the finding thresholds."""
-    return state.runs.summary(rid)
+def get_summary(rid: str, state: State, values: bool = True) -> dict[str, Any]:
+    """``summary.json``, its findings and the issues of the finding thresholds; with
+    ``values=false`` without the values of a plan's decisions and limits."""
+    return state.runs.summary(rid, values=values)
 
 
 @router.get("/runs/{rid}/tables/{name}", response_model=None)
