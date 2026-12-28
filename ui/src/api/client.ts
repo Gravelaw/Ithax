@@ -27,6 +27,7 @@ import type {
   ErrorBody,
   ExportContents,
   FileColumns,
+  FirstRows,
   FitBody,
   ImportedFile,
   Issue,
@@ -455,6 +456,14 @@ export class ApiClient {
     return this.request(
       "DELETE",
       `/v1/projects/${encodeURIComponent(pid)}/data/${encodeURIComponent(name)}`,
+    );
+  }
+
+  /** `GET .../data/{file}/preview`: the first rows of an imported file (issue 888). */
+  previewData(pid: string, name: string): Promise<ApiResult<FirstRows>> {
+    return this.request(
+      "GET",
+      `/v1/projects/${encodeURIComponent(pid)}/data/${encodeURIComponent(name)}/preview`,
     );
   }
 

@@ -11,6 +11,8 @@
   changed without importing again (#261); the file as listed;
 - ``DELETE /v1/projects/{pid}/data/{file}``: removes the file and its index entry; the
   files that remain;
+- ``GET /v1/projects/{pid}/data/{file}/preview``: ``{file, preview}``, the first records again
+  (#888);
 - ``POST /v1/projects/{pid}/data/{file}/fit``: ``{column}``; the candidate distributions.
 
 The work is ``ithax.service.data_store``'s; this module is the HTTP side, including the
@@ -225,6 +227,12 @@ async def import_data(pid: str, request: Request, state: State) -> dict[str, Any
 def list_data(pid: str, state: State) -> list[dict[str, Any]]:
     """The imported files and their columns."""
     return state.data.files(pid)
+
+
+@router.get("/{pid}/data/{file}/preview")
+def preview_data(pid: str, file: str, state: State) -> dict[str, Any]:
+    """The first records of an imported file, as its import gave them."""
+    return state.data.preview(pid, file)
 
 
 @router.delete("/{pid}/data/{file}")

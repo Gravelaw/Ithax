@@ -51,6 +51,7 @@ from ithax.model.data import (
     new_entry,
     read_column,
     read_data_index,
+    table_of,
     time_units,
 )
 from ithax.model.data_files import (
@@ -253,6 +254,27 @@ def _sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _changed(name: str, hint: str) -> ServiceError:
+    """E189 for a file that is not the one that was imported."""
+    message = f"The file '{name}' is missing or has changed since it was imported."
+    return _unusable("/file", message, hint)
+
+
+def _unchanged(entry: DataFile, stored: bytes | None, changed: ServiceError) -> bytes:
+    """``stored``, or ``changed`` raised when they are not the bytes ``entry`` lists."""
+    if stored is None or hashlib.sha256(stored).hexdigest() != entry.sha256:
+        raise changed
+    return stored
+
+
+def _file_problem(problem: ColumnProblem, changed: ServiceError) -> ServiceError:
+    """The refusal of a file listed as imported that is not read now."""
+    if problem.kind == "unreadable":  # the bytes read as imported: a changed reader
+        return changed
+    # The reader, not the file (#561, #655), or options that the index should not hold.
+    return _unusable("/file", _sentence(problem.message), problem.hint)
+
+
 class DataStore:
     """The data files of the registered projects, through the model store's projects and
     write locks."""
@@ -418,10 +440,10 @@ class DataStore:
             self.models.events.data_changed(pid, changed.name, "units", client)
             return changed.as_dict()
 
-    # --- fitting -----------------------------------------------------------------------
+    # --- reading a file again ------------------------------------------------------------
 
-    def fit(self, pid: str, name: str, column: str) -> dict[str, Any]:
-        """The candidates fitted to column ``column`` of file ``name``."""
+    def _stored(self, pid: str, name: str) -> tuple[DataFile, bytes | None]:
+        """The entry of the file ``name`` and its bytes; ``None`` when they cannot be read."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
             current, entry = self._entry(folder, name)
@@ -430,6 +452,22 @@ class DataStore:
                 raw = None if path is None else path.read_bytes()
             except OSError:
                 raw = None
+        return entry, raw
+
+    def preview(self, pid: str, name: str) -> dict[str, Any]:
+        """The first records of the file ``name``, as its import's answer gave them (#888)."""
+        entry, stored = self._stored(pid, name)
+        changed = _changed(name, "Import the file again to see its first rows.")
+        table = table_of(entry, _unchanged(entry, stored, changed))
+        if isinstance(table, ColumnProblem):
+            raise _file_problem(table, changed)
+        return {"file": entry.name, "preview": [list(row) for row in table.preview]}
+
+    # --- fitting -----------------------------------------------------------------------
+
+    def fit(self, pid: str, name: str, column: str) -> dict[str, Any]:
+        """The candidates fitted to column ``column`` of file ``name``."""
+        entry, stored = self._stored(pid, name)
         declared = entry.column(column)
         if declared is None:
             raise _bad(
@@ -445,19 +483,11 @@ class DataStore:
                 "fitted to it.",
                 "Choose a column of numbers.",
             )
-        changed = _unusable(
-            "/file",
-            f"The file '{name}' is missing or has changed since it was imported.",
-            "Import the file again, then fit the column.",
-        )
-        if raw is None or hashlib.sha256(raw).hexdigest() != entry.sha256:
-            raise changed
-        values = read_column(entry, raw, column)
+        changed = _changed(name, "Import the file again, then fit the column.")
+        values = read_column(entry, _unchanged(entry, stored, changed), column)
         if isinstance(values, ColumnProblem):  # one reader for every caller (#484)
-            if values.kind == "unreadable":  # the bytes read as imported: a changed reader
-                raise changed
-            if values.kind in ("stopped", "busy"):  # the reader, not the file (#561, #655)
-                raise _unusable("/file", _sentence(values.message), values.hint)
+            if values.kind in ("unreadable", "stopped", "busy"):
+                raise _file_problem(values, changed)
             raise _unusable("/column", _sentence(values.message), values.hint)
         # Imported where the fit runs, so this module does not bring scipy.stats into every
         # service start (#571; the other layers' imports of it are #658).
