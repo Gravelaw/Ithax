@@ -60,7 +60,14 @@ from ithax.service.errors import INTERNAL, NOT_FOUND, PROJECT_FOLDER, ServiceErr
 from ithax.service.folder_checks import FolderChecks, FolderSilent
 from ithax.service.paths import canonical, same_folder
 from ithax.service.project_copy import renew_runs
-from ithax.strict_json import MAX_WHOLE, encode_json, json_text, read_json_file, whole_in
+from ithax.strict_json import (
+    MAX_WHOLE,
+    encode_json,
+    is_unicode,
+    json_text,
+    read_json_file,
+    whole_in,
+)
 
 __all__ = [
     "COPY_WAYS",
@@ -367,6 +374,9 @@ class ProjectRegistry:
         found: list[tuple[str, bool, int, str, Path]] = []
         with contextlib.suppress(OSError):
             for folder in (self.data_dir / "projects").iterdir():
+                if not is_unicode(str(folder)):  # projects.json cannot hold its name
+                    _log.warning("%r is left out: its name is not valid Unicode.", str(folder))
+                    continue
                 record = None if folder.name.startswith(ARRIVING) else read_project(folder)
                 if record is not None:
                     is_named = json_text(str(folder)) in text

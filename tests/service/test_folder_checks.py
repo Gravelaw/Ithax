@@ -8,6 +8,7 @@ read of it waits until somebody writes.
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -56,10 +57,9 @@ class Drive:
         self.connected = threading.Event()
         self.asked: list[str] = []
 
-    def ask(self, folder: Path) -> None:
+    def ask(self, folder: Path) -> bool:
         self.asked.append(folder.name)
-        if folder.name.startswith("dead"):
-            self.connected.wait(60)
+        return not folder.name.startswith("dead") or self.connected.wait(60)
 
 
 @pytest.fixture
@@ -98,7 +98,12 @@ def test_many_silent_folders_hide_no_other(tmp_path: Path, drive: Drive) -> None
 
 def test_an_answer_stands_for_a_moment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[Path] = []
-    monkeypatch.setattr(folder_checks, "_ask", asked.append)
+
+    def ask(folder: Path) -> bool:
+        asked.append(folder)
+        return True
+
+    monkeypatch.setattr(folder_checks, "_ask", ask)
     checks = FolderChecks()
     for _ in range(3):
         checks.ask(tmp_path)
@@ -135,6 +140,29 @@ def test_an_error_that_comes_late_is_no_answer(
     refused.clear()
     assert checks.silent([tmp_path]) == {tmp_path}
     refused.set()
+
+
+def test_an_error_after_a_second_is_no_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A drive that is gone may refuse each read within the limit, yet slowly; a list that then
+    read the folder would wait so again at every file."""
+    monkeypatch.setattr(folder_checks, "ANSWERED_S", 0.0)
+    monkeypatch.setattr(folder_checks, "_LATE_S", 0.05)
+    opened = Path.open
+    gone = True
+
+    def late(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if gone:
+            time.sleep(0.1)  # sleep: the drive's own time limit
+            raise TimeoutError(110, "timed out")
+        return opened(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", late)
+    checks = FolderChecks()
+    assert checks.silent([tmp_path]) == {tmp_path}
+    gone = False
+    assert checks.silent([tmp_path]) == set()  # no project.json there: a quick refusal
 
 
 def test_no_thread_to_be_had_is_no_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -456,3 +484,17 @@ def test_a_damaged_list_is_kept_and_made_again_from_the_data_folder(
     kept = sorted(path.name for path in listed.parent.glob("projects.json.unreadable*"))
     assert kept == ["projects.json.unreadable", "projects.json.unreadable-2"]
     assert (listed.parent / kept[0]).read_text() == "{"
+
+
+@pytest.mark.skipif(os.name == "nt" or sys.platform == "darwin", reason="names are Unicode there")
+def test_a_damaged_list_leaves_out_a_folder_whose_name_it_cannot_hold(
+    client: TestClient, config: ServiceConfig
+) -> None:
+    pid = client.post("/v1/projects", json={"name": "P"}).json()["id"]
+    listed = Path(config.config_dir) / store.PROJECTS_FILE
+    folder = Path(json.loads(listed.read_text())[pid])
+    shutil.copytree(folder, folder.with_name(os.fsdecode(b"caf\xe9")))
+    listed.write_text("{")
+    for _ in range(2):
+        assert [each["id"] for each in client.get("/v1/projects").json()] == [pid]
+    assert json.loads(listed.read_text()) == {pid: str(folder)}

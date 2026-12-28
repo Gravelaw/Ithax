@@ -19,7 +19,6 @@ stands in the queue behind one that does not answer.
 
 from __future__ import annotations
 
-import contextlib
 import threading
 import time
 from collections.abc import Collection
@@ -34,6 +33,8 @@ ANSWERED_S = 1.0
 #: The threads of one request that ask at once, those that have waited ``_WAITS_S`` not counted.
 MOST_AT_ONCE = 8
 _WAITS_S = 0.1
+#: An error that took this long is a drive that is gone, not a file that is not there (proposed).
+_LATE_S = 1.0
 #: How often a request looks what has been answered.
 _MOMENT_S = 0.02
 
@@ -55,16 +56,28 @@ class _Question:
     def __init__(self) -> None:
         self.begun = time.monotonic()
         self.answered = threading.Event()
+        self.gone = False  # answered, by an error that says nothing of the folder
 
     def waits(self, than_s: float) -> bool:
         """Whether it has had no answer for ``than_s``."""
         return not self.answered.is_set() and time.monotonic() - self.begun >= than_s
 
+    @property
+    def silent(self) -> bool:
+        """Whether the folder is silent by what is known of this question."""
+        return self.gone or self.waits(LIMIT_S)
 
-def _ask(folder: Path) -> None:
-    """Reads a byte in ``folder``; any answer of the system counts, a refusal too."""
-    with contextlib.suppress(OSError, ValueError), (folder / _ASKED).open("rb") as file:
-        file.read(1)
+
+def _ask(folder: Path) -> bool:
+    """Reads a byte in ``folder``; whether it answered. A quick refusal is an answer too, an
+    error that comes late is none: a drive that is gone gives those."""
+    begun = time.monotonic()
+    try:
+        with (folder / _ASKED).open("rb") as file:
+            file.read(1)
+    except (OSError, ValueError):
+        return time.monotonic() - begun < _LATE_S
+    return True
 
 
 class FolderChecks:
@@ -103,7 +116,7 @@ class FolderChecks:
                 return silent | set(waiting)  # no thread to be had, so none has answered
             with self._lock:
                 begun = dict(asked)
-            silent |= {each for each in waiting if each in begun and begun[each].waits(LIMIT_S)}
+            silent |= {each for each in waiting if each in begun and begun[each].silent}
             waiting = [
                 each
                 for each in waiting
@@ -142,12 +155,13 @@ class FolderChecks:
 
     def _put(self, folder: Path, question: _Question) -> None:
         """Asks ``question``, in the thread that may have to wait."""
+        answers = False
         try:
-            _ask(folder)
+            answers = _ask(folder)
         finally:
             with self._lock:
                 del self._under_way[folder]
-                # An error that comes late is no answer: a drive that is gone gives those.
-                if not question.waits(LIMIT_S):
+                if answers and not question.waits(LIMIT_S):
                     self._answered[folder] = time.monotonic()
+                question.gone = not answers
                 question.answered.set()
