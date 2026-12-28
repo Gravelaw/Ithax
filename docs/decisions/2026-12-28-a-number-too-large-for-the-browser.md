@@ -18,7 +18,8 @@ interface; (c) put the file's digits back into the text that is sent, wherever i
 Option (a), for every write of the session. The client remembers each whole number of a model that
 it reads as another (`ui/src/api/exact.ts`), and `CanvasSession` sends no write that holds one: a
 whole model, or an edit that takes such a number along. A typed one that the browser would round is
-sent as the text that was typed, which the service reads or refuses.
+sent as the text that was typed, so the problem list shows it as text; one that it holds exactly is
+sent as a number.
 
 (b) touches every reader of a number for a case that is rare: seeds and counters past 2^53. (c)
 cannot tell two numbers that are read as one, and would change one of them in silence.

@@ -481,6 +481,12 @@ export function settingEdit(
 
 const NUMBER = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
 
+/** Whether `value`, read from `typed`, is written as another whole number than the one typed. */
+function isRounded(typed: string, value: number): boolean {
+  if (!/^-?[0-9]+$/.test(typed) || Number.isSafeInteger(value)) return false;
+  return String(value) !== typed && BigInt(value) !== BigInt(typed);
+}
+
 /**
  * A typed number, read by spec 1's number grammar; text that is not one is sent as it was
  * typed, so the service, not the interface, says what is wrong with it.
@@ -490,8 +496,7 @@ export function readNumber(text: string): unknown {
   if (NUMBER.test(trimmed)) {
     const value = Number(trimmed);
     // A whole number that the browser would round (issue 873) is sent as typed, too.
-    const isRounded = /^-?[0-9]+$/.test(trimmed) && !Number.isSafeInteger(value);
-    if (Number.isFinite(value) && !isRounded) return value;
+    if (Number.isFinite(value) && !isRounded(trimmed, value)) return value;
   }
   return text;
 }

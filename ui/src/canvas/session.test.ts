@@ -1942,9 +1942,10 @@ describe("a whole number too large for the browser (issue 873)", () => {
     const alone: Edit = { edit: "set_path", path: "/meta/x", value: 9007199254740992 };
     // A button's edit has it from the model, as "Use parameter" does when it is unticked.
     expect(await write(session, [alone])).toBeNull();
-    expect(session.commit({ ...typed, plan: () => ({ ...typed.plan(), edits: [alone] }) })).toBe(
-      true,
-    );
+    const change = { ...typed, plan: () => ({ ...typed.plan(), edits: [alone] }) };
+    // Nor is it what was typed here: a state's new name takes its number along.
+    expect(session.commit(change)).toBe(false);
+    expect(session.commit({ ...change, typed: "9007199254740992" })).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.requested("POST", EDITS)).toHaveLength(1);
     session.stop();

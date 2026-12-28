@@ -48,7 +48,7 @@ import type {
 import { plural } from "../components/counts";
 import { RequestOrder } from "../components/requestOrder";
 import { foundIn } from "../issues/issueWords";
-import { components, movesIn, type Point } from "./model";
+import { components, movesIn, type Point, readNumber } from "./model";
 import { record } from "./own";
 import {
   absorb,
@@ -377,7 +377,7 @@ export class CanvasSession {
     const before = this.state.model;
     const write = before === null ? null : change.plan(before, this.state.rowKeys);
     if (before === null || write === null) return false;
-    const why = this.roundedWhy(write, true);
+    const why = this.roundedWhy(write, readNumber(change.typed));
     if (why !== null) {
       this.lose([change], why);
       return false;
@@ -569,14 +569,14 @@ export class CanvasSession {
   /**
    * Why `write` is not sent: it would write back a whole number that the browser holds as another
    * (`api/exact.ts`; issue 873), as Undo and Redo would, with the whole model, and an edit that
-   * takes one along. In a field's change (`isTyped`) a number alone is what was typed.
+   * takes one along. A number alone that is the one `typed` in a field is sent.
    */
-  private roundedWhy(write: Write, isTyped = false): string | null {
+  private roundedWhy(write: Write, typed?: unknown): string | null {
     const sent =
       write.kind === "model"
         ? write.model
         : write.edits.flatMap((edit) =>
-            Object.values(edit).filter((held) => !isTyped || typeof held === "object"),
+            Object.values(edit).filter((held) => typeof held !== "number" || held !== typed),
           );
     const written = roundedIn(sent, this.client.rounded);
     return written === null
