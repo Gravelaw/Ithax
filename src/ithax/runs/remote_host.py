@@ -341,8 +341,8 @@ class _Stop:
     longer than ``lease_s`` (a connection dropped without being closed, which sshd may never
     notice), the run's own deadline (``deadline_s`` from the start: the service's time limit
     plus a margin, so a service that is wedged but still writing cannot keep a run going),
-    and SIGTERM, SIGINT or SIGHUP to this process. Each sets ``event`` with a ``reason``;
-    ``run_worker`` then cancels the worker and ends its group."""
+    and SIGTERM, SIGINT or SIGHUP to this process. Each sets ``event`` with a ``reason``, a
+    signal at the next ``due``; ``run_worker`` then cancels the worker and ends its group."""
 
     def __init__(
         self,
@@ -352,6 +352,7 @@ class _Stop:
     ) -> None:
         self.event = threading.Event()
         self.reason = ""
+        self._caught = ""
         self._lease_s = lease_s
         self._clock = clock
         self._heard = clock()
@@ -364,10 +365,12 @@ class _Stop:
             self.event.set()
 
     def due(self) -> bool:
-        """Whether the run must stop: told to, its input silent past the lease, or past its
-        deadline."""
+        """Whether the run must stop: told to, by a signal, its input silent past the lease,
+        or past its deadline."""
         now = self._clock()
-        if now > self._ends:
+        if self._caught:
+            self.set(self._caught)
+        elif now > self._ends:
             self.set(f"the deadline of {self._deadline_s:g} s passed")
         elif now - self._heard > self._lease_s:
             self.set(f"no input for {self._lease_s:g} s")
@@ -410,7 +413,9 @@ class _Stop:
                 signal.signal(number, handler)
 
     def _on_signal(self, number: int, _frame: object) -> None:
-        self.set(f"signal {signal.Signals(number).name}")
+        # Not ``set``: this runs on the thread that waits for ``event``, maybe while that holds
+        # the event's lock, which it would then wait for without end.
+        self._caught = f"signal {signal.Signals(number).name}"
 
 
 def _start_worker(engine: Path, workers: int) -> subprocess.Popen[bytes]:
