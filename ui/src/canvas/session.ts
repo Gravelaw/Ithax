@@ -11,9 +11,10 @@
  *   On a local service the wait is a few milliseconds (review of PR #45: actions computed
  *   against a model that queued writes would still change gave seven findings in three
  *   rounds; the queue was removed). A write that gets no usable answer is retried every 2
- *   seconds, and the canvas is read-only meanwhile. Only a text or a choice given in a plan's
- *   Table view or the Parameters panel waits its turn (`commit`, `waiting.ts`; issue 795): it
- *   is built from the model at its turn, and told by field and value when it is not saved.
+ *   seconds, and the canvas is read-only meanwhile. Only what is typed in a field, and a
+ *   choice given in a plan's Table view, in the Parameters panel or of a unit, waits its turn
+ *   (`commit`, `waiting.ts`; issues 795 and 872): it is built from the model at its turn, and
+ *   told by field and value when it is not saved.
  * - **Undo and redo** keep the whole model before and after each write; undo writes the
  *   earlier model with `PUT .../model?base_revision=N`, redo the later one. The number of
  *   steps kept is set by the caller (Settings, `undo_steps`). A move of the same blocks
@@ -74,6 +75,7 @@ import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from
 import { RunTried } from "./toFillIn";
 import {
   type Commit,
+  type Given,
   OUTSIDE_WHY,
   refusedWhy,
   stillUnsaved,
@@ -389,12 +391,24 @@ export class CanvasSession {
   }
 
   /** Tells the fields and values of `changes`, which were not saved. */
-  lose(changes: readonly Pick<Commit, "field" | "typed">[], why: string): void {
+  lose(changes: readonly Given[], why: string): void {
     if (changes.length === 0) return;
-    // The last value given in a field is the one told.
-    const told = new Map(this.state.unsaved.map((item) => [item.field.place, item]));
-    for (const { field, typed } of changes) told.set(field.place, unsaved(field, typed, why));
-    this.set({ unsaved: [...told.values()] });
+    let told = this.state.unsaved;
+    for (const change of changes) {
+      const notice = unsaved(change.field, change.typed, why);
+      const place = change.field.place;
+      // The last value given in a field is the one told, and one notice says it (issue 872).
+      told = told.some((item) => item.field.place === place)
+        ? told.map((item) => (item.field.place === place ? notice : item))
+        : [...stillUnsaved(change, told, this.state.rowKeys), notice];
+    }
+    this.set({ unsaved: told });
+  }
+
+  /** The model holds what was typed in a field, so nothing is sent: a notice of it goes. */
+  settle(given: Given): void {
+    const left = stillUnsaved(given, this.state.unsaved, this.state.rowKeys);
+    if (left.length < this.state.unsaved.length) this.set({ unsaved: left });
   }
 
   /** Dismisses the notice of a value that was not saved, on every screen. */
@@ -647,6 +661,7 @@ export class CanvasSession {
           : this.state.unsaved,
       });
       this.loseGone();
+      commit?.saved?.();
     } else if (result.kind === "refused" && result.error.code === "E181") {
       this.set({ failing: false, refusal: result });
       if (commit) this.lose([commit], OUTSIDE_WHY);

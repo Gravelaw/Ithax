@@ -20,11 +20,14 @@ export interface Keeping {
   now(): number;
   /** Tells a value typed for the model before another client's change. */
   lose(field: FieldName, typed: string): void;
+  /** Tells that the model holds what was typed again in a field: a notice of it is answered. */
+  settle(field: FieldName, typed: string): void;
 }
 export const KeepingContext = createContext<Keeping>({
   outside: 0,
   now: () => 0,
   lose: () => undefined,
+  settle: () => undefined,
 });
 
 export function useBusy(): boolean {

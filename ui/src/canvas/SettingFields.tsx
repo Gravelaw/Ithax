@@ -33,7 +33,7 @@ import { joined } from "../components/counts";
 import { useClaim } from "../issues/claims";
 import { IssueModel, IssueText } from "../issues/IssueText";
 import { figures, inUnit, quantity } from "../results/display";
-import { KeepingContext, lock, useBusy, useDraft, useRevision } from "./busy";
+import { KeepingContext, lock, useBusy, useDraft, usePicked, useRevision } from "./busy";
 import { clockAt } from "./clock";
 import {
   components,
@@ -41,6 +41,7 @@ import {
   farEnd,
   fieldOf,
   isRequired,
+  isShown,
   offeredTimeUnit,
   parameterOf,
   parameters,
@@ -49,6 +50,7 @@ import {
   RATE_UNITS,
   readNumber,
   settingEdit,
+  settingPlaceWords,
   settingWords,
   shown,
   singular,
@@ -76,7 +78,14 @@ import {
   valueIn,
 } from "./tryChange";
 import { UnsetMark } from "./Unset";
-import type { FieldName } from "./waiting";
+import {
+  blockCommit,
+  blockField,
+  type Commit,
+  type FieldName,
+  GONE_WHY,
+  MOVED_WHY,
+} from "./waiting";
 
 export type { EditPlan } from "./plans";
 
@@ -94,6 +103,8 @@ export interface TryChangeActions {
  */
 export interface FieldActions {
   edit(label: string, edits: EditPlan): void;
+  /** Saves what was typed in a field, at its turn (`CanvasSession.commit`). */
+  commit(change: Commit): boolean;
   /** "Try a change" beside a number or time; absent where it is not offered. */
   tryChange?: TryChangeActions;
 }
@@ -101,6 +112,8 @@ export interface FieldActions {
 export interface FieldContext {
   model: Model;
   component: Component;
+  /** The block's key, its own through a rename (`rows.ts`). */
+  rowKey: string;
   /** The block's issues whose `path` lies inside its `params`, by that path. */
   issues: Map<string, Issue[]>;
   readOnly: boolean;
@@ -200,11 +213,11 @@ export function CommitInput({
   /** Shown while the box is empty, such as the value used when it is left empty. */
   placeholder?: string;
   /**
-   * The field a notice names, for a field whose `onCommit` waits its turn while a write
-   * is answered (`CanvasSession.commit`; issue 795). Such a box keeps what is being typed in
-   * it while the canvas's own writes change the model.
+   * The field a notice names. Its `onCommit` waits its turn while a write is answered
+   * (`CanvasSession.commit`; issues 795 and 872), and the box keeps what is being typed in it
+   * while the canvas's own writes change the model.
    */
-  keeps?: FieldName;
+  keeps: FieldName;
   /**
    * For a control that adds to the draft. Both are inside one `[data-draft]` element, and
    * moving the focus from the box to that control does not commit.
@@ -215,11 +228,10 @@ export function CommitInput({
   const [caret, setCaret] = useState<{ at: number } | null>(null);
   const busy = useBusy();
   const revision = useRevision();
-  const { outside, now, lose } = useContext(KeepingContext);
+  const { outside, now, lose, settle } = useContext(KeepingContext);
   const [text, setText] = useState(value);
-  // A draft never outlives a change of the model shown: whenever the model changes (an
-  // answer, a reload, another client's revision) the box shows the saved value again
-  // (review of PR #45).
+  // Unless it is typed in, the box shows the saved value again whenever the model changes (an
+  // answer, a reload); another client's change ends what is typed too (review of PR #45).
   // The text this box has just sent, so leaving the box while its write is answered is not
   // a second commit; forgotten when the answer comes.
   const sent = useRef<string | null>(null);
@@ -227,14 +239,15 @@ export function CommitInput({
   // keystroke) would throw that keystroke away.
   const [shownFor, setShownFor] = useState({ value, revision, outside });
   const focused = useRef(false);
+  /** Whether something was typed since the box was last left. */
+  const edited = useRef(false);
   // What was being typed when another client changed the model, to be told.
   const [dropped, setDropped] = useState<string | null>(null);
   const theirs = shownFor.outside !== outside;
   // One that waits stays as typed until its own write has been answered.
-  const waits = keeps !== undefined && busy && sent.current !== null && !theirs;
+  const waits = busy && sent.current !== null && !theirs;
   if ((shownFor.value !== value || shownFor.revision !== revision || theirs) && !waits) {
-    const typing =
-      keeps !== undefined && focused.current && text !== (sent.current ?? shownFor.value);
+    const typing = focused.current && text !== (sent.current ?? shownFor.value);
     setShownFor({ value, revision, outside });
     if (!typing || theirs) setText(value);
     if (typing && theirs) setDropped(text);
@@ -243,25 +256,19 @@ export function CommitInput({
     if (!busy) sent.current = null;
   }, [busy]);
   useEffect(() => {
-    if (dropped === null || keeps === undefined) return;
+    if (dropped === null) return;
     lose(keeps, dropped);
     setDropped(null);
   }, [dropped, keeps, lose]);
   const commit = () => {
-    if (keeps !== undefined) {
-      if (text === (sent.current ?? value)) return;
-      sent.current = text;
-      if (onCommit(text) === false) {
-        sent.current = null;
-        setText(value);
-      }
+    const isTyped = edited.current;
+    edited.current = false;
+    if (text === (sent.current ?? value)) {
+      // Typed again and held: a notice that it was not saved is answered (issue 872).
+      if (isTyped && sent.current === null) settle(keeps, text);
       return;
     }
-    if (text === value || text === sent.current) return;
-    // While a write awaits its answer the change is refused (the canvas says so) and the
-    // box shows the saved value; nothing is kept to be sent later.
-    if (busy) setText(value);
-    else sent.current = text;
+    sent.current = text;
     if (onCommit(text) === false) {
       sent.current = null;
       setText(value);
@@ -273,7 +280,7 @@ export function CommitInput({
   const taken = useRef(() => {});
   useEffect(() => {
     taken.current = () => {
-      if (keeps === undefined || !focused.current || text === (sent.current ?? value)) return;
+      if (!focused.current || text === (sent.current ?? value)) return;
       if (now() === outside) onCommit(text);
       else lose(keeps, text);
     };
@@ -305,7 +312,8 @@ export function CommitInput({
       event.preventDefault();
       commit();
     } else if (event.key === "Escape") {
-      setText(keeps === undefined ? value : (sent.current ?? value));
+      edited.current = false;
+      setText(sent.current ?? value);
     }
   };
   return (
@@ -321,7 +329,10 @@ export function CommitInput({
       aria-describedby={describedBy}
       aria-invalid={invalid ? true : undefined}
       {...said}
-      onChange={(event) => setText(event.target.value)}
+      onChange={(event) => {
+        edited.current = true;
+        setText(event.target.value);
+      }}
       onFocus={() => {
         focused.current = true;
       }}
@@ -450,6 +461,75 @@ function clear(ctx: FieldContext, segments: Segments): void {
   ctx.actions.edit(`clear ${settingWords(ctx.component, segments)}`, clearPlan(id, segments));
 }
 
+/** Why the value at `segments` of the block drawn cannot be set in the block as it is now: a write
+ * before it may have removed its row, or chosen a distribution that has no such field. */
+function refusesAt(ctx: FieldContext, segments: Segments, now: Component): string | null {
+  const [drawn, held] = [ctx.component.params, now.params];
+  const setting = ctx.settings?.find(({ name }) => name === segments[0]);
+  if (setting !== undefined && !isShown(setting, held)) return GONE_WHY;
+  for (const [depth, at] of segments.entries()) {
+    if (typeof at !== "number") continue;
+    const [was, is] = [drawn, held].map((params) => valueAt(params, segments.slice(0, depth)));
+    if (!Array.isArray(was) || !Array.isArray(is)) return GONE_WHY;
+    const isThere =
+      was.length === is.length || sameValue(was.slice(0, at + 1), is.slice(0, at + 1));
+    if (!isThere) return MOVED_WHY;
+  }
+  const [was, is] = [drawn, held].map((params) => valueAt(params, segments.slice(0, -1)));
+  if (was !== undefined && is === undefined) return GONE_WHY;
+  const dist = valueAt(is, ["dist"]);
+  const fields =
+    typeof dist === "string" ? own<{ name: string }[]>(DISTRIBUTIONS, dist) : undefined;
+  if (fields === undefined || valueAt(was, ["dist"]) === dist) return null;
+  return fields.some(({ name }) => name === segments.at(-1)) ? null : GONE_WHY;
+}
+
+/**
+ * Saves `value`, typed in the field at `segments` as `typed`, or clears the field where that is
+ * `undefined`: now, or after the write under way (`waiting.ts`; issue 872). A function is given
+ * the value there then. `false` when nothing is saved for it.
+ */
+function writeTyped(
+  ctx: FieldContext,
+  segments: Segments,
+  typed: string,
+  value: unknown | ((current: unknown) => unknown),
+): boolean {
+  const isCleared = value === undefined;
+  return ctx.actions.commit(
+    blockCommit(
+      { key: ctx.rowKey, id: ctx.component.id },
+      {
+        ...fieldPlace(ctx, segments),
+        typed,
+        label: isCleared
+          ? `clear ${settingWords(ctx.component, segments)}`
+          : settingLabel(ctx.component, segments),
+      },
+      ({ id }) => (isCleared ? clearPlan(id, segments) : settingPlan(id, segments, value)),
+      (now) => refusesAt(ctx, segments, now),
+    ),
+  );
+}
+
+/** Where the field at `segments` is in the block, and what a notice calls it. */
+function fieldPlace(ctx: FieldContext, segments: Segments) {
+  return { place: pointer(segments), name: settingPlaceWords(ctx.component.params, segments) };
+}
+
+/** What `CommitInput` keeps for the field at `segments`. */
+function keptAt(ctx: FieldContext, segments: Segments): FieldName {
+  const { place, name } = fieldPlace(ctx, segments);
+  return blockField({ key: ctx.rowKey, id: ctx.component.id }, place, name);
+}
+
+/** Saves a setting that is text, which emptied is cleared where the block can do without it. */
+function commitWords(ctx: FieldContext, segments: Segments, typed: string, required: boolean) {
+  const text = typed.trim();
+  if (text === "" && required) return false;
+  return writeTyped(ctx, segments, typed, text === "" ? undefined : text);
+}
+
 /** "Use parameter": a tick box and a picker of the model's parameters. */
 function ParameterLink({
   ctx,
@@ -546,7 +626,6 @@ function ValueField({
   required: boolean;
   label?: string;
 }) {
-  const busy = useBusy();
   const id = fieldOf(ctx.component.id, segments);
   const hintId = `${id}-hint`;
   const value = valueAt(ctx.component.params, segments);
@@ -563,25 +642,42 @@ function ValueField({
           : null;
   const split = units === null ? null : splitQuantity(value, units);
   const [picked, setUnit] = useState(split?.unit);
-  const unit = picked ?? (time ? offeredTimeUnit(ctx.model) : (units?.[0] ?? "s"));
   const savedUnit = split?.unit;
+  // Of a value that is set, the unit picked while its write is answered, then the saved one.
+  const [unitNow, pickUnit] = usePicked(savedUnit ?? "");
+  const offered = time ? offeredTimeUnit(ctx.model) : (units?.[0] ?? "s");
+  const unit = savedUnit === undefined ? (picked ?? offered) : unitNow;
   useEffect(() => {
     if (savedUnit !== undefined) setUnit(savedUnit);
   }, [savedUnit]);
   const issues = ctx.issues.get(pointer(segments));
   const hint = hintOf(setting, units === TIME_UNITS && split !== null ? unit : undefined);
   const said = saidOf(id, issues, ctx.model, hint ? hintId : undefined);
-  const commitText = (text: string) => {
-    if (text.trim() === "") {
-      if (!required) clear(ctx, segments);
-      return;
-    }
+  const commitText = (text: string): boolean => {
+    if (text.trim() === "") return !required && writeTyped(ctx, segments, text, undefined);
     // A value whose unit could not be read is typed again as an unset one is.
     if (units !== null && (split !== null || value === undefined || typeof value === "string"))
-      write(ctx, segments, typedQuantity(text, unit, units));
-    else if (setting.kind === "number") write(ctx, segments, readNumber(text));
-    else write(ctx, segments, text);
+      return writeTyped(ctx, segments, text, typedQuantity(text, unit, units));
+    return writeTyped(ctx, segments, text, setting.kind === "number" ? readNumber(text) : text);
   };
+  const commitUnit = (chosen: string) =>
+    ctx.actions.commit(
+      blockCommit(
+        { key: ctx.rowKey, id: ctx.component.id },
+        {
+          place: `${pointer(segments)}#unit`,
+          name: `Unit of ${settingPlaceWords(ctx.component.params, segments)}`,
+          typed: chosen,
+          label: settingLabel(ctx.component, segments),
+        },
+        ({ id }) =>
+          settingPlan(id, segments, (current: unknown) => {
+            const saved = splitQuantity(current, units ?? []);
+            return saved ? `${saved.number} ${chosen}` : undefined;
+          }),
+        (now) => refusesAt(ctx, segments, now),
+      ),
+    );
   const unlink = () => {
     const id = ctx.component.id;
     ctx.actions.edit(settingLabel(ctx.component, segments), (model) => {
@@ -594,6 +690,7 @@ function ValueField({
   };
   const title = label ?? labelOf(ctx, setting, required);
   const name = label ?? nameOf(setting);
+  const kept = keptAt(ctx, segments);
   const clock =
     time && (split !== null || value === undefined) ? clockAt(ctx.component, segments) : null;
   return (
@@ -612,10 +709,12 @@ function ValueField({
             id={id}
             value={clock.text(shown(value))}
             placeholder={clock.example}
-            onCommit={(text) => {
-              if (text.trim() !== "") write(ctx, segments, clock.value(text));
-              else if (!required) clear(ctx, segments);
-            }}
+            keeps={kept}
+            onCommit={(text) =>
+              text.trim() === ""
+                ? commitText(text)
+                : writeTyped(ctx, segments, text, clock.value(text))
+            }
             readOnly={ctx.readOnly}
             said={said}
           />
@@ -623,6 +722,7 @@ function ValueField({
           <span className="quantity">
             <CommitInput
               id={id}
+              keeps={kept}
               value={split?.number ?? ""}
               onCommit={commitText}
               readOnly={ctx.readOnly}
@@ -631,17 +731,14 @@ function ValueField({
             <select
               aria-label={`Unit of ${title}`}
               value={unit}
-              {...lock(ctx.readOnly, busy)}
+              disabled={ctx.readOnly}
               onChange={(event) => {
                 const chosen = event.target.value;
-                // While a write awaits its answer the change is refused (the write says
-                // so), and the unit shown stays the saved one.
-                if (!busy) setUnit(chosen);
-                // A unit for an unset value is used when its number is committed.
-                write(ctx, segments, (current: unknown) => {
-                  const saved = splitQuantity(current, units);
-                  return saved ? `${saved.number} ${chosen}` : undefined;
-                });
+                // It waits its turn, as a number does that was typed just before. A unit for an
+                // unset value is used when its number is committed.
+                setUnit(chosen);
+                pickUnit(chosen);
+                commitUnit(chosen);
               }}
             >
               {units.map((name) => (
@@ -654,6 +751,7 @@ function ValueField({
         ) : (
           <CommitInput
             id={id}
+            keeps={kept}
             value={shown(value)}
             onCommit={commitText}
             readOnly={ctx.readOnly}
@@ -1067,6 +1165,7 @@ function ListField({
       <CommitInput
         id={id}
         value={text}
+        keeps={keptAt(ctx, segments)}
         mono={!numbers}
         readOnly={ctx.readOnly}
         said={saidOf(id, issues, ctx.model, hintId)}
@@ -1075,11 +1174,13 @@ function ListField({
             .split(",")
             .map((item) => item.trim())
             .filter((item) => item !== "");
-          if (items.length === 0 && !required) {
-            clear(ctx, segments);
-            return;
-          }
-          write(ctx, segments, numbers ? items.map(readNumber) : items);
+          const value = numbers ? items.map(readNumber) : items;
+          return writeTyped(
+            ctx,
+            segments,
+            typed,
+            items.length === 0 && !required ? undefined : value,
+          );
         }}
       />
     </Field>
@@ -1201,12 +1302,20 @@ function NamedField({
         <CommitInput
           id={id}
           value=""
+          keeps={blockField(
+            { key: ctx.rowKey, id: ctx.component.id },
+            `${pointer(segments)}#new`,
+            `New entry of ${settingPlaceWords(ctx.component.params, segments)}`,
+          )}
           mono
           readOnly={ctx.readOnly}
           onCommit={(text) => {
             const key = text.trim();
-            if (key !== "" && !keys.includes(key))
-              write(ctx, [...segments, key], firstValue(values, ctx.model));
+            if (key === "") return false;
+            // One that is there by its turn stays as it is.
+            return writeTyped(ctx, [...segments, key], text, (current: unknown) =>
+              current === undefined ? firstValue(values, ctx.model) : undefined,
+            );
           }}
         />
       </Field>
@@ -1503,11 +1612,8 @@ function ExpressionField({
           value={shown(valueAt(ctx.component.params, segments))}
           mono
           readOnly={ctx.readOnly}
-          onCommit={(text) => {
-            if (text.trim() !== "") return write(ctx, segments, text.trim());
-            if (required) return false;
-            return clear(ctx, segments);
-          }}
+          keeps={keptAt(ctx, segments)}
+          onCommit={(text) => commitWords(ctx, segments, text, required)}
         />
         <span className="expression-names">
           <select
@@ -1576,13 +1682,8 @@ function TextSetting({
         value={shown(value)}
         mono
         readOnly={ctx.readOnly}
-        onCommit={(text) => {
-          if (text.trim() === "") {
-            if (!required) clear(ctx, segments);
-            return;
-          }
-          write(ctx, segments, text.trim());
-        }}
+        keeps={keptAt(ctx, segments)}
+        onCommit={(text) => commitWords(ctx, segments, text, required)}
       />
     </Field>
   );

@@ -113,9 +113,11 @@ export function FleetScreen({
     rowKeys: state.rowKeys,
     asked,
     learn,
-    actions: { edit: (label, edits) => void writes.edit(label, edits) },
+    actions: {
+      edit: (label, edits) => void writes.edit(label, edits),
+      commit: (change) => session.commit(change),
+    },
     add: (kind) => void add(writes, kind),
-    commit: (change) => session.commit(change),
   });
   const show = (issue: Issue) => {
     const named = issueParameter(issue);
@@ -229,7 +231,7 @@ export function FleetScreen({
                   model={model}
                   issues={state.issues}
                   readOnly={state.failing}
-                  actions={{ ...ctx.actions, commit: ctx.commit }}
+                  actions={ctx.actions}
                   asked={parameter}
                 />
               </section>

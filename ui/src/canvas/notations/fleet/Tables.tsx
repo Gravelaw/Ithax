@@ -18,7 +18,6 @@ import {
   saidOf,
 } from "../../SettingFields";
 import { AddButton, GhostRows, MarkCell, markOf, RemoveButton, TableBox } from "../../tables";
-import type { Commit } from "../../waiting";
 import {
   COLUMNS,
   type Column,
@@ -44,11 +43,9 @@ export interface FleetContext {
   asked: { place: number } | null;
   /** What a lesson's step highlights. */
   learn: string | null;
-  /** A button's change, which is not made while a write awaits its answer. */
+  /** A button's change, which is not made while a write awaits its answer, and a field's. */
   actions: FieldContext["actions"];
   add: (kind: Kind) => void;
-  /** A field's change, which waits its turn; `false` when there is nothing to save. */
-  commit: (change: Commit) => boolean;
 }
 
 const ICONS = { depot: WarehouseIcon, stop: MapPinIcon, vehicle: TruckIcon };
@@ -102,7 +99,7 @@ function NameInput({ ctx, part }: { ctx: FleetContext; part: Part }) {
     partCommit(
       ctx.rowKeys,
       part,
-      { place: "id", words: "Name", typed, label: `rename ${id} to ${typed.trim()}` },
+      { place: "id", name: "Name", typed, label: `rename ${id} to ${typed.trim()}` },
       edits,
     );
   return (
@@ -113,7 +110,9 @@ function NameInput({ ctx, part }: { ctx: FleetContext; part: Part }) {
       mono
       readOnly={ctx.readOnly || part.isShadowed}
       keeps={change("", () => null).field}
-      onCommit={(typed) => ctx.commit(change(typed, (component) => nameEdits(component, typed)))}
+      onCommit={(typed) =>
+        ctx.actions.commit(change(typed, (component) => nameEdits(component, typed)))
+      }
     />
   );
 }
@@ -128,7 +127,7 @@ function ValueBox({ ctx, part, column }: { ctx: FleetContext; part: Part; column
     partCommit(
       ctx.rowKeys,
       part,
-      { place: column.setting, words: column.title, typed, label: `set ${words}` },
+      { place: column.setting, name: column.title, typed, label: `set ${words}` },
       (component) => cellEdits(column, component, typed),
     );
   return (
@@ -142,7 +141,7 @@ function ValueBox({ ctx, part, column }: { ctx: FleetContext; part: Part; column
         readOnly={ctx.readOnly || part.isShadowed}
         said={saidOf(id, issues, ctx.model)}
         keeps={change("").field}
-        onCommit={(typed) => ctx.commit(change(typed))}
+        onCommit={(typed) => ctx.actions.commit(change(typed))}
       />
       <FieldIssues issues={issues} of={id} />
     </span>
@@ -352,6 +351,7 @@ function Vehicle({ ctx, part }: { ctx: FleetContext; part: Part }) {
     if (setting !== null) issues.set(setting, [...(issues.get(setting) ?? []), issue]);
   }
   const { model, actions } = ctx;
+  const rowKey = ctx.rowKeys.components[part.index] ?? "";
   const readOnly = ctx.readOnly || part.isShadowed;
   const drawn = [...ENDS.map(({ name }) => name), ...COLUMNS.vehicle.map((one) => one.setting)];
   return (
@@ -377,7 +377,7 @@ function Vehicle({ ctx, part }: { ctx: FleetContext; part: Part }) {
         {ENDS.map((setting) => (
           <div key={setting.name} data-setting={setting.name}>
             <SettingField
-              ctx={{ model, component, issues, readOnly, actions }}
+              ctx={{ model, component, issues, readOnly, actions, rowKey }}
               setting={setting}
               segments={[setting.name]}
             />

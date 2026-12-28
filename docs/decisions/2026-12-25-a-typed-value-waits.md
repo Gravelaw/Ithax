@@ -59,6 +59,15 @@ two rows of one name share.
 In the place of a row that has gone, only the same value answers it: another may be meant for the other
 row of that name, and a notice that stays can be dismissed, but a lost value nobody tells of cannot be seen.
 
+Added 2026-12-28, for issue 872: a block's settings, its id, label, place and size, and the fields of
+the Experiment screen wait too, by the same `Commit`, and `CommitInput` now needs `keeps`.
+A block is found by its row's key, and a scenario, an objective and a state by name, or by place
+where the write before renamed it there. A list without names (a schedule's shifts) has no
+key for a row, so a value for one is saved only while the row and those before it are unchanged, and
+is told otherwise. A unit picked waits, since it is part of a number just typed; the other choices
+of a block or an experiment are still refused while a write is answered: many change which
+fields there are, so what was typed next would be meant for fields not yet drawn.
+
 ## Dependencies added
 
 None.

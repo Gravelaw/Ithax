@@ -552,6 +552,115 @@ describe("a value still being typed when its row goes", () => {
   });
 });
 
+describe("a block's setting typed while another is saved (issue 872)", () => {
+  /** The coffee shop with a rota of three shifts and a second server. */
+  function rota(): Model {
+    const model = coffeeShop();
+    const more = [
+      {
+        id: "rota",
+        type: "schedule",
+        params: { shifts: [{ capacity: 1 }, { capacity: 2 }, { capacity: 3 }] },
+        ui: { x: 0, y: 200 },
+      },
+      {
+        id: "desk",
+        type: "server",
+        params: { service: { dist: "exponential", mean: "1 s" } },
+        ui: { x: 0, y: 300 },
+      },
+    ];
+    return { ...model, components: [...(model.components ?? []), ...more] } as Model;
+  }
+
+  const params = (model: Model, id: string) =>
+    model.components?.find((block) => block.id === id)?.params;
+  const type = async (
+    user: ReturnType<typeof userEvent.setup>,
+    field: HTMLElement,
+    text: string,
+  ) => {
+    await user.clear(field);
+    await user.type(field, `${text}{Enter}`);
+  };
+
+  it("is saved after a rename of its block, in the block of the new name", async () => {
+    const { fake, service, user } = await open(rota());
+    fireEvent.click(await drawn("desk"));
+    const release = fake.holdWrites();
+    await type(user, await screen.findByRole("textbox", { name: "Id" }), "window");
+    await type(user, box("Mean"), "4");
+    await user.selectOptions(pick("Unit of Mean"), "min");
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    release();
+    await saved();
+    await waitFor(() => expect(fake.requested("POST", EDITS)).toHaveLength(3));
+    await saved();
+    expect(params(service.model, "window")).toMatchObject({
+      service: { dist: "exponential", mean: "4 min" },
+    });
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+  });
+
+  it("is told when its distribution has no such field any more", async () => {
+    const { fake, service, user } = await open(rota());
+    fireEvent.click(await drawn("desk"));
+    await screen.findByRole("textbox", { name: "Id" });
+    const release = fake.holdWrites();
+    await user.selectOptions(
+      within(screen.getByRole("group", { name: "Service" })).getByRole("combobox", {
+        name: "Distribution",
+      }),
+      "triangular",
+    );
+    await type(user, box("Mean"), "4");
+    release();
+    expect(
+      await screen.findByText(/^Not saved: mean of service of desk, "4"\. It was removed\./),
+    ).toBeVisible();
+    expect(JSON.stringify(params(service.model, "desk"))).not.toContain("mean");
+  });
+
+  it("goes to its own row when a later row is removed, and is told when an earlier one is", async () => {
+    const { fake, service, user } = await open(rota());
+    fireEvent.click(await drawn("rota"));
+    const second = () =>
+      within(screen.getByRole("group", { name: "Shift 2" })).getByRole("textbox", {
+        name: "Capacity",
+      });
+    await screen.findByRole("group", { name: "Shift 2" });
+    let release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove shift 3" }));
+    await type(user, second(), "9");
+    release();
+    await waitFor(() =>
+      expect(params(service.model, "rota")?.shifts).toEqual([{ capacity: 1 }, { capacity: 9 }]),
+    );
+    await saved();
+    release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove shift 1" }));
+    await type(user, second(), "7");
+    release();
+    expect(await screen.findByText(/^Not saved: capacity of shift 2 of rota, "7"\./)).toBeVisible();
+    expect(params(service.model, "rota")?.shifts).toEqual([{ capacity: 9 }]);
+  });
+
+  it("is told no more once the value the model holds is typed in its field again", async () => {
+    const { fake, user } = await open(rota());
+    fireEvent.click(await drawn("desk"));
+    await screen.findByRole("textbox", { name: "Id" });
+    const release = fake.holdWrites();
+    await type(user, box("Label (optional)"), "Window");
+    await type(user, box("Mean"), "4");
+    fake.answer(`POST ${EDITS}`, errorBody("E186", "No.", []), 400);
+    release();
+    const notice = /^Not saved: mean of service of desk, "4"/;
+    expect(await screen.findByText(notice)).toBeVisible();
+    await type(user, box("Mean"), "1");
+    expect(screen.queryByText(notice)).toBeNull();
+  });
+});
+
 describe("the notice a saved value answers", () => {
   // Decisions d1, d2 and limits c1, c2 were shown when 77 was typed for d1 in c1.
   const before: RowKeys = {

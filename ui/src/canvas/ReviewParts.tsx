@@ -144,6 +144,7 @@ export function Saving({
       outside,
       now: () => session.getState().outside?.seq ?? 0,
       lose: (field, typed) => session.lose([{ field, typed }], OUTSIDE_WHY),
+      settle: (field, typed) => session.settle({ field, typed }),
     }),
     [outside, session],
   );

@@ -6,13 +6,14 @@ import { PlaceFields } from "./PlaceFields";
 
 it("tells of text that is no number until the place changes, and not again when it is back", async () => {
   const user = userEvent.setup();
-  const onCommit = vi.fn();
+  const onCommit = vi.fn(() => true);
   const at = (x: number) => (
     <PlaceFields
       words="Position"
       at={{ x, y: 40, width: 1, height: 1 }}
       nth={0}
       readOnly={false}
+      keeps={(axis) => ({ place: axis, words: axis })}
       onCommit={onCommit}
     />
   );

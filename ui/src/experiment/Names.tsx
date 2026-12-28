@@ -3,10 +3,11 @@
  * refused where it is typed, with a name it takes one press away, so no E111 waits at Run.
  */
 import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { type FormEvent, useId, useRef } from "react";
-import { lock, useBusy, useDraft } from "../canvas/busy";
+import { type FormEvent, useId, useRef, useState } from "react";
+import { useDraft } from "../canvas/busy";
 import { type NameRefusal, nameRefusal } from "../canvas/identifiers";
 import { CommitInput } from "../canvas/SettingFields";
+import type { FieldName } from "../canvas/waiting";
 
 function Refused({
   id,
@@ -19,7 +20,6 @@ function Refused({
   readOnly: boolean;
   onUse: (name: string) => void;
 }) {
-  const busy = useBusy();
   return (
     <div className="name-refused">
       <p id={id} role="alert">
@@ -29,10 +29,8 @@ function Refused({
       <button
         type="button"
         className="secondary small-button"
-        {...lock(readOnly, busy)}
-        onClick={() => {
-          if (!busy) onUse(refusal.suggestion);
-        }}
+        disabled={readOnly}
+        onClick={() => onUse(refusal.suggestion)}
       >
         Use {refusal.suggestion}
       </button>
@@ -40,7 +38,8 @@ function Refused({
   );
 }
 
-/** A box and a button that adds a `what` by the typed id; the draft goes with the model. */
+/** A box and a button that adds a `what` by the typed id. What is typed stays while the model
+ * changes, and one added while another change is saved waits its turn (issue 872). */
 export function AddForm({
   what,
   taken,
@@ -52,10 +51,9 @@ export function AddForm({
   readOnly: boolean;
   onAdd: (id: string) => void;
 }) {
-  const busy = useBusy();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const [text, setText] = useDraft("");
+  const [text, setText] = useState("");
   const [refusal, setRefusal] = useDraft<NameRefusal | null>(null);
   const add = (name: string) => {
     setRefusal(null);
@@ -89,7 +87,7 @@ export function AddForm({
             setRefusal(null);
           }}
         />
-        <button type="submit" className="secondary" {...lock(readOnly, busy)}>
+        <button type="submit" className="secondary" disabled={readOnly}>
           <PlusIcon aria-hidden="true" size={14} />
           Add {what}
         </button>
@@ -118,6 +116,7 @@ export function NameInput({
   value,
   taken,
   readOnly,
+  keeps,
   onRename,
 }: {
   id: string;
@@ -127,8 +126,10 @@ export function NameInput({
   /** The names of the others of its list. */
   taken: readonly string[];
   readOnly: boolean;
-  /** `false` means nothing is sent, and the box shows the saved name. */
-  onRename: (name: string) => unknown;
+  /** The field a notice names. */
+  keeps: FieldName;
+  /** `false` means nothing is saved for it, and the box shows the saved name. */
+  onRename: (name: string) => boolean;
 }) {
   const [refusal, setRefusal] = useDraft<NameRefusal | null>(null);
   const refused = `${id}-refused`;
@@ -137,6 +138,7 @@ export function NameInput({
       <CommitInput
         id={id}
         label={label}
+        keeps={keeps}
         value={value}
         mono
         readOnly={readOnly}
