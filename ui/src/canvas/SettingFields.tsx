@@ -87,6 +87,7 @@ import {
   GONE_WHY,
   innerKey,
   innerRow,
+  SAME_WHY,
   type TypedIn,
 } from "./waiting";
 
@@ -201,6 +202,7 @@ export function CommitInput({
   label,
   placeholder,
   keeps,
+  onTyping,
   draft,
 }: {
   id: string;
@@ -223,6 +225,8 @@ export function CommitInput({
    * while the canvas's own writes change the model.
    */
   keeps: FieldName;
+  /** Called as something is typed in it. */
+  onTyping?: () => void;
   /**
    * For a control that adds to the draft. Both are inside one `[data-draft]` element, and
    * moving the focus from the box to that control does not commit.
@@ -336,6 +340,7 @@ export function CommitInput({
       {...said}
       onChange={(event) => {
         edited.current = true;
+        onTyping?.();
         setText(event.target.value);
       }}
       onFocus={() => {
@@ -481,10 +486,18 @@ function segmentsNow(ctx: FieldContext, segments: Segments, now: RowKeys): Segme
 const listAt = (ctx: FieldContext, segments: Segments, depth: number): string =>
   insideBlock(ctx.rowKey, pointer(segments.slice(0, depth)));
 
-/** Why the value at `segments` of the block drawn, now at `at`, cannot be set in the block as it is
+/** Why the value at `segments` of the block drawn cannot be set in the block as it is
  * now: a write before it may have removed its row, or chosen a distribution without that field. */
-function refusesAt(ctx: FieldContext, segments: Segments, now: Component, at: Segments | null) {
-  if (at === null) return GONE_WHY;
+function refusesAt(ctx: FieldContext, segments: Segments, now: Component, keys: RowKeys) {
+  const at = segmentsNow(ctx, segments, keys);
+  if (at === null) {
+    const isLost = segments.some(
+      (row, depth) =>
+        typeof row === "number" &&
+        keys.lost.has(innerKey(ctx.rowKeys, listAt(ctx, segments, depth), row)),
+    );
+    return isLost ? SAME_WHY : GONE_WHY;
+  }
   const [drawn, held] = [ctx.component.params, now.params];
   const setting = ctx.settings?.find(({ name }) => name === segments[0]);
   if (setting !== undefined && !isShown(setting, held)) return GONE_WHY;
@@ -514,7 +527,7 @@ function fieldCommit(
       const at = segmentsNow(ctx, segments, keys);
       return at === null ? [] : plan(id, at);
     },
-    (now, _, keys) => refusesAt(ctx, segments, now, segmentsNow(ctx, segments, keys)),
+    (now, _, keys) => refusesAt(ctx, segments, now, keys),
   );
 }
 

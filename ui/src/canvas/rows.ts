@@ -12,7 +12,7 @@
  * name, so they are followed by what they hold (`matched`), one write at a time.
  */
 import type { Edit, Model } from "../api/types";
-import { components, pointer } from "./model";
+import { components, experiments, pointer, scenariosOf } from "./model";
 import { own, record } from "./own";
 import { sameValue } from "./review";
 
@@ -233,22 +233,39 @@ function innerLists(model: Model | null, blocks: readonly string[]) {
   components(model).forEach(({ params }, at) => {
     walk(blocks[at] ?? "", [], params);
   });
-  const { experiments, objectives } = model as Record<string, unknown>;
-  for (const one of Array.isArray(experiments) ? experiments : []) {
-    const [id, scenarios] = [idOf(one), own(one, "scenarios")];
-    if (typeof id === "string" && Array.isArray(scenarios)) lists[scenariosIn(id)] = scenarios;
-  }
-  if (Array.isArray(objectives)) lists[OBJECTIVES] = objectives;
+  // The scenarios are those the screen can read, as it draws them.
+  for (const one of experiments(model)) lists[scenariosIn(one.id)] = scenariosOf(one);
+  if (Array.isArray(model.objectives)) lists[OBJECTIVES] = model.objectives;
   return lists;
+}
+
+/** How many of `rows` there are of each. */
+function counted(rows: readonly string[]): Map<string, number> {
+  const count = new Map<string, number>();
+  for (const row of rows) count.set(row, (count.get(row) ?? 0) + 1);
+  return count;
+}
+
+/** The rows that `ends` leaves after each one that was followed, -1 being the start of the list. */
+function unfollowed(ends: readonly number[]): Map<number, number[]> {
+  const gaps = new Map<number, number[]>();
+  let after = -1;
+  ends.forEach((other, at) => {
+    if (other !== GONE) after = at;
+    else if (!gaps.get(after)?.push(at)) gaps.set(after, [at]);
+  });
+  return gaps;
 }
 
 /**
  * Where one write takes each row of an inner list, by what the rows hold. A row is known by its
  * name, or by all it holds: first those at the start and at the end that are as they were, then each that
  * is there once before and after, wherever it went. What is left between two of those was changed in
- * its place where there are as many as before; else it has gone.
+ * its place where there are as many as before; else it has gone. Of rows that are the same, which
+ * one was removed cannot be told.
  */
 export function matched(before: readonly unknown[], after: readonly unknown[]): number[] {
+  if (before === after) return before.map((_, at) => at);
   const marks = (rows: readonly unknown[]) =>
     rows.map((row) => {
       const id = idOf(row);
@@ -266,6 +283,7 @@ export function matched(before: readonly unknown[], after: readonly unknown[]): 
     pair(start, start);
     start += 1;
   }
+  if (start === was.length) return places;
   let end = 0;
   while (
     end < was.length - start &&
@@ -275,32 +293,26 @@ export function matched(before: readonly unknown[], after: readonly unknown[]): 
     end += 1;
     pair(was.length - end, is.length - end);
   }
-  const once = (all: readonly string[], mark: string) =>
-    all.indexOf(mark) === all.lastIndexOf(mark);
+  const [had, has] = [counted(was), counted(is)];
+  const placeOf = new Map(is.map((mark, now) => [mark, now]));
   was.forEach((mark, old) => {
-    const now = is.indexOf(mark);
-    if (places[old] === GONE && now >= 0 && from[now] === GONE && once(was, mark) && once(is, mark))
-      pair(old, now);
+    if (places[old] === GONE && had.get(mark) === 1 && has.get(mark) === 1)
+      pair(old, placeOf.get(mark) ?? GONE);
   });
-  // The rows left after each one that was followed, -1 being the start of the list.
-  const left = (ends: readonly number[]) => {
-    const gaps = new Map<number, number[]>();
-    let after = -1;
-    ends.forEach((other, at) => {
-      if (other === GONE) gaps.set(after, [...(gaps.get(after) ?? []), at]);
-      else after = at;
-    });
-    return gaps;
-  };
-  const fresh = left(from);
-  for (const [prior, olds] of left(places)) {
+  const fresh = unfollowed(from);
+  for (const [prior, olds] of unfollowed(places)) {
     const news = fresh.get(prior < 0 ? prior : (places[prior] ?? GONE)) ?? [];
     if (news.length === olds.length)
       olds.forEach((old, at) => {
         pair(old, news[at] ?? GONE);
       });
   }
-  return places;
+  if (is.length >= was.length) return places;
+  return places.map((to, old) => {
+    const mark = was[old] ?? "";
+    const count = had.get(mark) ?? 0;
+    return count > 1 && (has.get(mark) ?? 0) < count ? UNKNOWN : to;
+  });
 }
 
 let made = 0;
@@ -308,12 +320,12 @@ let made = 0;
 /** The keys once the rows of `before` have gone to `places` in `after`; a row not there before gets a
  * new one. */
 export function movedKeys(
-  keys: RowKeys,
+  rowKeys: RowKeys,
   places: Places,
   after: Model,
   before: Model | null,
 ): RowKeys {
-  const lost = new Set(keys.lost);
+  const lost = new Set(rowKeys.lost);
   const moved = (
     was: readonly string[],
     went: readonly number[],
@@ -331,18 +343,18 @@ export function movedKeys(
       return next[at] ?? `row-${made}`;
     });
   };
-  const of = (list: List) => moved(keys[list], places[list], listOf(after, list));
+  const of = (list: List) => moved(rowKeys[list], places[list], listOf(after, list));
   const blocks = of("components");
-  const inner = innerLists(before, keys.components);
+  const inner = innerLists(before, rowKeys.components);
   return {
     variables: of("variables"),
     constraints: of("constraints"),
     components: blocks,
     sets: eachOf(setLists(after), (members, id) =>
-      moved(own(keys.sets, id) ?? [], own(places.sets, id) ?? [], members),
+      moved(own(rowKeys.sets, id) ?? [], own(places.sets, id) ?? [], members),
     ),
     inside: eachOf(innerLists(after, blocks), (rows, list) =>
-      moved(own(keys.inside, list) ?? [], matched(own(inner, list) ?? [], rows), rows),
+      moved(own(rowKeys.inside, list) ?? [], matched(own(inner, list) ?? [], rows), rows),
     ),
     lost,
   };

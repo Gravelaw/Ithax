@@ -5,11 +5,11 @@
  */
 import type { Experiment, Model } from "../api/types";
 import { nameRefusal } from "../canvas/identifiers";
-import { shown } from "../canvas/model";
+import { scenariosOf, shown } from "../canvas/model";
 import { editsWrite } from "../canvas/plans";
 import { OBJECTIVES, type RowKeys, scenariosIn } from "../canvas/rows";
 import { type Commit, type FieldName, GONE_WHY, innerKey, innerRow } from "../canvas/waiting";
-import { experimentIn, listOf, type ModelPlan, roundedIn, scenariosOf } from "./experiment";
+import { experimentIn, listOf, type ModelPlan, roundedIn } from "./experiment";
 
 /** A field of the screen, and what was typed in it. */
 export interface Typed {

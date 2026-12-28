@@ -38,8 +38,8 @@ function Refused({
   );
 }
 
-/** Why a typed name was refused. It stays while the canvas's own changes are saved, until a name is
- * typed again; another client's change ends it, as it ends what is typed. */
+/** Why a typed name was refused. It stays while the canvas's own changes are saved, until
+ * something is typed again; another client's change ends it, as it ends what is typed. */
 function useRefusal() {
   const { outside } = useContext(KeepingContext);
   const [held, setHeld] = useState<{ refusal: NameRefusal | null; outside: number } | null>(null);
@@ -152,6 +152,7 @@ export function NameInput({
         mono
         readOnly={readOnly}
         {...(refusal === null ? {} : { describedBy: refused })}
+        onTyping={() => setRefusal(null)}
         onCommit={(text) => {
           const typed = text.trim();
           // Left empty or unchanged, it shows the saved name again.

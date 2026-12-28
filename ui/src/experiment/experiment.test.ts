@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ComponentType, Model } from "../api/types";
-import { searchable, searchedBy } from "../canvas/model";
+import { scenariosOf, searchable, searchedBy } from "../canvas/model";
 import componentTypeFixture from "../test/component-types.json";
 import { coffeeShop } from "../test/fakeModel";
 import {
@@ -21,7 +21,6 @@ import {
   renameScenarioPlan,
   roundedIn,
   scenarioColumns,
-  scenariosOf,
   scenarioValuePlan,
   searchOptionsPlan,
   searchPlan,

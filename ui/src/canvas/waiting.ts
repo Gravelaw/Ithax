@@ -62,6 +62,8 @@ export const OUTSIDE_WHY = "Another client changed the model. Make the change ag
 export const GONE_WHY = "It was removed.";
 export const LOST_WHY =
   "Another has the same name, so its place is not known. Make the change again.";
+export const SAME_WHY =
+  "Another row held the same, so its place is not known. Make the change again.";
 export const UNREAD_WHY = "The service's answer could not be read. Make the change again.";
 
 export function unsaved(field: FieldName, typed: string, why: string): Unsaved {

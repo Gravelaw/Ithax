@@ -31,6 +31,8 @@ import {
 import {
   experiments,
   parameterOf,
+  type Scenario,
+  scenariosOf,
   searchable,
   searchedBy,
   shown,
@@ -77,9 +79,7 @@ import {
   renameObjectivePlan,
   renameScenarioPlan,
   roundedIn,
-  type Scenario,
   scenarioColumns,
-  scenariosOf,
   scenarioValuePlan,
   searchOptionsPlan,
   searchPlan,

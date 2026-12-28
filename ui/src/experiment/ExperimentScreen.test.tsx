@@ -637,6 +637,10 @@ describe("scenarios", () => {
     expect(name).toHaveValue("3 agents");
     expect(screen.getByRole("button", { name: "Use four_2" })).toBeVisible();
     expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    // What is typed next answers it, though the box is left as it was (issue 872).
+    await user.type(name, "x{Escape}");
+    expect(name).toHaveValue("3 agents");
+    expect(screen.queryByRole("alert")).toBeNull();
     await user.clear(name);
     await user.type(name, "three_agents{Enter}");
     await settled(toolbar);

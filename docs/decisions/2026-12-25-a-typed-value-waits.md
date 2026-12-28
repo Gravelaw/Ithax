@@ -65,7 +65,8 @@ A block is found by its row's key, and so now is each row of a list inside a blo
 schedule's shifts, a population's states, scenarios, objectives): a removal there writes the whole
 list, so after each write its rows are followed by name, or by all that they hold (`matched` in
 `rows.ts`). The screen draws the rows by those keys, so a value still being typed when a row before it
-goes stays with its own. A row that cannot be told apart counts as gone, and its value is told.
+goes stays with its own. Of rows that hold the same, which one was removed cannot be told, so what was typed in any of
+them is told, not saved.
 A unit picked waits, since it is part of a number just typed; the other choices
 of a block or an experiment are still refused while a write is answered: many change which
 fields there are, so what was typed next would be meant for fields not yet drawn.

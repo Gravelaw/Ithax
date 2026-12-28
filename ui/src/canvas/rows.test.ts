@@ -1,7 +1,7 @@
 /** Where a write takes each row (`rows.ts`; issue 795): read from its edits, never guessed. */
 import { describe, expect, it } from "vitest";
 import type { Edit, Model } from "../api/types";
-import { GONE, matched, movedKeys, NO_ROWS, rowPlaces, UNKNOWN, undone } from "./rows";
+import { GONE, matched, movedKeys, NO_ROWS, rowPlaces, scenariosIn, UNKNOWN, undone } from "./rows";
 
 const plan = (...ids: unknown[]): Model => ({ constraints: ids.map((id) => ({ id })) });
 const at = "/constraints";
@@ -159,6 +159,8 @@ describe("the rows of a list without edits of its own (issue 872)", () => {
     ["two changed in their places", "1234", "1894", [0, 1, 2, 3]],
     ["one changed among those alike", "111", "151", [0, 1, 2]],
     ["the only one changed", "1", "5", [0]],
+    ["one of two alike removed", "557", "57", [UNKNOWN, UNKNOWN, 1]],
+    ["one of three alike removed", "555", "55", [UNKNOWN, UNKNOWN, UNKNOWN]],
     ["one moved down", "123", "231", [2, 0, 1]],
     // A new first row and no more last: the row that was last is not the new one.
     ["another at each end", "234", "123", [1, 2, GONE]],
@@ -166,6 +168,33 @@ describe("the rows of a list without edits of its own (issue 872)", () => {
     ["all removed", "12", "", [GONE, GONE]],
   ])("follows them with %s", (_, before, after, places) => {
     expect(matched(rows(before), rows(after))).toEqual(places);
+  });
+
+  it("counts the scenarios that the screen can read", () => {
+    const shop = (...scenarios: unknown[]) =>
+      ({ experiments: [{ id: "base", scenarios }] }) as unknown as Model;
+    const of = (id: string) => ({ id, set: {} });
+    const [before, after] = [
+      shop({ id: "broken" }, of("a"), of("b")),
+      shop({ id: "broken" }, of("b")),
+    ];
+    const keys = movedKeys(NO_ROWS, rowPlaces(null, before, null), before, null);
+    const now = movedKeys(keys, rowPlaces(before, after, null), after, before);
+    const drawn = keys.inside[scenariosIn("base")];
+    expect(drawn).toHaveLength(2);
+    expect(now.inside[scenariosIn("base")]).toEqual([drawn?.[1]]);
+  });
+
+  it("follows a list of 20,000 rows in time", () => {
+    const long = Array.from({ length: 20_000 }, (_, capacity) => ({ capacity }));
+    const begun = performance.now();
+    expect(
+      matched(
+        long,
+        long.map(({ capacity }) => ({ capacity: capacity + 0.5 })),
+      )[9],
+    ).toBe(9);
+    expect(performance.now() - begun).toBeLessThan(1000); // It took some seconds.
   });
 
   it("follows a name through a change of what the row holds, and a rename in its place", () => {

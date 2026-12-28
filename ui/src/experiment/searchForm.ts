@@ -10,6 +10,7 @@ import {
   parameterOf,
   parameters,
   RATE_UNITS,
+  scenariosOf,
   shown,
   splitQuantity,
   TIME_UNITS,
@@ -23,7 +24,6 @@ import {
   idsOf,
   type ModelPlan,
   nextName,
-  scenariosOf,
   searchPlan,
   typedValue,
 } from "./experiment";
