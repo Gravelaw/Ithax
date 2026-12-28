@@ -244,7 +244,8 @@ def test_a_runs_findings_are_made_once_until_what_they_are_made_from_changes(
     set_thresholds(config, {"bottleneck_utilization": 0.99})
     assert rules(summary(client, rid)) == [("not_enough_runs", None)] and len(made) == 2
 
-    [file] = config.data_dir.glob(f"**/{rid}/summary.json")
-    file.write_text(file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-    summary(client, rid)
-    assert len(made) == 3
+    for count, name in enumerate(("summary.json", "model.json"), start=3):
+        [file] = config.data_dir.glob(f"**/{rid}/{name}")
+        file.write_text(file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        summary(client, rid)
+        assert len(made) == count

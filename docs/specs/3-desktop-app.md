@@ -594,7 +594,7 @@ Notes on the rows:
 - `POST .../cancel`: a `queued` run moves to `cancelled` at once; for a `running` run the cancel is accepted and the run stays `running` until its worker stops (spec 1 "Cancel"), a repeat being accepted the same way; the response is the run.
   A run that has ended is 409 with E188 (AKS-112, owner to confirm).
 - `GET .../summary`: `{summary, findings, issues, model_changed}`: `summary` as `summary.json` holds it; `findings` the findings of spec 4 "Finding rules" (`ithax.findings.find`), each `{rule, severity, component, scenario, text, evidence}`, in the rules' fixed order, made at the request from the run folder's `summary.json` and `model.json` (the model that ran, never the project's current model, which may have changed since) at the thresholds of "Service rules", Finding thresholds; and `issues` the W220 issues of reading those thresholds, usually empty (AKS-135).
-  The service keeps the findings of the last 4 runs asked for, and makes them again when a file or a threshold they are made from has changed (#1107).
+  The service keeps the findings of the last 4 runs asked for, while their files hold 16 MiB at most together, and makes them again when a file of the run or a threshold has changed (#1107).
   `model_changed` is whether the project's `model.json` now differs from the run's in what the run read (#592): not where a component is drawn, a label or a description, the model's `meta` and `format_version`, `run.target`, or an experiment other than the run's; `null` where it cannot be told, as for a chain's member.
   A data file imported again under the same name is not looked at.
   The run folder's model is loaded as the run loaded it except that its `data` references are not checked against the project's data again (the project's files may have changed or gone since, and the rules read no data); the manifest's `seed` stands in for one the file leaves out.
@@ -809,7 +809,7 @@ Each notation has its own rule below.
   "Hide the run" takes the card and the marks away until "Show the last run" or until the Canvas is opened again, and "See all results" opens Results.
   A chain has the answer of its last model, by that model's name; a run of another of its models is never given as the answer.
   The card says only what a finding or a warning says; it offers a next step only where a finding names the setting to change, which none does yet.
-  A plan and the outline ask for it once the model has been checked, so that a large plan opens without waiting for its last run (#1107).
+  A plan, a fleet and the outline ask for it once the model has been checked, so that a large plan opens without waiting for its last run (#1107).
   When the model has changed since (`model_changed`, asked again after each change), the marks are muted, the "Bottleneck" chip is dashed, and the card and each block say so.
   Nothing of it is in the model file.
 - **Add.** Dragging an item from the palette adds it with a generated id, such as `server_2`, and default settings.
