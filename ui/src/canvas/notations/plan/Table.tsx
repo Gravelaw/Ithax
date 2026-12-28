@@ -15,6 +15,7 @@ import { CommitInput, FieldIssues, saidOf, unsetId } from "../../SettingFields";
 import { AddButton, GhostRows, MarkCell, markOf, RemoveButton, TableBox } from "../../tables";
 import { isToFillIn } from "../../toFillIn";
 import { type FieldName, type PlanRows, planField } from "../../waiting";
+import { boundTableEdits, boundTables } from "./data";
 import {
   addDecision,
   addLimit,
@@ -52,8 +53,9 @@ export interface PlanContext {
   issues: Issue[];
   readOnly: boolean;
   marks: readonly Change[];
-  /** A button's change: not made while a write awaits its answer. */
-  edit(label: string, change: Build): void;
+  /** A button's change: not made while a write awaits its answer. The field at `then` takes the
+   * focus after it, where the button goes with its row. */
+  edit(label: string, change: Build, then?: string): void;
   /** A field's change: it waits its turn. `false` when there is nothing to save. */
   commit(
     field: FieldName,
@@ -61,8 +63,11 @@ export interface PlanContext {
     label: string,
     rows: PlanRows,
     change: (model: Model, rows: PlanRows) => Edit[] | null,
+    refuses?: (model: Model, rows: PlanRows) => string | null,
   ): boolean;
-  /** For each decision and limit, by its place, a key it keeps when it is renamed. */
+  /** The field to show, by its path: a new object turns to its page again. */
+  asked: { path: string } | null;
+  /** For each decision, limit and member, by its place, a key it keeps when it is renamed. */
   keys: RowKeys;
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
@@ -99,7 +104,7 @@ function at(issues: Issue[], path: string): Issue[] {
 }
 
 /** The issues inside `path` that no field in `fields` shows. */
-function besides(issues: Issue[], path: string, fields: readonly string[]): Issue[] {
+export function besides(issues: Issue[], path: string, fields: readonly string[]): Issue[] {
   return issues.filter(
     (issue) =>
       (issue.path === path || issue.path.startsWith(`${path}/`)) && !fields.includes(issue.path),
@@ -127,6 +132,8 @@ interface Place {
   undo: string | ((typed: string) => string);
   /** Its edits with `typed`, the rows being where they are at its turn. */
   edits: (model: Model, typed: string, rows: PlanRows) => Edit[] | null;
+  /** Why `typed` cannot be saved in the model as it is, to be told; `null` where it can. */
+  refuses?: (model: Model, typed: string, rows: PlanRows) => string | null;
 }
 
 /** A choice from a fixed list; a value the model holds that is not in it is shown too. */
@@ -177,7 +184,7 @@ function Choice({
 }
 
 /** A text box for the value at `path`: committed on Enter or on leaving it. */
-function Cell({
+export function Cell({
   ctx,
   path,
   label,
@@ -185,6 +192,7 @@ function Cell({
   rows = {},
   undo,
   edits,
+  refuses,
   mono = true,
   blank,
   asked,
@@ -199,7 +207,7 @@ function Cell({
   /** The id of a mark that this cell answers too: a limit that counts no decision yet. */
   asked?: string | undefined;
 }) {
-  const id = `plan${path.replace(/[^a-zA-Z0-9]/g, "-")}`;
+  const id = `plan${path.replace(/[^a-zA-Z0-9_]/g, "-")}`;
   const issues = at(ctx.issues, path);
   const field = planField(ctx.keys, path, label.replace(" (optional)", ""), rows);
   return (
@@ -218,8 +226,13 @@ function Cell({
         said={saidOf(id, issues, ctx.model, asked)}
         keeps={field}
         onCommit={(typed) =>
-          ctx.commit(field, typed, stepName(undo, typed), rows, (model, at) =>
-            edits(model, typed, at),
+          ctx.commit(
+            field,
+            typed,
+            stepName(undo, typed),
+            rows,
+            (model, at) => edits(model, typed, at),
+            (model, at) => refuses?.(model, typed, at) ?? null,
           )
         }
       />
@@ -309,18 +322,7 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
         </td>
         {(["lower", "upper"] as const).map((bound) => (
           <td key={bound}>
-            <Cell
-              ctx={ctx}
-              path={`${base}/${bound}`}
-              label={`${bound === "lower" ? "Lower" : "Upper"} bound of ${id}`}
-              value={item[bound]}
-              {...(item.type === "binary" ? {} : { blank: "no limit" })}
-              rows={{ variables: index }}
-              undo={`set the ${bound} bound of ${id}`}
-              edits={(model, value, at) =>
-                fieldEdits(model, `/variables/${at.variables}/${bound}`, value, true)
-              }
-            />
+            <Bound ctx={ctx} row={row} bound={bound} />
           </td>
         ))}
         <td>
@@ -339,6 +341,61 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
           </td>
         </tr>
       ) : null}
+    </>
+  );
+}
+
+/** A bound: a number, or for a decision over sets a table with one for each member. */
+function Bound({
+  ctx,
+  row: { index, item },
+  bound,
+}: {
+  ctx: PlanContext;
+  row: Row<Variable>;
+  bound: "lower" | "upper";
+}) {
+  const id = text(item.id);
+  const path = `/variables/${index}/${bound}`;
+  const table = tableOf(item[bound]);
+  const over = setsOf(item, "over");
+  const tables = over.length === 0 ? [] : boundTables(ctx.model, over);
+  const label = `${bound === "lower" ? "Lower" : "Upper"} bound of ${id}`;
+  const rows = { variables: index };
+  const undo = `set the ${bound} bound of ${id}`;
+  const pathIn = (at: PlanRows) => `/variables/${at.variables}/${bound}`;
+  return (
+    <>
+      {table === null ? (
+        <Cell
+          ctx={ctx}
+          path={path}
+          label={label}
+          value={item[bound]}
+          {...(item.type === "binary" ? {} : { blank: "no limit" })}
+          rows={rows}
+          undo={undo}
+          edits={(model, value, at) => fieldEdits(model, pathIn(at), value, true)}
+        />
+      ) : null}
+      {table === null && tables.length === 0 ? null : (
+        <Choice
+          ctx={ctx}
+          label={`${label}: one number or a table`}
+          path={table === null ? `${path}/$table` : path}
+          value={table === null ? "" : `table ${table}`}
+          choices={[
+            ["", "one number"],
+            ...tables.map((name): [string, string] => [`table ${name}`, `from the table ${name}`]),
+          ]}
+          rows={rows}
+          undo={undo}
+          edits={(model, chosen, at) =>
+            boundTableEdits(model, pathIn(at), chosen === "" ? null : chosen.slice(6))
+          }
+        />
+      )}
+      {table === null ? null : <FieldIssues issues={at(ctx.issues, path)} />}
     </>
   );
 }

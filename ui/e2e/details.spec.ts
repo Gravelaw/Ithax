@@ -38,6 +38,7 @@ const NAMES_WHAT_IT_HOLDS = [
   "process W213",
   "process W214",
   "agents E110",
+  "indexed E110",
 ];
 
 /** A model, and the first issue of each code that breaking it gives. */

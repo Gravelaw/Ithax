@@ -6,7 +6,21 @@
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
 import { counted, joined, plural } from "../../../components/counts";
 import { readNumber } from "../../model";
+import { own } from "../../own";
 import { sameValue } from "../../review";
+import {
+  addMembers,
+  cellValue,
+  layoutOf,
+  memberName,
+  planTable,
+  renameMembers,
+  rowAt,
+  rowCount,
+  rowOf,
+  segmentsOf,
+  setCells,
+} from "./data";
 import {
   constraintsOf,
   followers,
@@ -64,8 +78,9 @@ export type Paste = { label: string; edits: Edit[] } | { refused: string };
 /** The refusal of a block wider than the table is from the focused cell on. */
 function tooWide(width: number, left: string[]): Paste {
   const room = left.length === 1 ? "1 column fits" : `${counted(left.length)} columns fit`;
+  const names = left.length > 6 ? [...left.slice(0, 5), `${counted(left.length - 5)} more`] : left;
   return {
-    refused: `Nothing was pasted: the block is ${plural(width, "column")} wide, and only ${room} from this cell on (${joined(left)}).`,
+    refused: `Nothing was pasted: the block is ${plural(width, "column")} wide, and only ${room} from this cell on (${joined(names)}).`,
   };
 }
 
@@ -82,7 +97,100 @@ export function pasteEdits(model: Model, path: string, cells: string[][]): Paste
   const row = Number(rest[0]);
   if (list === "variables") return pasteDecisions(model, row, rest.slice(1), cells);
   if (list === "constraints") return pasteLimits(model, row, rest.slice(1), cells);
+  if (list === "sets") return pasteMembers(model, segmentsOf(path), cells);
+  if (list === "tables") return pasteNumbers(model, segmentsOf(path), cells);
   return null;
+}
+
+/** A table that shows only what was looked for: the cells under the one with the focus are not
+ * those that a block would fill. */
+export const filteredPaste = (table = ""): Paste => ({
+  refused: `Nothing was pasted: only some members of ${table} are shown. Empty the Find boxes, then paste.`,
+});
+
+/** Fills a table from the cell at `names` on, right and down, past the page that is drawn. An
+ * empty cell takes the number there out, to fill in again. */
+function pasteNumbers(
+  model: Model,
+  [, id = "", , ...names]: string[],
+  cells: string[][],
+): Paste | null {
+  const { axes } = planTable(model, id);
+  if (axes === null) return null;
+  const layout = layoutOf(axes);
+  const { across } = layout;
+  const row = rowOf(layout, names);
+  const column = across === null ? 0 : across.indexOf(names.at(-1) ?? "");
+  if (row < 0 || column < 0) return null;
+  // A table over one set is one column here, and may be one row in the spreadsheet.
+  const [line = []] = cells;
+  const block = across === null && cells.length === 1 ? line.map((cell) => [cell]) : cells;
+  const left = across === null ? ["its numbers"] : across.slice(column);
+  if (widthOf(block) > left.length) return tooWide(widthOf(block), left);
+  const room = rowCount(layout) - row;
+  if (block.length > room) {
+    return {
+      refused: `Nothing was pasted: the block has ${plural(block.length, "row")}, and ${id} has only ${counted(room)} from this cell on. Add the members first.`,
+    };
+  }
+  const changes = block.flatMap((values, down) =>
+    values.flatMap((cell, along) => {
+      const at = rowAt(layout, row + down);
+      if (across !== null) at.push(across[column + along] ?? "");
+      const value = cell === "" ? undefined : numberOf(cell);
+      return sameValue(cellValue(model, id, at), value) || (value === undefined && !at.length)
+        ? []
+        : [{ names: at, value }];
+    }),
+  );
+  return {
+    label: `paste ${plural(block.length * widthOf(block), "cell")} into ${id}`,
+    edits: setCells(model, id, changes),
+  };
+}
+
+/** Names the members of a set from the one at `index` on, and adds those past the last. A name
+ * that is a member's already stays at its place, with its numbers. */
+function pasteMembers(
+  model: Model,
+  [, id = "", index = ""]: string[],
+  cells: string[][],
+): Paste | null {
+  const list = own(model.sets, id);
+  // With the focus on a button of the set there is no name to begin at, but in an empty set.
+  if (!Array.isArray(list) || (index === "" && list.length > 0)) return null;
+  const [line = []] = cells;
+  if (cells.length > 1 && line.length > 1) {
+    return { refused: "Nothing was pasted: a set takes one column or one row of names." };
+  }
+  const typed = cells.length === 1 ? line : cells.map(([cell = ""]) => cell);
+  const renamed = new Map<number, string>();
+  const added: string[] = [];
+  typed.forEach((cell, down) => {
+    if (cell === "") return;
+    const at = Number(index) + down;
+    if (at < list.length) renamed.set(at, memberName(cell, id));
+    else added.push(memberName(cell, id));
+  });
+  const after = [...list.map((name, at) => renamed.get(at) ?? name), ...added];
+  const pasted = new Set<unknown>([...renamed.values(), ...added]);
+  const twice = after.find((name, at) => pasted.has(name) && after.indexOf(name) !== at);
+  if (twice !== undefined) {
+    return { refused: `Nothing was pasted: ${id} would have two members called ${twice}.` };
+  }
+  // By its place it would take another member's numbers, and leave its own to the next.
+  const moved =
+    [...renamed].find(([at, name]) => list[at] !== name && list.includes(name))?.[1] ??
+    added.find((name) => list.includes(name));
+  if (moved !== undefined) {
+    return {
+      refused: `Nothing was pasted: ${moved} is already a member of ${id}, and would take the numbers of another. Keep the names in the order shown, with new ones at the end.`,
+    };
+  }
+  return {
+    label: `paste ${plural(typed.length, "name")} into ${id}`,
+    edits: [...renameMembers(model, id, renamed), ...(addMembers(model, id, added) ?? [])],
+  };
 }
 
 /** The decisions that have a coefficient of their own, in the order of the columns. */

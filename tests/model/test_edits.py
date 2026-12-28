@@ -967,6 +967,16 @@ def test_set_path_reaches_solver_in_an_optimization_model() -> None:
     assert rejected(shop(), {"edit": "set_path", "path": "/solver", "value": {}})["hint"]
 
 
+def test_a_path_reaches_the_goals_of_a_trade_off() -> None:
+    """A goal names an expanded decision, so a member's new name is written there too (#118)."""
+    path = Path(__file__).parents[2] / "benchmarks" / "trade_off" / "model.json"
+    model = json.loads(path.read_text(encoding="utf-8"))
+    goal = {"edit": "set_path", "path": "/trade_off/objectives/0/linear", "value": {"x": 2}}
+    outcome = apply_edits(model, [goal], {})
+    assert outcome.model is not None
+    assert outcome.model["trade_off"]["objectives"][0]["linear"] == {"x": 2}
+
+
 @pytest.mark.parametrize(
     "path",
     [

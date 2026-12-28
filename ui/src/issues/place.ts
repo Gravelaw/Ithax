@@ -105,6 +105,16 @@ export function placeOf(
       ? `number of ${rest[0]} in the goal`
       : "goal";
   }
+  if (list === "sets") {
+    return rest[0] === undefined || rest[0] === "alias"
+      ? `set ${first}`
+      : `name of member ${Number(rest[0]) + 1} of ${first}`;
+  }
+  if (list === "tables") {
+    const names = rest.slice(1);
+    if (rest[0] !== "values" || names.length === 0) return `table ${first}`;
+    return `number of ${first} for ${names.join(", ")}`;
+  }
   if (list !== "variables" && list !== "constraints" && list !== "objectives") return null;
   const entry = `${nounOf(model?.domain, list)} ${nameIn(model, list, first)}`;
   if (rest[0] === "linear" && rest[1] !== undefined) return `number of ${rest[1]} in the ${entry}`;

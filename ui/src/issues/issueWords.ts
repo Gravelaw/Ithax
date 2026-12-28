@@ -132,7 +132,12 @@ const taken: Write = (said) => {
       hint: "Rename one of them, or remove it.",
     };
   }
-  const noun = parts[2] === "scenarios" ? "scenario" : nounOf(model?.domain, parts[0] ?? "");
+  const noun =
+    parts[0] === "sets"
+      ? `member of ${parts[1]}`
+      : parts[2] === "scenarios"
+        ? "scenario"
+        : nounOf(model?.domain, parts[0] ?? "");
   return {
     text: `Another ${noun} is already called ${name}.`,
     hint: "Give one of them another name.",
@@ -423,6 +428,28 @@ const nothingToDecide: Write = ({ parts, owner }) =>
         hint: "Give a decision a number in it, or remove the limit.",
       };
 
+/** A table that lacks a number, or has one too many, and a set with no members. */
+const notByMember: Write = (said) => {
+  const [list, id = "", values, ...names] = said.parts;
+  if (list === "sets") {
+    return { text: `The set ${id} has no members yet.`, hint: "Add one under Sets." };
+  }
+  if (list !== "tables" || values !== "values") return null;
+  const absent = namedAfter(said, "has no value for");
+  if (absent !== null) {
+    return {
+      text: `The table ${id} has no number for ${[...names, absent].join(", ")}.`,
+      hint: "Fill it in under Tables.",
+    };
+  }
+  const set = namedAfter(said, "is not a member of the set");
+  if (set === null) return null;
+  return {
+    text: `The table ${id} has numbers for ${names.at(-1)}, which is not a member of ${set}.`,
+    hint: `Add it to ${set}, or take it out of the table in the model file.`,
+  };
+};
+
 const overlap: Write = ({ parts, owner }) => {
   const what = own<string>({ shifts: "Shift", hours: "Opening" }, parts[3] ?? "") ?? "Piece";
   const place = Number(parts.at(-2)) + 1;
@@ -530,6 +557,7 @@ const SENTENCES: Readonly<Record<string, Write>> = {
   E171: search,
   E174: metric,
   E175: notADecision,
+  E177: notByMember,
   E179: nothingToDecide,
   E197: ({ Place, parts }) =>
     parts.includes("expression")

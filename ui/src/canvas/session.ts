@@ -355,13 +355,14 @@ export class CanvasSession {
 
   /**
    * Saves what was typed or chosen in a field: now, or after the write, reload or run's start
-   * under way; what it changes having gone, it is told. `false` when there is nothing to save.
+   * under way; where it cannot be made any more it is told. `false` when nothing is saved for it, and
+   * its field shows the saved value again.
    */
   commit(change: Commit): boolean {
     const why = this.gone(change);
     if (why !== null) {
       this.lose([change], why);
-      return true;
+      return false;
     }
     if (this.canWrite()) return this.sendCommit(change);
     this.waiting.push(change);

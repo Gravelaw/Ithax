@@ -518,8 +518,8 @@ def _reach(batch: Batch, path: str) -> tuple[_Start, list[str]]:
             f"The path '{path}' is not one set_path and remove_path may change.",
             "They change what lies under /meta, /run, /objectives, /constraints and "
             "/experiments/<n>/search, in an optimization model also /variables, /objective, "
-            "/sets, /tables and /solver, and in a system_dynamics model also /time_unit; use "
-            "the other edits for the rest.",
+            "/sets, /tables, /trade_off and /solver, and in a system_dynamics model also "
+            "/time_unit; use the other edits for the rest.",
         )
     if segments[0] == "experiments":
         experiments = model.get("experiments")

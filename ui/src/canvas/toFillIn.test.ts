@@ -63,6 +63,52 @@ describe("what is to fill in", () => {
     expect(isToFillIn(issue(path, code), line)).toBe(false);
   });
 
+  it("is a number of a table that a member lacks, and a set without members", () => {
+    const model = {
+      domain: "optimization",
+      sets: { towns: ["a", "b"], none: [] },
+      tables: {
+        need: { over: ["towns"], values: { a: 1, mill: 2 } },
+        way: { over: ["towns", "towns"], values: { a: { a: 1 }, b: 7 } },
+      },
+    } as unknown as Model;
+    const asks = (path: string) => isToFillIn(issue(path, "E177"), model);
+    expect(["/tables/need/values", "/tables/way/values/a", "/sets/none"].filter(asks)).toHaveLength(
+      3,
+    );
+    // A key that is no member, a number where a level is due, and a table that is not there.
+    expect(
+      ["/tables/need/values/mill", "/tables/way/values/b", "/tables/gone/values"].filter(asks),
+    ).toEqual([]);
+    const unset = ["/tables/way/values/a", "/tables/way/values/b", "/tables/need/values"];
+    expect(unsetText(unset.map((path) => issue(path, "E177")))).toBe("2 tables");
+    expect(unsetText([issue("/sets/none", "E177")])).toBe("1 set");
+  });
+
+  it("reads a set once for all the numbers that its table lacks", () => {
+    let reads = 0;
+    const towns = Array.from({ length: 500 }, (_, at) => `t${at}`);
+    const members = new Proxy(towns, {
+      get(list, key, all) {
+        if (key === Symbol.iterator) reads += 1;
+        return Reflect.get(list, key, all);
+      },
+    });
+    const model = {
+      domain: "optimization",
+      sets: { towns: members, goods: ["ore", "coal"] },
+      tables: {
+        way: {
+          over: ["towns", "goods"],
+          values: Object.fromEntries(towns.map((name) => [name, { ore: 1 }])),
+        },
+      },
+    } as unknown as Model;
+    const missing = towns.map((name) => issue(`/tables/way/values/${name}`, "E177"));
+    expect(byLook(missing, model).unset).toHaveLength(500);
+    expect(reads).toBe(1);
+  });
+
   it("knows every setting with an entry for each route", () => {
     const keyed = Object.values(types as unknown as Record<string, ComponentType>).flatMap(
       ({ settings }) => settings.flatMap((one) => (one.keyed_by ? [one.name] : [])),

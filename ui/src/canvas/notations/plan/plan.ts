@@ -12,8 +12,8 @@
  * An indexed model (spec 1 "Indexed optimization", format 0.2; AKS-123) is read as written,
  * not expanded: a decision with `over` repeats over sets, a limit with `for` repeats too, and
  * `terms` add a decision times a number or a table, summed over the decision's other sets.
- * The views read them in words and draw them, but do not edit sets, tables or terms; renaming
- * or removing a decision carries its terms with it.
+ * The views read them in words and draw them; renaming or removing a decision carries its terms
+ * with it. The terms are not edited here; the sets and the tables are (`data.ts`).
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
 import { expressionText } from "../../expression";

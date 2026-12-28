@@ -1,5 +1,6 @@
 /**
- * Which row is which after a write (issue 795): a plan's decisions and limits, and the blocks.
+ * Which row is which after a write (issue 795): a plan's decisions, limits and members of its sets
+ * (issue 118), and the blocks.
  *
  * Each row has a key of its own from when it is first shown. The session carries the keys through
  * every change of the model (`SessionState.rowKeys`): after its own edits by what those edits did,
@@ -8,14 +9,18 @@
  * nothing of its rows, so there an id is followed only where one row has it.
  */
 import type { Edit, Model } from "../api/types";
-import { components } from "./model";
+import { components, pointer } from "./model";
+import { own, record } from "./own";
 import { sameValue } from "./review";
 
 const LISTS = ["variables", "constraints", "components"] as const;
 type List = (typeof LISTS)[number];
 
 /** For each row of a list before a write, its place after it, or one of the two below. */
-export type Places = Record<List, number[]>;
+export type Places = Record<List, number[]> & {
+  /** The same for the members of each set of a plan. */
+  sets: Readonly<Record<string, number[]>>;
+};
 /** The row was removed. */
 export const GONE = -1;
 /** Rows of one name: which of them it is now cannot be told. */
@@ -23,10 +28,18 @@ export const UNKNOWN = -2;
 
 /** The key of each row shown, by its place. */
 export type RowKeys = Record<List, readonly string[]> & {
+  /** The key of each member of each set. */
+  sets: Readonly<Record<string, readonly string[]>>;
   /** The keys of the rows that could not be followed. */
   lost: ReadonlySet<string>;
 };
-export const NO_ROWS: RowKeys = { variables: [], constraints: [], components: [], lost: new Set() };
+export const NO_ROWS: RowKeys = {
+  variables: [],
+  constraints: [],
+  components: [],
+  sets: {},
+  lost: new Set(),
+};
 
 function listOf(model: Model | null, list: List): readonly unknown[] {
   // The blocks are those the canvas can read, as it draws them.
@@ -35,7 +48,18 @@ function listOf(model: Model | null, list: List): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** The sets of a plan that list their members, by their ids. */
+function setLists(model: Model | null): Record<string, readonly unknown[]> {
+  const lists = record<readonly unknown[]>();
+  const sets = model?.sets;
+  if (typeof sets !== "object" || sets === null || Array.isArray(sets)) return lists;
+  for (const [id, members] of Object.entries(sets)) if (Array.isArray(members)) lists[id] = members;
+  return lists;
+}
+
+/** The name of a row: a member of a set is its own. */
 function idOf(item: unknown): unknown {
+  if (typeof item === "string") return item;
   return typeof item === "object" && item !== null ? (item as { id?: unknown }).id : undefined;
 }
 
@@ -72,15 +96,29 @@ function follow(rows: Moving[], list: List, edit: Edit): boolean {
   return true;
 }
 
+/** The same for the members of the set `id`. */
+function followMembers(rows: Moving[], id: string, edit: Edit): boolean {
+  if (edit.edit !== "set_path" && edit.edit !== "remove_path") return true;
+  const list = pointer(["sets", id]);
+  if (edit.path === "/sets" || edit.path === list) return false;
+  if (!edit.path.startsWith(`${list}/`)) return true;
+  const place = edit.path.slice(list.length + 1);
+  const at = place === "-" ? rows.length : Number(place);
+  if (edit.edit === "remove_path") rows.splice(at, 1);
+  else if (at === rows.length) rows.push({ from: GONE, id: edit.value });
+  else if (rows[at]) rows[at].id = edit.value;
+  return true;
+}
+
 /** The places after `edits`, or `null` when `after` is not what they make of `before`. */
 function byEdits(
-  list: List,
+  followed: (rows: Moving[], edit: Edit) => boolean,
   before: readonly unknown[],
   after: readonly unknown[],
   edits: readonly Edit[],
 ): number[] | null {
   const rows = before.map((item, from): Moving => ({ from, id: idOf(item) }));
-  if (!edits.every((edit) => follow(rows, list, edit))) return null;
+  if (!edits.every((edit) => followed(rows, edit))) return null;
   if (rows.length !== after.length) return null;
   if (!rows.every(({ id }, at) => sameValue(id, idOf(after[at])))) return null;
   const places = before.map(() => GONE);
@@ -122,30 +160,48 @@ export function rowPlaces(
   after: Model,
   edits: readonly Edit[] | null,
 ): Places {
-  const of = (list: List) => {
-    const [was, is] = [listOf(before, list), listOf(after, list)];
-    return (edits === null ? null : byEdits(list, was, is, edits)) ?? byIds(was, is);
-  };
+  const places = (
+    was: readonly unknown[],
+    is: readonly unknown[],
+    followed: (rows: Moving[], edit: Edit) => boolean,
+  ) => (edits === null ? null : byEdits(followed, was, is, edits)) ?? byIds(was, is);
+  const of = (list: List) =>
+    places(listOf(before, list), listOf(after, list), (rows, edit) => follow(rows, list, edit));
+  const [was, is] = [setLists(before), setLists(after)];
   return {
     variables: of("variables"),
     constraints: of("constraints"),
     components: of("components"),
+    sets: eachOf(was, (members, id) =>
+      places(members, own<readonly unknown[]>(is, id) ?? [], (rows, edit) =>
+        followMembers(rows, id, edit),
+      ),
+    ),
   };
+}
+
+/** A record with what `make` gives for each entry of `lists`. */
+function eachOf<T, U>(lists: Record<string, T>, make: (list: T, id: string) => U) {
+  const made = record<U>();
+  for (const [id, list] of Object.entries(lists)) made[id] = make(list, id);
+  return made;
 }
 
 /** The places of the undo of a write that made `after` and took each row to `places`. */
 export function undone(places: Places, after: Model): Places {
-  const back = (list: List) => {
-    const from = listOf(after, list).map(() => GONE);
-    places[list].forEach((to, at) => {
+  const reversed = (rows: readonly unknown[], went: readonly number[]) => {
+    const from = rows.map(() => GONE);
+    went.forEach((to, at) => {
       if (to >= 0) from[to] = at;
     });
     return from;
   };
+  const back = (list: List) => reversed(listOf(after, list), places[list]);
   return {
     variables: back("variables"),
     constraints: back("constraints"),
     components: back("components"),
+    sets: eachOf(setLists(after), (members, id) => reversed(members, own(places.sets, id) ?? [])),
   };
 }
 
@@ -154,23 +210,31 @@ let made = 0;
 /** The keys once the rows have gone to `places` in `after`; a row not there before gets a new one. */
 export function movedKeys(keys: RowKeys, places: Places, after: Model): RowKeys {
   const lost = new Set(keys.lost);
-  const of = (list: List) => {
+  const moved = (
+    was: readonly string[],
+    went: readonly number[],
+    is: readonly unknown[],
+  ): string[] => {
     const next: string[] = [];
-    places[list].forEach((to, from) => {
-      const key = keys[list][from];
+    went.forEach((to, from) => {
+      const key = was[from];
       if (key === undefined) return;
       if (to >= 0) next[to] = key;
       else if (to === UNKNOWN) lost.add(key);
     });
-    return Array.from(listOf(after, list), (_, at) => {
+    return Array.from(is, (_, at) => {
       if (next[at] === undefined) made += 1;
       return next[at] ?? `row-${made}`;
     });
   };
+  const of = (list: List) => moved(keys[list], places[list], listOf(after, list));
   return {
     variables: of("variables"),
     constraints: of("constraints"),
     components: of("components"),
+    sets: eachOf(setLists(after), (members, id) =>
+      moved(own(keys.sets, id) ?? [], own(places.sets, id) ?? [], members),
+    ),
     lost,
   };
 }
