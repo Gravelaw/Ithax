@@ -461,7 +461,12 @@ class DataStore:
         table = table_of(entry, _unchanged(entry, stored, changed))
         if isinstance(table, ColumnProblem):
             raise _file_problem(table, changed)
-        return {"file": entry.name, "preview": [list(row) for row in table.preview]}
+        # By name, as a fit reads a column: an edited index may list them in another order.
+        places = {column.name: at for at, column in enumerate(table.columns)}
+        if not all(column.name in places for column in entry.columns):
+            raise changed
+        order = [places[column.name] for column in entry.columns]
+        return {"file": entry.name, "preview": [[row[at] for at in order] for row in table.preview]}
 
     # --- fitting -----------------------------------------------------------------------
 

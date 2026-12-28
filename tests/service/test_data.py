@@ -937,6 +937,22 @@ def test_the_preview_of_a_file_that_is_gone_or_changed_is_refused(client: TestCl
     refusal(client.get(f"/v1/projects/{pid}/data/a.csv/preview"), 400, "E189", "/file")
 
 
+def test_the_preview_follows_the_columns_that_the_index_lists(client: TestClient) -> None:
+    """An index edited by hand: each value stays under its own name, or none is shown."""
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x,y\n1,2\n")
+    index = folder_of(client, pid) / "data" / "index.json"
+    listed = json.loads(index.read_text("utf-8"))
+    path = f"/v1/projects/{pid}/data/a.csv/preview"
+    [entry] = listed["files"]
+    entry["columns"].reverse()
+    index.write_text(json.dumps(listed), "utf-8")
+    assert client.get(path).json()["preview"] == [[2.0, 1.0]]
+    entry["columns"][0]["name"] = "z"
+    index.write_text(json.dumps(listed), "utf-8")
+    refusal(client.get(path), 400, "E189", "/file")
+
+
 def test_a_fit_whose_file_no_longer_reads_is_e189(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
