@@ -451,7 +451,11 @@ function renamedNode(node: unknown, rename: (text: string) => string): unknown {
 /** The tables that a decision over `over` may take a bound from: those over its sets alone. */
 export function boundTables(model: Model, over: readonly string[]): string[] {
   return planTables(model)
-    .filter((table) => table.axes !== null && table.over.every((set) => over.includes(set)))
+    .filter(
+      (table) =>
+        table.axes !== null &&
+        table.over.every((set, at) => over.includes(set) && table.over.indexOf(set) === at),
+    )
     .map(({ id }) => id);
 }
 

@@ -15,7 +15,8 @@ kind of an indexed decision. The terms, and the Diagram view, are #618.
 ## Decision
 
 - **Option A of #546**, with `set_path` and `remove_path`, which already reach `/sets` and
-  `/tables`. The service, `/v1` and the model format stay as they are.
+  `/tables`. They now reach `/trade_off` too, whose goals may name a member's decision: without it
+  such a plan refused every rename and removal. The model format stays as it is.
 - **A new member's cells are left empty.** The check of #546 says that adding a member "adds that
   member's cells". They are drawn, as cells to fill in, and hold no number: a 0 would let the plan
   run with a cost of nothing, which nobody chose. This follows #600. So E177 joins the list of

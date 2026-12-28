@@ -643,7 +643,7 @@ How edits are written and applied (AKS-111, owner to confirm):
   Since a batch may pass through states the schema pass would refuse, an edit meets the model in any shape: a list or object it must change is created when absent and cannot be applied when it is of another kind (E180), what it only reads is skipped where it cannot be read, and an edit is always applied or rejected with E180, never answered with 500 (review of PR #35).
 - **Pointers.** In a `path`, an array is addressed by an index without leading zeros; `set_setting` and `set_path` replace the entry at an index, and append at `-` or at the array's length.
   A `path` of `""` names no setting or key and cannot be applied.
-  `set_path` and `remove_path` reach `/meta`, `/run`, `/objectives`, `/constraints` and `/experiments/<n>/search`, and in an `optimization` model `/variables`, `/objective`, `/sets`, `/tables` (the last two since AKS-123) and `/solver` (#416), and in a `system_dynamics` model `/time_unit` (#538, from M23a), and what lies below them; another `path` cannot be applied.
+  `set_path` and `remove_path` reach `/meta`, `/run`, `/objectives`, `/constraints` and `/experiments/<n>/search`, and in an `optimization` model `/variables`, `/objective`, `/sets`, `/tables` (the last two since AKS-123), `/trade_off` (#118, so that a member renamed or removed is so in its goals too) and `/solver` (#416), and in a `system_dynamics` model `/time_unit` (#538, from M23a), and what lies below them; another `path` cannot be applied.
   A `remove_path` of `/time_unit` fails the schema pass (E180), since the key is required.
   `remove_path` cannot be applied to a `path` that does not exist.
 - **Schema.** A batch whose result would not pass the schema pass cannot be applied, so `model.json` always passes it: E180 is reported at the edit after the last one that left the model passing, and its message gives the first schema issue.
@@ -946,7 +946,7 @@ Each notation has its own rule below.
   Renaming a member renames it everywhere the plan names it: in each table over the set or an alias of it, in the coefficients (`ship[north,city]`) and in the expressions.
   Removing one takes its numbers and coefficients out, and leaves an expression that names it, which is then reported.
   Each table is a grid: the members of its last set across, a row for each combination of the others; a table over one set is read down, and one over no set is one number.
-  25 rows and 10 columns are drawn at a time, with a Find box where there are more; the first tables open with the screen, up to 400 cells, so that a table of 100,000 numbers keeps to the screen's limit of page elements.
+  25 rows and 10 columns are drawn at a time, with a box to find rows, and one to find columns, where there are more; the first tables open with the screen, up to 400 cells, so that a table of 100,000 numbers keeps to the screen's limit of page elements.
   A new member's numbers are left empty, "to fill in" (E177 for a member that a table lacks, and for a set with no members); no number is put there that nobody chose.
   A bound of a decision over sets is one number, or one of the tables over those sets, by a choice under its field.
   A block of spreadsheet cells pasted into a table fills it from that cell on, past the page drawn, and one pasted into a set names its members and adds those past the last.

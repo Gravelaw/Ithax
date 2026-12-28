@@ -265,6 +265,14 @@ describe("a block pasted into a table or a set of an indexed plan", () => {
     expect(refusal("/sets/towns/2", "x\nX")).toMatch(/two members called x/);
   });
 
+  it("begins at a member, and in an empty set at its Add button", () => {
+    expect(into("/sets/towns", "x\ny")).toBeNull();
+    const none = { ...flows(), sets: { towns: [] } } as Model;
+    expect(paste("/sets/towns", "x\ny", none)).toMatchObject({
+      edits: [set("/sets/towns/-", "x"), set("/sets/towns/-", "y")],
+    });
+  });
+
   it("names the members of a set, and adds those past its last", () => {
     expect(into("/sets/towns/1", "New Town\n\nmill")).toEqual({
       label: "paste 3 names into towns",

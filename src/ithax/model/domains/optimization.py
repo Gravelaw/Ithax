@@ -17,5 +17,5 @@ DOMAIN = Domain(
     },
     program=True,
     every_check=True,
-    editable=("variables", "objective", "sets", "tables", "solver"),
+    editable=("variables", "objective", "sets", "tables", "trade_off", "solver"),
 )

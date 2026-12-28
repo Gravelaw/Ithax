@@ -75,6 +75,14 @@ describe("a member of a set", () => {
     // The decision that happens to be called north keeps its name; the order stays.
     expect(text(after)).toBe(expected);
     expect(after.variables).toEqual(before.variables);
+    const goals = { objectives: [{ sense: "minimize", linear: { "ship[north,ore]": 1 } }] };
+    expect(
+      renameMembers({ ...before, trade_off: goals }, "towns", new Map([[0, "south"]])),
+    ).toContainEqual({
+      edit: "set_path",
+      path: "/trade_off/objectives/0/linear",
+      value: { "ship[south,ore]": 1 },
+    });
     expect(made(after, renameMembers(after, "towns", new Map([[0, "north"]])))).toEqual(before);
   });
 

@@ -53,8 +53,9 @@ export interface PlanContext {
   issues: Issue[];
   readOnly: boolean;
   marks: readonly Change[];
-  /** A button's change: not made while a write awaits its answer. */
-  edit(label: string, change: Build): void;
+  /** A button's change: not made while a write awaits its answer. The field at `then` takes the
+   * focus after it, where the button goes with its row. */
+  edit(label: string, change: Build, then?: string): void;
   /** A field's change: it waits its turn. `false` when there is nothing to save. */
   commit(
     field: FieldName,

@@ -7,7 +7,7 @@
 import { GridNineIcon, ListBulletsIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { counted, joined, plural } from "../../../components/counts";
-import { PAGE, PageButtons, placeText, usePages } from "../../../components/pages";
+import { PAGE, PageButtons, type Pages, placeText, usePages } from "../../../components/pages";
 import { partsOf } from "../../../issues/place";
 import { pointer } from "../../model";
 import { own } from "../../own";
@@ -135,7 +135,14 @@ function SetMembers({ ctx, set }: { ctx: PlanContext; set: PlanSet }) {
                 label={`Remove ${name} from ${id}`}
                 readOnly={ctx.readOnly}
                 onRemove={() =>
-                  ctx.edit(`remove ${name} from ${id}`, (model) => removeMember(model, id, index))
+                  ctx.edit(
+                    `remove ${name} from ${id}`,
+                    (model) => removeMember(model, id, index),
+                    // The member that takes its place, or the last; none left, the Add button.
+                    members.length < 2
+                      ? base
+                      : `${base}/${Math.min(index, (members.at(-2) as { index: number }).index)}`,
+                  )
                 }
               />
             </li>
@@ -265,26 +272,73 @@ function TableOf({
   );
 }
 
-/** The rows and the columns that have `wanted` in a name; all of either where none of its own
- * has it and the other's have. */
-function found(layout: Layout, wanted: string): { rows: number[]; columns: number[] } {
-  const all = Array.from({ length: rowCount(layout) }, (_, at) => at);
-  const names = layout.across ?? [""];
-  const rows = all.filter((at) => rowAt(layout, at).some((name) => name.includes(wanted)));
-  const columns = names.flatMap((name, at) => (name.includes(wanted) ? [at] : []));
-  if (rows.length === 0 && columns.length > 0) return { rows: all, columns };
-  return { rows, columns: columns.length > 0 ? columns : names.map((_, at) => at) };
+/** The most rows that are searched: a table over sets of thousands has more than can be listed. */
+const SEARCHED = 100_000;
+
+/** Whether what is typed in a Find box is in a member's name, as written or as it is saved. */
+function hasName(name: string, typed: string): boolean {
+  const wanted = typed.trim().toLowerCase();
+  return name.toLowerCase().includes(wanted) || name.includes(wanted.replace(/[^a-z0-9_]+/g, "_"));
 }
+
+/** The places from 0 to `count` whose names have what is typed; `null` for all of them. */
+function found(count: number, typed: string, names: (at: number) => readonly string[]) {
+  if (typed.trim() === "") return null;
+  return Array.from({ length: count }, (_, at) => at).filter((at) =>
+    names(at).some((name) => hasName(name, typed)),
+  );
+}
+
+/** One way along a large table: a box to find some of it, where it is, and its page buttons. */
+function Along({
+  at,
+  count,
+  noun,
+  of,
+  find,
+}: {
+  at: Pages;
+  count: number;
+  noun: string;
+  of: string;
+  find: { typed: string; type: (text: string) => void } | null;
+}) {
+  return (
+    <>
+      {find === null ? null : (
+        <input
+          type="search"
+          aria-label={`Find a ${noun} of ${of}`}
+          placeholder={`Find a ${noun}`}
+          value={find.typed}
+          onChange={(event) => find.type(event.target.value)}
+        />
+      )}
+      <span role="status">{placeText(at, count, noun)}</span>
+      <PageButtons at={at} noun={`${of} ${noun}`} />
+    </>
+  );
+}
+
+/** What is typed in the Find boxes at first. */
+const NOTHING = { row: "", column: "" };
 
 function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layout: Layout }) {
   const { id, over } = table;
   const base = pointer(["tables", id]);
-  const [find, setFind] = useState("");
-  const wanted = find.trim().toLowerCase();
-  const filtered = useMemo(() => (wanted === "" ? null : found(layout, wanted)), [layout, wanted]);
+  const all = { rows: rowCount(layout), columns: layout.across?.length ?? 1 };
+  const [typed, setTyped] = useState(NOTHING);
+  const rowsFound = useMemo(
+    () => found(all.rows, typed.row, (at) => rowAt(layout, at)),
+    [all.rows, layout, typed.row],
+  );
+  const columnsFound = useMemo(
+    () => found(all.columns, typed.column, (at) => [layout.across?.[at] ?? ""]),
+    [all.columns, layout, typed.column],
+  );
   const counts = {
-    rows: filtered?.rows.length ?? rowCount(layout),
-    columns: filtered?.columns.length ?? layout.across?.length ?? 1,
+    rows: rowsFound?.length ?? all.rows,
+    columns: columnsFound?.length ?? all.columns,
   };
   const down = usePages(counts.rows);
   const along = usePages(counts.columns, COLUMNS);
@@ -293,19 +347,18 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
     const row = rowOf(layout, names);
     const column = layout.across?.indexOf(names.at(-1) ?? "") ?? 0;
     if (row < 0 || column < 0) return;
-    setFind("");
+    setTyped(NOTHING);
     down.turn(Math.floor(row / PAGE));
     along.turn(Math.floor(column / COLUMNS));
   });
-  const pick = (from: { first: number; end: number }, kept: number[] | undefined) =>
+  const pick = (from: { first: number; end: number }, kept: number[] | null) =>
     Array.from({ length: from.end - from.first }, (_, at) => {
       const place = from.first + at;
-      return kept === undefined ? place : (kept[place] ?? 0);
+      return kept === null ? place : (kept[place] ?? 0);
     });
-  const rows = pick(down, filtered?.rows).map((at) => rowAt(layout, at));
-  const columns = pick(along, filtered?.columns).map((at) => layout.across?.[at] ?? null);
-  const isLarge = rowCount(layout) > PAGE || (layout.across?.length ?? 1) > COLUMNS;
-  const named = (noun: string) => `${id} ${noun}`;
+  const rows = pick(down, rowsFound).map((at) => rowAt(layout, at));
+  const columns = pick(along, columnsFound).map((at) => layout.across?.[at] ?? null);
+  const isFiltered = rowsFound !== null || columnsFound !== null;
   const heads = layout.across === null ? over : over.slice(0, -1);
   const keyOf = (names: readonly string[]) =>
     placesOf(ctx.model, table, names)
@@ -321,31 +374,38 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
   const drawn = rows.flatMap((row) => columns.map((name) => cellPath(id, cellNames(row, name))));
   return (
     <>
-      {isLarge ? (
+      {all.rows > PAGE || all.columns > COLUMNS ? (
         <div className="table-tools">
-          <input
-            type="search"
-            aria-label={`Find a member in ${id}`}
-            placeholder="Find a member"
-            value={find}
-            onChange={(event) => setFind(event.target.value)}
+          <Along
+            at={down}
+            count={counts.rows}
+            noun="row"
+            of={id}
+            find={
+              all.rows > PAGE && all.rows <= SEARCHED
+                ? { typed: typed.row, type: (row) => setTyped({ ...typed, row }) }
+                : null
+            }
           />
-          <span role="status">{placeText(down, counts.rows, "row")}</span>
-          <PageButtons at={down} noun={named("row")} />
-          {layout.across === null ? null : (
-            <span role="status">{placeText(along, counts.columns, "column")}</span>
-          )}
-          <PageButtons at={along} noun={named("column")} />
+          {all.columns > COLUMNS ? (
+            <Along
+              at={along}
+              count={counts.columns}
+              noun="column"
+              of={id}
+              find={{ typed: typed.column, type: (column) => setTyped({ ...typed, column }) }}
+            />
+          ) : null}
         </div>
       ) : null}
       {rows.length === 0 || columns.length === 0 ? (
         <p className="muted">
-          {filtered === null
-            ? "No numbers yet: a set of this table has no members."
-            : `No member has "${find.trim()}" in its name.`}
+          {isFiltered
+            ? "No member has that in its name."
+            : "No numbers yet: a set of this table has no members."}
         </p>
       ) : (
-        <div data-filtered={filtered === null ? undefined : id}>
+        <div data-filtered={isFiltered ? id : undefined}>
           <TableBox rows={rows.map((names) => ({ item: { id: names.join(", ") } }))}>
             <table className="plan-table plan-numbers">
               <thead>

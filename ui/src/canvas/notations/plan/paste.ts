@@ -105,7 +105,7 @@ export function pasteEdits(model: Model, path: string, cells: string[][]): Paste
 /** A table that shows only what was looked for: the cells under the one with the focus are not
  * those that a block would fill. */
 export const filteredPaste = (table = ""): Paste => ({
-  refused: `Nothing was pasted: only some members of ${table} are shown. Empty the Find box, then paste.`,
+  refused: `Nothing was pasted: only some members of ${table} are shown. Empty the Find boxes, then paste.`,
 });
 
 /** Fills a table from the cell at `names` on, right and down, past the page that is drawn. An
@@ -156,7 +156,8 @@ function pasteMembers(
   cells: string[][],
 ): Paste | null {
   const list = own(model.sets, id);
-  if (!Array.isArray(list)) return null;
+  // With the focus on a button of the set there is no name to begin at, but in an empty set.
+  if (!Array.isArray(list) || (index === "" && list.length > 0)) return null;
   const [line = []] = cells;
   if (cells.length > 1 && line.length > 1) {
     return { refused: "Nothing was pasted: a set takes one column or one row of names." };

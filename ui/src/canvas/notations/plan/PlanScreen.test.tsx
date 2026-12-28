@@ -560,6 +560,11 @@ describe("an indexed plan (AKS-123)", () => {
     await user.click(screen.getByRole("button", { name: "Remove customer_5 from customers" }));
     await settled(toolbar);
     expect(screen.queryByText("3 to fill in")).toBeNull();
+    // The focus goes to the member that is left, and a block goes only where a name has it.
+    await waitFor(() => expect(box("Name of member 4 of customers")).toHaveFocus());
+    act(() => screen.getByRole("button", { name: "Remove park from customers" }).focus());
+    await user.paste("alpha\nbeta");
+    expect(box("Name of member 1 of customers")).toHaveValue("city");
     expect(screen.queryByRole("textbox", { name: "Name of member 5 of customers" })).toBeNull();
   });
 
@@ -598,7 +603,10 @@ describe("an indexed plan (AKS-123)", () => {
     expect(cells()).toHaveLength(250);
     await user.click(screen.getByRole("button", { name: "Next way columns" }));
     expect(box("way for town_1, town_11")).toHaveValue("10");
-    await user.type(screen.getByRole("searchbox", { name: "Find a member in way" }), "town_60");
+    // The rows that are found keep all their columns, and "Town 6" is town_6 as it is in a set.
+    await user.type(screen.getByRole("searchbox", { name: "Find a row of way" }), "Town 60");
+    await waitFor(() => expect(cells()).toHaveLength(10));
+    await user.type(screen.getByRole("searchbox", { name: "Find a column of way" }), "town_60");
     await waitFor(() => expect(cells()).toHaveLength(1));
     // What a block would fill is not what is seen then.
     await user.click(box("way for town_60, town_60"));

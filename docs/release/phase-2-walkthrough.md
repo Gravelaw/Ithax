@@ -348,7 +348,7 @@ M20 #347: a `feasible` status with its gap, and the `solver` settings `time_limi
 
 M20 #258: set aliases, a term's `index` and table bounds per member (format 0.4).
 
-1. Open the folder `shortest-path`. The Canvas says: "This plan is indexed: some decisions and limits repeat over sets, with numbers from tables. The views show them as written; change their sets, tables and terms in the model file or with an assistant."
+1. Open the folder `shortest-path`. The Canvas says: "This plan is indexed: some decisions and limits repeat over sets, with numbers from tables. Change the sets and the tables below the limits; change the terms, which say how a table counts, in the model file or with an assistant. A run solves every repeat, and Results names each one, as in ship[north,city]."
 2. Read the Goal ("Minimize Σ over nodes, to length[nodes, to] × flow[nodes, to]") and the limit `balance`.
 3. **Run**, **See the results**.
 

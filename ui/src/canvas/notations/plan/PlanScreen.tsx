@@ -151,13 +151,13 @@ export function PlanScreen({
   }, [focusPath, view]);
 
   const edit = useCallback(
-    (label: string, change: Build) => {
+    (label: string, change: Build, then?: string) => {
       if (!free()) return;
       const before = session.getState().model;
       void session.write(editsWrite(label, change)).then((result) => {
         // A new row's name takes the focus.
         if (result?.kind !== "ok" || before === null) return;
-        const path = grownBy(before, result.data.model);
+        const path = then ?? grownBy(before, result.data.model);
         // Not while another field is typed in: the focus is the user's there.
         const typing = document.activeElement?.matches("input, select, textarea");
         if (path !== null && !typing) show(path);
