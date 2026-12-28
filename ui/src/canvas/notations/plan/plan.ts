@@ -417,10 +417,13 @@ export function references(model: Model): Reference[] {
   return found;
 }
 
-/** Every name in a coefficient or an expression of a goal or a limit, a decision's or not. */
+/** Every name in a coefficient, a term or an expression of a goal or a limit, a decision's or not. */
 function coefficientNames(model: Model): Set<string> {
   const keys = holders(model).flatMap(({ holder }) => Object.keys(linearOf(holder)));
-  keys.push(...namesInExpressions(model));
+  const inTerms = holders(model).flatMap(({ holder }) =>
+    termsOf(holder).flatMap(({ variable }) => (typeof variable === "string" ? [variable] : [])),
+  );
+  keys.push(...inTerms, ...namesInExpressions(model));
   return new Set(keys.flatMap((key) => [key, EXPANDED.exec(key)?.[1] ?? key]));
 }
 

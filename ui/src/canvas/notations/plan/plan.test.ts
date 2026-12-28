@@ -466,33 +466,27 @@ describe("a decision in the goals weighed against the first, and in expressions 
       objective: { sense: "minimize", linear: { "ship[north]": 1 } },
       constraints: [
         { id: "cap", expression: { product: [{ variable: "agency" }, 2] }, op: "<=", rhs: 9 },
+        { id: "loud", expression: { exp: { variable: "ship[north]" } }, op: "<=", rhs: 9 },
       ],
       trade_off: {
         method: "weighted_sum",
         objectives: [
           { id: "carbon", sense: "minimize", linear: { agency: 3, "ship[north]": 2 } },
-          {
-            id: "noise",
-            sense: "minimize",
-            linear: {},
-            terms: [{ variable: "ship" }],
-            expression: { sum: [{ variable: "ship[north]" }, { variable: "agency" }] },
-          },
+          { id: "noise", sense: "minimize", linear: { agency: 1 } },
         ],
       },
     }) as unknown as Model;
   const goals = "/trade_off/objectives";
 
-  it("renames it in their coefficients, terms and expressions", () => {
+  it("renames it in their coefficients and in the expressions", () => {
     expect(renameDecision(weighed(), 0, "send")).toEqual([
       { edit: "set_path", path: "/variables/0/id", value: "send" },
       { edit: "set_path", path: "/objective/linear", value: { "send[north]": 1 } },
       { edit: "set_path", path: `${goals}/0/linear`, value: { agency: 3, "send[north]": 2 } },
-      { edit: "set_path", path: `${goals}/1/terms/0/variable`, value: "send" },
       {
         edit: "set_path",
-        path: `${goals}/1/expression`,
-        value: { sum: [{ variable: "send[north]" }, { variable: "agency" }] },
+        path: "/constraints/1/expression",
+        value: { exp: { variable: "send[north]" } },
       },
     ]);
     expect(renameDecision(weighed(), 1, "temp")).toContainEqual({
@@ -502,15 +496,22 @@ describe("a decision in the goals weighed against the first, and in expressions 
     });
   });
 
-  it("removes its coefficients and terms there, and draws no card for those goals", () => {
+  it("removes its coefficients there, and draws no card for those goals", () => {
     expect(removeDecision(weighed(), 0)).toEqual([
       { edit: "remove_path", path: "/variables/0" },
       { edit: "remove_path", path: "/objective/linear/ship[north]" },
       { edit: "remove_path", path: `${goals}/0/linear/ship[north]` },
-      { edit: "remove_path", path: `${goals}/1/terms/0` },
     ]);
     expect(diagramLayout(weighed()).lines).toEqual([
       { from: "ship", to: "goal", label: "1 [north]" },
+    ]);
+  });
+
+  it("does not merge it with a name that a term holds already (review)", () => {
+    const model = weighed();
+    (model.objective as Record<string, unknown>).terms = [{ variable: "lost" }];
+    expect(renameDecision(model, 1, "lost")).toEqual([
+      { edit: "set_path", path: "/variables/1/id", value: "lost" },
     ]);
   });
 
