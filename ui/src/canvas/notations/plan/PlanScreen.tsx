@@ -42,8 +42,10 @@ import { type CanvasSession, marksOf, type SessionState } from "../../session";
 import { RunButton, RunReason, useRun, WAIT } from "../../Toolbar";
 import { byLook, hasNoDecisions, listed } from "../../toFillIn";
 import { planCommit } from "../../waiting";
+import { Sets, Tables } from "./DataTables";
 import { Diagram } from "./Diagram";
-import { cellsOf, pasteEdits } from "./paste";
+import { emptyCellPath, grownBy } from "./data";
+import { cellsOf, filteredPaste, pasteEdits } from "./paste";
 import { constraintsOf, isIndexed, variablesOf } from "./plan";
 import {
   ADD_DECISION,
@@ -96,6 +98,12 @@ export function PlanScreen({
   const frame = useFrame(session, readOnly, WAIT);
   const { free, say } = frame;
   const [focusPath, setFocusPath] = useState<string | null>(null);
+  // The path of the field to show, for the page that it is on: a new object for each time.
+  const [asked, setAsked] = useState<PlanContext["asked"]>(null);
+  const show = useCallback((path: string) => {
+    setFocusPath(path);
+    setAsked({ path });
+  }, []);
   const marks = useMemo(
     () => marksOf({ baseline: state.baseline, model, types: state.types }),
     [state.baseline, model, state.types],
@@ -122,7 +130,10 @@ export function PlanScreen({
     const frame = requestAnimationFrame(() => {
       const field = (path: string) =>
         document.querySelector<HTMLElement>(
-          `[data-path="${CSS.escape(path)}"] input, select[data-path="${CSS.escape(path)}"]`,
+          ["input", "> button"]
+            .map((control) => `[data-path="${CSS.escape(path)}"] ${control}`)
+            .concat(`select[data-path="${CSS.escape(path)}"]`)
+            .join(", "),
         );
       // The field the path names, else the nearest above it, else that row's name.
       let path = focusPath;
@@ -146,18 +157,13 @@ export function PlanScreen({
       void session.write(editsWrite(label, change)).then((result) => {
         // A new row's name takes the focus.
         if (result?.kind !== "ok" || before === null) return;
-        for (const key of ["variables", "constraints"]) {
-          const was = Array.isArray(before[key]) ? before[key].length : 0;
-          const now = Array.isArray(result.data.model[key])
-            ? (result.data.model[key] as unknown[]).length
-            : 0;
-          // Not while another field is typed in: the focus is the user's there.
-          const typing = document.activeElement?.matches("input, select, textarea");
-          if (now === was + 1 && !typing) setFocusPath(`/${key}/${now - 1}/id`);
-        }
+        const path = grownBy(before, result.data.model);
+        // Not while another field is typed in: the focus is the user's there.
+        const typing = document.activeElement?.matches("input, select, textarea");
+        if (path !== null && !typing) show(path);
       });
     },
-    [free, session],
+    [free, session, show],
   );
 
   const commit = useCallback<PlanContext["commit"]>(
@@ -171,7 +177,9 @@ export function PlanScreen({
     const path = (event.target as Element).closest<HTMLElement>("[data-path]")?.dataset.path;
     const cells = cellsOf(event.clipboardData.getData("text/plain"));
     if (path === undefined || cells === null || readOnly) return;
-    const paste = pasteEdits(model, path, cells);
+    const found = (event.target as Element).closest<HTMLElement>("[data-filtered]")?.dataset;
+    const paste =
+      found === undefined ? pasteEdits(model, path, cells) : filteredPaste(found.filtered);
     if (paste === null) return;
     // The field itself, told by `preventDefault`, then forgets what was typed in it; it keeps
     // that when nothing is pasted, so it is not told.
@@ -197,6 +205,8 @@ export function PlanScreen({
     if (decision === undefined) {
       setView("table");
       requestAnimationFrame(() => document.getElementById(ADD_DECISION)?.focus());
+    } else if (first?.code === "E177") {
+      open(first.path);
     } else if (first !== undefined) {
       open(`${first.path}${pointer([String(decision.item.id)])}`);
     }
@@ -213,7 +223,7 @@ export function PlanScreen({
 
   const open = (path: string) => {
     setView("table");
-    setFocusPath(path);
+    show(emptyCellPath(model, path));
   };
 
   const tools = (
@@ -250,6 +260,7 @@ export function PlanScreen({
     marks,
     edit,
     commit,
+    asked,
     keys: state.rowKeys,
     learn: learnTarget,
   };
@@ -272,6 +283,8 @@ export function PlanScreen({
         <Decisions ctx={ctx} />
         <Goal ctx={ctx} />
         <Limits ctx={ctx} />
+        <Sets ctx={ctx} />
+        <Tables ctx={ctx} />
         <SolverLimits ctx={ctx} />
       </div>
     ) : (
@@ -328,9 +341,9 @@ export function PlanScreen({
             {indexed ? (
               <p className="notice" data-testid="indexed-notice">
                 This plan is indexed: some decisions and limits repeat over sets, with numbers from
-                tables. The views show them as written; change their sets, tables and terms in the
-                model file or with an assistant. A run solves every repeat, and Results names each
-                one, as in ship[north,city].
+                tables. Change the sets and the tables below the limits; change the terms, which say
+                how a table counts, in the model file or with an assistant. A run solves every
+                repeat, and Results names each one, as in ship[north,city].
               </p>
             ) : null}
             <ReviewList
@@ -339,12 +352,14 @@ export function PlanScreen({
               shows={(item) =>
                 item.after !== undefined &&
                 ((item.ref.kind === "top" && item.ref.key === "objective") ||
+                  item.ref.kind === "map" ||
                   (item.ref.kind === "list" &&
                     (item.ref.key === "variables" || item.ref.key === "constraints")))
               }
               onShow={(item) => {
                 const ref = item.ref;
                 if (ref.kind === "top") open("/objective/sense");
+                else if (ref.kind === "map") open(pointer([ref.key, ref.id]));
                 else if (ref.kind === "list") {
                   const rows = ref.key === "variables" ? variablesOf(model) : constraintsOf(model);
                   const found = rows.find((row) => row.item.id === ref.id);

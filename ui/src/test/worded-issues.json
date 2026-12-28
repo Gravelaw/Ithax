@@ -409,6 +409,95 @@
           }
         }
       ]
+    },
+    "indexed": {
+      "format_version": "0.4",
+      "meta": {
+        "name": "Transport"
+      },
+      "domain": "optimization",
+      "sets": {
+        "depots": ["north", "south"],
+        "customers": ["city", "park"]
+      },
+      "tables": {
+        "supply": {
+          "over": ["depots"],
+          "values": {
+            "north": 300,
+            "south": 250
+          }
+        },
+        "demand": {
+          "over": ["customers"],
+          "values": {
+            "city": 180,
+            "park": 150
+          }
+        },
+        "cost": {
+          "over": ["depots", "customers"],
+          "values": {
+            "north": {
+              "city": 4,
+              "park": 9
+            },
+            "south": {
+              "city": 6,
+              "park": 4
+            }
+          }
+        }
+      },
+      "variables": [
+        {
+          "id": "ship",
+          "type": "continuous",
+          "lower": 0,
+          "over": ["depots", "customers"]
+        }
+      ],
+      "objective": {
+        "sense": "minimize",
+        "terms": [
+          {
+            "variable": "ship",
+            "coefficient": {
+              "$table": "cost"
+            }
+          }
+        ]
+      },
+      "constraints": [
+        {
+          "id": "stock",
+          "for": ["depots"],
+          "terms": [
+            {
+              "variable": "ship",
+              "coefficient": 1
+            }
+          ],
+          "op": "<=",
+          "rhs": {
+            "$table": "supply"
+          }
+        },
+        {
+          "id": "wanted",
+          "for": ["customers"],
+          "terms": [
+            {
+              "variable": "ship",
+              "coefficient": 1
+            }
+          ],
+          "op": ">=",
+          "rhs": {
+            "$table": "demand"
+          }
+        }
+      ]
     }
   },
   "cases": [
@@ -4399,6 +4488,201 @@
           "path": "/components/1/params/latest",
           "message": "In the 'latest' setting of 'cafe', '3 1/h' has the wrong kind of unit: a time is expected.",
           "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "indexed",
+      "set": {
+        "/sets/customers/2": "harbour"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/demand/values",
+          "message": "In table 'demand', 'values' has no value for 'harbour' of the set 'customers'.",
+          "hint": "Add 'harbour' to 'values'."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/north",
+          "message": "In table 'cost', 'north' has no value for 'harbour' of the set 'customers'.",
+          "hint": "Add 'harbour' to 'north'."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/south",
+          "message": "In table 'cost', 'south' has no value for 'harbour' of the set 'customers'.",
+          "hint": "Add 'harbour' to 'south'."
+        }
+      ]
+    },
+    {
+      "base": "indexed",
+      "set": {},
+      "remove": ["/tables/cost/values/north/park"],
+      "issues": [
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/north",
+          "message": "In table 'cost', 'north' has no value for 'park' of the set 'customers'.",
+          "hint": "Add 'park' to 'north'."
+        }
+      ]
+    },
+    {
+      "base": "indexed",
+      "set": {
+        "/sets/customers/2": "city"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E110",
+          "severity": "error",
+          "component": null,
+          "path": "/sets/customers/2",
+          "message": "Member 3 of the set 'customers' is 'city', which member 1 already uses; each member of the set 'customers' must differ.",
+          "hint": "Remove the repeated member, or rename it."
+        }
+      ]
+    },
+    {
+      "base": "indexed",
+      "set": {
+        "/sets/customers/1": "New Town",
+        "/tables/demand/values": {
+          "city": 1,
+          "New Town": 2
+        },
+        "/tables/cost/values": {
+          "north": {
+            "city": 4,
+            "New Town": 9
+          },
+          "south": {
+            "city": 6,
+            "New Town": 4
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": null,
+          "path": "/sets/customers/1",
+          "message": "Member 2 of the set 'customers' is 'New Town', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        }
+      ]
+    },
+    {
+      "base": "indexed",
+      "set": {
+        "/sets/customers": []
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/sets/customers",
+          "message": "The set 'customers' has no members.",
+          "hint": "Add at least one member to 'customers', or remove the set and what uses it."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/demand/values/city",
+          "message": "In table 'demand', 'city' is not a member of the set 'customers'.",
+          "hint": "Remove 'city', or add it to the set 'customers'."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/demand/values/park",
+          "message": "In table 'demand', 'park' is not a member of the set 'customers'.",
+          "hint": "Remove 'park', or add it to the set 'customers'."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/north/city",
+          "message": "In table 'cost', 'city' is not a member of the set 'customers'.",
+          "hint": "Remove 'city', or add it to the set 'customers'."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/north/park",
+          "message": "In table 'cost', 'park' is not a member of the set 'customers'.",
+          "hint": "Remove 'park', or add it to the set 'customers'."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/south/city",
+          "message": "In table 'cost', 'city' is not a member of the set 'customers'.",
+          "hint": "Remove 'city', or add it to the set 'customers'."
+        },
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/south/park",
+          "message": "In table 'cost', 'park' is not a member of the set 'customers'.",
+          "hint": "Remove 'park', or add it to the set 'customers'."
+        }
+      ]
+    },
+    {
+      "base": "indexed",
+      "set": {
+        "/tables/demand/values/mill": 5
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E177",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/demand/values/mill",
+          "message": "In table 'demand', 'mill' is not a member of the set 'customers'.",
+          "hint": "Remove 'mill', or add it to the set 'customers'."
+        }
+      ]
+    },
+    {
+      "base": "indexed",
+      "set": {
+        "/tables/cost/values/north/city": "four"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": null,
+          "path": "/tables/cost/values/north/city",
+          "message": "In table 'cost' at 'city', 'four' is text, but a plain number with no unit is expected.",
+          "hint": "Write a plain number, as in 3."
         }
       ]
     }

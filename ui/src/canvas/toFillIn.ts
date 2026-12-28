@@ -11,6 +11,7 @@ import { counted, plural } from "../components/counts";
 import { foundIn, modelOf } from "../issues/issueWords";
 import { partsOf } from "../issues/place";
 import { valueAt } from "./model";
+import { isPlain, membersOf } from "./notations/plan/data";
 
 export const TO_FILL_IN = "To fill in";
 
@@ -31,6 +32,19 @@ function isAbsent(parts: readonly string[], model: Model): boolean {
   return valueAt(model, parts) === undefined;
 }
 
+/** A number that a table of a plan has no place for yet, as after a member is added to a set, or a
+ * set without members. A key that is no member, and a value of another shape, are wrong. */
+function isUnfilled([list, id = "", values, ...names]: readonly string[], model: Model): boolean {
+  if (list === "sets") return values === undefined;
+  const over = valueAt(model, ["tables", id, "over"]);
+  if (list !== "tables" || values !== "values" || !Array.isArray(over)) return false;
+  return (
+    names.length < over.length &&
+    names.every((name, at) => membersOf(model, String(over[at]))?.includes(name)) &&
+    isPlain(valueAt(model, [list, id, values, ...names]))
+  );
+}
+
 /** The codes that can mean "not filled in yet", each with the places where it does. */
 export const CODES: ReadonlyMap<string, (parts: readonly string[], model: Model) => boolean> =
   new Map([
@@ -39,6 +53,7 @@ export const CODES: ReadonlyMap<string, (parts: readonly string[], model: Model)
     ["E160", isAbsent],
     // A plan with no decisions, and a limit on nothing.
     ["E179", ([list, , part]) => list === "variables" || part === "linear"],
+    ["E177", isUnfilled],
     // A routing model without a depot, a stop or a vehicle, as a new one is.
     ["E550", () => true],
   ]);
@@ -63,10 +78,20 @@ export function byLook(issues: readonly Issue[], model: Model | null): Record<Lo
   return found;
 }
 
-/** "3 settings", or "1 limit" or "1 decision" of a plan. */
+/** How many sets or tables have something to fill in, however much. */
+function countIn(unset: readonly Issue[], list: string): number {
+  const parts = unset.map(({ code, path }) => (code === "E177" ? partsOf(path) : []));
+  return new Set(parts.flatMap(([key, id]) => (key === list ? [id] : []))).size;
+}
+
+/** "3 settings", or "1 limit", "1 decision" or "2 tables" of a plan. */
 export function unsetText(unset: readonly Issue[]): string {
   const limits = unset.filter(({ code, path }) => code === "E179" && path !== "/variables");
   if (limits.length > 0) return plural(limits.length, "limit");
+  for (const noun of ["table", "set"]) {
+    const count = countIn(unset, `${noun}s`);
+    if (count > 0) return plural(count, noun);
+  }
   if (unset.every(({ code }) => code === "E550")) return plural(unset.length, "part");
   const isPlan = unset.some(({ code }) => code === "E179");
   return plural(unset.length, isPlan ? "decision" : "setting");

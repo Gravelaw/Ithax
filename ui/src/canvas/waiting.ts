@@ -10,15 +10,23 @@
 import type { ApiResult } from "../api/client";
 import type { Edit, Issue, Model } from "../api/types";
 import { wordsOf } from "../issues/issueWords";
+import { own } from "./own";
 import { editsWrite } from "./plans";
 import type { RowKeys } from "./rows";
 import type { Write } from "./session";
 
 const PLAN_LISTS = ["variables", "constraints"] as const;
 
-/** The keys of every row shown. */
-const shownRows = (keys: RowKeys): ReadonlySet<string> =>
-  new Set(PLAN_LISTS.flatMap((list) => keys[list]));
+const SHOWN = new WeakMap<RowKeys, ReadonlySet<string>>();
+
+/** The keys of every row shown: read once for all the fields drawn with them. */
+function shownRows(keys: RowKeys): ReadonlySet<string> {
+  const known =
+    SHOWN.get(keys) ??
+    new Set([...PLAN_LISTS.flatMap((list) => keys[list]), ...Object.values(keys.sets).flat()]);
+  SHOWN.set(keys, known);
+  return known;
+}
 
 /** A field of the model's: `words` name it in a notice, and may be another's too (two rows of
  * one name); `place` is its own. */
@@ -96,10 +104,28 @@ export function refusedWhy(result: ApiResult<unknown>): string {
   return wordsOf(result.issues[0] ?? bare, null).text;
 }
 
-/** The rows of a plan a field stands in, by place: a decision, a limit, or both for a coefficient. */
+/** A member of a set, by its place in it. */
+export interface MemberAt {
+  set: string;
+  index: number;
+}
+
+/** The rows of a plan a field stands in, by place: a decision, a limit, or both for a
+ * coefficient; the members of a table's cell, or the one member that a name is of. */
 export interface PlanRows {
   variables?: number;
   constraints?: number;
+  members?: readonly MemberAt[];
+}
+
+/** The key of a member, `""` for one that is not there. */
+export const memberKey = (keys: RowKeys, { set, index }: MemberAt): string =>
+  own<readonly string[]>(keys.sets, set)?.[index] ?? "";
+
+/** What a field is, whichever row it is in: `/variables/type`, `/tables/cost/values`. */
+function columnOf(path: string, rows: PlanRows): string {
+  if (rows.members === undefined) return path.replace(/^\/(variables|constraints)\/\d+/, "/$1");
+  return path.split("/", path.startsWith("/tables/") ? 4 : 3).join("/");
 }
 
 /** The field drawn at `path` in `rows`: its place is told by the rows' keys, not by their
@@ -110,8 +136,11 @@ export function planField(
   words: string,
   rows: PlanRows = {},
 ): FieldName {
-  const keys = PLAN_LISTS.map((list) => drawn[list][rows[list] ?? -1] ?? "");
-  const column = path.replace(/^\/(variables|constraints)\/\d+/, "/$1");
+  const keys = [
+    ...PLAN_LISTS.map((list) => drawn[list][rows[list] ?? -1] ?? ""),
+    ...(rows.members ?? []).map((member) => memberKey(drawn, member)),
+  ];
+  const column = columnOf(path, rows);
   const inRow = keys[0] === "" ? column : column.replace(/\/linear\/.*$/, "/linear");
   return {
     place: [...keys, inRow].join(" "),
@@ -122,7 +151,7 @@ export function planField(
 
 /**
  * One field's change to a plan. `rows` are the field's as drawn with `drawn`; `change` is given
- * them as they are at its turn.
+ * them as they are at its turn. `refuses` says why it cannot be made of the model as it is.
  */
 export function planCommit(
   drawn: RowKeys,
@@ -131,22 +160,35 @@ export function planCommit(
   label: string,
   rows: PlanRows,
   change: (model: Model, rows: PlanRows) => Edit[] | null,
+  refuses?: (model: Model, rows: PlanRows) => string | null,
 ): Commit {
   const named = PLAN_LISTS.flatMap((list) => {
     const at = rows[list];
     return at === undefined ? [] : [{ list, key: drawn[list][at] ?? "" }];
   });
+  const members = rows.members?.map((at) => ({ set: at.set, key: memberKey(drawn, at) }));
+  /** The rows as they are, `-1` for one that is not there. */
+  const rowsIn = (keys: RowKeys): PlanRows => {
+    const now: PlanRows = {};
+    for (const { list, key } of named) now[list] = keys[list].indexOf(key);
+    if (members !== undefined) {
+      now.members = members.map(({ set, key }) => ({
+        set,
+        index: own<readonly string[]>(keys.sets, set)?.indexOf(key) ?? -1,
+      }));
+    }
+    return now;
+  };
   return {
     field,
     typed,
-    plan: (model, keys) => {
-      const now: PlanRows = {};
-      for (const { list, key } of named) now[list] = keys[list].indexOf(key);
-      return editsWrite(label, (shown) => change(shown, now))(model);
-    },
-    gone: (_, keys) => {
-      const missing = named.find(({ list, key }) => !keys[list].includes(key));
-      if (missing === undefined) return null;
+    plan: (model, keys) => editsWrite(label, (shown) => change(shown, rowsIn(keys)))(model),
+    gone: (model, keys) => {
+      const now = rowsIn(keys);
+      const missing =
+        named.find(({ list }) => now[list] === -1) ??
+        members?.find((_, at) => now.members?.[at]?.index === -1);
+      if (missing === undefined) return refuses?.(model, now) ?? null;
       return keys.lost.has(missing.key) ? LOST_WHY : GONE_WHY;
     },
   };

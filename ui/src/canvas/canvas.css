@@ -1699,6 +1699,7 @@ li[data-held] {
 }
 
 .plan-table input,
+.plan-members input,
 .plan-goal input {
   width: 7rem;
   height: 2rem;
@@ -1724,6 +1725,63 @@ li[data-held] {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
+}
+
+/* Whether a bound is one number or a table, under the number. */
+.plan-table .plan-cell + select {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+/* The sets and the tables of an indexed plan (issue 118). */
+.plan-set {
+  margin-bottom: var(--space-4);
+}
+
+.plan-set .plan-heading {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.plan-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-members li {
+  display: flex;
+  align-items: flex-start;
+}
+
+.plan-members input {
+  width: 10rem;
+}
+
+.plan-data {
+  margin-bottom: var(--space-3);
+}
+
+.plan-data > summary {
+  width: fit-content;
+  margin-bottom: var(--space-2);
+  cursor: pointer;
+}
+
+.plan-data > summary .unset {
+  margin-left: var(--space-2);
+}
+
+/* A row is named by its members, which are not fields here. */
+.plan-numbers .plan-row > td:first-child {
+  max-width: 20rem;
+  overflow: hidden;
+  line-height: 2rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plan-row.mark-added td:first-child {

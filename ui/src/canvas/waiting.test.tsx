@@ -558,6 +558,7 @@ describe("the notice a saved value answers", () => {
     components: [],
     variables: ["d1", "d2"],
     constraints: ["c1", "c2"],
+    sets: {},
     lost: new Set(),
   };
   const cell = (keys: RowKeys, variables: number, constraints: number, typed: string): Commit => ({

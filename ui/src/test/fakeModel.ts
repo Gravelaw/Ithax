@@ -276,6 +276,18 @@ function apply(model: Model, edit: Edit): string | null {
   }
 }
 
+/** A model after `edits`, each of which must be one the service makes. */
+export function edited(model: Model, edits: readonly Edit[]): Model {
+  const made = structuredClone(model);
+  for (const edit of edits) {
+    const refused = apply(made, structuredClone(edit));
+    if (refused !== null) throw new Error(refused);
+  }
+  // `apply` gives every model its lists of blocks and lines, which a plan has not.
+  for (const key of ["components", "connections"]) if (!hasOwn(model, key)) delete made[key];
+  return made;
+}
+
 /** `set_path` and `remove_path` on the keys spec 3 lets them reach. */
 function applyPath(
   model: Model,
@@ -285,7 +297,8 @@ function applyPath(
   const head = parts[0] ?? "";
   const reached =
     ["meta", "run", "objectives", "constraints"].includes(head) ||
-    (["variables", "objective", "solver"].includes(head) && model.domain === "optimization") ||
+    (["variables", "objective", "solver", "sets", "tables"].includes(head) &&
+      model.domain === "optimization") ||
     (head === "time_unit" && model.domain === "system_dynamics") ||
     (head === "experiments" && /^(0|[1-9][0-9]*)$/.test(parts[1] ?? "") && parts[2] === "search");
   if (!reached) return `The path '${edit.path}' is not one set_path and remove_path may change.`;

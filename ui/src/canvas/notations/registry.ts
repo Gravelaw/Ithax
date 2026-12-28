@@ -99,7 +99,13 @@ export const NOTATIONS: readonly Notation[] = [
       label: "Plan (decisions and limits)",
       hint: "Choose the best values within limits.",
     },
-    nouns: nouns({ variables: "decision", constraints: "limit", objective: "the goal" }),
+    nouns: nouns({
+      variables: "decision",
+      constraints: "limit",
+      objective: "the goal",
+      sets: "set",
+      tables: "table",
+    }),
     noExperiments:
       "A plan has no experiments: it is solved once, so it has no run length, repeat runs or " +
       "scenarios. Its goal and limits are set on the Model screen.",

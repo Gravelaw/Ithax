@@ -1,7 +1,7 @@
 /** Where a write takes each row (`rows.ts`; issue 795): read from its edits, never guessed. */
 import { describe, expect, it } from "vitest";
 import type { Edit, Model } from "../api/types";
-import { GONE, rowPlaces, UNKNOWN, undone } from "./rows";
+import { GONE, movedKeys, NO_ROWS, rowPlaces, UNKNOWN, undone } from "./rows";
 
 const plan = (...ids: unknown[]): Model => ({ constraints: ids.map((id) => ({ id })) });
 const at = "/constraints";
@@ -75,6 +75,62 @@ describe("the place of a row after a write of edits", () => {
     ];
     const found = rowPlaces(blocks("a", "b", "c"), blocks("x", "c", "a"), edits);
     expect(found.components).toEqual([0, GONE, 1]);
+  });
+});
+
+describe("the place of a member of a set", () => {
+  const sets = (towns: string[]): Model => ({ sets: { towns, to: { alias: "towns" } } });
+  const path = "/sets/towns";
+  it.each<[string, string[], Edit[], string[], number[]]>([
+    [
+      "a rename",
+      ["a", "b"],
+      [
+        { edit: "set_path", path: `${path}/0`, value: "x" },
+        { edit: "set_path", path: "/tables/need/values", value: { x: 1, b: 2 } },
+      ],
+      ["x", "b"],
+      [0, 1],
+    ],
+    [
+      "two that swap names",
+      ["a", "b"],
+      [
+        { edit: "set_path", path: `${path}/0`, value: "b" },
+        { edit: "set_path", path: `${path}/1`, value: "a" },
+      ],
+      ["b", "a"],
+      [0, 1],
+    ],
+    [
+      "a removal and an addition",
+      ["a", "b"],
+      [
+        { edit: "remove_path", path: `${path}/0` },
+        { edit: "set_path", path: `${path}/-`, value: "a" },
+      ],
+      ["b", "a"],
+      [GONE, 0],
+    ],
+  ])("follows %s, and its undo", (_, was, edits, is, places) => {
+    const found = rowPlaces(sets(was), sets(is), edits);
+    expect(found.sets).toEqual({ towns: places });
+    const back = undone(found, sets(is)).sets.towns;
+    expect(back).toHaveLength(is.length);
+    places.forEach((to, from) => {
+      if (to !== GONE) expect(back?.[to]).toBe(from);
+    });
+  });
+
+  it("is told by name after a write of a whole model, and keeps its key", () => {
+    const [before, after] = [sets(["a", "b", "c"]), sets(["c", "a", "new"])];
+    const places = rowPlaces(before, after, null);
+    expect(places.sets).toEqual({ towns: [1, GONE, 0] });
+    const none = rowPlaces(null, before, null);
+    const keys = movedKeys(NO_ROWS, none, before);
+    const [a, , c] = keys.sets.towns ?? [];
+    expect(movedKeys(keys, places, after).sets.towns?.slice(0, 2)).toEqual([c, a]);
+    expect(new Set([...(keys.sets.towns ?? [])]).size).toBe(3);
   });
 });
 

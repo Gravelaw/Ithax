@@ -21,18 +21,18 @@ export interface Pages {
   turn: (to: number) => void;
 }
 
-/** The page shown of `count` rows; a list that got shorter shows its last page. */
-export function usePages(count: number): Pages {
+/** The page shown of `count` items, `rows` on each; a list that got shorter shows its last page. */
+export function usePages(count: number, rows = PAGE): Pages {
   const [asked, setAsked] = useState(0);
-  const pages = Math.max(Math.ceil(count / PAGE), 1);
+  const pages = Math.max(Math.ceil(count / rows), 1);
   const page = Math.min(asked, pages - 1);
-  const first = page * PAGE;
-  return { page, pages, first, end: Math.min(first + PAGE, count), turn: setAsked };
+  const first = page * rows;
+  return { page, pages, first, end: Math.min(first + rows, count), turn: setAsked };
 }
 
 /** "26 to 50 of 9,001 parameters"; a list of one page has only its count. */
-export function placeText({ first, end }: Pages, count: number, noun: string): string {
-  const part = count > PAGE ? `${counted(first + 1)} to ${counted(end)} of ` : "";
+export function placeText({ first, end, pages }: Pages, count: number, noun: string): string {
+  const part = pages > 1 ? `${counted(first + 1)} to ${counted(end)} of ` : "";
   return `${part}${plural(count, noun)}`;
 }
 

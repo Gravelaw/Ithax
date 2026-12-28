@@ -625,3 +625,48 @@ E140 /components/1/params/latest
 E140 /components/1/params/latest
   service: In the 'latest' setting of 'cafe', '3 1/h' has the wrong kind of unit: a time is expected.
   screen:  3 1/h is not a time of day for "Not after" of cafe. Write it as 8:30.
+E177 /tables/demand/values
+  service: In table 'demand', 'values' has no value for 'harbour' of the set 'customers'.
+  screen:  The table demand has no number for harbour. Fill it in under Tables.
+E177 /tables/cost/values/north
+  service: In table 'cost', 'north' has no value for 'harbour' of the set 'customers'.
+  screen:  The table cost has no number for north, harbour. Fill it in under Tables.
+E177 /tables/cost/values/south
+  service: In table 'cost', 'south' has no value for 'harbour' of the set 'customers'.
+  screen:  The table cost has no number for south, harbour. Fill it in under Tables.
+E177 /tables/cost/values/north
+  service: In table 'cost', 'north' has no value for 'park' of the set 'customers'.
+  screen:  The table cost has no number for north, park. Fill it in under Tables.
+E110 /sets/customers/2
+  service: Member 3 of the set 'customers' is 'city', which member 1 already uses; each member of the set 'customers' must differ.
+  screen:  Another member of customers is already called city. Give one of them another name.
+E111 /sets/customers/1
+  service: Member 2 of the set 'customers' is 'New Town', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
+  screen:  New Town cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
+E177 /sets/customers
+  service: The set 'customers' has no members.
+  screen:  The set customers has no members yet. Add one under Sets.
+E177 /tables/demand/values/city
+  service: In table 'demand', 'city' is not a member of the set 'customers'.
+  screen:  The table demand has numbers for city, which is not a member of customers. Add it to customers, or take it out of the table in the model file.
+E177 /tables/demand/values/park
+  service: In table 'demand', 'park' is not a member of the set 'customers'.
+  screen:  The table demand has numbers for park, which is not a member of customers. Add it to customers, or take it out of the table in the model file.
+E177 /tables/cost/values/north/city
+  service: In table 'cost', 'city' is not a member of the set 'customers'.
+  screen:  The table cost has numbers for city, which is not a member of customers. Add it to customers, or take it out of the table in the model file.
+E177 /tables/cost/values/north/park
+  service: In table 'cost', 'park' is not a member of the set 'customers'.
+  screen:  The table cost has numbers for park, which is not a member of customers. Add it to customers, or take it out of the table in the model file.
+E177 /tables/cost/values/south/city
+  service: In table 'cost', 'city' is not a member of the set 'customers'.
+  screen:  The table cost has numbers for city, which is not a member of customers. Add it to customers, or take it out of the table in the model file.
+E177 /tables/cost/values/south/park
+  service: In table 'cost', 'park' is not a member of the set 'customers'.
+  screen:  The table cost has numbers for park, which is not a member of customers. Add it to customers, or take it out of the table in the model file.
+E177 /tables/demand/values/mill
+  service: In table 'demand', 'mill' is not a member of the set 'customers'.
+  screen:  The table demand has numbers for mill, which is not a member of customers. Add it to customers, or take it out of the table in the model file.
+E123 /tables/cost/values/north/city
+  service: In table 'cost' at 'city', 'four' is text, but a plain number with no unit is expected.
+  screen:  Number of cost for north, city takes a plain number with no unit, not four.

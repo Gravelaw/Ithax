@@ -214,3 +214,66 @@ describe("a block pasted into the decisions", () => {
     expect(paste("/solver/time_limit", "1\t2")).toBeNull();
   });
 });
+
+describe("a block pasted into a table or a set of an indexed plan", () => {
+  const towns = ["a", "b", "c"];
+  const flows = (): Model => ({
+    domain: "optimization",
+    sets: { towns: [...towns], goods: ["ore", "coal"] },
+    tables: {
+      need: { over: ["towns"], values: { a: 1, b: 2, c: 3 } },
+      cost: { over: ["towns", "goods"], values: { a: { ore: 1, coal: 2 }, b: { ore: 3 } } },
+      fee: { over: [], values: 3 },
+    },
+  });
+  const into = (path: string, clipboard: string) => paste(path, clipboard, flows());
+
+  it("fills the numbers right and down, with the levels of a new member", () => {
+    expect(into("/tables/cost/values/b/ore", "3\t4\n5\t")).toEqual({
+      label: "paste 4 cells into cost",
+      edits: [
+        set("/tables/cost/values", {
+          a: { ore: 1, coal: 2 },
+          b: { ore: 3, coal: 4 },
+          c: { ore: 5 },
+        }),
+      ],
+    });
+    // A table over one set takes a row as it does a column, and an empty cell empties.
+    for (const cells of ["5\t\t7", "5\n\n7"]) {
+      expect(into("/tables/need/values/a", cells)).toMatchObject({
+        edits: [set("/tables/need/values", { a: 5, c: 7 })],
+      });
+    }
+    expect(into("/tables/need/values/a", "1\n2")).toMatchObject({ edits: [] });
+  });
+
+  it("is refused where it does not fit", () => {
+    const refusal = (path: string, cells: string) => {
+      const said = into(path, cells);
+      return said !== null && "refused" in said ? said.refused : "";
+    };
+    expect(refusal("/tables/cost/values/a/coal", "1\t2")).toMatch(
+      /2 columns wide, and only 1 column fits from this cell on \(coal\)/,
+    );
+    expect(refusal("/tables/need/values/b", "1\n2\n3")).toMatch(
+      /the block has 3 rows, and need has only 2 from this cell on/,
+    );
+    expect(refusal("/tables/fee/values", "1\n2")).toMatch(/fee has only 1/);
+    expect(refusal("/sets/towns/0", "x\ty\nz\tw")).toMatch(/one column or one row of names/);
+    expect(refusal("/sets/towns/0", "c\nd")).toMatch(/towns would have two members called c/);
+    expect(refusal("/sets/towns/2", "x\nX")).toMatch(/two members called x/);
+  });
+
+  it("names the members of a set, and adds those past its last", () => {
+    expect(into("/sets/towns/1", "New Town\n\nmill")).toEqual({
+      label: "paste 3 names into towns",
+      edits: [
+        set("/sets/towns/1", "new_town"),
+        set("/tables/need/values", { a: 1, new_town: 2, c: 3 }),
+        set("/tables/cost/values", { a: { ore: 1, coal: 2 }, new_town: { ore: 3 } }),
+        set("/sets/towns/-", "mill"),
+      ],
+    });
+  });
+});

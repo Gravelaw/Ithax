@@ -512,6 +512,114 @@ describe("an indexed plan (AKS-123)", () => {
     );
   });
 
+  it("changes a table's number, and names what waits its turn by its members", async () => {
+    const { fake, toolbar, user } = renderPlan(transport());
+    await settled(toolbar);
+    await user.clear(box("cost for north, park"));
+    await user.type(box("cost for north, park"), "8{Enter}");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "set_path", path: "/tables/cost/values/north/park", value: 8 },
+    ]);
+    // A cell left while a member is renamed goes to the member under its new name.
+    const release = fake.holdWrites();
+    await user.clear(box("Name of member 1 of depots"));
+    await user.type(box("Name of member 1 of depots"), "New Harbour{Enter}");
+    await user.clear(box("supply for north"));
+    await user.type(box("supply for north"), "310{Enter}");
+    release();
+    await waitFor(() => expect(box("supply for new_harbour")).toHaveValue("310"));
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "set_path", path: "/tables/supply/values/new_harbour", value: 310 },
+    ]);
+    expect(box("cost for new_harbour, park")).toHaveValue("8");
+    await user.click(within(toolbar).getByRole("button", { name: /^Undo/ }));
+    await settled(toolbar);
+    await user.click(
+      within(toolbar).getByRole("button", { name: /Undo.*rename north to new_harbour/ }),
+    );
+    await waitFor(() => expect(box("cost for north, park")).toHaveValue("8"));
+  });
+
+  it("adds a member with its numbers to fill in, removes one, and refuses a name taken", async () => {
+    const { toolbar, user } = renderPlan(transport());
+    await settled(toolbar);
+    await user.click(screen.getByRole("button", { name: "Add to customers" }));
+    await waitFor(() => expect(box("Name of member 5 of customers")).toHaveFocus());
+    expect(box("cost for south, customer_5")).toHaveAttribute("placeholder", "to fill in");
+    expect(screen.getByText("3 to fill in")).toBeVisible();
+    await user.clear(box("Name of member 5 of customers"));
+    await user.type(box("Name of member 5 of customers"), "Park{Enter}");
+    expect(
+      screen.getByText(
+        'Not saved: Name of member 5 of customers, "Park". Another member of customers is called park.',
+      ),
+    ).toBeVisible();
+    expect(box("Name of member 5 of customers")).toHaveValue("customer_5");
+    await user.click(screen.getByRole("button", { name: "Remove customer_5 from customers" }));
+    await settled(toolbar);
+    expect(screen.queryByText("3 to fill in")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Name of member 5 of customers" })).toBeNull();
+  });
+
+  it("opens the first empty number from the reason that Run waits", async () => {
+    const model = transport() as { tables: { cost: { values: { centre: object } } } } & Model;
+    model.tables.cost.values.centre = { city: 7, harbour: 3, market: 8 };
+    const missing: Issue = {
+      code: "E177",
+      severity: "error",
+      component: null,
+      path: "/tables/cost/values/centre",
+      message: "In table 'cost', 'centre' has no value for 'park' of the set 'customers'.",
+      hint: "",
+    };
+    const { toolbar, user } = renderPlan(model, () => [missing]);
+    await settled(toolbar);
+    expect(screen.getByText("The table cost has no number for centre, park.")).toBeVisible();
+    await user.click(screen.getByText("The table cost has no number for centre, park."));
+    await waitFor(() => expect(box("cost for centre, park")).toHaveFocus());
+  });
+
+  it("draws a page of a large table, and finds a member of it", async () => {
+    const names = Array.from({ length: 60 }, (_, at) => `town_${at + 1}`);
+    const values = Object.fromEntries(
+      names.map((from) => [from, Object.fromEntries(names.map((to, at) => [to, at]))]),
+    );
+    const model = {
+      ...transport(),
+      sets: { towns: names, to: { alias: "towns" }, depots: ["north"], customers: ["city"] },
+      tables: { ...(transport().tables as object), way: { over: ["towns", "to"], values } },
+    } as unknown as Model;
+    const { toolbar, user } = renderPlan(model);
+    await settled(toolbar);
+    expect(screen.getByText("the members of towns")).toBeVisible();
+    const cells = () => screen.getAllByRole("textbox", { name: /^way for/ });
+    expect(cells()).toHaveLength(250);
+    await user.click(screen.getByRole("button", { name: "Next way columns" }));
+    expect(box("way for town_1, town_11")).toHaveValue("10");
+    await user.type(screen.getByRole("searchbox", { name: "Find a member in way" }), "town_60");
+    await waitFor(() => expect(cells()).toHaveLength(1));
+    // What a block would fill is not what is seen then.
+    await user.click(box("way for town_60, town_60"));
+    await user.paste("1\t2");
+    expect(screen.getByText(/only some members of way are shown/)).toBeVisible();
+  });
+
+  it("takes a decision's bound from a table over its sets", async () => {
+    const { fake, toolbar, user } = renderPlan(transport());
+    await settled(toolbar);
+    const choice = "Upper bound of ship: one number or a table";
+    await user.selectOptions(screen.getByRole("combobox", { name: choice }), "from the table cost");
+    await settled(toolbar);
+    expect(lastEdits(fake)).toEqual([
+      { edit: "set_path", path: "/variables/0/upper", value: { $table: "cost" } },
+    ]);
+    expect(screen.queryByRole("textbox", { name: "Upper bound of ship" })).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: choice }), "one number");
+    await waitFor(() => expect(box("Upper bound of ship")).toHaveValue(""));
+  });
+
   it("draws the Diagram view with a line per term", async () => {
     const { toolbar, user } = renderPlan(transport());
     await settled(toolbar);
@@ -618,6 +726,35 @@ describe("an outside change to a plan", () => {
     ]);
     await user.click(within(list).getByRole("button", { name: "Accept the change to the goal" }));
     expect(within(toolbar).getByRole("button", { name: "1 change to review" })).toBeVisible();
+  });
+});
+
+describe("an outside change to an indexed plan", () => {
+  it("is one change for each set and table, reviewed beside it", async () => {
+    const { fake, service, toolbar, user } = renderPlan(transport());
+    await settled(toolbar);
+    service.outsideWrite((model) => {
+      const { sets, tables } = model as unknown as {
+        sets: { customers: string[] };
+        tables: { demand: { values: Record<string, number> } };
+      };
+      sets.customers.push("mill");
+      tables.demand.values.mill = 5;
+    });
+    act(() => fake.sockets[0]?.emit({ type: "model", revision: service.revision, client: "mcp" }));
+    const list = await screen.findByRole("region", { name: "2 changes to review" });
+    expect(within(list).getByText(/set customers/)).toBeVisible();
+    const accept = screen.getAllByRole("button", {
+      name: "Accept the change to the table demand",
+    });
+    await user.click(accept[0] as HTMLElement);
+    await user.click(
+      screen.getAllByRole("button", {
+        name: /^Reject the change to .*set customers/,
+      })[0] as HTMLElement,
+    );
+    await waitFor(() => expect(box("Name of member 4 of customers")).toHaveValue("market"));
+    expect(screen.queryByRole("textbox", { name: "Name of member 5 of customers" })).toBeNull();
   });
 });
 
