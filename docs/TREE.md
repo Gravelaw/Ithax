@@ -462,10 +462,9 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M41 Pipe networks** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #910 M41: Pipe networks (parent)
-    - **M42 Controllers and their settings** (open; 3 open, 0 closed issues)
-      - Features (3 open, 0 closed)
+    - **M42 Controllers and their settings** (open; 2 open, 0 closed issues)
+      - Features (2 open, 0 closed)
         - [ ] #911 M42: Controllers and their settings (parent)
-        - [ ] #933 Physical models: signals, a simple controller and events
         - [ ] #933 Physical models: signals, a simple controller and events
     - **M43 Energy systems** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
@@ -496,7 +495,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 15 open, 0 closed issues)
+    - **Later: not placed yet** (open; 16 open, 0 closed issues)
       - Features (7 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
@@ -508,12 +507,13 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Fixes and bugs (2 open, 0 closed)
         - [ ] #1032 Calculators: say when an answer is outside its method
         - [ ] #1122 A schedule and opening hours of the same hours drift apart where the period is a fraction of a second
-      - Other (5 open, 0 closed)
+      - Other (6 open, 0 closed)
         - [ ] #1059 The Canvas shows items moving along its lines after a run
         - [ ] #1060 The PDF report shows a picture of the model
         - [ ] #1078 A run with no randomness says that more repeat runs would tell its options apart
         - [ ] #1093 Routing: bring in stops and a table of distances from CSV or Excel
         - [ ] #1125 A rename of the user's own leaves the review's baseline naming the old block
+        - [ ] #1133 The review shows a new block as a rename when one write removes, adds and renames under one name
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
   - **Backlog** (28 open issues with no milestone)
