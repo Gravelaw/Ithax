@@ -105,14 +105,17 @@ def sync_folder(folder: Path) -> None:
 
 def _while_held[T](step: Callable[[], T], held: Callable[[PermissionError], bool]) -> T:
     """``step``'s answer. While it is refused for a file that ``held`` says another program
-    has open, it is tried again for ``HELD_WAIT_S``; then the refusal is raised."""
-    deadline = time.monotonic() + HELD_WAIT_S
+    has open, it is tried again for ``HELD_WAIT_S`` from the first refusal, so at least once
+    however slow the machine is; then the refusal is raised."""
+    deadline: float | None = None
     while True:  # bound: deadline, HELD_WAIT_S
         try:
             return step()
         except PermissionError as refused:
-            if not held(refused) or time.monotonic() >= deadline:
+            now = time.monotonic()
+            if not held(refused) or (deadline is not None and now >= deadline):
                 raise
+            deadline = now + HELD_WAIT_S if deadline is None else deadline
         time.sleep(_HELD_LOOK_S)
 
 
