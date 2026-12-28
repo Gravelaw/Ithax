@@ -1,6 +1,6 @@
 # Spec 3: Desktop Application
 
-> Version 1.54 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.55 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 The app is two programs: an engine service that does all the work, and an interface that talks to it only through an API.
 That split is what lets a Windows interface drive Linux engines.
@@ -1457,6 +1457,20 @@ If a finding contradicts this spec, update the spec first.
 | All Phase 1 templates run on a machine or virtual machine capped to the low tier | M10 | agent on a capped container; the owner's low-tier measurement is listed, not gated (#102) | `tests/perf/test_templates.py` under `taskset -c 0-3` in a memory control group capped at 8 GiB: the ten templates and their exercises, 20 runs, every one done, 37.2 s in all, the slowest (the "How many machines?" exercise's search) 8.1 s; `docs/research/performance.md` (AKS-125). Not yet measured on the low tier |
 
 ## Changes in this version
+
+2026-12-28, version 1.55, M21b closed (#1130):
+
+- 2026-12-28, "Endpoints": `GET /v1/runs/{rid}/summary` takes `values=false`, for the answer without the values of a plan's decisions and limits, which the Model screen's card asks for; and the card waits until a model whose check took long has been left alone for a while (#1120).
+- 2026-12-28, "Canvas behaviour", Optimization models: renaming or removing a decision reaches the goals of a `trade_off`, and renaming one reaches the expressions that name it (#1124).
+- 2026-12-28, editing an indexed plan (#118, option A of #546): "Canvas behaviour", Optimization models, says how the Table view edits a set's members, a table's numbers and a bound that is a table, what a rename and a removal carry with them, that a new member's numbers are left to fill in (E177), how much of a large table is drawn, and how cells are pasted into both (names in another order are refused, so that no number goes to another member).
+  "Model edits" lets `set_path` and `remove_path` reach `/trade_off` of an `optimization` model, whose goals may name a member.
+  The notice on an indexed plan now names its terms alone as changed outside these views.
+- 2026-12-28, "Endpoints": a `model` event has `renames`, what the edits of the write renamed; "Canvas behaviour", External edits: the review names a rename from it, also where the same write changed the renamed block in another way, and Reject takes both back in one step (#506, #507).
+- 2026-12-28, "Model edits" adds `rename_parameter`, so there are twenty kinds; "Canvas behaviour", External edits: a parameter's rename is one change in the review, with its references (#508).
+- 2026-12-28, "Canvas behaviour", Save, and Data and Experiment: what is typed in a block's settings, its id, label, place and size, and in the fields of the Experiment screen waits its turn while another change is saved, as a plan's does since #795, and so does a unit picked beside a number.
+  A notice of a value that was not saved goes too when its field is left with the value that the model holds (#872).
+- 2026-12-28, "Canvas behaviour", Undo and redo: a write that would send back a whole number which the browser holds as another is not sent, and says why (#873).
+- 2026-12-28, "Endpoints" adds `GET /v1/projects/{pid}/data/{file}/preview`, the first records of an imported file; "Canvas behaviour", Data and Experiment: the Data screen shows them for every listed file, after a visit to another screen, after a reload and in another window (#888).
 
 2026-12-28, version 1.54, M21c closed (#1107):
 

@@ -143,27 +143,29 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (0 open, 2 closed)
         - [x] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
         - [x] #1056 M21a: Stabilisation (fix-only)
-    - **M21b Editing indexed models, and the review follow-ups** (open; 11 open, 0 closed issues)
-      - Decisions and change requests (1 open, 0 closed)
-        - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
-      - Features (5 open, 0 closed)
-        - [ ] #118 Edit indexed optimization models in the Table and Diagram views
-        - [ ] #506 M21 follow-up: a renames field on the model event, for the review of an outside rename
-        - [ ] #507 M21 follow-up: show a rename combined with another edit of the same block as a rename
-        - [ ] #508 M21 follow-up: show a parameter's rename in the review as one change
+    - **M21b Editing indexed models, and the review follow-ups** (open; 2 open, 11 closed issues)
+      - Decisions and change requests (0 open, 1 closed)
+        - [x] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
+      - Features (1 open, 4 closed)
         - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
-      - Fixes and bugs (3 open, 0 closed)
-        - [ ] #888 Data: the preview of an imported file is gone after a visit to another screen
-        - [ ] #1117 Opening hours in fractions of a second can turn away an item due at opening
-        - [ ] #1120 Saving an edit just after a large plan opens waits for the last run's answer
-      - Other (2 open, 0 closed)
-        - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
-        - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
-    - **M21c First use: the answer, the words and the starting state** (open; 2 open, 19 closed issues)
+        - [x] #118 Edit indexed optimization models in the Table and Diagram views
+        - [x] #506 M21 follow-up: a renames field on the model event, for the review of an outside rename
+        - [x] #507 M21 follow-up: show a rename combined with another edit of the same block as a rename
+        - [x] #508 M21 follow-up: show a parameter's rename in the review as one change
+      - Fixes and bugs (0 open, 3 closed)
+        - [x] #888 Data: the preview of an imported file is gone after a visit to another screen
+        - [x] #1117 Opening hours in fractions of a second can turn away an item due at opening
+        - [x] #1120 Saving an edit just after a large plan opens waits for the last run's answer
+      - Other (1 open, 3 closed)
+        - [ ] #1130 M21b: Stabilisation (fix-only)
+        - [x] #872 Block settings and Experiment fields refuse a value typed while another is being saved
+        - [x] #873 Undo and Redo may round a whole number beyond 2^53 in the model
+        - [x] #1124 Renaming a decision leaves its old name in a plan's trade-off goals
+    - **M21c First use: the answer, the words and the starting state** (closed; 0 open, 21 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
-      - Features (1 open, 12 closed)
-        - [ ] #555 M21c: First use: the answer, the words and the starting state (parent)
+      - Features (0 open, 13 closed)
+        - [x] #555 M21c: First use: the answer, the words and the starting state (parent)
         - [x] #595 The Results headline often misses the point of the model
         - [x] #596 Error and guidance text speaks the file format
         - [x] #597 A new block or decision starts broken, and the defaults mislead
@@ -181,10 +183,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #824 A template's hidden search silently replaces the options the user adds
         - [x] #1030 Canvas: text of 5 to 8 px when a model opens, and a drawing that is not fitted again when the window changes
         - [x] #1031 Calculators: typed numbers vanish, and the worked example mixes with them
-      - Other (1 open, 2 closed)
-        - [ ] #1107 M21c: Stabilisation (fix-only)
+      - Other (0 open, 3 closed)
         - [x] #1102 A limit too large for a float makes a search raise
         - [x] #1104 A deep model is indented whole before its size is checked, and results over 64 MiB do not open
+        - [x] #1107 M21c: Stabilisation (fix-only)
     - **Beta checkpoint v0.2.0-beta.1** (open; 18 open, 2 closed issues)
       - Chores (6 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
@@ -493,7 +495,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 13 open, 0 closed issues)
+    - **Later: not placed yet** (open; 15 open, 0 closed issues)
       - Features (7 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
@@ -502,13 +504,15 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #938 A chain passes a curve, not only a number
         - [ ] #941 Domains that wait for something named
         - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
-      - Fixes and bugs (1 open, 0 closed)
+      - Fixes and bugs (2 open, 0 closed)
         - [ ] #1032 Calculators: say when an answer is outside its method
-      - Other (4 open, 0 closed)
+        - [ ] #1122 A schedule and opening hours of the same hours drift apart where the period is a fraction of a second
+      - Other (5 open, 0 closed)
         - [ ] #1059 The Canvas shows items moving along its lines after a run
         - [ ] #1060 The PDF report shows a picture of the model
         - [ ] #1078 A run with no randomness says that more repeat runs would tell its options apart
         - [ ] #1093 Routing: bring in stops and a table of distances from CSV or Excel
+        - [ ] #1125 A rename of the user's own leaves the review's baseline naming the old block
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
   - **Backlog** (28 open issues with no milestone)

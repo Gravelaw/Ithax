@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.29 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.30 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -599,6 +599,10 @@ If a finding contradicts this spec, update the spec first.
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+2026-12-28, version 1.30, M21b closed (#1130):
+
+- 2026-12-28, "Tools": `edit_model` takes `rename_parameter`, an edit kind of spec 3 (#508).
 
 2026-12-28, version 1.29, M21c closed (#1107):
 
