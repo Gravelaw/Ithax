@@ -1432,7 +1432,7 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-2026-12-27, version 1.54, M21c closed (#1107):
+2026-12-28, version 1.54, M21c closed (#1107):
 
 - 2026-12-27, a calculator's inputs (#1031, M21c; a reading): "Screens" item 7 says that the first change to the worked example clears its other entries, which can be put back, that typed numbers are kept while the app is open, and that an answer copies with its inputs and source; "Acceptance tests" has a row.
 - 2026-12-27, a capacity under a shift (#1035, M21c; a reading): "Canvas behaviour", Try a change, says that an option raises a block's capacity and its fullest shifts together, and when it does not; "Acceptance tests" has a row.
@@ -1448,6 +1448,7 @@ If a finding contradicts this spec, update the spec first.
 - 2026-12-27, open and export a project's zip, the service (#825, M21c; `docs/decisions/2026-12-27-opening-a-copy-of-a-project.md`, a reading): "Endpoints" adds `POST /v1/projects/import`, `as` for `POST /v1/projects/open`, `data` and `runs` for `GET .../export`, and `GET .../export/contents`; a folder whose `data` or `runs` leads out of it is refused.
 - 2026-12-27, why there is no plan (#826, M21c; `docs/decisions/2026-12-27-why-there-is-no-plan.md`, a reading): "Run monitor, Results and Settings" shows why there is no plan in tables.
 - 2026-12-27, a new branch's rule (#827, M21c; `docs/decisions/2026-12-27-a-rule-that-counts-items-in-service.md`, a reading): "Canvas behaviour" gives a new branch `least_busy`, and "Acceptance tests" has a row for it.
+- 2026-12-28, a large plan opens as before (#1107, M21c): "Endpoints", `GET .../summary`, keeps the findings of the last runs asked for; "Canvas behaviour", After a run, asks for a plan's last answer once the model is checked.
 
 2026-12-27, version 1.53, M33 closed (#627):
 

@@ -1031,7 +1031,7 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-2026-12-27, version 1.30, M21c closed (#1107):
+2026-12-28, version 1.30, M21c closed (#1107):
 
 - 2026-12-27 (#810): "Pool" says that a pool can lock the model for ever, which spec 1's W213 warns of; how a pool works is unchanged.
 - 2026-12-27, opening hours (#823, M21c; `docs/decisions/2026-12-27-one-setting-for-opening-hours.md`): "Block reference" and the new rule "Opening hours" add the block `opening_hours`, format 0.23, which opens several sources, servers and pools at the same hours; "Targets" counts it with a schedule; "Benchmark definitions" adds the opening hours case.

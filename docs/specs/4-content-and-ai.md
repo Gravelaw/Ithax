@@ -600,7 +600,7 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-2026-12-27, version 1.29, M21c closed (#1107):
+2026-12-28, version 1.29, M21c closed (#1107):
 
 - 2026-12-27, plans without a bound (#597, M21c): "Finding rules": `optimization_result` names the decisions that have no upper or no lower bound where the goal can be improved without limit, and those that a plan puts below 0 without a lower bound.
 - 2026-12-27, what a lesson leads to (#598, M21c; `docs/decisions/2026-12-27-what-a-lesson-leads-to.md`): "Learn and Build modes": "The setting a step is about" and "What next" are built; "Template package": `next` and a step's `Setting` line are read and checked, and `minutes` follows a rule.

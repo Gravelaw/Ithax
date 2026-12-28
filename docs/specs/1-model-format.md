@@ -931,7 +931,7 @@ If a finding contradicts this spec, update the spec first.
 
 ## Changes in this version
 
-2026-12-27, version 1.58, M21c closed (#1107):
+2026-12-28, version 1.58, M21c closed (#1107):
 
 - 2026-12-27, results over their limit (#1104, M21c): E192 is also the end of a run whose `summary.json` could not be read back.
 - 2026-12-27 (#810): W213, for a shared pool that can lock a process model for ever; "Validation" and "Validation issues" name it.
