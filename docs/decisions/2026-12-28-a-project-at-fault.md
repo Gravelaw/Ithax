@@ -14,7 +14,7 @@ was taken as empty and then saved so. The councils of 2026-12-25 and 2026-12-26 
 ## Decision
 
 - **A folder is asked whether it answers before it is read**: one small read in another thread,
-  with 3 s. A read that hangs cannot be stopped, so a folder has one such question at a time, and
+  with 5 s. A read that hangs cannot be stopped, so a folder has one such question at a time, and
   is silent until it comes back. The first build put a limit on the work itself; the review of
   #1147 showed that a long save or a thousand runs to read then made a healthy project "silent".
 - **The list says which fault it is** (`problem`): `silent`, `missing`, `damaged`, `read_only`.

@@ -60,7 +60,7 @@ from ithax.service.errors import INTERNAL, NOT_FOUND, PROJECT_FOLDER, ServiceErr
 from ithax.service.folder_checks import FolderChecks, FolderSilent
 from ithax.service.paths import canonical, same_folder
 from ithax.service.project_copy import renew_runs
-from ithax.strict_json import MAX_WHOLE, encode_json, read_json_file, whole_in
+from ithax.strict_json import MAX_WHOLE, encode_json, json_text, read_json_file, whole_in
 
 __all__ = [
     "COPY_WAYS",
@@ -327,43 +327,54 @@ class ProjectRegistry:
         if isinstance(loaded, dict) and len(kept) == len(held):
             return kept
         # Kept aside, not overwritten: the registrations may be recovered by hand.
-        self._keep_aside(self._file)
-        found = self._under_data()
+        text = self._kept_aside(self._file)
+        if text is None:
+            raise _no_list()
+        found = self._under_data(text)
         if held:  # the others were taken off the list, or are elsewhere
             found = {pid: path for pid, path in found.items() if pid in held}
         found = {**found, **kept}
-        with contextlib.suppress(OSError):  # else the next request finds them again
+        with contextlib.suppress(OSError):  # the damaged file is still there for the next try
             self._save(found)
         return found
 
     @staticmethod
-    def _keep_aside(file: Path) -> None:
-        """Moves ``file``, whose content is damaged, to a name beside it that no copy kept
-        earlier has; 503 when it cannot be, since the next write would lose it (#1028)."""
-        name = file.name + ".unreadable"
-        numbered = (file.with_name(f"{name}-{n}") for n in itertools.count(2))
-        names = itertools.chain([file.with_name(name)], numbered)
-        aside = next(path for path in names if not os.path.lexists(path))
+    def _kept_aside(file: Path) -> bytes | None:
+        """The bytes of ``file``, whose content is damaged, once a copy of it is beside it, under
+        a name that no other copy has; ``None`` when that cannot be, and ``file`` may not be
+        written over (#1028). ``file`` stays until the next write replaces it."""
         try:
-            # A move of the file as it is, not a write: nothing to flush.
-            move(file, aside)
+            data = file.read_bytes()
+            for n in itertools.count(1):  # bound: the copies that are there
+                copied = file.with_name(f"{file.name}.unreadable{'' if n == 1 else f'-{n}'}")
+                if not os.path.lexists(copied):
+                    atomic_write(copied, data)
+                    _log.warning("%s cannot be read; it is kept as %s.", file, copied)
+                    break
+                if copied.is_file() and copied.read_bytes() == data:
+                    break
         except OSError:
             _log.warning("%s is damaged and cannot be kept aside.", file, exc_info=True)
-            raise _no_list() from None
-        _log.warning("%s cannot be read; it is kept as %s.", file, aside)
+            return None
+        return data
 
-    def _under_data(self) -> dict[str, str]:
+    def _under_data(self, damaged: bytes) -> dict[str, str]:
         """The projects in the folders of the data folder, oldest first: what is left of the
-        list when ``projects.json`` is damaged. Of two folders with one id, a project and the
-        one that it replaced, the last changed."""
-        found: list[tuple[str, float, str, Path]] = []
+        list when ``projects.json`` is ``damaged``. Of two folders with one id, a project and
+        the one that it replaced, the one that the damaged text still names, or else the one
+        changed last."""
+        text = damaged.decode("utf-8", "replace")
+        found: list[tuple[str, bool, int, str, Path]] = []
         with contextlib.suppress(OSError):
             for folder in (self.data_dir / "projects").iterdir():
                 record = None if folder.name.startswith(ARRIVING) else read_project(folder)
                 if record is not None:
-                    changed = (folder / PROJECT_FILE).stat().st_mtime
-                    found.append((record.created, changed, record.id, folder))
-        return {pid: str(folder) for _, _, pid, folder in sorted(found)}
+                    is_named = json_text(str(folder)) in text
+                    # Not a file's own time, which an import sets to the zip's.
+                    changed = folder.stat().st_ctime_ns
+                    found.append((record.created, is_named, changed, record.id, folder))
+        found.sort(key=lambda item: item[:3])
+        return {pid: str(folder) for _, _, _, pid, folder in found}
 
     def _save(self, projects: dict[str, str]) -> None:
         self.config_dir.mkdir(parents=True, exist_ok=True)
@@ -399,7 +410,8 @@ class ProjectRegistry:
             _log.warning("The projects' notes cannot be read now.", exc_info=True)
             return
         except ValueError:
-            self._keep_aside(file)
+            if self._kept_aside(file) is None:
+                return
             notes = {}
         held = notes.pop(pid, None)
         if change is not None:

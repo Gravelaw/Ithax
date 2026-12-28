@@ -392,12 +392,17 @@ class RunService:
             if str(folder) in self._prepared:
                 return
             ready = self._preparing.get(str(folder))
+            is_first = ready is None
             if ready is None:
                 ready = self._preparing[str(folder)] = threading.Event()
-                step = threading.Thread(
-                    target=self._prepare_now, args=(pid, folder), name="prepare", daemon=True
-                )
+        if is_first:
+            step = threading.Thread(
+                target=self._prepare_now, args=(pid, folder), name="prepare", daemon=True
+            )
+            try:
                 step.start()
+            except RuntimeError:  # no thread to be had: nobody may wait for what none will do
+                self._prepare_now(pid, folder)
         while not ready.wait(ANSWERED_S):  # bound: until it ends, or the folder is silent
             self.projects.checks.ask(folder)
 

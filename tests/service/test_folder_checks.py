@@ -105,16 +105,51 @@ def test_an_answer_stands_for_a_moment(tmp_path: Path, monkeypatch: pytest.Monke
     assert asked == [tmp_path]
 
 
-def test_no_thread_to_be_had_asks_in_the_callers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_silent_folder_holds_up_no_folder_behind_it(tmp_path: Path, drive: Drive) -> None:
+    """Neither in the same list nor for a use of it meanwhile."""
+    checks = FolderChecks()
+    dead = [tmp_path / f"dead{n}" for n in range(5 * folder_checks.MOST_AT_ONCE)]
+    good = tmp_path / "good"
+    listing = threading.Thread(target=checks.silent, args=([*dead, good],))
+    listing.start()
+    checks.ask(good)
+    listing.join(60)
+    assert "good" in drive.asked
+    began = time.monotonic()
+    assert checks.silent([*dead, good]) == set(dead)
+    assert time.monotonic() - began < LIMIT_S
+
+
+def test_an_error_that_comes_late_is_no_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, short: None
 ) -> None:
+    """As a network drive that is gone gives, after its own time limit."""
+    monkeypatch.setattr(folder_checks, "ANSWERED_S", 60.0)
+    checks = FolderChecks()
+    refused = threading.Event()
+    monkeypatch.setattr(folder_checks, "_ask", lambda folder: refused.wait(60))
+    assert checks.silent([tmp_path]) == {tmp_path}
+    question = checks._under_way[tmp_path]
+    refused.set()
+    assert question.answered.wait(60)
+    refused.clear()
+    assert checks.silent([tmp_path]) == {tmp_path}
+    refused.set()
+
+
+def test_no_thread_to_be_had_is_no_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def none(self: threading.Thread) -> None:
         raise RuntimeError("can't start new thread")
 
     checks = FolderChecks()
-    monkeypatch.setattr(threading.Thread, "start", none)
-    assert checks.silent([tmp_path / "one", tmp_path / "two"]) == set()
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", none)
+        assert checks.silent([tmp_path / "one", tmp_path / "two"]) == {
+            tmp_path / "one",
+            tmp_path / "two",
+        }
     assert not checks._under_way
+    checks.ask(tmp_path / "one")
 
 
 # --- a drive that does not answer ---------------------------------------------------------
@@ -214,6 +249,27 @@ def test_a_preparation_that_takes_long_is_waited_for(
         assert client.get(f"/v1/runs/{rid}").json()["state"] == "done"
 
 
+def test_a_preparation_without_a_thread_is_made_by_the_request(
+    config: ServiceConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with client_of(config) as client:
+        made = new(client, tmp_path / "one")
+        rid = run_to_end(client, made["id"])
+    real = threading.Thread.start
+
+    def start(self: threading.Thread) -> None:
+        if self.name == "prepare":
+            raise RuntimeError("can't start new thread")
+        real(self)
+
+    monkeypatch.setattr(run_service.RunService, "start", lambda self: None)
+    monkeypatch.setattr(threading.Thread, "start", start)
+    with client_of(config) as client:
+        for _ in range(2):
+            assert len(client.get(f"/v1/projects/{made['id']}/runs").json()) == 1
+        assert client.get(f"/v1/runs/{rid}").json()["state"] == "done"
+
+
 # --- a folder that cannot be written, or is gone --------------------------------------------
 
 
@@ -297,11 +353,11 @@ def test_a_damaged_list_that_cannot_be_kept_aside_is_not_written_over(
     listed = Path(config.config_dir) / store.PROJECTS_FILE
     listed.write_text('{"half')
 
-    def held(source: Path, target: Path) -> None:
-        raise PermissionError(13, "held by another program")
+    def full(path: Path, data: bytes) -> None:
+        raise OSError(28, "No space left on device")
 
     with monkeypatch.context() as patch:
-        patch.setattr(store, "move", held)
+        patch.setattr(store, "atomic_write", full)
         assert client.get("/v1/projects").status_code == 503
         assert client.post("/v1/projects", json={"name": "Two"}).status_code == 503
         assert listed.read_text() == '{"half'
@@ -321,17 +377,34 @@ def test_a_list_with_one_bad_entry_keeps_the_others(
     assert {each["id"] for each in client.get("/v1/projects").json()} == {kept, lost}
 
 
-def test_of_a_project_and_the_one_it_replaced_the_last_changed_is_found(
+def test_of_a_project_and_the_one_it_replaced_the_listed_one_is_found(
     client: TestClient, config: ServiceConfig
 ) -> None:
     made = client.post("/v1/projects", json={"name": "Twice"}).json()
     folder = Path(made["path"])
-    for name, age in (("0-old", 100), ("z-old", 200)):
+    for name in ("0-old", "z-old"):
         shutil.copytree(folder, folder.with_name(name))
-        stamp = time.time() - age
-        os.utime(folder.with_name(name) / store.PROJECT_FILE, (stamp, stamp))
-    (Path(config.config_dir) / store.PROJECTS_FILE).write_text("{")
+    listed = Path(config.config_dir) / store.PROJECTS_FILE
+    listed.write_text(listed.read_text().rstrip().rstrip("}"))
     assert [each["path"] for each in client.get("/v1/projects").json()] == [str(folder)]
+
+
+def test_a_list_made_again_that_cannot_be_saved_yet_is_made_again(
+    client: TestClient, config: ServiceConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = client.post("/v1/projects", json={"name": "One"}).json()["id"]
+    listed = Path(config.config_dir) / store.PROJECTS_FILE
+    listed.write_text("{")
+
+    def full(path: Path, value: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "write_json", full)
+        for _ in range(2):
+            assert [each["id"] for each in client.get("/v1/projects").json()] == [pid]
+    assert [each["id"] for each in client.get("/v1/projects").json()] == [pid]
+    assert len(list(listed.parent.glob("*.unreadable*"))) == 1
 
 
 def test_damaged_notes_are_kept_and_unknown_fields_stay(

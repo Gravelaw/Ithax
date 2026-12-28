@@ -13,8 +13,8 @@ the limit the folder is silent at once, and it answers again as soon as that rea
 Only this question decides that a folder is silent, never how long the work in it takes: a long
 save or a thousand runs to read are waited for.
 
-``silent`` asks many folders with a few threads: one more thread whenever none has come back
-for a moment, up to ``MOST_AT_ONCE`` beside those that wait for a silent folder.
+``silent`` asks many folders with a few threads, and with one more for each that waits: no folder
+stands in the queue behind one that does not answer.
 """
 
 from __future__ import annotations
@@ -27,13 +27,14 @@ from pathlib import Path
 
 __all__ = ["ANSWERED_S", "LIMIT_S", "MOST_AT_ONCE", "FolderChecks", "FolderSilent"]
 
-#: How long a folder may take to answer (proposed).
-LIMIT_S = 3.0
+#: How long a folder may take to answer (proposed): a disk that sleeps needs some seconds.
+LIMIT_S = 5.0
 #: How long an answer stands, so that one request asks once (proposed).
 ANSWERED_S = 1.0
-#: The threads that ask at once, those of silent folders not counted.
+#: The threads of one request that ask at once, those that have waited ``_WAITS_S`` not counted.
 MOST_AT_ONCE = 8
-#: How long to wait for a folder before another thread asks the next one meanwhile.
+_WAITS_S = 0.1
+#: How often a request looks what has been answered.
 _MOMENT_S = 0.02
 
 #: The file whose first byte is read: a drive may still know a folder's name and give no file.
@@ -52,9 +53,12 @@ class _Question:
     """One question to a folder, under way in some thread."""
 
     def __init__(self) -> None:
-        #: When a thread began to ask; ``None`` while it waits for one.
-        self.begun: float | None = None
+        self.begun = time.monotonic()
         self.answered = threading.Event()
+
+    def waits(self, than_s: float) -> bool:
+        """Whether it has had no answer for ``than_s``."""
+        return not self.answered.is_set() and time.monotonic() - self.begun >= than_s
 
 
 def _ask(folder: Path) -> None:
@@ -71,25 +75,6 @@ class FolderChecks:
         self._under_way: dict[Path, _Question] = {}
         self._answered: dict[Path, float] = {}
 
-    def _question(self, folder: Path) -> tuple[_Question, bool]:
-        """The question to ``folder`` under way, and whether the caller is to ask it."""
-        with self._lock:
-            question = self._under_way.get(folder)
-            if question is not None:
-                return question, False
-            question = self._under_way[folder] = _Question()
-            return question, True
-
-    def _put(self, folder: Path, question: _Question) -> None:
-        """Asks ``question``, in the thread that may have to wait."""
-        try:
-            _ask(folder)
-        finally:
-            with self._lock:
-                del self._under_way[folder]
-                self._answered[folder] = time.monotonic()
-            question.answered.set()
-
     def _answered_lately(self, folder: Path) -> bool:
         now = time.monotonic()
         with self._lock:
@@ -104,51 +89,65 @@ class FolderChecks:
 
     def silent(self, folders: Collection[Path]) -> set[Path]:
         """Those of ``folders`` that do not answer."""
-        waiting: dict[Path, _Question] = {}
-        mine: list[tuple[Path, _Question]] = []
-        for folder in dict.fromkeys(folders):
-            if self._answered_lately(folder):
-                continue
-            question, first = self._question(folder)
-            waiting[folder] = question
-            if first:
-                mine.append((folder, question))
-        mine.reverse()  # taken from the end, in the order given
-        return self._waited(waiting, mine)
-
-    def _walk(self, mine: list[tuple[Path, _Question]]) -> None:
-        while True:  # bound: each turn takes one of ``mine``
+        waiting = [each for each in dict.fromkeys(folders) if not self._answered_lately(each)]
+        left = waiting[::-1]  # taken from the end, in the order given
+        asked: dict[Path, _Question] = {}
+        silent: set[Path] = set()
+        while waiting:  # bound: each folder is asked at once or soon, and has LIMIT_S from then
             with self._lock:
-                if not mine:
-                    return
-                folder, question = mine.pop()
-            question.begun = time.monotonic()
-            self._put(folder, question)
-
-    def _waited(
-        self, waiting: dict[Path, _Question], mine: list[tuple[Path, _Question]]
-    ) -> set[Path]:
-        """The folders of ``waiting`` that are silent, while threads ask ``mine``."""
-        unanswered: set[Path] = set()
-        threads = 0
-        while waiting:  # bound: each question answers, or is older than LIMIT_S
-            now = time.monotonic()
-            for folder, question in list(waiting.items()):
-                if question.answered.is_set():
-                    del waiting[folder]
-                elif question.begun is not None and now - question.begun >= LIMIT_S:
-                    unanswered.add(folder)
-                    del waiting[folder]
-            if mine and threads - len(unanswered) < MOST_AT_ONCE:
-                threads += 1
-                self._walk_beside(mine)
+                busy = [each for each in asked.values() if not each.waits(_WAITS_S)]
+                more = bool(left) and (
+                    sum(not each.answered.is_set() for each in busy) < MOST_AT_ONCE
+                )
+            if more and not self._walk_beside(left, asked):
+                return silent | set(waiting)  # no thread to be had, so none has answered
+            with self._lock:
+                begun = dict(asked)
+            silent |= {each for each in waiting if each in begun and begun[each].waits(LIMIT_S)}
+            waiting = [
+                each
+                for each in waiting
+                if each not in silent and not (each in begun and begun[each].answered.is_set())
+            ]
+            first = next((begun[each] for each in waiting if each in begun), None)
             if waiting:
-                next(iter(waiting.values())).answered.wait(_MOMENT_S)
-        return unanswered
+                (first.answered if first else threading.Event()).wait(_MOMENT_S)
+        return silent
 
-    def _walk_beside(self, mine: list[tuple[Path, _Question]]) -> None:
-        walk = threading.Thread(target=self._walk, args=(mine,), name="folder-ask", daemon=True)
+    def _walk_beside(self, left: list[Path], asked: dict[Path, _Question]) -> bool:
+        """Asks the folders ``left`` in another thread; whether one could be started."""
+        walk = threading.Thread(target=self._walk, args=(left, asked), name="ask", daemon=True)
         try:
             walk.start()
-        except RuntimeError:  # no thread to be had: nobody may wait for what none will ask
-            self._walk(mine)
+        except RuntimeError:
+            with self._lock:
+                left.clear()
+            return False
+        return True
+
+    def _walk(self, left: list[Path], asked: dict[Path, _Question]) -> None:
+        """Asks the folders ``left`` one after another, each unless another thread is asking
+        it, and notes its question in ``asked``."""
+        while True:  # bound: each turn takes one of ``left``
+            with self._lock:
+                if not left:
+                    return
+                folder = left.pop()
+                question = self._under_way.get(folder)
+                asked[folder] = question or _Question()
+                if question is not None:
+                    continue
+                question = self._under_way[folder] = asked[folder]
+            self._put(folder, question)
+
+    def _put(self, folder: Path, question: _Question) -> None:
+        """Asks ``question``, in the thread that may have to wait."""
+        try:
+            _ask(folder)
+        finally:
+            with self._lock:
+                del self._under_way[folder]
+                # An error that comes late is no answer: a drive that is gone gives those.
+                if not question.waits(LIMIT_S):
+                    self._answered[folder] = time.monotonic()
+                question.answered.set()
