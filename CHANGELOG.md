@@ -113,6 +113,11 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- A model with opening hours, a schedule or an arrival rate by the hour no longer warns that it was
+  still changing after its warm-up only because day and night differ (#1142), and its rates read per
+  day from one day on (#1141).
+- An assistant gets no answer from a run whose numbers depend on the length of its step, as the app
+  gives none (#1135), and is told that a plan's `dual` is a bound (#1138).
 - One project folder that does not answer, as on a network drive that has gone, or that cannot be
   written, no longer stops Ithax from starting or holds up the other projects (#844, #1028).
 - A list of projects or of imported files that cannot be read is never replaced by an empty one

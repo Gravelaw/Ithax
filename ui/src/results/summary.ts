@@ -144,9 +144,17 @@ export function keyNumbersOf(scenario: Scenario): KeyNumber[] {
   });
 }
 
-/** The unit of a run's rates (issue 593): per hour up to a day, per day in a longer run. */
+const DAY_S = 86_400;
+
+/** The unit of a run's rates: per hour up to a day, per day in a longer run (issue 593), and per
+ * day from one observed day where the load comes and goes, whose average hour is no hour of it
+ * (issue 1141; `rate_unit` of the findings). */
 export function rateUnitOf(summary: Summary): RateUnit {
-  return isNumber(summary.length) && summary.length > 86_400 ? "1/d" : "1/h";
+  const { length, warmup } = summary;
+  if (!isNumber(length)) return "1/h";
+  const observed = length - (isNumber(warmup) ? warmup : 0);
+  const isByDay = length > DAY_S || (isNumber(summary.load_period) && observed >= DAY_S);
+  return isByDay ? "1/d" : "1/h";
 }
 
 /** The scenarios in the summary's order, each with its metrics in the table's order. */

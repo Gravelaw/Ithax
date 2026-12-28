@@ -405,6 +405,9 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
     The check uses the samples as they are, not a time-weighted integral.
   - **Halves.** With h = ⌊J/2⌋, the first half is the first h observed samples and the second half the last h; when J is odd the middle sample is in neither.
     A metric with J < 2 is not checked.
+    Where the load comes and goes, by a `schedule`, an `opening_hours` or an `arrival_rate`, halves that cut a day apart differ by the clock, so whole periods are compared: of the k whole `load_period`s observed (spec 1), the first half is the first ⌊k/2⌋ and the second the last ⌊k/2⌋, up to but not at the end of the run (#1142).
+    Each sample of the first half is compared with the mean of the second half's just before and just after it in the period, and what the replications' averages change by within those two is taken off d̄: a `record_interval` close to a day samples the nights in one half and the days in the other; a sample whose two are more than a thirtieth of the period apart (48 minutes of a day, in which a longer break would be seen) is left out, and with none left, as at a run of 57 or 199 days with the default sampling, the metric is not checked.
+    With k < 2 nothing is checked; the finding `unfinished` (spec 4) still tells of a queue that is left.
   - **Statistic.** For replication r of n: d_r = (mean of the second half) − (mean of the first half), and m_r = the mean of all J observed samples.
     d̄ and m̄ are the means of the d_r and the m_r over the n replications; s is the sample standard deviation of the d_r (n − 1 denominator), and the half-width is t(0.995, n − 1) × s / √n, with t from `scipy.stats.t.ppf`.
     The level is 99% whatever the experiment's `confidence`.

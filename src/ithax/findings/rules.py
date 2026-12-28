@@ -92,7 +92,7 @@ from ithax.findings.display import (
 )
 from ithax.model.catalogue import PROCESS_TYPES
 from ithax.model.domain import solved_once
-from ithax.model.hours import OPENING_HOURS, schedules
+from ithax.model.hours import load_periods, ran_value, schedules
 from ithax.model.model import (
     Component,
     IndexedProgram,
@@ -101,7 +101,6 @@ from ithax.model.model import (
     Model,
     ParameterType,
     ParameterValue,
-    ParamRef,
     TableRef,
 )
 from ithax.model.units import Quantity
@@ -416,7 +415,7 @@ class _Units:
         likes = {
             family: min(most or least, least / _READABLE) for family, (least, most) in ends.items()
         }
-        return cls(likes, rate_unit(summary.get("length")))
+        return cls(likes, rate_unit(summary))
 
     def text(self, metric: str, value: float | None, unit: str) -> str:
         if value is None:
@@ -552,19 +551,7 @@ def _units(component: str | None, model: Model, values: Mapping[str, ParameterVa
     capacity: object = next(
         (item.settings.get("capacity") for item in model.components if item.id == component), 1
     )
-    return _ran(capacity, model, values, 1.0)
-
-
-def _ran(
-    setting: object, model: Model, values: Mapping[str, ParameterValue], otherwise: float
-) -> float:
-    """The number a setting had with the values that ran, a time in seconds."""
-    if isinstance(setting, ParamRef):
-        name = setting.parameter
-        setting = values.get(name, model.parameters[name].value)
-    if isinstance(setting, Quantity):
-        setting = setting.magnitude
-    return float(setting) if is_number(setting) else otherwise
+    return ran_value(capacity, model, values, 1.0)
 
 
 def _period(summary: Mapping[str, Any]) -> float | None:
@@ -710,16 +697,9 @@ def _below_zero(scenario: str, results: Mapping[str, Any], model: Model) -> list
 
 
 def _repeats(model: Model, values: Mapping[str, ParameterValue]) -> float:
-    """The seconds after which the load repeats: the longest period of a ``schedule``, an
-    ``opening_hours`` or an ``arrival_rate`` table, a day where none is written; 0 for a
-    load that is always the same."""
-    periods = [0.0]
-    for item in model.components:
-        rates = item.settings.get("arrival_rate")
-        if item.type in ("schedule", OPENING_HOURS) or isinstance(rates, Mapping):
-            settings = rates if isinstance(rates, Mapping) else item.settings
-            periods.append(_ran(settings.get("period"), model, values, 86400.0))
-    return max(periods)
+    """The seconds after which the load repeats, the longest of its periods; 0 for a load that is
+    always the same."""
+    return max(load_periods(model, values), default=0.0)
 
 
 def _held_on_purpose(metrics: Metrics, model: Model, values: Mapping[str, ParameterValue]) -> float:
@@ -730,7 +710,7 @@ def _held_on_purpose(metrics: Metrics, model: Model, values: Mapping[str, Parame
         for server in _servers(model)
     )
     batches = (
-        _ran(item.settings.get("size"), model, values, 0.0)
+        ran_value(item.settings.get("size"), model, values, 0.0)
         for item in model.components
         if item.type == "batch"
     )

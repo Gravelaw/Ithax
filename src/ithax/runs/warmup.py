@@ -12,6 +12,14 @@ of the d_r (n - 1 denominator), with t from ``scipy.stats.t.ppf``: a paired t in
 and |d̄| > 0.05 x |m̄|; a metric with m̄ = 0 is not reported as changed (AKS-102). A metric
 with J < 2, or with fewer than 2 replications, is not checked.
 
+Where the load comes and goes, by a schedule, opening hours or an arrival rate, the two halves
+are the first and the last floor(k/2) of the k whole periods observed, each a window over whole
+periods: halves that cut a day apart differ by the clock and not because the run is still
+settling (#1142). A run with fewer than two whole periods is then not checked. Each
+sample of the first half is compared with the second half's just before and just after it in the
+period, and only what lies beyond both, on the average of the replications, is a change: a step
+close to a day samples the nights in one half and the days in the other (#1141).
+
 These are closed-form calculators (guide rule 7): sample means, a sample standard
 deviation and a t quantile.
 """
@@ -20,14 +28,19 @@ from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from bisect import bisect_left
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
 
 import numpy as np
+import numpy.typing as npt
 
 from ithax.engines.adapter import Table
 from ithax.model.issues import Issue, pointer
 from ithax.runs.statistics import t_quantile
+
+FloatArray = npt.NDArray[np.float64]
 
 __all__ = ["WARMUP_LEVEL", "WARMUP_THRESHOLD", "Drift", "warmup_check", "warmup_warning"]
 
@@ -74,6 +87,22 @@ class Drift:
 
 
 @dataclass(frozen=True)
+class _Span:
+    """What was observed of a scenario, from ``start`` to ``end`` in seconds, and the ``period``
+    after which its load begins again, 0 for one that is always the same."""
+
+    start: float
+    end: float
+    period: float
+
+    @property
+    def half(self) -> float:
+        """Half of the whole periods observed, in seconds."""
+        whole = math.floor((self.end - self.start) / self.period * (1 + 1e-9))
+        return whole // 2 * self.period
+
+
+@dataclass(frozen=True)
 class _Observed:
     """One replication's observed samples of one metric: how many there are, the mean of all
     and the second half's mean less the first's (0 for fewer than 2)."""
@@ -83,18 +112,86 @@ class _Observed:
     change: float
 
 
-def _observed(values: Sequence[float]) -> _Observed:
+#: How far apart in the period, as a share of it, two samples may be for one between to be
+#: compared with them: 48 minutes of a day, so that no longer break or opening lies unseen
+#: between them. Nearer, and more lengths of run would have too few samples to compare.
+_NEAR = 1 / 30
+
+
+@dataclass
+class _Kept:
+    """What is kept of one metric: each replication's observed samples, and the sum over them of
+    the samples ``_beside`` each other."""
+
+    replications: dict[int, _Observed] = field(default_factory=dict)
+    beside: FloatArray | None = None
+
+    def add(self, number: int, observed: _Observed, beside: FloatArray | None) -> None:
+        self.replications[number] = observed
+        if self.beside is None or beside is None:
+            self.beside = beside
+        elif self.beside.shape == beside.shape:  # else ``_drift`` says what is wrong
+            self.beside = self.beside + beside
+
+
+def _beside(
+    times: tuple[Sequence[float], Sequence[float]],
+    values: tuple[Sequence[float], Sequence[float]],
+    period: float,
+) -> FloatArray:
+    """The first half's samples, each with the second half's just before and just after it in the
+    period, in three rows; both are the one of the same moment where there is one. A sample whose
+    two are far apart is left out: what lies between them was not sampled."""
+    first, last = (np.round(np.asarray(each) / period % 1, 6) % 1 for each in times)
+    moments, which = np.unique(last, return_inverse=True)
+    means = np.bincount(which, weights=np.asarray(values[1])) / np.bincount(which)
+    after = np.searchsorted(moments, first) % len(moments)
+    before = (np.searchsorted(moments, first, side="right") - 1) % len(moments)
+    apart = (moments[after] - moments[before]) % 1
+    # Two that are one sample are the same moment of the day, or a whole period apart.
+    apart[(after == before) & (moments[before] != first)] = 1
+    near = apart <= _NEAR
+    return np.stack([np.asarray(values[0]), means[before], means[after]])[:, near]
+
+
+def _by_the_clock(beside: FloatArray) -> float:
+    """How much of the change between the halves of ``beside`` may only be that they were sampled
+    at unlike moments of the period, as with a step close to a day: a sample between two others
+    in value has not changed (#1141)."""
+    first, before, after = beside
+    nearest = np.clip(first, np.minimum(before, after), np.maximum(before, after))
+    return float(np.mean((before + after) / 2 - nearest))
+
+
+def _observed(
+    times: Sequence[float], values: Sequence[float], span: _Span
+) -> tuple[_Observed, FloatArray | None]:
+    """The samples of one replication, and those that ``_by_the_clock`` reads where the load
+    comes and goes."""
     samples = len(values)
     half = samples // 2
-    if half == 0:
-        return _Observed(samples, 0.0, 0.0)
-    change = statistics.fmean(values[samples - half :]) - statistics.fmean(values[:half])
-    return _Observed(samples, statistics.fmean(values), change)
+    first, last = values[:half], values[samples - half :]
+    beside = None
+    if span.period > 0:
+        middle = bisect_left(times, span.start + span.half)
+        after, end = bisect_left(times, span.end - span.half), bisect_left(times, span.end)
+        first, last = values[:middle], values[after:end]
+        if first and last:
+            beside = _beside((times[:middle], times[after:end]), (first, last), span.period)
+    if not first or not last:
+        return _Observed(samples, statistics.fmean(values) if values else 0.0, 0.0), None
+    change = statistics.fmean(last) - statistics.fmean(first)
+    if beside is not None and beside.size == 0:
+        return _Observed(samples, statistics.fmean(values), 0.0), None
+    if beside is not None:
+        change = float(np.mean((beside[1] + beside[2]) / 2 - beside[0]))
+    return _Observed(samples, statistics.fmean(values), change), beside
 
 
-def _drift(scenario: str, metric: str, found: Sequence[_Observed]) -> Drift | None:
+def _drift(scenario: str, metric: str, kept: _Kept) -> Drift | None:
     """The check of one metric from each replication's observed samples, or ``None`` when
     it is not checked."""
+    found = [kept.replications[number] for number in sorted(kept.replications)]
     samples = found[0].samples
     if any(item.samples != samples for item in found):
         raise ValueError(
@@ -106,17 +203,19 @@ def _drift(scenario: str, metric: str, found: Sequence[_Observed]) -> Drift | No
         return None
     changes = [item.change for item in found]
     change = statistics.fmean(changes)
+    if kept.beside is not None:  # of the replications' averages, where chance hides least
+        change -= _by_the_clock(kept.beside / n)
     mean = statistics.fmean(item.mean for item in found)
     half_width = t_quantile(WARMUP_LEVEL, n) * statistics.stdev(changes) / math.sqrt(n)
     changed = mean != 0 and abs(change) > half_width and abs(change) > WARMUP_THRESHOLD * abs(mean)
     return Drift(scenario, metric, n, samples, change, half_width, mean, changed)
 
 
-#: scenario -> metric -> replication -> its observed samples, in the order of the rows.
-_Found = dict[str, dict[str, dict[int, _Observed]]]
+#: scenario -> metric -> what is kept of it, in the order of the rows.
+_Found = dict[str, dict[str, _Kept]]
 
 
-def _read_part(part: Table, warmup: float, found: _Found) -> None:
+def _read_part(part: Table, spans: Mapping[str, _Span], found: _Found) -> None:
     """Adds the replications of ``part`` to ``found``."""
     scenario, metric = (
         part.column(name).combine_chunks().dictionary_encode() for name in ("scenario", "metric")
@@ -133,32 +232,43 @@ def _read_part(part: Table, warmup: float, found: _Found) -> None:
     starts = [0, *marks.tolist()]
     times, values = times[order], values[order]
     for start, end in zip(starts, [*starts[1:], len(order)], strict=True):
-        first = start + int(np.searchsorted(times[start:end], warmup))
-        by_metric = found.setdefault(scenarios[keys[0, start]], {})
-        by_replication = by_metric.setdefault(metrics[keys[1, start]], {})
-        by_replication[int(keys[2, start])] = _observed(values[first:end].tolist())
+        scenario_id = scenarios[keys[0, start]]
+        if scenario_id not in spans:
+            continue
+        span = spans[scenario_id]
+        first = start + int(np.searchsorted(times[start:end], span.start))
+        by_metric = found.setdefault(scenario_id, {})
+        kept = by_metric.setdefault(metrics[keys[1, start]], _Kept())
+        observed = _observed(times[first:end].tolist(), values[first:end].tolist(), span)
+        kept.add(int(keys[2, start]), *observed)
 
 
 def warmup_check(
-    timeseries: Iterable[Table], warmup: float, scenario_ids: Sequence[str]
+    timeseries: Iterable[Table],
+    warmup: float,
+    scenario_ids: Sequence[str],
+    *,
+    length: float = math.inf,
+    periods: Mapping[str, float] = MappingProxyType({}),
 ) -> list[Drift]:
     """The check of every metric of ``timeseries`` that is checked, in ``scenario_ids``
-    order and then the table's row order. ``warmup`` is in seconds. The table comes in parts,
-    each holding whole replications (``ithax.engines.run_tables.table_parts``), so that no
-    more than one of them is held (#813).
+    order and then the table's row order. ``warmup`` is in seconds, as is ``length``, the run's.
+    ``periods`` says of each scenario whose load comes and goes after how long it begins again.
+    The table comes in parts, each holding whole replications
+    (``ithax.engines.run_tables.table_parts``), so that no more than one of them is held (#813).
 
     Replications whose observed sample counts differ raise ``ValueError``: spec 1 has an
     adapter sample every replication at the same times.
     """
     found: _Found = {}
+    spans = {each: _Span(warmup, length, periods.get(each, 0.0)) for each in scenario_ids}
     for part in timeseries:
         if part.num_rows > 0:
-            _read_part(part, warmup, found)
+            _read_part(part, spans, found)
     drifts: list[Drift] = []
     for scenario in scenario_ids:
-        for metric, replications in found.get(scenario, {}).items():
-            checked = [replications[number] for number in sorted(replications)]
-            drift = _drift(scenario, metric, checked)
+        for metric, kept in found.get(scenario, {}).items():
+            drift = _drift(scenario, metric, kept)
             if drift is not None:
                 drifts.append(drift)
     return drifts

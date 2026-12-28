@@ -213,4 +213,12 @@ describe("the unit of a rate", () => {
     expect(units.mean("exit.throughput", rate)).toBe(mean);
     expect(units.range("exit.throughput", rate)).toBe(range);
   });
+
+  it("is per day from one observed day where the load comes and goes (issue 1141)", () => {
+    const rate = estimate(30 / 3600, 1.2 / 3600, "1/s");
+    const read = (length: number, warmup: number) =>
+      unitsOf({ length, warmup, load_period: 86_400, scenarios: {} }).mean("exit.throughput", rate);
+    expect(read(86_400, 0)).toBe("720 per day");
+    expect(read(86_400, 3600)).toBe("30 per hour");
+  });
 });
