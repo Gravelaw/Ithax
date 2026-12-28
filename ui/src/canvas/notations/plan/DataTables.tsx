@@ -352,6 +352,15 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
     down.turn(Math.floor(row / PAGE));
     along.turn(Math.floor(column / COLUMNS));
   });
+  // What is found is shown from its first row or column on.
+  const findRow = (row: string) => {
+    setTyped({ ...typed, row });
+    down.turn(0);
+  };
+  const findColumn = (column: string) => {
+    setTyped({ ...typed, column });
+    along.turn(0);
+  };
   const pick = (from: { first: number; end: number }, kept: number[] | null) =>
     Array.from({ length: from.end - from.first }, (_, at) => {
       const place = from.first + at;
@@ -385,11 +394,7 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
             count={counts.rows}
             noun="row"
             of={id}
-            find={
-              findsRows
-                ? { typed: typed.row ?? "", type: (row) => setTyped({ ...typed, row }) }
-                : null
-            }
+            find={findsRows ? { typed: typed.row ?? "", type: findRow } : null}
           />
           {findsColumns ? (
             <Along
@@ -397,7 +402,7 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
               count={counts.columns}
               noun="column"
               of={id}
-              find={{ typed: typed.column ?? "", type: (column) => setTyped({ ...typed, column }) }}
+              find={{ typed: typed.column ?? "", type: findColumn }}
             />
           ) : null}
         </div>

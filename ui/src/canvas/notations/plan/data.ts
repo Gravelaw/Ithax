@@ -58,6 +58,18 @@ export function membersOf(model: Model, id: string): string[] | null {
   return [...new Set(list as string[])];
 }
 
+const MEMBERS = new WeakMap<readonly unknown[], ReadonlySet<unknown>>();
+
+/** Whether `name` is a member of the set or alias `id`. A list is read once, as a table may lack
+ * thousands of numbers and each is asked about. */
+export function isMember(model: Model, id: string, name: string): boolean {
+  const list = own(model.sets, holderOf(model, id));
+  if (!Array.isArray(list)) return false;
+  const known = MEMBERS.get(list) ?? new Set<unknown>(list);
+  MEMBERS.set(list, known);
+  return known.has(name);
+}
+
 export interface PlanTable {
   id: string;
   /** The sets it is over, and for each the one that lists its members: itself, or an alias's. */

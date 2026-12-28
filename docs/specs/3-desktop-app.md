@@ -949,7 +949,7 @@ Each notation has its own rule below.
   25 rows and 10 columns are drawn at a time, with a box to find rows, and one to find columns, where there are more; the first tables open with the screen, up to 400 cells, so that a table of 100,000 numbers keeps to the screen's limit of page elements.
   A new member's numbers are left empty, "to fill in" (E177 for a member that a table lacks, and for a set with no members); no number is put there that nobody chose.
   A bound of a decision over sets is one number, or one of the tables over those sets, by a choice under its field.
-  A block of spreadsheet cells pasted into a table fills it from that cell on, past the page drawn, and one pasted into a set names its members and adds those past the last.
+  A block of spreadsheet cells pasted into a table fills it from that cell on, past the page drawn, and one pasted into a set names its members and adds those past the last; a block with a member's name in another place is refused, since the numbers of the two would change hands.
   Each change is one batch of `set_path` and `remove_path` edits and one undo step; a name or number typed while a write awaits its answer follows its members through a rename.
   A set or a table changed by another client is one change to review each.
   Renaming, removing and the Diagram read one resolver (`references` in `ui/src/canvas/notations/plan/plan.ts`) that maps each coefficient key (an id or `id[...]`) and each term to its declared decision.

@@ -149,7 +149,8 @@ function pasteNumbers(
   };
 }
 
-/** Names the members of a set from the one at `index` on, and adds those past the last. */
+/** Names the members of a set from the one at `index` on, and adds those past the last. A name
+ * that is a member's already stays at its place, with its numbers. */
 function pasteMembers(
   model: Model,
   [, id = "", index = ""]: string[],
@@ -176,6 +177,13 @@ function pasteMembers(
   const twice = after.find((name, at) => pasted.has(name) && after.indexOf(name) !== at);
   if (twice !== undefined) {
     return { refused: `Nothing was pasted: ${id} would have two members called ${twice}.` };
+  }
+  // By its place it would take another member's numbers, and leave its own to the next.
+  const moved = [...renamed].find(([at, name]) => list[at] !== name && list.includes(name));
+  if (moved !== undefined) {
+    return {
+      refused: `Nothing was pasted: ${moved[1]} is already a member of ${id}, and would take the numbers of another. Keep the names in the order shown, with new ones at the end.`,
+    };
   }
   return {
     label: `paste ${plural(typed.length, "name")} into ${id}`,

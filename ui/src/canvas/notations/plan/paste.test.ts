@@ -265,6 +265,18 @@ describe("a block pasted into a table or a set of an indexed plan", () => {
     expect(refusal("/sets/towns/2", "x\nX")).toMatch(/two members called x/);
   });
 
+  it("moves no member's numbers to another: a name in another place is refused", () => {
+    // One new name at the top would shift every number by one; an order of one's own swaps them.
+    for (const cells of ["new_one\na\nb\nc", "b\na\nc", "b\nc\na"]) {
+      expect(into("/sets/towns/0", cells)).toEqual({
+        refused: expect.stringMatching(/^Nothing was pasted: \w is already a member of towns/),
+      });
+    }
+    expect(into("/sets/towns/0", "a\nb\nc\nnew_one")).toMatchObject({
+      edits: [set("/sets/towns/-", "new_one")],
+    });
+  });
+
   it("begins at a member, and in an empty set at its Add button", () => {
     expect(into("/sets/towns", "x\ny")).toBeNull();
     const none = { ...flows(), sets: { towns: [] } } as Model;

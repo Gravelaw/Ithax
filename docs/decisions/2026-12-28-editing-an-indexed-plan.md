@@ -30,6 +30,8 @@ kind of an indexed decision. The terms, and the Diagram view, are #618.
   the coefficients and expressions that name an expanded decision. A removal takes out the numbers
   and the coefficients, and leaves an expression, since taking a part out of a formula would change
   what it says.
+- **A paste moves no number to another member.** Names pasted into a set rename by place. A block
+  that holds a member's name in another place is refused, since every number would shift with it.
 - **Sets and tables are added in the file.** An empty set or table does nothing without terms that
   use it, which are #618.
 - **The last set of a table is across.** It is the innermost level of the file's `values`, so that

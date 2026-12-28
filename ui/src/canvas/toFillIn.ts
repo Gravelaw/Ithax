@@ -11,7 +11,7 @@ import { counted, plural } from "../components/counts";
 import { foundIn, modelOf } from "../issues/issueWords";
 import { partsOf } from "../issues/place";
 import { valueAt } from "./model";
-import { isPlain, membersOf } from "./notations/plan/data";
+import { isMember, isPlain } from "./notations/plan/data";
 
 export const TO_FILL_IN = "To fill in";
 
@@ -40,7 +40,7 @@ function isUnfilled([list, id = "", values, ...names]: readonly string[], model:
   if (list !== "tables" || values !== "values" || !Array.isArray(over)) return false;
   return (
     names.length < over.length &&
-    names.every((name, at) => membersOf(model, String(over[at]))?.includes(name)) &&
+    names.every((name, at) => isMember(model, String(over[at]), name)) &&
     isPlain(valueAt(model, [list, id, values, ...names]))
   );
 }

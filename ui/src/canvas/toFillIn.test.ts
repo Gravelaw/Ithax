@@ -85,6 +85,30 @@ describe("what is to fill in", () => {
     expect(unsetText([issue("/sets/none", "E177")])).toBe("1 set");
   });
 
+  it("reads a set once for all the numbers that its table lacks", () => {
+    let reads = 0;
+    const towns = Array.from({ length: 500 }, (_, at) => `t${at}`);
+    const members = new Proxy(towns, {
+      get(list, key, all) {
+        if (key === Symbol.iterator) reads += 1;
+        return Reflect.get(list, key, all);
+      },
+    });
+    const model = {
+      domain: "optimization",
+      sets: { towns: members, goods: ["ore", "coal"] },
+      tables: {
+        way: {
+          over: ["towns", "goods"],
+          values: Object.fromEntries(towns.map((name) => [name, { ore: 1 }])),
+        },
+      },
+    } as unknown as Model;
+    const missing = towns.map((name) => issue(`/tables/way/values/${name}`, "E177"));
+    expect(byLook(missing, model).unset).toHaveLength(500);
+    expect(reads).toBe(1);
+  });
+
   it("knows every setting with an entry for each route", () => {
     const keyed = Object.values(types as unknown as Record<string, ComponentType>).flatMap(
       ({ settings }) => settings.flatMap((one) => (one.keyed_by ? [one.name] : [])),

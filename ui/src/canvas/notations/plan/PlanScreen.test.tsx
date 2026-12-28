@@ -606,6 +606,15 @@ describe("an indexed plan (AKS-123)", () => {
     // The rows that are found keep all their columns, and "Town 6" is town_6 as it is in a set.
     await user.type(screen.getByRole("searchbox", { name: "Find a row of way" }), "Town 60");
     await waitFor(() => expect(cells()).toHaveLength(10));
+    // From the last page on, what is found is shown from its first.
+    await user.clear(screen.getByRole("searchbox", { name: "Find a row of way" }));
+    await user.click(screen.getByRole("button", { name: "Next way rows" }));
+    await user.click(screen.getByRole("button", { name: "Next way rows" }));
+    await user.type(screen.getByRole("searchbox", { name: "Find a row of way" }), "town");
+    await waitFor(() => expect(box("way for town_1, town_11")).toBeVisible());
+    await user.clear(screen.getByRole("searchbox", { name: "Find a row of way" }));
+    await user.type(screen.getByRole("searchbox", { name: "Find a row of way" }), "Town 60");
+    await waitFor(() => expect(cells()).toHaveLength(10));
     await user.type(screen.getByRole("searchbox", { name: "Find a column of way" }), "town_60");
     await waitFor(() => expect(cells()).toHaveLength(1));
     // What a block would fill is not what is seen then.
