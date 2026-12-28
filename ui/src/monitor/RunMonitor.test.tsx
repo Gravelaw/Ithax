@@ -190,7 +190,7 @@ describe("the time a run takes and the list of runs (issue 592)", () => {
 
   it("lists the newest first, by when it started, its experiment and how much it is", async () => {
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
-      aRun({ run_id: OLD, created: OLD_AT, size: { ...size, scenarios: 1 } }),
+      aRun({ run_id: OLD, created: OLD_AT, size: { ...size, scenarios: 1 }, note: "One till." }),
       aRun({ size, ended: null, state: "running" }),
       aRun({ run_id: NEXT, created: NEXT_AT, experiment_id: null, started: null, ended: null }),
     ]);
@@ -204,7 +204,7 @@ describe("the time a run takes and the list of runs (issue 592)", () => {
     const texts = rows.map((row) => row.textContent);
     expect(texts[0]).toContain("one plan");
     expect(texts[1]).toContain("2 options, 30 repeat runs each");
-    expect(texts[2]).toMatch(/base30 repeat runs2 s/);
+    expect(texts[2]).toMatch(/base30 repeat runsOne till\.2 s/);
   });
 });
 

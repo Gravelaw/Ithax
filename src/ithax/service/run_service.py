@@ -74,7 +74,7 @@ from ithax.runs.host_folders import HostFolders
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
-from ithax.runs.manifest import read_run_manifest
+from ithax.runs.manifest import read_run_manifest, write_manifest
 from ithax.runs.queue import RunQueue
 from ithax.runs.remote import KILL_WAIT_S, HostChecks, RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
@@ -791,6 +791,7 @@ class RunService:
             "error": manifest.get("error"),
             "chain": _chain(manifest.get("chain")),
             "time_limit_s": None,
+            "note": _text(manifest.get("note")),
         }
         if snapshot is not None:
             view.update(
@@ -925,6 +926,27 @@ class RunService:
         if active is None or not active.run.cancel():
             raise _not_allowed(f"The run '{rid}' has ended, so it cannot be cancelled.")
         return self.run(rid)
+
+    def keep_note(self, rid: str, note: str | None) -> dict[str, Any]:
+        """Keeps ``note`` with run ``rid``, in place of the one it had, or none for ``None`` or
+        blank text (#1144); the run as the API then shows it. 409 with E188 while it goes on,
+        since its worker writes the manifest; 400 with E186 when the folder takes no file."""
+        folder, manifest = self.find(rid)
+        if self._view(manifest)["state"] not in FINAL_STATES:
+            raise _not_allowed(f"The run '{rid}' has not ended, so it takes no note yet.")
+        text = (note or "").strip()
+        kept = {key: value for key, value in manifest.items() if key != "note"}
+        if text:
+            kept["note"] = text
+        try:
+            write_manifest(folder, kept)
+        except OSError as error:
+            raise ServiceError(
+                400,
+                PROJECT_FOLDER,
+                f"The note cannot be written in '{folder}': {error.strerror or error}.",
+            ) from None
+        return self._view(kept)
 
     def _done(self, rid: str) -> tuple[Path, dict[str, Any]]:
         """The folder and manifest of run ``rid``, which must be ``done``, or stopped with

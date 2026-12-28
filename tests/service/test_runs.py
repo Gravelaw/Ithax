@@ -448,6 +448,7 @@ def test_the_runs_of_a_project_are_listed_in_the_order_accepted(client: TestClie
             "error",
             "chain",
             "time_limit_s",
+            "note",
         }
         assert run["project_id"] == pid and run["chain"] is None
         assert run["engine"] == {"name": "gated", "version": "1.0.0"}
@@ -606,6 +607,50 @@ def slow_final(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
         original(run_id, new)
 
     monkeypatch.setattr(feed, "state", state)
+
+
+def test_a_note_is_kept_with_a_run_that_has_ended(client: TestClient, done_run: str) -> None:
+    """The run's results stay as they were (#1144)."""
+    before = get_run(client, done_run)
+    summary = client.get(f"/v1/runs/{done_run}/summary").json()
+    assert before["note"] is None
+    note = {"note": "  Two tills: the queue is gone.\nNext: three. "}
+    kept = client.patch(f"/v1/runs/{done_run}", json=note)
+    assert kept.status_code == 200, kept.text
+    said = {**before, "note": "Two tills: the queue is gone.\nNext: three."}
+    assert kept.json() == get_run(client, done_run) == said
+    assert client.get(f"/v1/projects/{before['project_id']}/runs").json() == [said]
+    assert client.get(f"/v1/runs/{done_run}/summary").json() == summary
+    for none in (" ", None):
+        client.patch(f"/v1/runs/{done_run}", json=note)
+        assert client.patch(f"/v1/runs/{done_run}", json={"note": none}).json() == before
+    assert "note" not in read_manifest(run_folder(client, before["project_id"], done_run))
+
+
+def test_a_note_that_cannot_be_kept_is_refused(
+    client: TestClient, done_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for body in ({}, {"note": 3}, {"note": "x" * 2001}, {"note": "\ud800"}, {"state": "queued"}):
+        refused = client.patch(f"/v1/runs/{done_run}", content=json.dumps(body))
+        assert (refused.status_code, refused.json()["error"]["code"]) == (400, "E184"), body
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("ithax.service.run_service.write_manifest", full)
+    refused = client.patch(f"/v1/runs/{done_run}", json={"note": "x"})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (400, "E186")
+    assert "No space left on device" in refused.json()["error"]["message"]
+
+
+def test_a_run_that_goes_on_takes_no_note(client: TestClient) -> None:
+    pid = project(client, shop())
+    rid = start(client, pid)
+    waiting(client, rid)
+    refused = client.patch(f"/v1/runs/{rid}", json={"note": "x"})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "E188")
+    release(client, pid, rid)
+    wait_state(client, rid, *FINAL)
 
 
 @pytest.mark.usefixtures("slow_final")

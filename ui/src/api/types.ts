@@ -517,6 +517,8 @@ export interface Run {
    * with. `null` once the run has ended and for a chain, whose members each have it; absent from
    * a service older than issue 799. */
   time_limit_s?: number | null;
+  /** What the user wrote about the run (issue 1144); absent from an older service. */
+  note?: string | null;
 }
 
 /** One member of a chain run: an ordinary run of the project, `run_id` `null` until made. */

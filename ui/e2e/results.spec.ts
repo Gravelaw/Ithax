@@ -171,6 +171,12 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   expect(readFileSync(csv.path, "utf8").split("\r\n")[0]).toBe(
     "scenario,replication,metric,value,unit",
   );
+  // A note is kept with the run, and is in the report and the list of runs (issue 1144).
+  const note = "One till, as it is today.";
+  await page.getByRole("button", { name: "Add a note" }).click();
+  await page.getByRole("textbox", { name: "Note on this run" }).fill(note);
+  await page.getByRole("button", { name: "Save the note" }).click();
+  await expect(page.getByRole("button", { name: "Change the note" })).toBeFocused();
   const pdf = await saved(page, "Export PDF");
   expect(pdf.name).toBe(`Coffee shop ${rid}.pdf`);
   const read = await readPdf(readFileSync(pdf.path));
@@ -187,6 +193,7 @@ test("the coffee shop runs from the Canvas; its results have no finding, the foo
   expect(read[0]?.pictures).toHaveLength(1);
   expect(pages[0]).toContain("Each repeat run: till: average wait");
   expect(pages[0]).toContain("The main numbers");
+  expect(pages[0]).toContain(`Note: ${note}`);
   expect(pages[0]).toContain("What was modelled Run length 8.75 d, of which the first 10 h settle");
   expect(pages.at(-1)).toContain("till Server Capacity tills Service exponential, mean 1.5 min");
   await page.getByRole("button", { name: "Export project (zip)" }).click();

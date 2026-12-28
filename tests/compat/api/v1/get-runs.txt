@@ -11,6 +11,7 @@ $[].experiment_id string
 $[].fraction number
 $[].host string
 $[].message string
+$[].note null
 $[].partial null
 $[].project_id string
 $[].replicating object

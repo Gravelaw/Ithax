@@ -548,6 +548,11 @@ export class ApiClient {
     return this.request("GET", `/v1/runs/${encodeURIComponent(rid)}`);
   }
 
+  /** `PATCH /v1/runs/{rid}`: keeps a note with a run that has ended (issue 1144). */
+  changeRun(rid: string, change: { note: string | null }): Promise<ApiResult<Run>> {
+    return this.request("PATCH", `/v1/runs/${encodeURIComponent(rid)}`, change);
+  }
+
   cancelRun(rid: string): Promise<ApiResult<Run>> {
     return this.request("POST", `/v1/runs/${encodeURIComponent(rid)}/cancel`);
   }

@@ -57,6 +57,7 @@ import { RepeatRuns } from "./RepeatRuns";
 import { RoutesFound } from "./RoutesFound";
 import { RunAsNow, rangeEnds, SearchFurther } from "./RunAgain";
 import { RunNews } from "./RunNews";
+import { RunNote } from "./RunNote";
 import { furtherFindings, headline, noFindings } from "./report";
 import { routePlanOf } from "./routes";
 import { ShowAsTable } from "./ShowAsTable";
@@ -198,6 +199,8 @@ const COMPARISON = partOf(() => import("./CompareRuns").then((module) => module.
 
 interface Loaded {
   run: Run;
+  /** The note of the run opened, which may be a chain; absent from an older service. */
+  note: string | null | undefined;
   body: SummaryBody;
   /** The model's revision when the summary was asked for, `null` if it was not known. */
   readAt: number | null;
@@ -260,6 +263,7 @@ function RunResults({
       }
       setLoaded({
         run: shown.data,
+        note: run.data.note,
         body: summary.data,
         models: run.data.chain?.members ?? null,
         readAt,
@@ -352,6 +356,7 @@ function Shown({
   const replaced = replacedText(summary);
   const stopped = partialText(summary);
   const otherBuild = otherBuildText(body);
+  const [note, setNote] = useState(loaded.note);
   const warnings = warningsOf(summary);
   const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
   const ends = useMemo(() => rangeEnds(findings), [findings]);
@@ -405,7 +410,7 @@ function Shown({
       const { resultsPdf } = await import("./exportPdf");
       const isColourBlindSafe = settings.interface.colour_blind_charts;
       const result = await resultsPdf({
-        ...{ client: tables, run, body, isColourBlindSafe },
+        ...{ client: tables, run, note, body, isColourBlindSafe },
         repeats: reading.current,
       });
       if (result.kind === "ok") {
@@ -527,6 +532,9 @@ function Shown({
         </section>
       ) : null}
       <p className="headline-card">{headline(findings, summary)}</p>
+      {note === undefined ? null : (
+        <RunNote client={client} rid={opened} note={note} onKept={setNote} />
+      )}
       {ends.length > 0 && run.experiment_id !== null && models === null ? (
         <SearchFurther {...{ client, project, ends, onGo }} experiment={run.experiment_id} />
       ) : null}

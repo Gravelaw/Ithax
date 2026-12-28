@@ -19,6 +19,7 @@ Python package (owner decision F7, 2026-11-13).
 - A search that ends at the end of its range says so, and a button on Results widens the range and
   runs again. One whose best setting still leaves a growing queue says that no setting tried is an
   answer (#1134).
+- A note can be kept with a run: written on Results, shown in Runs and in the report (#1144).
 - Results says when another build of Ithax made the run shown, and offers to run it again; so does a
   comparison of two runs of different builds (#1137).
 - Home says what is wrong with a project whose folder does not answer, is gone, is damaged or can

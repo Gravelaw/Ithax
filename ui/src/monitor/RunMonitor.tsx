@@ -207,7 +207,10 @@ function Monitor({
                     </th>
                     <td>{STATE_WORDS[run.state] ?? run.state}</td>
                     <td className="mono">{run.experiment_id ?? "none"}</td>
-                    <td>{sizeText(run)}</td>
+                    <td>
+                      {sizeText(run)}
+                      {run.note ? <p className="muted run-note-text">{run.note}</p> : null}
+                    </td>
                     <td>{tookText(run)}</td>
                     <td className="row-actions">
                       {run.run_id !== shown ? (

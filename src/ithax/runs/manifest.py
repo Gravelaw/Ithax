@@ -10,7 +10,8 @@ run only (the search method and the Optuna version; AKS-109), ``replicating``
 ``{started, ended, at_once, at_most}`` once a plain experiment's first replication starts (#739),
 ``replications``, those each scenario of a run with an experiment is to have (#592),
 ``partial`` ``{finished, planned}`` on a stopped run that kept its finished replications
-(#813) and ``error`` on a failed run only.
+(#813), ``error`` on a failed run only, and ``note``, what the user wrote about a run that has
+ended (#1144).
 
 Times are ISO 8601 UTC to the millisecond, ending in ``Z``. ``fraction`` is the run's
 progress: 0 when queued, then each progress fraction, 1 at ``done``. ``data_files`` has one
@@ -101,6 +102,7 @@ _OPTIONAL_KEYS = (
     "chain_inputs",
     "partial",
     "replications",
+    "note",
 )
 
 #: The shortest time between two progress writes (spec 1: at most once a second).

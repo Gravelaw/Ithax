@@ -4,6 +4,8 @@
   202 with ``{run_id}``;
 - ``GET /v1/projects/{pid}/runs``: the project's runs in the order accepted;
 - ``GET /v1/runs/{rid}``: the run's state, progress and timings;
+- ``PATCH /v1/runs/{rid}``: ``{note}``, what the user wrote about a run that has ended, ``null``
+  for nothing (#1144); the run; 409 with E188 while it goes on;
 - ``POST /v1/runs/{rid}/cancel``: the run after the cancel; 409 with E188 once it has ended;
 - ``GET /v1/runs/{rid}/events``: the run's progress events (WebSocket);
 - ``GET /v1/runs/{rid}/model``: ``{model}``, the model as the run read it (#270);
@@ -28,7 +30,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket
 
@@ -51,6 +53,9 @@ ClientName = Annotated[Client, Depends(request_client)]
 #: The WebSocket close code once the run has ended (RFC 6455: normal closure).
 NORMAL_CLOSURE = 1000
 
+#: The most characters of a run's note (proposed).
+MAX_NOTE = 2000
+
 
 class StartRun(BaseModel):
     """The body of ``POST /v1/projects/{pid}/runs``."""
@@ -61,6 +66,16 @@ class StartRun(BaseModel):
     target: str | None = None
 
     _writable = field_validator("experiment_id", "target")(lambda value: unicode_text(value))
+
+
+class ChangeRun(BaseModel):
+    """The body of ``PATCH /v1/runs/{rid}``."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    note: str | None = Field(max_length=MAX_NOTE)
+
+    _writable = field_validator("note")(lambda value: unicode_text(value))
 
 
 @router.post("/projects/{pid}/runs", status_code=202)
@@ -83,6 +98,12 @@ def list_runs(pid: str, state: State) -> list[dict[str, Any]]:
 def get_run(rid: str, state: State) -> dict[str, Any]:
     """The run's state, progress and timings."""
     return state.runs.run(rid)
+
+
+@router.patch("/runs/{rid}")
+def change_run(rid: str, body: ChangeRun, state: State) -> dict[str, Any]:
+    """Keep a note with the run."""
+    return state.runs.keep_note(rid, body.note)
 
 
 @router.post("/runs/{rid}/cancel")
