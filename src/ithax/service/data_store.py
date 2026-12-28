@@ -442,7 +442,7 @@ class DataStore:
 
     # --- reading a file again ------------------------------------------------------------
 
-    def _stored(self, pid: str, name: str) -> tuple[DataFile, bytes | None]:
+    def _listed(self, pid: str, name: str) -> tuple[DataFile, bytes | None]:
         """The entry of the file ``name`` and its bytes; ``None`` when they cannot be read."""
         with self.models.settled(pid) as (root, _record):
             folder = self._folder(root)
@@ -456,7 +456,7 @@ class DataStore:
 
     def preview(self, pid: str, name: str) -> dict[str, Any]:
         """The first records of the file ``name``, as its import's answer gave them (#888)."""
-        entry, stored = self._stored(pid, name)
+        entry, stored = self._listed(pid, name)
         changed = _changed(name, "Import the file again to see its first rows.")
         table = table_of(entry, _unchanged(entry, stored, changed))
         if isinstance(table, ColumnProblem):
@@ -467,7 +467,7 @@ class DataStore:
 
     def fit(self, pid: str, name: str, column: str) -> dict[str, Any]:
         """The candidates fitted to column ``column`` of file ``name``."""
-        entry, stored = self._stored(pid, name)
+        entry, stored = self._listed(pid, name)
         declared = entry.column(column)
         if declared is None:
             raise _bad(
