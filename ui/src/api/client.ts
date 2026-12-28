@@ -13,6 +13,8 @@
  * - `failed`: no usable answer (the service is unreachable, or answered something that is
  *   not its JSON), which the interface reports as lost contact.
  */
+
+import { noteRounded } from "./exact";
 import { withOptionNames } from "./optionNames";
 import type {
   Calculated,
@@ -181,6 +183,8 @@ export class ApiClient {
   private readonly token: string;
   private readonly fetcher: typeof fetch;
   private readonly uploader: Uploader;
+  /** The whole numbers of the models read that this browser holds as another (`exact.ts`). */
+  readonly rounded = new Map<number, string>();
   private readonly openSocket: WebSocketFactory;
   private readonly onRequest: ((request: SentRequest) => void) | undefined;
 
@@ -241,7 +245,9 @@ export class ApiClient {
     }
     let parsed: unknown;
     try {
-      parsed = await response.json();
+      const text = await response.text();
+      parsed = JSON.parse(text);
+      if (path.includes("/model")) noteRounded(text, this.rounded);
     } catch {
       return { kind: "failed", status: response.status, reason: "not-json" };
     }

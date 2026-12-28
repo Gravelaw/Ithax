@@ -1898,6 +1898,54 @@ describe("the review of an outside change (AKS-137)", () => {
   });
 });
 
+describe("a whole number too large for the browser (issue 873)", () => {
+  /** The coffee shop, whose first experiment has the seed 9007199254740993 in the file. */
+  async function opened() {
+    const made = setup();
+    Object.assign(made.service.model.experiments?.[0] ?? {}, { seed: 9007199254740992 });
+    made.fake.sentAs = (json) =>
+      json.replaceAll('"seed":9007199254740992', '"seed":9007199254740993');
+    made.session.start();
+    await vi.advanceTimersByTimeAsync(0);
+    return made;
+  }
+  const why = /^Nothing was changed\. It would write 9007199254740993 back as another number/;
+
+  it("is not rounded by Undo or Redo, which say why", async () => {
+    const { fake, session } = await opened();
+    expect((await write(session, [label("till", "Desk")]))?.kind).toBe("ok");
+    expect(await session.undo()).toBeNull();
+    expect(session.getState().reviewNotice?.text).toMatch(why);
+    expect(session.getState()).toMatchObject({ busy: false, undoLabel: "change" });
+    expect(fake.requested("PUT", MODEL)).toHaveLength(0);
+    // The next change that is saved takes the notice away.
+    expect((await write(session, [label("till", "Till")]))?.kind).toBe("ok");
+    expect(session.getState().reviewNotice).toBeNull();
+    session.stop();
+  });
+
+  it("is not rounded by an edit that takes it along, and one typed is saved", async () => {
+    const { fake, session } = await opened();
+    const along: Edit = { edit: "set_path", path: "/meta/x", value: { a: [9007199254740992] } };
+    expect(await write(session, [along])).toBeNull();
+    expect(session.getState().reviewNotice?.text).toMatch(why);
+    const typed = {
+      field: { place: "x", words: "X" },
+      typed: "5",
+      plan: () => ({ kind: "edits" as const, label: "x", edits: [along] }),
+      gone: () => null,
+    };
+    expect(session.commit(typed)).toBe(false);
+    expect(session.getState().unsaved[0]?.text).toMatch(/^Not saved: X, "5"\. It would write/);
+    expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    // The number itself, typed, is what the user means.
+    const alone: Edit = { edit: "set_path", path: "/meta/x", value: 9007199254740992 };
+    await write(session, [alone]);
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    session.stop();
+  });
+});
+
 describe("an error while an answer is handled", () => {
   const idle = { busy: false, saving: false, starting: false, failing: false };
 

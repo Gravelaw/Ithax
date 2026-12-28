@@ -35,6 +35,7 @@
  */
 
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
+import { roundedIn } from "../api/exact";
 import type {
   Edit,
   Issue,
@@ -375,6 +376,11 @@ export class CanvasSession {
     const before = this.state.model;
     const write = before === null ? null : change.plan(before, this.state.rowKeys);
     if (before === null || write === null) return false;
+    const why = this.roundedWhy(write);
+    if (why !== null) {
+      this.lose([change], why);
+      return false;
+    }
     this.lastMove = null;
     this.post("do", before, write, undefined, change).catch((error: unknown) => {
       this.lose([change], UNREAD_WHY);
@@ -551,7 +557,28 @@ export class CanvasSession {
     const before = this.state.model;
     const write = before === null ? null : plan(before);
     if (before === null || write === null) return Promise.resolve(null);
+    const why = this.roundedWhy(write);
+    if (why !== null) {
+      this.set(this.reviewNotice(`Nothing was changed. ${why}`, true));
+      return Promise.resolve(null);
+    }
     return this.post(history, before, write, moved);
+  }
+
+  /**
+   * Why `write` is not sent: it would write back a whole number that the browser holds as another
+   * (`api/exact.ts`; issue 873). That is any write of the whole model, as Undo and Redo are, and an
+   * edit that takes a list or a table along; a number alone is one that was typed.
+   */
+  private roundedWhy(write: Write): string | null {
+    const sent =
+      write.kind === "model"
+        ? write.model
+        : write.edits.flatMap((edit) => Object.values(edit).filter((v) => typeof v === "object"));
+    const written = roundedIn(sent, this.client.rounded);
+    return written === null
+      ? null
+      : `It would write ${written} back as another number: a whole number so large cannot be kept exactly on this screen. Make this change in the model file or with an assistant.`;
   }
 
   private post(
