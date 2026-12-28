@@ -898,6 +898,27 @@ describe("the review of an outside change (AKS-137)", () => {
     session.stop();
   });
 
+  it("redoes a Reject all to a sound baseline after a rename was accepted between (review)", async () => {
+    const { fake, service, session } = await opened();
+    session.setTypes(TYPES);
+    const outside: Edit[] = [
+      { edit: "rename_component", id: "exit", new_id: "d" },
+      label("d", "Door"),
+      { edit: "rename_component", id: "till", new_id: "a" },
+      label("a", "Desk"),
+    ];
+    fake.sockets[0]?.emit(outsideEdits(service, outside));
+    await vi.advanceTimersByTimeAsync(0);
+    await session.rejectAll();
+    await session.undo();
+    expect(session.accept("rename:components:exit")).toBe(true);
+    expect(keys(session)).toEqual(["rename:components:till"]);
+    await session.redo();
+    const { baseline } = session.getState();
+    expect(baseline === null ? [] : missingBlocks(baseline, TYPES)).toEqual([]);
+    session.stop();
+  });
+
   it("shows renames a to b to c as one rename of a to c, and Reject all restores a", async () => {
     const { fake, service, session } = await opened();
     session.setTypes(TYPES);

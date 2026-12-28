@@ -92,6 +92,11 @@ function isIn(model: Model, end: "from" | "to"): (rename: Rename) => boolean {
   return (rename) => names[rename.kind].has(rename[end]);
 }
 
+/** Whether `model` is as `rename` leaves it: with the new name, and without the old one. */
+export function isOver(model: Model, rename: Rename): boolean {
+  return isIn(model, "to")(rename) && !isIn(model, "from")(rename);
+}
+
 /** Without the renames taken into the baseline since, or whose block or parameter is gone: a
  * later rename must not be joined to one of them. */
 export function stillTold(told: Told, baseline: Model, shown: Model): Told {

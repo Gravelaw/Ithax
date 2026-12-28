@@ -62,6 +62,7 @@ import {
   changesBetween,
   missingNames,
   nameKey,
+  putItem,
   type Rejecting,
   type RenameTypes,
   refusedText,
@@ -79,7 +80,7 @@ import {
 } from "./review";
 import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from "./rows";
 import { RunTried } from "./toFillIn";
-import { heard, NOTHING_TOLD, stillTold, type Told, toldAt, toldFrom, upTo } from "./told";
+import { heard, isOver, NOTHING_TOLD, stillTold, type Told, toldAt, toldFrom, upTo } from "./told";
 import {
   type Commit,
   type Given,
@@ -696,6 +697,7 @@ export class CanvasSession {
           : this.suppliedAfterReplay(
               this.replayed(history === "undo", replayed, before, result.data.model),
               result.data.model,
+              history === "undo" ? replayed.told.before : replayed.told.after,
             );
       const places = this.placesOf(history, replayed, write, before, result.data.model);
       this.record(history, write, before, result.data.model, places, moved, {
@@ -997,14 +999,16 @@ export class CanvasSession {
     this.renameSteps(item);
     this.set({
       baseline: settle(next, model),
-      ...this.toldAfterAccept(baseline, next, model),
+      ...this.toldAfterAccept(baseline, next, model, item.renamed),
       ...this.refusalGone(),
     });
     return true;
   }
 
-  /** The renames told of after an Accept: it is no step, so the steps forget those it ended too. */
-  private toldAfterAccept(before: Model, after: Model, model: Model) {
+  /** The renames told of after an Accept: it is no step, so the steps forget those it ended too, and
+   * where the model of a step's end still has the name from before the rename `accepted`, that end
+   * shows the baseline's new name renamed back to it (review). */
+  private toldAfterAccept(before: Model, after: Model, model: Model, accepted?: Rename) {
     const { hearing, revision, types } = this.state;
     const ends = [
       { baseline: before, model },
@@ -1012,16 +1016,28 @@ export class CanvasSession {
     ] as const;
     const renames = toldAfter(hearing.renames, ...ends, types);
     const gone = new Set(hearing.renames.filter((one) => !renames.includes(one)));
-    const kept = (told: readonly Rename[]) => told.filter((one) => !gone.has(one));
+    const kept = (told: readonly Rename[], at: Model) => {
+      const still = told.filter((one) => !gone.has(one));
+      if (accepted === undefined) return still;
+      const back = { ...accepted, from: accepted.to, to: accepted.from };
+      return isOver(at, back) ? [...still, back] : still;
+    };
     for (const step of [...this.undoStack, ...this.redoStack])
-      step.told = { before: kept(step.told.before), after: kept(step.told.after) };
+      step.told = {
+        before: kept(step.told.before, step.before),
+        after: kept(step.told.after, step.after),
+      };
     return tellsOf({ ...hearing, renames }, revision);
   }
 
   /** A replayed baseline with what it names but no longer has taken in (`suppliedIn`). */
-  private suppliedAfterReplay(kept: Model | null, shown: Model): Model | null {
+  private suppliedAfterReplay(
+    kept: Model | null,
+    shown: Model,
+    told: readonly Rename[],
+  ): Model | null {
     if (kept === null) return null;
-    const { baseline, types, told } = this.state;
+    const { baseline, types } = this.state;
     const held = baseline ?? shown;
     const already = new Set(missingNames(held, types).map(nameKey));
     return suppliedIn(kept, shown, types, already, told);
@@ -1036,7 +1052,14 @@ export class CanvasSession {
     const { types } = this.state;
     const renamed = item.renamed;
     if (renamed === undefined || types === null) return;
-    const rename = (model: Model) => renamedModel(model, renamed, types);
+    // With what else its write changed in it, or a replay would take the block for one decided on
+    // its own, and leave the baseline without it (review).
+    const rename = (model: Model) => {
+      const made = renamedModel(model, renamed, types);
+      return item.besides !== undefined && isOver(made, renamed)
+        ? putItem(made, item.ref, item.after)
+        : made;
+    };
     for (const step of [...this.undoStack, ...this.redoStack]) {
       step.baselines = {
         before: rename(step.baselines.before),
