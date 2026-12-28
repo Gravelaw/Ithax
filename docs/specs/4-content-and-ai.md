@@ -1,6 +1,6 @@
 # Spec 4: Content, Learning and AI Access
 
-> Version 1.28 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.29 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 This spec covers what makes the tool usable by non-experts: ready-made templates, lessons, findings in plain language, and an MCP server so any assistant can build and run models.
 
@@ -590,15 +590,27 @@ If a finding contradicts this spec, update the spec first.
 | A first-time user completes one Learn walkthrough without outside help: agents in student and business-analyst roles as a gate in every phase, plus one or two people at v0.1.0 (owner decisions C1 and C2, 2026-11-13; check 2 of `docs/release/v0.1.0-owner-checks.md`) | M10; every phase | agent; owner for the people at v0.1.0 | The walkthrough runs end to end in `ui/e2e/learn.spec.ts` (AKS-124: the coffee shop by pointer, the product mix from the keyboard); the outside tester is the owner's |
 | Each finding rule fires on its `_fires` fixture and is silent on its `_silent` fixture | M8 | agent | `tests/findings`; end to end through the service, `tests/service/test_summary_findings.py` (AKS-135) |
 | A Build-mode user without data reaches a completed run changing only parameters | M9/M10 | agent via the end-to-end test | `ui/e2e/build.spec.ts`, "a Build-mode user without data reaches a completed run changing only the numbers asked for" (AKS-124): the form's first answer and "No, I will estimate" make the coffee shop, "Your numbers" is where all three numbers are changed (the saved model equals the template's except `meta` and those three), the run is done and Results shown, and the service's request log holds only documented `/v1` routes, none refused (`tests/service/request_log.py`). At M9, `ui/e2e/pointer-only.spec.ts` reached a completed run of the coffee shop by pointer, without data, from a new project (spec 3 acceptance, AKS-121) |
-| Every template's package holds `key_measure`, `inputs` and `next`; each input's place is in its model; the template test still reproduces every expected value | M21c | agent; `tests/templates/test_template_package.py` and `tests/templates/test_templates.py` | |
-| Each lesson has the learner run the starting model before the exercise, and Results of the exercise show the key measure before and after | M21c | agent; `tests/templates/test_lesson.py` and `ui/e2e/learn.spec.ts` | |
-| Every fixture run says first what it answers: by `answer`, or a search's or a plan's by `optimization_result`; `busiest` names the clinic's nurses and is silent where `bottleneck` fires; no run's first finding is `not_enough_runs` (#595) | M21c | agent; `tests/findings/test_answer.py` and `tests/findings/test_rules.py` over the fixtures in `tests/findings/fixtures/` | |
+| Every template's package holds `key_measure`, `inputs` and `next`; each input's place is in its model; the template test still reproduces every expected value | M21c | agent; `tests/templates/test_template_package.py` and `tests/templates/test_templates.py` | `test_each_template_json_rule`, `test_a_template_s_own_model_has_its_words`; `test_the_template_reproduces_its_expected_values` |
+| Each lesson has the learner run the starting model before the exercise, and Results of the exercise show the key measure before and after | M21c | agent; `tests/templates/test_lesson.py` and `ui/e2e/learn.spec.ts` | the lessons of `learn.spec.ts`, which run the starting model first; `ui/src/learn/walkthrough.test.tsx`, "has the learner run the model as it is before the exercise (issue 598)" and "shows the key measure before and after, from the two runs (issue 598)" |
+| Every fixture run says first what it answers: by `answer`, or a search's or a plan's by `optimization_result`; `busiest` names the clinic's nurses and is silent where `bottleneck` fires; no run's first finding is `not_enough_runs` (#595) | M21c | agent; `tests/findings/test_answer.py` and `tests/findings/test_rules.py` over the fixtures in `tests/findings/fixtures/` | `test_every_run_says_what_it_answers_first`, `test_the_clinic_s_nurses_are_named_the_busiest`, `test_busiest_keeps_to_its_thresholds_and_gives_way_to_a_stronger_rule` |
 | The scripted MCP case passes | M7 | agent | `tests/mcp/test_coffee_shop_scripted.py` |
 | A real-assistant transcript meets the acceptance case | M7 | owner, or agent if an MCP-capable assistant is available | `docs/research/spec-4-mcp-trial-<date>.md`; met by the agent in `docs/research/spec-4-mcp-trial-2026-11-08.md` |
 | A trial with an assistant other than the previous phase's meets the acceptance case, after MCP hardening (C6) | The last or second-to-last milestone of every phase | owner, or agent if a different MCP-capable assistant is available | A transcript under `docs/research/mcp/`, named for the assistant and date; for Phase 1, check 6 of `docs/release/v0.1.0-owner-checks.md` |
 | No MCP tool reads or writes outside the project folder | M7 | agent | `tests/mcp/test_mcp_confinement.py` |
 
 ## Changes in this version
+
+2026-12-28, version 1.29, M21c closed (#1107):
+
+- 2026-12-27, plans without a bound (#597, M21c): "Finding rules": `optimization_result` names the decisions that have no upper or no lower bound where the goal can be improved without limit, and those that a plan puts below 0 without a lower bound.
+- 2026-12-27, what a lesson leads to (#598, M21c; `docs/decisions/2026-12-27-what-a-lesson-leads-to.md`): "Learn and Build modes": "The setting a step is about" and "What next" are built; "Template package": `next` and a step's `Setting` line are read and checked, and `minutes` follows a rule.
+- 2026-12-27, a lesson is run, not only read (#598, M21c): "Learn and Build modes": "Run it" and "Before and after" are built, with what they do when a run ends without an answer, what the card and Results say of a first run whose model is not the lesson's own, and when that run is offered again.
+- 2026-12-27, "Your numbers" (#599, M21c; `docs/decisions/2026-12-27-the-numbers-a-template-asks-for.md`): "Build mode": both answers of step 2 lead to the sheet, which is built, with what it does with a parameter, a moved row and a value that is no one number.
+- 2026-12-27, the numbers a template asks for (#599, M21c; `docs/decisions/2026-12-27-the-numbers-a-template-asks-for.md`): "Template package": `inputs` is built, two to six of them, and an input names a parameter where its setting uses one; "MCP tools": an assistant lists them with `list_templates` and sets them with `edit_model`.
+- 2026-12-27, opening hours (#823, M21c): "Finding rules" reads `opening_hours` as a schedule in `idle_capacity`.
+- 2026-12-27, a search names its limits (#824, M21c; AJRN-3 of the adversarial council): `optimization_result` of a search names each limit that the starting values break, and the limit that kept a better setting from being the answer, with its value and what was reached.
+- 2026-12-27, open and export a project's zip (#825, M21c): "Learn and Build modes" names "Open a project" by its new name.
+- 2026-12-27, why there is no plan (#826, M21c; `docs/decisions/2026-12-27-why-there-is-no-plan.md`, a reading): "Finding rules" has "Why there is no plan"; the text of an infeasible plan begins "No plan keeps every limit.".
 
 2026-12-27, version 1.28, M33 closed (#627):
 

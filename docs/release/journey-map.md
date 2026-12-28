@@ -91,8 +91,8 @@ the owner's request on metals, and 53 to 61 from its second round; seven are dra
 | 47 | Engine developer | Add a domain with one block as a package | M35 | No core edit; validates, runs, shows results | C |
 | 10 | Any | Unscripted: pick a real problem from the persona notes and solve it | today | The tester reaches an answer, or files where they got stuck | A |
 
-**The beta's set** (#828): 1, 2, 3, 8, 10, 12, 18 to 21 and 45, each walked once with the pointer and once
-with the keyboard alone. 23 joins them once cells can be pasted and an impossible plan says why (#822,
+**The beta's set** (#828): 1, 2, 3, 8, 10, 12, 18 to 21, 23 and 45, each walked once with the pointer and once
+with the keyboard alone. 23 joined them when M21c let cells be pasted and an impossible plan say why (#822,
 #826). Record clicks, typed fields, wrong turns, and whether the first answer was true.
 **A journey passes only when the first answer the app gives is true,** checked by a second calculation.
 
@@ -100,6 +100,8 @@ with the keyboard alone. 23 joins them once cells can be pasted and an impossibl
 pass; 2, 6, 18, 24 and 34 pass in part; 1, 3, 12, 19, 20, 21, 22 and 23 fail. What each failure waits for: 1 on #595,
 3 on #1029, 12 on #824, 19 on #1017, #1023 and #1035, 20 on #824 and #1029, 21 on #825, 23 on #822 and #826. 22 stops at
 the fitted life, because no calculator gives a replacement age.
+M21c has since closed #595, #822, #824, #825, #826 and #1035, and M23f #1017 and #1023; none of these journeys has been
+walked again since.
 
 Journeys 11 to 17 need data that is not in the repository. Their models and sources are in the
 project's files (`dataset-trials/`), because the textbook problems' terms are not cleared. A

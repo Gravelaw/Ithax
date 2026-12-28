@@ -1,6 +1,6 @@
 # Spec 1: Model Format and Engine Contract
 
-> Version 1.57 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
+> Version 1.58 · working copy in the repository (the source of truth) · changes are listed under "Changes in this version".
 
 A model is one JSON file that passes a published schema.
 Every engine is a plugin that implements the same five functions.
@@ -930,6 +930,15 @@ If a finding contradicts this spec, update the spec first.
 | A test-only migration rewrites a 0.1 file to a test version and back; the first real format change replaces it with the real migration and a 0.1 fixture that must still open | M1 | agent | `tests/model/test_migration.py`; the 0.2 minor (AKS-123, M10), which needs no migration: the 0.1 examples and benchmarks still open under the 0.2 reader, and a 0.1 file holding a 0.2 key is E100 (`tests/model/test_migration.py`, `tests/model/test_indexed.py`) |
 
 ## Changes in this version
+
+2026-12-28, version 1.58, M21c closed (#1107):
+
+- 2026-12-27, results over their limit (#1104, M21c): E192 is also the end of a run whose `summary.json` could not be read back.
+- 2026-12-27 (#810): W213, for a shared pool that can lock a process model for ever; "Validation" and "Validation issues" name it.
+- 2026-12-27 (#823): W214, for an experiment that does not measure whole periods of its shifts or arrivals; "Validation" and "Validation issues" name it.
+- 2026-12-27, opening hours (#823, M21c; `docs/decisions/2026-12-27-one-setting-for-opening-hours.md`): "Versioning" names the component type `opening_hours`, format 0.23; E123, E124, E125, E198, W201 and W214 cover it.
+- 2026-12-27, open and export a project's zip (#825, M21c): the E186 row adds a copy opened without saying as what, a zip that cannot be opened, and a folder whose `data` or `runs` is a link out of it.
+- 2026-12-27, the rule `least_busy` (#827, M21c; `docs/decisions/2026-12-27-a-rule-that-counts-items-in-service.md`, a reading): "Validation" names it among the branches whose flow is not known.
 
 2026-12-27, version 1.57, M33 closed (#627):
 

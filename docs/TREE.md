@@ -1,6 +1,6 @@
 # Ithax project tree
 
-Generated on 2026-12-27 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
+Generated on 2026-12-28 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
 do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-guide.md`.
 
 - **Ithax**
@@ -143,7 +143,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (0 open, 2 closed)
         - [x] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
         - [x] #1056 M21a: Stabilisation (fix-only)
-    - **M21b Editing indexed models, and the review follow-ups** (open; 9 open, 0 closed issues)
+    - **M21b Editing indexed models, and the review follow-ups** (open; 11 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
       - Features (5 open, 0 closed)
@@ -152,33 +152,39 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #507 M21 follow-up: show a rename combined with another edit of the same block as a rename
         - [ ] #508 M21 follow-up: show a parameter's rename in the review as one change
         - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
-      - Fixes and bugs (1 open, 0 closed)
+      - Fixes and bugs (3 open, 0 closed)
         - [ ] #888 Data: the preview of an imported file is gone after a visit to another screen
+        - [ ] #1117 Opening hours in fractions of a second can turn away an item due at opening
+        - [ ] #1120 Saving an edit just after a large plan opens waits for the last run's answer
       - Other (2 open, 0 closed)
         - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
-    - **M21c First use: the answer, the words and the starting state** (open; 12 open, 6 closed issues)
+    - **M21c First use: the answer, the words and the starting state** (open; 2 open, 19 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
-      - Features (9 open, 4 closed)
+      - Features (1 open, 12 closed)
         - [ ] #555 M21c: First use: the answer, the words and the starting state (parent)
-        - [ ] #598 Lessons are read, not done
-        - [ ] #599 Build mode does not help a business user build
-        - [ ] #822 Paste a block of spreadsheet cells into the plan table
-        - [ ] #823 Opening hours: a run covers whole days, and shows clock time
-        - [ ] #825 Send a project and get it back: open a zip, and open a copy
-        - [ ] #826 Say why a plan is impossible: name the limits in conflict and the smallest change
-        - [ ] #827 Shortest queue, as a customer sees it
-        - [ ] #1035 "Try a change" on a station under a shift raises both numbers
         - [x] #595 The Results headline often misses the point of the model
         - [x] #596 Error and guidance text speaks the file format
         - [x] #597 A new block or decision starts broken, and the defaults mislead
+        - [x] #598 Lessons are read, not done
+        - [x] #599 Build mode does not help a business user build
+        - [x] #822 Paste a block of spreadsheet cells into the plan table
+        - [x] #823 Opening hours: a run covers whole days, and shows clock time
+        - [x] #825 Send a project and get it back: open a zip, and open a copy
+        - [x] #826 Say why a plan is impossible: name the limits in conflict and the smallest change
+        - [x] #827 Shortest queue, as a customer sees it
+        - [x] #1035 "Try a change" on a station under a shift raises both numbers
         - [x] #1064 Canvas: the drawing takes nearly the whole window and gives the answer
-      - Fixes and bugs (3 open, 1 closed)
-        - [ ] #810 Warn when a shared pool can lock a process model for ever
-        - [ ] #824 A template's hidden search silently replaces the options the user adds
-        - [ ] #1031 Calculators: typed numbers vanish, and the worked example mixes with them
+      - Fixes and bugs (0 open, 4 closed)
+        - [x] #810 Warn when a shared pool can lock a process model for ever
+        - [x] #824 A template's hidden search silently replaces the options the user adds
         - [x] #1030 Canvas: text of 5 to 8 px when a model opens, and a drawing that is not fitted again when the window changes
+        - [x] #1031 Calculators: typed numbers vanish, and the worked example mixes with them
+      - Other (1 open, 2 closed)
+        - [ ] #1107 M21c: Stabilisation (fix-only)
+        - [x] #1102 A limit too large for a float makes a search raise
+        - [x] #1104 A deep model is indented whole before its size is checked, and results over 64 MiB do not open
     - **Beta checkpoint v0.2.0-beta.1** (open; 18 open, 2 closed issues)
       - Chores (6 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
@@ -398,12 +404,12 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M32 Planning: larger indexed models** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #626 M32: Larger indexed models: sets of pairs, lags and tables from data files
-    - **M33 Planning: routing** (open; 2 open, 1 closed issues)
-      - Features (1 open, 0 closed)
-        - [ ] #627 M33: Routing: a `routing` domain on PyVRP, with a route plot
-      - Other (1 open, 1 closed)
-        - [ ] #1096 M33 stabilisation
+    - **M33 Planning: routing** (closed; 0 open, 3 closed issues)
+      - Features (0 open, 1 closed)
+        - [x] #627 M33: Routing: a `routing` domain on PyVRP, with a route plot
+      - Other (0 open, 2 closed)
         - [x] #1085 Routing: a problem of a few stops can get a plan far from the best
+        - [x] #1096 M33 stabilisation
     - **M34 Planning: forecasting** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #628 M34: Forecasting: statistical forecasts on statsmodels
@@ -505,7 +511,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #1093 Routing: bring in stops and a table of distances from CSV or Excel
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (29 open issues with no milestone)
+  - **Backlog** (28 open issues with no milestone)
     - Chores (6 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
       - [ ] #126 Three outside testers' time to a first result
@@ -529,14 +535,13 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
-    - Other (7 open, 0 closed)
+    - Other (6 open, 0 closed)
       - [ ] #770 Decide if an adapter's collect should check the footer of its engine/ files
       - [ ] #982 More statistics calculators: X̄ and s charts, paired measurements, logistic regression
       - [ ] #983 Life data from one column of times and one that says failed or running
       - [ ] #984 Control chart drawing: test the shape of the mark, and a limit at a single point
       - [ ] #1008 More machine calculators: strip tension, roll-bite film, bearings, springs, belts, US units
       - [ ] #1011 Nightly: a performance, package or benchmark run failed
-      - [ ] #1098 Fuzz: a property test failed
     - Research (2 open, 0 closed)
       - [ ] #121 Specs 6 and 7 research and agent council
       - [ ] #122 Structures engine trial: CalculiX and code_aster
