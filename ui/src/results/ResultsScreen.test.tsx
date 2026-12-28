@@ -1643,7 +1643,7 @@ describe("another run beside the one shown (issue 800)", () => {
   const pick = async (fake: FakeService) => {
     const { user } = show(fake);
     await user.click(await screen.findByRole("button", { name: "Compare with another run" }));
-    expect(screen.getByRole("heading", { name: "Compare with another run" })).toHaveFocus();
+    expect(await screen.findByRole("heading", { name: "Compare with another run" })).toHaveFocus();
     const picker = screen.getByRole("combobox", { name: "Other run" });
     await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(2));
     await user.selectOptions(picker, "before");

@@ -35,6 +35,7 @@ import { undoSteps, useRunFeed, useSession } from "../canvas/useSession";
 import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
+import { LoadedWhenShown, partOf } from "../components/LoadedWhenShown";
 import { Presence } from "../components/Presence";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
@@ -44,7 +45,6 @@ import { LessonResult } from "../learn/LessonResult";
 import { hasResults } from "../monitor/RunMonitor";
 import { ExportProjectDialog } from "../screens/ExportProjectDialog";
 import { useSettings } from "../settings/SettingsContext";
-import { CompareRuns } from "./CompareRuns";
 import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOption } from "./charts";
 import { metricWords, UNDEFINED } from "./display";
 import { FindingList } from "./FindingList";
@@ -190,6 +190,9 @@ function LatestDone({
     />
   );
 }
+
+/** Most looks at a run's results compare it with no other, so the start does without it. */
+const COMPARISON = partOf(() => import("./CompareRuns").then((module) => module.CompareRuns));
 
 interface Loaded {
   run: Run;
@@ -513,17 +516,19 @@ function Shown({
       <p className="headline-card">{headline(findings, summary)}</p>
 
       {isComparing ? (
-        <CompareRuns
-          client={client}
-          project={project}
-          run={run}
-          body={body}
-          onClose={() => {
-            // The button is there again before the focus goes to it.
-            flushSync(() => setIsComparing(false));
-            compare.current?.focus();
+        <LoadedWhenShown
+          part={COMPARISON}
+          props={{
+            ...{ client, project, run, body },
+            onClose: () => {
+              // The button is there again before the focus goes to it.
+              flushSync(() => setIsComparing(false));
+              compare.current?.focus();
+            },
           }}
-        />
+        >
+          <p role="status">Opening the comparison…</p>
+        </LoadedWhenShown>
       ) : null}
 
       <WatchOut
