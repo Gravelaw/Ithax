@@ -14,9 +14,13 @@ import { recentOrder } from "./RecentProjects";
 /** Said when a served template's lesson does not read (the service serves only those that do). */
 export const LESSON_UNREADABLE = "This template's lesson cannot be read.";
 
-/** The newest available project made from `template`, whose lesson is resumed (#97). */
+/** The newest available project in which the lesson of `template` is under way (#97). One made
+ * from the template through Build, or whose lesson was left, is the user's own work (issue 1140). */
 export function lessonProjectIn(projects: readonly Project[], tid: string): Project | undefined {
-  return recentOrder(projects).find((project) => project.available && project.template === tid);
+  return recentOrder(projects).find(
+    ({ available, template, lesson_step }) =>
+      available && template === tid && typeof lesson_step === "number",
+  );
 }
 
 interface How {

@@ -177,13 +177,23 @@ logged(
     await expect(answer).toContainText("Two tills are each busy 37.5% of the time");
     await expect(page.locator(".headline-card")).toBeVisible();
     await accessible(page);
-    // The lesson leads on (#598): to the next one, and Home then offers this one three ways.
+    // The lesson leads on (#598): to the next one.
     await answer.getByRole("button", { name: "Next lesson: How many machines?" }).click();
     await expect(card(page).getByText("How many machines? · Step 1 of 5")).toBeVisible();
     await card(page).getByRole("button", { name: "Exit lesson" }).click();
     await expect(card(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Home", exact: true }).click();
-    // The finished lesson's place was let go of.
+    // The finished lesson's place was let go of: its project, now changed, is the user's own, and
+    // the lesson starts in a new one (issue 1140).
+    await page.getByRole("button", { name: "Start the lesson Coffee shop queue" }).click();
+    await expect(card(page).getByText("Coffee shop queue · Step 1 of 5")).toBeVisible();
+    await settled(page);
+    expect(decodeURIComponent(new URL(page.url()).hash.split("/").pop() ?? "")).not.toBe(pid);
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    // Under way, it is offered three ways (#598).
+    await expect(
+      page.getByRole("button", { name: /^Start again the lesson Coffee shop/ }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Resume the lesson Coffee shop queue" }).click();
     await expect(card(page).getByText("Coffee shop queue · Step 1 of 5")).toBeVisible();
     await page.getByRole("button", { name: "Home", exact: true }).click();

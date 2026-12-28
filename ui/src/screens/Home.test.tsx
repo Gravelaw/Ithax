@@ -255,13 +255,32 @@ describe("Home", () => {
     expect(fake.requested("POST", "/v1/projects")).toHaveLength(0);
   });
 
+  it("starts the lesson beside the user's own project made from its template (issue 1140)", async () => {
+    const shop = { id: "coffee_shop", title: "Coffee shop queue", summary: "Customers wait." };
+    const own = { ...project("mine", "My shop"), template: "coffee_shop" };
+    const template = { template: shop, lesson: SHORT_LESSON, expected: [], model: coffeeShop() };
+    const fake = service([own], [shop])
+      .answer("GET /v1/templates/coffee_shop", template)
+      .answer("POST /v1/projects", project("made", "Coffee shop queue"));
+    const onLesson = vi.fn();
+    renderHome(fake.client(), { lesson: onLesson });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Start the lesson Coffee shop queue" }),
+    );
+    await waitFor(() => expect(onLesson).toHaveBeenCalledTimes(1));
+    expect(onLesson.mock.calls[0]?.[0]).toMatchObject({ id: "made" });
+  });
+
   it("makes no project when the list cannot be read before a lesson starts (review of pull request 201)", async () => {
     const shop = { id: "coffee_shop", title: "Coffee shop queue", summary: "Customers wait." };
     const lesson =
       "# Coffee shop queue\n\n## Arrive\n\nComponent: `arrivals`\n\nThey arrive.\n\n" +
       "## Exercise: two tills\n\nComponent: `till`\n\n### Change\n\nSet it.\n\n" +
       "### Prediction\n\n- [x] Less.\n- [ ] More.\n\n### Explanation\n\nBecause.\n";
-    const earlier = { ...project("p1", "Coffee shop queue"), template: "coffee_shop" };
+    const earlier = {
+      ...project("p1", "Coffee shop queue"),
+      ...{ template: "coffee_shop", lesson_step: 0 },
+    };
     let reads = 0;
     const onLesson = vi.fn();
     const fake = service([], [shop])
