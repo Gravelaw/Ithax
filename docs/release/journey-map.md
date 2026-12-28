@@ -37,8 +37,8 @@ the owner's request on metals, and 53 to 61 from its second round; seven are dra
 | 30 | Consultant | One-page report a client can challenge | M21a | Every input, option and limit is on it | B |
 | | **OR engineers** | | | | |
 | 5 | Analyst | Solve an optimization model and read the plan, its duals and gap | today | The plan, its status and its limits are clear without the docs | B |
-| 15 | Senior optimization engineer | Plan a factory's product mix over six months, then change one machine's hours | today; edit after M21b | The change is made in one place, and the new plan is compared with the old | B |
-| 17 | Principal engineer | The same for 100 warehouses and 1,000 customers (OR-Library capa) | today; edit after M21b | The model can be edited, the gap is stated plainly, and Results stays usable | C |
+| 15 | Senior optimization engineer | Plan a factory's product mix over six months, then change one machine's hours | today | The change is made in one place, and the new plan is compared with the old | B |
+| 17 | Principal engineer | The same for 100 warehouses and 1,000 customers (OR-Library capa) | today | The model can be edited, the gap is stated plainly, and Results stays usable | C |
 | 31 | OR engineer | Bring an existing MPS or LP model | not planned | Same optimum as its own solver; names kept | B |
 | 32 | OR engineer | Optimise a plan, then test it in simulation | M26a (#852) | Share of weeks the plan holds, with its range | B |
 | | **Healthcare** | | | | |
@@ -100,8 +100,9 @@ with the keyboard alone. 23 joined them when M21c let cells be pasted and an imp
 pass; 2, 6, 18, 24 and 34 pass in part; 1, 3, 12, 19, 20, 21, 22 and 23 fail. What each failure waits for: 1 on #595,
 3 on #1029, 12 on #824, 19 on #1017, #1023 and #1035, 20 on #824 and #1029, 21 on #825, 23 on #822 and #826. 22 stops at
 the fitted life, because no calculator gives a replacement age.
-M21c has since closed #595, #822, #824, #825, #826 and #1035, and M23f #1017 and #1023; none of these journeys has been
-walked again since.
+M21c has since closed #595, #822, #824, #825, #826 and #1035, and M23f #1017 and #1023; M21b lets an indexed plan
+be edited (15 and 17). None of these journeys has been walked again since. Six milestones have closed since that walk
+(M23f, M21a, M35, M33, M21c and M21b), so a round is overdue: the beta checkpoint's (#556) comes next.
 
 Journeys 11 to 17 need data that is not in the repository. Their models and sources are in the
 project's files (`dataset-trials/`), because the textbook problems' terms are not cleared. A
