@@ -5,7 +5,9 @@ A named pipe in the place of ``project.json`` stands in for a drive that does no
 read of it waits until somebody writes.
 """
 
+import json
 import os
+import shutil
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -18,6 +20,7 @@ from fastapi.testclient import TestClient
 
 import ithax.runs.index as index_module
 import ithax.runs.targets as targets_module
+import ithax.service.folder_checks as folder_checks
 import ithax.service.projects_store as store
 import ithax.service.run_service as run_service
 from ithax.service.app import create_app
@@ -38,61 +41,83 @@ def config(config: ServiceConfig) -> ServiceConfig:
 # --- FolderChecks -----------------------------------------------------------------------
 
 
-def test_a_look_gives_what_it_finds_or_raises(tmp_path: Path) -> None:
+@pytest.fixture
+def short(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(folder_checks, "LIMIT_S", LIMIT_S)
+    monkeypatch.setattr(folder_checks, "ANSWERED_S", 0.0)
+    monkeypatch.setattr(run_service, "ANSWERED_S", 0.01)
+
+
+class Drive:
+    """Stands in for ``_ask``: a folder whose name starts with ``dead`` answers once
+    ``connected``."""
+
+    def __init__(self) -> None:
+        self.connected = threading.Event()
+        self.asked: list[str] = []
+
+    def ask(self, folder: Path) -> None:
+        self.asked.append(folder.name)
+        if folder.name.startswith("dead"):
+            self.connected.wait(60)
+
+
+@pytest.fixture
+def drive(monkeypatch: pytest.MonkeyPatch, short: None) -> Iterator[Drive]:
+    made = Drive()
+    monkeypatch.setattr(folder_checks, "_ask", made.ask)
+    yield made
+    made.connected.set()
+
+
+def test_a_folder_is_asked_once_while_it_is_silent(tmp_path: Path, drive: Drive) -> None:
     checks = FolderChecks()
-    assert checks.run(tmp_path, lambda: 3) == 3
-
-    def wrong() -> None:
-        raise PermissionError("closed")
-
-    with pytest.raises(PermissionError, match="closed"):
-        checks.run(tmp_path, wrong)
+    dead = tmp_path / "dead"
+    with pytest.raises(FolderSilent):
+        checks.ask(dead)
+    began = time.monotonic()
+    for _ in range(50):
+        assert checks.silent([dead]) == {dead}
+    assert time.monotonic() - began < 50 * LIMIT_S / 2  # none of them waited
+    assert drive.asked == ["dead"]
+    checks.ask(tmp_path / "other")
+    waiting = checks._under_way[dead]
+    drive.connected.set()
+    assert waiting.answered.wait(60)
+    checks.ask(dead)
     assert not checks._under_way
 
 
-def test_a_folder_that_does_not_answer_keeps_one_thread_and_is_used_again(tmp_path: Path) -> None:
+def test_many_silent_folders_hide_no_other(tmp_path: Path, drive: Drive) -> None:
+    """More of them than the threads that ask at once."""
     checks = FolderChecks()
-    answers = threading.Event()
-    looked: list[int] = []
-
-    def look() -> bool:
-        looked.append(1)
-        return answers.wait(60)
-
-    with pytest.raises(FolderSilent):
-        checks.run(tmp_path, look, LIMIT_S)
-    began = time.monotonic()
-    for _ in range(50):
-        with pytest.raises(FolderSilent):
-            checks.run(tmp_path, look, LIMIT_S)
-    assert time.monotonic() - began < 50 * LIMIT_S / 2  # none of them waited
-    assert len(looked) == 1
-    assert checks.run(tmp_path / "other", lambda: 1, LIMIT_S) == 1
-    [waiting] = checks._under_way[tmp_path]
-    answers.set()
-    assert waiting.answer(time.monotonic() + 60)
-    assert checks.run(tmp_path, look, 60)
+    count = 3 * folder_checks.MOST_AT_ONCE
+    folders = [tmp_path / f"{kind}{n}" for n in range(count) for kind in ("dead", "good")]
+    assert checks.silent(folders) == {each for each in folders if each.name.startswith("dead")}
 
 
-def test_no_thread_to_be_had_is_no_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_answer_stands_for_a_moment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Path] = []
+    monkeypatch.setattr(folder_checks, "_ask", asked.append)
+    checks = FolderChecks()
+    for _ in range(3):
+        checks.ask(tmp_path)
+    assert asked == [tmp_path]
+
+
+def test_no_thread_to_be_had_asks_in_the_callers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def none(self: threading.Thread) -> None:
         raise RuntimeError("can't start new thread")
 
     checks = FolderChecks()
     monkeypatch.setattr(threading.Thread, "start", none)
-    with pytest.raises(FolderSilent):
-        checks.run(tmp_path, lambda: 1)
+    assert checks.silent([tmp_path / "one", tmp_path / "two"]) == set()
     assert not checks._under_way
 
 
 # --- a drive that does not answer ---------------------------------------------------------
-
-
-@pytest.fixture
-def short(monkeypatch: pytest.MonkeyPatch) -> None:
-    for module in (store, run_service):
-        monkeypatch.setattr(module, "LISTED_S", LIMIT_S)
-        monkeypatch.setattr(module, "USED_S", LIMIT_S)
 
 
 def new(client: TestClient, path: Path, template: str = "product_mix") -> dict[str, Any]:
@@ -157,11 +182,36 @@ def test_a_folder_that_does_not_answer_holds_up_no_other_project(
         assert client.get(f"/v1/projects/{good['id']}/model").status_code == 200
         assert client.get(f"/v1/runs/{rid}").json()["state"] == "done"
         missing = client.get(f"/v1/runs/{lost}")
-        assert missing.status_code == 404
+        assert missing.status_code == 400  # it may be there, so not "there is no run"
+        assert_error(missing.json(), "E186")
         assert str(tmp_path / "dead") in missing.json()["error"]["message"]
         # Its folder is not needed to take it off the list.
         assert client.post(f"/v1/projects/{gone['id']}/remove").status_code == 200
         assert len(client.get("/v1/projects").json()) == 1
+
+
+def test_a_preparation_that_takes_long_is_waited_for(
+    config: ServiceConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, short: None
+) -> None:
+    """Only a folder that does not answer is silent, not one with many runs to read."""
+    with client_of(config) as client:
+        made = new(client, tmp_path / "slow")
+        rid = run_to_end(client, made["id"])
+    begun = threading.Event()
+    real = targets_module.recover_interrupted
+
+    def slow(runs_root: Path) -> list[str]:
+        begun.set()
+        time.sleep(4 * LIMIT_S)  # sleep: many runs to read
+        return real(runs_root)
+
+    monkeypatch.setattr(run_service, "recover_interrupted", slow)
+    with client_of(config) as client:
+        assert begun.wait(60)
+        assert client.get("/v1/projects").json()[0]["problem"] is None
+        opened = client.post("/v1/projects/open", json={"path": made["path"]})
+        assert opened.json()["id"] == made["id"]
+        assert client.get(f"/v1/runs/{rid}").json()["state"] == "done"
 
 
 # --- a folder that cannot be written, or is gone --------------------------------------------
@@ -238,6 +288,67 @@ def test_a_list_that_cannot_be_read_now_is_left_as_it_is(
             assert_error(answer.json(), "E187")
     assert listed.read_bytes() == held
     assert [each["id"] for each in client.get("/v1/projects").json()] == [made["id"]]
+
+
+def test_a_damaged_list_that_cannot_be_kept_aside_is_not_written_over(
+    client: TestClient, config: ServiceConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.post("/v1/projects", json={"name": "One"})
+    listed = Path(config.config_dir) / store.PROJECTS_FILE
+    listed.write_text('{"half')
+
+    def held(source: Path, target: Path) -> None:
+        raise PermissionError(13, "held by another program")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "move", held)
+        assert client.get("/v1/projects").status_code == 503
+        assert client.post("/v1/projects", json={"name": "Two"}).status_code == 503
+        assert listed.read_text() == '{"half'
+    assert [each["name"] for each in client.get("/v1/projects").json()] == ["One"]
+
+
+def test_a_list_with_one_bad_entry_keeps_the_others(
+    client: TestClient, config: ServiceConfig, tmp_path: Path
+) -> None:
+    kept = new(client, tmp_path / "elsewhere")["id"]
+    lost, removed = (
+        client.post("/v1/projects", json={"name": name}).json()["id"] for name in ("Bad", "Off")
+    )
+    client.post(f"/v1/projects/{removed}/remove")
+    listed = Path(config.config_dir) / store.PROJECTS_FILE
+    listed.write_text(json.dumps({**json.loads(listed.read_text()), lost: 3}))
+    assert {each["id"] for each in client.get("/v1/projects").json()} == {kept, lost}
+
+
+def test_of_a_project_and_the_one_it_replaced_the_last_changed_is_found(
+    client: TestClient, config: ServiceConfig
+) -> None:
+    made = client.post("/v1/projects", json={"name": "Twice"}).json()
+    folder = Path(made["path"])
+    for name, age in (("0-old", 100), ("z-old", 200)):
+        shutil.copytree(folder, folder.with_name(name))
+        stamp = time.time() - age
+        os.utime(folder.with_name(name) / store.PROJECT_FILE, (stamp, stamp))
+    (Path(config.config_dir) / store.PROJECTS_FILE).write_text("{")
+    assert [each["path"] for each in client.get("/v1/projects").json()] == [str(folder)]
+
+
+def test_damaged_notes_are_kept_and_unknown_fields_stay(
+    client: TestClient, config: ServiceConfig, tmp_path: Path
+) -> None:
+    one, two = new(client, tmp_path / "one")["id"], new(client, tmp_path / "two")["id"]
+    notes = Path(config.config_dir) / store.NOTES_FILE
+    held = json.loads(notes.read_text())
+    held[one]["later"] = [1]
+    notes.write_text(json.dumps(held))
+    client.patch(f"/v1/projects/{two}", json={"lesson_step": 2})
+    assert json.loads(notes.read_text())[one] == held[one]
+    for damaged in ('{"half', "[]"):
+        notes.write_text(damaged)
+        client.patch(f"/v1/projects/{two}", json={"lesson_step": 3})
+    assert notes.with_name(f"{notes.name}.unreadable").read_text() == '{"half'
+    assert notes.with_name(f"{notes.name}.unreadable-2").read_text() == "[]"
 
 
 def test_notes_that_cannot_be_read_now_are_not_written_over(

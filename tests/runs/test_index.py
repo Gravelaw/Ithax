@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import ithax.runs.index as index_module
 from ithax.runs.index import INDEX_FILE, RunIndex, readable_runs
 from ithax.runs.manifest import MANIFEST_FILE, read_run_manifest, write_manifest
 
@@ -162,3 +163,28 @@ def test_a_manifest_holding_nan_is_not_a_run(tmp_path: Path) -> None:
         '{"run_id": "' + A + '", "state": "done", "created": "x", "fraction": NaN}'
     )
     assert read_run_manifest(folder) is None
+
+
+def test_an_index_that_missed_a_run_is_made_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk that was full for a moment, or a folder that may only be read (#1028): the file
+    that is there lacks the run, so it is not read until it can be written."""
+    make_run(tmp_path, A, "2026-11-07T10:00:00.000Z")
+    index = RunIndex(tmp_path)
+    index.sync()
+    make_run(tmp_path, B, "2026-11-07T11:00:00.000Z")
+    real = index_module._connected
+
+    def full(path: Path | str) -> object:
+        connection = real(path)
+        if path != ":memory:":
+            raise sqlite3.OperationalError("database or disk is full")
+        return connection
+
+    with monkeypatch.context() as patch:
+        patch.setattr(index_module, "_connected", full)
+        index.add(B, "2026-11-07T11:00:00.000Z", "base")
+        assert index.run_ids() == [A, B]
+    assert index.run_ids() == [A, B]
+    assert RunIndex(tmp_path).run_ids() == [A, B]  # written again

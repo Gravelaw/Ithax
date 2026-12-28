@@ -75,6 +75,9 @@ class RunIndex:
         self.path = project_folder / INDEX_FILE
         self.runs_root = project_folder / RUNS_FOLDER
         self._lock = threading.Lock()
+        #: Whether a write to the file failed, so that it may lack a run: made again before it
+        #: is read.
+        self._behind = False
 
     # --- building --------------------------------------------------------------------
 
@@ -102,7 +105,7 @@ class RunIndex:
         """``action`` on the index, rebuilding it once when it is missing or cannot be
         read."""
         with self._lock:
-            if self.path.is_file():
+            if not self._behind and self.path.is_file():
                 try:
                     with _connected(self.path) as connection:
                         return action(connection)
@@ -112,9 +115,11 @@ class RunIndex:
                     )
             try:
                 self._rebuild()
+                self._behind = False
                 with _connected(self.path) as connection:
                     return action(connection)
             except (OSError, sqlite3.DatabaseError):
+                self._behind = True
                 _log.warning("%s cannot be written; it is made in memory.", self.path)
             with _connected(":memory:") as connection:
                 self._fill(connection)

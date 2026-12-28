@@ -1,33 +1,43 @@
-"""Looking at a project's folder without waiting for ever for one that does not answer (spec 3
-"Service rules"; #844).
+"""Asking a project's folder whether it answers, before a request reads it (spec 3 "Service
+rules"; #844).
 
 A folder on a network drive that has gone, or on a USB stick that was pulled, can hold every
 read of it for minutes or for good, and a thread that waits there cannot be stopped. The
 service answers its requests from 40 threads, so a few looks at such a folder would leave none
 for the other projects.
 
-``FolderChecks.run`` therefore makes each look in a thread of its own and waits for it only so
-long: ``FolderSilent`` then says that the folder does not answer. While a look at a folder is
-older than the limit, no further one is begun: the answer is ``FolderSilent`` at once. So a
-folder keeps at most the threads begun within one limit, and it is used again as soon as the
-oldest look comes back.
+``FolderChecks`` therefore asks first, with one small read made in another thread, and waits
+for it only so long: ``FolderSilent`` says that the folder does not answer. A folder has at
+most one question under way, which everyone who asks meanwhile shares; while it is older than
+the limit the folder is silent at once, and it answers again as soon as that read comes back.
+Only this question decides that a folder is silent, never how long the work in it takes: a long
+save or a thousand runs to read are waited for.
+
+``silent`` asks many folders with a few threads: one more thread whenever none has come back
+for a moment, up to ``MOST_AT_ONCE`` beside those that wait for a silent folder.
 """
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Collection
 from pathlib import Path
-from typing import Any
 
-__all__ = ["LISTED_S", "USED_S", "FolderChecks", "FolderLook", "FolderSilent"]
+__all__ = ["ANSWERED_S", "LIMIT_S", "MOST_AT_ONCE", "FolderChecks", "FolderSilent"]
 
-#: How long the list of projects waits for all their folders together (proposed).
-LISTED_S = 2.0
-#: How long a use of one project waits for its folder (proposed): longer, since a save under
-#: way there is waited for too.
-USED_S = 10.0
+#: How long a folder may take to answer (proposed).
+LIMIT_S = 3.0
+#: How long an answer stands, so that one request asks once (proposed).
+ANSWERED_S = 1.0
+#: The threads that ask at once, those of silent folders not counted.
+MOST_AT_ONCE = 8
+#: How long to wait for a folder before another thread asks the next one meanwhile.
+_MOMENT_S = 0.02
+
+#: The file whose first byte is read: a drive may still know a folder's name and give no file.
+_ASKED = "project.json"
 
 
 class FolderSilent(Exception):
@@ -38,69 +48,107 @@ class FolderSilent(Exception):
         self.folder = folder
 
 
-class FolderLook[T]:
-    """One look at a folder, under way in its own thread."""
+class _Question:
+    """One question to a folder, under way in some thread."""
 
-    def __init__(self, checks: FolderChecks, folder: Path, step: Callable[[], T]) -> None:
-        self._checks = checks
-        self.folder = folder
-        self._step = step
-        self._ended = threading.Event()
-        self._found: list[T] = []
-        self._raised: Exception | None = None
-        self.begun = time.monotonic()
+    def __init__(self) -> None:
+        #: When a thread began to ask; ``None`` while it waits for one.
+        self.begun: float | None = None
+        self.answered = threading.Event()
 
-    def go(self) -> None:
-        """Makes the look, and keeps what it found or raised."""
-        try:
-            self._found.append(self._step())
-        except Exception as error:  # raised again in the caller's thread, by ``answer``
-            self._raised = error
-        finally:
-            self._checks.ended(self)
-            self._ended.set()
 
-    def answer(self, until: float) -> T:
-        """What the look found; ``FolderSilent`` when it has not ended by ``until``
-        (``time.monotonic``)."""
-        if not self._ended.wait(max(until - time.monotonic(), 0.0)):
-            raise FolderSilent(self.folder)
-        if self._raised is not None:
-            raise self._raised
-        return self._found[0]
+def _ask(folder: Path) -> None:
+    """Reads a byte in ``folder``; any answer of the system counts, a refusal too."""
+    with contextlib.suppress(OSError, ValueError), (folder / _ASKED).open("rb") as file:
+        file.read(1)
 
 
 class FolderChecks:
-    """The looks at project folders that are under way."""
+    """The questions to project folders that are under way, and the last answers."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._under_way: dict[Path, list[FolderLook[Any]]] = {}
+        self._under_way: dict[Path, _Question] = {}
+        self._answered: dict[Path, float] = {}
 
-    def begin[T](self, folder: Path, step: Callable[[], T], limit_s: float) -> FolderLook[T]:
-        """``step``, which looks at ``folder``, begun; ``FolderSilent`` when an earlier look
-        there has been waiting for ``limit_s`` already."""
-        look = FolderLook(self, folder, step)
+    def _question(self, folder: Path) -> tuple[_Question, bool]:
+        """The question to ``folder`` under way, and whether the caller is to ask it."""
         with self._lock:
-            waiting = self._under_way.setdefault(folder, [])
-            if waiting and look.begun - waiting[0].begun >= limit_s:
-                raise FolderSilent(folder)
-            waiting.append(look)
+            question = self._under_way.get(folder)
+            if question is not None:
+                return question, False
+            question = self._under_way[folder] = _Question()
+            return question, True
+
+    def _put(self, folder: Path, question: _Question) -> None:
+        """Asks ``question``, in the thread that may have to wait."""
         try:
-            threading.Thread(target=look.go, name="folder-look", daemon=True).start()
-        except RuntimeError:  # no thread to be had: nothing of it stays behind
-            self.ended(look)
-            raise FolderSilent(folder) from None
-        return look
+            _ask(folder)
+        finally:
+            with self._lock:
+                del self._under_way[folder]
+                self._answered[folder] = time.monotonic()
+            question.answered.set()
 
-    def ended(self, look: FolderLook[Any]) -> None:
-        """Forgets ``look``, which has come back."""
+    def _answered_lately(self, folder: Path) -> bool:
+        now = time.monotonic()
         with self._lock:
-            waiting = self._under_way[look.folder]
-            waiting.remove(look)
-            if not waiting:
-                del self._under_way[look.folder]
+            for each in [path for path, at in self._answered.items() if now - at >= ANSWERED_S]:
+                del self._answered[each]
+            return folder in self._answered
 
-    def run[T](self, folder: Path, step: Callable[[], T], limit_s: float = USED_S) -> T:
-        """What ``step`` finds in ``folder``, or raises; ``FolderSilent`` after ``limit_s``."""
-        return self.begin(folder, step, limit_s).answer(time.monotonic() + limit_s)
+    def ask(self, folder: Path) -> None:
+        """Returns once ``folder`` answers; ``FolderSilent`` when it does not in time."""
+        if self.silent([folder]):
+            raise FolderSilent(folder)
+
+    def silent(self, folders: Collection[Path]) -> set[Path]:
+        """Those of ``folders`` that do not answer."""
+        waiting: dict[Path, _Question] = {}
+        mine: list[tuple[Path, _Question]] = []
+        for folder in dict.fromkeys(folders):
+            if self._answered_lately(folder):
+                continue
+            question, first = self._question(folder)
+            waiting[folder] = question
+            if first:
+                mine.append((folder, question))
+        mine.reverse()  # taken from the end, in the order given
+        return self._waited(waiting, mine)
+
+    def _walk(self, mine: list[tuple[Path, _Question]]) -> None:
+        while True:  # bound: each turn takes one of ``mine``
+            with self._lock:
+                if not mine:
+                    return
+                folder, question = mine.pop()
+            question.begun = time.monotonic()
+            self._put(folder, question)
+
+    def _waited(
+        self, waiting: dict[Path, _Question], mine: list[tuple[Path, _Question]]
+    ) -> set[Path]:
+        """The folders of ``waiting`` that are silent, while threads ask ``mine``."""
+        unanswered: set[Path] = set()
+        threads = 0
+        while waiting:  # bound: each question answers, or is older than LIMIT_S
+            now = time.monotonic()
+            for folder, question in list(waiting.items()):
+                if question.answered.is_set():
+                    del waiting[folder]
+                elif question.begun is not None and now - question.begun >= LIMIT_S:
+                    unanswered.add(folder)
+                    del waiting[folder]
+            if mine and threads - len(unanswered) < MOST_AT_ONCE:
+                threads += 1
+                self._walk_beside(mine)
+            if waiting:
+                next(iter(waiting.values())).answered.wait(_MOMENT_S)
+        return unanswered
+
+    def _walk_beside(self, mine: list[tuple[Path, _Question]]) -> None:
+        walk = threading.Thread(target=self._walk, args=(mine,), name="folder-ask", daemon=True)
+        try:
+            walk.start()
+        except RuntimeError:  # no thread to be had: nobody may wait for what none will ask
+            self._walk(mine)

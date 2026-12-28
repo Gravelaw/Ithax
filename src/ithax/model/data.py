@@ -432,14 +432,14 @@ def read_data_index(folder: Path) -> DataIndex:
     and has its ``problem``: no files, or, for one that a later version wrote with fields this
     one does not know, the files as this one knows them."""
     path = folder / INDEX_FILE
-    if not path.exists():
-        return DataIndex(folder)
     problem: Literal["unread", "damaged", "newer"]
     try:
         document = read_json_file(path, MAX_INDEX_BYTES)
         known, newer = _without_new_fields(document)
         files = _files(known)
         return DataIndex(folder, {each.name: each for each in files}, "newer" if newer else None)
+    except FileNotFoundError:
+        return DataIndex(folder)
     except OSError:
         problem = "unread"
     except _NewerIndex:

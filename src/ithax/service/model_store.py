@@ -248,7 +248,7 @@ class ModelStore:
         between the settling and the read (fifth review of PR #182;
         ``tests/test_conventions.py`` checks it). A folder that does not answer is refused
         before the lock is waited for, which a use that it holds up may hold (#844)."""
-        self.projects.answers(pid)
+        self.projects.answering(pid)
         with self.locked(pid):
             yield self._record(pid)
 

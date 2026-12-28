@@ -56,7 +56,6 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
 from typing import IO, Any
 
@@ -93,12 +92,13 @@ from ithax.service.errors import (
     MALFORMED,
     NOT_ALLOWED,
     NOT_FOUND,
+    PROJECT_FOLDER,
     ServiceError,
     malformed,
 )
 from ithax.service.events import Event, ProjectEvents
 from ithax.service.finding_settings import read_finding_settings
-from ithax.service.folder_checks import LISTED_S, USED_S, FolderLook, FolderSilent
+from ithax.service.folder_checks import ANSWERED_S, LIMIT_S, FolderSilent
 from ithax.service.lifetime import Lifetime
 from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
@@ -370,8 +370,8 @@ class RunService:
         self._members: dict[str, tuple[str, str]] = {}
         self._indexes: dict[str, RunIndex] = {}
         self._prepared: set[str] = set()
-        # The preparations under way, each by its project folder.
-        self._preparing: dict[str, FolderLook[None]] = {}
+        # The preparations under way by their project folders, each set when it ends.
+        self._preparing: dict[str, threading.Event] = {}
         # A run id used before -> its project and that project's folder.
         self._where: OrderedDict[str, tuple[str, Path]] = OrderedDict()
         self._stopping = threading.Event()
@@ -383,19 +383,23 @@ class RunService:
         with self._lock:
             return self._indexes.setdefault(str(folder), RunIndex(folder))
 
-    def _prepare(self, pid: str, folder: Path, limit_s: float = USED_S) -> None:
+    def _prepare(self, pid: str, folder: Path) -> None:
         """E191 for the project's orphaned runs and an index that matches its run
         folders, the first time the service uses the project's runs. Uses that come
-        meanwhile wait for the same preparation, each up to ``limit_s``: ``FolderSilent``."""
+        meanwhile wait for the same preparation, however long its runs take to read, while the
+        folder answers: ``FolderSilent``."""
         with self._lock:
             if str(folder) in self._prepared:
                 return
-            look = self._preparing.get(str(folder))
-            if look is None:
-                step = partial(self._prepare_now, pid, folder)
-                look = self.projects.checks.begin(folder, step, limit_s)
-                self._preparing[str(folder)] = look
-        look.answer(time.monotonic() + limit_s)
+            ready = self._preparing.get(str(folder))
+            if ready is None:
+                ready = self._preparing[str(folder)] = threading.Event()
+                step = threading.Thread(
+                    target=self._prepare_now, args=(pid, folder), name="prepare", daemon=True
+                )
+                step.start()
+        while not ready.wait(ANSWERED_S):  # bound: until it ends, or the folder is silent
+            self.projects.checks.ask(folder)
 
     def _prepare_now(self, pid: str, folder: Path) -> None:
         try:
@@ -411,7 +415,7 @@ class RunService:
             # taken for a run whose process is gone.
             with self._lock:
                 self._prepared.add(str(folder))
-                self._preparing.pop(str(folder), None)
+                self._preparing.pop(str(folder)).set()
 
     def _project(self, pid: str) -> Path:
         """The folder of project ``pid``, prepared; 404 with E185 for an unknown project,
@@ -449,7 +453,7 @@ class RunService:
         ends = time.monotonic() + timeout_s
         self._stopping.set()
         if self._starting is not None:
-            self._starting.join(LISTED_S)  # a folder that does not answer ends with the process
+            self._starting.join(LIMIT_S)  # a folder that does not answer ends with the process
         self.queue.close()
         with self._lock:
             active = list(self._active.values())
@@ -848,11 +852,10 @@ class RunService:
                 continue
             try:
                 self._prepare(entry["id"], folder)
-                held = self.projects.checks.run(folder, partial(self._holds, folder, rid))
             except FolderSilent:
                 silent_ones.append(folder)
                 continue
-            if held:
+            if self._holds(folder, rid):
                 self._remember(rid, entry["id"], folder)
                 return folder, silent_ones
         return None, silent_ones
@@ -871,24 +874,29 @@ class RunService:
 
     def find(self, rid: str) -> tuple[Path, dict[str, Any]]:
         """The folder and manifest of run ``rid``; 404 with E185 when no registered
-        project has it, or its manifest cannot be read; E186 when its project's folder does
-        not answer."""
+        project has it, or its manifest cannot be read; E186 when its project's folder, or one
+        that may hold it, does not answer."""
         if RUN_ID_PATTERN.fullmatch(rid) is None:
             raise _not_found(f"There is no run '{rid}'.")
         folder = self._known(rid)
+        if folder is not None:
+            self.projects.ask(folder)
         silent_ones: list[Path] = []
         if folder is None:
             folder, silent_ones = self._search(rid)
         if folder is None and silent_ones:
             unseen = ", ".join(f"'{each}'" for each in silent_ones)
-            raise _not_found(
-                f"There is no run '{rid}' in the projects that answer; these folders do not: "
-                f"{unseen}."
+            raise ServiceError(
+                400,
+                PROJECT_FOLDER,
+                f"The run '{rid}' is not in the projects that answer, and these folders do not "
+                f"answer: {unseen}. If one is on a network drive or a removable disk, connect it "
+                "again.",
             )
         if folder is None:
             raise _not_found(f"There is no run '{rid}'.")
         place = folder / RUNS_FOLDER / rid
-        manifest = self.projects.look(folder, lambda: read_run_manifest(place))
+        manifest = read_run_manifest(place)
         if manifest is None:
             raise _not_found(f"The manifest of the run '{rid}' cannot be read.")
         return place, manifest
