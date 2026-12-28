@@ -1,0 +1,1391 @@
+{
+ "about": "benchmarks/machine_count/model.json with customers every 50 s and 299 s at a till, so 5.98 tills' work for the 5 it may try; 10 replications of 20 h with 1 h of warm-up (#1134).",
+ "model": {
+  "format_version": "0.1",
+  "meta": {
+   "name": "Machine count",
+   "description": "Spec 2 benchmark 'Machine count (simulation-based)': the coffee shop (examples/coffee_shop.json) with tills from 1 to 5, objective minimize till.wait.mean, constraint till.utilization >= 0.35, search budget 10 (the exhaustive path, since the five combinations fit) and the file's seed. Erlang C: 1 till waits 4.500 min at utilization 0.75; 2 tills 0.245 min at 0.375; 3 or more are below 0.35, so the best is 2."
+  },
+  "domain": "process",
+  "parameters": {
+   "tills": {
+    "value": 1,
+    "type": "integer",
+    "min": 1,
+    "max": 5
+   }
+  },
+  "components": [
+   {
+    "id": "arrivals",
+    "type": "source",
+    "params": {
+     "interarrival": {
+      "dist": "exponential",
+      "mean": "50 s"
+     }
+    }
+   },
+   {
+    "id": "till",
+    "type": "server",
+    "params": {
+     "capacity": {
+      "$param": "tills"
+     },
+     "service": {
+      "dist": "exponential",
+      "mean": "299 s"
+     }
+    }
+   },
+   {
+    "id": "exit",
+    "type": "sink",
+    "params": {}
+   }
+  ],
+  "connections": [
+   {
+    "from": "arrivals.out",
+    "to": "till.in"
+   },
+   {
+    "from": "till.out",
+    "to": "exit.in"
+   }
+  ],
+  "objectives": [
+   {
+    "id": "wait",
+    "metric": "till.wait.mean",
+    "sense": "minimize"
+   }
+  ],
+  "constraints": [
+   {
+    "id": "busy",
+    "metric": "till.utilization",
+    "op": ">=",
+    "value": 0.35
+   }
+  ],
+  "experiments": [
+   {
+    "id": "base",
+    "length": "20 h",
+    "warmup": "1 h",
+    "replications": 10,
+    "seed": 12345,
+    "search": {
+     "objective": "wait",
+     "budget": 10
+    }
+   }
+  ],
+  "run": {
+   "target": "local",
+   "fidelity": "standard"
+  }
+ },
+ "summary": {
+  "model": "Machine count",
+  "experiment": "base",
+  "fidelity": "standard",
+  "fidelity_label": "Standard: 10 replications of 20 h, 95% confidence",
+  "replications": 10,
+  "confidence": 0.95,
+  "length": 72000.0,
+  "warmup": 3600.0,
+  "scenarios": {
+   "default": {
+    "set": {
+     "tills": 5
+    },
+    "metrics": {
+     "arrivals.created": {
+      "mean": 1369.8,
+      "half_width": 20.043614581515325,
+      "unit": "1",
+      "n": 10
+     },
+     "arrivals.discarded": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1/s",
+      "n": 10
+     },
+     "till.wait.mean": {
+      "mean": 6427.368481560996,
+      "half_width": 1321.6078074914537,
+      "unit": "s",
+      "n": 10
+     },
+     "till.wait.p50": {
+      "mean": 6674.881676199101,
+      "half_width": 1694.3054852344162,
+      "unit": "s",
+      "n": 10
+     },
+     "till.wait.p90": {
+      "mean": 10960.43711211041,
+      "half_width": 1457.7408035446417,
+      "unit": "s",
+      "n": 10
+     },
+     "till.wait.p95": {
+      "mean": 11397.226959616832,
+      "half_width": 1520.7302844929675,
+      "unit": "s",
+      "n": 10
+     },
+     "till.wait.max": {
+      "mean": 12234.727920733185,
+      "half_width": 1465.8351591582007,
+      "unit": "s",
+      "n": 10
+     },
+     "till.utilization": {
+      "mean": 0.9997065856083814,
+      "half_width": 0.0004458760346949308,
+      "unit": "1",
+      "n": 10
+     },
+     "till.utilization.working": {
+      "mean": 0.9997065856083814,
+      "half_width": 0.0004458760346949308,
+      "unit": "1",
+      "n": 10
+     },
+     "till.availability": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 10
+     },
+     "till.scheduled_fraction": {
+      "mean": 1.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 10
+     },
+     "till.queue_length.mean": {
+      "mean": 128.3120939967921,
+      "half_width": 24.60650731160045,
+      "unit": "1",
+      "n": 10
+     },
+     "till.queue_length.max": {
+      "mean": 244.7,
+      "half_width": 23.395196859036076,
+      "unit": "1",
+      "n": 10
+     },
+     "till.reneged": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1/s",
+      "n": 10
+     },
+     "till.state.working": {
+      "mean": 0.9997065856083814,
+      "half_width": 0.00044587603469491653,
+      "unit": "1",
+      "n": 10
+     },
+     "till.state.blocked": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 10
+     },
+     "till.state.waiting": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 10
+     },
+     "till.state.down": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 10
+     },
+     "till.state.off_shift": {
+      "mean": 0.0,
+      "half_width": 0.0,
+      "unit": "1",
+      "n": 10
+     },
+     "till.state.idle": {
+      "mean": 0.0002934143916187737,
+      "half_width": 0.0004458760346948583,
+      "unit": "1",
+      "n": 10
+     },
+     "exit.throughput": {
+      "mean": 0.01666520467836257,
+      "half_width": 0.0002384099956033506,
+      "unit": "1/s",
+      "n": 10
+     },
+     "exit.cycle_time.mean": {
+      "mean": 6677.289884397377,
+      "half_width": 1318.0595219753932,
+      "unit": "s",
+      "n": 10
+     },
+     "exit.cycle_time.p50": {
+      "mean": 6914.053344489466,
+      "half_width": 1666.7154596735738,
+      "unit": "s",
+      "n": 10
+     },
+     "exit.cycle_time.p90": {
+      "mean": 11213.193867103158,
+      "half_width": 1487.0300971491288,
+      "unit": "s",
+      "n": 10
+     },
+     "exit.cycle_time.p95": {
+      "mean": 11685.000740074527,
+      "half_width": 1490.2200651439207,
+      "unit": "s",
+      "n": 10
+     },
+     "exit.cycle_time.max": {
+      "mean": 12903.725016370552,
+      "half_width": 1390.6089154031743,
+      "unit": "s",
+      "n": 10
+     },
+     "exit.count": {
+      "mean": 1139.9,
+      "half_width": 16.307243699269165,
+      "unit": "1",
+      "n": 10
+     },
+     "exit.items": {
+      "mean": 1139.9,
+      "half_width": 16.307243699269165,
+      "unit": "1",
+      "n": 10
+     },
+     "model.wip.mean": {
+      "mean": 133.3106269248341,
+      "half_width": 24.607913296459955,
+      "unit": "1",
+      "n": 10
+     },
+     "model.wip.start": {
+      "mean": 17.6,
+      "half_width": 5.664936185263836,
+      "unit": "1",
+      "n": 10
+     },
+     "model.wip.end": {
+      "mean": 247.5,
+      "half_width": 22.745025031902674,
+      "unit": "1",
+      "n": 10
+     }
+    }
+   }
+  },
+  "differences": [],
+  "warnings": [
+   {
+    "code": "W201",
+    "severity": "warning",
+    "component": "till",
+    "path": "/components/1",
+    "message": "The mean arrival rate at 'till' (72 per hour) times its mean service time (4.983 min) is 5.98, which is at least its 'capacity' of 1, and its queue is unlimited, so the queue will grow without limit.",
+    "hint": "Raise the 'capacity' of 'till', shorten its service time, or send less work to it."
+   },
+   {
+    "code": "W210",
+    "severity": "warning",
+    "component": null,
+    "path": "/experiments/0/warmup",
+    "message": "Results were still changing after warm-up: till.queue_length in scenario default changed by 84% of its mean between the first and second halves of the observed period; model.wip in scenario default changed by 81% of its mean between the first and second halves of the observed period.",
+    "hint": "If work starts out empty and settles, lengthen 'warmup' and run again. If a queue keeps growing, a longer warm-up does not help: add capacity or reduce the arrivals."
+   }
+  ],
+  "search": {
+   "status": "feasible",
+   "method": "exhaustive",
+   "tried": 5,
+   "best": {
+    "set": {
+     "tills": 5
+    }
+   },
+   "objective": {
+    "metric": "till.wait.mean",
+    "before": 31491.58511696004,
+    "after": 6427.368481560996
+   },
+   "separated": true,
+   "selection": {
+    "procedure": "top_three",
+    "guarantee": false,
+    "indifference_zone": null,
+    "confidence": 0.95,
+    "compared": 5,
+    "reason": "no_indifference_zone",
+    "in_contention": [],
+    "statement": "No correct-selection guarantee: the search gives no indifference zone."
+   },
+   "candidates": [
+    {
+     "set": {
+      "tills": 1
+     },
+     "metrics": {
+      "arrivals.created": {
+       "mean": 1369.8,
+       "half_width": 20.043614581515325,
+       "unit": "1",
+       "n": 10
+      },
+      "arrivals.discarded": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.wait.mean": {
+       "mean": 31491.58511696004,
+       "half_width": 806.9352502684909,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p50": {
+       "mean": 31616.787223463598,
+       "half_width": 1556.8064154061408,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p90": {
+       "mean": 54237.294520738404,
+       "half_width": 1160.4338083038047,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p95": {
+       "mean": 56874.917136826014,
+       "half_width": 1158.6986784208514,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.max": {
+       "mean": 59673.796273224914,
+       "half_width": 1215.4117431688628,
+       "unit": "s",
+       "n": 10
+      },
+      "till.utilization": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.utilization.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.availability": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.scheduled_fraction": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.mean": {
+       "mean": 630.9879327094376,
+       "half_width": 18.303167304754584,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.max": {
+       "mean": 1199.7,
+       "half_width": 24.963689821535777,
+       "unit": "1",
+       "n": 10
+      },
+      "till.reneged": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.state.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.blocked": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.waiting": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.down": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.off_shift": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.idle": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.throughput": {
+       "mean": 0.0033494152046783625,
+       "half_width": 0.0001591798284664414,
+       "unit": "1/s",
+       "n": 10
+      },
+      "exit.cycle_time.mean": {
+       "mean": 31540.920213479163,
+       "half_width": 805.4224676507195,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p50": {
+       "mean": 31637.153033955292,
+       "half_width": 1553.9364567623518,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p90": {
+       "mean": 54298.54331515033,
+       "half_width": 1168.9160298577174,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p95": {
+       "mean": 56931.9771218426,
+       "half_width": 1156.4147059480113,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.max": {
+       "mean": 59725.82129522534,
+       "half_width": 1208.5755818058017,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.count": {
+       "mean": 229.1,
+       "half_width": 10.887900267104591,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.items": {
+       "mean": 229.1,
+       "half_width": 10.887900267104591,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.mean": {
+       "mean": 631.9879327094377,
+       "half_width": 18.303167304754652,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.start": {
+       "mean": 60.0,
+       "half_width": 7.785385497574836,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.end": {
+       "mean": 1200.7,
+       "half_width": 24.963689821535777,
+       "unit": "1",
+       "n": 10
+      }
+     },
+     "feasible": true,
+     "confirmed": true,
+     "evaluations": [
+      {
+       "stage": "search",
+       "folder": "engine/search-000",
+       "seed": 12345,
+       "first_replication": 0,
+       "replications": 10
+      },
+      {
+       "stage": "confirmation",
+       "folder": "engine/confirm-000",
+       "seed": 12345,
+       "first_replication": 10,
+       "replications": 10
+      }
+     ]
+    },
+    {
+     "set": {
+      "tills": 2
+     },
+     "metrics": {
+      "arrivals.created": {
+       "mean": 1360.9,
+       "half_width": 35.18517037920818,
+       "unit": "1",
+       "n": 10
+      },
+      "arrivals.discarded": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.wait.mean": {
+       "mean": 25188.44133499235,
+       "half_width": 983.7656754541282,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p50": {
+       "mean": 25052.47069174815,
+       "half_width": 1637.9508018068582,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p90": {
+       "mean": 43107.08365748758,
+       "half_width": 1029.233337444712,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p95": {
+       "mean": 45252.14995084392,
+       "half_width": 1031.8435186621455,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.max": {
+       "mean": 47222.89923673397,
+       "half_width": 1097.4888524109901,
+       "unit": "s",
+       "n": 10
+      },
+      "till.utilization": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.utilization.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.availability": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.scheduled_fraction": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.mean": {
+       "mean": 496.4445535820575,
+       "half_width": 16.834991811109006,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.max": {
+       "mean": 950.7,
+       "half_width": 37.059277607455535,
+       "unit": "1",
+       "n": 10
+      },
+      "till.reneged": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.state.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.blocked": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.waiting": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.down": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.off_shift": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.idle": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.throughput": {
+       "mean": 0.006652046783625731,
+       "half_width": 0.0002697203868822163,
+       "unit": "1/s",
+       "n": 10
+      },
+      "exit.cycle_time.mean": {
+       "mean": 25290.935004037914,
+       "half_width": 982.7986273976408,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p50": {
+       "mean": 25148.342562554062,
+       "half_width": 1622.5404531483189,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p90": {
+       "mean": 43226.46300838275,
+       "half_width": 1030.247218101977,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p95": {
+       "mean": 45339.99361687423,
+       "half_width": 1048.4827703363806,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.max": {
+       "mean": 47402.4284319298,
+       "half_width": 1070.6270400070075,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.count": {
+       "mean": 455.0,
+       "half_width": 18.448874462743596,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.items": {
+       "mean": 455.0,
+       "half_width": 18.448874462743596,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.mean": {
+       "mean": 498.4445535820573,
+       "half_width": 16.83499181110918,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.start": {
+       "mean": 46.3,
+       "half_width": 6.209382189074846,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.end": {
+       "mean": 952.2,
+       "half_width": 37.04815237001369,
+       "unit": "1",
+       "n": 10
+      }
+     },
+     "feasible": true,
+     "confirmed": false,
+     "evaluations": [
+      {
+       "stage": "search",
+       "folder": "engine/search-001",
+       "seed": 12345,
+       "first_replication": 0,
+       "replications": 10
+      }
+     ]
+    },
+    {
+     "set": {
+      "tills": 3
+     },
+     "metrics": {
+      "arrivals.created": {
+       "mean": 1369.8,
+       "half_width": 20.043614581515325,
+       "unit": "1",
+       "n": 10
+      },
+      "arrivals.discarded": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.wait.mean": {
+       "mean": 19103.695510229452,
+       "half_width": 1297.567091251677,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p50": {
+       "mean": 19076.557030086216,
+       "half_width": 1439.6457225235058,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p90": {
+       "mean": 32917.27368316829,
+       "half_width": 1747.4784835073604,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p95": {
+       "mean": 34331.37457171605,
+       "half_width": 1877.3330642928217,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.max": {
+       "mean": 35917.62076033729,
+       "half_width": 1766.9288873956534,
+       "unit": "s",
+       "n": 10
+      },
+      "till.utilization": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.utilization.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.availability": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.scheduled_fraction": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.mean": {
+       "mean": 379.8380232355733,
+       "half_width": 24.42676705838995,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.max": {
+       "mean": 718.9,
+       "half_width": 30.823038542151643,
+       "unit": "1",
+       "n": 10
+      },
+      "till.reneged": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.state.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.blocked": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.waiting": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.down": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.off_shift": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.idle": {
+       "mean": 3.552713678800501e-16,
+       "half_width": 3.0369643497762257e-16,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.throughput": {
+       "mean": 0.010033625730994152,
+       "half_width": 0.00027187682897227065,
+       "unit": "1/s",
+       "n": 10
+      },
+      "exit.cycle_time.mean": {
+       "mean": 19253.11060227953,
+       "half_width": 1294.8133565592375,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p50": {
+       "mean": 19244.131553048548,
+       "half_width": 1477.0083568062275,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p90": {
+       "mean": 33080.720484362515,
+       "half_width": 1730.6539332952418,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p95": {
+       "mean": 34507.38685523011,
+       "half_width": 1858.647801332208,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.max": {
+       "mean": 36187.67315196435,
+       "half_width": 1852.685521319907,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.count": {
+       "mean": 686.3,
+       "half_width": 18.596375101703316,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.items": {
+       "mean": 686.3,
+       "half_width": 18.596375101703316,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.mean": {
+       "mean": 382.83802323557336,
+       "half_width": 24.426767058390066,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.start": {
+       "mean": 37.8,
+       "half_width": 7.06398594879158,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.end": {
+       "mean": 721.3,
+       "half_width": 30.967693140141503,
+       "unit": "1",
+       "n": 10
+      }
+     },
+     "feasible": true,
+     "confirmed": true,
+     "evaluations": [
+      {
+       "stage": "search",
+       "folder": "engine/search-002",
+       "seed": 12345,
+       "first_replication": 0,
+       "replications": 10
+      },
+      {
+       "stage": "confirmation",
+       "folder": "engine/confirm-002",
+       "seed": 12345,
+       "first_replication": 10,
+       "replications": 10
+      }
+     ]
+    },
+    {
+     "set": {
+      "tills": 4
+     },
+     "metrics": {
+      "arrivals.created": {
+       "mean": 1369.8,
+       "half_width": 20.043614581515325,
+       "unit": "1",
+       "n": 10
+      },
+      "arrivals.discarded": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.wait.mean": {
+       "mean": 12718.91066490049,
+       "half_width": 1423.753490615197,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p50": {
+       "mean": 13124.897944613578,
+       "half_width": 1803.848981238957,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p90": {
+       "mean": 21356.205516908987,
+       "half_width": 1853.7045063707355,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p95": {
+       "mean": 22691.90309941797,
+       "half_width": 1713.7800768528634,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.max": {
+       "mean": 23898.09579589582,
+       "half_width": 1520.9417571180777,
+       "unit": "s",
+       "n": 10
+      },
+      "till.utilization": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.utilization.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.availability": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.scheduled_fraction": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.mean": {
+       "mean": 252.66403809756525,
+       "half_width": 25.611369581103958,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.max": {
+       "mean": 477.5,
+       "half_width": 26.57058497245323,
+       "unit": "1",
+       "n": 10
+      },
+      "till.reneged": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.state.working": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.blocked": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.waiting": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.down": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.off_shift": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.idle": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.throughput": {
+       "mean": 0.013403508771929825,
+       "half_width": 0.0002583889486720587,
+       "unit": "1/s",
+       "n": 10
+      },
+      "exit.cycle_time.mean": {
+       "mean": 12918.722933574263,
+       "half_width": 1421.3514164115836,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p50": {
+       "mean": 13313.77340989171,
+       "half_width": 1777.1008611881407,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p90": {
+       "mean": 21520.876641160376,
+       "half_width": 1858.2748472277235,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p95": {
+       "mean": 22912.964847471543,
+       "half_width": 1717.7459898020481,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.max": {
+       "mean": 24337.131053404984,
+       "half_width": 1614.3511048993778,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.count": {
+       "mean": 916.8,
+       "half_width": 17.673804089168822,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.items": {
+       "mean": 916.8,
+       "half_width": 17.673804089168822,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.mean": {
+       "mean": 256.6640380975649,
+       "half_width": 25.61136958110379,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.start": {
+       "mean": 26.5,
+       "half_width": 6.575838349346297,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.end": {
+       "mean": 479.5,
+       "half_width": 26.197759420723415,
+       "unit": "1",
+       "n": 10
+      }
+     },
+     "feasible": true,
+     "confirmed": true,
+     "evaluations": [
+      {
+       "stage": "search",
+       "folder": "engine/search-003",
+       "seed": 12345,
+       "first_replication": 0,
+       "replications": 10
+      },
+      {
+       "stage": "confirmation",
+       "folder": "engine/confirm-003",
+       "seed": 12345,
+       "first_replication": 10,
+       "replications": 10
+      }
+     ]
+    },
+    {
+     "set": {
+      "tills": 5
+     },
+     "metrics": {
+      "arrivals.created": {
+       "mean": 1369.8,
+       "half_width": 20.043614581515325,
+       "unit": "1",
+       "n": 10
+      },
+      "arrivals.discarded": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.wait.mean": {
+       "mean": 6427.368481560996,
+       "half_width": 1321.6078074914537,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p50": {
+       "mean": 6674.881676199101,
+       "half_width": 1694.3054852344162,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p90": {
+       "mean": 10960.43711211041,
+       "half_width": 1457.7408035446417,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.p95": {
+       "mean": 11397.226959616832,
+       "half_width": 1520.7302844929675,
+       "unit": "s",
+       "n": 10
+      },
+      "till.wait.max": {
+       "mean": 12234.727920733185,
+       "half_width": 1465.8351591582007,
+       "unit": "s",
+       "n": 10
+      },
+      "till.utilization": {
+       "mean": 0.9997065856083814,
+       "half_width": 0.0004458760346949308,
+       "unit": "1",
+       "n": 10
+      },
+      "till.utilization.working": {
+       "mean": 0.9997065856083814,
+       "half_width": 0.0004458760346949308,
+       "unit": "1",
+       "n": 10
+      },
+      "till.availability": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.scheduled_fraction": {
+       "mean": 1.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.mean": {
+       "mean": 128.3120939967921,
+       "half_width": 24.60650731160045,
+       "unit": "1",
+       "n": 10
+      },
+      "till.queue_length.max": {
+       "mean": 244.7,
+       "half_width": 23.395196859036076,
+       "unit": "1",
+       "n": 10
+      },
+      "till.reneged": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1/s",
+       "n": 10
+      },
+      "till.state.working": {
+       "mean": 0.9997065856083814,
+       "half_width": 0.00044587603469491653,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.blocked": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.waiting": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.down": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.off_shift": {
+       "mean": 0.0,
+       "half_width": 0.0,
+       "unit": "1",
+       "n": 10
+      },
+      "till.state.idle": {
+       "mean": 0.0002934143916187737,
+       "half_width": 0.0004458760346948583,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.throughput": {
+       "mean": 0.01666520467836257,
+       "half_width": 0.0002384099956033506,
+       "unit": "1/s",
+       "n": 10
+      },
+      "exit.cycle_time.mean": {
+       "mean": 6677.289884397377,
+       "half_width": 1318.0595219753932,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p50": {
+       "mean": 6914.053344489466,
+       "half_width": 1666.7154596735738,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p90": {
+       "mean": 11213.193867103158,
+       "half_width": 1487.0300971491288,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.p95": {
+       "mean": 11685.000740074527,
+       "half_width": 1490.2200651439207,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.cycle_time.max": {
+       "mean": 12903.725016370552,
+       "half_width": 1390.6089154031743,
+       "unit": "s",
+       "n": 10
+      },
+      "exit.count": {
+       "mean": 1139.9,
+       "half_width": 16.307243699269165,
+       "unit": "1",
+       "n": 10
+      },
+      "exit.items": {
+       "mean": 1139.9,
+       "half_width": 16.307243699269165,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.mean": {
+       "mean": 133.3106269248341,
+       "half_width": 24.607913296459955,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.start": {
+       "mean": 17.6,
+       "half_width": 5.664936185263836,
+       "unit": "1",
+       "n": 10
+      },
+      "model.wip.end": {
+       "mean": 247.5,
+       "half_width": 22.745025031902674,
+       "unit": "1",
+       "n": 10
+      }
+     },
+     "feasible": true,
+     "confirmed": true,
+     "evaluations": [
+      {
+       "stage": "search",
+       "folder": "engine/search-004",
+       "seed": 12345,
+       "first_replication": 0,
+       "replications": 10
+      },
+      {
+       "stage": "confirmation",
+       "folder": "engine/confirm-004",
+       "seed": 12345,
+       "first_replication": 10,
+       "replications": 10
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

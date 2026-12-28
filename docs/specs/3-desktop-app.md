@@ -1267,8 +1267,10 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   - *The answer.*
     The headline card always states an answer, never that no finding rule fired.
     For a run of two options or more it is the change between options, as "Results" above says.
+    A search whose best setting leaves a queue that keeps growing has the headline that this setting is no answer, also where options are compared, naming the option (#1134).
     Otherwise it is the run's first finding that is no caveat: its `answer` (spec 4 "What a run answers"), or a search's or a plan's `optimization_result`.
     After an `answer` follows the first `unstable`, `lost_items`, `below_zero`, `unfinished` (a warning), `bottleneck`, busy `pool_use` or `busiest` finding of that scenario, as the reason for the number or for doubting it ("Customers wait 4.46 min on average. till is busy 75% of the time.").
+    Where a search's best setting is at an end of its range, a button under the headline, "Run again and allow tills up to 10", widens the range in the model, one undo step, and starts the run (`at_end`, spec 4); of several options with a search each, it widens those of the first that has no answer, else the first one's.
     The answer card and the side panel say before it that a run is a sketch preview.
     A run in which nothing has a value says that it measured nothing, and a model that is solved once that its results hold the answer.
     What the headline says in full is not listed again under Findings, which then says "None besides the answer above." where it has nothing more; the text and PDF report do the same.

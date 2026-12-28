@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A search that ends at the end of its range says so, and a button on Results widens the range and
+  runs again. One whose best setting still leaves a growing queue says that no setting tried is an
+  answer (#1134).
 - Home says what is wrong with a project whose folder does not answer, is gone, is damaged or can
   only be read (#1028).
 - The PDF of a run's results holds its fonts and charts. Its first page has the answer, the options

@@ -121,6 +121,30 @@ def _sales_within_stock(document: Document) -> Document:
     return changed
 
 
+def _busy_day(document: Document) -> Document:
+    """The machine-count search with 5.98 tills' work, customers every 50 s and 299 s at a till:
+    more than the 5 tills it may try, over 20 h, 10 replications."""
+    changed = copy.deepcopy(document)
+    changed["components"][0]["params"]["interarrival"]["mean"] = "50 s"
+    changed["components"][1]["params"]["service"]["mean"] = "299 s"
+    changed["experiments"][0].update({"length": "20 h", "warmup": "1 h", "replications": 10})
+    return changed
+
+
+def _oscillator(document: Document) -> Document:
+    """Two stocks that drive each other around, once in 10 days, by Euler steps of 1/4 day: each
+    turn grows, where the true x stays between -1 and 1 (#1135)."""
+    changed = copy.deepcopy(document)
+    up, down = "0.6283185 * y", "0.6283185 * x"
+    changed["components"] = [
+        {"id": "x", "type": "stock", "params": {"initial": "1", "can_be_negative": True}},
+        {"id": "y", "type": "stock", "params": {"initial": "0", "can_be_negative": True}},
+        {"id": "up", "type": "flow", "params": {"from": None, "to": "x", "rate": up}},
+        {"id": "down", "type": "flow", "params": {"from": "y", "to": None, "rate": down}},
+    ]
+    return changed
+
+
 @dataclass(frozen=True)
 class Case:
     """One run: the file it starts from, the change made, and the fixtures it writes."""
@@ -266,6 +290,20 @@ CASES = (
         "tests/compat/models/0.22/stock_below_zero.json with sales of 3 a day in place of 15, "
         "so 10 are left; the account, marked can_be_negative, still ends at -350.",
         ("below_zero_silent",),
+    ),
+    Case(
+        "benchmarks/machine_count/model.json",
+        _busy_day,
+        "benchmarks/machine_count/model.json with customers every 50 s and 299 s at a till, so "
+        "5.98 tills' work for the 5 it may try; 10 replications of 20 h with 1 h of warm-up "
+        "(#1134).",
+        ("search_range_too_small",),
+    ),
+    Case(
+        STOCKS,
+        _oscillator,
+        "Two stocks that drive each other around, by Euler steps that are too long: W212 (#1135).",
+        ("no_answer_fires",),
     ),
 )
 

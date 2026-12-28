@@ -1,0 +1,206 @@
+{
+ "about": "Two stocks that drive each other around, by Euler steps that are too long: W212 (#1135).",
+ "model": {
+  "format_version": "0.22",
+  "meta": {
+   "name": "Warehouse and a debt"
+  },
+  "domain": "system_dynamics",
+  "time_unit": "d",
+  "components": [
+   {
+    "id": "x",
+    "type": "stock",
+    "params": {
+     "initial": "1",
+     "can_be_negative": true
+    }
+   },
+   {
+    "id": "y",
+    "type": "stock",
+    "params": {
+     "initial": "0",
+     "can_be_negative": true
+    }
+   },
+   {
+    "id": "up",
+    "type": "flow",
+    "params": {
+     "from": null,
+     "to": "x",
+     "rate": "0.6283185 * y"
+    }
+   },
+   {
+    "id": "down",
+    "type": "flow",
+    "params": {
+     "from": "y",
+     "to": null,
+     "rate": "0.6283185 * x"
+    }
+   }
+  ],
+  "experiments": [
+   {
+    "id": "base",
+    "length": "30 d",
+    "time_step": "0.25 d"
+   }
+  ],
+  "run": {
+   "fidelity": "standard",
+   "target": "local"
+  }
+ },
+ "summary": {
+  "model": "Warehouse and a debt",
+  "experiment": "base",
+  "fidelity": "standard",
+  "fidelity_label": "Standard: Euler, step 1/4 d, 30 d",
+  "replications": 1,
+  "confidence": 0.95,
+  "length": 2592000.0,
+  "warmup": 0.0,
+  "scenarios": {
+   "default": {
+    "set": {},
+    "metrics": {
+     "x.value.final": {
+      "mean": 4.2663353777235695,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "x.value.max": {
+      "mean": 4.2663353777235695,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "x.value.min": {
+      "mean": -3.4229658252369743,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "x.value.time_of_max": {
+      "mean": 2592000.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "x.value.mean": {
+      "mean": -0.021240753288294358,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "y.value.final": {
+      "mean": 0.6569161154776613,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "y.value.max": {
+      "mean": 3.867706664620886,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "y.value.min": {
+      "mean": -3.028873560996395,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "y.value.time_of_max": {
+      "mean": 2397600.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "y.value.mean": {
+      "mean": 0.17602163267310095,
+      "half_width": null,
+      "unit": "1",
+      "n": 1
+     },
+     "up.value.final": {
+      "mean": 0.41275254830275093,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "up.value.max": {
+      "mean": 2.430151649954598,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "up.value.min": {
+      "mean": -1.9030972925349134,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "up.value.time_of_max": {
+      "mean": 2397600.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "up.value.mean": {
+      "mean": 0.11059764820871378,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "down.value.final": {
+      "mean": 2.6806174450282065,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "down.value.max": {
+      "mean": 2.6806174450282065,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "down.value.min": {
+      "mean": -2.150712752864158,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     },
+     "down.value.time_of_max": {
+      "mean": 2592000.0,
+      "half_width": null,
+      "unit": "s",
+      "n": 1
+     },
+     "down.value.mean": {
+      "mean": -0.013345958244971168,
+      "half_width": null,
+      "unit": "1/d",
+      "n": 1
+     }
+    }
+   }
+  },
+  "differences": [],
+  "warnings": [
+   {
+    "code": "W212",
+    "severity": "warning",
+    "component": null,
+    "path": "/experiments/0/time_step",
+    "message": "The results depend on the step (Euler, step 1/4 d), so they are not the model's answer: halving the step moves key numbers by more than 1%: 'x.value.max' in scenario 'default' is 4.266, and 2.09 at half the step; 'down.value.max' in scenario 'default' is 2.681, and 1.313 at half the step; 'up.value.max' in scenario 'default' is 2.43, and 1.238 at half the step; so do 11 more.",
+    "hint": "Divide the experiment's 'time_step' by 100, to 0.0025 d, and run again; the numbers can be trusted once halving the step no longer moves them."
+   }
+  ]
+ }
+}

@@ -35,6 +35,7 @@ import { undoSteps, useRunFeed, useSession } from "../canvas/useSession";
 import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
+import { LoadedWhenShown, partOf } from "../components/LoadedWhenShown";
 import { Presence } from "../components/Presence";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
@@ -44,7 +45,6 @@ import { LessonResult } from "../learn/LessonResult";
 import { hasResults } from "../monitor/RunMonitor";
 import { ExportProjectDialog } from "../screens/ExportProjectDialog";
 import { useSettings } from "../settings/SettingsContext";
-import { CompareRuns } from "./CompareRuns";
 import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOption } from "./charts";
 import { metricWords, UNDEFINED } from "./display";
 import { FindingList } from "./FindingList";
@@ -54,6 +54,7 @@ import { OverTimeValues } from "./OverTimeValues";
 import { Answer, goalOf, Plans } from "./Plan";
 import { RepeatRuns } from "./RepeatRuns";
 import { RoutesFound } from "./RoutesFound";
+import { rangeEnds, SearchFurther } from "./RunAgain";
 import { RunNews } from "./RunNews";
 import { furtherFindings, headline, noFindings } from "./report";
 import { routePlanOf } from "./routes";
@@ -190,6 +191,9 @@ function LatestDone({
     />
   );
 }
+
+/** Most looks at a run's results compare it with no other, so the start does without it. */
+const COMPARISON = partOf(() => import("./CompareRuns").then((module) => module.CompareRuns));
 
 interface Loaded {
   run: Run;
@@ -348,6 +352,7 @@ function Shown({
   const stopped = partialText(summary);
   const warnings = warningsOf(summary);
   const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
+  const ends = useMemo(() => rangeEnds(findings), [findings]);
   const kind = kindOf(summary);
   const plan = useMemo(() => routePlanOf(summary), [summary]);
   const scenarios = useMemo(() => scenariosOf(summary), [summary]);
@@ -511,19 +516,24 @@ function Shown({
         </section>
       ) : null}
       <p className="headline-card">{headline(findings, summary)}</p>
+      {ends.length > 0 && run.experiment_id !== null && models === null ? (
+        <SearchFurther {...{ client, project, ends, onGo }} experiment={run.experiment_id} />
+      ) : null}
 
       {isComparing ? (
-        <CompareRuns
-          client={client}
-          project={project}
-          run={run}
-          body={body}
-          onClose={() => {
-            // The button is there again before the focus goes to it.
-            flushSync(() => setIsComparing(false));
-            compare.current?.focus();
+        <LoadedWhenShown
+          part={COMPARISON}
+          props={{
+            ...{ client, project, run, body },
+            onClose: () => {
+              // The button is there again before the focus goes to it.
+              flushSync(() => setIsComparing(false));
+              compare.current?.focus();
+            },
           }}
-        />
+        >
+          <p role="status">Opening the comparison…</p>
+        </LoadedWhenShown>
       ) : null}
 
       <WatchOut
