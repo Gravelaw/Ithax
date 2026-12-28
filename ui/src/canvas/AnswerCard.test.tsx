@@ -3,8 +3,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { STEP_TOO_LONG } from "../results/report";
+import { FakeService } from "../test/fakes";
 import { aRun, LINE_FINDINGS, lineSummary, optionsSummary, RID, STEP_WARNING } from "../test/runs";
-import { AnswerCard } from "./AnswerCard";
+import { AnswerCard, LastAnswerCard } from "./AnswerCard";
 import type { LastAnswer } from "./ModelAbout";
 
 function card(
@@ -96,5 +97,33 @@ describe("the answer card", () => {
   it("says that the model has changed since", () => {
     card({ model_changed: true });
     expect(screen.getByText(/^The model has changed since the run of/)).toBeVisible();
+  });
+});
+
+describe("the card of a plan and of the outline", () => {
+  it("asks for the run once the model is first checked, and then stays (issue 1107)", async () => {
+    const service = new FakeService()
+      .answer("GET /v1/projects/p1/runs", [aRun()])
+      .answer(`GET /v1/runs/${RID}/summary`, {
+        summary: lineSummary(),
+        findings: LINE_FINDINGS,
+        issues: [],
+      });
+    const client = service.client();
+    const drawn = (checking: boolean) => (
+      <LastAnswerCard
+        {...{ client, checking }}
+        projectId="p1"
+        revision={1}
+        onGo={vi.fn()}
+        region="plan"
+      />
+    );
+    const { rerender } = render(drawn(true));
+    expect(service.requests).toEqual([]);
+    rerender(drawn(false));
+    expect(await screen.findByRole("button", { name: "See all results" })).toBeVisible();
+    rerender(drawn(true));
+    expect(screen.getByRole("button", { name: "See all results" })).toBeVisible();
   });
 });

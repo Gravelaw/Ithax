@@ -246,6 +246,7 @@ export function OutlineScreen({
           </div>
           <LastAnswerCard
             client={client}
+            checking={state.checking}
             projectId={project.id}
             revision={state.revision}
             onGo={onGo}
