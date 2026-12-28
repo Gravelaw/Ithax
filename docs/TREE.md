@@ -143,7 +143,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (0 open, 2 closed)
         - [x] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
         - [x] #1056 M21a: Stabilisation (fix-only)
-    - **M21b Editing indexed models, and the review follow-ups** (open; 10 open, 0 closed issues)
+    - **M21b Editing indexed models, and the review follow-ups** (open; 11 open, 0 closed issues)
       - Decisions and change requests (1 open, 0 closed)
         - [ ] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
       - Features (5 open, 0 closed)
@@ -152,9 +152,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #507 M21 follow-up: show a rename combined with another edit of the same block as a rename
         - [ ] #508 M21 follow-up: show a parameter's rename in the review as one change
         - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
-      - Fixes and bugs (2 open, 0 closed)
+      - Fixes and bugs (3 open, 0 closed)
         - [ ] #888 Data: the preview of an imported file is gone after a visit to another screen
         - [ ] #1117 Opening hours in fractions of a second can turn away an item due at opening
+        - [ ] #1120 Saving an edit just after a large plan opens waits for the last run's answer
       - Other (2 open, 0 closed)
         - [ ] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [ ] #873 Undo and Redo may round a whole number beyond 2^53 in the model
