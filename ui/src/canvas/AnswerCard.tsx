@@ -12,7 +12,7 @@ import type { Route } from "../app/router";
 import { whenText } from "../results/display";
 import { headline } from "../results/report";
 import { warningsOf } from "../results/summary";
-import { type LastAnswer, useLastDone } from "./ModelAbout";
+import { type LastAnswer as Answered, useLastDone } from "./ModelAbout";
 
 /** What comes before a run's answer: its warnings (issue 1017), and that it is a preview. */
 export function RunWarnings({ body }: { body: SummaryBody }) {
@@ -49,7 +49,7 @@ export function AnswerCard({
   onGo,
   region,
 }: {
-  answer: LastAnswer;
+  answer: Answered;
   options: readonly string[];
   option: string;
   /** Whether the drawing shows the numbers of an option on its items. */
@@ -115,20 +115,24 @@ export function AnswerCard({
   );
 }
 
-/** The card of a view that shows none of the run's numbers itself: a plan's and the outline's. */
-export function LastAnswerCard({
-  client,
-  projectId,
-  revision,
-  onGo,
-  region,
-}: {
+interface LastAnswerProps {
   client: ApiClient;
   projectId: string;
   revision: number | undefined;
   onGo: (route: Route) => void;
   region: string;
-}) {
+}
+
+/** The card of a view that shows none of the run's numbers itself: a plan's and the outline's.
+ * It asks for the run once the model is first checked, as the service does one thing at a time
+ * and a large plan's answer takes it as long as the check does (issue 1107). */
+export function LastAnswerCard({ checking, ...props }: LastAnswerProps & { checking: boolean }) {
+  const [isChecked, setIsChecked] = useState(!checking);
+  if (!isChecked && !checking) setIsChecked(true);
+  return isChecked ? <LastAnswer {...props} /> : null;
+}
+
+function LastAnswer({ client, projectId, revision, onGo, region }: LastAnswerProps) {
   const { answer } = useLastDone(client, projectId, revision);
   const [isShown, setIsShown] = useState(true);
   if (answer === null || answer === "none") return null;
