@@ -129,7 +129,7 @@ def events(
     monkeypatch.setattr(
         state_of(client).events,
         "model_written",
-        lambda pid, revision, who: published.append((pid, revision, who)),
+        lambda pid, revision, who, *_renames: published.append((pid, revision, who)),
     )
     return published
 
