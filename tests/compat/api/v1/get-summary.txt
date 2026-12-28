@@ -31,6 +31,10 @@ $.findings[].scenario string
 $.findings[].severity string
 $.findings[].text string
 $.issues array
+$.made_by object
+$.made_by.code_sha256 string
+$.made_by.product_version string
+$.made_by.this_build boolean
 $.model_changed boolean
 $.summary object
 $.summary.confidence number

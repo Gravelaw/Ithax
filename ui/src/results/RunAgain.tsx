@@ -75,6 +75,39 @@ function InModel({
   return children({ state, session, model, found });
 }
 
+/** Run the model as it is now, for a run that another build made (issue 1137); `experiment` is
+ * `null` for a model that has none. A chain runs whole, for the run of a member too. */
+export function RunAsNow({
+  experiment,
+  ...place
+}: Omit<Place, "experiment"> & { experiment: string | null }) {
+  const { client, project, onGo } = place;
+  const { settings } = useSettings();
+  const [state, session] = useSession(client, project.id, undoSteps(settings));
+  const { model } = state;
+  if (session === null || model === null) return null;
+  const { noExperiments, hasTarget, words } = notationOf(model.domain);
+  const isWhole = experiment === null || noExperiments !== null;
+  if (!isWhole) {
+    return (
+      <InModel {...place} experiment={experiment}>
+        {(opened) => (
+          <ChangeAndRun
+            {...{ ...place, ...opened, experiment }}
+            name="Run it again"
+            change={null}
+          />
+        )}
+      </InModel>
+    );
+  }
+  // What takes no target is made of models that run one after another.
+  const name = hasTarget ? "Run it again" : `Run the whole ${words} again`;
+  return (
+    <ChangeAndRun {...{ project, onGo, state, session, name }} experiment={null} change={null} />
+  );
+}
+
 /** Run again with `count` repeat runs, those that the finding asks for. */
 export function RunAgain({ count, ...place }: Place & { count: number }) {
   return (
@@ -191,8 +224,9 @@ function ChangeAndRun({
   name,
   change,
   children,
-}: Omit<Place, "client"> &
+}: Omit<Place, "client" | "experiment"> &
   Pick<Opened, "state" | "session"> & {
+    experiment: string | null;
     name: string;
     /** `null` where the model asks for it already. */
     change: Change | null;

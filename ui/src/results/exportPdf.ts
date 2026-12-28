@@ -8,6 +8,7 @@ import type { Run, SummaryBody, TableRow } from "../api/types";
 import { pictureOf } from "../charts/picture";
 import { timeseriesMetrics } from "./charts";
 import { metricWords, planNumber, UNDEFINED } from "./display";
+import { otherBuildText } from "./madeBy";
 import { unitsOf } from "./measureUnits";
 import { goalOf } from "./Plan";
 import { type Block, makePdf, type Picture, TEXT_WIDTH } from "./pdf";
@@ -86,7 +87,9 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
     missing("The repeat runs could not be read, so their chart is not");
   }
   for (const chart of others) if (chart !== undefined) rest.push(...(await drawn(chart)));
+  const otherBuild = otherBuildText(body);
   const blocks = reportBlocks(summary, findings, issues, [
+    ...(otherBuild === null ? [] : [{ text: otherBuild, size: 11, before: 4 }]),
     ...mainNumbers(body),
     { text: "What was modelled", size: 14, bold: true, before: 12, keep: true },
     { rows: modelledRows(ran), boxed: true, before: 4 },

@@ -959,10 +959,10 @@ GET_RESULTS = ToolSpec(
     summary=(
         "Read a finished run's results (GET /v1/runs/{run_id}/summary, and GET "
         "/v1/runs/{run_id}/tables/{name} for each name in tables). Returns {summary, findings, "
-        "issues, model_changed, tables}. In summary, scenarios.<scenario>.metrics maps each "
-        "metric, such as 'weld.wait.mean' or 'weld.utilization', to {mean, half_width, unit, n}, "
-        "in SI units (times in seconds, rates per second): mean plus or minus half_width is the "
-        "confidence interval at summary.confidence over n replications, by the Student t "
+        "issues, model_changed, made_by, tables}. In summary, scenarios.<scenario>.metrics maps "
+        "each metric, such as 'weld.wait.mean' or 'weld.utilization', to {mean, half_width, unit, "
+        "n}, in SI units (times in seconds, rates per second): mean plus or minus half_width is "
+        "the confidence interval at summary.confidence over n replications, by the Student t "
         "quantile. A plain run has the one scenario 'default'. A search run adds summary.search "
         "(status, the best values in best.set, the objective before and after, and separated: "
         "true when the best is told apart from the next best), and its metrics are the best "
@@ -985,11 +985,13 @@ GET_RESULTS = ToolSpec(
         "scenario are null when it is not about one; text is ready to show the user; evidence "
         "holds its summary values, in SI units. The user can change the rules' limits in the "
         "settings; issues lists a W220 warning for each one that could not be used. "
-        "model_changed: the model differs now from the one that ran (null: unknown). tables is "
-        "optional and long: 'replications' gives one row per scenario, replication and metric, "
-        "'timeseries' the sampled values over time; ask for one only when the summary is not "
-        "enough. A stopped run with partial has results of its finished replications only: say "
-        "so. Any other run that is not done is refused with E188, an unknown table with E185."
+        "model_changed: the model differs now from the one that ran (null: unknown). made_by: "
+        "with this_build false another build of Ithax made the run and may count differently: say "
+        "so, and offer to run it again. tables is optional and long: 'replications' gives one row "
+        "per scenario, replication and metric, 'timeseries' the sampled values over time; ask for "
+        "one only when the summary is not enough. A stopped run with partial has results of its "
+        "finished replications only: say so. Any other run that is not done is refused with E188, "
+        "an unknown table with E185."
     ),
     inputs=(
         _RUN_ID,

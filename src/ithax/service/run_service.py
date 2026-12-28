@@ -100,6 +100,7 @@ from ithax.service.events import Event, ProjectEvents
 from ithax.service.finding_settings import read_finding_settings
 from ithax.service.folder_checks import ANSWERED_S, LIMIT_S, FolderSilent
 from ithax.service.lifetime import Lifetime
+from ithax.service.made_by import made_by
 from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry, silent
@@ -995,11 +996,12 @@ class RunService:
         return None if found is None else KeyMeasure(*found)
 
     def summary(self, rid: str, *, values: bool = True) -> dict[str, Any]:
-        """``{summary, findings, issues, model_changed}`` of run ``rid``: ``summary.json``, the
-        findings of ``ithax.findings`` for it and the model that ran, at the thresholds of
-        ``settings.json`` read now, the W220 issues of reading them (AKS-135), and whether the
-        project's model has changed since (``ithax.service.model_changed``; #592). Without
-        ``values`` it holds none of a plan's decisions and limits (#1120)."""
+        """``{summary, findings, issues, model_changed, made_by}`` of run ``rid``:
+        ``summary.json``, the findings of ``ithax.findings`` for it and the model that ran, at
+        the thresholds of ``settings.json`` read now, the W220 issues of reading them (AKS-135),
+        whether the project's model has changed since (``ithax.service.model_changed``; #592),
+        and which build made it (``ithax.service.made_by``; #1137). Without ``values`` it holds
+        none of a plan's decisions and limits (#1120)."""
         folder, manifest = self._done(rid)
         settings = read_finding_settings(self.config_dir)
         summary, findings = self._recent.of(
@@ -1023,6 +1025,7 @@ class RunService:
             "model_changed": model_changed(
                 folder, folder.parent.parent, manifest.get("experiment_id")
             ),
+            "made_by": made_by(manifest),
         }
 
     def _found(

@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
 import type { Project, Run, Summary, SummaryBody } from "../api/types";
+import type { Route } from "../app/router";
 import { counted, plural } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { TableBox } from "../components/TableBox";
@@ -13,6 +14,7 @@ import { hasResults } from "../monitor/RunMonitor";
 import { runNames, sizeText } from "../monitor/runNames";
 import { confidenceText, planNumber, quantity, UNDEFINED } from "./display";
 import { Value } from "./KeyNumbers";
+import { unlikeBuildsText } from "./madeBy";
 import { type PagedColumn, PagedTable } from "./PagedTable";
 import { findingText, KEY_MEASURES } from "./report";
 import {
@@ -53,12 +55,14 @@ export function CompareRuns({
   project,
   run,
   body,
+  onGo,
   onClose,
 }: {
   client: ApiClient;
   project: Project;
   run: Run;
   body: SummaryBody;
+  onGo: (route: Route) => void;
   onClose: () => void;
 }) {
   const [read, setRead] = useState<ApiResult<Project[]> | null>(null);
@@ -180,13 +184,24 @@ export function CompareRuns({
             "This run",
             pid === project.id ? nameOf(picked) : `${where?.name ?? pid}, ${nameOf(picked)}`,
           ]}
+          onOther={() => onGo({ screen: "results", projectId: pid, runId: rid })}
         />
       )}
     </section>
   );
 }
 
-function Pair({ shown, other, names }: { shown: Results; other: Results; names: Names }) {
+function Pair({
+  shown,
+  other,
+  names,
+  onOther,
+}: {
+  shown: SummaryBody;
+  other: SummaryBody;
+  names: Names;
+  onOther: () => void;
+}) {
   const plan = isPlan(shown.summary);
   const isAnswer = [shown, other].map(({ summary }) => kindOf(summary) === "answer");
   if (isAnswer[0] !== isAnswer[1]) {
@@ -197,11 +212,22 @@ function Pair({ shown, other, names }: { shown: Results; other: Results; names: 
   }
   const warnings = warningsOf(other.summary);
   const stopped = partialText(other.summary);
+  const builds = unlikeBuildsText(shown, other);
   // What Results says as a finding, and not as a warning.
   const growing = other.findings.filter(({ rule }) => rule === "unstable");
   const hasOptions = scenariosOf(other.summary).length > 1;
   return (
     <>
+      {builds === null ? null : (
+        <div className="notice">
+          <p>{builds}</p>
+          {other.made_by?.this_build === false ? (
+            <button type="button" className="link" onClick={onOther}>
+              Open {names[1]} to run it again
+            </button>
+          ) : null}
+        </div>
+      )}
       {stopped === null ? null : (
         <p className="notice">
           Of {names[1]}: {stopped}

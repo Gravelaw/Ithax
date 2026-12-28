@@ -653,9 +653,10 @@ def test_the_summary_is_summary_json_with_its_findings_and_issues(
     response = client.get(f"/v1/runs/{done_run}/summary")
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"summary", "findings", "issues", "model_changed"}
+    assert set(body) == {"summary", "findings", "issues", "model_changed", "made_by"}
     assert [item["rule"] for item in body["findings"]] == ["answer"]
     assert body["issues"] == []
+    assert body["made_by"]["this_build"] is True
     assert body["summary"]["experiment"] == "base"
     assert body["summary"]["scenarios"]["default"]["metrics"]["till.wait.mean"]["n"] == 1
 
