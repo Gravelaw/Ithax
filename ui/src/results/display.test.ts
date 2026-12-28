@@ -25,6 +25,7 @@ import {
   valueText,
   whenText,
 } from "./display";
+import { siValue } from "./RunAgain";
 
 describe("display units", () => {
   it.each([
@@ -272,6 +273,13 @@ it.each([
 ])("a time of day typed as %s is %s in the file, shown as %s", (typed, written, text) => {
   expect(dayTimeValue(typed)).toBe(written);
   expect(dayTimeText(written)).toBe(text);
+});
+
+describe("siValue", () => {
+  it("reads a bound of a parameter as the model file writes it", () => {
+    const cases = [5, "2 h", "30 1/h", "1.5 1/min", "2 kg", undefined];
+    expect(cases.map(siValue)).toEqual([5, 7200, 30 / 3600, 1.5 / 60, null, null]);
+  });
 });
 
 describe("clockValue", () => {

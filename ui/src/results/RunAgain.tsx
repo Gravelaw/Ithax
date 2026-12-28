@@ -21,6 +21,7 @@ import { experimentIn, setFieldPlan } from "../experiment/experiment";
 import { RunLength } from "../experiment/RunCount";
 import { fields } from "../experiment/runCount";
 import { useSettings } from "../settings/SettingsContext";
+import { timeSeconds } from "./display";
 import { parameterValue, trialValueText } from "./TrialsTable";
 
 /** What an experiment without `replications` runs (spec 1 "Experiments"). */
@@ -119,25 +120,30 @@ export interface RangeEnd {
   next: number;
 }
 
-/** The ends of ranges that a run's searches ended at, each once, at the furthest to try. */
+/** The ends of ranges that a run's search ended at. Of several options' searches, those of the
+ * first that has no answer, which the headline names, else of the first: the service has checked
+ * that the model may have each option's ends together, not all of them. */
 export function rangeEnds(findings: readonly Finding[]): RangeEnd[] {
-  const ends = new Map<string, RangeEnd>();
-  for (const { rule, evidence } of findings) {
-    if (rule !== "optimization_result" || !Array.isArray(evidence.at_end)) continue;
-    for (const item of evidence.at_end as RangeEnd[]) {
-      const key = `${item.end} ${item.parameter}`;
-      const held = ends.get(key);
-      const further = held === undefined || (item.end === "max") === item.next > held.next;
-      if (further) ends.set(key, item);
-    }
-  }
-  return [...ends.values()];
+  const ended = findings.filter(
+    ({ rule, evidence }) => rule === "optimization_result" && Array.isArray(evidence.at_end),
+  );
+  const found = ended.find(({ evidence }) => Array.isArray(evidence.cannot_keep_up)) ?? ended[0];
+  return (found?.evidence.at_end as RangeEnd[] | undefined) ?? [];
+}
+
+/** A number, or a time or a rate as the model file writes it, in SI units; `null` for others. */
+export function siValue(value: unknown): number | null {
+  if (typeof value === "number") return value;
+  const rate = typeof value === "string" ? /^(.+) 1\/([a-z]+)$/.exec(value) : null;
+  if (rate === null) return timeSeconds(value);
+  const [every, count] = [timeSeconds(`1 ${rate[2]}`), Number(rate[1])];
+  return every === null || !Number.isFinite(count) ? null : count / every;
 }
 
 /** The bound to allow: the finding's, or the model's where it has been moved further since. */
 function boundOf(model: Model, { parameter, end, next }: RangeEnd): number {
-  const now = own(own(model.parameters, parameter), end);
-  if (typeof now !== "number") return next;
+  const now = siValue(own(own(model.parameters, parameter), end));
+  if (now === null) return next;
   return end === "max" ? Math.max(now, next) : Math.min(now, next);
 }
 

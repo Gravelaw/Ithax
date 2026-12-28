@@ -14,6 +14,7 @@ import json
 import threading
 from collections.abc import Mapping
 from dataclasses import replace
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, cast
@@ -938,8 +939,8 @@ def test_a_search_whose_best_cannot_keep_up_is_no_answer() -> None:
     found = search_finding(run[0], run)
     assert found.severity == "warning"
     assert found.text == (
-        "No setting tried is an answer. Even with the best of them, tills = 5, till cannot keep "
-        "up and its queue keeps growing, so the numbers depend on how long the run is. tills = 5 "
+        "The best setting tried, tills = 5, is no answer: till cannot keep up and its "
+        "queue keeps growing, so the numbers depend on how long the run is. tills = 5 "
         "is the highest allowed in this search (1 to 5), and a higher one may be better."
     )
     assert found.evidence["cannot_keep_up"] == ["till"]
@@ -955,7 +956,7 @@ def test_a_search_whose_best_cannot_keep_up_within_its_range_names_no_end() -> N
     run = read_run("search_range_too_small", wider)
     found = search_finding(run[0], run)
     assert "at_end" not in found.evidence
-    assert found.text.endswith("Change something else, or let the search change more.")
+    assert found.text.endswith("or set a limit that rules such settings out.")
 
 
 @pytest.mark.parametrize(
@@ -999,6 +1000,75 @@ def test_a_share_at_1_and_a_time_at_0_have_nothing_beyond() -> None:
         tills = replace(model.parameters["tills"], type="number", min=low, max=high)
         changed = replace(model, parameters={"tills": tills})
         assert "at_end" not in search_finding(summary, (summary, changed)).evidence
+
+
+def test_an_end_the_model_may_not_go_past_is_not_named() -> None:
+    """The button would make a model that does not run, or a number that no file can hold."""
+    summary, model = read_run("optimization_result_fires")
+
+    def named(kind: Any, low: float, high: float, model: Model = model) -> bool:
+        for each in (summary["search"]["best"], *summary["search"]["candidates"]):
+            each["set"] = {"tills": high}
+        tills = replace(model.parameters["tills"], type=kind, value=high, min=low, max=high)
+        changed = replace(model, parameters={"tills": tills})
+        return "at_end" in search_finding(summary, (summary, changed)).evidence
+
+    assert named("integer", 1, 3)
+    assert not named("integer", 1, 10**308)
+    assert not named("number", 1.0, 1.7e308)
+    assert not named("number", -1.7e308, 1.7e308)
+
+
+def test_an_end_that_would_make_the_model_wrong_is_not_named() -> None:
+    """A usual service time of 9 min is above the longest one, 5 min (E160)."""
+
+    def usual(document: dict[str, Any], longest: object) -> None:
+        bounds = {"value": "4 min", "min": "1 min", "max": "4 min"}
+        document["parameters"]["usual"] = {"type": "quantity", **bounds}
+        [till] = [item for item in document["components"] if item["id"] == "till"]
+        spread = {"dist": "triangular", "min": "0 min", "mode": {"$param": "usual"}}
+        till["params"]["service"] = {**spread, "max": longest}
+
+    for longest, ends in (("5 min", []), ("8 min", ["usual"])):
+        summary, model = read_run("optimization_result_fires", partial(usual, longest=longest))
+        for each in (summary["search"]["best"], *summary["search"]["candidates"]):
+            each["set"] = {"tills": 2, "usual": 240.0}
+        at_end = search_finding(summary, (summary, model)).evidence.get("at_end", [])
+        assert [item["parameter"] for item in cast(list[dict[str, Any]], at_end)] == ends
+
+
+def test_two_ends_that_would_make_the_model_wrong_together_are_not_both_named() -> None:
+    """A usual time of up to 7 min and a longest one from 4 min on: each holds alone (E160)."""
+
+    def linked(document: dict[str, Any]) -> None:
+        for name, low, high in (("usual", "1 min", "4 min"), ("longest", "8 min", "12 min")):
+            bounds = {"value": high, "min": low, "max": high}
+            document["parameters"][name] = {"type": "quantity", **bounds}
+        [till] = [item for item in document["components"] if item["id"] == "till"]
+        spread = {"dist": "triangular", "min": "0 min", "mode": {"$param": "usual"}}
+        till["params"]["service"] = {**spread, "max": {"$param": "longest"}}
+
+    summary, model = read_run("optimization_result_fires", linked)
+    for each in (summary["search"]["best"], *summary["search"]["candidates"]):
+        each["set"] = {"tills": 2, "usual": 240.0, "longest": 480.0}
+    [named] = cast(
+        list[dict[str, Any]], search_finding(summary, (summary, model)).evidence["at_end"]
+    )
+    assert (named["parameter"], named["next"]) == ("usual", 420.0)
+
+
+def test_a_front_keeps_its_text_where_its_first_setting_cannot_keep_up() -> None:
+    summary, model = read_run("search_range_too_small")
+    best = summary["search"]["best"]["set"]
+    summary["search"]["front"] = [{"set": dict(best)}, {"set": {"tills": 4}}]
+    summary["search"]["front_basis"] = "Decided by the averages."
+    found = search_finding(summary, (summary, model))
+    assert "The trade-off front holds 2 settings" in found.text
+    assert found.text.endswith(
+        "With tills = 5 till cannot keep up, so the numbers of that setting depend on how long the "
+        "run is."
+    )
+    assert "cannot_keep_up" not in found.evidence
 
 
 def test_a_run_whose_numbers_depend_on_its_step_has_no_other_finding() -> None:

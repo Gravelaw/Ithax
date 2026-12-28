@@ -47,7 +47,7 @@ The rules, in spec 4's order (``RULES``):
   unable to keep up, the busiest of them, from ``idle_utilization`` on (#595).
 - ``optimization_result``: a search run's ``search`` block (spec 2 "Simulation-based
   optimization"), a mathematical optimization's solution or a routing model's plan. A search's
-  says that no setting tried is an answer when ``unstable`` fires with the best of them, and
+  says that its best setting is no answer when ``unstable`` fires with it, and
   names the end of a range that the best is at (#1134).
 - ``no_answer``: a run whose numbers depend on the length of its step (W212), and then nothing
   else: every other rule would state those numbers (#1135).
@@ -74,8 +74,9 @@ The readings of spec 4 these rules make are proposed defaults, owner to confirm
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import Any, Literal
 
@@ -104,7 +105,7 @@ from ithax.model.model import (
     TableRef,
 )
 from ithax.model.units import Quantity
-from ithax.model.validation import load_issues, ran_case, unsure_servers
+from ithax.model.validation import load_issues, meaning_pass, ran_case, unsure_servers
 from ithax.model.zero import goal_noise, noise_among
 from ithax.strict_json import is_finite_real, is_number
 
@@ -1122,10 +1123,44 @@ def _si(value: ParameterValue) -> float:
 #: the range: a search that samples hardly ever tries the end itself.
 _AT_END = 0.01
 
+#: The largest bound that has one beyond it: twice a whole number stays one that a float holds.
+_LARGEST = sys.float_info.max / 4
+
+
+#: The most ends checked one by one: each takes a check of the whole model.
+_MOST_ENDS = 10
+
+
+def _allowed(ends: list[dict[str, JsonValue]], model: Model) -> list[dict[str, JsonValue]]:
+    """Those of ``ends`` whose ``next`` bounds the model may have, all of them together: with no
+    error that it does not have already, as a chance above 1 gives."""
+
+    def errors(wider: Sequence[Mapping[str, Any]]) -> int:
+        parameters = dict(model.parameters)
+        for each in wider:
+            parameter = parameters[each["parameter"]]
+            bound, beyond = getattr(parameter, each["end"]), each["next"]
+            moved = replace(bound, magnitude=beyond) if isinstance(bound, Quantity) else beyond
+            changed: dict[str, Any] = {each["end"]: moved}
+            parameters[each["parameter"]] = replace(parameter, **changed)
+        found = meaning_pass(replace(model, parameters=parameters), None)
+        return sum(issue.severity == "error" for issue in found)
+
+    if not ends:
+        return []
+    had = errors([])
+    if errors(ends) <= had:
+        return ends
+    kept: list[dict[str, JsonValue]] = []
+    for each in ends[:_MOST_ENDS]:
+        if errors([*kept, each]) <= had:
+            kept.append(each)
+    return kept
+
 
 def _ends(best: Mapping[str, float], model: Model) -> list[dict[str, JsonValue]]:
-    """Each searched parameter whose best value is at an end of the range tried, where one
-    beyond it may exist (#1134), with that range and the bound to try ``next``, in SI units. Not
+    """Each searched parameter whose best value is at an end of the range tried, where the model
+    allows one beyond it (#1134), with that range and the bound to try ``next``, in SI units. Not
     one machine or fewer, nor 0 of what is no whole number, nor a share at 1."""
     found: list[dict[str, JsonValue]] = []
     for name, value in best.items():
@@ -1133,6 +1168,8 @@ def _ends(best: Mapping[str, float], model: Model) -> list[dict[str, JsonValue]]
         if parameter is None or parameter.min is None or parameter.max is None:
             continue
         low, high = _si(parameter.min), _si(parameter.max)
+        if not all(abs(bound) <= _LARGEST for bound in (low, high)):
+            continue
         is_whole = parameter.type == "integer"
         near = 0 if is_whole else _AT_END * (high - low)
         is_share = parameter.type == "number" and high == 1
@@ -1144,7 +1181,7 @@ def _ends(best: Mapping[str, float], model: Model) -> list[dict[str, JsonValue]]
         else:
             continue
         found.append({"parameter": name, "end": end, "min": low, "max": high, "next": beyond})
-    return found
+    return _allowed(found, model)
 
 
 def _ends_text(ends: Sequence[Mapping[str, Any]], model: Model) -> str:
@@ -1179,11 +1216,17 @@ def _tried_text(names: Iterable[str], model: Model) -> str:
 
 
 def _grows_text(settings: str, grows: Sequence[str], ends: Sequence[Mapping[str, Any]]) -> str:
-    """What a search says whose best setting leaves a queue that keeps growing: no answer."""
+    """What a search says whose best setting leaves a queue that keeps growing: no answer. Of the
+    other settings tried it says nothing: one may keep up and do worse by the objective."""
     queues = "its queue keeps" if len(grows) == 1 else "their queues keep"
-    more = "" if ends else " Change something else, or let the search change more."
+    more = (
+        ""
+        if ends
+        else " Change something else, let the search change more, or set a limit that rules such "
+        "settings out."
+    )
     return (
-        f"No setting tried is an answer. Even with the best of them, {settings}, "
+        f"The best setting tried, {settings}, is no answer: "
         f"{_listed(grows)} cannot keep up and {queues} growing, so the numbers depend on how "
         f"long the run is.{more}"
     )
@@ -1224,7 +1267,7 @@ def _search_result(
     ends = [] if is_front else _ends(best, model)  # a front holds the ends by its nature
     if ends:
         evidence["at_end"] = [*ends]
-    if grows:
+    if grows and not is_front:
         evidence["cannot_keep_up"] = list(grows)
         text = _grows_text(settings, grows, ends) + _ends_text(ends, model)
         return [Finding("optimization_result", "warning", None, scenario, text, evidence)]
@@ -1232,6 +1275,11 @@ def _search_result(
     text = _found_text(search, summary, model, units, is_limited=ruled_out != "")
     if is_front:
         text += _front_text(search, model)
+        if grows:
+            text += (
+                f" With {settings} {_listed(grows)} cannot keep up, so the numbers "
+                "of that setting depend on how long the run is."
+            )
         evidence["front"] = [dict(point["set"]) for point in search["front"]]
     else:
         runner_up = _runner_up_text(search, best, summary, model)

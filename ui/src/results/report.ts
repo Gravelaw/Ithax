@@ -131,8 +131,14 @@ function leading(
 ): { text: string; said: readonly Finding[] } {
   if (summary !== undefined && dependsOnStep(summary)) return { text: STEP_TOO_LONG, said: [] };
   // A search whose best setting leaves a queue that keeps growing has no answer to compare.
-  const grows = findings.find(({ evidence }) => Array.isArray(evidence.cannot_keep_up));
-  if (grows !== undefined) return { text: grows.text, said: [grows] };
+  const grows = findings.filter(({ evidence }) => Array.isArray(evidence.cannot_keep_up));
+  if (grows.length > 0) {
+    const isOne = findings.filter(({ rule }) => rule === "optimization_result").length === 1;
+    const text = grows
+      .map((each) => (isOne ? each.text : `In option ${each.scenario}: ${each.text}`))
+      .join(" ");
+    return { text, said: grows };
+  }
   const compared = summary === undefined ? null : comparison(summary, findings);
   if (compared !== null) {
     const cause = findings.find((finding) => compared.includes(becauseOf(finding)));
