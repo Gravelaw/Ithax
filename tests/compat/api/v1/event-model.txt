@@ -1,0 +1,9 @@
+$ object
+$.client string
+$.renames array
+$.renames[] object
+$.renames[].from string
+$.renames[].kind string
+$.renames[].to string
+$.revision number
+$.type string
