@@ -116,12 +116,10 @@ class FolderChecks:
                 return silent | set(waiting)  # no thread to be had, so none has answered
             with self._lock:
                 begun = dict(asked)
+            # Read before ``silent``, which the asking thread settles first.
+            over = {each for each, question in begun.items() if question.answered.is_set()}
             silent |= {each for each in waiting if each in begun and begun[each].silent}
-            waiting = [
-                each
-                for each in waiting
-                if each not in silent and not (each in begun and begun[each].answered.is_set())
-            ]
+            waiting = [each for each in waiting if each not in silent | over]
             first = next((begun[each] for each in waiting if each in begun), None)
             if waiting:
                 (first.answered if first else threading.Event()).wait(_MOMENT_S)
