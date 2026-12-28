@@ -306,13 +306,19 @@ class _MemberTarget:
 _OF_EACH_PART = ("variables", "constraints", "tight")
 
 
-def _without(held: Mapping[str, Any], keys: Sequence[str]) -> dict[str, Any]:
-    """``held`` with the lists and objects at ``keys`` empty: its fields stay, as a reader of
+def _without_values(held: Mapping[str, Any]) -> dict[str, Any]:
+    """``held``, a plan's summary or its finding's evidence, with what it holds for each
+    decision and limit empty, in each plan of a trade-off too. Its fields stay, as a reader of
     ``/v1`` may count on them."""
-    return {
-        name: type(value)() if name in keys and isinstance(value, dict | list) else value
+    short = {
+        name: type(value)() if name in _OF_EACH_PART and isinstance(value, dict | list) else value
         for name, value in held.items()
     }
+    if isinstance(trade_off := short.get("trade_off"), dict):
+        short["trade_off"] = _without_values(trade_off)
+    if isinstance(front := short.get("front"), list):
+        short["front"] = [_without_values(at) if isinstance(at, dict) else at for at in front]
+    return short
 
 
 class RunService:
@@ -878,9 +884,9 @@ class RunService:
             make=lambda: self._found(rid, folder, manifest, settings.thresholds),
         )
         if not values:
-            summary = _without(summary, _OF_EACH_PART)
+            summary = _without_values(summary)
             findings = [
-                {**item, "evidence": _without(item["evidence"], _OF_EACH_PART)}
+                {**item, "evidence": _without_values(item["evidence"])}
                 if item["rule"] == "optimization_result"
                 else item
                 for item in findings

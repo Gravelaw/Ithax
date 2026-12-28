@@ -314,6 +314,21 @@ def test_the_summary_of_a_plan_without_its_values(client: TestClient) -> None:
     assert client.get(f"/v1/runs/{rid}/summary", params={"values": "x"}).status_code == 400
 
 
+def test_the_summary_of_a_trade_off_without_its_values(client: TestClient) -> None:
+    model: Json = json.loads((ROOT / "benchmarks" / "trade_off" / "model.json").read_text())
+    pid = project(client, model, domain="optimization")
+    rid = client.post(f"/v1/projects/{pid}/runs").json()["run_id"]
+    wait_state(client, rid, *FINAL)
+    whole = client.get(f"/v1/runs/{rid}/summary").json()["summary"]["trade_off"]
+    query = {"values": "false"}
+    short = client.get(f"/v1/runs/{rid}/summary", params=query).json()["summary"]["trade_off"]
+    assert whole["front"][0]["variables"]
+    whole["constraints"] = type(whole["constraints"])()
+    for plan in whole["front"]:
+        plan["variables"] = type(plan["variables"])()
+    assert short == whole
+
+
 def test_an_experiment_id_for_an_optimization_model_is_400(client: TestClient) -> None:
     pid = project(client, product_mix(), domain="optimization")
     response = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
