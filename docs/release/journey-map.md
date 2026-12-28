@@ -101,8 +101,8 @@ pass; 2, 6, 18, 24 and 34 pass in part; 1, 3, 12, 19, 20, 21, 22 and 23 fail. Wh
 3 on #1029, 12 on #824, 19 on #1017, #1023 and #1035, 20 on #824 and #1029, 21 on #825, 23 on #822 and #826. 22 stops at
 the fitted life, because no calculator gives a replacement age.
 M21c has since closed #595, #822, #824, #825, #826 and #1035, and M23f #1017 and #1023; M21b lets an indexed plan
-be edited (15 and 17). None of these journeys has been walked again since. Four milestones have closed since that walk
-(M35, M33, M21c and M21b), so a round is due: the beta checkpoint's (#556) comes next.
+be edited (15 and 17). None of these journeys has been walked again since. Six milestones have closed since that walk
+(M23f, M21a, M35, M33, M21c and M21b), so a round is overdue: the beta checkpoint's (#556) comes next.
 
 Journeys 11 to 17 need data that is not in the repository. Their models and sources are in the
 project's files (`dataset-trials/`), because the textbook problems' terms are not cleared. A

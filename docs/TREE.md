@@ -462,9 +462,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
     - **M41 Pipe networks** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
         - [ ] #910 M41: Pipe networks (parent)
-    - **M42 Controllers and their settings** (open; 2 open, 0 closed issues)
-      - Features (2 open, 0 closed)
+    - **M42 Controllers and their settings** (open; 3 open, 0 closed issues)
+      - Features (3 open, 0 closed)
         - [ ] #911 M42: Controllers and their settings (parent)
+        - [ ] #933 Physical models: signals, a simple controller and events
         - [ ] #933 Physical models: signals, a simple controller and events
     - **M43 Energy systems** (open; 1 open, 0 closed issues)
       - Features (1 open, 0 closed)
