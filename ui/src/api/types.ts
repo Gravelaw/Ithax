@@ -517,6 +517,8 @@ export interface Run {
    * with. `null` once the run has ended and for a chain, whose members each have it; absent from
    * a service older than issue 799. */
   time_limit_s?: number | null;
+  /** What the user wrote about the run (issue 1144); absent from an older service. */
+  note?: string | null;
 }
 
 /** One member of a chain run: an ordinary run of the project, `run_id` `null` until made. */
@@ -603,6 +605,16 @@ export interface SummaryBody {
   /** Whether the project's model is no longer the one that ran (issue 592); `null` where it cannot
    * be told, absent from an older service. */
   model_changed?: boolean | null;
+  /** The build of Ithax that made the run (issue 1137), absent from an older service. */
+  made_by?: MadeBy;
+}
+
+/** What a run's manifest records of the code that made it, `null` where it records none. */
+export interface MadeBy {
+  product_version: string | null;
+  code_sha256: string | null;
+  /** Whether that code is the running service's. */
+  this_build: boolean;
 }
 
 /**

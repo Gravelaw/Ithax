@@ -49,13 +49,15 @@ import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOptio
 import { metricWords, UNDEFINED } from "./display";
 import { FindingList } from "./FindingList";
 import { KeyNumbers } from "./KeyNumbers";
+import { otherBuildText } from "./madeBy";
 import { type Units, unitsOf } from "./measureUnits";
 import { OverTimeValues } from "./OverTimeValues";
 import { Answer, goalOf, Plans } from "./Plan";
 import { RepeatRuns } from "./RepeatRuns";
 import { RoutesFound } from "./RoutesFound";
-import { rangeEnds, SearchFurther } from "./RunAgain";
+import { RunAsNow, rangeEnds, SearchFurther } from "./RunAgain";
 import { RunNews } from "./RunNews";
+import { RunNote } from "./RunNote";
 import { furtherFindings, headline, noFindings } from "./report";
 import { routePlanOf } from "./routes";
 import { ShowAsTable } from "./ShowAsTable";
@@ -197,6 +199,8 @@ const COMPARISON = partOf(() => import("./CompareRuns").then((module) => module.
 
 interface Loaded {
   run: Run;
+  /** The note of the run opened, which may be a chain; absent from an older service. */
+  note: string | null | undefined;
   body: SummaryBody;
   /** The model's revision when the summary was asked for, `null` if it was not known. */
   readAt: number | null;
@@ -259,6 +263,7 @@ function RunResults({
       }
       setLoaded({
         run: shown.data,
+        note: run.data.note,
         body: summary.data,
         models: run.data.chain?.members ?? null,
         readAt,
@@ -350,6 +355,8 @@ function Shown({
   const tables = useMemo(() => withNamedRows(client, summary), [client, summary]);
   const replaced = replacedText(summary);
   const stopped = partialText(summary);
+  const otherBuild = otherBuildText(body);
+  const [note, setNote] = useState(loaded.note);
   const warnings = warningsOf(summary);
   const further = useMemo(() => furtherFindings(summary, findings), [summary, findings]);
   const ends = useMemo(() => rangeEnds(findings), [findings]);
@@ -403,7 +410,7 @@ function Shown({
       const { resultsPdf } = await import("./exportPdf");
       const isColourBlindSafe = settings.interface.colour_blind_charts;
       const result = await resultsPdf({
-        ...{ client: tables, run, body, isColourBlindSafe },
+        ...{ client: tables, run, note, body, isColourBlindSafe },
         repeats: reading.current,
       });
       if (result.kind === "ok") {
@@ -508,6 +515,15 @@ function Shown({
         isModelChanged={body.model_changed === true}
         onGo={onGo}
       />
+      {otherBuild !== null ? (
+        <section className="problem caution" aria-label="Made by another build">
+          <p>{otherBuild}</p>
+          <RunAsNow
+            {...{ client, project, onGo }}
+            experiment={models === null ? run.experiment_id : null}
+          />
+        </section>
+      ) : null}
       {models !== null ? <ChainNote models={models} summary={summary} /> : null}
       {stopped !== null ? <p className="notice">{stopped}</p> : null}
       {warnings.length > 0 ? (
@@ -516,6 +532,9 @@ function Shown({
         </section>
       ) : null}
       <p className="headline-card">{headline(findings, summary)}</p>
+      {note === undefined ? null : (
+        <RunNote client={client} rid={opened} note={note} onKept={setNote} />
+      )}
       {ends.length > 0 && run.experiment_id !== null && models === null ? (
         <SearchFurther {...{ client, project, ends, onGo }} experiment={run.experiment_id} />
       ) : null}
@@ -524,7 +543,7 @@ function Shown({
         <LoadedWhenShown
           part={COMPARISON}
           props={{
-            ...{ client, project, run, body },
+            ...{ client, project, run, body, onGo },
             onClose: () => {
               // The button is there again before the focus goes to it.
               flushSync(() => setIsComparing(false));

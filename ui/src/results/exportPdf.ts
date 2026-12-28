@@ -8,6 +8,7 @@ import type { Run, SummaryBody, TableRow } from "../api/types";
 import { pictureOf } from "../charts/picture";
 import { timeseriesMetrics } from "./charts";
 import { metricWords, planNumber, UNDEFINED } from "./display";
+import { otherBuildText } from "./madeBy";
 import { unitsOf } from "./measureUnits";
 import { goalOf } from "./Plan";
 import { type Block, makePdf, type Picture, TEXT_WIDTH } from "./pdf";
@@ -38,6 +39,8 @@ import {
 export interface Report {
   client: ApiClient;
   run: Run;
+  /** What the user wrote about the run. */
+  note?: string | null | undefined;
   body: SummaryBody;
   /** The reading of the run's `replications`, which the report waits for; `null` for a plan. */
   repeats: Promise<ApiResult<TableRow[]>> | null;
@@ -45,7 +48,7 @@ export interface Report {
 }
 
 export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>> {
-  const { client, run, body, repeats, isColourBlindSafe } = report;
+  const { client, run, note, body, repeats, isColourBlindSafe } = report;
   const { summary, findings, issues } = body;
   const [faces, answer, read] = await Promise.all([
     reportFaces().catch(() => null),
@@ -86,7 +89,10 @@ export async function resultsPdf(report: Report): Promise<ApiResult<Uint8Array>>
     missing("The repeat runs could not be read, so their chart is not");
   }
   for (const chart of others) if (chart !== undefined) rest.push(...(await drawn(chart)));
+  const otherBuild = otherBuildText(body);
   const blocks = reportBlocks(summary, findings, issues, [
+    ...(note ? [{ text: `Note: ${note}`, size: 11, before: 4 }] : []),
+    ...(otherBuild === null ? [] : [{ text: otherBuild, size: 11, before: 4 }]),
     ...mainNumbers(body),
     { text: "What was modelled", size: 14, bold: true, before: 12, keep: true },
     { rows: modelledRows(ran), boxed: true, before: 4 },

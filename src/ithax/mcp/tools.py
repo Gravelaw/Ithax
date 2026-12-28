@@ -918,7 +918,7 @@ GET_RUN_STATUS = ToolSpec(
     summary=(
         "Read a run's state and progress (GET /v1/runs/{run_id}). Returns {run_id, "
         "project_id, experiment_id, engine, target, state, fraction, message, created, "
-        "started, ended, replicating, partial, size, error, chain, time_limit_s}: engine is "
+        "started, ended, replicating, partial, size, error, chain, time_limit_s, note}: engine is "
         "{name, version} of the engine that ran ('chain' for a chain run, whose chain lists its "
         "members in order, each {id, experiment_id, run_id, reused}, each member an ordinary run; "
         "chain is null for any other run); target is local (this machine) or remote; "
@@ -929,6 +929,7 @@ GET_RUN_STATUS = ToolSpec(
         "and kept the results of, or null; "
         "size is {scenarios, replications, search}, the replications each scenario is to have "
         "(null: deterministic) and whether it is a search, or null for a run with no experiment; "
+        "note is what the user wrote about the run, or null; "
         "time_limit_s is the seconds after which a queued or running run is stopped, or null "
         "(an ended run, or a chain, whose members each have it); state is "
         "queued, running, done, failed or cancelled; fraction goes from 0 to 1; error is "
@@ -949,7 +950,7 @@ GET_RUN_STATUS = ToolSpec(
         '"replicating": {"started": "2026-11-08T09:30:13.902Z", "ended": null, "at_once": 4, '
         '"at_most": null}, '
         '"partial": null, "size": {"scenarios": 1, "replications": 30, "search": false}, '
-        '"error": null, "chain": null, "time_limit_s": 600.0}'
+        '"error": null, "chain": null, "time_limit_s": 600.0, "note": null}'
     ),
     calls=_get_run_status,
 )
@@ -959,10 +960,10 @@ GET_RESULTS = ToolSpec(
     summary=(
         "Read a finished run's results (GET /v1/runs/{run_id}/summary, and GET "
         "/v1/runs/{run_id}/tables/{name} for each name in tables). Returns {summary, findings, "
-        "issues, model_changed, tables}. In summary, scenarios.<scenario>.metrics maps each "
-        "metric, such as 'weld.wait.mean' or 'weld.utilization', to {mean, half_width, unit, n}, "
-        "in SI units (times in seconds, rates per second): mean plus or minus half_width is the "
-        "confidence interval at summary.confidence over n replications, by the Student t "
+        "issues, model_changed, made_by, tables}. In summary, scenarios.<scenario>.metrics maps "
+        "each metric, such as 'weld.wait.mean' or 'weld.utilization', to {mean, half_width, unit, "
+        "n}, in SI units (times in seconds, rates per second): mean plus or minus half_width is "
+        "the confidence interval at summary.confidence over n replications, by the Student t "
         "quantile. A plain run has the one scenario 'default'. A search run adds summary.search "
         "(status, the best values in best.set, the objective before and after, and separated: "
         "true when the best is told apart from the next best), and its metrics are the best "
@@ -985,11 +986,13 @@ GET_RESULTS = ToolSpec(
         "scenario are null when it is not about one; text is ready to show the user; evidence "
         "holds its summary values, in SI units. The user can change the rules' limits in the "
         "settings; issues lists a W220 warning for each one that could not be used. "
-        "model_changed: the model differs now from the one that ran (null: unknown). tables is "
-        "optional and long: 'replications' gives one row per scenario, replication and metric, "
-        "'timeseries' the sampled values over time; ask for one only when the summary is not "
-        "enough. A stopped run with partial has results of its finished replications only: say "
-        "so. Any other run that is not done is refused with E188, an unknown table with E185."
+        "model_changed: the model differs now from the one that ran (null: unknown). made_by: "
+        "with this_build false another build of Ithax made the run and may count differently: say "
+        "so, and offer to run it again. tables is optional and long: 'replications' gives one row "
+        "per scenario, replication and metric, 'timeseries' the sampled values over time; ask for "
+        "one only when the summary is not enough. A stopped run with partial has results of its "
+        "finished replications only: say so. Any other run that is not done is refused with E188, "
+        "an unknown table with E185."
     ),
     inputs=(
         _RUN_ID,

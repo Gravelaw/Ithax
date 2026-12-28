@@ -9,4 +9,5 @@ $.model_revision number
 $.name string
 $.opened null
 $.path string
+$.problem null
 $.template null

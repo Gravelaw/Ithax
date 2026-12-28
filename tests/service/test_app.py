@@ -66,6 +66,7 @@ AKS_138_ROUTES = {("GET", "/v1/projects/{pid}/export")}
 RECENT_ROUTES = {("PATCH", "/v1/projects/{pid}"), ("POST", "/v1/projects/{pid}/remove")}
 ISSUE_89_ROUTES = {("GET", "/v1/licences")}
 ISSUE_270_ROUTES = {("GET", "/v1/runs/{rid}/model")}
+ISSUE_1144_ROUTES = {("PATCH", "/v1/runs/{rid}")}
 ISSUE_591_ROUTES = {("POST", "/v1/settings/remote/check")}
 ISSUE_779_ROUTES = {("GET", "/v1/calculators"), ("POST", "/v1/calculators/{kind}")}
 ISSUE_825_ROUTES = {
@@ -88,6 +89,7 @@ def test_the_app_has_the_aks_110_to_aks_113_aks_119_and_aks_138_routes_and_nothi
         | RECENT_ROUTES
         | ISSUE_89_ROUTES
         | ISSUE_779_ROUTES
+        | ISSUE_1144_ROUTES
         | ISSUE_270_ROUTES
         | ISSUE_591_ROUTES
         | ISSUE_825_ROUTES

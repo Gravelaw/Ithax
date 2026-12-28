@@ -74,7 +74,7 @@ from ithax.runs.host_folders import HostFolders
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
-from ithax.runs.manifest import read_run_manifest
+from ithax.runs.manifest import read_run_manifest, write_manifest
 from ithax.runs.queue import RunQueue
 from ithax.runs.remote import KILL_WAIT_S, HostChecks, RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
@@ -100,6 +100,7 @@ from ithax.service.events import Event, ProjectEvents
 from ithax.service.finding_settings import read_finding_settings
 from ithax.service.folder_checks import ANSWERED_S, LIMIT_S, FolderSilent
 from ithax.service.lifetime import Lifetime
+from ithax.service.made_by import made_by
 from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry, silent
@@ -790,6 +791,7 @@ class RunService:
             "error": manifest.get("error"),
             "chain": _chain(manifest.get("chain")),
             "time_limit_s": None,
+            "note": _text(manifest.get("note")),
         }
         if snapshot is not None:
             view.update(
@@ -925,6 +927,27 @@ class RunService:
             raise _not_allowed(f"The run '{rid}' has ended, so it cannot be cancelled.")
         return self.run(rid)
 
+    def keep_note(self, rid: str, note: str | None) -> dict[str, Any]:
+        """Keeps ``note`` with run ``rid``, in place of the one it had, or none for ``None`` or
+        blank text (#1144); the run as the API then shows it. 409 with E188 while it goes on,
+        since its worker writes the manifest; 400 with E186 when the folder takes no file."""
+        folder, manifest = self.find(rid)
+        if self._view(manifest)["state"] not in FINAL_STATES:
+            raise _not_allowed(f"The run '{rid}' has not ended, so it takes no note yet.")
+        text = (note or "").strip()
+        kept = {key: value for key, value in manifest.items() if key != "note"}
+        if text:
+            kept["note"] = text
+        try:
+            write_manifest(folder, kept)
+        except OSError as error:
+            raise ServiceError(
+                400,
+                PROJECT_FOLDER,
+                f"The note cannot be written in '{folder}': {error.strerror or error}.",
+            ) from None
+        return self._view(kept)
+
     def _done(self, rid: str) -> tuple[Path, dict[str, Any]]:
         """The folder and manifest of run ``rid``, which must be ``done``, or stopped with
         the results of the replications that had finished (#813)."""
@@ -995,11 +1018,12 @@ class RunService:
         return None if found is None else KeyMeasure(*found)
 
     def summary(self, rid: str, *, values: bool = True) -> dict[str, Any]:
-        """``{summary, findings, issues, model_changed}`` of run ``rid``: ``summary.json``, the
-        findings of ``ithax.findings`` for it and the model that ran, at the thresholds of
-        ``settings.json`` read now, the W220 issues of reading them (AKS-135), and whether the
-        project's model has changed since (``ithax.service.model_changed``; #592). Without
-        ``values`` it holds none of a plan's decisions and limits (#1120)."""
+        """``{summary, findings, issues, model_changed, made_by}`` of run ``rid``:
+        ``summary.json``, the findings of ``ithax.findings`` for it and the model that ran, at
+        the thresholds of ``settings.json`` read now, the W220 issues of reading them (AKS-135),
+        whether the project's model has changed since (``ithax.service.model_changed``; #592),
+        and which build made it (``ithax.service.made_by``; #1137). Without ``values`` it holds
+        none of a plan's decisions and limits (#1120)."""
         folder, manifest = self._done(rid)
         settings = read_finding_settings(self.config_dir)
         summary, findings = self._recent.of(
@@ -1023,6 +1047,7 @@ class RunService:
             "model_changed": model_changed(
                 folder, folder.parent.parent, manifest.get("experiment_id")
             ),
+            "made_by": made_by(manifest),
         }
 
     def _found(

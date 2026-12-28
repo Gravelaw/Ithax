@@ -347,6 +347,51 @@ describe("a run's results", () => {
     });
   });
 
+  describe("a run that another build made (issue 1137)", () => {
+    const older = { product_version: "0.2.0a2", code_sha256: null, this_build: false };
+    const old = (summary: Summary, run: Parameters<typeof aRun>[0] = {}) =>
+      service(summary, [])
+        .answer(`GET /v1/runs/${RID}`, aRun(run))
+        .answer(`GET /v1/runs/${RID}/summary`, {
+          summary,
+          findings: [],
+          issues: [],
+          made_by: older,
+        })
+        .answer("POST /v1/projects/p1/runs", { run_id: "next" }, 202);
+
+    it.each([
+      ["its experiment", "base", { experiment_id: "base" }],
+      ["a plan's model", null, {}],
+    ])("says so and runs %s again without a change", async (_, experiment_id, sent) => {
+      const fake = old(experiment_id === null ? planSummary() : lineSummary(), { experiment_id });
+      new ModelService(fake, { model: coffeeShop(), revision: 3 });
+      const { go, user } = show(fake);
+      expect(await screen.findByText(/Another build of Ithax \(0\.2\.0a2\) made/)).toBeVisible();
+      const button = await screen.findByRole("button", { name: "Run it again" });
+      await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+      await user.click(button);
+      await waitFor(() =>
+        expect(go).toHaveBeenCalledWith({ screen: "monitor", projectId: "p1", runId: "next" }),
+      );
+      expect(fake.requested("POST", "/v1/projects/p1/runs")[0]?.body).toEqual(sent);
+      expect(fake.requested("POST", "/v1/projects/p1/model/edits")).toEqual([]);
+    });
+
+    it("offers a member of a chain the whole chain, whose model the project holds", async () => {
+      const fake = old(lineSummary(), { experiment_id: "base" });
+      const chain = Object.assign(coffeeShop(), { domain: "chain", experiments: [] });
+      new ModelService(fake, { model: chain, revision: 3 });
+      const { user } = show(fake);
+      const button = await screen.findByRole("button", { name: "Run the whole chain again" });
+      await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+      await user.click(button);
+      await waitFor(() =>
+        expect(fake.requested("POST", "/v1/projects/p1/runs")[0]?.body).toEqual({}),
+      );
+    });
+  });
+
   describe("Run again with the repeat runs a run needs (issue 595)", () => {
     const [bottleneck, uncertain] = LINE_FINDINGS as [Finding, Finding];
     const asks = (count: number, scenario = "default"): Finding => {
@@ -1716,13 +1761,13 @@ describe("another run beside the one shown (issue 800)", () => {
       ])
       .answer("GET /v1/projects", [PROJECT, { ...PROJECT, id: "p2", name: "Bakery" }]);
   const pick = async (fake: FakeService) => {
-    const { user } = show(fake);
+    const { go, user } = show(fake);
     await user.click(await screen.findByRole("button", { name: "Compare with another run" }));
     expect(await screen.findByRole("heading", { name: "Compare with another run" })).toHaveFocus();
     const picker = screen.getByRole("combobox", { name: "Other run" });
     await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(2));
     await user.selectOptions(picker, "before");
-    return user;
+    return { go, user };
   };
 
   it("sets the goals of two plans and the decisions that differ side by side", async () => {
@@ -1834,7 +1879,7 @@ describe("another run beside the one shown (issue 800)", () => {
       findings: [],
       issues: [],
     });
-    const user = await pick(fake);
+    const { user } = await pick(fake);
     await screen.findByRole("table", { name: "The chosen measures of the two runs" });
     const table = screen.getByRole("table", { name: "The chosen measures of the two runs" });
     const row = within(table).getByRole("row", { name: /^weld: average wait/ });
@@ -1879,6 +1924,21 @@ describe("another run beside the one shown (issue 800)", () => {
     expect(screen.getByRole("region", { name: "Warnings of the other run" })).toHaveTextContent(
       "The results depend on the step",
     );
+  });
+
+  it("says that the two may be of different builds (issue 1137)", async () => {
+    const body = { summary: lineSummary(), findings: [], issues: [] };
+    const made = { product_version: "0.2.0a3", code_sha256: "a", this_build: true };
+    const fake = other(lineSummary(), [])
+      .answer(`GET /v1/runs/${RID}/summary`, { ...body, made_by: made })
+      .answer("GET /v1/runs/before/summary", {
+        ...body,
+        made_by: { product_version: "0.2.0a2", code_sha256: null, this_build: false },
+      });
+    const { go, user } = await pick(fake);
+    expect(await screen.findByText(/not known to be of one build of Ithax/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Open .* to run it again$/ }));
+    expect(go).toHaveBeenCalledWith({ screen: "results", projectId: "p1", runId: "before" });
   });
 
   it("says when another project has no run to compare with", async () => {
