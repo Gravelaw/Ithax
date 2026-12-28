@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Sequence
 from pathlib import Path
 
 __all__ = ["ANSWERED_S", "LIMIT_S", "MOST_AT_ONCE", "FolderChecks", "FolderSilent"]
@@ -100,43 +100,48 @@ class FolderChecks:
         if self.silent([folder]):
             raise FolderSilent(folder)
 
-    def silent(self, folders: Collection[Path]) -> set[Path]:
+    def silent(self, folders: Sequence[Path]) -> set[Path]:
         """Those of ``folders`` that do not answer."""
         waiting = [each for each in dict.fromkeys(folders) if not self._answered_lately(each)]
         left = waiting[::-1]  # taken from the end, in the order given
-        asked: dict[Path, _Question] = {}
+        asked: list[tuple[Path, _Question]] = []
+        # Only those under way are looked at again, or a long list would cost its square.
+        flying: list[tuple[Path, _Question]] = []
         silent: set[Path] = set()
-        while waiting:  # bound: each folder is asked at once or soon, and has LIMIT_S from then
+        while True:  # bound: each folder is asked at once or soon, and has LIMIT_S from then
             with self._lock:
-                busy = [each for each in asked.values() if not each.waits(_WAITS_S)]
-                more = bool(left) and (
-                    sum(not each.answered.is_set() for each in busy) < MOST_AT_ONCE
-                )
-            if more and not self._walk_beside(left, asked):
-                return silent | set(waiting)  # no thread to be had, so none has answered
-            with self._lock:
-                begun = dict(asked)
+                flying += asked
+                asked.clear()
+                unasked = left[:MOST_AT_ONCE]
             # Read before ``silent``, which the asking thread settles first.
-            over = {each for each, question in begun.items() if question.answered.is_set()}
-            silent |= {each for each in waiting if each in begun and begun[each].silent}
-            waiting = [each for each in waiting if each not in silent | over]
-            first = next((begun[each] for each in waiting if each in begun), None)
-            if waiting:
-                (first.answered if first else threading.Event()).wait(_MOMENT_S)
-        return silent
+            looked = [(*each, each[1].answered.is_set()) for each in flying]
+            silent |= {folder for folder, question, _ in looked if question.silent}
+            flying = [
+                (folder, question)
+                for folder, question, is_over in looked
+                if not is_over and folder not in silent
+            ]
+            if not flying and not unasked:
+                return silent
+            busy = sum(not question.waits(_WAITS_S) for _, question in flying)
+            if unasked and busy < MOST_AT_ONCE:
+                silent |= self._walk_beside(left, asked)
+            (flying[0][1].answered if flying else threading.Event()).wait(_MOMENT_S)
 
-    def _walk_beside(self, left: list[Path], asked: dict[Path, _Question]) -> bool:
-        """Asks the folders ``left`` in another thread; whether one could be started."""
+    def _walk_beside(self, left: list[Path], asked: list[tuple[Path, _Question]]) -> set[Path]:
+        """Asks the folders ``left`` in another thread; those that go unasked as there is none to
+        be had, which have not answered."""
         walk = threading.Thread(target=self._walk, args=(left, asked), name="ask", daemon=True)
         try:
             walk.start()
         except RuntimeError:
             with self._lock:
+                unasked = set(left)
                 left.clear()
-            return False
-        return True
+            return unasked
+        return set()
 
-    def _walk(self, left: list[Path], asked: dict[Path, _Question]) -> None:
+    def _walk(self, left: list[Path], asked: list[tuple[Path, _Question]]) -> None:
         """Asks the folders ``left`` one after another, each unless another thread is asking
         it, and notes its question in ``asked``."""
         while True:  # bound: each turn takes one of ``left``
@@ -145,10 +150,12 @@ class FolderChecks:
                     return
                 folder = left.pop()
                 question = self._under_way.get(folder)
-                asked[folder] = question or _Question()
-                if question is not None:
+                is_new = question is None
+                question = question or _Question()
+                asked.append((folder, question))
+                if not is_new:
                     continue
-                question = self._under_way[folder] = asked[folder]
+                self._under_way[folder] = question
             self._put(folder, question)
 
     def _put(self, folder: Path, question: _Question) -> None:
