@@ -31,7 +31,14 @@
 
 import type { Edit, Model, Rename } from "../api/types";
 import { counted, plural } from "../components/counts";
-import { components, placeWords, pointer, settingPlaceWords, shown } from "./model";
+import {
+  changeParameters,
+  components,
+  placeWords,
+  pointer,
+  settingPlaceWords,
+  shown,
+} from "./model";
 import { notationOf, nounOf } from "./notations/registry";
 import { hasOwn, own, record, setOwn } from "./own";
 import { renamedExpression } from "./sdExpression";
@@ -576,9 +583,8 @@ export function adoptRename(baseline: Model, mark: Change, types: RenameTypes | 
 export function renamedModel(model: Model, rename: Rename, types: RenameTypes): Model {
   const copy = structuredClone(model);
   const { kind, from, to } = rename;
-  const parameters = own(copy, "parameters");
-  if (kind === "parameter" && isPlain(parameters) && hasOwn(parameters, from))
-    copy.parameters = renamedKeys(parameters, from, to) as NonNullable<Model["parameters"]>;
+  if (kind === "parameter")
+    changeParameters(copy, (held) => (hasOwn(held, from) ? renamedKeys(held, from, to) : held));
   for (const key of Object.keys(LISTS)) {
     const items = own(copy, key);
     if (!Array.isArray(items)) continue;

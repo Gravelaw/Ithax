@@ -122,6 +122,16 @@ export function experimentEntries(model: Model | null): unknown[] {
   return Array.isArray(listed) ? listed : [];
 }
 
+/** Changes the parameters that `model` holds, in place; none where it holds no object of them. */
+export function changeParameters(
+  model: Model,
+  change: (held: Record<string, unknown>) => Record<string, unknown>,
+): void {
+  const map: unknown = model.parameters;
+  if (typeof map === "object" && map !== null && !Array.isArray(map))
+    model.parameters = change(map as Record<string, unknown>) as NonNullable<Model["parameters"]>;
+}
+
 /** The parameters that are objects, by id. */
 export function parameters(model: Model | null): [string, Parameter][] {
   const map: unknown = model?.parameters;
