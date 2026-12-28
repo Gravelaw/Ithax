@@ -327,28 +327,22 @@ describe("Run", () => {
     expect(fake.requested("POST", RUNS)).toEqual([]);
   });
 
-  it("goes on saying that a typed value was not saved, until it is typed again", async () => {
-    const { fake, toolbar, user } = renderScreen();
+  it("says so too when two typed values are to be saved, and both are", async () => {
+    const { fake, service, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });
     await settled(toolbar);
     const release = fake.holdWrites();
-    const run = within(toolbar).getByRole("button", { name: "Run" });
     await user.type(box("Seed"), "7");
-    await user.type(box("Repeat runs"), "4");
-    await user.click(run);
-    // The second value found the first one saving, and its box shows the saved value again.
-    expect(await screen.findByText(`${WAIT_MODEL} ${RUN_WAIT}`)).toBeVisible();
-    expect(box("Repeat runs")).not.toHaveValue("4");
-    release();
-    await settled(toolbar);
-    const again = fake.holdWrites();
     await user.clear(box("Repeat runs"));
     await user.type(box("Repeat runs"), "4");
-    await user.click(run);
+    await user.click(within(toolbar).getByRole("button", { name: "Run" }));
     expect(await screen.findByText(RUN_WAIT)).toBeVisible();
-    again();
+    expect(box("Repeat runs")).toHaveValue("4");
+    release();
+    await waitFor(() => expect(fake.requested("POST", EDITS)).toHaveLength(2));
     await settled(toolbar);
-    expect(fake.requested("POST", EDITS)).toHaveLength(2);
+    expect(service.model.experiments?.[0]).toMatchObject({ replications: 4 });
+    expect(screen.queryByText(/Not saved/)).toBeNull();
     expect(fake.requested("POST", RUNS)).toEqual([]);
   });
 
@@ -643,6 +637,10 @@ describe("scenarios", () => {
     expect(name).toHaveValue("3 agents");
     expect(screen.getByRole("button", { name: "Use four_2" })).toBeVisible();
     expect(fake.requested("POST", EDITS)).toHaveLength(0);
+    // What is typed next answers it, though the box is left as it was (issue 872).
+    await user.type(name, "x{Escape}");
+    expect(name).toHaveValue("3 agents");
+    expect(screen.queryByRole("alert")).toBeNull();
     await user.clear(name);
     await user.type(name, "three_agents{Enter}");
     await settled(toolbar);
@@ -928,7 +926,7 @@ describe("objectives, constraints and the search", () => {
 });
 
 describe("the one-write rule and outside changes", () => {
-  it("refuses a change while a write awaits its answer, and says so", async () => {
+  it("saves what is typed while a write awaits its answer after it, and locks the choices", async () => {
     const { fake, toolbar, user } = renderScreen();
     await screen.findByRole("heading", { name: "base" });
     await settled(toolbar);
@@ -937,15 +935,117 @@ describe("the one-write rule and outside changes", () => {
     await waitFor(() => expect(within(toolbar).getByRole("status")).toHaveTextContent("Saving"));
     await user.clear(box("Run length"));
     await user.type(box("Run length"), "9{Enter}");
-    expect(screen.getByText(WAIT_MODEL)).toBeVisible();
-    expect(box("Run length")).toHaveValue("8");
-    expect(screen.getByRole("button", { name: "Add scenario" })).toHaveAttribute(
+    expect(box("Run length")).toHaveValue("9");
+    expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Remove experiment base" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
     release();
+    await waitFor(() => expect(fake.requested("POST", EDITS)).toHaveLength(2));
     await settled(toolbar);
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+  });
+
+  it("saves a value of a scenario after a rename of it, and tells one whose scenario has gone", async () => {
+    const model = coffeeShop();
+    model.parameters = { tills: { type: "number", value: 1 } };
+    Object.assign(model.experiments?.[0] ?? {}, {
+      scenarios: [
+        { id: "now", set: {} },
+        { id: "more", set: { tills: 2 } },
+      ],
+    });
+    const { fake, service, toolbar, user } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    let release = fake.holdWrites();
+    const name = box("Name of scenario more");
+    await user.clear(name);
+    await user.type(name, "busy{Enter}");
+    const value = box("tills in more");
+    await user.clear(value);
+    await user.type(value, "5{Enter}");
     expect(fake.requested("POST", EDITS)).toHaveLength(1);
+    release();
+    await waitFor(() =>
+      expect(service.model.experiments?.[0]?.scenarios).toEqual([
+        { id: "now", set: {} },
+        { id: "busy", set: { tills: 5 } },
+      ]),
+    );
+    await settled(toolbar);
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove scenario busy" }));
+    const again = box("tills in busy");
+    await user.clear(again);
+    await user.type(again, "6{Enter}");
+    release();
+    expect(await screen.findByText(/^Not saved: .*busy.*"6"\. It was removed\./)).toBeVisible();
+    expect(service.model.experiments?.[0]?.scenarios).toEqual([{ id: "now", set: {} }]);
+  });
+
+  it("keeps what is still being typed with its own scenario and constraint", async () => {
+    const model = coffeeShop();
+    model.parameters = { tills: { type: "number", value: 1 } };
+    Object.assign(model.experiments?.[0] ?? {}, {
+      scenarios: ["a", "b", "c"].map((id) => ({ id, set: { tills: 2 } })),
+    });
+    model.constraints = ["c1", "c2", "c3"].map((id) => ({
+      ...{ id, metric: "till.utilization", op: "<=", value: 1 },
+    }));
+    const { fake, service, toolbar, user } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    /** Presses `button`, types 9 in `field` before the answer, and leaves it after. */
+    const typeOver = async (button: string, field: string) => {
+      const release = fake.holdWrites();
+      await user.click(screen.getByRole("button", { name: button }));
+      await user.clear(box(field));
+      await user.type(box(field), "9");
+      const before = service.revision;
+      release();
+      await waitFor(() => expect(service.revision).toBeGreaterThan(before));
+      await settled(toolbar);
+      // A row that moved past another has left its box, which saved it.
+      if (document.activeElement === box(field)) await user.tab();
+      await waitFor(() => expect(service.revision).toBe(before + 2));
+      await settled(toolbar);
+    };
+    const tills = () =>
+      (
+        (service.model.experiments?.[0]?.scenarios ?? []) as {
+          id: string;
+          set: { tills: number };
+        }[]
+      ).map(({ id, set }) => `${id} ${set.tills}`);
+    await typeOver("Move a down", "tills in a");
+    expect(tills()).toEqual(["b 2", "a 9", "c 2"]);
+    await typeOver("Remove scenario b", "tills in c");
+    expect(tills()).toEqual(["a 9", "c 9"]);
+    await typeOver("Remove constraint c1", "Value of constraint c2");
+    expect(service.model.constraints).toMatchObject([
+      { id: "c2", value: 9 },
+      { id: "c3", value: 1 },
+    ]);
+  });
+
+  it("goes on saying why a name was refused while another change is saved", async () => {
+    const model = coffeeShop();
+    Object.assign(model.experiments?.[0] ?? {}, { scenarios: [{ id: "b", set: {} }] });
+    const { fake, toolbar, user } = renderScreen(model);
+    await screen.findByRole("heading", { name: "base" });
+    await settled(toolbar);
+    const release = fake.holdWrites();
+    await user.type(box("Seed"), "7{Enter}");
+    await user.clear(box("Name of scenario b"));
+    await user.type(box("Name of scenario b"), "faster till{Enter}");
+    release();
+    await settled(toolbar);
+    await user.click(screen.getByRole("button", { name: "Use faster_till" }));
+    await waitFor(() => expect(box("Name of scenario faster_till")).toBeVisible());
+    expect(screen.queryByRole("button", { name: "Use faster_till" })).toBeNull();
   });
 
   it("reloads after another client's write, names it and lists the changes to review", async () => {
@@ -963,8 +1063,8 @@ describe("the one-write rule and outside changes", () => {
       ),
     ).toBeVisible();
     expect(box("Repeat runs")).toHaveValue("50");
-    // The draft went with the model it was typed against.
-    expect(box("New scenario id")).toHaveValue("");
+    // A name that nothing was made of yet is no change to the model: it stays to be added.
+    expect(box("New scenario id")).toHaveValue("draft");
     expect(within(toolbar).getByRole("button", { name: "1 change to review" })).toBeVisible();
     const list = screen.getByRole("region", { name: "1 change to review" });
     await user.click(within(list).getByRole("button", { name: /^Reject the change/ }));

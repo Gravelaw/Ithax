@@ -3,7 +3,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Edit, Issue, Model, SettingDescription } from "../api/types";
+import { movedKeys, NO_ROWS, rowPlaces } from "./rows";
 import { type EditPlan, SettingField } from "./SettingFields";
+import type { Commit } from "./waiting";
 
 const MODEL: Model = {
   domain: "system_dynamics",
@@ -15,6 +17,7 @@ const MODEL: Model = {
     { id: "infusion", type: "flow", params: { from: "bag", to: null, rate: "2 * bag" } },
   ],
 };
+const KEYS = movedKeys(NO_ROWS, rowPlaces(null, MODEL, null), MODEL, null);
 const RATE: SettingDescription = { name: "rate", kind: "expression", required: true };
 const end = (name: string): SettingDescription => ({
   name,
@@ -30,6 +33,11 @@ function show(setting: SettingDescription, issues: Issue[] = []) {
     const built = typeof edits === "function" ? edits(MODEL) : edits;
     if (built) sent.push(built);
   });
+  const commit = vi.fn((change: Commit) => {
+    const write = change.plan(MODEL, KEYS);
+    if (write?.kind === "edits") sent.push(write.edits);
+    return write !== null;
+  });
   const component = MODEL.components?.[2];
   if (component === undefined) throw new Error("no flow");
   const field = (model: Model) => (
@@ -40,7 +48,9 @@ function show(setting: SettingDescription, issues: Issue[] = []) {
           component,
           issues: new Map([[`/${setting.name}`, issues]].filter(([, list]) => list?.length) as []),
           readOnly: false,
-          actions: { edit },
+          actions: { edit, commit },
+          rowKey: KEYS.components[2] ?? "",
+          rowKeys: KEYS,
         }}
         setting={setting}
         segments={[setting.name]}

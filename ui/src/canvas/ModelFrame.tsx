@@ -4,13 +4,16 @@
  * Canvas (spec 3 "Canvas behaviour", Save and External edits; the AKS-136 and AKS-137
  * readings).
  *
- * 1. One write at a time: while a write or a reload awaits its answer, every control that
- *    changes the model is unavailable (`BusyContext`), and a change tried anyway is not
- *    made and a notice says so.
+ * 1. One write at a time: while a write or a reload awaits its answer, what is typed in a
+ *    field, and a unit picked, waits its turn (`ModelWrites.commit`, `waiting.ts`; issue 872).
+ *    Every other control that changes the model is unavailable (`BusyContext`), and a change
+ *    tried there is not made and a notice says so.
  * 2. Every action is a plan the session builds from the model shown.
- * 3. No draft outlives a change to the model shown (`RevisionContext`, `useDraft`).
+ * 3. A form's draft does not outlive a change to the model shown (`RevisionContext`,
+ *    `useDraft`); what is being typed in a field does, unless another client made the change.
  * 4. Names the model holds are read through `own.ts`.
- * 5. Nothing is queued or kept to be sent later.
+ * 5. Only what was typed is kept to be sent later. What cannot be saved at its turn is told
+ *    with its field and its value.
  * 6. Another client's write reloads the model, names the client and lists the changes to
  *    review with Accept and Reject, as the Canvas does.
  *
@@ -35,6 +38,7 @@ import { type CanvasSession, marksOf, type SessionState } from "./session";
 import "./screens.css";
 import { IssueModel } from "../issues/IssueText";
 import { undoSteps, useSession } from "./useSession";
+import type { Commit } from "./waiting";
 
 /** Said when a change is tried while a write awaits its answer: it is not made. */
 export const WAIT_MODEL = "Not saved: the model was saving. Make the change again.";
@@ -45,6 +49,8 @@ export interface ModelWrites {
   free(): boolean;
   /** One batch of edits built from the model shown; `null` when nothing was sent. */
   edit(label: string, edits: EditPlan): Promise<ApiResult<ModelWriteBody> | null>;
+  /** Saves what was typed in a field, at its turn; `false` when nothing is (`waiting.ts`). */
+  commit(change: Commit): boolean;
   /** A one-line notice that goes after 8 seconds. */
   say(text: string): void;
 }
@@ -226,6 +232,7 @@ export function ModelFrame({
       free,
       edit: (label, edits) =>
         free() ? session.write(editsWrite(label, edits)) : Promise.resolve(null),
+      commit: (change) => session.commit(change),
       say,
     }),
     [free, say, session],

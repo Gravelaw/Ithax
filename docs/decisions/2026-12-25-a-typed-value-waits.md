@@ -62,3 +62,15 @@ row of that name, and a notice that stays can be dismissed, but a lost value nob
 ## Dependencies added
 
 None.
+
+Added 2026-12-28, for issue 872: a block's settings, its id, label, place and size, and the fields of
+the Experiment screen wait too, by the same `Commit`, and `CommitInput` now needs `keeps`.
+A block is found by its row's key, and so now is each row of a list inside a block or an experiment (a
+schedule's shifts, a population's states, scenarios, objectives): a removal there writes the whole
+list, so after each write its rows are followed by name, or by all that they hold (`matched` in
+`rows.ts`). The screen draws the rows by those keys, so a value still being typed when a row before it
+goes stays with its own. Of rows that hold the same, which one was removed cannot be told, so what was typed in any of
+them is told, not saved; an undo puts it back as the last of them.
+A unit picked waits, since it is part of a number just typed; the other choices
+of a block or an experiment are still refused while a write is answered: many change which
+fields there are, so what was typed next would be meant for fields not yet drawn.

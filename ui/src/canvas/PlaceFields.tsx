@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import type { Box } from "./graph/box";
 import { readNumber } from "./model";
 import { CommitInput } from "./SettingFields";
+import type { FieldName } from "./waiting";
 
 function Pair<Name extends string>({
   words,
@@ -13,6 +14,7 @@ function Pair<Name extends string>({
   readOnly,
   isRight,
   need,
+  keeps,
   onCommit,
 }: {
   words: string;
@@ -24,7 +26,9 @@ function Pair<Name extends string>({
   isRight: (value: number) => boolean;
   /** What to type, told when something else was. */
   need: string;
-  onCommit: (name: Name, text: string) => void;
+  /** The field of one of them, in a notice. */
+  keeps: (name: Name) => FieldName;
+  onCommit: (name: Name, text: string) => boolean;
 }) {
   const id = useId();
   const [wrong, setWrong] = useState<{ name: Name; shown: string } | null>(null);
@@ -37,8 +41,7 @@ function Pair<Name extends string>({
     const value = readNumber(text);
     const isFit = typeof value === "number" && isRight(value);
     setWrong(isFit ? null : { name, shown });
-    if (!isFit) return false;
-    onCommit(name, text);
+    return isFit && onCommit(name, text);
   };
   return (
     <fieldset
@@ -57,6 +60,7 @@ function Pair<Name extends string>({
             </label>
             <CommitInput
               id={fieldOf(name)}
+              keeps={keeps(name)}
               value={String(numberOf(name) ?? "")}
               readOnly={readOnly}
               {...(wrongName === name ? { invalid: true, describedBy: id } : {})}
@@ -85,7 +89,8 @@ export function PlaceFields({
   /** Which of the item's places it is. */
   nth: number;
   readOnly: boolean;
-  onCommit: (axis: "x" | "y", text: string) => void;
+  keeps: (axis: "x" | "y") => FieldName;
+  onCommit: (axis: "x" | "y", text: string) => boolean;
 }) {
   return (
     <Pair
@@ -106,7 +111,8 @@ export function SizeFields({
 }: {
   box: Box | undefined;
   readOnly: boolean;
-  onCommit: (side: "width" | "height", text: string) => void;
+  keeps: (side: "width" | "height") => FieldName;
+  onCommit: (side: "width" | "height", text: string) => boolean;
 }) {
   return (
     <Pair

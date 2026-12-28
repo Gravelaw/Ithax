@@ -18,6 +18,8 @@ import {
   parameterOf,
   pointer,
   readNumber,
+  type Scenario,
+  scenariosOf,
   searchedBy,
 } from "../canvas/model";
 import { isDeterministic, notationOf } from "../canvas/notations/registry";
@@ -166,7 +168,6 @@ export function experimentPointer(model: Model, id: string): string | null {
 export function typedValue(kind: FieldKind | "quantity-parameter", text: string): unknown {
   const trimmed = text.trim();
   if (kind === "quantity" || kind === "quantity-parameter") return trimmed;
-  if (/^-?[0-9]+$/.test(trimmed) && !Number.isSafeInteger(Number(trimmed))) return trimmed;
   return readNumber(trimmed);
 }
 
@@ -198,25 +199,6 @@ export function nextName(taken: readonly string[], prefix: string): string {
     if (found) highest = Math.max(highest, Number(found[1]));
   }
   return identifier(`${prefix}_${highest + 1}`, taken, prefix);
-}
-
-export interface Scenario {
-  id: string;
-  set: Record<string, unknown>;
-}
-
-export function scenariosOf(experiment: Experiment | undefined): Scenario[] {
-  const listed = experiment?.scenarios;
-  if (!Array.isArray(listed)) return [];
-  return listed.filter(
-    (item): item is Scenario =>
-      typeof item === "object" &&
-      item !== null &&
-      typeof (item as Scenario).id === "string" &&
-      typeof (item as Scenario).set === "object" &&
-      (item as Scenario).set !== null &&
-      !Array.isArray((item as Scenario).set),
-  );
 }
 
 /** The parameters a scenario table shows: every parameter, then any other name a set holds. */

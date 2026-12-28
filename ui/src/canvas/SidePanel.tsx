@@ -10,14 +10,14 @@
  */
 
 import { TrashIcon } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiClient, ApiResult } from "../api/client";
-import type { Component, ComponentType, Connection, Issue, Model } from "../api/types";
+import type { Component, ComponentType, Connection, Edit, Issue, Model } from "../api/types";
 import { counted } from "../components/counts";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { useUnclaimed } from "../issues/claims";
 import { wordsOf } from "../issues/issueWords";
-import { lock, useBusy } from "./busy";
+import { KeepingContext, lock, RowKeysContext, useBusy } from "./busy";
 import type { GraphNotation } from "./graph/types";
 import {
   components,
@@ -31,7 +31,7 @@ import {
   typeName,
 } from "./model";
 import { own } from "./own";
-import { type AskedParameter, type ParameterActions, Parameters } from "./Parameters";
+import { type AskedParameter, Parameters } from "./Parameters";
 import { PlaceFields, SizeFields } from "./PlaceFields";
 import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
@@ -45,8 +45,9 @@ import {
 } from "./SettingFields";
 import { byLook } from "./toFillIn";
 import { UnsetMark } from "./Unset";
+import { blockCommit, blockField } from "./waiting";
 
-export interface PanelActions extends FieldActions, ParameterActions {
+export interface PanelActions extends FieldActions {
   /** Sends one batch and gives the service's answer. */
   send(label: string, edits: EditPlan): Promise<ApiResult<unknown> | null>;
   select(blocks: string[]): void;
@@ -143,7 +144,9 @@ function BlockPanel({
   marks,
   lesson,
   turned,
+  rowKey,
 }: DrawnBy & {
+  rowKey: string;
   marks: readonly Change[];
   lesson: SettingShown | null;
   /** The setting that the panel last turned to. */
@@ -157,6 +160,8 @@ function BlockPanel({
   actions: PanelActions;
 }) {
   const busy = useBusy();
+  const rowKeys = useContext(RowKeysContext);
+  const { settle } = useContext(KeepingContext);
   const type = useComponentType(client, component.type);
   const [idProblem, setIdProblem] = useState<ApiResult<unknown> | null>(null);
   const [labelProblem, setLabelProblem] = useState<ApiResult<unknown> | null>(null);
@@ -189,29 +194,58 @@ function BlockPanel({
   const { error, warning, unset } = byLook(rest, model);
   const wrong = [...error, ...warning];
   const settings = type?.kind === "ok" ? type.data.settings : [];
-  const ctx: FieldContext = { model, component, issues: byField, readOnly, actions, settings };
+  const ctx: FieldContext = {
+    ...{ model, component, rowKey, rowKeys, readOnly, actions, settings },
+    issues: byField,
+  };
   const ports = portsOf(component, own(types, component.type));
   const targets = inputPorts(model, types);
 
+  /** What is typed in one of the block's own fields, at its turn. */
+  const typedIn = (
+    { place, name }: { place: string; name: string },
+    typed: string,
+    label: string,
+    edits: (now: Component) => EditPlan,
+    saved?: () => void,
+  ) =>
+    actions.commit({
+      ...blockCommit({ key: rowKey, id: component.id }, { place, name, typed, label }, edits),
+      ...(saved === undefined ? {} : { saved }),
+    });
+  const kept = (place: string, name: string) =>
+    blockField({ key: rowKey, id: component.id }, place, name);
   const rename = async (text: string) => {
     if (about !== null) {
       // The id it has too: a second new name may be refused, and takes a moment.
       setRenamed({ step: about, ids: [component.id, text] });
     }
-    const result = await actions.send(`rename ${component.id} to ${text}`, [
-      { edit: "rename_component", id: component.id, new_id: text },
-    ]);
+    const label = `rename ${component.id} to ${text}`;
+    const edits = ({ id }: Component): Edit[] => [{ edit: "rename_component", id, new_id: text }];
+    // A refusal is told beside the field, and that of one that waits its turn above the model.
+    if (busy) {
+      typedIn({ place: "id", name: "Id" }, text, label, edits, () => setIdProblem(null));
+      return;
+    }
+    const result = await actions.send(label, edits(component));
     setIdProblem(result !== null && result.kind !== "ok" ? result : null);
+    if (result?.kind === "ok") settle(kept("id", "Id"), text);
     if (result?.kind === "ok") actions.select([text]);
   };
   const relabel = async (text: string) => {
-    const result = await actions.send(`label ${component.id}`, [
-      { edit: "set_label", id: component.id, label: text === "" ? null : text },
-    ]);
+    const edits = ({ id }: Component): Edit[] => [
+      { edit: "set_label", id, label: text === "" ? null : text },
+    ];
+    if (busy) {
+      typedIn({ place: "label", name: "Label" }, text, `label ${component.id}`, edits, () =>
+        setLabelProblem(null),
+      );
+      return;
+    }
+    const result = await actions.send(`label ${component.id}`, edits(component));
     setLabelProblem(result !== null && result.kind !== "ok" ? result : null);
+    if (result?.kind === "ok") settle(kept("label", "Label"), text);
   };
-  const move = (id: string, axis: "x" | "y", text: string) =>
-    actions.edit(`move ${component.id}`, movePlan(graph, marks, id, axis, text));
 
   const place = (
     <>
@@ -222,6 +256,7 @@ function BlockPanel({
           </label>
           <CommitInput
             id="block-id"
+            keeps={kept("id", "Id")}
             value={component.id}
             mono
             readOnly={readOnly}
@@ -240,6 +275,7 @@ function BlockPanel({
           </label>
           <CommitInput
             id="block-label"
+            keeps={kept("label", "Label")}
             value={component.label ?? ""}
             readOnly={readOnly}
             onCommit={(text) => void relabel(text.trim())}
@@ -254,18 +290,30 @@ function BlockPanel({
           at={places.get(id)}
           nth={place}
           readOnly={readOnly}
-          onCommit={(axis, text) => move(id, axis, text)}
+          keeps={(axis) => kept(`${axis} ${place}`, axis)}
+          onCommit={(axis, text) =>
+            typedIn(
+              { place: `${axis} ${place}`, name: axis },
+              text,
+              `move ${component.id}`,
+              (now) => movePlan(graph, marks, graph.placesOf(now)[place]?.id ?? id, axis, text),
+            )
+          }
         />
       ))}
       {graph.size?.has(component) ? (
         <SizeFields
           box={places.get(component.id)}
           readOnly={readOnly}
+          keeps={(side) => kept(side, side)}
           onCommit={(side, text) =>
-            actions.edit(
+            typedIn(
+              { place: side, name: side },
+              text,
               `resize ${component.id}`,
-              (current) =>
-                graph.size?.set(current, component.id, { [side]: readNumber(text) }) ?? null,
+              ({ id }) =>
+                (current) =>
+                  graph.size?.set(current, id, { [side]: readNumber(text) }) ?? null,
             )
           }
         />
@@ -606,6 +654,7 @@ export function SidePanel({
         {mark ? <BlockReview item={mark} model={model} /> : null}
         <BlockPanel
           key={keys[components(model).indexOf(component)]}
+          rowKey={keys[components(model).indexOf(component)] ?? ""}
           client={client}
           model={model}
           component={component}
@@ -626,8 +675,8 @@ export function SidePanel({
       body = (
         <graph.parts.Panel
           key={id}
-          {...{ model, id, places, readOnly, actions }}
-          onMove={(axis, text) => actions.edit("move", movePlan(graph, marks, id, axis, text))}
+          {...{ model, id, places, readOnly, actions, keys }}
+          moves={(id, axis, text) => movePlan(graph, marks, id, axis, text)}
         />
       );
     }

@@ -481,6 +481,12 @@ export function settingEdit(
 
 const NUMBER = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
 
+/** Whether `value`, read from `typed`, is written as another whole number than the one typed. */
+function isRounded(typed: string, value: number): boolean {
+  if (!/^-?[0-9]+$/.test(typed) || Number.isSafeInteger(value)) return false;
+  return String(value) !== typed && BigInt(value) !== BigInt(typed);
+}
+
 /**
  * A typed number, read by spec 1's number grammar; text that is not one is sent as it was
  * typed, so the service, not the interface, says what is wrong with it.
@@ -489,7 +495,8 @@ export function readNumber(text: string): unknown {
   const trimmed = text.trim();
   if (NUMBER.test(trimmed)) {
     const value = Number(trimmed);
-    if (Number.isFinite(value)) return value;
+    // A whole number that the browser would round (issue 873) is sent as typed, too.
+    if (Number.isFinite(value) && !isRounded(trimmed, value)) return value;
   }
   return text;
 }
@@ -709,4 +716,24 @@ export function searchedBy(model: Model, experiment: Experiment | undefined): st
   if (search === undefined) return [];
   if (!Array.isArray(search?.variables)) return searchable(model);
   return search.variables.filter((name): name is string => typeof name === "string");
+}
+
+export interface Scenario {
+  id: string;
+  set: Record<string, unknown>;
+}
+
+/** The scenarios of an experiment that a screen can show. */
+export function scenariosOf(experiment: Experiment | undefined): Scenario[] {
+  const listed = experiment?.scenarios;
+  if (!Array.isArray(listed)) return [];
+  return listed.filter(
+    (item): item is Scenario =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as Scenario).id === "string" &&
+      typeof (item as Scenario).set === "object" &&
+      (item as Scenario).set !== null &&
+      !Array.isArray((item as Scenario).set),
+  );
 }

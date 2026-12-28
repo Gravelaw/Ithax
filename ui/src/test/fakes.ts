@@ -110,6 +110,9 @@ export class FakeService {
     return this.on(route, () => ({ status, body }));
   }
 
+  /** What an answer's text is sent as: a number that JavaScript cannot hold has no other way in. */
+  sentAs: (json: string) => string = (json) => json;
+
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
@@ -135,7 +138,7 @@ export class FakeService {
       ? handler(body, url)
       : { status: 404, body: errorBody("E185", `The service has no '${url.pathname}'.`) };
     if (answer === "unreachable") throw new TypeError("Failed to fetch");
-    return new Response(JSON.stringify(answer.body), {
+    return new Response(this.sentAs(JSON.stringify(answer.body)), {
       status: answer.status,
       headers: { "Content-Type": "application/json" },
     });

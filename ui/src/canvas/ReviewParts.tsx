@@ -22,7 +22,7 @@ import type { Model } from "../api/types";
 import { plural } from "../components/counts";
 import { Notice } from "../components/Notice";
 import { Presence } from "../components/Presence";
-import { BusyContext, type Keeping, KeepingContext, lock, useBusy } from "./busy";
+import { BusyContext, type Keeping, KeepingContext, lock, RowKeysContext, useBusy } from "./busy";
 import { shown } from "./model";
 import { own } from "./own";
 import {
@@ -144,12 +144,15 @@ export function Saving({
       outside,
       now: () => session.getState().outside?.seq ?? 0,
       lose: (field, typed) => session.lose([{ field, typed }], OUTSIDE_WHY),
+      settle: (field, typed) => session.settle({ field, typed }),
     }),
     [outside, session],
   );
   return (
     <BusyContext.Provider value={state.busy}>
-      <KeepingContext.Provider value={keeping}>{children}</KeepingContext.Provider>
+      <RowKeysContext.Provider value={state.rowKeys}>
+        <KeepingContext.Provider value={keeping}>{children}</KeepingContext.Provider>
+      </RowKeysContext.Provider>
     </BusyContext.Provider>
   );
 }

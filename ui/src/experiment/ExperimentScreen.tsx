@@ -14,11 +14,11 @@
  * (`"200 h"`); the service's issues say what is wrong with one.
  */
 import { MinusCircleIcon, PlusIcon } from "@phosphor-icons/react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useContext, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
-import { lock, useBusy } from "../canvas/busy";
+import { lock, RowKeysContext, useBusy, usePicked } from "../canvas/busy";
 import { clockSpan } from "../canvas/clock";
 import { experimentShown } from "../canvas/ExperimentPicker";
 import {
@@ -31,6 +31,8 @@ import {
 import {
   experiments,
   parameterOf,
+  type Scenario,
+  scenariosOf,
   searchable,
   searchedBy,
   shown,
@@ -41,10 +43,13 @@ import {
 } from "../canvas/model";
 import { isDeterministic, notationOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
+import { editsWrite } from "../canvas/plans";
 import { RunTargetPicker, type TargetChoice, targetSent, useRunTarget } from "../canvas/RunTarget";
+import { scenariosIn } from "../canvas/rows";
 import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
+import { type Commit, type FieldName, GONE_WHY, innerKey } from "../canvas/waiting";
 import { useRowOrder } from "../components/RowOrder";
 import { Pane } from "../panes/Pane";
 import { metricWords, unitWords } from "../results/display";
@@ -74,9 +79,7 @@ import {
   renameObjectivePlan,
   renameScenarioPlan,
   roundedIn,
-  type Scenario,
   scenarioColumns,
-  scenariosOf,
   scenarioValuePlan,
   searchOptionsPlan,
   searchPlan,
@@ -88,6 +91,18 @@ import { AddForm, NameInput } from "./Names";
 import { RunCount } from "./RunCount";
 import { GoalForm, SearchForm } from "./SearchForm";
 import { searchedInScenarios } from "./searchForm";
+import {
+  experimentCommit,
+  experimentField,
+  type GoalAt,
+  goalCommit,
+  goalField,
+  goalKey,
+  roundedWhy,
+  scenarioCommit,
+  scenarioField,
+  takenWhy,
+} from "./typed";
 
 /**
  * The question where an option sets a parameter that the search changes too (issue 824): a run
@@ -368,11 +383,14 @@ function Experiments({
           taken={listed.map((item) => item.id)}
           readOnly={readOnly}
           onAdd={(id) => {
-            void writes
-              .edit(`add experiment ${id}`, addExperimentPlan(id, experiment?.id))
-              .then((result) => {
-                if (result?.kind === "ok") onChoose(id);
-              });
+            const label = `add experiment ${id}`;
+            writes.commit({
+              field: { place: label, words: `New experiment ${id}` },
+              typed: id,
+              plan: editsWrite(label, addExperimentPlan(id, experiment?.id)),
+              gone: () => null,
+              saved: () => onChoose(id),
+            });
           }}
         />
         {experiment !== undefined ? (
@@ -533,17 +551,42 @@ function ExperimentFieldInput({
   const hintId = `${id}-hint`;
   const value = own(experiment, field.key);
   const label = `set ${field.key} of experiment ${experiment.id}`;
-  const set = (typed: unknown) =>
-    void writes.edit(label, setFieldPlan(experiment.id, field.key, typed));
-  /** Clears an optional field; a required one is not cleared, and shows its value again. */
-  const clear = (): boolean => {
-    if (field.required) return false;
-    void writes.edit(
-      `clear ${field.key} of experiment ${experiment.id}`,
-      clearFieldPlan(experiment.id, field.key),
+  const keeps = experimentField(experiment.id, field.key, field.label);
+  const set = (typed: string, value: unknown) =>
+    writes.commit(
+      experimentCommit(
+        experiment.id,
+        { field: keeps, typed, label },
+        setFieldPlan(experiment.id, field.key, value),
+      ),
     );
-    return true;
-  };
+  /** The unit alone, of the number that is there at its turn. */
+  const setUnit = (unit: string) =>
+    writes.commit(
+      experimentCommit(
+        experiment.id,
+        {
+          field: experimentField(experiment.id, `${field.key} unit`, `Unit of ${field.label}`),
+          typed: unit,
+          label,
+        },
+        (now) => {
+          const held = splitQuantity(own(experimentIn(now, experiment.id), field.key));
+          if (held === null) return null;
+          return setFieldPlan(experiment.id, field.key, `${held.number} ${unit}`)(now);
+        },
+      ),
+    );
+  /** Clears an optional field; a required one is not cleared, and shows its value again. */
+  const clear = (): boolean =>
+    !field.required &&
+    writes.commit(
+      experimentCommit(
+        experiment.id,
+        { field: keeps, typed: "", label: `clear ${field.key} of experiment ${experiment.id}` },
+        clearFieldPlan(experiment.id, field.key),
+      ),
+    );
   return (
     <div className="panel-field">
       <label htmlFor={id} className="field-label" title={field.term}>
@@ -557,7 +600,9 @@ function ExperimentFieldInput({
           describedBy={hintId}
           invalid={issues.length > 0}
           readOnly={readOnly}
-          onSet={set}
+          keeps={keeps}
+          onSet={(text) => set(text, text)}
+          onUnit={setUnit}
           onClear={clear}
           offered={splitQuantity(experiment.length)?.unit ?? "min"}
         />
@@ -568,7 +613,10 @@ function ExperimentFieldInput({
           readOnly={readOnly}
           describedBy={hintId}
           invalid={issues.length > 0}
-          onCommit={(text) => (text.trim() === "" ? clear() : set(typedValue(field.kind, text)))}
+          keeps={keeps}
+          onCommit={(text) =>
+            text.trim() === "" ? clear() : set(text, typedValue(field.kind, text))
+          }
         />
       )}
       <p className="hint" id={hintId}>
@@ -594,7 +642,9 @@ function QuantityInput({
   describedBy,
   invalid,
   readOnly,
+  keeps,
   onSet,
+  onUnit,
   onClear,
   offered,
 }: {
@@ -604,19 +654,22 @@ function QuantityInput({
   describedBy: string;
   invalid: boolean;
   readOnly: boolean;
-  onSet: (value: string) => void;
+  keeps: FieldName;
+  onSet: (value: string) => boolean;
+  onUnit: (unit: string) => boolean;
   onClear: () => boolean;
   /** The unit an empty field offers. */
   offered: string;
 }) {
-  const busy = useBusy();
   const split = splitQuantity(value);
   const [draftUnit, setDraftUnit] = useDraft(offered);
-  const unit = split?.unit ?? draftUnit;
+  const [unitNow, pickUnit] = usePicked(split?.unit ?? "");
+  const unit = split === null ? draftUnit : unitNow;
   if (value !== undefined && split === null) {
     return (
       <CommitInput
         id={id}
+        keeps={keeps}
         value={shown(value)}
         readOnly={readOnly}
         describedBy={describedBy}
@@ -631,6 +684,7 @@ function QuantityInput({
     <span className="quantity">
       <CommitInput
         id={id}
+        keeps={keeps}
         value={split?.number ?? ""}
         readOnly={readOnly}
         describedBy={describedBy}
@@ -642,11 +696,13 @@ function QuantityInput({
       <select
         aria-label={`Unit of ${label}`}
         value={unit}
-        {...lock(readOnly, busy)}
+        disabled={readOnly}
         onChange={(event) => {
+          // It waits its turn, as a number does that was typed just before.
           const chosen = event.target.value;
-          if (split !== null) onSet(`${split.number} ${chosen}`);
-          else setDraftUnit(chosen);
+          setDraftUnit(chosen);
+          pickUnit(chosen);
+          onUnit(chosen);
         }}
       >
         {TIME_UNITS.includes(unit as (typeof TIME_UNITS)[number]) ? null : (
@@ -674,6 +730,7 @@ function Scenarios({
   const busy = useBusy();
   const columns = scenarioColumns(model, scenarios);
   const names = scenarios.map((item) => item.id);
+  const keys = useContext(RowKeysContext);
   const ordered = canOrder(experiment);
   const renamed = named(experiment);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -686,12 +743,21 @@ function Scenarios({
       return rounded === null ? edits : null;
     });
     if (rounded === null) return answer;
-    writes.say(
-      `Not changed: a scenario sets ${rounded} to a whole number too large for this screen to keep exactly. Change that value first, or make this change in the model file or with an assistant.`,
-    );
+    writes.say(`Not changed: ${roundedWhy(rounded)}`);
+    return false;
+  };
+  /** The same for what is typed, which waits its turn. */
+  const commit = (typed: Commit, plan: ModelPlan, typedName?: string): boolean => {
+    const rounded = roundedIn(plan(model), typedName);
+    if (rounded === null) return writes.commit(typed);
+    writes.say(`Not changed: ${roundedWhy(rounded)}`);
     return false;
   };
   const written = scenarios.filter((scenario) => isAsWritten(model, scenario));
+  const rows = scenarios.map((scenario, index) => ({
+    ...{ scenario, index },
+    at: { experiment, id: scenario.id, index, keys },
+  }));
   const { row, controls, said } = useRowOrder({
     names,
     off: readOnly || busy,
@@ -729,9 +795,11 @@ function Scenarios({
               </tr>
             </thead>
             <tbody>
-              {scenarios.map((scenario, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a renamed row keeps its boxes, and so the focus in one
-                <tr key={index} {...(ordered ? row(index) : {})}>
+              {rows.map(({ scenario, index, at }) => (
+                <tr
+                  key={innerKey(keys, scenariosIn(experiment.id), index)}
+                  {...(ordered ? row(index) : {})}
+                >
                   {ordered ? <td>{controls(index)}</td> : null}
                   <th scope="row">
                     {renamed ? (
@@ -742,9 +810,19 @@ function Scenarios({
                         value={scenario.id}
                         taken={names.filter((name) => name !== scenario.id)}
                         readOnly={readOnly}
+                        keeps={scenarioField(at, "name", "Name")}
                         onRename={(name) =>
-                          change(
-                            `rename scenario ${scenario.id} to ${name}`,
+                          commit(
+                            scenarioCommit(
+                              at,
+                              {
+                                field: scenarioField(at, "name", "Name"),
+                                typed: name,
+                                label: `rename scenario ${scenario.id} to ${name}`,
+                              },
+                              (now) => renameScenarioPlan(experiment.id, now, name),
+                              { refuses: (others) => takenWhy(name, others, "scenario") },
+                            ),
                             renameScenarioPlan(experiment.id, scenario.id, name),
                           )
                         }
@@ -764,20 +842,27 @@ function Scenarios({
                         value={shown(own(scenario.set, name))}
                         placeholder={shown(parameterOf(model, name)?.value)}
                         readOnly={readOnly}
-                        onCommit={(text) =>
-                          change(
-                            `set ${name} in scenario ${scenario.id}`,
-                            scenarioValuePlan(
-                              experiment.id,
-                              scenario.id,
-                              name,
-                              text.trim() === ""
-                                ? undefined
-                                : typedValue(parameterKind(model, name), text),
+                        keeps={scenarioField(at, name, name)}
+                        onCommit={(text) => {
+                          const value =
+                            text.trim() === ""
+                              ? undefined
+                              : typedValue(parameterKind(model, name), text);
+                          return commit(
+                            scenarioCommit(
+                              at,
+                              {
+                                field: scenarioField(at, name, name),
+                                typed: text,
+                                label: `set ${name} in scenario ${scenario.id}`,
+                              },
+                              (now) => scenarioValuePlan(experiment.id, now, name, value),
+                              { typedName: name },
                             ),
+                            scenarioValuePlan(experiment.id, scenario.id, name, value),
                             name,
-                          )
-                        }
+                          );
+                        }}
                       />
                     </td>
                   ))}
@@ -870,7 +955,19 @@ function Scenarios({
         what="scenario"
         taken={names}
         readOnly={readOnly}
-        onAdd={(id) => void writes.edit(`add scenario ${id}`, addScenarioPlan(experiment.id, id))}
+        onAdd={(id) =>
+          writes.commit(
+            experimentCommit(
+              experiment.id,
+              {
+                field: experimentField(experiment.id, `add ${id}`, `New scenario ${id}`),
+                typed: id,
+                label: `add scenario ${id}`,
+              },
+              addScenarioPlan(experiment.id, id),
+            ),
+          )
+        }
       />
     </section>
   );
@@ -899,6 +996,7 @@ function Optimization({
   const metrics = metricNames(model, types).map((name) => [name, metricWords(name)] as const);
   const { goals } = notationOf(model.domain);
   const adding = useForm<HTMLButtonElement>();
+  const keys = useContext(RowKeysContext);
   const objectives = listOf<MetricObjective>(model, "objectives");
   const constraints = listOf<MetricConstraint>(model, "constraints");
   const path = (key: string, index: number, field: string) => `/${key}/${index}/${field}`;
@@ -928,9 +1026,9 @@ function Optimization({
           <ul className="rows" aria-labelledby="objectives-heading">
             {objectives.map((item, index) => {
               const name = shown(item?.id);
+              const at: GoalAt = { list: "objectives", index, keys };
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
-                <li key={index} className="row">
+                <li key={goalKey(at)} className="row">
                   <NameInput
                     id={`objective-${index}-id`}
                     what="objective"
@@ -938,8 +1036,20 @@ function Optimization({
                     value={name}
                     taken={idsOf(model, "objectives").filter((id) => id !== name)}
                     readOnly={readOnly}
+                    keeps={goalField(at, "name", `Name of objective ${name}`)}
                     onRename={(text) =>
-                      void writes.edit(`rename objective ${name}`, renameObjectivePlan(index, text))
+                      writes.commit(
+                        goalCommit(
+                          at,
+                          {
+                            field: goalField(at, "name", `Name of objective ${name}`),
+                            typed: text,
+                            label: `rename objective ${name}`,
+                          },
+                          (place) => renameObjectivePlan(place, text),
+                          (others) => takenWhy(text, others, "objective"),
+                        ),
+                      )
                     }
                   />
                   <Choice
@@ -1008,9 +1118,9 @@ function Optimization({
           <ul className="rows" aria-labelledby="constraints-heading">
             {constraints.map((item, index) => {
               const name = shown(item?.id);
+              const at: GoalAt = { list: "constraints", index, keys };
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rows are addressed by index in the model
-                <li key={index} className="row">
+                <li key={goalKey(at)} className="row">
                   <NameInput
                     id={`constraint-${index}-id`}
                     what="constraint"
@@ -1018,8 +1128,26 @@ function Optimization({
                     value={name}
                     taken={idsOf(model, "constraints").filter((id) => id !== name)}
                     readOnly={readOnly}
+                    keeps={goalField(at, "name", `Name of constraint ${name}`)}
                     onRename={(text) =>
-                      setAt(`rename constraint ${name}`, path("constraints", index, "id"), text)
+                      writes.commit(
+                        goalCommit(
+                          at,
+                          {
+                            field: goalField(at, "name", `Name of constraint ${name}`),
+                            typed: text,
+                            label: `rename constraint ${name}`,
+                          },
+                          (place) => () => [
+                            {
+                              edit: "set_path",
+                              path: path("constraints", place, "id"),
+                              value: text,
+                            },
+                          ],
+                          (others) => takenWhy(text, others, "constraint"),
+                        ),
+                      )
                     }
                   />
                   <Choice
@@ -1045,15 +1173,25 @@ function Optimization({
                     label={`Value of constraint ${name}`}
                     value={shown(item?.value)}
                     readOnly={readOnly}
-                    onCommit={(text) =>
-                      setAt(
-                        `set the value of ${name}`,
-                        path("constraints", index, "value"),
-                        /^\S+ (s|min|h|d)$/.test(text.trim())
-                          ? text.trim()
-                          : typedValue("number", text),
-                      )
-                    }
+                    keeps={goalField(at, "value", `Value of constraint ${name}`)}
+                    onCommit={(text) => {
+                      const value = /^\S+ (s|min|h|d)$/.test(text.trim())
+                        ? text.trim()
+                        : typedValue("number", text);
+                      return writes.commit(
+                        goalCommit(
+                          at,
+                          {
+                            field: goalField(at, "value", `Value of constraint ${name}`),
+                            typed: text,
+                            label: `set the value of ${name}`,
+                          },
+                          (place) => () => [
+                            { edit: "set_path", path: path("constraints", place, "value"), value },
+                          ],
+                        ),
+                      );
+                    }}
                   />
                   <button
                     type="button"
@@ -1140,6 +1278,26 @@ function Search({
   for (const name of variables) if (!candidates.includes(name)) candidates.push(name);
   const set = (label: string, rest: string[], value: unknown) =>
     void writes.edit(label, searchPlan(experiment.id, rest, value));
+  /** What is typed in a field of the search, which goes with the search. */
+  const typedIn = (key: string, words: string, kind: "integer" | "number", label: string) => {
+    const field = experimentField(experiment.id, `search ${key}`, `${words} of the search`);
+    return {
+      keeps: field,
+      onCommit: (text: string) =>
+        writes.commit(
+          experimentCommit(
+            experiment.id,
+            { field, typed: text, label },
+            searchPlan(
+              experiment.id,
+              [key],
+              text.trim() === "" ? undefined : typedValue(kind, text),
+            ),
+            (now) => (own(now, "search") === undefined ? GONE_WHY : null),
+          ),
+        ),
+    };
+  };
   const number = (key: "budget" | "replications", label: string, term: string) => {
     const id = `search-${key}`;
     return (
@@ -1152,13 +1310,7 @@ function Search({
           value={shown(search?.[key])}
           readOnly={readOnly}
           describedBy={`${id}-hint`}
-          onCommit={(text) =>
-            set(
-              `set the search's ${key}`,
-              [key],
-              text.trim() === "" ? undefined : typedValue("integer", text),
-            )
-          }
+          {...typedIn(key, label, "integer", `set the search's ${key}`)}
         />
         <p className="hint" id={`${id}-hint`}>
           {term}
@@ -1229,13 +1381,12 @@ function Search({
                   value={shown(search?.indifference_zone)}
                   readOnly={readOnly}
                   describedBy="search-zone-hint"
-                  onCommit={(text) =>
-                    set(
-                      "set the search's indifference zone",
-                      ["indifference_zone"],
-                      text.trim() === "" ? undefined : typedValue("number", text),
-                    )
-                  }
+                  {...typedIn(
+                    "indifference_zone",
+                    "Indifference zone",
+                    "number",
+                    "set the search's indifference zone",
+                  )}
                 />
                 <p className="hint" id="search-zone-hint">
                   The smallest difference in the objective worth telling apart, in its units, as in

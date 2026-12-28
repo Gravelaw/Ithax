@@ -1,17 +1,18 @@
 /**
  * Fields whose change waits its turn (issue 795; `docs/decisions/2026-12-25-a-typed-value-waits.md`).
  *
- * A field of a plan's Table view or of the Parameters panel that is left while a write
- * awaits its answer gives the session a `Commit`. The session sends it after that write,
+ * A text box of a model that is left while a write awaits its answer gives the session a
+ * `Commit`. The session sends it after that write,
  * built from the model as it then is. Between the two, a write may rename or remove the row
  * the field stands in, so a commit names its row by its key (`rows.ts`). One that cannot be
  * sent is told with its field and its value.
  */
 import type { ApiResult } from "../api/client";
-import type { Edit, Issue, Model } from "../api/types";
+import type { Component, Edit, Issue, Model } from "../api/types";
 import { wordsOf } from "../issues/issueWords";
+import { components } from "./model";
 import { own } from "./own";
-import { editsWrite } from "./plans";
+import { type EditPlan, editsWrite } from "./plans";
 import type { RowKeys } from "./rows";
 import type { Write } from "./session";
 
@@ -46,6 +47,8 @@ export interface Commit {
   plan(model: Model, keys: RowKeys): Write | null;
   /** Why it can be made no more: what it changes has gone; `null` while it is there. */
   gone(model: Model, keys: RowKeys): string | null;
+  /** Called once it is saved, with the model then shown. */
+  saved?(): void;
 }
 
 /** A value that was not saved, and what the notice says of it. */
@@ -59,6 +62,8 @@ export const OUTSIDE_WHY = "Another client changed the model. Make the change ag
 export const GONE_WHY = "It was removed.";
 export const LOST_WHY =
   "Another has the same name, so its place is not known. Make the change again.";
+export const SAME_WHY =
+  "Another row held the same, so its place is not known. Make the change again.";
 export const UNREAD_WHY = "The service's answer could not be read. Make the change again.";
 
 export function unsaved(field: FieldName, typed: string, why: string): Unsaved {
@@ -66,9 +71,12 @@ export function unsaved(field: FieldName, typed: string, why: string): Unsaved {
   return { field, typed: typed.trim(), text: `Not saved: ${field.words}, ${value}. ${why}` };
 }
 
+/** A value given in a field. */
+export type Given = Pick<Commit, "field" | "typed">;
+
 /** Whether `saved` has the name, the column and the value of `told`, and each of its rows is the
  * same or in the place of one that has gone, not one there when the value was typed. */
-function inPlaceOf(saved: Commit, told: Unsaved, now: ReadonlySet<string>): boolean {
+function inPlaceOf(saved: Given, told: Unsaved, now: ReadonlySet<string>): boolean {
   const [at, was] = [saved.field.rows, told.field.rows];
   if (at === undefined || was === undefined || at.column !== was.column) return false;
   if (saved.field.words !== told.field.words || saved.typed.trim() !== told.typed) return false;
@@ -85,7 +93,7 @@ function inPlaceOf(saved: Commit, told: Unsaved, now: ReadonlySet<string>): bool
  * name, so its notice stays until it is dismissed.
  */
 export function stillUnsaved(
-  saved: Commit,
+  saved: Given,
   notices: readonly Unsaved[],
   keys: RowKeys,
 ): readonly Unsaved[] {
@@ -192,4 +200,63 @@ export function planCommit(
       return keys.lost.has(missing.key) ? LOST_WHY : GONE_WHY;
     },
   };
+}
+
+/** The field at `place` of a block, by the block's key. */
+export function blockField(
+  { key, id }: { key: string; id: string },
+  place: string,
+  words: string,
+): FieldName {
+  return { place: `${key} ${place}`, words: `${words} of ${id}` };
+}
+
+/** What is typed in a field of a block: the field's own `place` in it, its name, and the change. */
+export interface TypedIn {
+  place: string;
+  name: string;
+  typed: string;
+  label: string;
+}
+
+/**
+ * A field's change to a block, which is found by its `key` at its turn: a write before it may
+ * rename the block, or remove it. `refuses` says why the block as it then is cannot take it.
+ */
+export function blockCommit(
+  block: { key: string; id: string },
+  { place, name, typed, label }: TypedIn,
+  edits: (now: Component, keys: RowKeys) => EditPlan,
+  refuses?: (now: Component, model: Model, keys: RowKeys) => string | null,
+): Commit {
+  const { key } = block;
+  const blockIn = (model: Model, rowKeys: RowKeys) =>
+    components(model)[rowKeys.components.indexOf(key)];
+  return {
+    field: blockField(block, place, name),
+    typed,
+    plan: (model, keys) => {
+      const now = blockIn(model, keys);
+      return now === undefined ? null : editsWrite(label, edits(now, keys))(model);
+    },
+    gone: (model, keys) => {
+      const now = blockIn(model, keys);
+      if (now === undefined) return keys.lost.has(key) ? LOST_WHY : GONE_WHY;
+      return refuses?.(now, model, keys) ?? null;
+    },
+  };
+}
+
+/** The key of the row at `index` of the inner list `list`, or its place where the rows have none. */
+export const innerKey = (keys: RowKeys, list: string, index: number): string =>
+  own<readonly string[]>(keys.inside, list)?.[index] ?? String(index);
+
+/**
+ * Where the row `index` of an inner list, as drawn with `drawn`, is by `now`: `-1` where it has gone
+ * (`rows.ts`; issue 872).
+ */
+export function innerRow(drawn: RowKeys, list: string, index: number, now: RowKeys): number {
+  const key = own<readonly string[]>(drawn.inside, list)?.[index];
+  if (key === undefined) return index;
+  return own<readonly string[]>(now.inside, list)?.indexOf(key) ?? -1;
 }

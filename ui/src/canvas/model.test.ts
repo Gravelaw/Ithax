@@ -200,6 +200,13 @@ describe("building setting edits", () => {
     expect(readNumber("two")).toBe("two");
     expect(readNumber(".5")).toBe(".5");
     expect(readNumber("1e400")).toBe("1e400");
+    // A whole number is sent as text only where the browser would round it (issue 873).
+    expect(readNumber("9007199254740993")).toBe("9007199254740993");
+    expect(readNumber("9007199254740992")).toBe(9007199254740992);
+    expect(readNumber("10000000000000000")).toBe(1e16);
+    expect(readNumber("1000000000000000000000")).toBe(1e21);
+    expect(readNumber("-0")).toBe(-0);
+    expect(readNumber("9".repeat(400))).toBe("9".repeat(400));
   });
 
   it("splits a time quantity into number and unit", () => {

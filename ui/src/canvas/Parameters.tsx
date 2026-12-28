@@ -19,9 +19,7 @@ import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
 import { type Commit, type FieldName, GONE_WHY } from "./waiting";
 
 /** What the panel does to the model: a field's change waits its turn, a button's does not. */
-export interface ParameterActions extends Pick<FieldActions, "edit"> {
-  commit(change: Commit): boolean;
-}
+export type ParameterActions = Pick<FieldActions, "edit" | "commit">;
 
 const TYPES = ["integer", "number", "quantity"] as const;
 

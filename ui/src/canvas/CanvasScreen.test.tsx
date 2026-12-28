@@ -829,7 +829,7 @@ describe("validation and Run", () => {
     ]);
   });
 
-  it("takes nothing else while the start awaits its answer, and shows a refusal", async () => {
+  it("starts nothing else while the start awaits its answer, and shows a refusal", async () => {
     const { fake, go, toolbar, user } = renderCanvas();
     fake.answer(
       `POST /v1/projects/${PID}/runs`,
@@ -858,9 +858,6 @@ describe("validation and Run", () => {
     expect(run).toHaveAttribute("aria-disabled", "true");
     await user.click(run);
     fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
-    await select(user, "till");
-    await user.type(screen.getByRole("textbox", { name: "Label (optional)" }), "A{Enter}");
-    expect(await screen.findByText(WAIT)).toBeVisible();
     release();
     expect(await screen.findByText("Give service of till a value.")).toBeVisible();
     expect(fake.requested("POST", `/v1/projects/${PID}/runs`)).toHaveLength(1);
@@ -1718,7 +1715,7 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     expect(sentEdits(fake)).toHaveLength(1);
   });
 
-  it("refuses a unit change while a write awaits its answer", async () => {
+  it("saves a unit picked while a write awaits its answer after it", async () => {
     const { fake, service, toolbar, user } = renderCanvas({
       model: {
         ...coffeeShop(),
@@ -1738,17 +1735,17 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     await user.type(screen.getByRole("textbox", { name: "Label (optional)" }), "S{Enter}");
     await busyStatus(toolbar);
     const unit = screen.getByRole("combobox", { name: "Unit of Mean" });
-    expect(unit).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(unit, "min");
-    expect(await screen.findByText(WAIT)).toBeVisible();
-    open();
-    await settled(toolbar);
+    expect(unit).toHaveValue("min");
     expect(sentEdits(fake)).toHaveLength(1);
+    open();
+    await waitFor(() => expect(sentEdits(fake)).toHaveLength(2));
+    await settled(toolbar);
     expect(service.component("server_1")?.params.service).toEqual({
       dist: "exponential",
-      mean: "1 s",
+      mean: "1 min",
     });
-    expect(screen.getByRole("combobox", { name: "Unit of Mean" })).toHaveValue("s");
+    expect(screen.getByRole("combobox", { name: "Unit of Mean" })).toHaveValue("min");
   });
 
   it("refuses to remove a row while a row is being removed, so no index shifts under it", async () => {
@@ -1794,7 +1791,7 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     expect(node("till").querySelector(".port.source")).toHaveClass("connectable");
   });
 
-  it("refuses a commit, says so, and shows the saved value; nothing is sent later", async () => {
+  it("keeps a commit and saves it after the write under way", async () => {
     const { fake, service, toolbar, user } = renderCanvas();
     await select(user, "exit");
     const open = fake.holdWrites();
@@ -1803,22 +1800,17 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     const x = screen.getByRole("textbox", { name: "x" });
     await user.clear(x);
     await user.type(x, "512{Enter}");
-    expect(await screen.findByText(WAIT)).toBeVisible();
-    expect(x).toHaveValue("480");
-    open();
-    await settled(toolbar);
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(x).toHaveValue("512");
     expect(sentEdits(fake)).toEqual([[{ edit: "set_label", id: "exit", label: "Door" }]]);
-    expect(screen.getByRole("textbox", { name: "x" })).toHaveValue("480");
-    expect(service.component("exit")?.ui).toEqual({ x: 480, y: 0 });
-    // Entered again once the canvas is free, it is saved.
-    await user.clear(screen.getByRole("textbox", { name: "x" }));
-    await user.type(screen.getByRole("textbox", { name: "x" }), "512{Enter}");
+    open();
+    await waitFor(() => expect(sentEdits(fake)).toHaveLength(2));
     await settled(toolbar);
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "x" })).toHaveValue("512");
     expect(service.component("exit")?.ui).toEqual({ x: 512, y: 0 });
   });
 
-  it("puts no draft into another row when a row is removed meanwhile", async () => {
+  it("saves a value in its own row when a row before it is removed meanwhile", async () => {
     const { fake, service, toolbar, user } = renderCanvas({
       model: {
         ...coffeeShop(),
@@ -1842,17 +1834,17 @@ describe("while a write awaits its answer (review of PR #45)", () => {
     });
     await user.clear(second);
     await user.type(second, "9{Enter}");
-    expect(await screen.findByText(WAIT)).toBeVisible();
     open();
+    await waitFor(() => expect(sentEdits(fake)).toHaveLength(2));
     await settled(toolbar);
-    expect(sentEdits(fake)).toHaveLength(1);
-    expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 2 }, { capacity: 3 }]);
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    expect(service.component("shifts")?.params.shifts).toEqual([{ capacity: 9 }, { capacity: 3 }]);
     const shown = [1, 2].map((row) =>
       within(screen.getByRole("group", { name: `Shift ${row}` })).getByRole("textbox", {
         name: "Capacity",
       }),
     );
-    expect(shown.map((box) => (box as HTMLInputElement).value)).toEqual(["2", "3"]);
+    expect(shown.map((box) => (box as HTMLInputElement).value)).toEqual(["9", "3"]);
   });
 
   it("shows the saved value in a box whose draft was not committed when the model changes", async () => {

@@ -239,6 +239,29 @@ def test_a_read_waits_while_the_file_is_replaced_on_windows(
     assert len(asked) > 1 if windows else len(asked) == 1
 
 
+def test_a_read_is_tried_again_however_slow_the_first_try_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A machine that stalled for longer than the wait at the first refusal gave up at once."""
+    path = tmp_path / "manifest.json"
+    path.write_bytes(b"{}")
+    monkeypatch.setattr(files, "_WINDOWS", True)
+    monkeypatch.setattr(files, "HELD_WAIT_S", 0.0)
+    opened, asked = Path.open, []
+
+    def refuse_once(self: Path, mode: str = "r") -> object:
+        asked.append(self)
+        if len(asked) == 1:
+            raise PermissionError(13, "Permission denied")
+        return opened(self, mode)
+
+    monkeypatch.setattr(Path, "open", refuse_once)
+    with open_read(path) as file:
+        read = file.read()
+    monkeypatch.undo()
+    assert read == b"{}"
+
+
 def test_write_synced_writes_and_flushes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     synced: list[Path] = []
     monkeypatch.setattr(files, "_sync", synced.append)

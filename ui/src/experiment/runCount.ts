@@ -10,12 +10,11 @@
  */
 
 import type { Engine, Experiment, Model, Run, Summary } from "../api/types";
-import { parameterOf, searchable } from "../canvas/model";
+import { parameterOf, scenariosOf, searchable } from "../canvas/model";
 import { isDeterministic } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { counted, plural } from "../components/counts";
 import { timeSeconds } from "../results/display";
-import { scenariosOf } from "./experiment";
 
 /** Spec 1's defaults: an experiment's `replications`, a search's `budget` and `replications`. */
 export const DEFAULT_REPLICATIONS = 30;

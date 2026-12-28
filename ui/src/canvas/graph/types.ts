@@ -149,7 +149,10 @@ export interface Parts {
     places: ReadonlyMap<string, Box>;
     readOnly: boolean;
     actions: PanelActions;
-    onMove: (axis: "x" | "y", text: string) => void;
+    /** The key of each component (`rows.ts`). */
+    keys: readonly string[];
+    /** Moves the item `id` along one axis, from where it is drawn. */
+    moves: (id: string, axis: "x" | "y", text: string) => EditPlan;
   }>;
 }
 export interface PartPlan {

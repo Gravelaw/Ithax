@@ -7,7 +7,7 @@ import type { Component, Edit, Model } from "../../../api/types";
 import { dayTimeText, dayTimeValue } from "../../../results/display";
 import { components, nextId, paramOf, pointer, readNumber, shown, valueAt } from "../../model";
 import type { RowKeys } from "../../rows";
-import { type Commit, GONE_WHY, LOST_WHY } from "../../waiting";
+import { blockCommit, type Commit, type TypedIn } from "../../waiting";
 import { TITLES } from "./titles";
 
 export type Kind = "depot" | "stop" | "vehicle";
@@ -167,21 +167,15 @@ export function addEdits(model: Model, kind: Kind): Edit[] {
 export function partCommit(
   rowKeys: RowKeys,
   { index, item }: Pick<Part, "index" | "item">,
-  { place, words, typed, label }: { place: string; words: string; typed: string; label: string },
+  typedIn: TypedIn,
   change: (component: Component) => Edit[] | null,
 ): Commit {
-  const key = rowKeys.components[index] ?? "";
-  return {
-    field: { place: `${key} ${place}`, words: `${words} of ${item.id}` },
-    typed,
-    plan: (model, rowKeys) => {
-      const part = parts(model)[rowKeys.components.indexOf(key)];
-      const edits = part === undefined || part.isShadowed ? null : change(part.item);
-      return edits === null ? null : { kind: "edits", label, edits };
+  return blockCommit(
+    { key: rowKeys.components[index] ?? "", id: item.id },
+    typedIn,
+    (now) => (model) => {
+      const part = parts(model).find((one) => one.item === now);
+      return part === undefined || part.isShadowed ? null : change(now);
     },
-    gone: (_, rowKeys) => {
-      if (rowKeys.components.includes(key)) return null;
-      return rowKeys.lost.has(key) ? LOST_WHY : GONE_WHY;
-    },
-  };
+  );
 }

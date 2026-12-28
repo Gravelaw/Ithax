@@ -11,9 +11,10 @@
  *   On a local service the wait is a few milliseconds (review of PR #45: actions computed
  *   against a model that queued writes would still change gave seven findings in three
  *   rounds; the queue was removed). A write that gets no usable answer is retried every 2
- *   seconds, and the canvas is read-only meanwhile. Only a text or a choice given in a plan's
- *   Table view or the Parameters panel waits its turn (`commit`, `waiting.ts`; issue 795): it
- *   is built from the model at its turn, and told by field and value when it is not saved.
+ *   seconds, and the canvas is read-only meanwhile. Only what is typed in a field, and a
+ *   choice given in a plan's Table view, in the Parameters panel or of a unit, waits its turn
+ *   (`commit`, `waiting.ts`; issues 795 and 872): it is built from the model at its turn, and
+ *   told by field and value when it is not saved.
  * - **Undo and redo** keep the whole model before and after each write; undo writes the
  *   earlier model with `PUT .../model?base_revision=N`, redo the later one. The number of
  *   steps kept is set by the caller (Settings, `undo_steps`). A move of the same blocks
@@ -34,6 +35,7 @@
  */
 
 import type { ApiClient, ApiResult, EventSocket } from "../api/client";
+import { roundedIn } from "../api/exact";
 import type {
   Edit,
   Issue,
@@ -46,7 +48,7 @@ import type {
 import { plural } from "../components/counts";
 import { RequestOrder } from "../components/requestOrder";
 import { foundIn } from "../issues/issueWords";
-import { components, movesIn, type Point } from "./model";
+import { components, movesIn, type Point, readNumber } from "./model";
 import { record } from "./own";
 import {
   absorb,
@@ -74,6 +76,7 @@ import { movedKeys, NO_ROWS, type Places, type RowKeys, rowPlaces, undone } from
 import { RunTried } from "./toFillIn";
 import {
   type Commit,
+  type Given,
   OUTSIDE_WHY,
   refusedWhy,
   stillUnsaved,
@@ -305,6 +308,7 @@ export class CanvasSession {
 
   /** Loads the model, opens the project's events and validates. */
   start(): void {
+    this.client.rounded.clear(); // Those of the project that was open before.
     this.current = (async () => {
       const loaded = await this.client.getModel(this.pid);
       if (this.stopped) return;
@@ -373,6 +377,11 @@ export class CanvasSession {
     const before = this.state.model;
     const write = before === null ? null : change.plan(before, this.state.rowKeys);
     if (before === null || write === null) return false;
+    const why = this.roundedWhy(write, readNumber(change.typed));
+    if (why !== null) {
+      this.lose([change], why);
+      return false;
+    }
     this.lastMove = null;
     this.post("do", before, write, undefined, change).catch((error: unknown) => {
       this.lose([change], UNREAD_WHY);
@@ -389,12 +398,24 @@ export class CanvasSession {
   }
 
   /** Tells the fields and values of `changes`, which were not saved. */
-  lose(changes: readonly Pick<Commit, "field" | "typed">[], why: string): void {
+  lose(changes: readonly Given[], why: string): void {
     if (changes.length === 0) return;
-    // The last value given in a field is the one told.
-    const told = new Map(this.state.unsaved.map((item) => [item.field.place, item]));
-    for (const { field, typed } of changes) told.set(field.place, unsaved(field, typed, why));
-    this.set({ unsaved: [...told.values()] });
+    let told = this.state.unsaved;
+    for (const change of changes) {
+      const notice = unsaved(change.field, change.typed, why);
+      const place = change.field.place;
+      // The last value given in a field is the one told, and one notice says it (issue 872).
+      told = told.some((item) => item.field.place === place)
+        ? told.map((item) => (item.field.place === place ? notice : item))
+        : [...stillUnsaved(change, told, this.state.rowKeys), notice];
+    }
+    this.set({ unsaved: told });
+  }
+
+  /** The model holds what was typed in a field, so nothing is sent: a notice of it goes. */
+  settle(given: Given): void {
+    const left = stillUnsaved(given, this.state.unsaved, this.state.rowKeys);
+    if (left.length < this.state.unsaved.length) this.set({ unsaved: left });
   }
 
   /** Dismisses the notice of a value that was not saved, on every screen. */
@@ -431,7 +452,7 @@ export class CanvasSession {
   /** The state that shows `model`, its rows at `places` or, `null`, where their ids say. */
   private shows(model: Model, places: Places | null): Pick<SessionState, "model" | "rowKeys"> {
     const to = places ?? rowPlaces(this.state.model, model, null);
-    return { model, rowKeys: movedKeys(this.state.rowKeys, to, model) };
+    return { model, rowKeys: movedKeys(this.state.rowKeys, to, model, this.state.model) };
   }
 
   /**
@@ -537,7 +558,30 @@ export class CanvasSession {
     const before = this.state.model;
     const write = before === null ? null : plan(before);
     if (before === null || write === null) return Promise.resolve(null);
+    const why = this.roundedWhy(write);
+    if (why !== null) {
+      this.set(this.reviewNotice(`Nothing was changed. ${why}`, true));
+      return Promise.resolve(null);
+    }
     return this.post(history, before, write, moved);
+  }
+
+  /**
+   * Why `write` is not sent: it would write back a whole number that the browser holds as another
+   * (`api/exact.ts`; issue 873), as Undo and Redo would, with the whole model, and an edit that
+   * takes one along. A number alone that is the one `typed` in a field is sent.
+   */
+  private roundedWhy(write: Write, typed?: unknown): string | null {
+    const sent =
+      write.kind === "model"
+        ? write.model
+        : write.edits.flatMap((edit) =>
+            Object.values(edit).filter((held) => typeof held !== "number" || held !== typed),
+          );
+    const written = roundedIn(sent, this.client.rounded);
+    return written === null
+      ? null
+      : `It would write ${written} back as another number: a whole number so large cannot be kept exactly on this screen. Make this change in the model file or with an assistant.`;
   }
 
   private post(
@@ -647,6 +691,7 @@ export class CanvasSession {
           : this.state.unsaved,
       });
       this.loseGone();
+      commit?.saved?.();
     } else if (result.kind === "refused" && result.error.code === "E181") {
       this.set({ failing: false, refusal: result });
       if (commit) this.lose([commit], OUTSIDE_WHY);
