@@ -33,6 +33,20 @@ export function composedRenames(told: readonly Rename[], later: readonly Rename[
   return all.filter(({ from, to }) => from !== to);
 }
 
+/** `told` with `later`, the renames of the writes after it, all at once: a name that `later`
+ * gives to another block or parameter is no longer what `told` says. */
+function joined(told: readonly Rename[], later: readonly Rename[]): Rename[] {
+  const next = (one: Rename) => later.find((is) => is.kind === one.kind && is.from === one.to);
+  const isGiven = (one: Rename) => later.some((is) => is.kind === one.kind && is.to === one.to);
+  const went = new Set(told.map(next));
+  const kept = told.flatMap((one) => {
+    const to = next(one)?.to;
+    if (to === undefined) return isGiven(one) ? [] : [one];
+    return to === one.from ? [] : [{ ...one, to }];
+  });
+  return [...kept, ...later.filter((one) => !went.has(one))];
+}
+
 /** `told` with the write `revision` announced, and read as far as the model shown, `shown`. */
 export function heard(
   told: Told,
@@ -44,16 +58,19 @@ export function heard(
   return upTo({ ...told, heard: { ...told.heard, [revision]: renames } }, shown);
 }
 
-/** `told` read through every write announced, one after the other, as far as `shown`. */
-export function upTo(told: Told, shown: number): Told {
-  let { revision, renames } = told;
+/** `told` read through every write announced, one after the other, as far as `shown`. `model` is
+ * that of `told`'s revision where it is known: what it lacks was made since, and is no rename. */
+export function upTo(told: Told, shown: number, model: Model | null = null): Told {
+  let { revision } = told;
+  let since: Rename[] = [];
   // bound: the writes since the last one read.
   while (revision < shown) {
     const next = own<readonly Rename[]>(told.heard, String(revision + 1));
     if (next === undefined) break;
-    renames = composedRenames(renames, next);
+    since = composedRenames(since, next);
     revision += 1;
   }
+  const renames = joined(told.renames, model === null ? since : since.filter(isIn(model, "from")));
   return { revision, renames, heard: after(told, revision) };
 }
 
@@ -66,18 +83,20 @@ function after(told: Told, revision: number): Told["heard"] {
   return Object.fromEntries(Object.entries(told.heard).filter(([at]) => Number(at) > revision));
 }
 
+/** Whether `model` has what a rename names, by its old or its new name. */
+function isIn(model: Model, end: "from" | "to"): (rename: Rename) => boolean {
+  const names = {
+    component: new Set(components(model).map(({ id }) => id)),
+    parameter: new Set(parameterNames(model)),
+  };
+  return (rename) => names[rename.kind].has(rename[end]);
+}
+
 /** Without the renames taken into the baseline since, or whose block or parameter is gone: a
  * later rename must not be joined to one of them. */
 export function stillTold(told: Told, baseline: Model, shown: Model): Told {
-  const names = (model: Model) => ({
-    component: new Set(components(model).map(({ id }) => id)),
-    parameter: new Set(parameterNames(model)),
-  });
-  const [was, is] = [names(baseline), names(shown)];
-  const renames = told.renames.filter(
-    ({ kind, from, to }) => was[kind].has(from) && is[kind].has(to),
-  );
-  return { ...told, renames };
+  const [was, is] = [isIn(baseline, "from"), isIn(shown, "to")];
+  return { ...told, renames: told.renames.filter((one) => was(one) && is(one)) };
 }
 
 /** The renames to show with the model of revision `shown`: none while a write is unannounced. */

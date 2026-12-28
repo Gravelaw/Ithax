@@ -53,14 +53,13 @@ import { components, movesIn, type Point, readNumber } from "./model";
 import { record } from "./own";
 import {
   absorb,
-  addedBlock,
+  addedName,
   adoptAll,
   brokenBaselineText,
   builtOn,
   type Change,
   changeSubject,
   changesBetween,
-  missingBlocks,
   missingNames,
   nameKey,
   type Rejecting,
@@ -74,6 +73,7 @@ import {
   sameValue,
   suppliedIn,
   takenInText,
+  toldAfter,
   touchedBy,
   withoutRename,
 } from "./review";
@@ -109,6 +109,8 @@ export interface Step {
    * undo and redo restore the review marks rather than infer them (issue 511; reviews of
    * pull request 639, `replayedBaseline`). */
   baselines: { before: Model; after: Model };
+  /** The renames told of at each end, for the same reason (`toldAfter`). */
+  told: { before: readonly Rename[]; after: readonly Rename[] };
 }
 
 /** What one user action writes: edits, or a whole model; `reject` for a Reject (`absorb`). */
@@ -700,12 +702,13 @@ export class CanvasSession {
         before: this.state.baseline ?? before,
         after: kept ?? result.data.model,
       });
+      const hearing = this.hearingAfter(history, replayed, before, result.data.model, kept);
       const renames = taken.flatMap((mark) => mark.renamed ?? []);
       // Named in the model's own order, not the order the take-in found them.
       const order = components(before).map((item) => item.id);
       const added = taken
-        .flatMap((mark) => addedBlock(mark) ?? [])
-        .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+        .flatMap((mark) => addedName(mark) ?? [])
+        .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
       // The model and the end of the wait in one change, so the screen never draws the
       // new model while still refusing changes, nor the reverse.
       this.set({
@@ -715,7 +718,7 @@ export class CanvasSession {
         ...this.shows(result.data.model, places),
         revision: result.data.revision,
         baseline: kept,
-        ...tellsOf(ownWrite(this.state.hearing, result.data.revision), result.data.revision),
+        ...tellsOf(ownWrite(hearing, result.data.revision), result.data.revision),
         ...this.refusalGone(),
         ...(taken.length === 0 ? {} : this.reviewNotice(takenInText(renames, added))),
         writers: this.keptWriters(result.data.revision),
@@ -737,6 +740,30 @@ export class CanvasSession {
     this.afterBusy();
     this.scheduleValidate();
     return result;
+  }
+
+  /** The renames told of after a write: an undo or a redo has those that its step recorded. */
+  private hearingAfter(
+    history: History,
+    replayed: Step | undefined,
+    before: Model,
+    after: Model,
+    kept: Model | null,
+  ): Told {
+    const { baseline, hearing, types } = this.state;
+    if (replayed !== undefined) {
+      const { told } = replayed;
+      return { ...hearing, renames: history === "undo" ? told.before : told.after };
+    }
+    const renames = toldAfter(
+      hearing.renames,
+      { baseline: baseline ?? before, model: before },
+      { baseline: kept ?? after, model: after },
+      types,
+    );
+    const step = this.undoStack.at(-1);
+    if (step !== undefined) step.told.after = renames;
+    return { ...hearing, renames };
   }
 
   /** The baseline after a new write: it takes in what the write changed (`absorb`). */
@@ -783,7 +810,9 @@ export class CanvasSession {
       top.baselines.after = baselines.after;
       this.redoStack = [];
     } else if (history === "do" || history === "merge") {
-      const step: Step = { label: write.label, before, after, places, baselines };
+      const { renames } = this.state.hearing;
+      const told = { before: renames, after: renames };
+      const step: Step = { label: write.label, before, after, places, baselines, told };
       if (moved !== undefined) step.moved = moved;
       this.undoStack.push(step);
       this.redoStack = [];
@@ -868,7 +897,7 @@ export class CanvasSession {
       : hearing.revision === from
         ? stillTold(hearing, baseline, model)
         : hearing;
-    return tellsOf(upTo(start, to), to);
+    return tellsOf(upTo(start, to, start.revision === from ? model : null), to);
   }
 
   /** The writers still needed: the last outside change's, and any newer than `revision`. */
@@ -961,13 +990,32 @@ export class CanvasSession {
     // (owner-delegated), 2026-12-20); any other item is adopted as shown.
     const next = adoptAll(baseline, [item], this.state.types);
     const refused = this.refused(next, [model, baseline], item, true);
-    if (refused === null) this.renameSteps(item);
-    this.set(
-      refused === null
-        ? { baseline: settle(next, model), ...this.refusalGone() }
-        : this.reviewNotice(refused, true),
-    );
+    if (refused !== null) {
+      this.set(this.reviewNotice(refused, true));
+      return true;
+    }
+    this.renameSteps(item);
+    this.set({
+      baseline: settle(next, model),
+      ...this.toldAfterAccept(baseline, next, model),
+      ...this.refusalGone(),
+    });
     return true;
+  }
+
+  /** The renames told of after an Accept: it is no step, so the steps forget those it ended too. */
+  private toldAfterAccept(before: Model, after: Model, model: Model) {
+    const { hearing, revision, types } = this.state;
+    const ends = [
+      { baseline: before, model },
+      { baseline: after, model },
+    ] as const;
+    const renames = toldAfter(hearing.renames, ...ends, types);
+    const gone = new Set(hearing.renames.filter((one) => !renames.includes(one)));
+    const kept = (told: readonly Rename[]) => told.filter((one) => !gone.has(one));
+    for (const step of [...this.undoStack, ...this.redoStack])
+      step.told = { before: kept(step.told.before), after: kept(step.told.after) };
+    return tellsOf({ ...hearing, renames }, revision);
   }
 
   /** A replayed baseline with what it names but no longer has taken in (`suppliedIn`). */
@@ -975,7 +1023,7 @@ export class CanvasSession {
     if (kept === null) return null;
     const { baseline, types, told } = this.state;
     const held = baseline ?? shown;
-    const already = new Set(missingNames(held, [held, shown], types).map(nameKey));
+    const already = new Set(missingNames(held, types).map(nameKey));
     return suppliedIn(kept, shown, types, already, told);
   }
 
@@ -1006,10 +1054,9 @@ export class CanvasSession {
 
   /** Why writing `next` is refused: a block it names missing that `already` does not (C). */
   private refused(next: Model, already: Model[], item: Change, accepting = false): string | null {
-    const { baseline, model, types } = this.state;
-    const all = [baseline, model].filter((one) => one !== null);
-    const known = new Set(already.flatMap((one) => missingNames(one, all, types).map(nameKey)));
-    const missing = missingNames(next, all, types).find((named) => !known.has(nameKey(named)));
+    const { types } = this.state;
+    const known = new Set(already.flatMap((one) => missingNames(one, types).map(nameKey)));
+    const missing = missingNames(next, types).find((named) => !known.has(nameKey(named)));
     if (missing === undefined) return null;
     const renames = this.marks().flatMap((mark) =>
       mark.key === item.key || mark.renamed?.kind !== missing.kind ? [] : [mark.renamed],
@@ -1084,12 +1131,12 @@ export class CanvasSession {
 
   /** Writes the baseline: every marked item as it was, in one write and one undo step. */
   async rejectAll(): Promise<ApiResult<ModelWriteBody> | null> {
-    let missing: ReturnType<typeof missingBlocks> = [];
+    let missing: ReturnType<typeof missingNames> = [];
     const result = await this.write(() => {
       const baseline = this.state.baseline;
       if (baseline === null) return null;
       // Never refused, and written exactly; a baseline naming a missing block is said so.
-      missing = missingBlocks(baseline, this.state.types);
+      missing = missingNames(baseline, this.state.types);
       return { kind: "model", label: "reject every change", model: baseline, reject: true };
     });
     if (result?.kind === "ok" && missing.length > 0)
