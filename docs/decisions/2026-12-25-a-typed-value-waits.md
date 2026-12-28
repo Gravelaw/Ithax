@@ -59,7 +59,13 @@ two rows of one name share.
 In the place of a row that has gone, only the same value answers it: another may be meant for the other
 row of that name, and a notice that stays can be dismissed, but a lost value nobody tells of cannot be seen.
 
-Added 2026-12-28, for issue 872: a block's settings, its id, label, place and size, and the fields of
+## Dependencies added
+
+None.
+
+## Added 2026-12-28, for issue 872
+
+A block's settings, its id, label, place and size, and the fields of
 the Experiment screen wait too, by the same `Commit`, and `CommitInput` now needs `keeps`.
 A block is found by its row's key, and so now is each row of a list inside a block or an experiment (a
 schedule's shifts, a population's states, scenarios, objectives): a removal there writes the whole
@@ -70,7 +76,3 @@ them is told, not saved; an undo puts it back as the last of them.
 A unit picked waits, since it is part of a number just typed; the other choices
 of a block or an experiment are still refused while a write is answered: many change which
 fields there are, so what was typed next would be meant for fields not yet drawn.
-
-## Dependencies added
-
-None.
