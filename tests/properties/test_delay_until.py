@@ -9,10 +9,11 @@ delay."""
 import math
 import sys
 
+import simpy
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from ithax.engines.process.clock import delay_until
+from ithax.engines.process.clock import delay_until, reach
 from properties.profiles import examples
 
 #: Times across the whole range of the floats, 0 and the subnormals included.
@@ -42,6 +43,20 @@ def test_an_end_not_after_now_gives_no_delay(first: float, second: float) -> Non
 def test_an_end_reached_by_some_delay_is_kept(now: float, step: float) -> None:
     end = now + step  # reached by ``step``
     assert now + delay_until(now, end) == end
+
+
+@settings(max_examples=examples(500))
+@given(TIMES, TIMES)
+def test_a_wait_for_a_time_ends_at_it_in_two_delays(first: float, second: float) -> None:
+    """So blocks that wait for one time from different times meet there (#1117)."""
+    now, due = min(first, second), max(first, second)
+    env = simpy.Environment(initial_time=now)
+    waits = 0
+    for _ in reach(env, due):
+        waits += 1
+        env.run(until=None)
+    assert env.now == due
+    assert waits <= 2
 
 
 def test_the_review_cases() -> None:

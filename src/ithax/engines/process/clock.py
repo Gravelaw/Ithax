@@ -14,7 +14,11 @@ that subtracts ``now``.
 
 import math
 import struct
+from collections.abc import Generator
 from fractions import Fraction
+from typing import Any
+
+import simpy
 
 
 def exact(value: float | Fraction) -> Fraction:
@@ -54,6 +58,16 @@ def delay_until(now: float, end: float) -> float:
         else:
             high = middle
     return _float(low)
+
+
+def reach(env: simpy.Environment, due: float) -> Generator[simpy.Event, Any, None]:
+    """Waits until ``env.now`` is ``due`` itself. One delay may end at the float before
+    ``due``; from there the delay is exact, so a second wait always reaches it. Only so do
+    blocks that wait for one time from different times meet there, such as a source and a
+    server that open together (#1117)."""
+    yield env.timeout(delay_until(env.now, due))
+    if env.now < due:
+        yield env.timeout(delay_until(env.now, due))
 
 
 def _bits(value: float) -> int:

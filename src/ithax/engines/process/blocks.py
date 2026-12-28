@@ -64,7 +64,7 @@ import numpy
 import simpy
 
 from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, OpenClock, RateSchedule, floated
-from ithax.engines.process.clock import delay_until, exact
+from ithax.engines.process.clock import delay_until, exact, reach
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.distributions import Sampler, sampler_from_numbers
 from ithax.model.exact import reported
@@ -500,7 +500,7 @@ class Source(Block):
             due, opens = clock.item_at(passed)
             if due == math.inf:
                 return
-            yield env.timeout(delay_until(env.now, due))
+            yield from reach(env, due)
             if opens:
                 yield env.timeout(0.0)  # after the units that open at this instant
             self._make_one()
@@ -1957,7 +1957,7 @@ class Schedule(Block):
         env = self.context.env
         assert self.subject is not None
         for due, capacity in self.changes():
-            yield env.timeout(delay_until(env.now, due))
+            yield from reach(env, due)
             self.subject.set_scheduled(capacity)
 
     def changes(self) -> Iterator[tuple[float, int]]:
