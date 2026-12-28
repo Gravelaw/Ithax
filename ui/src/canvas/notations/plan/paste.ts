@@ -179,10 +179,12 @@ function pasteMembers(
     return { refused: `Nothing was pasted: ${id} would have two members called ${twice}.` };
   }
   // By its place it would take another member's numbers, and leave its own to the next.
-  const moved = [...renamed].find(([at, name]) => list[at] !== name && list.includes(name));
+  const moved =
+    [...renamed].find(([at, name]) => list[at] !== name && list.includes(name))?.[1] ??
+    added.find((name) => list.includes(name));
   if (moved !== undefined) {
     return {
-      refused: `Nothing was pasted: ${moved[1]} is already a member of ${id}, and would take the numbers of another. Keep the names in the order shown, with new ones at the end.`,
+      refused: `Nothing was pasted: ${moved} is already a member of ${id}, and would take the numbers of another. Keep the names in the order shown, with new ones at the end.`,
     };
   }
   return {

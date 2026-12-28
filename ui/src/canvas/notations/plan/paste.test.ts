@@ -267,7 +267,7 @@ describe("a block pasted into a table or a set of an indexed plan", () => {
 
   it("moves no member's numbers to another: a name in another place is refused", () => {
     // One new name at the top would shift every number by one; an order of one's own swaps them.
-    for (const cells of ["new_one\na\nb\nc", "b\na\nc", "b\nc\na"]) {
+    for (const cells of ["new_one\na\nb\nc", "b\na\nc", "b\nc\na", "x\ny\nz\na\nb\nc"]) {
       expect(into("/sets/towns/0", cells)).toEqual({
         refused: expect.stringMatching(/^Nothing was pasted: \w is already a member of towns/),
       });
