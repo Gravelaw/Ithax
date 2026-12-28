@@ -34,6 +34,7 @@ import { counted, plural } from "../components/counts";
 import {
   changeParameters,
   components,
+  parameterNames,
   placeWords,
   pointer,
   settingPlaceWords,
@@ -65,16 +66,6 @@ export interface Change {
   besides?: { before: unknown; after: unknown };
   /** A rename's item changes, accepted and rejected together. */
   parts?: Change[];
-}
-
-/** `told` with the renames of a later write: a to b, then b to c, is a to c. */
-export function composedRenames(told: readonly Rename[], later: readonly Rename[]): Rename[] {
-  let all = [...told];
-  for (const next of later) {
-    const at = all.findIndex((one) => one.kind === next.kind && one.to === next.from);
-    all = at < 0 ? [...all, next] : all.map((one, n) => (n === at ? { ...one, to: next.to } : one));
-  }
-  return all.filter(({ from, to }) => from !== to);
 }
 
 export type ChangeKind = "added" | "changed" | "removed";
@@ -575,6 +566,28 @@ export function adoptRename(baseline: Model, mark: Change, types: RenameTypes | 
   return renamedModel(adopted, renamed, types);
 }
 
+/** The rename `mark` without what the same write changed besides: what an own change that builds
+ * on it takes in, so that the rest stays marked (ruling 1). */
+function renameAlone(mark: Change): Change {
+  const { besides, parts, ref } = mark;
+  if (besides === undefined || parts === undefined) return mark;
+  const isMade = (part: Change) => part.before === undefined && keyOf(part.ref) === keyOf(ref);
+  return {
+    ...mark,
+    parts: parts.map((part) => (isMade(part) ? { ...part, after: besides.before } : part)),
+  };
+}
+
+/** `model`, which shows the rename `mark`, with it taken back, and what the same write changed
+ * in the block or parameter besides: what `renameBackEdits` has the service do. */
+export function withoutRename(model: Model, mark: Change, types: RenameTypes): Model {
+  const { besides, ref, renamed } = mark;
+  if (renamed === undefined) return restore(model, mark);
+  const held = besides === undefined ? model : putItem(model, ref, besides.before);
+  const { kind, from, to } = renamed;
+  return renamedModel(held, { kind, from: to, to: from }, types);
+}
+
 /**
  * `model` with every item that names the block or the parameter renamed, and itself, as the
  * service renames it (`renamedItem`): an expression through the service's own
@@ -790,6 +803,36 @@ export function missingBlocks(
   return named.filter(({ block }) => !ids.has(block));
 }
 
+/** Each parameter that one of `others` holds and `model` lacks but names, in a setting, an
+ * expression, a scenario or a search. */
+function missingParameters(model: Model, others: readonly Model[], types: RenameTypes): string[] {
+  const held = new Set(parameterNames(model));
+  const gone = [...new Set(others.flatMap(parameterNames))].filter((name) => !held.has(name));
+  return gone.filter((from) => {
+    const rename: Rename = { kind: "parameter", from, to: NO_NAME };
+    return !sameValue(renamedModel(model, rename, types), model);
+  });
+}
+
+/** Each block, and each parameter that one of `others` holds, that `model` names but lacks. */
+export function missingNames(
+  model: Model,
+  others: readonly Model[],
+  types: RenameTypes | null,
+): Named[] {
+  const blocks = missingBlocks(model, types).map(({ block }) => block);
+  const gone = types === null ? [] : missingParameters(model, others, types);
+  return [
+    ...blocks.map((id): Named => ({ kind: "component", id })),
+    ...gone.map((id): Named => ({ kind: "parameter", id })),
+  ];
+}
+
+/** `named` as text, to look it up. */
+export function nameKey({ kind, id }: Named): string {
+  return `${kind}:${id}`;
+}
+
 /** The notice of a Reject all whose baseline names missing blocks (judge's fourth ruling). */
 export function brokenBaselineText(missing: readonly { block: string; by: string }[]): string {
   const each = [...new Set(missing.map(({ block, by }) => `${by} names ${block}`))];
@@ -853,15 +896,15 @@ export function refusedText(
     : `This change names ${name}, which is not in the model. Reject all to restore it.`;
 }
 
-/** A name no block can have, to tell whether renaming a block changes an item. */
-const NO_BLOCK = "\u0000";
+/** A name nothing can have, to tell whether a rename changes an item. */
+const NO_NAME = "\u0000";
 
 /** A block or a parameter, by its id. */
-type Named = Pick<Rename, "kind"> & { id: string };
+export type Named = Pick<Rename, "kind"> & { id: string };
 
 /** Whether `item`, as it was or as it is, is what `named` says or names it (`renamedItem`). */
 function namesIt(item: Change, named: Named, types: RenameTypes): boolean {
-  const rename = { kind: named.kind, from: named.id, to: NO_BLOCK };
+  const rename = { kind: named.kind, from: named.id, to: NO_NAME };
   if (keyRenamed(item.ref, rename) !== item.ref) return true;
   return [item.before, item.after].some(
     (value) =>
@@ -902,7 +945,7 @@ export function suppliedIn(
   let current = baseline;
   // bound: each pass takes in at least one mark, and a mark taken in is no longer one.
   for (;;) {
-    const missing = new Set(missingBlocks(current, types).map(({ block }) => block));
+    const missing = new Set(missingNames(current, [current, shown], types).map(nameKey));
     const marks = reviewChanges(current, shown, types, told).filter((mark) => {
       const block = supplied(mark, shown);
       return isMissing(block, missing) && !isMissing(block, already);
@@ -911,7 +954,7 @@ export function suppliedIn(
     current = adoptAll(
       current,
       [
-        ...marks.filter((mark) => mark.renamed !== undefined),
+        ...marks.flatMap((mark) => (mark.renamed === undefined ? [] : [renameAlone(mark)])),
         ...marks.filter((mark) => mark.renamed === undefined),
       ],
       types,
@@ -919,9 +962,9 @@ export function suppliedIn(
   }
 }
 
-/** Whether `named` is a block among the `missing`; a parameter's uses are not looked for. */
+/** Whether `named` is among the `missing`, by their keys. */
 function isMissing(named: Named | null, missing: ReadonlySet<string>): boolean {
-  return named?.kind === "component" && missing.has(named.id);
+  return named !== null && missing.has(nameKey(named));
 }
 
 /** The id of the block `mark` adds, or `null` for any other mark (a rename included). */
@@ -953,7 +996,7 @@ export function builtOn(
 ): Change[] {
   if (types === null) return [];
   const written = changesBetween(before, after);
-  const already = new Set(missingBlocks(baseline, types).map(({ block }) => block));
+  const already = new Set(missingNames(baseline, [baseline, after], types).map(nameKey));
   const taken: Change[] = [];
   let current = baseline;
   // Each pass compares the baseline adopted so far with the model shown again, so a mark
@@ -971,7 +1014,7 @@ export function builtOn(
     const isBuiltOn = ({ mark, named }: (typeof marks)[number]) =>
       written.some((item) => (mark.renamed === undefined ? namesNow : namesIt)(item, named, types));
     const kept = absorb(current, before, after);
-    const missing = new Set(missingBlocks(kept, types).map(({ block }) => block));
+    const missing = new Set(missingNames(kept, [baseline, after], types).map(nameKey));
     const next = marks
       .filter(
         (one) =>
@@ -980,7 +1023,7 @@ export function builtOn(
       .map(({ mark }) => mark);
     if (next.length === 0) return taken;
     const ordered = [
-      ...next.filter((mark) => mark.renamed !== undefined),
+      ...next.flatMap((mark) => (mark.renamed === undefined ? [] : [renameAlone(mark)])),
       ...next.filter((mark) => mark.renamed === undefined),
     ];
     current = adoptAll(current, ordered, types);

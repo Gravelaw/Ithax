@@ -25,8 +25,11 @@ of one.
   Reject sends edits that set it back, then the rename back: one batch, one undo step. The interface
   still writes no reference that it found itself. Where no edit sets a difference back (a block's
   type), Reject writes the restored model, as for any other change.
+- A Reject that would leave the model naming a missing parameter is refused, as for a missing block;
+  so is a Reject of a rename that also sets such a change back.
 - An own change that uses a renamed parameter takes the rename into the baseline, as decision B does
-  for a block. No field of the interface renames a parameter, so the notice names Undo as the way back.
+  for a block; what else changed in the renamed block or parameter stays marked. No field of the
+  interface renames a parameter, so the notice names Undo as the way back.
 
 ## Consequences
 

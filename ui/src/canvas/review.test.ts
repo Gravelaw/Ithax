@@ -3,6 +3,7 @@
  * External edits; `docs/design/canvas-interactions.md` "Reviewing an outside change"):
  * the baseline against the model shown, item by item by stable id.
  */
+
 import { describe, expect, it } from "vitest";
 import renameCases from "../../../tests/fixtures/rename_cases.json";
 import type { Edit, Model, Rename } from "../api/types";
@@ -15,7 +16,6 @@ import {
   type Change,
   changeKind,
   changesBetween,
-  composedRenames,
   describeChange,
   fieldChanges,
   fieldName,
@@ -28,6 +28,7 @@ import {
   reviewChanges,
   sameValue,
 } from "./review";
+import { composedRenames } from "./told";
 
 function edited(change: (model: Model) => void, from: Model = coffeeShop()): Model {
   const copy = structuredClone(from);
@@ -427,6 +428,10 @@ describe("a rename is one change (issue 263, M9-44)", () => {
     }) as [Rename, Rename, Rename];
     expect(composedRenames([ab], [bc])).toEqual([{ kind: "component", from: "a", to: "c" }]);
     expect(composedRenames([], [ab, bc, ca])).toEqual([]);
+    // b was removed before c took its name (review).
+    expect(composedRenames([ab], [{ kind: "component", from: "c", to: "b" }])).toEqual([
+      { kind: "component", from: "c", to: "b" },
+    ]);
     expect(composedRenames([ab], [{ ...bc, kind: "parameter" }])).toHaveLength(2);
   });
 
