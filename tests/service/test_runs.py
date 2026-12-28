@@ -11,6 +11,7 @@ generous timeout, never on a fixed time.
 
 import concurrent.futures
 import dataclasses
+import faulthandler
 import hashlib
 import json
 import sqlite3
@@ -151,7 +152,10 @@ def get_run(client: TestClient, rid: str) -> Json:
 def wait_until(condition: Callable[[], object], timeout_s: float = TIMEOUT_S) -> None:
     deadline = time.monotonic() + timeout_s
     while not condition():
-        assert time.monotonic() < deadline, "timed out"
+        if time.monotonic() >= deadline:
+            # Where each thread is: a run that never ends is waiting somewhere (#1148).
+            faulthandler.dump_traceback(2, all_threads=True)
+            pytest.fail("timed out")
         time.sleep(0.02)
 
 
