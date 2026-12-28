@@ -181,6 +181,10 @@ test("a CSV column is imported, fitted and used for a setting", async ({ page, s
     ]).toContain(`${request.method} ${request.path}`);
   }
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  // The first rows are there after a reload too (issue 888).
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "service_times.csv" })).toBeVisible();
+  await expect(page.locator(".data-main tbody tr")).toHaveCount(2 + 10);
 });
 
 test("the service's refusal of a file is shown as its issue", async ({ page, service }) => {

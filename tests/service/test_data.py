@@ -908,6 +908,51 @@ def test_importing_again_a_file_missing_from_the_folder(client: TestClient) -> N
     assert (folder_of(client, pid) / "data" / "a.csv").read_bytes() == b"x\n2\n"
 
 
+def test_the_preview_of_a_listed_file_is_the_one_its_import_gave(client: TestClient) -> None:
+    """After a reload or in another window (#888), read as the import read it."""
+    pid = project(client)
+    book = xlsx(("day", "minutes"), ("Mon", 1), ("Tue", None))
+    long = "x\n" + "".join(f"{at}\n" for at in range(200))
+    for name, raw, parts in (
+        ("a.csv", "Tag;Zeit\nMärz;1\n;2\n".encode("cp1252"), {"encoding": "windows-1252"}),
+        ("long.csv", long.encode(), None),
+        ("b.xlsx", book, None),
+    ):
+        given = upload(client, pid, name, raw, parts=parts)
+        assert given.status_code == 200, given.text
+        again = client.get(f"/v1/projects/{pid}/data/{name}/preview")
+        assert again.json() == {"file": name, "preview": given.json()["preview"]}
+        assert given.json()["preview"]
+
+
+def test_the_preview_of_a_file_that_is_gone_or_changed_is_refused(client: TestClient) -> None:
+    pid = project(client)
+    refusal(client.get(f"/v1/projects/{pid}/data/a.csv/preview"), 404, "E185")
+    upload(client, pid, "a.csv", b"x\n1\n2\n")
+    stored = folder_of(client, pid) / "data" / "a.csv"
+    stored.write_bytes(b"x\n1\n3\n")
+    body = refusal(client.get(f"/v1/projects/{pid}/data/a.csv/preview"), 400, "E189", "/file")
+    assert "changed since it was imported" in body["error"]["message"]
+    stored.unlink()
+    refusal(client.get(f"/v1/projects/{pid}/data/a.csv/preview"), 400, "E189", "/file")
+
+
+def test_the_preview_follows_the_columns_that_the_index_lists(client: TestClient) -> None:
+    """An index edited by hand: each value stays under its own name, or none is shown."""
+    pid = project(client)
+    upload(client, pid, "a.csv", b"x,y\n1,2\n")
+    index = folder_of(client, pid) / "data" / "index.json"
+    listed = json.loads(index.read_text("utf-8"))
+    path = f"/v1/projects/{pid}/data/a.csv/preview"
+    [entry] = listed["files"]
+    entry["columns"].reverse()
+    index.write_text(json.dumps(listed), "utf-8")
+    assert client.get(path).json()["preview"] == [[2.0, 1.0]]
+    entry["columns"][0]["name"] = "z"
+    index.write_text(json.dumps(listed), "utf-8")
+    refusal(client.get(path), 400, "E189", "/file")
+
+
 def test_a_fit_whose_file_no_longer_reads_is_e189(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

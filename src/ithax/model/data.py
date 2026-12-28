@@ -67,6 +67,7 @@ __all__ = [
     "new_entry",
     "read_column",
     "read_data_index",
+    "table_of",
     "time_units",
 ]
 
@@ -326,35 +327,40 @@ def columns_of(
     entry: DataFile, raw: bytes, names: Sequence[str]
 ) -> dict[str, Values | ColumnProblem]:
     """The numbers of each column of ``names`` of ``raw``, the bytes of the file ``entry``
-    lists, read once and as the entry records (a CSV's encoding and delimiter, UTF-8 and a
-    comma when none are recorded; a workbook's worksheet); or the ``ColumnProblem`` that
-    stops it. The one way a file already imported is read (#260; review of PR #484: the same bytes
-    read at another delimiter can lack the column the index lists): never an exception for
-    any bytes or entry."""
+    lists, read once (``table_of``); or the ``ColumnProblem`` that stops it."""
+    table = table_of(entry, raw)
+    if isinstance(table, ColumnProblem):
+        return dict.fromkeys(names, table)
+    return {name: _numbers(entry, table, name) for name in names}
+
+
+def table_of(entry: DataFile, raw: bytes) -> Table | ColumnProblem:
+    """``raw``, the bytes of the file ``entry`` lists, read as the entry records (a CSV's
+    encoding and delimiter, UTF-8 and a comma when none are recorded; a workbook's worksheet);
+    or the ``ColumnProblem`` that stops it. The one way a file already imported is read (#260;
+    review of PR #484: the same bytes read at another delimiter can lack the column the index
+    lists): never an exception for any bytes or entry."""
     unlisted = entry.unlisted()
     if unlisted is not None:
-        return dict.fromkeys(names, ColumnProblem("options", unlisted.message, unlisted.hint))
+        return ColumnProblem("options", unlisted.message, unlisted.hint)
     encoding, delimiter = entry.read_with()
     sheet = entry.sheet if entry.format == "xlsx" else None  # the worksheet imported (#260)
     try:
-        table = read_table(raw, entry.format, encoding=encoding, delimiter=delimiter, sheet=sheet)
+        return read_table(raw, entry.format, encoding=encoding, delimiter=delimiter, sheet=sheet)
     except UnknownSheet:  # only an edited index names one (review of PR #489)
-        gone = ColumnProblem(
+        return ColumnProblem(
             "unreadable",
             f"the column index records the worksheet '{entry.sheet}' for '{entry.name}', "
             "which the workbook does not have.",
             "Import the file again, choosing one of its worksheets.",
         )
-        return dict.fromkeys(names, gone)
     except UnreadableData as unreadable:
         kind: ColumnProblemKind = "unreadable"
         if isinstance(unreadable, BusyReader):
             kind = "busy"
         elif isinstance(unreadable, (StoppedReader, FailedReader)):
             kind = "stopped"
-        problem = ColumnProblem(kind, _end(unreadable.message), unreadable.hint)
-        return dict.fromkeys(names, problem)
-    return {name: _numbers(entry, table, name) for name in names}
+        return ColumnProblem(kind, _end(unreadable.message), unreadable.hint)
 
 
 def _numbers(entry: DataFile, table: Table, name: str) -> Values | ColumnProblem:

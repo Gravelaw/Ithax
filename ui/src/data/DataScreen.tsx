@@ -6,8 +6,8 @@
  *   screen (issue 715), with `POST .../data` (multipart), list them (`GET .../data`) and remove one (`DELETE .../data/{file}`). A number column's time unit
  *   is chosen in the columns table; choosing one changes it in the column index
  *   (`PATCH .../data/{file}`; issue 261), the file not imported again, and the change can
- *   be undone. The preview is the import's answer, so it is shown for files imported in
- *   this window. A CSV's encoding and delimiter, as the service read them, are beside the
+ *   be undone. The preview is the import's answer, or for any other listed file what
+ *   `GET .../data/{file}/preview` gives (issue 888). A CSV's encoding and delimiter, as the service read them, are beside the
  *   preview ("Read as"; issue 260): choosing another imports the file again with it, which
  *   needs the file picked in this window, and a CSV whose content was refused can be read
  *   again with a choice. A workbook's worksheet is chosen the same way, from the worksheets
@@ -44,6 +44,7 @@ import type { ApiClient, ApiResult } from "../api/client";
 import type {
   ComponentType,
   DataFile,
+  FirstRows,
   FitBody,
   ImportedFile,
   Issue,
@@ -567,7 +568,6 @@ function DataParts({
     fit.body.column === chosenColumn
       ? fit.body
       : null;
-  const preview = file === null ? undefined : ownImports.get(file.name)?.preview;
 
   return (
     <div className="screen-body data-screen" {...area}>
@@ -731,42 +731,14 @@ function DataParts({
               />
             ) : null}
             <h3 className="heading">Preview (first rows)</h3>
-            {preview === undefined ? (
-              <p className="muted">
-                The first rows are shown after the file is imported in this window.
-              </p>
-            ) : (
-              <section
-                className="table-wrap"
-                // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
-                tabIndex={0}
-                aria-label="The file's first rows"
-              >
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      {file.columns.map((item) => (
-                        <th key={item.name} scope="col" className="mono">
-                          {item.name}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.map((row, index) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: the preview's rows are in file order
-                      <tr key={index}>
-                        {file.columns.map((item, at) => (
-                          <td key={item.name} className="mono">
-                            {row[at] === null || row[at] === undefined ? "" : String(row[at])}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            )}
+            <Preview
+              // Another import of the file is read again.
+              key={`${file.imported} ${file.sha256} ${file.name}`}
+              client={client}
+              pid={pid}
+              file={file}
+              given={ownImports.get(file.name)?.preview}
+            />
           </>
         )}
       </section>
@@ -979,7 +951,7 @@ function problemWords(problem: FileProblem | null): string | undefined {
 /** What this window's own import of a file gave, and the import it was (its hash and time). */
 interface OwnImport {
   picked: File;
-  preview: (number | string | null)[][];
+  preview: FirstRows["preview"];
   sheets: string[] | null;
   sha256: string;
   imported: string;
@@ -993,6 +965,67 @@ interface UnitChange {
   to: string | null;
   /** The file as the change left it listed. */
   entry: DataFile;
+}
+
+/** The first rows of a file: those its import in this window gave, else the service's. */
+function Preview({
+  client,
+  pid,
+  file,
+  given,
+}: {
+  client: ApiClient;
+  pid: string;
+  file: DataFile;
+  given: FirstRows["preview"] | undefined;
+}) {
+  const { read } = useRequestOrder();
+  const [asked, setAsked] = useState<ApiResult<FirstRows> | null>(null);
+  const { name } = file;
+  const isGiven = given !== undefined;
+  useEffect(() => {
+    if (!isGiven) read(() => client.previewData(pid, name), setAsked);
+  }, [read, client, pid, name, isGiven]);
+  const rows = given ?? (asked?.kind === "ok" ? asked.data.preview : null);
+  if (rows === null) {
+    return asked === null ? (
+      <p className="muted">Reading the first rows…</p>
+    ) : (
+      <ServiceProblem result={asked} about={`The first rows of ${name} were not read.`} />
+    );
+  }
+  return (
+    <section
+      className="table-wrap"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes the focus, so the keyboard can scroll it (WCAG 2.1.1)
+      tabIndex={0}
+      aria-label="The file's first rows"
+    >
+      <table className="data-table">
+        <thead>
+          <tr>
+            {file.columns.map((item) => (
+              <th key={item.name} scope="col" className="mono">
+                {item.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the preview's rows are in file order
+            <tr key={index}>
+              {file.columns.map((item, at) => (
+                <td key={item.name} className="mono">
+                  {row[at] === null || row[at] === undefined ? "" : String(row[at])}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
 }
 
 function RemoveDialog({

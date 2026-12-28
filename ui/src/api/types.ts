@@ -441,6 +441,12 @@ export interface ImportedFile extends DataFile {
   preview: (number | string | null)[][];
 }
 
+/** `GET .../data/{file}/preview`: the first records of a listed file (issue 888). */
+export interface FirstRows {
+  file: string;
+  preview: ImportedFile["preview"];
+}
+
 /** One candidate of a fit: a spec 1 distribution object and its Kolmogorov–Smirnov score. */
 export interface FitCandidate {
   distribution: Record<string, unknown>;

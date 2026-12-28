@@ -148,6 +148,10 @@ function renderScreen(
       files = files.filter((item) => item.name !== "times.csv");
       return { status: 200, body: files };
     })
+    .on(`GET ${DATA}/times.csv/preview`, () => ({
+      status: 200,
+      body: { file: "times.csv", preview: [["Wed", 2]] },
+    }))
     .on(`POST ${DATA}/times.csv/fit`, () => ({ status: 200, body: FIT }));
   const go = vi.fn();
   const client =
@@ -980,6 +984,17 @@ describe("files", () => {
     expect(screen.queryByRole("cell", { name: "Mon" })).toBeNull();
   });
 
+  it("shows the first rows of a file listed before this visit (issue 888)", async () => {
+    const { fake } = renderScreen({ files: [entry("times.csv")] });
+    expect(await screen.findByRole("cell", { name: "Wed" })).toBeVisible();
+    expect(fake.requested("GET", `${DATA}/times.csv/preview`)).toHaveLength(1);
+  });
+
+  it("says why the first rows of a listed file are not shown (issue 888)", async () => {
+    renderScreen({ files: [entry("other.csv")] });
+    expect(await screen.findByText("The first rows of other.csv were not read.")).toBeVisible();
+  });
+
   it("asks for the file again to read a CSV another window imported anew", async () => {
     const { fake, user } = renderScreen();
     await screen.findByText("No files imported yet.");
@@ -991,7 +1006,7 @@ describe("files", () => {
     fake.sockets
       .find((item) => item.url.endsWith("/events"))
       ?.emit({ type: "data", file: "times.csv", change: "imported", client: "mcp" });
-    await screen.findByText("The first rows are shown after the file is imported in this window.");
+    expect(await screen.findByRole("cell", { name: "Wed" })).toBeVisible();
     await user.selectOptions(screen.getByRole("combobox", { name: "Delimiter" }), ";");
     expect(
       screen.getByText("To read times.csv another way, import it again in this window first."),
