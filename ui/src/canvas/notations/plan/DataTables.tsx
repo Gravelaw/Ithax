@@ -278,7 +278,8 @@ const SEARCHED = 100_000;
 /** Whether what is typed in a Find box is in a member's name, as written or as it is saved. */
 function hasName(name: string, typed: string): boolean {
   const wanted = typed.trim().toLowerCase();
-  return name.toLowerCase().includes(wanted) || name.includes(wanted.replace(/[^a-z0-9_]+/g, "_"));
+  const saved = wanted.replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+  return name.toLowerCase().includes(wanted) || (saved !== "" && name.includes(saved));
 }
 
 /** The places from 0 to `count` whose names have what is typed; `null` for all of them. */
@@ -320,8 +321,8 @@ function Along({
   );
 }
 
-/** What is typed in the Find boxes at first. */
-const NOTHING = { row: "", column: "" };
+/** What is typed in the Find boxes; `null` in one that was not typed in. */
+const NOTHING: { row: string | null; column: string | null } = { row: null, column: null };
 
 function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layout: Layout }) {
   const { id, over } = table;
@@ -329,11 +330,11 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
   const all = { rows: rowCount(layout), columns: layout.across?.length ?? 1 };
   const [typed, setTyped] = useState(NOTHING);
   const rowsFound = useMemo(
-    () => found(all.rows, typed.row, (at) => rowAt(layout, at)),
+    () => found(all.rows, typed.row ?? "", (at) => rowAt(layout, at)),
     [all.rows, layout, typed.row],
   );
   const columnsFound = useMemo(
-    () => found(all.columns, typed.column, (at) => [layout.across?.[at] ?? ""]),
+    () => found(all.columns, typed.column ?? "", (at) => [layout.across?.[at] ?? ""]),
     [all.columns, layout, typed.column],
   );
   const counts = {
@@ -359,6 +360,9 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
   const rows = pick(down, rowsFound).map((at) => rowAt(layout, at));
   const columns = pick(along, columnsFound).map((at) => layout.across?.[at] ?? null);
   const isFiltered = rowsFound !== null || columnsFound !== null;
+  // A box that was typed in stays when the table gets short: it still says what is shown.
+  const findsRows = (all.rows > PAGE && all.rows <= SEARCHED) || typed.row !== null;
+  const findsColumns = all.columns > COLUMNS || typed.column !== null;
   const heads = layout.across === null ? over : over.slice(0, -1);
   const keyOf = (names: readonly string[]) =>
     placesOf(ctx.model, table, names)
@@ -374,7 +378,7 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
   const drawn = rows.flatMap((row) => columns.map((name) => cellPath(id, cellNames(row, name))));
   return (
     <>
-      {all.rows > PAGE || all.columns > COLUMNS ? (
+      {findsRows || findsColumns || all.rows > PAGE ? (
         <div className="table-tools">
           <Along
             at={down}
@@ -382,18 +386,18 @@ function Grid({ ctx, table, layout }: { ctx: PlanContext; table: PlanTable; layo
             noun="row"
             of={id}
             find={
-              all.rows > PAGE && all.rows <= SEARCHED
-                ? { typed: typed.row, type: (row) => setTyped({ ...typed, row }) }
+              findsRows
+                ? { typed: typed.row ?? "", type: (row) => setTyped({ ...typed, row }) }
                 : null
             }
           />
-          {all.columns > COLUMNS ? (
+          {findsColumns ? (
             <Along
               at={along}
               count={counts.columns}
               noun="column"
               of={id}
-              find={{ typed: typed.column, type: (column) => setTyped({ ...typed, column }) }}
+              find={{ typed: typed.column ?? "", type: (column) => setTyped({ ...typed, column }) }}
             />
           ) : null}
         </div>

@@ -614,6 +614,34 @@ describe("an indexed plan (AKS-123)", () => {
     expect(screen.getByText(/only some members of way are shown/)).toBeVisible();
   });
 
+  it("keeps a Find box that was typed in when its table gets short", async () => {
+    const names = Array.from({ length: 26 }, (_, at) => `c${at}`);
+    const values = Object.fromEntries(names.map((name, at) => [name, at]));
+    const model = {
+      ...transport(),
+      sets: { ...(transport().sets as object), extra: names },
+      tables: { ...(transport().tables as object), need: { over: ["extra"], values } },
+    } as unknown as Model;
+    const { toolbar, user } = renderPlan(model);
+    await settled(toolbar);
+    const cells = () => screen.getAllByRole("textbox", { name: /^need for/ });
+    const find = () => screen.getByRole("searchbox", { name: "Find a row of need" });
+    await user.type(find(), "C25.");
+    await waitFor(() => expect(cells()).toHaveLength(1));
+    if (screen.queryByRole("button", { name: "Remove c0 from extra" }) === null)
+      await user.click(screen.getByText("the members of extra"));
+    await user.click(screen.getByRole("button", { name: "Remove c0 from extra" }));
+    await settled(toolbar);
+    expect(cells()).toHaveLength(1);
+    await user.clear(find());
+    await waitFor(() => expect(cells()).toHaveLength(25));
+    expect(find()).toHaveFocus();
+    await user.type(find(), "...");
+    await waitFor(() =>
+      expect(screen.queryAllByRole("textbox", { name: /^need for/ })).toEqual([]),
+    );
+  });
+
   it("takes a decision's bound from a table over its sets", async () => {
     const { fake, toolbar, user } = renderPlan(transport());
     await settled(toolbar);
