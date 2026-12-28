@@ -540,6 +540,18 @@ def test_every_stop_ends_the_worker_and_leaves_no_process(tmp_path: Path, stop: 
     assert not folder.exists()
 
 
+def test_a_stop_signal_waits_for_no_lock_and_is_seen_at_the_next_look() -> None:
+    """A signal is handled on the thread that waits for the stop, maybe while that holds the
+    event's lock: setting the event there would wait for ever, and the run would go on
+    (issue 1130; run 52277954231)."""
+    stop = remote_host._Stop(lease_s=600)
+    with stop.on_signals():
+        signal.raise_signal(signal.SIGTERM)
+        assert not stop.event.is_set()  # not in the handler
+        assert stop.due()
+    assert stop.reason == "signal SIGTERM"
+
+
 @pytest.mark.parametrize(
     ("option", "reason"),
     [("--lease", "no input for 600 s"), ("--deadline", "the deadline of 600 s passed")],
@@ -618,7 +630,7 @@ def test_signals_are_set_only_from_the_main_thread_and_restored() -> None:
         assert signal.getsignal(signal.SIGTERM) == stop._on_signal
         stop._on_signal(signal.SIGHUP, None)
     assert signal.getsignal(signal.SIGTERM) == before
-    assert stop.reason == "signal SIGHUP"
+    assert stop.due() and stop.reason == "signal SIGHUP"
 
     def elsewhere() -> None:
         with remote_host._Stop(60.0).on_signals():
