@@ -113,6 +113,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- With three options or more, the headline of Results names the best of them and those that cannot be
+  told apart from it, whatever the order they were added in (#1136).
 - A model with opening hours, a schedule or an arrival rate by the hour no longer warns that it was
   still changing after its warm-up only because day and night differ (#1142), and its rates read per
   day from one day on (#1141).
