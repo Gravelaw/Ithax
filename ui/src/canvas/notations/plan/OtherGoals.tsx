@@ -5,9 +5,9 @@
  */
 import { ScalesIcon } from "@phosphor-icons/react";
 import { takenWhy } from "../../../experiment/typed";
+import { FieldIssues } from "../../CommitInput";
 import { pointer } from "../../model";
 import { hasOwn, own } from "../../own";
-import { FieldIssues } from "../../CommitInput";
 import { AddButton, RemoveButton } from "../../tables";
 import { FormulaField } from "./FormulaField";
 import {

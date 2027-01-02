@@ -300,3 +300,12 @@ def test_the_run_writes_its_reasons(tmp_path: Path) -> None:
     solution = adapter.collect(tmp_path).solution
     assert solution is not None and solution["status"] == "infeasible"
     assert solution["why"]["changes"] == [{"constraint": "order", "from": 50, "to": 45.0}]
+
+
+def test_a_stop_gives_no_reason() -> None:
+    """A cancelled run is not kept waiting for why it has no plan."""
+    found = why(workshop("continuous"), "infeasible", stop=lambda: True)
+    assert found is not None and found["conflict"] is None and found["changes"] is None
+    freed = program([("x", "continuous", 0, None)], goal={"x": 1})
+    assert why(freed, "unbounded", stop=lambda: True) == {"runs_away": None, "in_all": 0}
+    assert why(freed, "optimal") is None

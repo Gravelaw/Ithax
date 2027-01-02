@@ -8,6 +8,7 @@ import itertools
 import json
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,8 @@ import pytest
 from ithax.engines.nonlinear import trade_off as of_scip
 from ithax.engines.nonlinear.adapter import OUTPUT_FILE, TRADE_OFF_FILE, ScipAdapter
 from ithax.engines.optimize.adapter import HighsAdapter
+from ithax.engines.optimize.plan_check import PlanBroken
+from ithax.engines.optimize.solver import SolverStopped
 from ithax.engines.time_limit import write_time_limit
 from ithax.model.loading import load_document
 
@@ -266,3 +269,64 @@ def test_a_solve_that_does_not_end_so_strictly_is_asked_again(tmp_path: Path) ->
     found = solved(document, tmp_path)["trade_off"]
     assert [point["variables"]["x"] for point in found["front"]] == pytest.approx([1], abs=0.05)
     assert found["proven"] == [True] and found["stopped"] == 0
+
+
+def answer(
+    x: float | None = 0.0, status: str = "optimal", solutions: int = 1, objective: float = 0.0
+) -> dict[str, Any]:
+    """What the driver says of x² at the plan ``x``."""
+    found = {"status": status, "solutions": solutions, "objective": objective, "gap": 0}
+    return {**found, "values": {"x": x}, "activities": {"most": x}}
+
+
+@pytest.mark.parametrize(
+    ("strictly", "then", "ends"),
+    [
+        (RuntimeError("no answer"), answer(), "optimal"),
+        (answer(1.0, "timelimit", objective=1.0), answer(), "optimal"),
+        # A plan found strictly stays where SCIP's own tolerance brings no proven one.
+        (answer(1.0, "timelimit", objective=1.0), RuntimeError("no answer"), "feasible"),
+        (answer(1.0, "timelimit", objective=1.0), answer(9.0), "feasible"),
+        (RuntimeError("no answer"), RuntimeError("no answer"), PlanBroken),
+        (RuntimeError("no answer"), answer(status="timelimit", solutions=0), SolverStopped),
+        (RuntimeError("no answer"), None, SolverStopped),
+        (RuntimeError("no answer"), answer(9.0), PlanBroken),  # x is at most 5
+        (RuntimeError("no answer"), answer(None), PlanBroken),
+        (answer(status="infeasible", solutions=0), answer(status="infeasible", solutions=0), None),
+    ],
+)
+def test_the_second_solve_of_a_point_keeps_what_the_first_found(
+    strictly: Any, then: Any, ends: Any, tmp_path: Path
+) -> None:
+    left = [strictly, then]
+
+    def driver(_folder: Path, _name: Path, _cancel: object) -> dict[str, Any] | None:
+        given: Any = left.pop(0)
+        if isinstance(given, Exception):
+            raise given
+        found: dict[str, Any] | None = given
+        return found
+
+    model = load_document(two_squares()).model
+    assert model is not None and model.program is not None
+    solver = of_scip.solver_in(tmp_path, model.program, driver, threading.Event())
+    asked = replace(model.program, trade_off=None)
+    if isinstance(ends, type):
+        with pytest.raises(ends):
+            solver.solve(asked, {}, lambda: False)
+    else:
+        assert solver.solve(asked, {}, lambda: False).status == (ends or "infeasible")
+    assert not left
+
+
+def test_a_cancel_in_the_first_solve_asks_no_second(tmp_path: Path) -> None:
+    cancel = threading.Event()
+
+    def driver(*_: object) -> None:
+        cancel.set()
+
+    model = load_document(two_squares()).model
+    assert model is not None and model.program is not None
+    solver = of_scip.solver_in(tmp_path, model.program, driver, cancel)
+    with pytest.raises(SolverStopped):
+        solver.solve(replace(model.program, trade_off=None), {}, lambda: False)
