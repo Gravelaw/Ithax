@@ -5,6 +5,9 @@ import { itemTexts, parametersOf, renamedIn } from "./itemExpression";
 const CONDITIONS = { name: "conditions", kind: "object", values: { kind: "condition" } };
 const FACTOR = { name: "service_factor", kind: "item_expression" };
 
+const renamed = (setting: Parameters<typeof renamedIn>[0], value: unknown, to: string) =>
+  renamedIn(setting, value, ["x", to], (held) => (held === undefined ? null : ["other", held]));
+
 describe("the expressions on an item", () => {
   it("names the parameters of an expression and of each part of a condition", () => {
     expect(parametersOf("size * $rate + order", "item_expression")).toEqual(["rate"]);
@@ -13,29 +16,42 @@ describe("the expressions on an item", () => {
       "big",
       "and",
     ]);
-    expect(parametersOf("size >", "condition")).toEqual([]);
+    for (const text of ["size >", "$x > 1 and ", "$x > 1 and time > 2"])
+      expect(parametersOf(text, "condition")).toEqual([]);
   });
 
   it("renames a parameter and leaves the rest of the text as written", () => {
-    const value = { a: "size>$x  and ($x + 1) * 2 <= sand or -1 < $xy", b: "1 <  2", c: 4 };
-    expect(renamedIn(CONDITIONS, value, "x", "limit")).toEqual({
-      a: "size>$limit  and ($limit + 1) * 2 <= sand or -1 < $xy",
+    const value = {
+      a: "size>$x  and ($x + 1) * 2 <= sand or -1 < $xy",
       b: "1 <  2",
       c: 4,
+      d: { $param: "x" },
+    };
+    expect(renamed(CONDITIONS, value, "limit")).toEqual({
+      a: "size>$limit  and ($limit + 1) * 2 <= sand or -1 < $xy",
+      b: "1 <  2",
+      c: ["other", 4],
+      d: ["other", { $param: "x" }],
     });
-    expect(renamedIn(FACTOR, "$x / size", "x", "y")).toBe("$y / size");
+    expect(renamed(FACTOR, "$x / size", "y")).toBe("$y / size");
   });
 
   it("leaves a text that cannot be read as it is", () => {
-    for (const text of ["size > $x and", "$x > 1 or size >", "time > $x"])
-      expect(renamedIn(CONDITIONS, { a: text }, "x", "y")).toEqual({ a: text });
-    expect(renamedIn(FACTOR, "time * $x", "x", "y")).toBe("time * $x");
-    expect(renamedIn(CONDITIONS, ["$x"], "x", "y")).toEqual(["$x"]);
+    for (const text of [
+      "size > $x and",
+      "$x > 1 or size >",
+      "time > $x",
+      "$x > 1, 1, 0) + if_then_else($x > 2",
+    ])
+      expect(renamed(CONDITIONS, { a: text }, "y")).toEqual({ a: text });
+    expect(renamed(FACTOR, "time * $x", "y")).toBe("time * $x");
+    expect(renamed(CONDITIONS, ["$x"], "y")).toEqual(["other", ["$x"]]);
+    expect(renamed(CONDITIONS, { $param: "x" }, "y")).toEqual(["other", { $param: "x" }]);
   });
 
   it("takes no setting of another kind", () => {
-    expect(renamedIn({ name: "rate", kind: "expression" }, "$x", "x", "y")).toBeNull();
-    expect(renamedIn(undefined, "$x", "x", "y")).toBeNull();
+    expect(renamed({ name: "rate", kind: "expression" }, "$x", "y")).toBeNull();
+    expect(renamed(undefined, "$x", "y")).toBeNull();
   });
 
   it("finds each text of a block's settings", () => {

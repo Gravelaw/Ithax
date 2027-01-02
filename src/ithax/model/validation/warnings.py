@@ -940,7 +940,10 @@ def _service_mean(model: Model, server: Component, case: _Case) -> Fraction | No
     """A server's mean service time in the long run; ``None`` when it cannot be known. With a
     ``learning_rate`` below 1 it is 0, which the times fall towards however long the first
     (#781): such a server loads neither itself nor its pool, but what else loads the pool, or
-    a capacity of 0, still grows a queue (review of PR 869)."""
+    a capacity of 0, still grows a queue (review of PR 869). With a ``service_factor`` it is
+    counted as 0 too, the least it can be: it depends on the items (#1168)."""
+    if "service_factor" in server.settings:
+        return Fraction(0)
     learns = _learns(model, server, case)
     if learns is not False:
         return None if learns is None else Fraction(0)

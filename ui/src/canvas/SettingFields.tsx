@@ -1046,6 +1046,7 @@ function KeyedField({
               label={key}
             />
           ) : at < listed.length - 1 ||
+            listed.length === 1 ||
             valueAt(ctx.component.params, [...segments, key]) !== undefined ? (
             <ExpressionField
               key={key}
@@ -1472,12 +1473,15 @@ export const NAME_EVENT = "ithax-name";
 
 const FACTOR_HINT = "Each item's own number, such as size / 10.";
 
+/** Names that mean something else in an expression on an item. */
+const RESERVED: ReadonlySet<string> = new Set(["time", "and", "or"]);
+
 /** The attributes that some block gives an item, as an expression on it can name them. */
 function attributesIn(model: Model): string[] {
   const given = components(model).flatMap(({ type, params }) =>
     Object.keys(own<object>(params, type === "assign" ? "set" : "attributes") ?? {}),
   );
-  return [...new Set(given)].sort();
+  return [...new Set(given)].filter((name) => !RESERVED.has(name)).sort();
 }
 
 /**

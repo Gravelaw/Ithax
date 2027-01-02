@@ -1,12 +1,14 @@
 """Expressions on an item in the process blocks (spec 2 "Item expressions"; #1168), with
 constant times worked out by hand."""
 
+import math
 from typing import Any
 
 import pytest
 from conftest import ModelMaker, constant, metrics_of_model
 
 from ithax.engines.adapter import RunIssue
+from ithax.engines.process.item_expressions import multiplied
 from ithax.engines.process.translate import engine_input
 from ithax.model.model import Model
 
@@ -164,3 +166,10 @@ def test_a_scenario_changes_the_parameters_of_an_expression(make_model: ModelMak
     [scenario] = engine_input(model, experiment)["scenarios"]
     factor = scenario["components"][1]["settings"]["time_factor"]
     assert factor == {"text": "$pace", "parameters": {"pace": 2.0}}
+
+
+@pytest.mark.parametrize(
+    ("time", "factor", "product"), [(math.inf, 0.0, 0.0), (math.inf, 2.0, math.inf), (3, 2, 6)]
+)
+def test_a_factor_of_0_gives_no_time(time: float, factor: float, product: float) -> None:
+    assert multiplied(time, factor) == product

@@ -141,7 +141,7 @@ Rules that apply across blocks:
   An item without an attribute reads it as 0.
   A batch and an assembled item carry the attributes of their first unit (for an assembly, the first part taken, parts being taken in port-name order), as a batch's creation time is its first unit's; an unbatched item has its own again.
   The `attribute` rule reads the branch's `attribute` from the item and sends it down the first route, in `routes` order, whose number in `matches` equals it, and down the last route when none does; it draws nothing.
-  W501 (spec 1) warns when no source gives an attribute a branch or a `priority_attribute` names.
+  W501 (spec 1) warns when no source, and no `assign` ("Item expressions"), gives an attribute that a setting names.
   An attribute's distribution takes plain numbers, inline or from a `data` column without a unit (E162 for a column with one), and `matches` may all be 0.
   The priority and attribute routing benchmarks check it.
 - **Item types** (#1164; M24a, #616; `docs/decisions/2027-01-02-item-types-by-a-number.md`).

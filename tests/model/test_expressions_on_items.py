@@ -68,6 +68,9 @@ def test_every_place_loads_without_an_issue() -> None:
     [
         ({"measure": {"set": {}}}, "E123", "1/params/set", "no entry"),
         ({"measure": {"set": {"Big area": "1"}}}, "E111", "1/params/set/Big area", ""),
+        ({"measure": {"set": {"time": "width"}}}, "E111", "1/params/set/time", "another meaning"),
+        ({"measure": {"set": {"and": "width"}}}, "E111", "1/params/set/and", "another meaning"),
+        ({"measure": {"set": {"or": "width"}}}, "E111", "1/params/set/or", "another meaning"),
         ({"measure": {"set": {"area": "width +"}}}, "E404", "1/params/set/area", "character 8"),
         ({"measure": {"set": {"area": 3}}}, "E123", "1/params/set/area", "written as text"),
         ({"saw": {"service_factor": "$none"}}, "E150", "3/params/service_factor", "'none'"),
@@ -138,3 +141,21 @@ def test_a_warning_of_load_needs_a_known_time() -> None:
     assert [issue.code for issue in load_document(document).issues] == []
     del document["components"][3]["params"]["service_factor"]
     assert [issue.code for issue in load_document(document).issues] == ["W201"]
+
+
+def test_a_pool_is_overloaded_by_what_else_uses_it() -> None:
+    """#1168: one server of two alone needs more than the pool; the other's times are the
+    items' own."""
+    slow = {"service": {"dist": "constant", "value": "20 min"}, "pool": "crew"}
+    document = workshop(saw=slow, split={"rule": "probability", "weights": {"saw": 1, "laser": 0}})
+    document["components"] += [
+        {"id": "crew", "type": "resource_pool", "params": {"capacity": 1}},
+        {"id": "last", "type": "server", "params": {"capacity": 5, **slow}},
+    ]
+    document["connections"] = [
+        {"from": "plates.out", "to": "last.in"},
+        {"from": "last.out", "to": "measure.in"},
+        *document["connections"][1:],
+    ]
+    found = [issue for issue in load_document(document).issues if issue.code == "W201"]
+    assert [issue.component for issue in found] == ["crew"]

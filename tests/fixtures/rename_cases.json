@@ -3352,7 +3352,9 @@
                 "dist": "constant",
                 "value": "1 min"
               },
-              "time_factor": "area"
+              "time_factor": {
+                "$param": "limit"
+              }
             }
           },
           {
@@ -3481,7 +3483,9 @@
                 "dist": "constant",
                 "value": "1 min"
               },
-              "time_factor": "area"
+              "time_factor": {
+                "$param": "most"
+              }
             }
           },
           {

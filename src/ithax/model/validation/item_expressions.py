@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ithax.model.issues import Issue
+from ithax.model.item_expressions import RESERVED_NAMES
 from ithax.model.model import Model
 from ithax.model.references import model_references
 from ithax.model.validation._common import _issue, _quote
@@ -14,7 +15,8 @@ from ithax.model.validation.system_dynamics import beyond_floats, parameter_issu
 
 def item_expression_issues(model: Model) -> list[Issue]:
     """- E123: an ``assign`` that sets nothing.
-    - E111: a name it sets that is not an identifier, which no expression could read.
+    - E111: a name it sets that is not an identifier, or that means something else in an
+      expression, so that none could read it.
     - E150, E152, E123: a parameter an expression names that the model lacks, whose value is a
       quantity, or whose value no float holds.
     """
@@ -38,6 +40,18 @@ def item_expression_issues(model: Model) -> list[Issue]:
                 )
             )
         issues += names_not_identifiers(component.id, f"An attribute set by {owner}", given, at)
+        issues += [
+            _issue(
+                "E111",
+                (*at, name),
+                f"An attribute set by {owner} is named '{name}', which has another meaning in an "
+                "expression, so none could use it.",
+                f"Choose another name, such as '{name}_1'.",
+                component.id,
+            )
+            for name in given
+            if name in RESERVED_NAMES
+        ]
     beyond = beyond_floats(model)
     for ref in model_references(model):
         if ref.kind == "parameter" and ref.how in ("item expression", "condition"):

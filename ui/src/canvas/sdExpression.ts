@@ -211,6 +211,11 @@ function readerOf(text: string): Reader | null {
   return reader;
 }
 
+/** Whether `text` parses. */
+export function isExpression(text: string): boolean {
+  return readerOf(text) !== null;
+}
+
 /** A name in an expression: a component's, or a parameter's with its `$`. */
 export interface Use {
   id: string;

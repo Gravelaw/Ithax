@@ -36,7 +36,8 @@ Accepted, 2027-01-02 (#1168, M24a). A reading: Akshay may change it.
 
 ## Consequences
 
-- W201 does not judge a server with a `service_factor`: its mean time depends on the items.
+- W201 counts a server with a `service_factor` as taking no time, for itself and for its pool, since
+  its mean time depends on the items.
 - A user's own measures, the next piece of work, use the same reader.
 
 ## Dependencies added

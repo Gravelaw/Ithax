@@ -69,6 +69,7 @@ from ithax.engines.process.item_expressions import (
     calculation_from_json,
     condition_from_json,
     factor_from_json,
+    multiplied,
 )
 from ithax.engines.process.item_types import ItemType, ServerTypes, TypeResults, Unit
 from ithax.engines.process.samplers import sampler_from_json
@@ -1064,7 +1065,7 @@ class Server(Units):
         service = self.service if hold.kind is None else hold.kind.service
         work = service(self.rng)
         if self.factor is not None:
-            work *= self.factor(hold.item.attributes)
+            work = multiplied(work, self.factor(hold.item.attributes))
         if self.learning is not None:
             work = _learned(work, self._started, self.learning)
         if self.types is not None and hold.kind is not None:
@@ -1375,7 +1376,7 @@ class Delay(Block):
     def receive(self, item: Item) -> None:
         time = self.time(self.rng)
         if self.factor is not None:
-            time *= self.factor(item.attributes)
+            time = multiplied(time, self.factor(item.attributes))
         done = self.context.env.timeout(time)
         done.callbacks.append(lambda _event: self.send(item, self.target("out"), _nothing))
 

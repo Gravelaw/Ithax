@@ -21,6 +21,7 @@ __all__ = [
     "calculation_from_json",
     "condition_from_json",
     "factor_from_json",
+    "multiplied",
 ]
 
 Attributes = Mapping[str, float]
@@ -79,3 +80,9 @@ def factor_from_json(
         return found
 
     return factor
+
+
+def multiplied(time: float, factor: float) -> float:
+    """A drawn time times its factor: 0 with a factor of 0, also of a draw beyond the largest
+    float, whose product would be no number."""
+    return time * factor if factor > 0.0 else 0.0

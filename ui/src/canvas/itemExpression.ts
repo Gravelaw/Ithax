@@ -5,7 +5,7 @@
  * the cases both sides must agree on are in `tests/fixtures/rename_cases.json`.
  */
 import { own, setOwn } from "./own";
-import { renamedExpression, usesIn } from "./sdExpression";
+import { isExpression, type Use, usesIn } from "./sdExpression";
 
 /** What this file reads of a setting. */
 interface Described {
@@ -31,39 +31,63 @@ const [BEFORE, AFTER] = ["if_then_else(", ", 1, 0)"];
 const JOINS = /(?<![$\w])(?:and|or)(?!\w)/g;
 const TIME = /(?<![$\w])time(?!\w)/;
 
-/** The comparisons of a condition, each with the word after it. */
-function partsOf(text: string): { text: string; word: string }[] {
+/** The comparisons of a condition, each with its place in the text. */
+function partsOf(text: string): { part: string; start: number }[] {
   const words = [...text.matchAll(JOINS), null];
   let start = 0;
   return words.map((word) => {
-    const part = { text: text.slice(start, word?.index), word: word?.[0] ?? "" };
-    start = (word?.index ?? 0) + part.word.length;
-    return part;
+    const found = { part: text.slice(start, word?.index), start };
+    start = (word?.index ?? 0) + (word?.[0].length ?? 0);
+    return found;
   });
 }
 
-const wrapped = (part: string) => `${BEFORE}${part}${AFTER}`;
+/** Whether `part` closes a parenthesis that it did not open, and so the call it is read in. */
+function closesMore(part: string): boolean {
+  let open = 0;
+  for (const each of part) {
+    if (each === "(") open += 1;
+    if (each === ")") open -= 1;
+    if (open < 0) return true;
+  }
+  return false;
+}
+
+/** Each name in `text`, in the order written; `null` for a text that the service refuses. */
+function usesOf(text: string, kind: ItemText): Use[] | null {
+  if (TIME.test(text)) return null;
+  if (kind === "item_expression") return isExpression(text) ? [...usesIn(text)] : null;
+  const uses: Use[] = [];
+  for (const { part, start } of partsOf(text)) {
+    const whole = `${BEFORE}${part}${AFTER}`;
+    if (closesMore(part) || !isExpression(whole)) return null;
+    const by = start - BEFORE.length;
+    uses.push(
+      ...usesIn(whole).map((use) => ({ ...use, start: use.start + by, end: use.end + by })),
+    );
+  }
+  return uses;
+}
+
+/** Each name in `text`, an attribute or a parameter; none for a text that does not parse. */
+export function itemUses(text: string, kind: ItemText): Use[] {
+  return usesOf(text, kind) ?? [];
+}
 
 /** The parameters that `text` names, without their `$`. */
 export function parametersOf(text: string, kind: ItemText): string[] {
-  const texts = kind === "condition" ? partsOf(text).map((part) => wrapped(part.text)) : [text];
-  return texts.flatMap((each) => usesIn(each).flatMap((use) => (use.parameter ? [use.id] : [])));
+  return itemUses(text, kind).flatMap((use) => (use.parameter ? [use.id] : []));
 }
 
 /** `text` with the parameter `$from` named `$to`; one that does not parse stays as it is. */
 function renamedText(text: string, kind: ItemText, from: string, to: string): string {
-  if (TIME.test(text)) return text;
-  if (kind === "item_expression") return renamedExpression(text, from, to, true);
-  const parts = partsOf(text);
-  // One that names nothing and one that cannot be read are told apart by a name put beside it.
-  const isRead = (part: string) => usesIn(wrapped(`$a + ${part}`)).length > 0;
-  if (!parts.every((part) => isRead(part.text))) return text;
-  return parts
-    .map(({ text: part, word }) => {
-      const all = renamedExpression(wrapped(part), from, to, true);
-      return all.slice(BEFORE.length, -AFTER.length) + word;
-    })
-    .join("");
+  let [out, done] = ["", 0];
+  for (const { id, parameter, start, end } of itemUses(text, kind)) {
+    if (!parameter || id !== from) continue;
+    out += `${text.slice(done, start)}$${to}`;
+    done = end;
+  }
+  return out + text.slice(done);
 }
 
 /** Each text of these `settings` that `params` holds, with its kind. */
@@ -80,21 +104,22 @@ export function itemTexts(
   });
 }
 
-/** `value`, of `setting`, with the parameter `from` named `to` in its texts; `null` where the
- * setting holds none. */
+/** `value`, of `setting`, with the parameter `from` named `to` in its texts, and by `other` in
+ * what is no text; `null` where the setting holds no texts. */
 export function renamedIn(
   setting: Described | undefined,
   value: unknown,
-  from: string,
-  to: string,
+  [from, to]: readonly [string, string],
+  other: (value: unknown) => unknown,
 ): unknown {
   const kind = setting === undefined ? null : textOf(setting);
   if (kind === null) return null;
-  const renamed = (text: unknown) =>
-    typeof text === "string" ? renamedText(text, kind, from, to) : text;
+  const renamed = (held: unknown) =>
+    typeof held === "string" ? renamedText(held, kind, from, to) : other(held);
   if (isItemText(setting?.kind)) return renamed(value);
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const isTable = typeof value === "object" && value !== null && !Array.isArray(value);
+  if (!isTable || own(value, "$param") !== undefined) return other(value);
   const copy: Record<string, unknown> = {};
-  for (const [name, text] of Object.entries(value)) setOwn(copy, name, renamed(text));
+  for (const [name, held] of Object.entries(value)) setOwn(copy, name, renamed(held));
   return copy;
 }

@@ -182,6 +182,28 @@ describe("the outline of a model", () => {
     expect(links(row(outline, "/objectives/0"))).toEqual(["/components/0"]);
   });
 
+  it("links each parameter in a condition on an item", () => {
+    const outline = outlineOf(
+      {
+        parameters: { k: { type: "number", value: 1 } },
+        components: [{ id: "b", type: "branch", params: { when: "size > $k and $k > 0" } }],
+      },
+      {
+        branch: {
+          type: "branch",
+          settings: [{ name: "when", kind: "condition" }],
+        } as unknown as ComponentType,
+      },
+    );
+    expect(row(outline, "/components/0").facts[0]?.value).toEqual([
+      { text: "size > " },
+      { text: "$k", to: "/parameters/k" },
+      { text: " and " },
+      { text: "$k", to: "/parameters/k" },
+      { text: " > 0" },
+    ]);
+  });
+
   it("links the parameters a scenario sets and a search varies, and no other key", () => {
     const outline = outlineOf(
       {
