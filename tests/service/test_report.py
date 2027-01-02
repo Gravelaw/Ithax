@@ -66,6 +66,13 @@ def test_the_report_has_the_versions_the_system_the_settings_and_the_log(
     assert text.endswith("== The end of the service's log ==\nfirst\nsomething failed\n")
 
 
+def test_the_line_ends_of_windows_read_as_any_others(
+    client: TestClient, config: ServiceConfig
+) -> None:
+    (config.config_dir / LOG_FILE).write_bytes(b"first\r\nsecond\r\n")
+    assert "==\nfirst\nsecond\n" in _text(client)
+
+
 def test_a_report_without_a_log_says_so(client: TestClient) -> None:
     assert "(There is no log.)" in _text(client)
 

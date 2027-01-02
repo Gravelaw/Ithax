@@ -194,7 +194,9 @@ def _end_of(path: Path) -> str:
         held = held.partition(b"\n")[2]
         if not held.strip():
             return "(The last line is too long to show.)"
-    return held.decode("utf-8", errors="replace").rstrip() or "(The log is empty.)"
+    # Windows ends the lines that the service prints with two characters.
+    text = held.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return text.rstrip() or "(The log is empty.)"
 
 
 def _service_logs(folder: Path) -> dict[str, str]:
