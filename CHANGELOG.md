@@ -19,6 +19,8 @@ Python package (owner decision F7, 2026-11-13).
 - A plan's coefficients, limits, bounds and table cells can name a parameter, and a plan can have
   scenarios: one run solves the plan as written and for each scenario, and says what each changes
   (#835; format 0.23).
+- Results says what one more of each limit of a plan is worth and between which numbers that holds, and
+  says so where it is not one number (#1157).
 - A plan's formula can sum over a set and read a table or a parameter (#853; format 0.23).
 - The formula of a plan's goal and limits is typed on the Plan screen, with what is wrong told by its
   character, and a button chooses the solver it needs (#853).

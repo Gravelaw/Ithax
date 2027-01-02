@@ -256,6 +256,11 @@ def _highs_model(program: LinearProgram, small: float = 0.0) -> _Built:
     return _Built(model, places, constraints, scales, cost)
 
 
+def built_for(program: LinearProgram) -> _Built:
+    """``program`` as HiGHS is given it at first, its rows in small numbers scaled."""
+    return _highs_model(program, SMALL_ROW)
+
+
 def generated_name(label: str) -> str:
     """The name of a constraint Ithax adds for a solve (a trade-off's bound, #349): it
     starts with ``#``, which no identifier and no expanded name holds, so it never meets a

@@ -266,6 +266,12 @@ test("a number is named, a scenario changes it, and Results compares the two pla
   await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
   await page.getByRole("button", { name: "See the results" }).click();
   const table = page.getByRole("table", { name: "What each scenario reaches" });
+  // What a limit is worth is told with the numbers it holds between (issue 1157).
+  const worth = page.getByRole("list", { name: "What the limits are worth" });
+  await expect(worth.getByRole("listitem")).toHaveText([
+    "Raising labour adds 4 to the goal for each unit, while the limit is between 300 and 800.",
+    "Raising wood adds 1 to the goal for each unit, while the limit is between 225 and 600.",
+  ]);
   await expect(
     table.getByRole("row", { name: "more hours 500 2,400 +200 The best plan" }),
   ).toBeVisible();

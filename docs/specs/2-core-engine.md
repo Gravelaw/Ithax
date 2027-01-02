@@ -920,7 +920,15 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
   The product mix's are 1 (`wood`) and 4 (`labour`), the transport plan's are spec 2's dual prices.
   A model with an `integer` or `binary` variable has no duals: each `dual` is `null`, since a dual of the relaxation, or of the program with its integers fixed, would answer a different question.
   A model with no variables has `dual` 0 for each constraint.
-  `engine/output/solution.json` keeps them under `duals` as well.
+- **What a limit is worth, and how far** (#1157).
+  After an `optimal` solve of a linear plan, a constraint with terms also has its `range`, `{"from", "to"}`: the numbers of its `rhs` between which its `dual` holds while nothing else changes, `null` for no end.
+  The product mix's `labour` is worth 4 from 300 to 800, and its `wood` 1 from 225 to 600.
+  A constraint with room is worth 0 from what the plan uses on.
+  The range is HiGHS's own ranging of its basis, so the worth may hold further.
+  Where that range ends at the `rhs` itself, more limits meet at the plan than fix it: the program is solved again with the `rhs` moved by a thousandth to that side, and, where the two sides differ, `more` and `less` give what a unit changes the objective by on each side, `null` where that side has no plan.
+  A plan with `integer` or `binary` variables has no range: each fully used constraint has `one_more`, the change in the objective when the program is solved again with its `rhs` one higher, `null` where no plan is left; it is left out where the two goals are not proven more closely than they differ.
+  A constraint of which the further solves tell nothing certain has none of these: they take 5 s in all and no longer than the run's own limit, fail no run, move at most 50 constraints of a linear plan, and are not made for more than 10 fully used constraints of a plan with whole numbers, nor for a linear plan of more than 5,000 variables and constraints together.
+  `engine/output/solution.json` keeps the duals under `duals` as well.
 
 ### Several objectives
 

@@ -37,6 +37,7 @@ import time
 from collections.abc import Callable, Mapping
 from importlib import metadata
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
@@ -89,8 +90,11 @@ def _timed(
     return {**timed, DEADLINE: time.monotonic() + limit_s * LAST}
 
 
-def _solution(program: LinearProgram, outcome: Outcome) -> dict[str, Any]:
-    """What ``solution.json`` says of ``outcome``, beside the solver and a trade-off."""
+def _solution(
+    program: LinearProgram, outcome: Outcome, worth: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any]:
+    """What ``solution.json`` says of ``outcome``, beside the solver and a trade-off; ``worth``
+    is added to its limits."""
     return {
         "status": outcome.status,
         "objective": outcome.objective,
@@ -105,6 +109,7 @@ def _solution(program: LinearProgram, outcome: Outcome) -> dict[str, Any]:
                 "tight": is_tight(slack),
                 "slack": slack,
                 "dual": None if outcome.duals is None else outcome.duals[name],
+                **worth.get(name, {}),
             }
             for name, slack in outcome.slacks.items()
         },
@@ -157,6 +162,7 @@ class HighsAdapter(PlanAdapter):
         ``SolverStopped`` when HiGHS gives no answer of the three for another reason, and
         ``PlanBroken`` (E524) when its plans break the model's own limits (#787)."""
         # The engine is imported where it runs, not with the adapter at every service start (#658).
+        from ithax.engines.optimize.ranges import worth
         from ithax.engines.optimize.solver import (
             INTERRUPT,
             SolverStopped,
@@ -174,8 +180,12 @@ class HighsAdapter(PlanAdapter):
         output.parent.mkdir(parents=True, exist_ok=True)
         solver = {"name": "HiGHS", "version": solver_version()}
 
-        def write(outcome: Outcome, **more: object) -> None:
-            document = {"solver": solver, **_solution(program, outcome), **more}
+        def write(
+            outcome: Outcome,
+            worth: Mapping[str, Mapping[str, Any]] = MappingProxyType({}),
+            **more: object,
+        ) -> None:
+            document = {"solver": solver, **_solution(program, outcome, worth), **more}
             atomic_write(output, encode_json(document))
 
         started = time.monotonic()
@@ -195,11 +205,12 @@ class HighsAdapter(PlanAdapter):
             return
         write(outcome)
         more = self._more(program, outcome, options, cancel)
+        found = worth(program, outcome, options, cancel.is_set)
         if cancel.is_set():
             remove(output)
             return
-        if more:
-            write(outcome, **more)
+        if more or found:
+            write(outcome, found, **more)
         on_progress(Progress(1.0, f"Solved: {outcome.status}"))
 
     def _more(
