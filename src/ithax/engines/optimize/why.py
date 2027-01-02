@@ -44,6 +44,7 @@ from ithax.engines.optimize.solver import (
 )
 from ithax.engines.optimize.values import NOISE_ULPS, clean
 from ithax.model.model import LinearConstraint, LinearObjective, LinearProgram, Variable
+from ithax.model.planning import MADE
 
 __all__ = ["BUILD_S", "MOST_CUT", "MOST_NAMED", "ROUNDED", "SECONDS", "why"]
 
@@ -147,6 +148,9 @@ def _elastic(program: LinearProgram) -> LinearProgram:
     rows: list[LinearConstraint] = []
     cost: dict[str, int | float] = {}
     for row in program.constraints:
+        if row.id.startswith(MADE):  # part of a planning word, and no limit of the file
+            rows.append(row)
+            continue
         size = _size(row)
         linear = dict(row.linear)
         for op, sign in (("<=", -1.0), (">=", 1.0)):
@@ -333,6 +337,7 @@ def _runs_away(program: LinearProgram, ask: _Solve) -> list[dict[str, str]] | No
     return [
         {"variable": item.id, "direction": "up" if sign > 0 else "down"}
         for item in first
+        if not item.id.startswith(MADE)
         for step, sign in parts[item.id].items()
         if step in taken
     ] or None

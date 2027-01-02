@@ -51,6 +51,14 @@ from ithax.model.loading._common import (
     _show,
 )
 from ithax.model.loading.formulas import read_expression
+from ithax.model.loading.planning import (
+    idle_outside,
+    read_filters,
+    read_lags,
+    read_penalty,
+    read_when,
+    read_where,
+)
 from ithax.model.model import (
     Amount,
     Component,
@@ -168,6 +176,8 @@ class _Builder:
         self.places: dict[Segments, ParamRef | Product] = {}
         self.products: dict[str, tuple[Product, Segments]] = {}
         self.named: dict[Product, str] = {}
+        #: The ids in ``sets`` that are filters (#1158).
+        self.filter_names: frozenset[str] = frozenset()
         #: A plan names a parameter that could not be read, which has its own issue.
         self.lacks_parameter = False
 
@@ -1096,7 +1106,9 @@ class _Builder:
         a name too long to repeat (E111 in the meaning pass) is not expanded (#727)."""
         document = self.document
         before = len(self.issues)
-        sets, aliases = self.set_members(document.get("sets", {}))
+        raw_sets: dict[str, Any] = document.get("sets", {})
+        sets, aliases = self.set_members(raw_sets)
+        filters = read_filters(self, raw_sets, sets)
         for name, members in sets.items():
             if not members and name not in aliases:
                 self.issue(
@@ -1112,7 +1124,15 @@ class _Builder:
             table = self.table(name, raw, sets)
             if table is not None:
                 tables[name] = table
-        index = _Index(sets, tables, frozenset(raw_tables), {}, aliases)
+        index = _Index(
+            sets,
+            tables,
+            frozenset(raw_tables),
+            {},
+            aliases,
+            filters=filters,
+            filter_names=self.filter_names,
+        )
         variables: list[IndexedVariable] = []
         for position, raw in enumerate(document["variables"]):
             variable = self.variable(position, raw, index)
@@ -1131,40 +1151,11 @@ class _Builder:
         objective_terms = self.terms(
             objective_raw.get("terms", []), OBJECTIVE, ("objective",), (), index
         )
-        constraints: list[IndexedConstraint] = []
-        for position, raw in enumerate(document.get("constraints", [])):
-            at = ("constraints", position)
-            constraint_id: str = raw["id"]
-            owner = f"constraint {quoted(constraint_id)}"
-            over = self.index_sets(raw.get("for", []), sets, f"The 'for' of {owner}", (*at, "for"))
-            linear = self.linear(raw.get("linear", {}), owner, at)
-            terms = self.terms(raw.get("terms", []), owner, at, over, index)
-            op = self.word(
-                raw["op"],
-                _LINEAR_OPS,
-                f"the 'op' of constraint {quoted(constraint_id)}",
-                (*at, "op"),
-            )
-            rhs = self.rhs(raw["rhs"], owner, at, over, index)
-            expression = read_expression(self, raw, owner, at, over, index)
-            if (
-                over is not None
-                and linear is not None
-                and terms is not None
-                and op is not None
-                and rhs is not None
-            ):
-                constraints.append(
-                    IndexedConstraint(
-                        id=constraint_id,
-                        over=over,
-                        linear=linear,
-                        terms=terms,
-                        op=op,  # type: ignore[arg-type]  # one of _LINEAR_OPS
-                        rhs=rhs,
-                        expression=expression,
-                    )
-                )
+        constraints = [
+            constraint
+            for position, raw in enumerate(document.get("constraints", []))
+            if (constraint := self.plan_constraint(position, raw, index)) is not None
+        ]
         trade_off = self.trade_off(document["trade_off"]) if "trade_off" in document else None
         settings = self.solver_settings(document.get("solver", {}))
         if (
@@ -1190,6 +1181,7 @@ class _Builder:
                 expression=objective_expression,
             ),
             constraints=tuple(constraints),
+            filters=MappingProxyType(filters),
         )
         if repeats_a_long_name(declared):
             return declared, None
@@ -1226,6 +1218,45 @@ class _Builder:
                 "Write coefficients whose sum is a number of at most about 1.8e308.",
             )
             return None
+
+    def plan_constraint(
+        self, position: int, raw: Mapping[str, Any], index: _Index
+    ) -> IndexedConstraint | None:
+        """A plan's constraint as declared."""
+        at = ("constraints", position)
+        owner = f"constraint {quoted(raw['id'])}"
+        over = self.index_sets(
+            raw.get("for", []), index.sets, f"The 'for' of {owner}", (*at, "for")
+        )
+        linear = self.linear(raw.get("linear", {}), owner, at)
+        terms = self.terms(raw.get("terms", []), owner, at, over, index)
+        op = self.word(raw["op"], _LINEAR_OPS, f"the 'op' of {owner}", (*at, "op"))
+        rhs = self.over_for(raw["rhs"], "'rhs'", owner, (*at, "rhs"), over, index)
+        expression = read_expression(self, raw, owner, at, over, index)
+        filtered, where = read_where(self, raw, over, owner, at, index)
+        priced, penalty = read_penalty(self, raw, owner, at, over, index)
+        switched, when = read_when(self, raw, owner, at, over, index)
+        if (
+            over is None
+            or linear is None
+            or terms is None
+            or op is None
+            or rhs is None
+            or not (filtered and priced and switched)
+        ):
+            return None
+        return IndexedConstraint(
+            id=raw["id"],
+            over=over,
+            linear=linear,
+            terms=terms,
+            op=op,  # type: ignore[arg-type]  # one of _LINEAR_OPS
+            rhs=rhs,
+            expression=expression,
+            where=where,
+            penalty=penalty,
+            when=when,
+        )
 
     def solver_settings(self, raw: Mapping[str, Any]) -> SolverSettings:
         """The ``solver`` object (format 0.7; #347): ``time_limit``, a time above zero, in
@@ -1330,19 +1361,34 @@ class _Builder:
         """Each set's members, in the order the file declares the sets, and each alias with
         the set it names (format 0.4; #258). An alias names a set with members: one naming
         no set, or another alias, is E176 and has no members."""
-        aliases = {name: value["alias"] for name, value in raw.items() if isinstance(value, dict)}
-        listed = {name: tuple(value) for name, value in raw.items() if name not in aliases}
+        aliases = {
+            name: value["alias"]
+            for name, value in raw.items()
+            if isinstance(value, dict) and "alias" in value
+        }
+        listed = {name: tuple(value) for name, value in raw.items() if isinstance(value, list)}
+        self.filter_names = frozenset(raw) - set(aliases) - set(listed)
         for name, target in aliases.items():
             if target in listed:
                 continue
-            what = "an alias itself" if target in aliases else "not a set in 'sets'"
+            what = (
+                "an alias itself"
+                if target in aliases
+                else "a filter"
+                if target in self.filter_names
+                else "not a set in 'sets'"
+            )
             self.issue(
                 "E176",
                 ("sets", name, "alias"),
                 f"The set {quoted(name)} is an alias of {quoted(target)}, which is {what}.",
                 "An alias names a set that lists its members; name that set instead.",
             )
-        members = {name: listed.get(aliases.get(name, name), ()) for name in raw}
+        members = {
+            name: listed.get(aliases.get(name, name), ())
+            for name in raw
+            if name not in self.filter_names
+        }
         return members, aliases
 
     def variable(
@@ -1382,6 +1428,7 @@ class _Builder:
             lower=bounds["lower"],
             upper=bounds["upper"],
             over=over,
+            or_zero=raw.get("or_zero", False),
         )
 
     def index_sets(
@@ -1392,7 +1439,15 @@ class _Builder:
         complete = True
         seen: set[str] = set()
         for position, name in enumerate(names):
-            if name not in sets:
+            if name in self.filter_names:
+                self.issue(
+                    "E176",
+                    (*at, position),
+                    f"{where} names {quoted(name)}, which is a filter, not a set of members.",
+                    "Name the sets here, and the filter in 'where'.",
+                )
+                complete = False
+            elif name not in sets:
                 self.issue(
                     "E176",
                     (*at, position),
@@ -1667,48 +1722,70 @@ class _Builder:
     ) -> tuple[Term, ...] | None:
         """The ``terms`` of the objective or a constraint whose ``for`` is ``bound``
         (``None`` when the ``for`` has issues, so nothing is checked against it)."""
-        terms: list[Term] = []
-        complete = True
-        for position, item in enumerate(raw):
-            term_at = (*at, "terms", position)
-            place = f"the 'coefficient' of term {position + 1} in {owner}"
-            variable: str = item["variable"]
-            written = self.amount(item.get("coefficient", 1), place, (*term_at, "coefficient"))
-            if variable not in index.variables:
-                self.issue(
-                    "E175",
-                    (*term_at, "variable"),
-                    f"The 'variable' of term {position + 1} in {owner} names {quoted(variable)}, "
-                    f"which "
-                    "is not a variable in 'variables'.",
-                    _missing_hint("variable", variable, index.variables, "variables"),
-                )
-                complete = False
-            read, term_index = self.variable_index(
-                item.get("index"),
-                variable,
-                f"The 'index' of term {position + 1} in {owner}",
-                term_at,
-                index,
+        terms = [
+            self.one_term(place, item, owner, at, bound, index) for place, item in enumerate(raw)
+        ]
+        found = tuple(term for term in terms if term is not None)
+        return found if len(found) == len(terms) else None
+
+    def one_term(
+        self,
+        position: int,
+        item: Mapping[str, Any],
+        owner: str,
+        at: Segments,
+        bound: tuple[str, ...] | None,
+        index: _Index,
+    ) -> Term | None:
+        """The term at ``position``; ``None`` when it has an issue."""
+        term_at = (*at, "terms", position)
+        place = f"the 'coefficient' of term {position + 1} in {owner}"
+        variable: str = item["variable"]
+        written = self.amount(item.get("coefficient", 1), place, (*term_at, "coefficient"))
+        if variable not in index.variables:
+            self.issue(
+                "E175",
+                (*term_at, "variable"),
+                f"The 'variable' of term {position + 1} in {owner} names {quoted(variable)}, "
+                f"which "
+                "is not a variable in 'variables'.",
+                _missing_hint("variable", variable, index.variables, "variables"),
             )
-            if written is None or not read:
-                complete = False
-                continue
-            own = term_index if term_index is not None else index.variables.get(variable)
-            readable = [
-                self.coefficient_table(table, variable, own, owner, bound, index, term_at)
-                for table in tables_of(written)
-            ]
-            coefficient = (
-                self.settled(written, place, (*term_at, "coefficient"), index)
-                if all(readable)
-                else None
-            )
-            if coefficient is None:
-                complete = False
-                continue
-            terms.append(Term(variable, coefficient, term_index))
-        return tuple(terms) if complete else None
+        place_of = f"The 'index' of term {position + 1} in {owner}"
+        lagged = read_lags(self, item.get("index", []), place_of, term_at)
+        if lagged is None:
+            return None
+        sets, lags = lagged
+        read, term_index = self.variable_index(
+            sets if "index" in item else None, variable, place_of, term_at, index
+        )
+        if written is None or not read or variable not in index.variables:
+            return None
+        own = term_index if term_index is not None else index.variables.get(variable)
+        filtered, where = read_where(
+            self,
+            item,
+            None if own is None or bound is None else (*bound, *own),
+            f"term {position + 1} in {owner}",
+            term_at,
+            index,
+        )
+        if "outside" in item and lags is None:
+            idle_outside(self, f"Term {position + 1} in {owner}", term_at)
+            return None
+        outside = self.outside(item, own, position, owner, term_at, bound, index)
+        readable = [
+            self.coefficient_table(table, variable, own, owner, bound, index, term_at)
+            for table in tables_of(written)
+        ]
+        coefficient = (
+            self.settled(written, place, (*term_at, "coefficient"), index)
+            if all(readable)
+            else None
+        )
+        if coefficient is None or outside is None or not filtered:
+            return None
+        return Term(variable, coefficient, term_index, lags, outside, where)
 
     def coefficient_table(
         self,
@@ -1823,22 +1900,41 @@ class _Builder:
             return None
         return self.settled(bound, where, at, index)
 
-    def rhs(
+    def outside(
         self,
-        value: object,
+        item: Mapping[str, Any],
+        own: tuple[str, ...] | None,
+        position: int,
         owner: str,
         at: Segments,
         bound: tuple[str, ...] | None,
         index: _Index,
     ) -> int | float | TableRef | None:
-        """A constraint's ``rhs``: a plain number, or a table over sets its ``for`` names."""
-        place = f"the 'rhs' of {owner}"
-        rhs = self.amount(value, place, (*at, "rhs"))
+        """What a term reads where its lag leaves the set (#1158): 0 when it is left out."""
+        has = None if own is None or bound is None else (*bound, *own)
+        given = item.get("outside", 0)
+        of = f"term {position + 1} in {owner}"
+        return self.over_for(given, "'outside'", of, (*at, "outside"), has, index, "sets")
+
+    def over_for(
+        self,
+        value: object,
+        what: str,
+        owner: str,
+        at: Segments,
+        bound: tuple[str, ...] | None,
+        index: _Index,
+        by: str = "'for'",
+    ) -> int | float | TableRef | None:
+        """A number of a constraint, such as its ``rhs``: a plain number, or a table over sets
+        its ``for`` names, or those of ``bound`` that a term has (``by``)."""
+        place = f"the {what} of {owner}"
+        rhs = self.amount(value, place, at)
         if rhs is None:
             return None
-        where = f"The 'rhs' of {owner}"
+        where = f"The {what} of {owner}"
         for ref in tables_of(rhs):
-            table = self.known_table(ref, where, (*at, "rhs"), index)
+            table = self.known_table(ref, where, at, index)
             if table is None:
                 return None
             unbound = [name for name in table.over if bound is not None and name not in bound]
@@ -1846,14 +1942,19 @@ class _Builder:
                 continue
             self.issue(
                 "E178",
-                (*at, "rhs"),
+                at,
                 f"{where} is the table {quoted(ref.table)}, over the set {quoted(unbound[0])}, "
-                f"which its "
-                "'for' does not name, so no member of it is chosen.",
-                f"Add {quoted(unbound[0])} to the 'for' of {owner}, or use a table over its 'for'.",
+                + (
+                    "which its 'for' does not name, so no member of it is chosen."
+                    if by == "'for'"
+                    else "which has no member there."
+                ),
+                f"Add {quoted(unbound[0])} to the 'for' of {owner}, or use a table over its 'for'."
+                if by == "'for'"
+                else f"Use a table over sets it has: {', '.join(bound or ())}.",
             )
             return None
-        return self.settled(rhs, place, (*at, "rhs"), index)
+        return self.settled(rhs, place, at, index)
 
     def linear(
         self, raw: Mapping[str, Any], owner: str, at: tuple[Segment, ...]

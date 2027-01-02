@@ -1,0 +1,48 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "No upper bound",
+    "description": "A limit on x that holds only when the plant is open, and x has no upper bound, so how far it gives way is not known (#1158)."
+  },
+  "domain": "optimization",
+  "variables": [
+    {
+      "id": "x",
+      "type": "continuous",
+      "lower": 0
+    },
+    {
+      "id": "open",
+      "type": "binary"
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "linear": {
+      "x": 1,
+      "open": -5
+    }
+  },
+  "constraints": [
+    {
+      "id": "shut",
+      "linear": {
+        "x": 1
+      },
+      "op": "<=",
+      "rhs": 0,
+      "when": {
+        "variable": "open",
+        "is": 0
+      }
+    },
+    {
+      "id": "most",
+      "linear": {
+        "x": 1
+      },
+      "op": "<=",
+      "rhs": 9
+    }
+  ]
+}

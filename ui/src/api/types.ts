@@ -240,6 +240,8 @@ export interface Variable {
   type: unknown;
   lower?: unknown;
   upper?: unknown;
+  /** It may also be 0, whatever its bounds (issue 1158). */
+  or_zero?: unknown;
 }
 
 /** The objective of an `optimization` model. */

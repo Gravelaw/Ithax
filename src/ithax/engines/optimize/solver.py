@@ -61,6 +61,7 @@ from ithax.engines.optimize.plan_check import SMALL_ROW, PlanBroken, plan_holds,
 from ithax.engines.optimize.values import NOISE_ULPS, TIGHT_TOLERANCE, clean, is_tight
 from ithax.model.exact import reported
 from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings, Variable
+from ithax.model.planning import MADE
 
 __all__ = [
     "DEADLINE",
@@ -685,6 +686,8 @@ def is_alternate(program: LinearProgram, outcome: Outcome, values: Mapping[str, 
         return False
     noise = rounding(values)
     for variable in program.variables:
+        if variable.id.startswith(MADE):
+            continue  # it stands for a planning word, and is no decision of the file (#1158)
         mine, other = outcome.values[variable.id], values[variable.id]
         if variable.type != "continuous":
             if round(other) != round(mine):
@@ -709,8 +712,9 @@ def _has_alternate(program: LinearProgram, answer: _Answer, stop: Callable[[], b
         "<=" if least else ">=", outcome.objective * built.cost, enumerate(built.model.costs)
     )
     weights = [0.0] * len(built.variables)
-    for item, weight in zip(program.variables, probe_weights(len(weights)), strict=True):
-        weights[built.variables[item.id]] = weight
+    own = [item.id for item in program.variables if not item.id.startswith(MADE)]
+    for name, weight in zip(own, probe_weights(len(own)), strict=True):
+        weights[built.variables[name]] = weight
     for minimize in (True, False):
         if stop():
             return False

@@ -80,7 +80,7 @@ Two passes, both run before any engine starts:
 
 The JSON Schema checks only the top-level keys, the JSON type of each top-level value, and that every component, connection, parameter and experiment entry is an object with its required keys of the right JSON type.
 Identifiers and names (`domain`, a component's `type`, `metric`, `run.engine`) are typed as plain strings and component settings (`params`) as a plain object, with no patterns and no per-type required lists; quantities, plain numbers and the enumerated words (a parameter's or variable's `type`, `sense`, `op`, `run.target` and `run.fidelity`) may be any JSON value in the schema.
-This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206 to W209, W213, W214, W500, W520, W521) and the run codes E172 and E173 are reported with their specific codes.
+This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206 to W209, W213, W214, W500, W520, W521, and E525 (#1158)) and the run codes E172 and E173 are reported with their specific codes.
 The schema is `src/ithax/model/schema.json` with the part of each installed domain added ("Domains"); `GET /v1/schema` serves it (spec 3).
 Component type descriptions (settings, ports) come from the adapter's `Capabilities`; the model layer carries a type catalogue for each domain that has components (`process` from spec 2's block reference, the others from spec 5), and the adapter's `capabilities()` must equal it (tested).
 Flow rates for W201 are propagated from sources: a probability branch multiplies by weight/total, a batch divides by `size`, an unbatch multiplies by it, merges add; where a rate cannot be propagated (branches by `least_busy`, `shortest_queue` or an attribute, stores, timeouts, and loss points: a `queue` with `on_full: discard`, or a source whose next block has a finite capacity, since either admits less than the offered rate) the check is skipped for every server downstream.
@@ -297,10 +297,10 @@ Running three example models against the first draft of the format forced four c
 | `connections` | array of connection objects | yes for `process`; not allowed for the other domains |  |
 | `experiments` | array of experiment objects | yes for `process`, `system_dynamics` and `agent`; not allowed for `optimization` and `routing` |  |
 | `objectives` | array of `{id, metric, sense}` | `process` only; no | empty |
-| `constraints` | `process`: array of `{id, metric, op, value}`; `optimization`: array of `{id, for?, linear?, terms?, op, rhs}`, with `linear` or `terms` or both | no | empty |
-| `variables` | array of `{id, type, lower?, upper?, over?}` | yes for `optimization`; not allowed for `process` |  |
+| `constraints` | `process`: array of `{id, metric, op, value}`; `optimization`: array of `{id, for?, linear?, terms?, op, rhs}`, with `linear` or `terms` or both, and from format 0.23 `where?`, `soft?` and `when?` ("Planning words"; #1158) | no | empty |
+| `variables` | array of `{id, type, lower?, upper?, over?}`, and from format 0.23 `or_zero?` ("Planning words"; #1158) | yes for `optimization`; not allowed for `process` |  |
 | `objective` | object `{sense, linear?, terms?}`, with `linear` or `terms` or both | yes for `optimization`; not allowed for `process` |  |
-| `sets` | object keyed by set id; each value an array of member ids (format 0.2), or `{"alias": <set id>}` (format 0.4) | `optimization` only; no | empty |
+| `sets` | object keyed by set id; each value an array of member ids (format 0.2), or `{"alias": <set id>}` (format 0.4), or a filter `{"over": [<set id>, ...], "members": [[<member id>, ...], ...]}` (format 0.23; "Planning words", #1158) | `optimization` only; no | empty |
 | `tables` | object keyed by table id; each value `{over, values}` (format 0.2) | `optimization` only; no | empty |
 | `solver` | object with `time_limit` (a time above zero) and `mip_gap` (a plain number from 0 to 1), both optional (format 0.7; #347): HiGHS stops at the time, or once its plan is within the gap of the best possible; spec 2 "Status" | `optimization` only; no | no limits |
 | `time_unit` | `s`, `min`, `h` or `d` (format 0.17; spec 5): the unit of a system dynamics model's `time` and of its flows' rates; another word is E123 | yes for `system_dynamics`; not allowed for the other domains |  |
@@ -375,6 +375,32 @@ The parameter is an `integer` or a `number`; a `quantity` is E152 where it is na
 A product of tables has the sets of all of them, each once, and those must fit its place as one table's do (E178).
 A result too large for a float is E123 at the product.
 In an older file a parameter, a product or `scenarios` is E100 there, with a hint to set `format_version` to `"0.23"`.
+
+**Planning words** (format 0.23; #1158, `docs/decisions/2027-01-02-plans-you-can-vary.md`).
+They say in one key what a plan otherwise needs tables of 0 and 1, extra decisions and numbers chosen by hand for; spec 2 "Planning words" says what each means to a solver.
+
+- **A filter** is an entry of `sets`, `{"over": ["depots", "customers"], "members": [["north", "city"], ...]}`: the combinations of its sets' members that count, each with one member of each set of `over`, in that order.
+  A combination of another length, or with a name that its set lacks, is E177 at `/sets/<id>/members/<n>`; a filter with no combination is E177 at `/sets/<id>/members`.
+  It is no set of members, so an `over`, a `for` or an alias that names it is E176.
+- **`where`**, a filter's id, in a term, a `sum_over` or a constraint takes only the combinations that the filter has: a term and a sum add up those, and a constraint is made for those of its `for`.
+  The filter's sets each have a member there: they are in the constraint's `for`, in the sets the term's variable is read over, or summed (E178 otherwise).
+  A `where` that names no filter is E176.
+- **A lag** is an entry `{"set": "<set id>", "lag": <whole number>}` in the `index` of a term or of a variable in an `expression`: it reads the member that many places before, in the order in which the set lists its members; a number below 0 reads one after.
+  A `lag` that is not a whole number is E123.
+  Beside `index`, `outside` is the number read in place of the variable where there is no such member, before the first or after the last; 0 when it is left out, and E178 beside no lag.
+  A `where` beside a lag looks at the member that the limit or the sum is at, not at the earlier one that is read.
+  It is a number of a plan, and a table's sets each have a member there (E178).
+- **A soft limit** has `soft`, `{"penalty": <number>}`: it may be missed, and each unit missed costs the penalty in the goal.
+  The penalty is a number of a plan above 0 (E123 at `/constraints/<i>/soft/penalty`), and a table's sets are in the `for` (E178).
+- **A limit that depends on a yes/no decision** has `when`, `{"variable": "<variable id>", "is": 0 or 1}`, and holds only when that decision has that value.
+  The decision is one of type `binary` (E175 at `/constraints/<i>/when/variable`), named as in `linear`, as `open[north]`, or by its id, which reads the members that the `for` chooses (E178 for a set that it does not name); `index` names other sets, as a term's does.
+  An `is` other than 0 and 1 is E123.
+- **A decision that is 0 or within its bounds** has `or_zero`, true: a lot that is not made, or is made at its smallest size or more.
+
+A limit with `when` must give way when it does not hold, and how far is worked out from the bounds of its decisions, as the bounds of an `or_zero` decision are needed when it is 0: a decision without the bound this takes is E525, at `/constraints/<i>/when` or `/variables/<i>/or_zero`, and never a guess; so is a limit that would have to give way by more than the largest float.
+A limit with an `expression` takes no `when` (E525), since the most that a formula can be is not worked out.
+What is wrong only with a scenario's values is E123 at its `set`.
+In an older file each of these is E100 at it, with a hint to set `format_version` to `"0.23"`.
 
 What is checked, and with which code: a term naming no variable is E175 at `/…/terms/<j>/variable`; an `over`, a `for` or a table's `over` naming a set that is not in `sets`, or a `$table` naming a table that is not in `tables`, is E176; a table's `values` that do not match its sets, or a set with no members, is E177; a set named twice in one `over` or `for`, a `$table` coefficient whose table has a set that is neither in the constraint's `for` nor in the term variable's `over`, and a `$table` `rhs` whose table has a set not in the `for`, are E178.
 These are found while building, since a declaration with any of them cannot be expanded (as E150 is for a scenario); the expanded model then goes through the meaning pass, which checks `linear` keys against the expanded names (E175).
@@ -587,10 +613,10 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E172 | run | Run target not available on this build, not configured, or not reachable |
 | E173 | run | Fidelity not offered by this engine: the chosen adapter's `Capabilities.fidelities` (the process adapter offers `standard` and `sketch`, the optimization adapter `standard`; #253) |
 | E174 | meaning | Objective or constraint names a metric that does not exist: an unknown component, or a measure or statistic that spec 2 does not define for that component's type |
-| E175 | meaning | A coefficient in an `optimization` model's `objective` or in a constraint's `linear` names no variable in `variables` (for an indexed variable, none of its expanded names); reported at the coefficient's key, such as `/constraints/0/linear/desks` (AKS-108, owner to confirm). Also a term whose `variable` names no variable, at `/…/terms/<j>/variable`, found while building (AKS-123, owner to confirm) |
-| E176 | meaning | An indexed optimization model names a set or table that does not exist: in an alias (or an alias names another alias), a term's `index`, a variable's table bound, a variable's `over`, a constraint's `for`, a table's `over`, or a `{"$table": ...}`; found while building (AKS-123, owner to confirm) |
-| E177 | meaning | A set with no members, or a table's `values` that do not match its `over`: a member missing, a key that is not a member, or nesting deeper or shallower than its sets; found while building (AKS-123, owner to confirm) |
-| E178 | meaning | An index that cannot be bound: a term's `index` that names a set twice, names a set for each place of the variable's `over` in another count, or puts a set whose members differ in a place; a table bound over a set the variable's `over` does not name; a set named twice in one `over` or `for`, a `$table` coefficient whose table has a set that is neither in the constraint's `for` nor in the term variable's `over`, or a `$table` `rhs` whose table has a set not in the constraint's `for`; found while building (AKS-123, owner to confirm) |
+| E175 | meaning | A coefficient in an `optimization` model's `objective` or in a constraint's `linear` names no variable in `variables` (for an indexed variable, none of its expanded names); reported at the coefficient's key, such as `/constraints/0/linear/desks` (AKS-108, owner to confirm). Also a term whose `variable` names no variable, at `/…/terms/<j>/variable`, found while building (AKS-123, owner to confirm). Also a `when` whose `variable` is no variable or not one of type `binary` (#1158) |
+| E176 | meaning | An indexed optimization model names a set or table that does not exist: in an alias (or an alias names another alias), a term's `index`, a variable's table bound, a variable's `over`, a constraint's `for`, a table's `over`, or a `{"$table": ...}`; found while building (AKS-123, owner to confirm). Also a `where` that names no filter, and a filter where a set of members is due (#1158) |
+| E177 | meaning | A set with no members, or a table's `values` that do not match its `over`: a member missing, a key that is not a member, or nesting deeper or shallower than its sets; found while building (AKS-123, owner to confirm). Also a filter with no combination, or one that does not match its `over` (#1158) |
+| E178 | meaning | An index that cannot be bound: a term's `index` that names a set twice, names a set for each place of the variable's `over` in another count, or puts a set whose members differ in a place; a table bound over a set the variable's `over` does not name; a set named twice in one `over` or `for`, a `$table` coefficient whose table has a set that is neither in the constraint's `for` nor in the term variable's `over`, or a `$table` `rhs` whose table has a set not in the constraint's `for`; found while building (AKS-123, owner to confirm). Also a `where` whose filter has a set with no member there, and an `outside`, a `penalty` or a `when` over a set that has none (#1158) |
 | E179 | meaning | An `optimization` model with nothing to decide: `variables` is empty (at `/variables`), or a constraint as the file declares it has an empty `linear` and no `terms` (at its `linear`). A new optimization project starts this way and shows the issue until a variable is added (#80; owner decision 2026-11-07, item 14; D2) |
 | E199 | all | More issues than a model's issues may hold, at least one of those left out an error, none of them E100 or E101 ("Validation"); at the whole file (#702) |
 | E500 | meaning | A store has `order_up_to` and also `order_quantity`, or `multiples` true: an order lifts the position to `order_up_to`, so it has no fixed quantity (#355, M19's block); at the other setting |
@@ -602,6 +628,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E522 | meaning | A search's `objectives` given with `objective` or an `indifference_zone`, listing fewer than two, or naming one twice (#350, M20's block) |
 | E523 | engine | The model uses a feature its engine does not solve: an `expression` on `highs`, a `trade_off` on `scip` (spec 2 "Features an engine supports"); at the feature's first place, with a hint naming an engine that solves it (review of PR #381, M20's block) |
 | E524 | run | The solver has no plan that meets the model's own limits within the tolerance, so none is reported (spec 2 "Plan check"); at `/constraints`, with a hint about very large numbers in a limit (#787, M20's block), or at `/objective` for a goal that has no value or no end near some plan (#853); also a `routing` plan that breaks a limit of its model, at `/components` |
+| E525 | meaning | A planning word needs a bound that a decision does not have: an `or_zero` variable without a `lower` or an `upper`, or a constraint with `when` whose decisions have no bound on the side it must give way to; also a `when` beside an `expression` (#1158, M26a, M20's block) |
 | E550 | meaning | A `routing` model without a depot, a stop or a vehicle, as a new one is; at `/components` (#627, M33's block, as the next five; `domains/routing.md` "What is refused") |
 | E551 | meaning | More than 1,000 stops in a `routing` model; at the first beyond them |
 | E552 | meaning | A stop's `latest` before its `earliest`, or a vehicle's not after its own; at `latest` |
@@ -646,7 +673,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W500 | meaning | A source's `arrival_rate` has every `rate` 0, so it creates no items (#352; judge decision on #359) |
 | W501 | meaning | No source, and no `assign`, gives the attribute that a `priority_attribute`, a branch's `attribute`, that of `types` (#1164) or an expression or condition on an item (#1168) names, so every item reads it as 0 (#358, M19's block); at that setting |
 | W521 | meaning | The `expression` of a constraint with a `for` names one member's variable, `w[a]`, where the variable is over a set of that `for`: every constraint declared reads `w[a]`, not its own member's; at the first such `variable`, once for each constraint the file declares (#853, M20's block) |
-| W520 | meaning | A constraint of an `optimization` model whose largest coefficient is 10⁷ times its smallest one that is not 0, or more, or is 10¹⁵ or more, in size: too large or too far apart for a solver, which may find no plan that meets it (E524) or miss a better one; at the constraint's `linear`, or its `terms` when it has them, once for each constraint the file declares, with the first member that does so; numbers inside an `expression` are not judged (#787, M20's block) |
+| W520 | meaning | A constraint of an `optimization` model whose largest coefficient is 10⁷ times its smallest one that is not 0, or more, or is 10¹⁵ or more, in size: too large or too far apart for a solver, which may find no plan that meets it (E524) or miss a better one; at the constraint's `linear`, or its `terms` when it has them, once for each constraint the file declares, with the first member that does so; numbers inside an `expression` are not judged (#787, M20's block); also, at a constraint's `when`, a limit that must give way by 10⁷ or more when it does not hold (#1158) |
 | W550 | meaning | A stop's `demand` is more than any vehicle's `capacity` (at `demand`), or all the demands more than all the vehicles carry in one route each (at `/components`), so no plan exists (#627) |
 
 Codes E400 to E449 are spec 5's model-layer codes, listed in spec 5 "Issue codes" (E401 and E407 for a stepped experiment's grid from format 0.17; #437).

@@ -29,6 +29,7 @@ from ithax.engines.optimize.solver import (
 )
 from ithax.engines.optimize.values import clean, is_tight
 from ithax.model.model import LinearConstraint, LinearProgram
+from ithax.model.planning import MADE
 
 __all__ = ["worth"]
 
@@ -70,7 +71,7 @@ def worth(
         return stop() or time.monotonic() > until
 
     given = {**capped(options, max(0.0, until - time.monotonic())), DEADLINE: until}
-    rows = [item for item in program.constraints if item.linear]
+    rows = [item for item in program.constraints if item.linear and not item.id.startswith(MADE)]
     if ended() or not rows:
         return {}
     found: dict[str, dict[str, Any]] = {}

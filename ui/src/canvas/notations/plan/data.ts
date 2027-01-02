@@ -32,16 +32,21 @@ export interface PlanSet {
 /** The sets, in the file's order. */
 export function planSets(model: Model): PlanSet[] {
   if (!isPlain(model.sets)) return [];
-  return Object.entries(model.sets).map(([id, held]) => {
+  return Object.entries(model.sets).flatMap(([id, held]) => {
+    if (isFilter(held)) return [];
     const alias = own(held, "alias");
     const list = Array.isArray(held) ? held : [];
-    return {
+    const set = {
       id,
       alias: isPlain(held) && typeof alias === "string" ? alias : null,
       members: list.flatMap((name, index) => (typeof name === "string" ? [{ index, name }] : [])),
     };
+    return [set];
   });
 }
+
+/** Whether what `sets` holds is a filter, a set of pairs, and not a set of members. */
+const isFilter = (held: unknown) => isPlain(held) && hasOwn(held, "members");
 
 /** The set that holds the members of `id`: the one an alias names, or itself. */
 /** The members of a set or an alias, or `null` when it lists none that can be read. */
@@ -343,6 +348,20 @@ function usesEdits(model: Model, set: string, rename: Rename): Edit[] {
     const value = renamedLevel(held, over.map(isOver), rename);
     if (!sameValue(held, value)) edits.push({ edit: "set_path", path: cellPath(id, []), value });
   }
+  for (const [id, held] of Object.entries(isPlain(model.sets) ? model.sets : {})) {
+    const members = own(held, "members");
+    const places = setsOf(held, "over").map(isOver);
+    if (!Array.isArray(members) || !places.includes(true)) continue;
+    const value = members.flatMap((each: unknown) => {
+      if (!Array.isArray(each)) return [each];
+      const names = each.map((name, place) =>
+        places[place] && typeof name === "string" ? rename(name) : name,
+      );
+      return names.includes(null) ? [] : [names];
+    });
+    if (!sameValue(members, value))
+      edits.push({ edit: "set_path", path: pointer(["sets", id, "members"]), value });
+  }
   const over = new Map<string, boolean[]>();
   for (const { item } of variablesOf(model)) {
     const sets = setsOf(item, "over");
@@ -363,6 +382,12 @@ function usesEdits(model: Model, set: string, rename: Rename): Edit[] {
       if (!sameValue(before, value))
         edits.push({ edit: "set_path", path: `${path}/expression`, value });
     }
+    // One of a member that is gone stays, for the service to say: a limit without its `when`
+    // would hold always.
+    const when = own(own(holder, "when"), "variable");
+    const value = typeof when === "string" ? named(when) : null;
+    if (value !== null && value !== when)
+      edits.push({ edit: "set_path", path: `${path}/when/variable`, value });
   }
   return edits;
 }

@@ -1,0 +1,199 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Make and store",
+    "description": "Three months at two plants, with planning words: a smallest lot, months a plant is shut, stock carried on, a store that may overflow at a cost, and a plant that makes nothing unless it is open."
+  },
+  "domain": "optimization",
+  "parameters": {
+    "overflow_cost": {
+      "type": "number",
+      "value": 3
+    }
+  },
+  "sets": {
+    "plants": [
+      "north",
+      "south"
+    ],
+    "months": [
+      "jan",
+      "feb",
+      "mar"
+    ],
+    "working": {
+      "over": [
+        "plants",
+        "months"
+      ],
+      "members": [
+        [
+          "north",
+          "jan"
+        ],
+        [
+          "north",
+          "feb"
+        ],
+        [
+          "north",
+          "mar"
+        ],
+        [
+          "south",
+          "feb"
+        ],
+        [
+          "south",
+          "mar"
+        ]
+      ]
+    }
+  },
+  "tables": {
+    "demand": {
+      "over": [
+        "months"
+      ],
+      "values": {
+        "jan": 60,
+        "feb": 90,
+        "mar": 150
+      }
+    },
+    "cost": {
+      "over": [
+        "plants"
+      ],
+      "values": {
+        "north": 2,
+        "south": 1.5
+      }
+    },
+    "opening": {
+      "over": [],
+      "values": 20
+    }
+  },
+  "variables": [
+    {
+      "id": "make",
+      "type": "continuous",
+      "over": [
+        "plants",
+        "months"
+      ],
+      "lower": 25,
+      "upper": 80,
+      "or_zero": true
+    },
+    {
+      "id": "stock",
+      "type": "continuous",
+      "over": [
+        "months"
+      ],
+      "lower": 0
+    },
+    {
+      "id": "open",
+      "type": "binary",
+      "over": [
+        "plants"
+      ]
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "terms": [
+      {
+        "variable": "make",
+        "coefficient": {
+          "$table": "cost"
+        }
+      },
+      {
+        "variable": "stock",
+        "coefficient": 0.25
+      },
+      {
+        "variable": "open",
+        "coefficient": 40
+      }
+    ]
+  },
+  "constraints": [
+    {
+      "id": "balance",
+      "for": [
+        "months"
+      ],
+      "terms": [
+        {
+          "variable": "make",
+          "where": "working"
+        },
+        {
+          "variable": "stock",
+          "index": [
+            {
+              "set": "months",
+              "lag": 1
+            }
+          ],
+          "outside": {
+            "$table": "opening"
+          }
+        },
+        {
+          "variable": "stock",
+          "coefficient": -1
+        }
+      ],
+      "op": "==",
+      "rhs": {
+        "$table": "demand"
+      }
+    },
+    {
+      "id": "shut",
+      "for": [
+        "plants",
+        "months"
+      ],
+      "when": {
+        "variable": "open",
+        "is": 0
+      },
+      "terms": [
+        {
+          "variable": "make"
+        }
+      ],
+      "op": "<=",
+      "rhs": 0
+    },
+    {
+      "id": "store",
+      "for": [
+        "months"
+      ],
+      "terms": [
+        {
+          "variable": "stock"
+        }
+      ],
+      "op": "<=",
+      "rhs": 10,
+      "soft": {
+        "penalty": {
+          "$param": "overflow_cost"
+        }
+      }
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

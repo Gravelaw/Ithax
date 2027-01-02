@@ -75,3 +75,6 @@ On 2027-01-02 (M24a, #1168) it gained `0.23/benchmarks-item_expressions.json`, a
 
 On 2027-01-02 (M24a, #1172) it gained `0.23/benchmarks-measures.json`, a benchmark with 0.23's
 addition of the block `measure`.
+
+On 2027-01-02 (M26a, #1158) it gained `plan-with-planning-words.json`: three months at two plants
+with a filter, a lag, a soft limit, a limit that depends on a yes/no decision and a smallest lot.

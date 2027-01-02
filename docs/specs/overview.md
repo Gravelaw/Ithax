@@ -4,7 +4,13 @@ Nov 6, 2026 · @Akshay
 
 ## What is here
 
-Nine build specs, one per tab, plus a build guide for coding sessions. Each spec carries its own version and status line under its title. Specs 0 to 4 were revised by the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 was detailed by its research session and council (#104, #241), with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 were detailed by their research session and council (#121), with their ten owner decisions made on 2026-12-04 (#306 to #315). The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs. Specs 1 to 4 have a binding "Detailed specification" section each. Each ends with acceptance tests that an AI coding tool can be held to. Spec 0, the product brief, is a separate doc.
+Nine build specs, one per tab, plus a build guide for coding sessions.
+Each spec carries its own version and status line under its title.
+Specs 0 to 4 were revised by the review of Phase 1 that the owner approved on 2026-11-16 (#101); spec 5 was detailed by its research session and council (#104, #241), with the defaults of its owner decisions applied on 2026-11-18; specs 6 and 7 were detailed by their research session and council (#121), with their ten owner decisions made on 2026-12-04 (#306 to #315).
+The repository copy is the source of truth (2026-11-09 B2); sessions never write to the Claude Docs.
+Specs 1 to 4 have a binding "Detailed specification" section each.
+Each ends with acceptance tests that an AI coding tool can be held to.
+Spec 0, the product brief, is a separate doc.
 
 | Spec | Covers | Phase | Build after |
 | --- | --- | --- | --- |
@@ -20,21 +26,29 @@ Nine build specs, one per tab, plus a build guide for coding sessions. Each spec
 
 Each new domain from M33 on has a spec of its own in `domains/`: [routing](domains/routing.md), a first draft (M33).
 
-Phase 1 closes as Phase 1a, with release v0.1.0 (owner decisions F1 and F7, 2026-11-13). Phase 3a, between Phases 3 and 4, is the performance phase (C4). New items from specs 5 to 7 go to Phase 3, 3a or 4 (F3). Spec 0 "Scope and build order" holds the full phase table.
+Phase 1 closes as Phase 1a, with release v0.1.0 (owner decisions F1 and F7, 2026-11-13).
+Phase 3a, between Phases 3 and 4, is the performance phase (C4).
+New items from specs 5 to 7 go to Phase 3, 3a or 4 (F3).
+Spec 0 "Scope and build order" holds the full phase table.
 
 ## Research rule
 
-Every spec has a "Research before building" section. The coding assistant completes it before implementing that spec.
+Every spec has a "Research before building" section.
+The coding assistant completes it before implementing that spec.
 
 - **Output.** One short note per spec in the repository: question, finding, sources, decision.
 - **Sources.** Engine documentation and source code first, then peer-reviewed papers, then forums.
-- **Paywalled papers.** Publisher sites show abstracts freely; full text needs a subscription or an open-access copy. Research tools should use what the user is entitled to read and prefer open-access versions. If paywalled, then create a list of papers with doi or isbn code for references.
-- **Spec wins or changes.** If research contradicts a spec, the spec is updated before code is written. Code never silently departs from the spec.
+- **Paywalled papers.** Publisher sites show abstracts freely; full text needs a subscription or an open-access copy.
+  Research tools should use what the user is entitled to read and prefer open-access versions.
+  If paywalled, then create a list of papers with doi or isbn code for references.
+- **Spec wins or changes.** If research contradicts a spec, the spec is updated before code is written.
+  Code never silently departs from the spec.
 - **Test over reading.** Where a claim about an engine can be tested in an hour, test it.
 
 ## Choices made without asking
 
-You asked for all specs at once, so I made these calls. Each is easy to change now and costly to change after building starts.
+You asked for all specs at once, so I made these calls.
+Each is easy to change now and costly to change after building starts.
 
 | Choice | Where | Alternative |
 | --- | --- | --- |
@@ -52,10 +66,15 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 
 ## Limits of these drafts
 
-- **Phases 1 and 1a are built.** Specs 1 to 4 were built from M1 to M16: the model format, all twelve block types, the experiment manager, optimization, the service and its API, the MCP tools, the interface, the ten templates, and the Linux package and AppImage, each against its acceptance tests and benchmarks (`docs/STATUS.md`). The first throwaway prototype's numbers survive in spec 2 as reference values only; `coffee_shop.json` is its one verbatim fixture.
-- **Detail falls with distance.** Specs 1 to 4 are detailed to field level. Spec 5 is detailed from its research and council (#241). Specs 6 and 7 are detailed from their research and council (#121): a first engine of every annex but I was installed and run on a case with a known answer, and each section says whether it is Proposed or Open. Each spec got its detailed pass after its research items were done: one research session per spec, a small engine case run before its section is written, and an agent council (simulation, optimization, computational mechanics and software engineering) that expands the spec, each council report saved under `docs/research/` (owner decisions 2026-11-09 B9 and F3, 2026-11-13).
+- **Phases 1 and 1a are built.** Specs 1 to 4 were built from M1 to M16: the model format, all twelve block types, the experiment manager, optimization, the service and its API, the MCP tools, the interface, the ten templates, and the Linux package and AppImage, each against its acceptance tests and benchmarks (`docs/STATUS.md`).
+  The first throwaway prototype's numbers survive in spec 2 as reference values only; `coffee_shop.json` is its one verbatim fixture.
+- **Detail falls with distance.** Specs 1 to 4 are detailed to field level.
+  Spec 5 is detailed from its research and council (#241).
+  Specs 6 and 7 are detailed from their research and council (#121): a first engine of every annex but I was installed and run on a case with a known answer, and each section says whether it is Proposed or Open.
+  Each spec got its detailed pass after its research items were done: one research session per spec, a small engine case run before its section is written, and an agent council (simulation, optimization, computational mechanics and software engineering) that expands the spec, each council report saved under `docs/research/` (owner decisions 2026-11-09 B9 and F3, 2026-11-13).
 - **Engine assignments in spec 7 are partly confirmed.** Each row says whether its engine was tested on a known answer, ran, or was read about only (#121).
-- **Performance targets are proposals.** Every time and size target is marked as proposed. Every phase keeps cheap performance budgets and regression checks, and the dedicated performance work is Phase 3a (C4); the values measured are baselines, not gates, until targets are set after Phase 3 (#206).
+- **Performance targets are proposals.** Every time and size target is marked as proposed.
+  Every phase keeps cheap performance budgets and regression checks, and the dedicated performance work is Phase 3a (C4); the values measured are baselines, not gates, until targets are set after Phase 3 (#206).
 - **Technology choices were not re-researched.** The interface and service frameworks named in spec 3 are well-established options, but I did not check their current state.
 - **Researched in #121:** injection moulding, acoustics, lubrication and precipitation in alloys now have rows in spec 7; acoustics has no milestone yet (#311).
 
@@ -68,4 +87,5 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 - 2026-12-24 (#577): "What is here" no longer repeats each spec's version, which its own title line holds, and says that the owner decisions of specs 6 and 7 are made.
 - 2026-12-03, specs 6 and 7 version 0.3 (#121): the version line; the limits on detail and on spec 7's engine assignments; the physics engine row; the domains once not researched.
 - 2026-11-18, spec 5 version 0.3 (#241): the version line; the design-study engine line, OpenMDAO replaced by the libraries of #233's default; spec 5 no longer structure only.
-- 2026-11-16, the review of Phase 1 (#101; the owner approved the checklist `docs/research/phase-1-review.md` on 2026-11-16): the spec versions after the review; "owner to confirm" dropped from the source-of-truth sentence (2026-11-09 B2); specs 1 to 4 closed as Phase 1a, Phase 3a named, and new items from specs 5 to 7 placed by F3; the Windows row as the owner decided on 2026-11-16 (#207); the stale prototype limit rewritten as built; F3's method for specs 5 to 7; C4 and #206 for the performance targets. This section is new; earlier changes to this page are in `docs/DECISIONS.md`.
+- 2026-11-16, the review of Phase 1 (#101; the owner approved the checklist `docs/research/phase-1-review.md` on 2026-11-16): the spec versions after the review; "owner to confirm" dropped from the source-of-truth sentence (2026-11-09 B2); specs 1 to 4 closed as Phase 1a, Phase 3a named, and new items from specs 5 to 7 placed by F3; the Windows row as the owner decided on 2026-11-16 (#207); the stale prototype limit rewritten as built; F3's method for specs 5 to 7; C4 and #206 for the performance targets.
+  This section is new; earlier changes to this page are in `docs/DECISIONS.md`.

@@ -61,6 +61,7 @@ from ithax.model.model import (
     Model,
     Variable,
 )
+from ithax.model.planning import only_plain
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["DRIVER", "GRACE_S", "INPUT_FILE", "LOG_FILE", "OUTPUT_FILE", "ScipAdapter", "status_of"]
@@ -187,7 +188,9 @@ def _goal(program: LinearProgram) -> dict[str, JsonValue]:
 
 
 def driver_input(program: LinearProgram) -> dict[str, Any]:
-    """The driver's input for ``program`` (``ithax_scip_driver``'s docstring)."""
+    """The driver's input for ``program`` (``ithax_scip_driver``'s docstring).
+    ``ValueError`` for one whose planning words are not written out (#1158)."""
+    only_plain(program)
     return {
         "variables": [
             {

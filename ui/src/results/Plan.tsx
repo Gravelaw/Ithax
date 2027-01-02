@@ -12,7 +12,7 @@ import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
 import { LoadedWhenShown, partOf } from "../components/LoadedWhenShown";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
-import { planNumber, roomText, UNDEFINED } from "./display";
+import { planNumber, roomText, UNDEFINED, usedText } from "./display";
 import { frontCell, frontName, pointName, shownTradeOff } from "./front";
 import { NoPlanReasons } from "./NoPlanReasons";
 import { type PagedColumn, PagedTable } from "./PagedTable";
@@ -46,8 +46,8 @@ const decisionColumns = (noise: number): PagedColumn<Decision>[] => [
 const limitColumns = (noise: number): PagedColumn<PlanLimit>[] => [
   {
     heading: "Fully used?",
-    value: ({ tight }) => (tight ? 1 : 0),
-    text: ({ tight }) => (tight ? "Yes" : "No"),
+    value: ({ tight, applies }) => (applies === false ? -1 : tight ? 1 : 0),
+    text: usedText,
   },
   { heading: "Room left", value: ({ slack }) => slack, text: roomText },
   {
@@ -63,6 +63,20 @@ const RANGE: PagedColumn<PlanLimit> = {
   value: ({ worth }) => worth?.to ?? worth?.from ?? null,
   text: rangeText,
 };
+
+/** By how much each limit that may be missed is, and its cost in the goal (issue 1158). */
+const MISSED: PagedColumn<PlanLimit>[] = [
+  {
+    heading: "Missed by",
+    value: ({ missed }) => missed?.by ?? null,
+    text: ({ missed }) => (missed === undefined ? "must hold" : planNumber(missed.by)),
+  },
+  {
+    heading: "Cost of that",
+    value: ({ missed }) => missed?.cost ?? null,
+    text: ({ missed }) => (missed === undefined ? "" : planNumber(missed.cost ?? 0)),
+  },
+];
 
 /** What a limit's figure promises: a bound, not a gain (issue 1018). */
 export const AT_BEST =
@@ -320,6 +334,7 @@ function Plan({
       ...(solution.limits.some(({ worth }) => worth !== undefined && worth.oneMore === null)
         ? [RANGE]
         : []),
+      ...(solution.limits.some(({ missed }) => missed !== undefined) ? MISSED : []),
     ],
     [solution, noise, hasDuals],
   );

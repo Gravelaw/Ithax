@@ -1337,6 +1337,7 @@ EXEMPT: dict[str, str] = {
         (
             "ithax.engines.nonlinear.adapter:ScipAdapter.read_plan",
             "ithax.engines.optimize.adapter:HighsAdapter.read_plan",
+            "ithax.engines.optimize.scenarios:PlanAdapter._read",
             "ithax.engines.optimize.scenarios:PlanAdapter._scenario",
             "ithax.engines.routing.adapter:PyvrpAdapter.collect",
             "ithax.engines.run_tables:read_run_table",
