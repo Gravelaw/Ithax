@@ -303,3 +303,42 @@ def test_a_used_parameter_stays_until_its_last_use_goes() -> None:
     done = apply_edits(document, edits, {})
     assert done.model is not None, done.issues
     assert "growth" not in done.model["parameters"]
+
+
+def test_a_decision_and_a_member_called_product_still_load_in_an_older_file() -> None:
+    """``{"product": 3}`` is a coefficient of the decision ``product``, or the number of the
+    member ``product``: only a list is the factors of a product."""
+    document = {
+        "format_version": "0.22",
+        "meta": {"name": "Old"},
+        "domain": "optimization",
+        "sets": {"goods": ["product"]},
+        "tables": {"price": {"over": ["goods"], "values": {"product": 4}}},
+        "variables": [{"id": "product", "type": "continuous", "lower": 0, "upper": 5}],
+        "objective": {"sense": "maximize", "linear": {"product": 3}},
+        "constraints": [{"id": "most", "linear": {"product": 1}, "op": "<=", "rhs": 4}],
+    }
+    found = load_document(document)
+    assert found.model is not None
+    assert "E100" not in [issue.code for issue in found.issues]
+
+
+def test_a_scenario_says_when_a_whole_number_is_not_exact() -> None:
+    document = plan(scenarios=[{"id": "odd", "set": {"big": 2**53 + 1}}])
+    assert "a whole number a float cannot hold exactly" in message(document).message
+
+
+def test_a_scenario_s_goals_add_up_within_a_float() -> None:
+    document = plan(scenarios=[{"id": "odd", "set": {"fee": 1.7e308}}])
+    document["objective"] = {"sense": "minimize", "linear": {"ship[north,inn]": {"$param": "fee"}}}
+    goal = {"sense": "minimize", "linear": {"ship[north,inn]": 1e308}}
+    document["trade_off"] = {
+        "method": "weighted_sum",
+        "points": 3,
+        "objectives": [{"id": "other", **goal}],
+    }
+    found = message(document)
+    assert (found.code, found.path) == ("E123", "/scenarios/0/set")
+    assert (
+        "in the objective and the trade-off's goals add up to a number too large" in found.message
+    )

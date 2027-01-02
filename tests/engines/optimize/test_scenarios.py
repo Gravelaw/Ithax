@@ -164,6 +164,36 @@ def test_a_scenario_refused_keeps_the_others(tmp_path: Path) -> None:
     assert again is not None and again[PLANS]["more"]["status"] == "optimal"
 
 
+@pytest.mark.parametrize("adapter", [HighsAdapter(), ScipAdapter()], ids=["highs", "scip"])
+def test_a_scenario_that_stops_the_solver_keeps_the_others(
+    adapter: PlanAdapter, tmp_path: Path
+) -> None:
+    document = mix({"id": "huge", "set": {"price": 1e25}}, MORE)
+    document["parameters"]["price"] = {"type": "number", "value": 45}
+    document["objective"]["linear"]["chairs"] = {"$param": "price"}
+    solution = solved(adapter, document, tmp_path)
+    huge, more = solution[PLANS].values()
+    assert (huge["status"], huge["issue"]["code"]) == (None, "E190")
+    assert "The solver's reason: " in huge["issue"]["hint"]
+    assert (solution["objective"], more["objective"]) == pytest.approx((2200, 2400))
+
+
+def test_a_scenario_that_ends_with_no_known_status_keeps_the_others(tmp_path: Path) -> None:
+    class Unknown(Stub):
+        def read_plan(self, folder: Path) -> Any:
+            if folder.name == "0":
+                raise RuntimeError("SCIP ended with the status inforunbd")
+            return super().read_plan(folder)
+
+    stub = Unknown()
+    stub.translate(model(mix(MORE, NONE)), None, tmp_path)
+    stub.run(tmp_path, lambda _: None, threading.Event(), 1)
+    solution = stub.collect(tmp_path).solution
+    assert solution is not None
+    more, none = solution[PLANS].values()
+    assert (more["issue"]["code"], none["status"]) == ("E190", "optimal")
+
+
 def test_the_plan_as_written_refused_fails_the_run(tmp_path: Path) -> None:
     stub = Stub(refused=(0,))
     stub.translate(model(mix(MORE)), None, tmp_path)

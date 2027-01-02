@@ -592,7 +592,11 @@ def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str
     while stack:  # bound: the values of a finite JSON document
         at, value = stack.pop()
         if isinstance(value, dict):
-            if len(value) == 1 and {"$param", "product"} & set(value):
+            # A decision or a member may be called "product", with a number or an object as its
+            # value: only a list is the factors of a product.
+            if len(value) == 1 and (
+                isinstance(value.get("$param"), str) or isinstance(value.get("product"), list)
+            ):
                 places.append((at, "A parameter or a product as a plan's number"))
                 continue
             stack += [([*at, key], item) for key, item in value.items() if key != "expression"]

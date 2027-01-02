@@ -21,8 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Progress, Results, RunIssue
+from ithax.engines.optimize.solver import SolverStopped
 from ithax.engines.time_limit import read_time_limit
 from ithax.files import atomic_write, remove
+from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
 from ithax.model.plan_numbers import scenario_program
 from ithax.strict_json import encode_json, is_number, read_json_file
@@ -37,6 +39,8 @@ SCENARIOS_FOLDER = Path("scenarios")
 PROBLEM_FILE = Path("problem.json")
 #: The key of ``summary.json`` that holds the plan of each scenario.
 PLANS = "scenario_plans"
+#: The characters of a solver's error that a scenario's issue repeats.
+_REASON = 300
 
 
 class PlanAdapter:
@@ -111,10 +115,11 @@ class PlanAdapter:
             try:
                 remove(folder / PROBLEM_FILE)
                 self.solve_plan(folder, report, cancel, workers, share)
-            except RunIssue as problem:
+            except (RunIssue, SolverStopped, RuntimeError) as problem:
                 if not done:
                     raise
-                atomic_write(folder / PROBLEM_FILE, encode_json(problem.issue.as_dict()))
+                issue = problem.issue if isinstance(problem, RunIssue) else _no_answer(problem)
+                atomic_write(folder / PROBLEM_FILE, encode_json(issue.as_dict()))
             if cancel.is_set():
                 return
 
@@ -139,9 +144,24 @@ class PlanAdapter:
         folder = workdir / SCENARIOS_FOLDER / str(number)
         if (folder / PROBLEM_FILE).exists():
             return {"status": None, "issue": read_json_file(folder / PROBLEM_FILE)}
-        found = self.read_plan(folder)
+        try:
+            found = self.read_plan(folder)
+        except RuntimeError as problem:  # the solver ended with no status of spec 2
+            return {"status": None, "issue": _no_answer(problem).as_dict()}
         assert found.solution is not None
         return {**found.solution, "alternate": any(i.code == "W211" for i in found.warnings)}
+
+
+def _no_answer(problem: Exception) -> Issue:
+    """E190 for a scenario on which the solver stopped with an error, in the solver's words."""
+    return Issue(
+        code="E190",
+        component=None,
+        path="",
+        message="The solver stopped with an error on this scenario, so it has no plan.",
+        hint="Check the values it sets: numbers very large, or very far apart, can do this. The "
+        f"solver's reason: {str(problem)[:_REASON]}",
+    )
 
 
 def _scenarios(workdir: Path) -> list[dict[str, Any]]:

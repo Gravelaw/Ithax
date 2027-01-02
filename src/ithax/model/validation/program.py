@@ -116,12 +116,21 @@ def _scenario_problem(model: Model, scenario: Scenario) -> str:
         declared = scenario_declared(model, scenario)
         crossed = next(_crossed_bounds(declared), None)
         if crossed is None:
-            expand(declared)
-            return ""
+            too_large = _trade_off_sums(expand(declared))
+            return (
+                f"the coefficients of {_words(too_large, last='and')} in the objective and the "
+                "trade-off's goals add up to a number too large"
+                if too_large
+                else ""
+            )
     except AmountTooLarge as problem:
-        return f"the number at {pointer(*problem.at)} is too large for the solver to hold"
+        why = "a whole number a float cannot hold exactly" if problem.inexact else "too large"
+        return f"the number at {pointer(*problem.at)} is {why} for the solver"
     except CoefficientTooLarge as problem:
-        return f"the coefficients of {_quote(problem.variable)} add up to a number too large"
+        total = (
+            "whole number a float cannot hold exactly" if problem.inexact else "number too large"
+        )
+        return f"the coefficients of {_quote(problem.variable)} add up to a {total}"
     _, name, low, high = crossed
     return (
         f"the 'lower' of variable {_quote(name)} is {_number_text(low)}, which is above its "
@@ -129,10 +138,8 @@ def _scenario_problem(model: Model, scenario: Scenario) -> str:
     )
 
 
-def _trade_off_sum_issues(program: LinearProgram) -> list[Issue]:
-    """E521 when a variable's coefficients in the objective and the trade-off's goals sum,
-    in absolute value, beyond the largest float (review of PR #377): the front's payoff
-    table adds them into one objective for HiGHS, which would read infinity."""
+def _trade_off_sums(program: LinearProgram) -> list[str]:
+    """The variables whose coefficients ``_trade_off_sum_issues`` reports."""
     if program.trade_off is None:
         return []
     totals: dict[str, Fraction] = {}
@@ -140,7 +147,14 @@ def _trade_off_sum_issues(program: LinearProgram) -> list[Issue]:
         for name, coefficient in linear.items():
             totals[name] = totals.get(name, Fraction(0)) + abs(Fraction(coefficient))
     largest = Fraction(sys.float_info.max)
-    too_large = [name for name, total in totals.items() if total > largest]
+    return [name for name, total in totals.items() if total > largest]
+
+
+def _trade_off_sum_issues(program: LinearProgram) -> list[Issue]:
+    """E521 when a variable's coefficients in the objective and the trade-off's goals sum,
+    in absolute value, beyond the largest float (review of PR #377): the front's payoff
+    table adds them into one objective for HiGHS, which would read infinity."""
+    too_large = _trade_off_sums(program)
     return (
         [
             _issue(

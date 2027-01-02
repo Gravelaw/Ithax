@@ -586,10 +586,16 @@ def _first_of(plan: dict[str, Any]) -> dict[str, Any]:
 def _cut_summary(summary: dict[str, Any], run: str) -> dict[str, Any]:
     """An optimization summary with at most ``SHOWN`` variables and constraints (and duals),
     and ``cut_short`` saying how many there are and where the rest are."""
-    counts = {key: _counts(summary.get(key)) for key in ("variables", "constraints")}
+    plans = summary.get("scenario_plans")
+    # Every plan of a run has the same variables, or none when there is no answer.
+    every = [summary, *(plans.values() if isinstance(plans, dict) else [])]
+    counts = {
+        key: next((found for plan in every if (found := _counts(plan.get(key)))), None)
+        for key in ("variables", "constraints")
+    }
     if not any(counts.values()):
         return summary
-    if isinstance(plans := summary.get("scenario_plans"), dict):  # each has as many
+    if isinstance(plans, dict):
         summary = {**summary, "scenario_plans": {k: _first_of(v) for k, v in plans.items()}}
     cut = {
         key: _first(value) if key in ("variables", "constraints", "duals") else value
