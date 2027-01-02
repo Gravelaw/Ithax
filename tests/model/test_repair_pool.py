@@ -157,3 +157,13 @@ def test_a_person_that_items_keep_over_the_steps() -> None:
     first = station("a", pools={"crew": 1}, keep=["crew"])
     last = station("b", give_back=["crew"])
     assert locks(first, last, fails("b"), ways=("a b",), crew=1) == ["b_jam"]
+
+
+@pytest.mark.parametrize(("more", "stuck"), [({}, ["b_jam"]), ({"speed": 0.5}, [])])
+def test_a_slowed_machine_gives_back_what_its_item_has(more: Block, stuck: list[str]) -> None:
+    """An item that keeps the crew waits at c for the van, which b's item has: b stops with it
+    until the crew comes, or, slowed, ends and gives it back."""
+    first = station("a", pools={"crew": 1}, keep=["crew"])
+    second = station("c", pools={"van": 1}, give_back=["crew"])
+    other = (station("b", pools={"van": 1}), fails("b", **more))
+    assert locks(first, second, *other, ways=("a c", "b"), crew=1, van=1) == stuck
