@@ -23,7 +23,6 @@ import {
   FINAL_STATES,
   type Project,
   type Run,
-  type Summary,
   type SummaryBody,
   type TableRow,
 } from "../api/types";
@@ -45,6 +44,7 @@ import { LessonResult } from "../learn/LessonResult";
 import { hasResults } from "../monitor/RunMonitor";
 import { ExportProjectDialog } from "../screens/ExportProjectDialog";
 import { useSettings } from "../settings/SettingsContext";
+import { ChainNote } from "./ChainNote";
 import { type BarGroup, barGroups, barRows, barsOption, trialPoints, trialsOption } from "./charts";
 import { metricWords, UNDEFINED } from "./display";
 import { FindingList } from "./FindingList";
@@ -635,19 +635,6 @@ function Shown({
         </details>
       </footer>
     </section>
-  );
-}
-
-/** Which model of a chain the results are of, and where the others' are (issue 1027). */
-function ChainNote({ models, summary }: { models: ChainMember[]; summary: Summary }) {
-  const last = models.at(-1);
-  const name = typeof summary.model === "string" ? summary.model : last?.id;
-  return (
-    <p className="notice">
-      These are the results of {name} (<span className="mono">{last?.id}</span>), the last model of
-      the chain <span className="mono">{models.map(({ id }) => id).join(" → ")}</span>. "See the
-      runs" lists the run of each of its models, with its own results.
-    </p>
   );
 }
 

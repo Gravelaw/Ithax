@@ -317,6 +317,17 @@ function componentRow(
   return { ...place, id, named: true, kind: typeName(type), facts };
 }
 
+/** How much a model inside another holds: a plan's decisions and limits, else its components. */
+function heldIn(model: Model): string {
+  if (notationOf(own(model, "domain")).canvas !== "plan")
+    return plural(components(model).length, "component");
+  const count = (key: string) => {
+    const entries = own<unknown>(model, key);
+    return plural(Array.isArray(entries) ? entries.length : 0, entryNoun(model, key));
+  };
+  return `${count("variables")} and ${count("constraints")}`;
+}
+
 function entryRow(
   entry: unknown,
   index: string | number,
@@ -338,8 +349,7 @@ function entryRow(
     const called = byFormat ? fact(name, value, link) : factOf(name, value, link, { field: name });
     if (isModel(value) && inside === undefined) {
       inside = outlineOf(value, types, place.path + pointer([name]), place.key + pointer([name]));
-      const held = components(value).length;
-      const text = `${notationOf(own(value, "domain")).words}, ${plural(held, "component")}`;
+      const text = `${notationOf(own(value, "domain")).words}, ${heldIn(value)}`;
       facts.push({ ...called, value: [{ text }], names: new Set() });
       continue;
     }

@@ -603,24 +603,26 @@ class Meta:
 @dataclass(frozen=True)
 class ChainMember:
     """One model of a chain (spec 5 "Combining engines"; #443): its id, the model as
-    loaded, and the experiment that runs it."""
+    loaded, and the experiment that runs it, ``None`` for a model that is solved once (#1159)."""
 
     id: str
     model: Model
-    experiment: str
+    experiment: str | None
 
 
 @dataclass(frozen=True)
 class ChainLink:
-    """A scalar passed from one member's metric (its mean across replications) to another
-    member's parameter; ``unit`` reads a plain-number metric as a quantity of that unit,
-    ``None`` when the metric is passed as it is."""
+    """A scalar passed from one member's metric (its mean across replications, or the
+    ``objective`` of a model that is solved once), or a plan's decision, ``variable``, to
+    another member's parameter: one of ``metric`` and ``variable`` is ``None``. ``unit`` reads
+    a plain number as a quantity of that unit, ``None`` when it is passed as it is."""
 
     source: str
-    metric: str
+    metric: str | None
     target: str
     parameter: str
     unit: str | None
+    variable: str | None = None
 
 
 @dataclass(frozen=True)

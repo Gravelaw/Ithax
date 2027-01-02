@@ -466,8 +466,9 @@ def test_a_member_whose_record_cannot_be_written_is_cancelled(
 
     run = chain_run(tmp_path, chain_file(), Keeping(tmp_path))
 
-    def full(*args: Any) -> None:
-        raise OSError(28, "No space left on device")
+    def full(_position: int, **fields: Any) -> None:
+        if "run_id" in fields:
+            raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(run, "_record", full)
     assert run.execute() == "failed"

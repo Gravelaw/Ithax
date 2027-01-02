@@ -12,6 +12,7 @@ const read = (...path: string[]): Model =>
 const infusion = read("templates", "drug_infusion", "model.json");
 const epidemic = read("templates", "epidemic_agents", "model.json");
 const chain = read("tests", "fixtures", "chain_training_shop.json");
+const crewChain = read("tests", "compat", "models", "0.23", "chain-with-a-plan.json");
 
 const names = (type: string, ...settings: string[]): ComponentType =>
   ({
@@ -94,6 +95,22 @@ describe("the outline of a model", () => {
     ]);
     expect(links(link)).toEqual(["/models/0", "/models/1"]);
     expect(namedBy(allRows(outline), "/models/1")).toEqual([link]);
+  });
+
+  it("counts the decisions and the limits of a plan in a chain (issue 1159)", () => {
+    const outline = outlineOf(crewChain, TYPES);
+    const crew = row(outline, "/models/1");
+    expect(lines(crew)).toEqual(["Model: optimization, 1 decision and 1 limit"]);
+    const broken: Model = {
+      ...crewChain,
+      models: [{ id: "a", model: { domain: "optimization" } }],
+    };
+    expect(lines(row(outlineOf(broken, TYPES), "/models/0"))).toEqual([
+      "Model: optimization, 0 decisions and 0 limits",
+    ]);
+    const link = row(outline, "/links/0");
+    expect(lines(link)[0]).toBe("From: model crew, variable clerks");
+    expect(links(link)).toContain("/models/1");
   });
 
   it("finds the innermost row a problem's place is in", () => {

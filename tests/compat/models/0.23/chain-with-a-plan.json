@@ -1,0 +1,191 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "A crew for the demand",
+    "description": "A forecast sizes the cheapest crew, and the crew is then tried in the shop."
+  },
+  "domain": "chain",
+  "models": [
+    {
+      "id": "demand",
+      "experiment": "base",
+      "model": {
+        "format_version": "0.23",
+        "meta": {
+          "name": "Demand"
+        },
+        "domain": "system_dynamics",
+        "time_unit": "d",
+        "parameters": {},
+        "components": [
+          {
+            "id": "people",
+            "type": "stock",
+            "params": {
+              "initial": "40"
+            }
+          },
+          {
+            "id": "more",
+            "type": "flow",
+            "params": {
+              "from": null,
+              "to": "people",
+              "rate": "2"
+            }
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "10 d",
+            "time_step": "1 d"
+          }
+        ]
+      }
+    },
+    {
+      "id": "crew",
+      "model": {
+        "format_version": "0.23",
+        "meta": {
+          "name": "Crew"
+        },
+        "domain": "optimization",
+        "parameters": {
+          "people": {
+            "type": "number",
+            "value": 30
+          }
+        },
+        "variables": [
+          {
+            "id": "clerks",
+            "type": "integer",
+            "lower": 0,
+            "upper": 10
+          }
+        ],
+        "constraints": [
+          {
+            "id": "enough",
+            "linear": {
+              "clerks": 16
+            },
+            "op": ">=",
+            "rhs": {
+              "$param": "people"
+            }
+          }
+        ],
+        "objective": {
+          "sense": "minimize",
+          "linear": {
+            "clerks": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "shop",
+      "experiment": "base",
+      "model": {
+        "format_version": "0.23",
+        "meta": {
+          "name": "Shop"
+        },
+        "domain": "process",
+        "parameters": {
+          "clerks": {
+            "type": "integer",
+            "value": 9
+          },
+          "cost": {
+            "type": "number",
+            "value": 0
+          }
+        },
+        "components": [
+          {
+            "id": "people",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "constant",
+                "value": "1 min"
+              }
+            }
+          },
+          {
+            "id": "desk",
+            "type": "server",
+            "params": {
+              "capacity": {
+                "$param": "clerks"
+              },
+              "service": {
+                "dist": "constant",
+                "value": "3.75 min"
+              }
+            }
+          },
+          {
+            "id": "out",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "people.out",
+            "to": "desk.in"
+          },
+          {
+            "from": "desk.out",
+            "to": "out.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "base",
+            "length": "5 h",
+            "warmup": "1 h",
+            "replications": 2
+          }
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": {
+        "model": "crew",
+        "variable": "clerks"
+      },
+      "to": {
+        "model": "shop",
+        "parameter": "clerks"
+      }
+    },
+    {
+      "from": {
+        "model": "crew",
+        "metric": "objective"
+      },
+      "to": {
+        "model": "shop",
+        "parameter": "cost"
+      }
+    },
+    {
+      "from": {
+        "model": "demand",
+        "metric": "people.value.final"
+      },
+      "to": {
+        "model": "crew",
+        "parameter": "people"
+      }
+    }
+  ]
+}
