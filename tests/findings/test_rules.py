@@ -2174,10 +2174,10 @@ def test_unfinished_follows_what_a_unit_holds_through_the_blocks() -> None:
         ],
     )
     assert (found["tray"], found["kit"], found["apart"], found["end"]) == (
-        (),
-        (10.0,),
-        (4.0, 10.0),
-        (10.0,),
+        (1.0,),
+        (10.0, 1.0),
+        (40.0, 10.0, 1.0),
+        (10.0, 1.0),
     )
     again = {
         "id": "again",
@@ -2186,6 +2186,44 @@ def test_unfinished_follows_what_a_unit_holds_through_the_blocks() -> None:
     }
     links = ["start.out tray.in", "tray.out again.in", "again.back tray.in", "again.on end.in"]
     assert reaching([start, tray, again, end], links) is None
+    # Boxes of 50 and pallets of 4 trays of 10 taken apart at one block: trays of 10 leave it.
+    box = {**tray, "id": "box", "params": {"size": 50}}
+    pallet = {**tray, "id": "pallet", "params": {"size": 4}}
+    links = ["start.out box.in", "other.out tray.in", "tray.out pallet.in"]
+    links += ["box.out apart.in", "pallet.out apart.in", "apart.out end.in"]
+    found = reaching([start, other, box, tray, pallet, apart, end], links)
+    assert (found["apart"], found["end"]) == ((50.0, 10.0, 1.0), (10.0, 1.0))
+
+
+def test_unfinished_reads_many_ways_through_batches_in_time() -> None:
+    """Forty stages, each of two batches side by side: 2**40 ways through (review of #1163)."""
+    components, links, before = [], [], "start.out"
+    for stage in range(40):
+        fork = {"routes": ["a", "b"], "rule": "shortest_queue"}
+        components.append({"id": f"f{stage}", "type": "branch", "params": fork})
+        for way in "ab":
+            size = 10**9 + (2**stage if way == "a" else 0)
+            components.append({"id": f"{way}{stage}", "type": "batch", "params": {"size": size}})
+            links.append({"from": f"f{stage}.{way}", "to": f"{way}{stage}.in"})
+        links += [{"from": each, "to": f"f{stage}.in"} for each in before.split()]
+        before = f"a{stage}.out b{stage}.out"
+    links += [{"from": each, "to": "end.in"} for each in before.split()]
+    hour = {"dist": "constant", "value": "1 h"}
+    components.append({"id": "start", "type": "source", "params": {"interarrival": hour}})
+    components.append({"id": "end", "type": "sink", "params": {}})
+    loaded = load_document(
+        {
+            "format_version": "0.23",
+            "meta": {"name": "Ways"},
+            "domain": "process",
+            "components": components,
+            "connections": links,
+            "experiments": [{"id": "base", "length": "1 h", "replications": 2, "seed": 1}],
+        }
+    )
+    assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+    found = _reaching(loaded.model, {})
+    assert found is not None and len(found["end"]) == 41
 
 
 def test_unfinished_reads_batches_too_large_to_add_up(tmp_path: Path) -> None:

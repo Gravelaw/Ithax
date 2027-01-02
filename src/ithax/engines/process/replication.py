@@ -241,20 +241,18 @@ def zero_time_issue(
     """E196 (#74): more than ``INSTANT_STEP_LIMIT`` events and moves happened at the
     instant ``at`` without time passing, so items circle blocks that take no time, or the
     block and setting of ``short`` give a time too short for the clock (#1057)."""
-    if short is not None:
-        block, setting = short
-        return Issue(
-            code="E196",
-            component=block,
-            path="",
-            message=(
-                f"The run was stopped: more than {INSTANT_STEP_LIMIT:,} events happened at "
-                f"{at:g} s of replication {replication + 1} of scenario '{scenario}' without "
-                f"time passing. The '{setting}' of '{block}' is so short that the clock of "
-                "this run cannot tell it from no time at all."
-            ),
-            hint=f"Make the '{setting}' of '{block}' longer.",
+    why = "so items circle blocks that take no time"
+    hint = (
+        "Give a block on the loop a time above zero (a service, delay or lead time), or "
+        "route the items out of the loop."
+    )
+    if short is not None:  # which of the two it is cannot be told from the steps
+        named = f"the '{short[1]}' of '{short[0]}'"
+        why += (
+            ", or a block waits again and again for a time too short for the clock of this "
+            f"run: {named} is"
         )
+        hint = f"Make {named} longer. {hint}"
     return Issue(
         code="E196",
         component=None,
@@ -262,12 +260,9 @@ def zero_time_issue(
         message=(
             f"The run was stopped: more than {INSTANT_STEP_LIMIT:,} events happened at "
             f"{at:g} s of replication {replication + 1} of scenario '{scenario}' without "
-            "time passing, so items circle blocks that take no time."
+            f"time passing, {why}."
         ),
-        hint=(
-            "Give a block on the loop a time above zero (a service, delay or lead time), or "
-            "route the items out of the loop."
-        ),
+        hint=hint,
     )
 
 

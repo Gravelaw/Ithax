@@ -161,9 +161,9 @@ def test_a_period_too_short_for_the_clock_ends_the_run_and_names_it(
     with pytest.raises(RunIssue) as raised:
         run(rota("5e-301 s", "1e-300 s"))
     issue = raised.value.issue
-    assert (issue.code, issue.component) == ("E196", "rota")
-    assert "The 'period' of 'rota' is so short" in issue.message
-    assert issue.hint == "Make the 'period' of 'rota' longer."
+    assert issue.code == "E196"
+    assert "too short for the clock of this run: the 'period' of 'rota' is." in issue.message
+    assert issue.hint.startswith("Make the 'period' of 'rota' longer. Give a block on the loop")
 
 
 TINY = {"dist": "constant", "value": "1e-300 s"}
@@ -211,9 +211,25 @@ def test_every_block_that_waits_in_a_loop_is_stopped(
     with pytest.raises(RunIssue) as raised:
         run(newest(model_document(components, links, length="10 s")))
     issue = raised.value.issue
-    assert issue.component == component and f"'{setting}' of '{component}'" in issue.message
+    assert f"'{setting}' of '{component}'" in issue.message
 
 
 def test_a_short_time_that_the_clock_can_tell_is_left_to_run() -> None:
     """A till that opens and closes every ms ends its run as it did."""
     assert run(rota("0.0005 s", "0.001 s")) is not None
+
+
+def test_many_items_early_in_a_very_long_run_are_not_a_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In 1e20 s two readings of the clock are 16,384 s apart at the end, not at the start
+    (review of #1163)."""
+    monkeypatch.setattr(blocks, "INSTANT_STEP_LIMIT", 100)
+    document = rota("0.5 s", "1 s")
+    del document["components"][2]
+    document["components"][0]["params"] = {
+        "interarrival": {"dist": "constant", "value": "0.01 s"},
+        "max_items": 1000,
+    }
+    document["experiments"][0]["length"] = "100000000000000000000 s"
+    assert run(document) is not None

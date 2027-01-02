@@ -211,8 +211,9 @@ class ZeroTimeLoop(Exception):
 
 def clock_step(end: float) -> float:
     """The least time that the clock of a run to ``end`` tells from nothing: two readings
-    nearer than this can be one number as the run ends (#1057)."""
-    return math.ulp(end)
+    nearer than this can be one number as the run ends (#1057). At most 1 ns, since a very long
+    run may have all its items early on (review of #1163)."""
+    return min(math.ulp(end), 1e-9)
 
 
 class InstantCounter:
