@@ -78,6 +78,11 @@ def _share(program: LinearProgram) -> float:
     return SHARE if whole else LAST
 
 
+def _no_plan(program: LinearProgram, limit_s: float | None, spent: float) -> NoPlanInTime:
+    """That the solve ended after ``spent`` seconds without a plan, by the limit that came first."""
+    return NoPlanInTime(comes_first(program.settings.time_limit, limit_s, _share(program), spent))
+
+
 def _timed(
     program: LinearProgram, options: Mapping[str, object], limit_s: float | None
 ) -> dict[str, object]:
@@ -158,11 +163,9 @@ class HighsAdapter(PlanAdapter):
     ) -> None:
         """Solves the program of ``folder`` once, on ``workers`` threads at most, and writes
         ``folder/output/solution.json``; writes nothing when ``cancel`` is set before or
-        after the solve. ``NoPlanInTime`` (E192) when a time limit comes before a plan,
-        ``SolverStopped`` when HiGHS gives no answer of the three for another reason, and
-        ``PlanBroken`` (E524) when its plans break the model's own limits (#787)."""
-        # The engine is imported where it runs, not with the adapter at every service start (#658).
-        from ithax.engines.optimize.ranges import worth
+        after the solve. ``NoPlanInTime`` (E192) when a time limit comes first, ``SolverStopped``
+        when HiGHS gives no answer, ``PlanBroken`` (E524) when its plans break a limit (#787)."""
+        # Imported where it runs, not with the adapter at every service start (#658).
         from ithax.engines.optimize.solver import (
             INTERRUPT,
             SolverStopped,
@@ -173,11 +176,11 @@ class HighsAdapter(PlanAdapter):
 
         program = read_input(folder)
         output = folder / SOLUTION_FILE
+        output.parent.mkdir(parents=True, exist_ok=True)
         remove(output)
         if cancel.is_set():
             return
         on_progress(Progress(0.0, "Solving with HiGHS"))
-        output.parent.mkdir(parents=True, exist_ok=True)
         solver = {"name": "HiGHS", "version": solver_version()}
 
         def write(
@@ -185,8 +188,8 @@ class HighsAdapter(PlanAdapter):
             worth: Mapping[str, Mapping[str, Any]] = MappingProxyType({}),
             **more: object,
         ) -> None:
-            document = {"solver": solver, **_solution(program, outcome, worth), **more}
-            atomic_write(output, encode_json(document))
+            told = _solution(program, outcome, worth)
+            atomic_write(output, encode_json({"solver": solver, **told, **more}))
 
         started = time.monotonic()
         given = {**options_for(program.settings), INTERRUPT: cancel.is_set, "threads": workers}
@@ -198,19 +201,17 @@ class HighsAdapter(PlanAdapter):
                 return
             if stopped.condition != "maxTimeLimit":
                 raise
-            own, spent = program.settings.time_limit, time.monotonic() - started
-            raise NoPlanInTime(comes_first(own, limit_s, _share(program), spent)) from stopped
+            raise _no_plan(program, limit_s, time.monotonic() - started) from stopped
         if cancel.is_set():
             remove(output)
             return
         write(outcome)
         more = self._more(program, outcome, options, cancel)
-        found = worth(program, outcome, options, cancel.is_set)
         if cancel.is_set():
             remove(output)
             return
-        if more or found:
-            write(outcome, found, **more)
+        if any(more):
+            write(outcome, more[0], **more[1])
         on_progress(Progress(1.0, f"Solved: {outcome.status}"))
 
     def _more(
@@ -219,16 +220,19 @@ class HighsAdapter(PlanAdapter):
         outcome: Outcome,
         options: Mapping[str, object],
         cancel: CancelToken,
-    ) -> dict[str, Any]:
-        """What stands beside a plan, the trade-off of a model with several goals (#349), or in
-        its place, the reasons that there is none (#826)."""
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+        """What each limit of a plan is worth (#1157); and what stands beside it, the trade-off
+        of a model with several goals (#349), or in its place, the reasons that there is none
+        (#826)."""
+        from ithax.engines.optimize.ranges import worth
         from ithax.engines.optimize.why import why
 
+        more: dict[str, Any] = {}
         if outcome.status not in ("optimal", "feasible"):
-            return {"why": why(program, outcome.status, options=options, stop=cancel.is_set)}
-        if program.trade_off is None:
-            return {}
-        return {"trade_off": self._trade_off(program, options, cancel)}
+            more["why"] = why(program, outcome.status, options=options, stop=cancel.is_set)
+        elif program.trade_off is not None:
+            more["trade_off"] = self._trade_off(program, options, cancel)
+        return worth(program, outcome, options, cancel.is_set), more
 
     def _trade_off(
         self, program: LinearProgram, options: Mapping[str, object], cancel: CancelToken
