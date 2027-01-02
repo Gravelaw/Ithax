@@ -7,8 +7,8 @@ A snapshot that the owner asked for on 2027-01-02; it is not updated. The curren
   c9acd1f, and the rows of the build guide's "Milestones" table. Pull requests are not counted as tasks.
 - **Work is paused** since 2026-12-28, at the owner's word.
 
-36 of the 66 planned milestones are done. The beta checkpoint and 12 milestones remain before release 1.0, and 18
-more follow it.
+36 of the 66 planned milestones are done. The beta checkpoint and 12 milestones remain before release 1.0. Another 18
+are not part of it: M38 is next of these and may run beside 1.0's milestones, and the other 17 follow the release.
 
 ## Overall
 
@@ -19,7 +19,7 @@ more follow it.
 | Phase 2 and new domains, built so far | 19 | 0 | 3 left over (#558, #766, #767) |
 | Beta checkpoint | not a milestone | the checkpoint | 16 (15 done) |
 | Release 1.0 | 0 | 12 | 61 |
-| After 1.0 | 0 | 18 | 25 |
+| Not part of release 1.0 | 0 | 18 | 25 |
 | The GitHub milestone "Later: not placed yet" | none | none | 19 |
 | No GitHub milestone, Phases 3, 3a and 4 included | none | none | 28 |
 | **Total** | **36** | **30** | **152 open, 453 closed** |
@@ -82,7 +82,10 @@ not measured. A star marks a milestone that is not broken into detailed tasks ye
 | M28 MCP hardening (#275) | 8 | Medium | Every Phase 2 feature open to assistants, with a parity test |
 | M29 Release (#276) | 11 | Medium | Help, accessibility and the final walkthroughs |
 
-## After release 1.0
+## Not part of release 1.0
+
+Until release 1.0 is out, one milestone of these lanes may run beside its milestones, and M38 is next. The others
+follow the release.
 
 | Lane | Milestone | Open tasks | Effort |
 | --- | --- | --- | --- |
@@ -114,7 +117,9 @@ estimate. Their open tasks are in the 28 without a GitHub milestone, but for #12
 | --- | --- |
 | The word to continue | It blocks all the work above |
 | Two decisions, #766 and #767 | Their defaults apply on 2027-01-07; #767 looks out of date, because the outline it asks about is built (#581) |
-| Hands-on checks (#102), and testers (#828) | During the beta |
+| The name and trademark search, and the lawyer's licence review (#102) | Asked for now; both come before a build goes to outside people |
+| The other hands-on checks (#102), the measurement on a low-tier computer (#127), and testers (#828) | During the beta |
+| The tags: v0.1.0 (#103) and each pre-release (#558) | The owner's choice; they hold up no milestone |
 | Whether the Windows installer is signed, and with whose certificate (#106) | Before M27 |
 | Terms for open contributions (#131) | Phase 4 |
 
