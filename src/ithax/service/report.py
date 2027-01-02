@@ -31,17 +31,22 @@ from ithax.runs.run_log import RUN_LOG_FILE
 from ithax.service.projects_store import utc_now
 from ithax.service.remote_settings import REMOTE
 from ithax.service.state import ServiceState, service_state
-from ithax.service_protocol import LOG_FILE
+from ithax.service_protocol import LOG_FILE, PREVIOUS_LOG_FILE
 from ithax.strict_json import json_text
 
 __all__ = ["MAX_PART_BYTES", "ProblemReport", "Redactor", "router"]
 
 router = APIRouter(prefix="/v1")
 
-#: The most that is shown of a log (proposed): what a person can look through.
+#: The most that is shown of a log, and of a manifest (proposed): what a person can look through.
 MAX_PART_BYTES = 64 * 2**10
 #: A longer value of a manifest is left out (proposed), such as what a chain hands on.
 MAX_VALUE_CHARACTERS = 4_000
+#: A longer key of a manifest, which anyone may have written, is only counted (proposed).
+MAX_KEY_CHARACTERS = 100
+#: The longest name a host can have. A run's ``host`` may be anyone's text, and looking for a long
+#: one takes its length at each place of the report.
+MAX_HOST_CHARACTERS = 255
 
 _INTRODUCTION = """\
 Ithax made this file on your computer and sent it nowhere. Read it before you pass it on.
@@ -57,9 +62,31 @@ _SHAPES = (
     (r"(?i)(\bbearer\s+)[^\s\"'<>]+", r"\1<removed>"),
     (r"(?<![\w-])(?![0-9a-fA-F]+(?![\w-]))[A-Za-z0-9_-]{43,}", "<removed>"),
     (r"(?<![^\s\"'])[^\s\"']*[\\/]\.ssh[\\/][^\s\"']*", "<key path>"),
-    (r"(?<![\w.+-])[\w.+-]+@[\w.-]+\w", "<user>@<host>"),
-    (r"(?i)([\\/](?:home|users)[\\/]+)[^\\/\s\"':<]+", r"\1<user>"),
+    (
+        r"(?i)(?<![\w.+-])[\w.+-]+@(?:\[[0-9a-f:.]+(?:%\w+)?\]"
+        r"|[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?:%\w+)?|\w(?:[\w.-]*\w)?)",
+        "<user>@<host>",
+    ),
+    # What ssh says of a host, which may be a name that only the user's ssh configuration has.
+    (
+        r"(?i)((?:connect to (?:host|address)|(?:closed|reset) by|disconnect(?:ed)? from) )"
+        r"[^\s<]\S*(?= port )",
+        r"\1<host>",
+    ),
+    (r"(?i)(resolve hostname )[^\s:<]+(?::[^\s:]+)*", r"\1<host>"),
+    (r"(?i)(connection to )[^\s<]\S*(?= closed)", r"\1<host>"),
+    (r"(?i)(server )[^\s<]\S*(?= not responding)", r"\1<host>"),
+    (r"(?i)(host key (?:is known )?for )[^\s<]\S*(?= (?:has|and) )", r"\1<host>"),
+    (r"(?i)((?:authenticity of host|permanently added) )'[^'\n]+'", r"\1<host>"),
 )
+#: The folder of anyone's home: up to the separator after it, spaces and all, else one word.
+_HOMES = re.compile(
+    r"(?i)([\\/](?:home|users)[\\/]+)"
+    r"(?:[^\\/\r\n\t\"<>:|?*]{1,64}(?<!\s)(?=[\\/])|[^\\/\s\"':<]+)"
+)
+_PLACEHOLDER = "<(?:removed|key path|user|host|home|remote python|remote folder)>"
+#: Where a name may begin: not inside a word, unless that is an escape of JSON or of an address.
+_BEGINS = r"(?:(?<![^\W_])|(?<=\\[bfnrt])|(?<=%[0-9a-f]{2}))"
 
 
 class ProblemReport(BaseModel):
@@ -81,8 +108,26 @@ def _own_names() -> dict[str, str]:
         found[getpass.getuser()] = "<user>"
     except (OSError, RuntimeError, KeyError, ImportError):
         pass  # a user that the system does not name has no name to replace
-    computer = socket.gethostname()
-    return found | {computer: "<host>", computer.partition(".")[0]: "<host>"}
+    return found | _host_names(socket.gethostname())
+
+
+def _host_names(host: str) -> dict[str, str]:
+    """``host`` and its first label, unless that is a number, as an address's is, which stands for
+    much else in a report."""
+    short = host.partition(".")[0]
+    return {host: "<host>"} | ({} if short.isdigit() or ":" in host else {short: "<host>"})
+
+
+def _destination_names(destination: str) -> dict[str, str]:
+    """The user and the host that an SSH destination names: ``user@host``, a host alone, or
+    ``ssh://user@host:port``, where the host may be an address in brackets or with a zone."""
+    user, _, host = re.sub("(?i)^ssh://", "", destination).rpartition("@")
+    if host.startswith("["):
+        host = host[1:].partition("]")[0]
+    elif host.count(":") == 1:
+        host = host.partition(":")[0]
+    host = host.partition("%")[0].rstrip("/")
+    return ({user: "<user>"} if user else {}) | _host_names(host)
 
 
 class Redactor:
@@ -99,30 +144,31 @@ class Redactor:
             if form
         }
         self._words = words
-        # The longest first: a home folder before the user's name in it.
+        # The longest first: a home folder before the user's name in it. What was put in before
+        # is passed over, or a user called "user" would be looked for in it.
         each = "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True))
-        self._names = re.compile(rf"(?<![^\W_])(?:{each})(?![^\W_])", re.IGNORECASE)
+        names_in_text = rf"{_BEGINS}(?:{each})(?![^\W_])" if words else "(?!)"
+        self._names = re.compile(f"{_PLACEHOLDER}|{names_in_text}", re.IGNORECASE)
 
     def __call__(self, text: str) -> str:
         for secret in self._secrets:
             text = text.replace(secret, "<removed>")
-        for pattern, placeholder in _SHAPES[:-1]:
+        for pattern, placeholder in _SHAPES:
             text = re.sub(pattern, placeholder, text)
-        if self._words:
-            text = self._names.sub(
-                lambda found: self._words.get(found[0].lower(), "<removed>"), text
-            )
-        return re.sub(*_SHAPES[-1], text)
+        text = self._names.sub(self._placeholder, text)
+        return _HOMES.sub(r"\1<user>", text)
+
+    def _placeholder(self, found: re.Match[str]) -> str:
+        if found[0].startswith("<"):
+            return found[0]
+        return self._words.get(found[0].lower(), "<removed>")
 
 
 def _remote_names(remote: Mapping[str, str] | None) -> dict[str, str]:
     """The parts of a remote host's settings that name a person, a computer or a folder."""
     if remote is None:
         return {}
-    user, at, host = remote["destination"].rpartition("@")
-    names = {user: "<user>"} if at else {}
-    names |= {host: "<host>", host.partition(".")[0]: "<host>"}
-    return names | {
+    return _destination_names(remote["destination"]) | {
         remote[field]: f"<remote {field}>"
         for field in ("python", "folder")
         if "/" in remote[field] or "\\" in remote[field]
@@ -144,18 +190,37 @@ def _end_of(path: Path) -> str:
     if size > MAX_PART_BYTES:
         # Half a line could begin with half a token, which nothing would recognise.
         held = held.partition(b"\n")[2]
+        if not held.strip():
+            return "(The last line is too long to show.)"
     return held.decode("utf-8", errors="replace").rstrip() or "(The log is empty.)"
 
 
+def _service_logs(folder: Path) -> dict[str, str]:
+    """The end of the service's log, after that of the log before it when it is short: the
+    launcher may have put away what went wrong a moment ago."""
+    log, previous = folder / LOG_FILE, folder / PREVIOUS_LOG_FILE
+    parts = {"The end of the service's log": _end_of(log)}
+    if previous.is_file() and not (log.is_file() and log.stat().st_size > MAX_PART_BYTES):
+        return {"The end of the service's log before it": _end_of(previous)} | parts
+    return parts
+
+
 def _lines(values: Mapping[str, Any]) -> str:
-    """One ``key: value`` a line, the value as JSON."""
-    texts = {key: json_text(value) for key, value in values.items()}
-    return "\n".join(
-        f"{key}: {text}"
-        if len(text) <= MAX_VALUE_CHARACTERS
-        else f"{key}: ({len(text):,} characters, left out)"
-        for key, text in texts.items()
-    )
+    """One ``key: value`` a line, the value as JSON, ``MAX_PART_BYTES`` characters at most."""
+    lines: list[str] = []
+    left = MAX_PART_BYTES
+    for key, value in values.items():
+        text = json_text(value)
+        if len(text) > MAX_VALUE_CHARACTERS:
+            text = f"({len(text):,} characters, left out)"
+        if len(key) > MAX_KEY_CHARACTERS:
+            key = f"(a name of {len(key):,} characters)"
+        left -= len(key) + len(text) + 3
+        if left < 0:
+            lines.append(f"({len(values) - len(lines):,} more values are left out.)")
+            break
+        lines.append(f"{key}: {text}")
+    return "\n".join(lines)
 
 
 def _versions(state: ServiceState) -> str:
@@ -179,15 +244,17 @@ def _system(state: ServiceState, browser: str) -> str:
 
 
 def _run_parts(state: ServiceState, rid: str) -> tuple[dict[str, str], dict[str, str]]:
-    """The parts of the report about run ``rid``, and the computer it ran on with its
-    placeholder; 404 with E185 for a run that there is not."""
+    """The parts of the report about run ``rid``, and the names in the host it ran on, each with
+    its placeholder; 404 with E185 for a run that there is not."""
     folder, manifest = state.runs.find(rid)
+    host = manifest.get("host")
+    if not isinstance(host, str) or len(host) > MAX_HOST_CHARACTERS:
+        manifest, host = manifest | {"host": "(left out)"}, ""
     parts = {
         f"The run {rid}": _lines(manifest),
         "The end of the run's log": _end_of(folder / RUN_LOG_FILE),
     }
-    host = manifest.get("host")
-    return parts, {host: "<host>"} if isinstance(host, str) else {}
+    return parts, _destination_names(host)
 
 
 @router.get("/problem-report", response_model=ProblemReport)
@@ -208,8 +275,7 @@ def get_problem_report(
         "Versions": _versions(state),
         "System": _system(state, request.headers.get("user-agent", "")),
         "Settings": _lines(settings | {REMOTE: None if stored is None else "set"}),
-        "The end of the service's log": _end_of(state.config.config_dir / LOG_FILE),
-    }
+    } | _service_logs(state.config.config_dir)
     if run is not None:
         about_run, computers = _run_parts(state, run)
         parts |= about_run

@@ -43,6 +43,7 @@ from ithax.file_lock import RunLock, take_lock
 from ithax.files import move
 from ithax.service_protocol import (
     LOG_FILE,
+    PREVIOUS_LOG_FILE,
     SERVICE_LOCK,
     ServiceInfo,
     canonical,
@@ -69,8 +70,6 @@ __all__ = [
     "wait_until_ready",
 ]
 
-#: The log before the last rotation, beside ``LOG_FILE``.
-PREVIOUS_LOG_FILE = LOG_FILE + ".1"
 #: The size past which a start rotates the log (spec 3 "Launcher"; proposed).
 MAX_LOG_BYTES = 8 * 2**20
 #: How long a start with a log to rotate waits for ``service.lock`` (proposed): another

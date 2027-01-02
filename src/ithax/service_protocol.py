@@ -54,6 +54,7 @@ __all__ = [
     "LOG_FILE",
     "MOST_REPLACED",
     "PATH_FLAVOUR",
+    "PREVIOUS_LOG_FILE",
     "PROBE_TIMEOUT_S",
     "REPLACE_WAIT_S",
     "SERVICE_FILE",
@@ -317,6 +318,8 @@ def replace_other_build(
 #: The service's log in its configuration folder: the output of a service that the launcher
 #: started, appended.
 LOG_FILE = "service.log"
+#: The log before the last rotation, beside ``LOG_FILE``.
+PREVIOUS_LOG_FILE = LOG_FILE + ".1"
 
 
 #: The lock a running service holds in its configuration folder (AKS-110); the launcher

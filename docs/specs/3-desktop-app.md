@@ -481,8 +481,11 @@ Notes on the rows:
   A file of more than 5,000 records, the most a calculator's list holds, or of more than 100,000 cells is 400 with E189 at `/file`.
 - `GET /v1/problem-report` (#829; the decision record under "Log"): `text` is what the file holds, and `name` what to call it (`ithax-problem-report-<time>.txt`).
   It has the versions of Ithax and its engines with the first 12 digits of `code_sha256` (spec 1), the system (operating system, Python, processors, memory, and the browser by its `User-Agent`), the settings (of `remote` only whether a host is set), the end of `service.log` and, with `run`, that run's `manifest.json` and the end of its `log.txt`.
-  The end of a log is its last whole lines, 64 KiB at most, and a value of the manifest longer than 4,000 characters is left out (both proposed); a log that is a link is not followed.
-  The whole text then has these replaced by words in angle brackets: the access token, any other text shaped like one (an earlier start's token, a one-time code), the user's name and home folder and those in other home folders' paths, this computer's name, the remote host with its user, Python and folder, the computer that the run was on, any `user@host`, and a path in a `.ssh` folder.
+  The end of a log is its last whole lines, 64 KiB at most; a last line longer than that is only said to be there, and a log that is a link is not followed.
+  When `service.log` is no longer than that, the end of `service.log.1`, the log before the last rotation, comes before it.
+  The manifest's part is 64 KiB at most too: a value longer than 4,000 characters, a key longer than 100 and a `host` longer than 255 are left out (all proposed).
+  The whole text then has these replaced by words in angle brackets: the access token, any other text shaped like one (an earlier start's token, a one-time code), the user's name and home folder and those in other home folders' paths, this computer's name, the remote host with its user, Python and folder, the host that the run was on with its user, any `user@host`, a host that one of `ssh`'s own messages names, and a path in a `.ssh` folder.
+  A host goes by its first label too, unless that is a number, as in an address.
   Names that the user gave to projects, models and files stay, which the text says.
   A run that is not there is 404 with E185.
   Nothing is stored and nothing is sent.
