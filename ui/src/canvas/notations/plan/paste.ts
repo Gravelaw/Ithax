@@ -5,7 +5,6 @@
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
 import { counted, joined, plural } from "../../../components/counts";
-import { readNumber } from "../../model";
 import { own } from "../../own";
 import { sameValue } from "../../review";
 import {
@@ -21,6 +20,7 @@ import {
   segmentsOf,
   setCells,
 } from "./data";
+import { readAmount, tableOf } from "./numbers";
 import {
   constraintsOf,
   followers,
@@ -29,7 +29,6 @@ import {
   newLimits,
   renameDecisions,
   setsOf,
-  tableOf,
   text,
   variablesOf,
 } from "./plan";
@@ -49,8 +48,8 @@ export function cellsOf(clipboard: string): string[][] | null {
  * as well be a decimal comma, and the plan then says beside the cell that it is no number. */
 const GROUPED = /^[+-]?\d{1,3}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/;
 
-function numberOf(cell: string): unknown {
-  return readNumber(GROUPED.test(cell) ? cell.replace(/,/g, "") : cell);
+function numberOf(model: Model, cell: string, tables = false): unknown {
+  return readAmount(model, GROUPED.test(cell) ? cell.replace(/,/g, "") : cell, tables);
 }
 
 const OPS: ReadonlyMap<string, string> = new Map([
@@ -139,7 +138,7 @@ function pasteNumbers(
     values.flatMap((cell, along) => {
       const at = rowAt(layout, row + down);
       if (across !== null) at.push(across[column + along] ?? "");
-      const value = cell === "" ? undefined : numberOf(cell);
+      const value = cell === "" ? undefined : numberOf(model, cell);
       return sameValue(cellValue(model, id, at), value) || (value === undefined && !at.length)
         ? []
         : [{ names: at, value }];
@@ -205,13 +204,13 @@ function columnsOf(model: Model): string[] {
 const unescaped = (part = ""): string => part.replace(/~1/g, "/").replace(/~0/g, "~");
 
 /** `linear` with the cells of `names` in place; an empty cell takes its coefficient out. */
-function filled(linear: Record<string, unknown>, names: string[], cells: string[]) {
+function filled(model: Model, linear: Record<string, unknown>, names: string[], cells: string[]) {
   const made = new Map(Object.entries(linear));
   names.forEach((name, at) => {
     const cell = cells[at];
     if (cell === undefined) return;
     if (cell === "") made.delete(name);
-    else made.set(name, numberOf(cell));
+    else made.set(name, numberOf(model, cell));
   });
   return Object.fromEntries(made);
 }
@@ -231,7 +230,7 @@ function pasteGoal(model: Model, path: string, cells: string[][]): Paste | null 
   const left = names.slice(start);
   if (across.length > left.length) return tooWide(across.length, left);
   const before = linearOf(model.objective);
-  const linear = filled(before, left, across);
+  const linear = filled(model, before, left, across);
   return {
     label: `paste ${plural(across.length, "cell")} into the goal`,
     edits: sameValue(before, linear)
@@ -285,7 +284,7 @@ function pasteDecisions(model: Model, row: number, field: string[], cells: strin
       const isBound = key === "lower" || key === "upper";
       // A name or a kind cannot be left out, so an empty cell leaves it as it is.
       if (cell === "" && !isBound) return;
-      const value = isBound ? numberOf(cell) : key === "type" ? wordOf(cell) : cell;
+      const value = isBound ? numberOf(model, cell, true) : key === "type" ? wordOf(cell) : cell;
       if (target !== undefined) {
         if (cell === "") delete target[key];
         else target[key] = value;
@@ -378,6 +377,7 @@ function pasteLimits(model: Model, row: number, field: string[], cells: string[]
     if (id) changed.id = id;
     const before = linearOf(item);
     const linear = filled(
+      model,
       before,
       names.slice(Math.max(0, from - 1)),
       line.slice(from === 0 ? 1 : 0),
@@ -392,7 +392,7 @@ function pasteLimits(model: Model, row: number, field: string[], cells: string[]
           refused: `Nothing was pasted: the limit of ${text(item.id)} is a table, which this view does not change.`,
         };
       }
-      changed.rhs = numberOf(rhs);
+      changed.rhs = numberOf(model, rhs, true);
     }
     if (index === null) {
       fresh.push({ ...item, ...changed });

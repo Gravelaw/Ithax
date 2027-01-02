@@ -1094,6 +1094,46 @@ describe("a run's results", () => {
     ).toBeVisible();
   });
 
+  it("compares a plan's scenarios, and shows the plan of the one that is chosen (issue 835)", async () => {
+    const more = {
+      set: { hours: 500 },
+      status: "optimal",
+      objective: 2400,
+      variables: { chairs: 32, tables: 14 + 1e-12 },
+      constraints: { labour: { tight: true, slack: 0, dual: 4 } },
+    };
+    const none = { set: { least: 90 }, status: "infeasible", objective: null, variables: {} };
+    const late = { set: {}, status: null, issue: { message: "The time was up." } };
+    const scenario_plans = { more, none, late };
+    const { user } = show(service({ ...planSummary(), scenario_plans }, []));
+    const table = await screen.findByRole("table", { name: "What each scenario reaches" });
+    for (const name of [
+      "As written 2,200 The best plan",
+      "more hours 500 2,400 +200 The best plan",
+      "none least 90 not defined not defined No plan keeps every limit",
+      "late not defined not defined No plan was found",
+    ]) {
+      expect(within(table).getByRole("row", { name })).toBeVisible();
+    }
+    const changed = screen.getByRole("table", { name: "1 of 2 decisions differ" });
+    expect(within(changed).getByRole("row", { name: "chairs 24 32" })).toBeVisible();
+    await user.click(within(table).getByRole("button", { name: "more" }));
+    expect(screen.getByRole("heading", { name: "The best plan in scenario more" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "chairs 32" })).toBeVisible();
+    await user.click(within(table).getByRole("button", { name: "late" }));
+    expect(screen.getByText("No plan was found. The time was up.")).toBeVisible();
+    await user.click(within(table).getByRole("button", { name: "As written" }));
+    expect(screen.getByRole("heading", { name: "The best plan" })).toBeVisible();
+  });
+
+  it("says that scenarios change nothing where every plan is the same (issue 835)", async () => {
+    const scenario_plans = { more: { ...planSummary(), set: { hours: 500 } } };
+    show(service({ ...planSummary(), scenario_plans }, []));
+    expect(
+      await screen.findByText("Every decision is the same in each of these plans."),
+    ).toBeVisible();
+  });
+
   it("shows no trade-off for a plan without one", async () => {
     show(service(planSummary(), []));
     await screen.findByRole("heading", { name: "The best plan" });

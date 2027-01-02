@@ -479,6 +479,55 @@ function transport(): Model {
   };
 }
 
+describe("a plan's parameters and scenarios (issue 835)", () => {
+  it("are added, named and given values beside the plan", { timeout: 15_000 }, async () => {
+    const { fake, toolbar, user } = renderPlan(transport());
+    await settled(toolbar);
+    await user.click(screen.getByRole("button", { name: "Add parameter" }));
+    await user.clear(await screen.findByRole("textbox", { name: "Name of parameter 1" }));
+    await user.type(box("Name of parameter 1"), "growth{Enter}");
+    await screen.findByRole("textbox", { name: "Value of growth" });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Kind of parameter growth" }),
+      "integer",
+    );
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([{ edit: "set_parameter", id: "growth", type: "integer" }]),
+    );
+    await user.clear(box("Limit of supply"));
+    await user.type(box("Limit of supply"), "supply * growth{Enter}");
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([
+        {
+          edit: "set_path",
+          path: "/constraints/0/rhs",
+          value: { product: [{ $table: "supply" }, { $param: "growth" }] },
+        },
+      ]),
+    );
+    expect(box("Limit of supply")).toHaveValue("supply * growth");
+    expect(screen.getByText(/ ≤ supply\[depots\] × growth$/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add scenario" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "growth in scenario_1" }),
+      "2{Enter}",
+    );
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([
+        { edit: "set_path", path: "/scenarios/0/set/growth", value: 2 },
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: "Remove scenario scenario_1" }));
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([{ edit: "remove_path", path: "/scenarios/0" }]),
+    );
+    await user.click(screen.getByRole("button", { name: "Remove parameter growth" }));
+    await waitFor(() =>
+      expect(lastEdits(fake)).toEqual([{ edit: "remove_parameter", id: "growth" }]),
+    );
+  });
+});
+
 describe("an indexed plan (AKS-123)", () => {
   it("opens in the Table view as written, says it is indexed, and edits what it can", {
     timeout: 15_000,
@@ -498,10 +547,9 @@ describe("an indexed plan (AKS-123)", () => {
         "For each depots: Σ over customers ship[depots, customers] ≤ supply[depots]",
       ),
     ).toBeVisible();
-    expect(screen.getByText("table supply")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Limit of supply" })).toHaveValue("supply");
     // An indexed decision has no coefficient field: its coefficients are its terms.
     expect(screen.queryByRole("textbox", { name: "Coefficient of ship in the goal" })).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Limit of supply" })).toBeNull();
     await settled(toolbar);
     // A field it shows still edits: the bound of `ship`.
     await user.clear(box("Upper bound of ship"));

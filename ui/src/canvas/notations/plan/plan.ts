@@ -20,6 +20,7 @@ import { expressionText } from "../../expression";
 import { pointer, readNumber, shown } from "../../model";
 import { hasOwn, own, setOwn } from "../../own";
 import { sameValue } from "../../review";
+import { factorsOf, readAmount, tableOf } from "./numbers";
 import { CARD_HEIGHT, CARD_WIDTH, gapFor } from "./planLabels";
 
 type Plain = Record<string, unknown>;
@@ -60,10 +61,10 @@ function idText(item: { id?: unknown }): string {
 const OPS: Readonly<Record<string, string>> = { "<=": "≤", ">=": "≥", "==": "=" };
 
 /** `5 × chairs − 2 × tables`, or `0` for no coefficients. */
-function terms(linear: Plain): string {
+function terms(model: Model, linear: Plain): string {
   const parts = Object.entries(linear).map(([name, value], index) => {
     const negative = typeof value === "number" && value < 0;
-    const amount = negative ? shown(-value) : shown(value);
+    const amount = negative ? shown(-value) : amountText(model, value);
     const sign = index === 0 ? (negative ? "−" : "") : negative ? " − " : " + ";
     return `${sign}${amount} × ${name}`;
   });
@@ -105,13 +106,6 @@ export function termsOf(holder: unknown): PlanTerm[] {
   );
 }
 
-/** The table a `{"$table": "id"}` names, or `null`. */
-export function tableOf(value: unknown): string | null {
-  if (!isPlain(value)) return null;
-  const id = own(value, "$table");
-  return Object.keys(value).length === 1 && typeof id === "string" ? id : null;
-}
-
 /** Whether the model uses the indexed layout: sets, tables, `over`, `for` or `terms`. */
 export function isIndexed(model: Model): boolean {
   if (hasOwn(model, "sets") || hasOwn(model, "tables") || hasOwn(model.objective, "terms")) {
@@ -139,10 +133,15 @@ function tableSets(model: Model, id: string): string[] {
   return setsOf(own(model.tables, id), "over");
 }
 
-/** A table reference or a number, as text: `cost[depots, customers]`, `2`. */
-function amountText(model: Model, value: unknown): string {
+/** A number of the plan, as text: `cost[depots, customers] × growth`, `2`. */
+export function amountText(model: Model, value: unknown): string {
   const table = tableOf(value);
-  return table === null ? shown(value) : indexed(table, tableSets(model, table));
+  if (table !== null) return indexed(table, tableSets(model, table));
+  return (
+    factorsOf(value)
+      ?.map((factor) => amountText(model, factor))
+      .join(" × ") ?? shown(value)
+  );
 }
 
 /** "Σ over customers cost[depots, customers] × ship[depots, customers]". */
@@ -169,7 +168,7 @@ function termText(model: Model, term: PlanTerm, bound: readonly string[]): strin
 function sideText(model: Model, holder: unknown, bound: readonly string[]): string {
   const linear = linearOf(holder);
   const parts = termsOf(holder).map((term) => termText(model, term, bound));
-  if (Object.keys(linear).length > 0) parts.unshift(terms(linear));
+  if (Object.keys(linear).length > 0) parts.unshift(terms(model, linear));
   if (hasOwn(holder, "expression")) parts.push(expressionText(own(holder, "expression")));
   return parts.join(" + ");
 }
@@ -252,20 +251,31 @@ function valueAtPath(model: Model, path: string): unknown {
 
 /**
  * A field committed with `text`: a number when it reads as one, else the text; an emptied
- * optional field is removed. `null` when nothing would change.
+ * optional field is removed. `null` when nothing would change. `read` is how the text is read.
  */
 export function fieldEdits(
   model: Model,
   path: string,
   text: string,
   optional: boolean,
+  read: (text: string) => unknown = readNumber,
 ): Edit[] | null {
   const current = valueAtPath(model, path);
   if (optional && text.trim() === "") {
     return current === undefined ? null : [{ edit: "remove_path", path }];
   }
-  const value = readNumber(text);
+  const value = read(text);
   return sameValue(current, value) ? null : [{ edit: "set_path", path, value }];
+}
+
+/** The same for a bound or a limit, which a parameter, a table or a product may be too. */
+export function amountEdits(
+  model: Model,
+  path: string,
+  text: string,
+  optional: boolean,
+): Edit[] | null {
+  return fieldEdits(model, path, text, optional, (typed) => readAmount(model, typed, true));
 }
 
 /**
@@ -291,11 +301,12 @@ export function coefficientEdits(
   text: string,
 ): Edit[] | null {
   const found = valueAtPath(model, holder);
+  const read = (typed: string) => readAmount(model, typed, false);
   if (isPlain(found) && isPlain(found.linear)) {
-    return fieldEdits(model, `${holder}/linear${pointer([name])}`, text, true);
+    return fieldEdits(model, `${holder}/linear${pointer([name])}`, text, true, read);
   }
   if (text.trim() === "") return null;
-  return [{ edit: "set_path", path: `${holder}/linear`, value: { [name]: readNumber(text) } }];
+  return [{ edit: "set_path", path: `${holder}/linear`, value: { [name]: read(text) } }];
 }
 
 /** What has coefficients: the goal, the limits, and the goals weighed against the first. */
@@ -393,7 +404,8 @@ export function references(model: Model): Reference[] {
       const use = named(key, ids);
       if (use === null) continue;
       const { decision, members } = use;
-      const label = members === "" ? shown(value) : `${shown(value)} ${members}`;
+      const amount = amountText(model, value);
+      const label = members === "" ? amount : `${amount} ${members}`;
       found.push({ decision, holder, card, kind: "linear", key, members, term: -1, label });
     }
     for (const term of termsOf(item)) {
@@ -401,7 +413,7 @@ export function references(model: Model): Reference[] {
       const label =
         term.coefficient === undefined
           ? "1"
-          : (tableOf(term.coefficient) ?? shown(term.coefficient));
+          : (tableOf(term.coefficient) ?? amountText(model, term.coefficient));
       found.push({
         decision: term.variable,
         holder,

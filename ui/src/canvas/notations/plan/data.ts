@@ -11,11 +11,12 @@
  */
 import type { Edit, Model } from "../../../api/types";
 import { identifier } from "../../identifiers";
-import { pointer, readNumber, singular, valueAt } from "../../model";
+import { pointer, singular, valueAt } from "../../model";
 import { hasOwn, own, setOwn } from "../../own";
 import { sameValue } from "../../review";
 import type { MemberAt } from "../../waiting";
-import { holders, renamedNode, setsOf, tableOf, variablesOf } from "./plan";
+import { readAmount, tableOf } from "./numbers";
+import { holders, renamedNode, setsOf, variablesOf } from "./plan";
 
 type Plain = Record<string, unknown>;
 
@@ -203,7 +204,7 @@ export function cellEdits(
     if (held === undefined || names.length === 0) return null;
     return [{ edit: "remove_path", path: cellPath(table, names) }];
   }
-  const value = readNumber(typed);
+  const value = readAmount(model, typed, false);
   return sameValue(held, value) ? null : [setCells(model, table, [{ names, value }])].flat();
 }
 

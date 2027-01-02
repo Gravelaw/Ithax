@@ -9,7 +9,15 @@ import { asWritten, replacedIn } from "../api/optionNames";
 import type { Estimate, Issue, Run, Summary } from "../api/types";
 import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
-import { confidenceText, isDetail, metricWords, NOISE, noiseAmong, type RateUnit } from "./display";
+import {
+  confidenceText,
+  isDetail,
+  metricWords,
+  NOISE,
+  noiseAmong,
+  planNumber,
+  type RateUnit,
+} from "./display";
 import { planTotals, routeLines, routePlanOf } from "./routes";
 
 /** Exactly the sentence spec 3 "Screens" 6 asks for. */
@@ -475,6 +483,56 @@ export function solutionOf(summary: Summary): Solution {
     variables: Object.entries(numbersOf(summary.variables)),
     limits: limitsOf(summary.constraints),
   };
+}
+
+/** One of a plan's scenarios: its own plan, or why it has none (issue 835). */
+export interface PlanScenario {
+  id: string;
+  /** The parameters it sets. */
+  set: [string, number][];
+  solution: Solution;
+  /** Why no solve of it ended with an answer; `null` where one did. */
+  problem: string | null;
+  reasons: NoPlan | null;
+}
+
+/** The plan of each scenario, in the model's order (spec 2 "Parameters and scenarios"). */
+export function planScenariosOf({ scenario_plans: plans }: Summary): PlanScenario[] {
+  if (!isRecord(plans)) return [];
+  return Object.entries(plans).flatMap(([id, plan]) => {
+    if (!isRecord(plan)) return [];
+    const issue = isRecord(plan.issue) ? plan.issue.message : undefined;
+    return [
+      {
+        id,
+        set: Object.entries(numbersOf(plan.set)),
+        solution: solutionOf(plan as Summary),
+        problem: typeof issue === "string" ? issue : null,
+        reasons: noPlanOf(plan as Summary),
+      },
+    ];
+  });
+}
+
+/** A decision that is not the same in every plan: its value in each, `null` in one without it. */
+export interface ChangedDecision {
+  name: string;
+  values: (number | null)[];
+}
+
+/** The decisions whose values differ among `plans` by more than a solver's noise and read
+ * differently (issue 835), in the order of the first plan. */
+export function changedDecisions(plans: readonly Solution[]): ChangedDecision[] {
+  const held = plans.map(({ variables }) => new Map(variables));
+  const noise = noiseAmong(plans.flatMap(({ variables }) => variables.map(([, value]) => value)));
+  const names = new Set(plans.flatMap(({ variables }) => variables.map(([name]) => name)));
+  return [...names].flatMap((name) => {
+    const values = held.map((plan) => plan.get(name) ?? null);
+    const known = values.filter((value) => value !== null);
+    const isApart = Math.max(...known) - Math.min(...known) > noise;
+    const read = new Set(known.map((value) => planNumber(value, noise)));
+    return isApart && read.size > 1 ? [{ name, values }] : [];
+  });
 }
 
 /** Why a run has no plan, as its engine found (issue 826; `ithax.engines.optimize.why`): what

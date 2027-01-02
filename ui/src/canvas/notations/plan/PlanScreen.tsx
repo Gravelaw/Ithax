@@ -45,8 +45,10 @@ import { planCommit } from "../../waiting";
 import { Sets, Tables } from "./DataTables";
 import { Diagram } from "./Diagram";
 import { emptyCellPath, grownBy } from "./data";
+import { PlanParameters } from "./PlanParameters";
 import { cellsOf, filteredPaste, pasteEdits } from "./paste";
 import { constraintsOf, isIndexed, variablesOf } from "./plan";
+import { Scenarios } from "./Scenarios";
 import {
   ADD_DECISION,
   type Build,
@@ -263,6 +265,11 @@ export function PlanScreen({
     asked,
     keys: state.rowKeys,
     learn: learnTarget,
+    actions: {
+      edit: (label, edits) =>
+        edit(label, (now) => (typeof edits === "function" ? edits(now) : edits)),
+      commit: (change) => session.commit(change),
+    },
   };
   const present =
     learnTarget === null ||
@@ -285,6 +292,8 @@ export function PlanScreen({
         <Limits ctx={ctx} />
         <Sets ctx={ctx} />
         <Tables ctx={ctx} />
+        <PlanParameters ctx={ctx} />
+        <Scenarios ctx={ctx} />
         <SolverLimits ctx={ctx} />
       </div>
     ) : (

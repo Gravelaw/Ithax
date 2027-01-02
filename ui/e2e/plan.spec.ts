@@ -232,3 +232,47 @@ test("a plan and a trade-off stopped at a limit show what was found, not proven"
   ).toBeVisible();
   await accessible(page);
 });
+
+test("a number is named, a scenario changes it, and Results compares the two plans (issue 835)", async ({
+  page,
+  service,
+}) => {
+  const { variables, objective, constraints } = benchmark;
+  await openPlan(page, service, {
+    format_version: "0.23",
+    variables: variables as unknown[],
+    objective,
+    constraints: constraints as unknown[],
+  });
+  await settled(page);
+  await page.getByRole("button", { name: "Add parameter" }).click();
+  await settled(page);
+  await enter(page, "Name of parameter 1", "time");
+  await enter(page, "Value of time", "450");
+  await enter(page, "Limit of labour", "time");
+  // A new name goes where the old one stands.
+  await enter(page, "Name of parameter 1", "hours");
+  await expect(page.getByRole("textbox", { name: "Limit of labour" })).toHaveValue("hours");
+  await enter(page, "Coefficient of tables in the goal", "2 * hours");
+  await expect(page.getByText("Maximize 45 × chairs + 2 × hours × tables")).toBeVisible();
+  await enter(page, "Coefficient of tables in the goal", "80");
+  await page.getByRole("button", { name: "Add scenario" }).click();
+  await settled(page);
+  await enter(page, "Name of scenario 1", "more");
+  await enter(page, "hours in more", "500");
+  await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
+  await accessible(page);
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 60_000 });
+  await page.getByRole("button", { name: "See the results" }).click();
+  const table = page.getByRole("table", { name: "What each scenario reaches" });
+  await expect(
+    table.getByRole("row", { name: "more hours 500 2,400 +200 The best plan" }),
+  ).toBeVisible();
+  const changed = page.getByRole("table", { name: "2 of 2 decisions differ" });
+  await expect(changed.getByRole("row", { name: "chairs 24 32" })).toBeVisible();
+  await expect(page.getByText(/It changes chairs from 24 to 32 and tables/)).toBeVisible();
+  await table.getByRole("button", { name: "more" }).click();
+  await expect(page.getByRole("heading", { name: "The best plan in scenario more" })).toBeVisible();
+  await accessible(page);
+});
