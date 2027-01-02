@@ -5218,6 +5218,228 @@
           "hint": "Add 'size' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "bed",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 2
+          }
+        },
+        "/components/1/params/pool": "bed",
+        "/components/1/params/pools": {
+          "bed": 1
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/pools/bed",
+          "message": "The pool 'bed' is both the 'pool' of 'till' and one of its 'pools', so how many of its units an item needs is not clear.",
+          "hint": "Remove the 'pool', or take it out of 'pools'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "bed",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 2
+          }
+        },
+        "/components/1/params/keep": ["bed"]
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/keep/0",
+          "message": "'till' lets an item keep its units of 'bed', and takes none of them.",
+          "hint": "Add 'bed' to its 'pools', or take it out of 'keep'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "bed",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 2
+          }
+        },
+        "/components/1/params/pools": {
+          "bed": 9
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W201",
+          "severity": "warning",
+          "component": "bed",
+          "path": "/components/7",
+          "message": "The servers that use the pool 'bed' ('till') together need 3.6 of its units on average (each server's mean arrival rate times its mean service time, times its units for an item, added up), which is at least its 'capacity' of 2, so their queues will grow without limit.",
+          "hint": "Raise the 'capacity' of 'bed', shorten the servers' service times, or send less work to them."
+        },
+        {
+          "code": "W216",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/pools/bed",
+          "message": "An item at 'till' needs 9 units of 'bed', which has 2, so no item is ever served there.",
+          "hint": "Raise the 'capacity' of 'bed', or ask for fewer of its units."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "bed",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 9
+          }
+        },
+        "/components/8": {
+          "id": "day",
+          "type": "schedule",
+          "params": {
+            "target": "bed",
+            "shifts": [
+              {
+                "start": "0 h",
+                "end": "24 h",
+                "capacity": 2
+              }
+            ]
+          }
+        },
+        "/components/1/params/pools": {
+          "bed": 3
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W216",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/pools/bed",
+          "message": "An item at 'till' needs 3 units of 'bed', of which at most 2 are at work at once, so no item is ever served there.",
+          "hint": "Raise the 'capacity' of the shifts of 'bed', or ask for fewer of its units."
+        },
+        {
+          "code": "W206",
+          "severity": "warning",
+          "component": "day",
+          "path": "/components/8/params/shifts",
+          "message": "The 'capacity' of 'bed' is 9, but the 'shifts' of schedule 'day' put at most 2 to work, so the rest never work.",
+          "hint": "Raise the 'capacity' of the shifts, or lower that of 'bed'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "bed",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 2
+          }
+        },
+        "/components/1/params/pools": {
+          "bed": {
+            "$param": "tills"
+          }
+        },
+        "/components/1/params/keep": ["bed"]
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W215",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/keep/0",
+          "message": "Items keep their units of 'bed' after 'till', by its 'keep', and can reach 'exit' without giving them back; they then come back as the item leaves.",
+          "hint": "Add 'bed' to the 'give_back' of the step after which they are free again."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "bed",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 2
+          }
+        },
+        "/components/1/params/give_back": ["bed"]
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W215",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/give_back/0",
+          "message": "The 'give_back' of 'till' names 'bed', and no item that comes there keeps any.",
+          "hint": "Add 'bed' to the 'keep' of an earlier server, or remove it here."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "bed",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 2
+          }
+        },
+        "/components/1/params/pools": {
+          "bed": 1
+        },
+        "/components/1/params/keep": ["bed"],
+        "/connections/4/to": "till.in"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W215",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/keep/0",
+          "message": "Items keep their units of 'bed' after 'till', by its 'keep', and can reach 'exit' without giving them back; they then come back as the item leaves.",
+          "hint": "Add 'bed' to the 'give_back' of the step after which they are free again."
+        },
+        {
+          "code": "W213",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/keep/0",
+          "message": "Items that keep units of 'bed' by the 'keep' of 'till' can wait for ever: items with units of 'bed' wait at 'till' for a place at 'till', and items with a place at 'till' wait at 'till' for units of 'bed'. Once all that is waited for is held like this, none of them moves again.",
+          "hint": "Take all the units at the first of these steps, take them in the same order everywhere, or give them back before the step that waits."
+        }
+      ]
     }
   ]
 }

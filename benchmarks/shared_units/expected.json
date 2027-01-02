@@ -1,0 +1,44 @@
+[
+  {
+    "metric": "admit.wait.mean",
+    "value": 1400.0,
+    "method": "three_se",
+    "source": "Pollaczek and Khinchine for M/G/1 (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 5.1): one bed is held for two exponential steps of 10 and 20 min, E[S] = 30, E[S^2] = 100 + 400 + 900 = 1400 min^2, one patient each 60 min: 1400/60/(2 x 0.5) = 23.33 min",
+    "milestone": "M24"
+  },
+  {
+    "metric": "treat.wait.mean",
+    "value": 0.0,
+    "method": "exact",
+    "source": "The patient has the bed already, and a place is always free.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "bed.utilization",
+    "value": 0.5,
+    "method": "three_se",
+    "source": "The bed is held for 30 min of each 60, by Little's law",
+    "milestone": "M24"
+  },
+  {
+    "metric": "operate.wait.mean",
+    "value": 1066.6666666666665,
+    "method": "three_se",
+    "source": "Erlang C for M/M/2 (Gross and Harris, section 2.3): four nurses, two for each item, serve two at once; a = 10/6.25 = 1.6: C = 0.7111, W = C/(2/10 - 1/6.25) = 17.78 min",
+    "milestone": "M24"
+  },
+  {
+    "metric": "nurse.utilization",
+    "value": 0.8,
+    "method": "three_se",
+    "source": "1.6 items on average are in service with 2 nurses each, of 4",
+    "milestone": "M24"
+  },
+  {
+    "metric": "doctor.utilization",
+    "value": 0.5333333333333333,
+    "method": "three_se",
+    "source": "1.6 items on average are in service with a doctor each, of 3",
+    "milestone": "M24"
+  }
+]

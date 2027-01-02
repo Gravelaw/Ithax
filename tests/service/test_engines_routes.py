@@ -125,6 +125,12 @@ def test_a_type_with_an_expression_says_how_to_write_one(client: TestClient) -> 
 def test_a_server_is_described_in_full(client: TestClient) -> None:
     server = client.get("/v1/schema/components/server").json()
     time = {"kind": "distribution", "required": False, "dimension": "time"}
+    pools = {
+        "kind": "identifier",
+        "required": False,
+        "many": True,
+        "refers_to": ["resource_pool"],
+    }
     assert server["settings"] == [
         {"name": "capacity", "kind": "number", "required": True, "integer": True, "minimum": 1},
         {"name": "service", "kind": "distribution", "required": True, "dimension": "time"},
@@ -143,6 +149,23 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "default": "fifo",
         },
         {"name": "pool", "kind": "identifier", "required": False, "refers_to": ["resource_pool"]},
+        {
+            "name": "pools",
+            "kind": "object",
+            "required": False,
+            "keys_refer_to": ["resource_pool"],
+            "keys_needed": True,
+            "values": {
+                "name": "units",
+                "kind": "number",
+                "required": True,
+                "integer": True,
+                "minimum": 1,
+            },
+        },
+        {"name": "keep", **pools},
+        {"name": "give_back", **pools},
+        {"name": "release_at_end", "kind": "boolean", "required": False},
         {"name": "patience", "kind": "distribution", "required": False, "dimension": "time"},
         {
             "name": "priority_attribute",

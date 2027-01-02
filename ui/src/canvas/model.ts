@@ -284,16 +284,19 @@ export interface Reference {
   kind: ReferenceKind;
 }
 
-/** A server's `pool`, a `schedule`'s or `failure`'s `target` and each of the `targets` of
+/** A server's `pool` and `pools`, a `schedule`'s or `failure`'s `target` and each of the `targets` of
  * `opening_hours`, where both blocks exist. */
 export function references(model: Model): Reference[] {
   const all = components(model);
   const ids = new Set(all.map((component) => component.id));
   const found: Reference[] = [];
   for (const component of all) {
-    const pool = component.params.pool;
-    if (component.type === "server" && typeof pool === "string" && ids.has(pool)) {
-      found.push({ from: pool, to: component.id, kind: "pool" });
+    const { pool, pools } = component.params;
+    const taken = component.type === "server" ? [pool, ...Object.keys(pools ?? {})] : [];
+    for (const from of new Set(taken)) {
+      if (typeof from === "string" && ids.has(from)) {
+        found.push({ from, to: component.id, kind: "pool" });
+      }
     }
     const target = component.params.target;
     if (
@@ -731,12 +734,40 @@ export function words(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const isFilled = (value: unknown): boolean =>
+  typeof value === "string" ||
+  (typeof value === "object" && value !== null && Object.keys(value).length > 0);
+
+const takesUnits = ({ pool, pools }: Record<string, unknown>): boolean =>
+  isFilled(pool) || isFilled(pools);
+
+/** When each setting about the units of pools has something to say (issue 924). */
+type Asks = (params: Record<string, unknown>, model: Model) => boolean;
+const POOLS_ASK: ReadonlyMap<string, Asks> = new Map<string, Asks>([
+  // One unit of one pool is the short way to say what `pools` says.
+  ["pool", ({ pools }) => !isFilled(pools)],
+  ["pools", (_, model) => components(model).some(({ type }) => type === "resource_pool")],
+  ["keep", takesUnits],
+  ["release_at_end", takesUnits],
+  [
+    "give_back",
+    (own, model) => components(model).some(({ params }) => params !== own && isFilled(params.keep)),
+  ],
+]);
+
 /**
- * Whether the panel shows a setting: not one that belongs to another choice of the setting
+ * Whether the panel shows a setting: not one about pools where there is nothing to choose, and not one that belongs to another choice of the setting
  * its `required_when` names (a branch's `weights` under the `attribute` rule; issue 427),
  * unless it holds a value, which stays in view to be seen and cleared.
  */
-export function isShown(setting: SettingDescription, params: Record<string, unknown>): boolean {
+export function isShown(
+  setting: SettingDescription,
+  params: Record<string, unknown>,
+  model?: Model,
+): boolean {
+  if (model !== undefined && params[setting.name] === undefined) {
+    if (!(POOLS_ASK.get(setting.name)?.(params, model) ?? true)) return false;
+  }
   const when = setting.required_when;
   if (when === undefined || params[setting.name] !== undefined) return true;
   const chosen = params[when[0]];

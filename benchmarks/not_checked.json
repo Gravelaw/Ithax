@@ -39,6 +39,7 @@
   "server_count": "Prices; more than one nonlinear limit.",
   "setup_sequence": "Waits; which free unit an item takes, a failure during a set-up and a pool, which unit tests check.",
   "shared_capacity": "Utilization and availability; random times; three features at once; the order in which a pool serves its line; items that wait for a shift or a repair to bring a unit back; a slowed unit, one failure per unit and preventive replacement beside the others; absences and priorities.",
+  "shared_units": "Units kept through a delay or a batch; release_at_end; two pools with items that need different sets of them.",
   "shortest_path": "Prices; a tie between two paths.",
   "spec_5/emptying_stock": "The largest value; auxiliaries; an expression that switches in time.",
   "spec_5/oscillator": "The time of the largest value; expressions other than products.",

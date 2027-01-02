@@ -342,7 +342,7 @@ function BlockPanel({
               <p className="muted">This {graph.noun} has no settings.</p>
             ) : (
               type.data.settings
-                .filter((setting) => isShown(setting, component.params))
+                .filter((setting) => isShown(setting, component.params, model))
                 .map((setting) => {
                   const Own = graph.fields?.get(`${component.type}.${setting.name}`);
                   if (Own === null) return null;

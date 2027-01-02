@@ -33,6 +33,7 @@ from ithax.model.model import (
     SettingValue,
 )
 from ithax.model.plan_numbers import used_parameters
+from ithax.model.pools import pool_units
 from ithax.model.references import item_texts, model_references
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation._common import (
@@ -403,14 +404,16 @@ def _served(model: Model, graph: _Graph, server: Component, inflow: _Flow, case:
 
 def unsure_servers(model: Model, case: _Case) -> set[str]:
     """The servers whose own pace cannot be worked out, so what they pass on is not known: one
-    that shares its pool or learns, or whose mean service time or capacity cannot be known."""
+    that shares its pool, lets items keep units (#924) or learns, or whose mean service time or
+    capacity cannot be known."""
     graph = _graph(model)
     servers = [component for _, component in graph.nodes if component.type == "server"]
-    pools = Counter(server.settings.get("pool") for server in servers)
+    pools = Counter(pool for server in servers for pool in pool_units(server.settings))
     return {
         server.id
         for server in servers
-        if (pools[server.settings.get("pool")] > 1 and "pool" in server.settings)
+        if any(pools[pool] > 1 for pool in pool_units(server.settings))
+        or _kept_by(server)
         or not _service_mean(model, server, case)
         or _mean_capacity(model, graph, server, case) is None
     }
@@ -1156,6 +1159,29 @@ def _load_issue(
     )
 
 
+def _pool_load(
+    model: Model,
+    pool: str,
+    servers: Sequence[Component],
+    inflow: Mapping[str, _Flow | None],
+    case: _Case,
+) -> tuple[Fraction, Fraction, str] | None:
+    """The units of ``pool`` that ``servers`` need on average, the items they get per second and
+    what is to be said of their item types; ``None`` where one cannot be known."""
+    load = arrivals = Fraction(0)
+    of_types = ""
+    for server in servers:
+        rate = _total(inflow[server.id])
+        mean, is_least = _least_service_mean(model, server, case)
+        of_types = "; with item types, of the quickest" if is_least else of_types
+        units = _units_taken(model, server, pool, case)
+        if rate is None or mean is None or units is None:
+            return None
+        load += rate * mean * units
+        arrivals += rate
+    return load, arrivals, of_types
+
+
 def _pool_load_issue(
     model: Model,
     graph: _Graph,
@@ -1164,31 +1190,28 @@ def _pool_load_issue(
     inflow: Mapping[str, _Flow | None],
     case: _Case,
 ) -> Issue | None:
-    """W201 for a pool whose servers' loads (mean arrival rate times mean service time)
-    add up to at least its mean capacity while one of them has an unlimited queue: each
-    item holds a pool unit for its service (spec 2 "Pool"; #73)."""
+    """W201 for a pool whose servers' loads (mean arrival rate times mean service time, and
+    times the units each item takes; #924) add up to at least its mean capacity while one of
+    them has an unlimited queue: each item holds its pool units for its service (spec 2 "Pool";
+    #73). Silent where items keep a unit for longer than a service."""
     servers = [
         component
         for _, component in graph.nodes
-        if component.type == "server" and component.settings.get("pool") == pool.id
+        if component.type == "server" and pool.id in pool_units(component.settings)
     ]
+    if any(pool.id in _kept_by(server) for server in servers):
+        return None
     if not servers or all(_bounded(server.settings) for server in servers):
         return None
     if any("patience" in server.settings for server in servers):
         # Items that renege leave before they ask for a pool unit: the demand that reaches
         # the pool is unknown (review of PR #386).
         return None
-    load = arrivals = Fraction(0)
-    of_types = ""
-    for server in servers:
-        rate = _total(inflow[server.id])
-        mean, is_least = _least_service_mean(model, server, case)
-        of_types = "; with item types, of the quickest" if is_least else of_types
-        if rate is None or mean is None:
-            return None
-        load += rate * mean
-        arrivals += rate
+    found = _pool_load(model, pool.id, servers, inflow, case)
     capacity = _mean_capacity(model, graph, pool, case)
+    if found is None:
+        return None
+    load, arrivals, of_types = found
     if capacity is None or arrivals == 0 or not _overloaded(load, capacity[0], case):
         # No item reaches the pool's servers: no queue (review of #159).
         return None
@@ -1196,6 +1219,7 @@ def _pool_load_issue(
     users = ", ".join(_quote(server.id) for server in servers)
     scaled = [server for server in servers if "service_factor" in server.settings]
     learning = [each for each in servers if each not in scaled and _learns(model, each, case)]
+    several = ", times its units for an item" if any("pools" in s.settings for s in servers) else ""
     learnt = "".join(
         f"; {', '.join(_quote(server.id) for server in counted)} counted as 0 {why}"
         for counted, why in ((learning, "for learning"), (scaled, "as the items decide it"))
@@ -1206,7 +1230,7 @@ def _pool_load_issue(
         ("components", index),
         f"The servers that use the pool {name} ({users}) together need {_figures(load)} of "
         f"its units on average (each server's mean arrival rate times its mean service "
-        f"time, added up{learnt}{of_types}), which is at least "
+        f"time{several}, added up{learnt}{of_types}), which is at least "
         f"{_capacity_text(graph, pool, capacity[0])}, so their queues will grow "
         f"without limit{case.text}.",
         f"{_more_capacity(model, graph, pool, case)}, shorten the servers' service times, or "
@@ -1395,6 +1419,17 @@ def _stop_issue(
     )
 
 
+def _units_taken(model: Model, server: Component, pool: str, case: _Case) -> Fraction | None:
+    """How many units of ``pool`` an item at ``server`` is served with (#924)."""
+    return _exact(model, _scalar(pool_units(server.settings)[pool]), "integer", case, None)
+
+
+def _kept_by(server: Component) -> tuple[str, ...]:
+    """The pools whose units an item keeps after ``server`` (#924)."""
+    kept = server.settings.get("keep", ())
+    return tuple(map(str, kept)) if isinstance(kept, tuple) else ()
+
+
 def _keeps_waiting(model: Model, component: Component, case: _Case) -> bool:
     """Whether a finished item can wait for ever for room in ``component``: a blocking
     ``queue`` or a server with a ``queue_capacity``, unless ``patience`` empties its line."""
@@ -1427,17 +1462,17 @@ class _Keeper:
 
 
 def _keeper(
-    graph: _Graph, index: int, server: Component, keeps: Callable[[str], bool]
+    graph: _Graph, pool: str, index: int, server: Component, keeps: Callable[[str], bool]
 ) -> _Keeper | None:
-    """What ``server`` can lock with; ``None`` when an item always has somewhere to go before
-    a server of the same pool."""
+    """What ``server`` can lock ``pool`` with; ``None`` when an item always has somewhere to go
+    before a server of the same pool."""
     way: list[Component] = []
     for _ in range(_FARTHEST):
         after = graph.beyond(way[-1].id if way else server.id)
         if after is None or not keeps(after):
             return None
         way.append(graph.by_id[after])
-        if way[-1].settings.get("pool") == server.settings["pool"]:
+        if way[-1].type == "server" and pool in pool_units(way[-1].settings):
             return _Keeper(index, server, tuple(way))
     return None
 
@@ -1451,9 +1486,15 @@ def locking_pool_issues(model: Model) -> list[Issue]:
     graph = _graph(model)
     pooled: dict[str, list[tuple[int, Component]]] = {}
     for index, component in graph.nodes:
-        pool = graph.by_id.get(str(component.settings.get("pool")))
-        if component.type == "server" and pool is not None and pool.type == "resource_pool":
-            pooled.setdefault(pool.id, []).append((index, component))
+        # One that gives its units back at the end of its service, or lets the item keep them,
+        # holds none while the item waits for room (#924; ``kept_units``).
+        if component.type != "server" or component.settings.get("release_at_end") is True:
+            continue
+        for name in pool_units(component.settings):
+            pool = graph.by_id.get(name)
+            is_kept = name in _kept_by(component)
+            if pool is not None and pool.type == "resource_pool" and not is_kept:
+                pooled.setdefault(pool.id, []).append((index, component))
     feeders: dict[str, set[str]] = {}
     for origin, port in graph.feeds:
         room = graph.beyond(origin, port)
@@ -1467,11 +1508,11 @@ def locking_pool_issues(model: Model) -> list[Issue]:
             return _keeps_waiting(model, graph.by_id[name], case)
 
         for name, servers in pooled.items():
-            keepers = [_keeper(graph, *each, keeps) for each in servers if name not in found]
+            keepers = [_keeper(graph, name, *each, keeps) for each in servers if name not in found]
             issue = _lock_issue(model, graph, name, [k for k in keepers if k], feeders, case)
             if issue is not None:
                 found[name] = issue
-    return sorted(found.values(), key=lambda issue: int(issue.path.split("/")[2]))
+    return sorted(found.values(), key=lambda issue: int(issue.place[1]))
 
 
 def _most_units(model: Model, graph: _Graph, block: Component, case: _Case) -> Fraction | None:
@@ -1484,21 +1525,46 @@ def _most_units(model: Model, graph: _Graph, block: Component, case: _Case) -> F
 
 
 def _enough(
+    model: Model,
+    graph: _Graph,
+    pool: str,
     keepers: Sequence[_Keeper],
-    held: Sequence[Fraction],
-    needed: Sequence[Fraction],
     feeders: Mapping[str, set[str]],
-) -> Fraction:
-    """How many units of a pool cannot all be kept: one more than its ``keepers`` have.
+    case: _Case,
+) -> Fraction | None:
+    """With how many units of ``pool`` an item that waits for some always finds them free: those
+    that its ``keepers`` can have, and the most that one item asks for anywhere, since those behind
+    it in the line wait too. ``None`` where one of these cannot be read.
 
-    Fewer do in a plain line, where one block alone feeds each block on the way. Items ask for a
-    unit in the order they move, and each that a keeper serves then moves on into a room, so the
-    servers waited for must fill up too: the units of the smallest of them count for the pool.
-    Where ways join, an item from another way can fill a room without that.
+    Fewer do in a plain line, where one block alone feeds each block on the way. Items ask for
+    units in the order they move, and each that a keeper serves then moves on into a room, so the
+    servers waited for must fill up too: the places of the smallest of them count for the pool,
+    each with what an item had before it came. Where ways join, an item from another way can
+    fill a room without that.
     """
+    at_work = [_most_units(model, graph, keeper.server, case) for keeper in keepers]
+    places = [_most_units(model, graph, keeper.after, case) for keeper in keepers]
+    each = [_units_taken(model, keeper.server, pool, case) for keeper in keepers]
+    users = [
+        block
+        for block in graph.by_id.values()
+        if block.type == "server" and pool in pool_units(block.settings)
+    ]
+    wanted = [_units_taken(model, user, pool, case) for user in users]
+    given = (at_work, places, each, wanted)
+    read = [[n for n in numbers if n is not None] for numbers in given]
+    if not keepers or any(len(a) < len(b) for a, b in zip(read, given, strict=True)):
+        return None
+    had = sum((n * units for n, units in zip(read[0], read[2], strict=True)), max(read[3]))
     ways = {block.id for keeper in keepers for block in keeper.way}
     is_line = all(len(feeders[name]) == 1 for name in ways)
-    return sum(held, Fraction(1)) - (min(needed) if is_line else 0)
+    # An item elsewhere that asks for several can be before them and wait for more than is free.
+    theirs = {block.id for keeper in keepers for block in (keeper.server, keeper.after)}
+    for user, units in zip(users, read[3], strict=True):
+        is_line = is_line and (units == 1 or user.id in theirs)
+    # One that waits for another pool too lets others take units before it.
+    is_line = is_line and all(len(pool_units(each.after.settings)) == 1 for each in keepers)
+    return had - (min(read[1]) * min(read[2]) if is_line else 0)
 
 
 def _lock_issue(
@@ -1510,12 +1576,10 @@ def _lock_issue(
     case: _Case,
 ) -> Issue | None:
     given = _most_units(model, graph, graph.by_id[pool], case)
-    held = [_most_units(model, graph, keeper.server, case) for keeper in keepers]
-    needed = [_most_units(model, graph, keeper.after, case) for keeper in keepers]
-    if not keepers or given is None or None in held or None in needed:
+
+    enough = _enough(model, graph, pool, keepers, feeders, case)
+    if given is None or enough is None:
         return None
-    known = [units for units in held if units is not None]
-    enough = _enough(keepers, known, [units for units in needed if units is not None], feeders)
     if not 1 <= given < enough:
         return None  # a pool without a unit at work is W201's and W206's
     index, server, after = keepers[0].index, keepers[0].server, _quote(keepers[0].after.id)
@@ -1525,7 +1589,9 @@ def _lock_issue(
         cure += ", its shifts too"
     return _issue(
         "W213",
-        ("components", index, "params", "pool"),
+        ("components", index, "params", "pool")
+        if server.settings.get("pool") == pool
+        else ("components", index, "params", "pools", pool),
         f"A finished item at {_quote(server.id)} keeps its unit of {_quote(pool)}, its 'pool', "
         f"until there is room at the next block, and {after}, which can be full, needs a unit of "
         f"the same pool: once {every} kept like this{case.text}, no item moves again.",

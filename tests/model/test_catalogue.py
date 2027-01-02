@@ -133,6 +133,11 @@ SETTINGS = [
     ("delay", "time", SettingKind.DISTRIBUTION, True),
     # Expressions on the item (#1168).
     ("server", "service_factor", SettingKind.ITEM_EXPRESSION, False),
+    ("server", "pools", SettingKind.OBJECT, False),
+    ("server", "keep", SettingKind.IDENTIFIER, False),
+    ("server", "give_back", SettingKind.IDENTIFIER, False),
+    ("server", "release_at_end", SettingKind.BOOLEAN, False),
+    ("delay", "give_back", SettingKind.IDENTIFIER, False),
     ("delay", "time_factor", SettingKind.ITEM_EXPRESSION, False),
     ("assign", "set", SettingKind.OBJECT, True),
     ("measure", "value", SettingKind.ITEM_EXPRESSION, False),

@@ -540,7 +540,7 @@
     "type": "server",
     "domain": "process",
     "engine": "simpy",
-    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate; with types, each type of item, told by an attribute, has its own service time, and a unit is set up when it goes from one type to another; with service_factor, an expression on the item multiplies its service time.",
+    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate; with types, each type of item, told by an attribute, has its own service time, and a unit is set up when it goes from one type to another; with service_factor, an expression on the item multiplies its service time; an item is served with a unit of pool, or with the units that pools gives for each; they go back when it moves on, with release_at_end when its service ends, and those of a pool in keep at a later block that has the pool in give_back.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -579,6 +579,39 @@
         "kind": "identifier",
         "required": false,
         "refers_to": ["resource_pool"]
+      },
+      {
+        "name": "pools",
+        "kind": "object",
+        "required": false,
+        "keys_refer_to": ["resource_pool"],
+        "keys_needed": true,
+        "values": {
+          "name": "units",
+          "kind": "number",
+          "required": true,
+          "integer": true,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "keep",
+        "kind": "identifier",
+        "required": false,
+        "many": true,
+        "refers_to": ["resource_pool"]
+      },
+      {
+        "name": "give_back",
+        "kind": "identifier",
+        "required": false,
+        "many": true,
+        "refers_to": ["resource_pool"]
+      },
+      {
+        "name": "release_at_end",
+        "kind": "boolean",
+        "required": false
       },
       {
         "name": "patience",
@@ -723,7 +756,7 @@
     "type": "delay",
     "domain": "process",
     "engine": "simpy",
-    "description": "Holds each item for the sampled time, with no queue and no capacity limit; with time_factor, an expression on the item multiplies the time.",
+    "description": "Holds each item for the sampled time, with no queue and no capacity limit; with time_factor, an expression on the item multiplies the time; with give_back, the item returns the shared units of those names that it kept.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -740,6 +773,13 @@
         "name": "time_factor",
         "kind": "item_expression",
         "required": false
+      },
+      {
+        "name": "give_back",
+        "kind": "identifier",
+        "required": false,
+        "many": true,
+        "refers_to": ["resource_pool"]
       }
     ],
     "metrics": [],

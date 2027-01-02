@@ -736,3 +736,30 @@ W501 /components/2/params/conditions/pay
 W501 /components/2/params/conditions/back
   service: No block gives the attribute 'size' that the 'conditions' of 'split' name, so every item reads it as 0.
   screen:  No block gives the attribute size that split looks at, so every item counts as 0. Add it to a source's Attributes or to an assign block, or correct its spelling.
+E123 /components/1/params/pools/bed
+  service: The pool 'bed' is both the 'pool' of 'till' and one of its 'pools', so how many of its units an item needs is not clear.
+  screen:  bed is both the Pool of till and among its Units of each pool. Clear the Pool, or remove it from the list.
+E121 /components/1/params/keep/0
+  service: 'till' lets an item keep its units of 'bed', and takes none of them.
+  screen:  till lets items keep bed, and takes none of its units. Add bed to its Units of each pool, or clear it under Keep after this step.
+W201 /components/7
+  service: The servers that use the pool 'bed' ('till') together need 3.6 of its units on average (each server's mean arrival rate times its mean service time, times its units for an item, added up), which is at least its 'capacity' of 2, so their queues will grow without limit.
+  screen:  More work comes to bed than it can do, so its queue grows without end. Raise its Capacity, shorten the Service times, or send it less work.
+W216 /components/1/params/pools/bed
+  service: An item at 'till' needs 9 units of 'bed', which has 2, so no item is ever served there.
+  screen:  An item at till needs 9 units of bed, which has fewer, so none is ever served there. Raise the Capacity of bed, or ask for fewer of its units.
+W216 /components/1/params/pools/bed
+  service: An item at 'till' needs 3 units of 'bed', of which at most 2 are at work at once, so no item is ever served there.
+  screen:  An item at till needs 3 units of bed, of which its shifts have 2 at most, so none is ever served there. Raise the Capacity of the shifts of bed, or ask for fewer of its units.
+W206 /components/8/params/shifts
+  service: The 'capacity' of 'bed' is 9, but the 'shifts' of schedule 'day' put at most 2 to work, so the rest never work.
+  screen:  The shifts of day never put every unit to work. Raise their capacity, or lower that of the block they are for.
+W215 /components/1/params/keep/0
+  service: Items keep their units of 'bed' after 'till', by its 'keep', and can reach 'exit' without giving them back; they then come back as the item leaves.
+  screen:  Items keep bed after till and can reach exit without giving it back: it comes free as they leave. At the last step that needs bed, tick it under Give back after this step.
+W215 /components/1/params/give_back/0
+  service: The 'give_back' of 'till' names 'bed', and no item that comes there keeps any.
+  screen:  till gives back bed, and no item that comes there keeps any. Tick bed under Keep after this step at an earlier server, or clear it here.
+W213 /components/1/params/keep/0
+  service: Items that keep units of 'bed' by the 'keep' of 'till' can wait for ever: items with units of 'bed' wait at 'till' for a place at 'till', and items with a place at 'till' wait at 'till' for units of 'bed'. Once all that is waited for is held like this, none of them moves again.
+  screen:  Items can stop for ever: each waits, at till, for what another keeps, and till is where they begin to keep bed. Take all the units at the first of these steps, or in the same order everywhere, or give them back before the step that waits.
