@@ -222,9 +222,17 @@ it("gives a limit the units of its metric", () => {
   expect(limitUnits("exit.throughput")).toContain("1/h");
   expect(limitUnits("till.wait.within_target")).toBeNull();
   expect(limitUnits("model.wip.mean")).toBeNull();
-  const all = Object.values(componentTypes).flatMap(({ metrics }) => metrics as string[]);
+  const all = Object.values(componentTypes)
+    .flatMap((type) => [
+      ...(type.metrics as string[]),
+      ...Object.values<string[]>(type.metrics_with),
+    ])
+    .flat();
   const timed = new Set(all.filter((name) => limitUnits(`x.${name}`)?.includes("min")));
-  expect([...timed].map((name) => name.split(".")[0])).toEqual(
-    expect.arrayContaining(["wait", "cycle_time"]),
+  // Every statistic of a time, in seconds in the results (spec 2; the service's MEASURE_KINDS).
+  const spread = ["mean", "p50", "p90", "p95", "max"];
+  expect(timed).toEqual(
+    new Set(["wait", "cycle_time", "time"].flatMap((of) => spread.map((each) => `${of}.${each}`))),
   );
+  expect(all.filter((name) => limitUnits(`x.${name}`)?.includes("1/h"))).toContain("rate");
 });

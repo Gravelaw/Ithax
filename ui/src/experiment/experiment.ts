@@ -368,6 +368,9 @@ export function metricNames(model: Model, types: Record<string, ComponentType>):
       const isGiven = (component.params?.[setting] ?? null) !== null;
       if (isGiven) measures.push(metric);
     }
+    for (const [setting, metrics] of Object.entries(type?.metrics_with ?? {})) {
+      if ((component.params?.[setting] ?? null) !== null) measures.push(...metrics);
+    }
     const ofTypes = (type?.metrics_by_type ?? []).filter((metric) => measures.includes(metric));
     for (const name of itemTypes(component.params)) {
       measures.push(...ofTypes.map((metric) => `${name}.${metric}`));

@@ -12,7 +12,8 @@ connects each to the block that ``connect(port, target)`` names. A new block typ
 more subclass in ``BLOCK_TYPES``.
 
 Blocking (spec 2 "Blocking"): a server with ``queue_capacity`` and a full ``queue`` with
-``on_full`` ``block`` refuse an item; every other block always accepts. A block passes an
+``on_full`` ``block`` refuse an item, and so does a block that items only pass through when
+the block after it does (``_PassThrough``); every other block always accepts. A block passes an
 item on with ``send(item, target, then)``: when ``target`` accepts, it
 receives the item and ``then()`` runs at the same instant; otherwise the move waits in the
 target's ``blocked`` line, first in, first out, and runs as soon as the target calls
@@ -73,7 +74,7 @@ from ithax.engines.process.item_expressions import (
 )
 from ithax.engines.process.item_types import ItemType, ServerTypes, TypeResults, Unit
 from ithax.engines.process.samplers import sampler_from_json
-from ithax.engines.process.statistics import Tally, TimeWeighted, Window
+from ithax.engines.process.statistics import Tally, TimeWeighted, Values, Window
 from ithax.model.exact import reported
 
 __all__ = [
@@ -109,12 +110,23 @@ class Item:
     """One unit moving through the model: when it was created, when it arrived at the block
     now holding it, and, for a batch, the units it holds in the order the batch collected
     them (empty for a single item). A batch's ``created`` is its first unit's, and so are
-    its ``attributes`` (#358), the numbers a source drew for the item, by name."""
+    its ``attributes`` (#358), the numbers a source drew for the item, by name, and what it has
+    ``passed``: when it last came to each ``measure``, by id (#1172)."""
 
     created: float
     arrived: float
     contents: tuple[Item, ...] = ()
     attributes: dict[str, float] = field(default_factory=dict)
+    passed: dict[str, float] = field(default_factory=dict)
+
+    def singles(self) -> Iterator[Item]:
+        """The single items the unit is, at any depth of batches."""
+        pending = [self]
+        while pending:  # bound: the units a batch holds
+            unit = pending.pop()
+            pending += unit.contents
+            if not unit.contents:
+                yield unit
 
     def count(self) -> int:
         """The number of items the unit is: 1 for a single item, the items of every unit
@@ -1381,12 +1393,68 @@ class Delay(Block):
         done.callbacks.append(lambda _event: self.send(item, self.target("out"), _nothing))
 
 
-class Assign(Block):
+class _PassThrough(Block):
+    """A block that items only pass through, such as an ``assign``: it has room when the block
+    after it has, so that putting one on a connection changes no wait and no route (#1172).
+
+    ``bind`` finds the ``beyond``: the first block after it of another kind. An item that this
+    block takes is handed on at once, so ``accepts`` is read against what ``beyond`` holds, and
+    the moves it refuses wait in ``beyond``'s own ``blocked`` line. Where such blocks lead round
+    to each other there is none, and an item goes round until the run is stopped ("Zero-time
+    loops")."""
+
+    outputs = ("out",)
+    beyond: Block | None = None
+    #: This block and those of its kind that follow, as far as ``beyond``.
+    passing: tuple[_PassThrough, ...] = ()
+
+    def bind(self, blocks: Mapping[str, Block]) -> None:
+        passing: dict[_PassThrough, None] = {}
+        target: Block = self
+        while isinstance(target, _PassThrough):  # bound: the blocks of a model
+            if target in passing:
+                return
+            passing[target] = None
+            target = target.target("out")
+        self.beyond, self.passing = target, tuple(passing)
+        self.blocked = target.blocked
+
+    @property
+    def coming(self) -> int:
+        """Those on their way to ``beyond``, whichever way they come."""
+        return self._coming if self.beyond is None else self.beyond.coming
+
+    @coming.setter
+    def coming(self, items: int) -> None:
+        if self.beyond is None:
+            self._coming = items
+        else:
+            self.beyond.coming = items
+
+    def accepts(self) -> bool:
+        return self.beyond is None or self.beyond.accepts()
+
+    def waiting_items(self) -> int:
+        return 0 if self.beyond is None else self.beyond.waiting_items()
+
+    def receive(self, item: Item) -> None:
+        if self.beyond is None:
+            self.note(item)
+            self.send(item, self.target("out"), _nothing)
+            return
+        for block in self.passing:
+            block.note(item)
+        self.beyond.receive(item)
+
+    def note(self, item: Item) -> None:
+        """What the block does to an item that passes."""
+        raise NotImplementedError
+
+
+class Assign(_PassThrough):
     """Gives each item attributes calculated from those it has, in the order written, so that
     one can use those before it (spec 2 "Item expressions"; #1168); it takes no time. Each item
     of a batch is given its own; the batch reads its first item's, which it shares."""
-
-    outputs = ("out",)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.given = [
@@ -1394,19 +1462,49 @@ class Assign(Block):
             for name, written in settings["set"].items()
         ]
 
-    def receive(self, item: Item) -> None:
-        pending = [item]
-        while pending:  # bound: the items a batch holds
-            unit = pending.pop()
-            pending += unit.contents
-            if not unit.contents:
-                for name, value in self.given:
-                    unit.attributes[name] = value(unit.attributes)
-        self.send(item, self.target("out"), _nothing, counted=True)
+    def note(self, item: Item) -> None:
+        for unit in item.singles():
+            for name, value in self.given:
+                unit.attributes[name] = value(unit.attributes)
 
-    def held_back(self) -> int:
-        """None: an item that the next block refuses waits in that block's ``blocked`` line."""
-        return 0
+
+class Measure(_PassThrough):
+    """Counts the units that pass and measures each (spec 2 "Measures"; #1172): an expression
+    on it, and the time since it last came to the ``measure`` that ``since`` names, which may be
+    this one. A unit that never came there has no such time. It takes no time, and a batch is
+    measured once, by its first item."""
+
+    def configure(self, settings: Mapping[str, Any]) -> None:
+        self.count = 0
+        self.value: Callable[[Mapping[str, float]], float] | None = None
+        if "value" in settings:
+            self.value = calculation_from_json(self.id, ("value",), settings["value"])
+        self.values = Values()
+        self.since: str | None = settings.get("since")
+        self.times = Tally(self.context.window.reached(settings.get("time_target")))
+
+    def note(self, item: Item) -> None:
+        now = self.now
+        value = None if self.value is None else self.value(item.attributes)
+        if self.context.window.observes(now):
+            self.count += 1
+            if value is not None:
+                self.values.observe(value)
+            if self.since in item.passed:
+                self.times.observe(now - item.passed[self.since])
+        for unit in item.singles():
+            unit.passed[self.id] = now
+
+    def metrics(self) -> dict[str, float]:
+        metrics = {
+            "passed": float(self.count),
+            "rate": self.count / self.context.window.period,
+        }
+        if self.value is not None:
+            metrics |= self.values.metrics("value")
+        if self.since is not None:
+            metrics |= self.times.metrics("time")
+        return metrics
 
 
 #: The disciplines of spec 2 "Discipline".
@@ -1499,19 +1597,18 @@ class Branch(Block):
         return min(self.routes, key=self._load)
 
     def _load(self, route: str) -> tuple[float, int]:
-        """The ``load`` of the first block on ``route`` that is no ``queue`` or ``assign``, with
-        every item
-        on its way there: in the queues before it, refused by a full one, or sent at this
-        instant and not yet there."""
+        """The ``load`` of the first block on ``route`` that is no ``queue`` and that items do
+        not only pass through, with every item on its way there: in the queues before it,
+        refused by a full one, or sent at this instant and not yet there."""
         target = self.target(route)
-        ahead = target.coming + len(target.blocked)
+        ahead = 0
         passed: set[str] = set()
-        while isinstance(target, Queue | Assign) and target.id not in passed:
+        while isinstance(target, Queue | _PassThrough) and target.id not in passed:
             passed.add(target.id)
-            ahead += target.held_back()
+            if isinstance(target, Queue):  # a block passed through has ``beyond``'s counts
+                ahead += target.coming + len(target.blocked) + target.held_back()
             target = target.target("out")
-            ahead += target.coming + len(target.blocked)
-        return target.load(ahead)
+        return target.load(ahead + target.coming + len(target.blocked))
 
 
 class Queue(Block):
@@ -1731,6 +1828,7 @@ class Assemble(Block):
             arrived=self.now,
             contents=tuple(parts),
             attributes=parts[0].attributes,
+            passed=parts[0].passed,
         )
         self.send(made, self.target("out"), _nothing)
 
@@ -1777,6 +1875,7 @@ class Batch(Block):
             arrived=self.now,
             contents=parts,
             attributes=parts[0].attributes,
+            passed=parts[0].passed,
         )
 
         def moved() -> None:
@@ -2270,6 +2369,7 @@ BLOCK_TYPES: Mapping[str, type[Block]] = MappingProxyType(
         "server": Server,
         "delay": Delay,
         "assign": Assign,
+        "measure": Measure,
         "branch": Branch,
         "queue": Queue,
         "batch": Batch,

@@ -213,3 +213,42 @@ class Tally:
             if rank < passed:
                 return min(self._largest, math.exp((place - 0.5) * _WIDTH))
         return self._largest
+
+
+class Values:
+    """Observed numbers of either sign: their mean, smallest, largest and sum. The sum is kept
+    exactly, as a whole number of the smallest floats, and rounded once: values that cancel, or
+    whose sum no float holds, have their true mean (#460)."""
+
+    #: A float is a whole number of 2**-1074.
+    _SCALE = 1074
+
+    def __init__(self) -> None:
+        self._count = 0
+        self._total = 0
+        self._least, self._most = math.inf, -math.inf
+
+    def observe(self, value: float) -> None:
+        """Adds one observation."""
+        self._count += 1
+        numerator, denominator = value.as_integer_ratio()  # the denominator is a power of 2
+        self._total += numerator << (self._SCALE + 1 - denominator.bit_length())
+        self._least, self._most = min(self._least, value), max(self._most, value)
+
+    def metrics(self, name: str) -> dict[str, float]:
+        """``<name>.mean``, ``.min`` and ``.max``, NaN when there are no observations, and
+        ``.total``, NaN when it is beyond the largest float."""
+        if not self._count:
+            return {f"{name}.{key}": math.nan for key in ("mean", "min", "max")} | {
+                f"{name}.total": 0.0
+            }
+        try:
+            total = self._total / (1 << self._SCALE)
+        except OverflowError:
+            total = math.nan
+        return {
+            f"{name}.mean": self._total / (self._count << self._SCALE),
+            f"{name}.min": self._least,
+            f"{name}.max": self._most,
+            f"{name}.total": total,
+        }

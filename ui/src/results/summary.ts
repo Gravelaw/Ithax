@@ -193,7 +193,7 @@ export function likesOf(summary: Summary): Map<string, number> {
 /** What has one unit: a wait's or a time in the system's average with its percentiles and longest,
  * by the average's name; any other measure alone. */
 export function familyOf(metric: string): string {
-  return metric.replace(/\.(wait|cycle_time)\.(p50|p90|p95|max)$/, ".$1.mean");
+  return metric.replace(/\.(wait|cycle_time|time)\.(p50|p90|p95|max)$/, ".$1.mean");
 }
 
 /** For each `familyOf`, a size in the largest unit that any of its averages reaches and in which

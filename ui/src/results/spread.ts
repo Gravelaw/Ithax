@@ -15,7 +15,11 @@ export const SPREAD = [
   { key: "within_target", title: "Within the target" },
 ] as const;
 
-const WHAT = { wait: "wait", cycle_time: "time in the system" } as const;
+const WHAT = {
+  wait: "wait",
+  cycle_time: "time in the system",
+  time: "time between the two places",
+} as const;
 
 type Column = (typeof SPREAD)[number];
 
@@ -43,7 +47,7 @@ export function spreadOf(
   for (const scenario of scenarios) {
     const metrics = new Map(scenario.metrics);
     for (const name of metrics.keys()) {
-      const [, block, measure] = /^(.+)\.(wait|cycle_time)\.p50$/.exec(name) ?? [];
+      const [, block, measure] = /^(.+)\.(wait|cycle_time|time)\.p50$/.exec(name) ?? [];
       if (block === undefined || measure === undefined) continue;
       const cells = columns.map(({ key }) => {
         const each = `${block}.${measure}.${key}`;

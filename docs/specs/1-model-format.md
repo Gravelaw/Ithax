@@ -222,6 +222,7 @@ Format 0.23 adds `wait_target` on a server and a queue and `time_target` on a si
 It also adds the component type `opening_hours` (#823, spec 2 "Opening hours").
 It also adds `types` on a server and a sink (#1164, spec 2 "Item types").
 It also adds expressions on items (#1168, spec 2 "Item expressions"): the component type `assign`, a server's `service_factor`, a delay's `time_factor`, and a branch's `rule` `condition` with its `conditions`.
+It also adds the component type `measure` (#1172, spec 2 "Measures").
 It also adds the domain `routing` (#627, `domains/routing.md`); that domain in a file of an older minor is E100 at `domain`.
 Format 0.22 adds a stock's `can_be_negative` (#818, spec 5 "System dynamics"), true or false (E123 otherwise).
 Format 0.21 adds a failure's `crew`, the word `moves` or `stays`, and `stop_at_failed`, a whole number of at least 1 (#809, spec 2 "Failure"; E123 otherwise).
@@ -531,8 +532,8 @@ Objectives and constraints refer to metrics by these names:
 ```
 
 An objective's `sense` is `minimize` or `maximize`.
-A constraint's `op` is `<=` or `>=` (an equality on a simulated mean is never met exactly), and its `value` is a plain number, or a time quantity for a metric measured in time (a statistic of `wait` or `cycle_time` but `within_target`).
-A rate (`throughput`, `orders`, `discarded`, `reneged`: spec 2 defines each as a count divided by the period) is a rate quantity, from format 0.3 (#77): 30 items per hour is `"30 1/h"`; or a plain number of items per second, the SI unit in which results store it, as before 0.3: 30 items per hour is `0.008333`.
+A constraint's `op` is `<=` or `>=` (an equality on a simulated mean is never met exactly), and its `value` is a plain number, or a time quantity for a metric measured in time (a statistic of `wait`, `cycle_time` or `time` but `within_target`).
+A rate (`throughput`, `rate`, `orders`, `discarded`, `reneged`: spec 2 defines each as a count divided by the period) is a rate quantity, from format 0.3 (#77): 30 items per hour is `"30 1/h"`; or a plain number of items per second, the SI unit in which results store it, as before 0.3: 30 items per hour is `0.008333`.
 A `value` of the wrong kind for its metric is E123.
 A metric name is `<component id>.<measure>[.<statistic>]` exactly as spec 2 lists it for the component's type, or `model.wip.mean`, `model.wip.start` or `model.wip.end`; `till.wait` without `.mean` is not one.
 Metrics whose names are defined in spec 2 "Statistic definitions" are the only ones objectives and constraints may name; naming any other is E174.
@@ -566,7 +567,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E112 | meaning | Reserved identifier used (`model` or `optimizer` as a component id, `default` as a scenario id; in `system_dynamics` also `time` and the expression functions `min`, `max`, `exp`, `ln`, `abs` and `if_then_else`, spec 5) |
 | E120 | meaning | Unknown component type |
 | E121 | meaning | Unknown setting for this component type (an unknown key inside `params`, or inside an object setting such as a shift); also a key of a branch's `weights`, `matches` or `conditions` (#1168) that is not one of its `routes`, or of a `setup_after` that is not another of the `types` (#1164) |
-| E122 | meaning | Required setting missing (also a required key of an object setting); also a route of a branch with `weights` that has no weight, and one before the last with no condition under the rule `condition` (#1168) |
+| E122 | meaning | Required setting missing (also a required key of an object setting); also a route of a branch with `weights` that has no weight, and one before the last with no condition under the rule `condition` (#1168); and the `since` of a `measure` that has a `time_target` (#1172) |
 | E123 | meaning | Setting has a quantity where a number is expected, or the reverse; also any value that is not of the kind its place takes: a non-whole number where a whole number is expected, a word outside its list (a parameter's or variable's `type`, `sense`, `op`, `discipline`, `on_full`, `rule`), a setting that should be text, an array or an object and is not, a number or time below the smallest value its setting takes (spec 2 "Ranges"), a branch with no `routes`, an `assign` with nothing in `set`, a parameter whose value no float holds in an expression on an item (#1168), `weights` that are all zero (`matches` may be, #358), a plain number in a `process` component's settings beyond the largest float, about 1.8e308, for some value of a parameter (a `capacity`, a weight, a match, a field of a dimensionless distribution; the engine computes with floats, reviews of PR #402), a shift that does not end after it starts or ends after `period`, the `shift` of a pool's `absenteeism` when a schedule or opening hours target the pool (#782), an `optimization` variable whose `lower` is above its `upper` (at its `lower`; #81), a `solver` `time_limit` not above zero or a `mip_gap` outside 0 to 1 (#347), or a constraint `value` of the wrong kind for its metric; also, in an indexed optimization model, a term's coefficient that, added to the other coefficients of the same expanded variable, gives a number too large for a float (a whole number beyond about 1.8e308 plus a float), at that term's `coefficient` (review of PR #53) |
 | E124 | meaning | Setting names an unknown component or one of the wrong type (`pool`, `target`, an entry of `targets`), also as a key of an object setting keyed by components (`distance_to`) |
 | E125 | meaning | A source, server or pool is the target of more than one `schedule` or `opening_hours`, or named twice in the `targets` of one `opening_hours` (#823), or a server is the target of more than one `failure` |
@@ -898,7 +899,7 @@ How the `remote` target runs a run (M22, #433; `docs/decisions/2026-12-06-remote
 #### Tables for the `process` domain
 
 - `replications`: columns `scenario` (string), `replication` (int: the replication's number in its stream key, from 0, or from `search.replications` in a search's confirmation, #79), `metric` (string), `value` (float64), `unit` (string: SI symbol or `1`).
-  The unit is `s` for a time (a statistic of `wait` or `cycle_time` but `within_target`), `1/s` for a rate (`throughput`, `orders`, `discarded`, `reneged`; see "Metric names") and `1` for counts, fractions and numbers of items.
+  The unit is `s` for a time (a statistic of `wait`, `cycle_time` or `time` but `within_target`), `1/s` for a rate (`throughput`, `rate`, `orders`, `discarded`, `reneged`; see "Metric names") and `1` for counts, fractions and numbers of items.
   Rows follow the experiment's scenario order, then replication, then the model's component order with each component's metrics in spec 2 order, and `model.wip.mean`, `model.wip.start` and `model.wip.end` last.
   A mean over no items (a `wait.mean` when no service started after warm-up, a `cycle_time.mean` when no item reached the sink after warm-up) is undefined: its row is written with `value` NaN, so every replication has the same rows.
   Proposed default (AKS-98), owner to confirm.

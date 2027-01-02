@@ -580,7 +580,7 @@ def test_a_setting_names_a_minor_the_reader_has() -> None:
     assert minors and all(3 < minor <= reader for minor in minors)
 
 
-#: The benchmarks of the later minors: #781, #782, #809, #819, #1164 and #1168.
+#: The benchmarks of the later minors: #781, #782, #809, #819, #1164, #1168 and #1172.
 LATER_MINORS = {
     "learning_curve": "0.19",
     "absenteeism": "0.20",
@@ -590,6 +590,7 @@ LATER_MINORS = {
     "opening_hours": "0.23",
     "item_expressions": "0.23",
     "item_types": "0.23",
+    "measures": "0.23",
     "setup_sequence": "0.23",
 }
 

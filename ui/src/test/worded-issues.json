@@ -5114,6 +5114,26 @@
     {
       "base": "process",
       "set": {
+        "/components/1/type": "measure",
+        "/components/1/params": {
+          "value": "size +"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E404",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/value",
+          "message": "In the 'value' setting of 'till', the expression 'size +' does not parse at character 7: expected a number, a name or '(' but found the end of the text.",
+          "hint": "Write numbers, the item's attributes and $parameters with + - * / ^ and parentheses, and the functions min, max, exp, ln, abs and if_then_else."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
         "/components/1/type": "assign",
         "/components/1/params": {
           "set": {}

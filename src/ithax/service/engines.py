@@ -116,6 +116,8 @@ def describe_component(
         "metrics": list(block.metrics),
         # The measure each of these settings adds when it is given (#819).
         "metrics_if": dict(block.metrics_if),
+        # The measures, where several, that each of these settings adds (#1172).
+        "metrics_with": {name: list(each) for name, each in block.metrics_with.items()},
         # The measures also reported for each of the component's item types (#1164).
         "metrics_by_type": list(block.metrics_by_type),
         **_written(block),

@@ -183,6 +183,7 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ["setup", "Set-up time"],
   ["setup_after", "Set-up time after another type"],
   ["set", "Attributes to calculate"],
+  ["since", "Time since the item passed"],
   ["service_factor", "Multiply service time by"],
   ["time_factor", "Multiply time by"],
 ]);

@@ -167,6 +167,9 @@ class BlockType:
     # The measure that each of these settings adds when it is given (spec 2 "Percentiles";
     # #819): a server's `wait_target` its `wait.within_target`.
     metrics_if: Mapping[str, str] = MappingProxyType({})
+    # The measures that each of these settings adds when it is given, where they are several
+    # (#1172): a `measure`'s `value` its mean, smallest, largest and total.
+    metrics_with: Mapping[str, tuple[str, ...]] = MappingProxyType({})
     # The measures also reported for each of the item types a `types` setting names, as
     # `<type>.<measure>` (spec 2 "Item types"; #1164), where the component reports them at all.
     metrics_by_type: tuple[str, ...] = ()
@@ -188,12 +191,19 @@ def item_types(settings: Mapping[str, object]) -> tuple[str, ...]:
 
 def component_metrics(block: BlockType, settings: Mapping[str, object]) -> tuple[str, ...]:
     """The metric names after ``<component id>.`` of a component of ``block`` with these
-    ``settings``: its type's, then those of ``metrics_if`` whose setting is given, then for
+    ``settings``: its type's, then those of ``metrics_if`` and ``metrics_with`` whose setting is
+    given, then for
     each entry of its ``metrics_from`` setting (a population's states) the entry with each
     stepped statistic (spec 5 "Statistic definitions"; #439); then, for each item type of its
     `types`, those of ``metrics_by_type`` (#1164)."""
     given = (at for name, at in block.metrics_if.items() if settings.get(name) is not None)
-    metrics: tuple[str, ...] = (*block.metrics, *given)
+    more = (
+        measure
+        for name, measures in block.metrics_with.items()
+        if settings.get(name) is not None
+        for measure in measures
+    )
+    metrics: tuple[str, ...] = (*block.metrics, *given, *more)
     typed = tuple(measure for measure in block.metrics_by_type if measure in metrics)
     metrics += tuple(f"{name}.{measure}" for name in item_types(settings) for measure in typed)
     entries = settings.get(block.metrics_from) if block.metrics_from else None
@@ -437,6 +447,9 @@ def _spread(name: str) -> tuple[str, ...]:
     return tuple(f"{name}.{statistic}" for statistic in ("mean", "p50", "p90", "p95", "max"))
 
 
+#: What a `measure` reports of its `value` (spec 2 "Measures"; #1172).
+_VALUES = ("value.mean", "value.min", "value.max", "value.total")
+
 _SERVER_METRICS = (
     *_spread("wait"),
     "utilization",
@@ -453,6 +466,10 @@ _SERVER_METRICS = (
     "state.off_shift",
     "state.idle",
 )
+
+#: The blocks that items only pass through: one has room when the block after it has, and a
+#: branch counts what waits there (spec 2 "Blocking", "Branch rules"; #1172).
+PASSED_THROUGH = frozenset({"assign", "measure"})
 
 PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
     {
@@ -538,6 +555,28 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 description=(
                     "Gives each item attributes, each calculated from its other attributes and the "
                     "parameters, in the order written, and passes it on at once."
+                ),
+                since="23",
+            ),
+            BlockType(
+                "measure",
+                inputs=("in",),
+                outputs=("out",),
+                outputs_from=None,
+                settings=(
+                    _item_expression("value"),
+                    SettingSpec(
+                        "since", SettingKind.IDENTIFIER, False, refers_to=("measure",), since="23"
+                    ),
+                    _time("time_target", required=False, above_zero=True, since="23"),
+                ),
+                metrics=("passed", "rate"),
+                metrics_if=MappingProxyType({"time_target": "time.within_target"}),
+                metrics_with=MappingProxyType({"value": _VALUES, "since": _spread("time")}),
+                description=(
+                    "Counts the items that pass, on their way; with value, reports the mean, "
+                    "smallest, largest and total of an expression on each item; with since, the "
+                    "time since the item last came to the measure it names."
                 ),
                 since="23",
             ),
@@ -1064,13 +1103,19 @@ class MeasureKind(Enum):
 # (format 0.3, #77) or a plain number of items per second (AKS-90).
 MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
     {
-        **dict.fromkeys((*_spread("wait"), *_spread("cycle_time")), MeasureKind.TIME),
+        **dict.fromkeys(
+            (*_spread("wait"), *_spread("cycle_time"), *_spread("time")), MeasureKind.TIME
+        ),
         "throughput": MeasureKind.RATE,
+        "rate": MeasureKind.RATE,
         "orders": MeasureKind.RATE,
         "discarded": MeasureKind.RATE,
         "reneged": MeasureKind.RATE,
         "wait.within_target": MeasureKind.NUMBER,
         "cycle_time.within_target": MeasureKind.NUMBER,
+        "time.within_target": MeasureKind.NUMBER,
+        **dict.fromkeys(_VALUES, MeasureKind.NUMBER),
+        "passed": MeasureKind.NUMBER,
         "utilization": MeasureKind.NUMBER,
         "availability": MeasureKind.NUMBER,
         "scheduled_fraction": MeasureKind.NUMBER,

@@ -22,7 +22,11 @@ import { hasOwn, own } from "./own";
 export type Category = "flow" | "work" | "resource" | "other";
 
 export const GROUPS: readonly { category: Category; label: string; types: readonly string[] }[] = [
-  { category: "flow", label: "Flow", types: ["source", "sink", "delay", "assign", "branch"] },
+  {
+    category: "flow",
+    label: "Flow",
+    types: ["source", "sink", "delay", "assign", "measure", "branch"],
+  },
   {
     category: "work",
     label: "Work",
@@ -648,6 +652,14 @@ export function typeName(type: string): string {
 export function typeLine(component: Component): string {
   const type = typeName(component.type);
   const params = component.params;
+  if (component.type === "measure") {
+    const { value, since } = params;
+    const measured = [
+      ...(value === undefined ? [] : [shown(value)]),
+      ...(since === undefined ? [] : [`time since ${shown(since)}`]),
+    ];
+    return [type, measured.join(", ") || "count"].join(" · ");
+  }
   if (component.type === "opening_hours") {
     const count = openedBy(component).length;
     return count === 0 ? type : `${type} · ${count} ${count === 1 ? "block" : "blocks"}`;

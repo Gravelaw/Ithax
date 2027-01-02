@@ -11,7 +11,7 @@ from ithax.model.loading import load_document
 
 
 def workshop(**given: Any) -> dict[str, Any]:
-    """Plates of a size go by it to a saw or a laser."""
+    """Plates of a size go by it to a saw or a laser; ``check`` is a measure, where given."""
     params: dict[str, dict[str, Any]] = {
         "plates": {
             "interarrival": {"dist": "constant", "value": "10 min"},
@@ -32,11 +32,14 @@ def workshop(**given: Any) -> dict[str, Any]:
         "exit": {},
     }
     for name, changed in given.items():
-        params[name] |= changed
+        params.setdefault(name, {}).update(changed)
     kinds = {"plates": "source", "measure": "assign", "split": "branch", "laser": "delay"}
-    kinds |= {"saw": "server", "exit": "sink"}
+    kinds |= {"saw": "server", "exit": "sink", "check": "measure"}
     links = ["plates.out measure.in", "measure.out split.in", "split.saw saw.in"]
-    links += ["split.laser laser.in", "saw.out exit.in", "laser.out exit.in"]
+    links += ["split.laser laser.in", "saw.out exit.in"]
+    links += (
+        ["laser.out check.in", "check.out exit.in"] if "check" in params else ["laser.out exit.in"]
+    )
     return {
         "format_version": "0.23",
         "meta": {"name": "Workshop"},
@@ -83,6 +86,9 @@ def test_every_place_loads_without_an_issue() -> None:
         ),
         ({"split": {"conditions": {"saw": None}}}, "E123", "2/params/conditions/saw", ""),
         ({"split": {"conditions": {"drill": "1 > 0"}}}, "E121", "2/params/conditions/drill", ""),
+        ({"check": {"time_target": "5 min"}}, "E122", "6/params/since", "measures no time"),
+        ({"check": {"since": "saw"}}, "E124", "6/params/since", ""),
+        ({"check": {"value": "weight"}}, "W501", "6/params/value", "'weight'"),
         ({"laser": {"time_factor": "lenght"}}, "W501", "4/params/time_factor", "'lenght'"),
         (
             {"split": {"conditions": {"saw": "area > 1 or weight > 2"}}},

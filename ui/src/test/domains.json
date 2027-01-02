@@ -8,6 +8,7 @@
       "server",
       "delay",
       "assign",
+      "measure",
       "branch",
       "queue",
       "batch",

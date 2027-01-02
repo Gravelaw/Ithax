@@ -56,6 +56,13 @@ describe("how far waits and times spread", () => {
     expect(rows.map(({ cells }) => cells.at(-1))).toEqual(["80% ± 2%", "–"]);
   });
 
+  it("has the time between two places that a block measures (issue 1172)", () => {
+    const metrics: Scenario["metrics"] = [["served.time.p50", seconds(270)]];
+    expect(spreads([{ id: "default", metrics }]).rows.map(({ what }) => what)).toEqual([
+      "served: time between the two places",
+    ]);
+  });
+
   it("is empty for a run from before the percentiles were kept", () => {
     const metrics: Scenario["metrics"] = [["till.wait.mean", seconds(270)]];
     expect(spreads([{ id: "default", metrics }]).rows).toEqual([]);

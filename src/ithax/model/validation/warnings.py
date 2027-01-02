@@ -16,6 +16,7 @@ from fractions import Fraction
 
 from ithax.model.catalogue import (
     DISTRIBUTIONS,
+    PASSED_THROUGH,
     PROCESS_TYPES,
     FieldKind,
 )
@@ -79,6 +80,17 @@ class _Graph:
     # The share of the time that an ``opening_hours`` is open, by its id and the case, which is
     # kept so that its ``id`` stays its own: every block it names has the same.
     open_shares: dict[tuple[str, int], tuple[_Case, Fraction | None]] = field(default_factory=dict)
+
+    def beyond(self, origin: str, port: str = "out") -> str | None:
+        """The block whose room an item at ``port`` of ``origin`` waits for: the one that the
+        port feeds, or behind the blocks that items only pass through (spec 2 "Blocking";
+        #1172). ``None`` where nothing is fed, or where such blocks lead round."""
+        target = self.feeds.get((origin, port))
+        for _ in self.nodes:
+            if target is None or self.by_id[target].type not in PASSED_THROUGH:
+                return target
+            target = self.feeds.get((target, "out"))
+        return None
 
 
 def _graph(model: Model) -> _Graph:
@@ -334,7 +346,7 @@ def _outputs(
     ports = component.output_ports
     settings = component.settings
     if component.type == "source":
-        fed = graph.feeds.get((component.id, "out"))
+        fed = graph.beyond(component.id)
         rate = _source_rate(model, graph, component, case)
         if (fed is not None and _admits_less(graph.by_id[fed])) or rate is None:
             return {"out": None}
@@ -1421,7 +1433,7 @@ def _keeper(
     a server of the same pool."""
     way: list[Component] = []
     for _ in range(_FARTHEST):
-        after = graph.feeds.get((way[-1].id if way else server.id, "out"))
+        after = graph.beyond(way[-1].id if way else server.id)
         if after is None or not keeps(after):
             return None
         way.append(graph.by_id[after])
@@ -1443,8 +1455,10 @@ def locking_pool_issues(model: Model) -> list[Issue]:
         if component.type == "server" and pool is not None and pool.type == "resource_pool":
             pooled.setdefault(pool.id, []).append((index, component))
     feeders: dict[str, set[str]] = {}
-    for (origin, _), destination in graph.feeds.items():
-        feeders.setdefault(destination, set()).add(origin)
+    for origin, port in graph.feeds:
+        room = graph.beyond(origin, port)
+        if room is not None and graph.by_id[origin].type not in PASSED_THROUGH:
+            feeders.setdefault(room, set()).add(origin)
     found: dict[str, Issue] = {}
     for case in _run_cases(model) if pooled else []:
 

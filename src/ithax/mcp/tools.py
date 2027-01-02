@@ -515,8 +515,9 @@ LIST_ENGINES = ToolSpec(
     example_result=(
         '[{"name": "highs", "domains": ["optimization"], "component_types": [], ...}, '
         '{"name": "simpy", "domains": ["process"], "component_types": ["source", "server", '
-        '"delay", "assign", "branch", "queue", "batch", "unbatch", "store", "resource_pool", '
-        '"schedule", "opening_hours", "failure", "sink"], "parallel_modes": ["replications"], ...}]'
+        '"delay", "assign", "measure", "branch", "queue", "batch", "unbatch", "store", '
+        '"resource_pool", "schedule", "opening_hours", "failure", "sink"], '
+        '"parallel_modes": ["replications"], ...}]'
     ),
     calls=_get("/v1/engines"),
 )

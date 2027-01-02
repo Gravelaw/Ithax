@@ -27,12 +27,13 @@ from ithax.model.units import Dimension, Quantity
 TIME = Dimension.TIME
 
 # Spec 2 "Block reference": the types, in table order; `assemble` since #354,
-# `assign` since #1168.
+# `assign` since #1168, `measure` since #1172.
 TYPES = [
     "source",
     "server",
     "delay",
     "assign",
+    "measure",
     "branch",
     "queue",
     "batch",
@@ -134,6 +135,9 @@ SETTINGS = [
     ("server", "service_factor", SettingKind.ITEM_EXPRESSION, False),
     ("delay", "time_factor", SettingKind.ITEM_EXPRESSION, False),
     ("assign", "set", SettingKind.OBJECT, True),
+    ("measure", "value", SettingKind.ITEM_EXPRESSION, False),
+    ("measure", "since", SettingKind.IDENTIFIER, False),
+    ("measure", "time_target", SettingKind.QUANTITY, False),
     ("branch", "conditions", SettingKind.OBJECT, False),
     ("branch", "routes", SettingKind.IDENTIFIER, True),
     ("branch", "rule", SettingKind.IDENTIFIER, True),
@@ -244,6 +248,7 @@ MINIMUMS = [
     ("server", "wait_target", 0, True),
     ("queue", "wait_target", 0, True),
     ("sink", "time_target", 0, True),
+    ("measure", "time_target", 0, True),
     ("queue", "capacity", 1, False),
     ("batch", "size", 1, False),
     ("batch", "timeout", 0, True),
@@ -413,7 +418,11 @@ def test_every_measure_has_a_kind() -> None:
     measures = {
         metric
         for block in PROCESS_TYPES.values()
-        for metric in (*block.metrics, *block.metrics_if.values())
+        for metric in (
+            *block.metrics,
+            *block.metrics_if.values(),
+            *(name for names in block.metrics_with.values() for name in names),
+        )
     }
     of_types = {name for block in PROCESS_TYPES.values() for name in block.metrics_by_type}
     assert of_types <= measures
@@ -425,8 +434,8 @@ def test_measure_kinds() -> None:
     # orders and discards are "divided by the period", so rates; the rest plain numbers.
     times = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.TIME}
     rates = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.RATE}
-    assert times == {*spread("wait"), *spread("cycle_time")}
-    assert rates == {"throughput", "orders", "discarded", "reneged"}
+    assert times == {*spread("wait"), *spread("cycle_time"), *spread("time")}
+    assert rates == {"throughput", "rate", "orders", "discarded", "reneged"}
 
 
 # --- distributions (spec 1 "Distributions") -----------------------------------------------

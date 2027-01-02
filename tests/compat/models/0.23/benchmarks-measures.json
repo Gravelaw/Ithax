@@ -1,0 +1,102 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Time between two places, benchmark",
+    "description": "Spec 2 benchmark measures (#1172): an M/M/1 queue, 0.5 a minute in and 1 a minute served, between two measures, after which each item walks for 10 min. The time between the measures is exponential with a mean of 2 min, which the time in the system does not show; the value measured is the square of a size uniform from 1 to 3."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "arrivals",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "2 min"
+        },
+        "attributes": {
+          "size": {
+            "dist": "uniform",
+            "min": 1,
+            "max": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "came",
+      "type": "measure",
+      "params": {}
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "exponential",
+          "mean": "1 min"
+        }
+      }
+    },
+    {
+      "id": "served",
+      "type": "measure",
+      "params": {
+        "since": "came",
+        "time_target": "4 min",
+        "value": "size ^ 2"
+      }
+    },
+    {
+      "id": "walk",
+      "type": "delay",
+      "params": {
+        "time": {
+          "dist": "constant",
+          "value": "10 min"
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "arrivals.out",
+      "to": "came.in"
+    },
+    {
+      "from": "came.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "served.in"
+    },
+    {
+      "from": "served.out",
+      "to": "walk.in"
+    },
+    {
+      "from": "walk.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1172
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
