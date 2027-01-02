@@ -76,6 +76,7 @@ ISSUE_825_ROUTES = {
 ISSUE_951_ROUTES = {("POST", "/v1/calculators/columns")}
 ISSUE_815_ROUTES = {("POST", "/v1/system/stop")}
 ISSUE_832_ROUTES = {("POST", "/v1/page-codes"), ("POST", "/v1/page-codes/take")}
+ISSUE_829_ROUTES = {("GET", "/v1/problem-report")}
 
 
 def test_the_app_has_the_aks_110_to_aks_113_aks_119_and_aks_138_routes_and_nothing_else(
@@ -98,6 +99,7 @@ def test_the_app_has_the_aks_110_to_aks_113_aks_119_and_aks_138_routes_and_nothi
         | ISSUE_951_ROUTES
         | ISSUE_832_ROUTES
         | ISSUE_815_ROUTES
+        | ISSUE_829_ROUTES
     )
 
 
@@ -111,6 +113,7 @@ def test_there_is_one_router_per_area() -> None:
         "/v1/settings",
         "/v1",
         "/v1/calculators",
+        "/v1",
         "/v1",
         "/v1/templates",
         "/v1/projects",

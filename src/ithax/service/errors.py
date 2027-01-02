@@ -1,7 +1,8 @@
 """Error bodies and the service's issue codes (spec 3 "Status codes and errors").
 
-Every error a client sees is ``{"error": {"code", "message"}, "issues": [...]}``, where
-``code`` is a spec 1 code and ``issues`` are spec 1 issue objects. Messages are written
+Every error a client sees is ``{"error": {"code", "message"}, "issues": [...], "request_id"}``,
+where ``code`` is a spec 1 code, ``issues`` are spec 1 issue objects and ``request_id`` is the id
+that the request's lines in the service's log carry (``ithax.service.logs``). Messages are written
 here, never copied from an exception (guide "Conventions", Errors). A route raises
 ``ServiceError``; FastAPI's request-validation errors, Starlette's 404 and 405 and any
 unexpected exception are turned into the same body by ``install_error_handlers``.
@@ -29,6 +30,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from ithax.model.issues import Issue, pointer
+from ithax.service.logs import request_id
 from ithax.strict_json import json_text
 
 __all__ = [
@@ -92,11 +94,13 @@ class ServiceError(Exception):
 
 
 def error_body(code: str, message: str, issues: Iterable[Issue] = ()) -> dict[str, Any]:
-    """Spec 3's error body."""
-    return {
+    """Spec 3's error body, with the id of the request that is being answered."""
+    body: dict[str, Any] = {
         "error": {"code": code, "message": message},
         "issues": [issue.as_dict() for issue in issues],
     }
+    answered = request_id.get()
+    return body if answered is None else body | {"request_id": answered}
 
 
 def error_response(

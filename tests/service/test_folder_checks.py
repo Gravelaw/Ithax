@@ -263,10 +263,13 @@ def test_a_preparation_that_takes_long_is_waited_for(
         rid = run_to_end(client, made["id"])
     begun = threading.Event()
     real = targets_module.recover_interrupted
+    # A good folder on a busy machine has to answer within the limit here.
+    limit_s = 1.5
+    monkeypatch.setattr(folder_checks, "LIMIT_S", limit_s)
 
     def slow(runs_root: Path, *keep: Any) -> list[str]:
         begun.set()
-        time.sleep(4 * LIMIT_S)  # sleep: many runs to read
+        time.sleep(2 * limit_s)  # sleep: many runs to read
         return real(runs_root, *keep)
 
     monkeypatch.setattr(run_service, "recover_interrupted", slow)

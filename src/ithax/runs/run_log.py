@@ -9,7 +9,10 @@ from pathlib import Path
 
 from ithax.runs.manifest import utc_text
 
-__all__ = ["RunLog"]
+__all__ = ["RUN_LOG_FILE", "RunLog"]
+
+#: A run's log, in its folder.
+RUN_LOG_FILE = "log.txt"
 
 
 class RunLog:
@@ -21,7 +24,7 @@ class RunLog:
     """
 
     def __init__(self, folder: Path) -> None:
-        self._path = folder / "log.txt"
+        self._path = folder / RUN_LOG_FILE
         self._lost = 0
         self._writing = threading.Lock()  # held for one write, and for the count with it
 

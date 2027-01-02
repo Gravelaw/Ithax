@@ -110,7 +110,7 @@ A run is a state of the project, not a place: the Run monitor is part of Results
    Columns that hold text are named with the first text in them, since no list takes them, and so are those with no value at all; a column with a decimal number in it names no groups (1.10 and 1.1 are one number).
    A control chart is drawn above its table, with its centre line and limits, and a mark of another shape on each point that signals (M36, #951).
    Nothing is stored: what was typed is kept until the screen is left.
-8. **Settings:** run targets, hardware tier, engine management, the service's idle timeout.
+8. **Settings:** run targets, hardware tier, engine management, the service's idle timeout, a problem report to save (#829).
    Help (`#/help`, the navigation rail showing Settings as current), reached from Settings, About, holds "Open source licences": every package and engine the product uses, with its licence and authors, generated from the package's licence list and the installed packages, so it cannot drift (#89; owner decisions B4, C7 and F4, 2026-11-13).
    Help also holds "Connect an assistant" (planned for M28; spec 4 "Connecting an assistant"), and every sentence of the interface that says "with an assistant" links to it.
 
@@ -333,6 +333,10 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
   A use reads the folder while it still holds the project's writes from the settling, so a save that fails meanwhile is never read half done.
   A save stopped at any step therefore reads as the old model and revision or the new ones, never a mix.
   A data import commits its file and `data/index.json` the same way.
+- **Log** (#829; `docs/decisions/2027-01-02-a-problem-report-is-one-text.md`, a reading).
+  What the service and uvicorn log goes to the standard error, which the launcher keeps in `service.log`, one line each: the time (ISO 8601 UTC to the millisecond), the level, the request's id in brackets (`-` for what no request asked for), the part of the service and the message, with a traceback below its line.
+  Each request and WebSocket has an id of eight hexadecimal digits, and an error body names it ("Status codes and errors").
+  The line that says where the service listens has its time too; the threads' tracebacks of a stop that hangs (Discovery) have none.
 - **Client header.** Requests may carry `X-Client: ui|mcp|script`, recorded in the run manifest.
   A request without it counts as `script`; any other value is 400 with E184, checked after the token and before any route runs (AKS-110, owner to confirm).
 - **First start.** The interface shows once what the tool does, that results are estimates to support judgement, and where the licence is.
@@ -407,6 +411,7 @@ The service rules, "Endpoints", "Model edits", "Status codes and errors", "Progr
 | `GET /v1/engines` |  | Installed adapters with their capabilities |
 | `GET /v1/engines/problems` |  | Array of E103 issues: each engine or domain extension left out, its package and why (#816, #604; not exposed as an MCP tool) |
 | `GET /v1/licences` |  | `{product, engines, python, packages, crates}`: every package and engine with its licence and authors (not exposed as an MCP tool) |
+| `GET /v1/problem-report` | `?run=` | `{name, text}`: what a user can send with a report of a problem, as one text (#829; not exposed as an MCP tool) |
 | `GET /v1/calculators` |  | Array of `{kind, title, summary, domain, inputs, citation, example, rows}`: the calculators, `inputs` a JSON Schema (#779), `rows` what a file's row is to its lists: `apart`, a row of each by itself, `together`, one row of all, or `periods`, one period of each (M36, #951) |
 | `POST /v1/calculators/{kind}` | `{inputs}` | `{kind, answer, citation, issues}`: the answer, or `null` with the issues (#779) |
 | `POST /v1/calculators/columns` | A CSV, Excel or Parquet file | `{name, sheet, sheets, records, first, rows, columns}`: the file's columns with their cells; nothing is kept (M36, #951) |
@@ -474,6 +479,16 @@ Notes on the rows:
   `rows` numbers the records as the file does, and `first` is the number of the row after the header, so that a row whose cells are all empty shows as a number passed over.
   `columns` holds each column as `{name, type, values, cut}`, `values` its cells in the order of the records, `null` for an empty one; a text is cut as a preview's is, and `cut` says that one of the column may be, so that its words name no groups.
   A file of more than 5,000 records, the most a calculator's list holds, or of more than 100,000 cells is 400 with E189 at `/file`.
+- `GET /v1/problem-report` (#829; the decision record under "Log"): `text` is what the file holds, and `name` what to call it (`ithax-problem-report-<time>.txt`).
+  It has the versions of Ithax and its engines with the first 12 digits of `code_sha256` (spec 1), the system (operating system, Python, processors, memory, and the browser by its `User-Agent`), the settings (of `remote` only whether a host is set), the end of `service.log` and, with `run`, that run's `manifest.json` and the end of its `log.txt`.
+  The end of a log is its last whole lines, 64 KiB at most; a last line longer than that is only said to be there, and a log that is a link is not followed.
+  When `service.log` is no longer than that, the end of `service.log.1`, the log before the last rotation, comes before it.
+  The manifest's part is 64 KiB at most too: a value longer than 4,000 characters, a key longer than 100 and a `host` longer than 255 are left out (all proposed).
+  The whole text then has these replaced by words in angle brackets: the access token, any other text shaped like one (an earlier start's token, a one-time code), the user's name and home folder and those in other home folders' paths, this computer's name, the remote host with its user, Python and folder, the host that the run was on with its user, any `user@host`, a host that one of `ssh`'s own messages names, and a path in a `.ssh` folder.
+  A host goes by its first label too, unless that is a number, as in an address.
+  Names that the user gave to projects, models and files stay, which the text says.
+  A run that is not there is 404 with E185.
+  Nothing is stored and nothing is sent.
 - `GET /v1/licences` (#89, owner to confirm): `product` is `{name, version, licence, source}` (Ithax, AGPL-3.0-only, its repository).
   `engines` lists the installed adapters by name as `{name, version, licence, distribution, authors}`, `licence` and `distribution` from their `Capabilities` (spec 1).
   `packages` lists, by name, the installed distributions that the package's licence list records and every run-time requirement of the installed `ithax` distribution, followed through theirs with the extras each asks for (mcp's `pyjwt[crypto]` brings cryptography), as `{name, version, licence, authors}`: the installed version, the licence the list records (or else the metadata's `License-Expression`, or "not given"), and the authors the metadata names without e-mail addresses (`Author`, else the names in `Author-email`, else `Maintainer`, else `Maintainer-email`; when none, or only a pointer such as "See AUTHORS.txt", the copyright holder its licence file names).
@@ -738,7 +753,7 @@ How edits are written and applied (AKS-111, owner to confirm):
 | 500 | The service failed; the details are in its log, never in the body (E187) |
 | 503 | The list of projects cannot be read now, or the service stops for another build of Ithax (#815); try again (E187) |
 
-Every error body is `{"error": {"code", "message"}, "issues": [...]}`, where issues use the spec 1 issue object.
+Every error body is `{"error": {"code", "message"}, "issues": [...], "request_id"}`, where issues use the spec 1 issue object and `request_id` is the id that the request's lines in `service.log` carry (#829).
 `error.code` is a spec 1 code (AKS-110, owner to confirm): E182 for 401, E183 for 403, E184 for a malformed request (body not JSON, a field missing, unknown or of the wrong kind, a bad `X-Client`), E185 for an unknown project, template, component type or path (404) or method (405), E186 for a project folder that cannot be used (400), E187 for 500 and 503, and the codes the rows above name: E180 at `/edits/<n>` and the E100 or E101 issues of a `PUT` are listed in `issues`, and a 409 with E181 has none (AKS-111, owner to confirm); E188 for a 409 of the run endpoints, and for a 422 the first error's code (E172 for a target), its issues listed (AKS-112, owner to confirm); E189 for a data file or column that cannot be used, its `issues` one issue whose `path` is `/file` or `/column` (AKS-113, owner to confirm).
 A refused upload that names a workbook's worksheets, E184 at `/sheet` for a worksheet the workbook lacks or E189 at `/file` for a workbook of more than one whose worksheet cannot be read, adds `sheets` (the data notes); no other refusal has it.
 For E184 `issues` holds one issue per problem, its `path` a JSON Pointer into the request body as E180's `/edits/<n>` is; otherwise `issues` is empty unless the row says it lists them.
@@ -1367,7 +1382,8 @@ The rules of "Canvas behaviour", Save, hold for every request that changes somet
   Hardware shows what `GET /v1/system` detected and the tier this start uses, with the stored `tier` or "detect again at the next start" (`null`).
   Engines lists `GET /v1/engines`, and below it, when an engine or domain extension is left out, each issue of `GET /v1/engines/problems` (#816).
   About names the build that runs: its version, and the first seven digits of its commit or that it is run from its source (#815).
-  It links to Help, "Open source licences" (#89), which reads `GET /v1/licences` and the interface's `third-party.json` when it opens and shows tables of the engines, the Python, the libraries built into it, the Python packages, the desktop shell's crates (or where they are listed, when the service has none) and the interface packages, each with its version, licence and, where known, authors; a refused or failed read shows its problem and the other table still shows.
+  About names the engines with their versions, and under it "Save a problem report" (#829) shows the text of `GET /v1/problem-report`, in which the user may add a run of a project, and "Save the file" writes that text as it is shown; it is loaded when first asked for.
+  About links to Help, "Open source licences" (#89), which reads `GET /v1/licences` and the interface's `third-party.json` when it opens and shows tables of the engines, the Python, the libraries built into it, the Python packages, the desktop shell's crates (or where they are listed, when the service has none) and the interface packages, each with its version, licence and, where known, authors; a refused or failed read shows its problem and the other table still shows.
   The idle timeout is a field under Service, "Stop when idle for", entered in minutes, hours or days with a "Never" box that writes 0, and its range in words, "From 1 minute to 7 days, or never" (M11, AKS-141; #87, owner decision D8; `docs/design/wireframes/07-settings.svg`).
   The time limit is entered in seconds, minutes or hours and the memory limit in MB or GB, each shown in the largest unit that shows it whole; the service keeps seconds and bytes (#96).
   The tier, the three run settings and the idle timeout say they take effect at the next start of the service, the thresholds at the next results opened (with the service's W220 issues shown), the preferences at once.

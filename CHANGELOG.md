@@ -112,6 +112,9 @@ Python package (owner decision F7, 2026-11-13).
   (#782).
 - **Tidy**, beside "Fit", puts the drawing in order from left to right in one undo step. A model
   without places is laid out the same way, and the templates open as they were arranged (#817).
+- Settings can save a problem report: one text file with the versions, the settings, the end of the
+  log and, if you choose one, a run. You read it first, it leaves out names and access codes, and it
+  is sent nowhere. Each line of the log now has its time (#829).
 
 ### Changed
 

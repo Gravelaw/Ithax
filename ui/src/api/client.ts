@@ -38,6 +38,7 @@ import type {
   Model,
   ModelBody,
   ModelWriteBody,
+  ProblemReport,
   Project,
   ProjectEvent,
   ReadAs,
@@ -516,6 +517,13 @@ export class ApiClient {
   /** `GET /v1/licences`: every package and engine the service runs on (issue 89). */
   getLicences(): Promise<ApiResult<Licences>> {
     return this.request("GET", "/v1/licences");
+  }
+
+  /** What a user can send with a report of a problem, with one run when `rid` names it (issue
+   * 829). Nothing is stored or sent. */
+  getProblemReport(rid: string | null): Promise<ApiResult<ProblemReport>> {
+    const query = rid === null ? "" : `?run=${encodeURIComponent(rid)}`;
+    return this.request("GET", `/v1/problem-report${query}`);
   }
 
   /** The interface's own npm packages, which its build lists in `third-party.json`. */

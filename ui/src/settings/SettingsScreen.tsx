@@ -31,6 +31,7 @@ import type {
 import { readNumber } from "../canvas/model";
 import { RECOMMENDED_UNDO_STEPS } from "../canvas/useSession";
 import { Dialog } from "../components/Dialog";
+import { LoadedWhenShown, partOf } from "../components/LoadedWhenShown";
 import { Presence } from "../components/Presence";
 import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { usePendingRequest } from "../components/usePendingRequest";
@@ -40,6 +41,11 @@ import { RemoteHost } from "./RemoteHost";
 import { useSettings } from "./SettingsContext";
 import "../results/results.css";
 import { BYTES, IDLE_MINUTES, LIMIT_SECONDS, UnitField } from "./UnitField";
+
+/** What a problem report holds, loaded when it is asked for. */
+const REPORT = partOf<{ client: ApiClient }>(() =>
+  import("./ProblemReport").then(({ ProblemReport }) => ProblemReport),
+);
 
 /** Said when a change is tried while a write awaits its answer: it is not sent. */
 export const LAYOUT_RESET = "Every pane is back to its standard size.";
@@ -105,6 +111,7 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
   const [engines, setEngines] = useState<ApiResult<Engine[]> | null>(null);
   const [problems, setProblems] = useState<ApiResult<Issue[]> | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
     let open = true;
@@ -499,6 +506,30 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
           <a href="#/help">Open source licences</a>: every package and engine, with its licence and
           authors.
         </p>
+        {engines?.kind === "ok" ? (
+          <p>Engines: {engines.data.map(({ name, version }) => `${name} ${version}`).join(", ")}</p>
+        ) : null}
+
+        <h2 className="heading">Something went wrong?</h2>
+        <p>
+          A problem report is one text file about this copy of Ithax and, if you choose one, a run.
+          You read it before you save it, and Ithax sends it nowhere.
+        </p>
+        <div>
+          <button
+            type="button"
+            className="secondary"
+            aria-expanded={reporting}
+            onClick={() => setReporting(!reporting)}
+          >
+            Save a problem report
+          </button>
+        </div>
+        {reporting ? (
+          <LoadedWhenShown part={REPORT} props={{ client }}>
+            <p role="status">Making the report…</p>
+          </LoadedWhenShown>
+        ) : null}
       </div>
       <Presence>
         {restoring ? (
