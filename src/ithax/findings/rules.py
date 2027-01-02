@@ -105,6 +105,7 @@ from ithax.model.model import (
     ParameterValue,
     TableRef,
 )
+from ithax.model.pools import pool_units
 from ithax.model.units import Quantity
 from ithax.model.validation import load_issues, meaning_pass, ran_case, unsure_servers
 from ithax.model.zero import goal_noise, noise_among
@@ -285,7 +286,7 @@ def _scheduled(model: Model) -> set[str]:
         component.id
         for component in model.components
         if component.type == "server"
-        and (component.id in targets or component.settings.get("pool") in targets)
+        and (component.id in targets or not targets.isdisjoint(pool_units(component.settings)))
     }
 
 
@@ -506,7 +507,7 @@ def _part_of(component: str | None, model: Model) -> list[Component]:
         joined[ends[0]].add(ends[1])
         joined[ends[1]].add(ends[0])
     left = [
-        item.id for item in model.components if component in (item.id, item.settings.get("pool"))
+        item.id for item in model.components if component in (item.id, *pool_units(item.settings))
     ]
     found: set[str] = set()
     while left:  # bound: each block is added once
@@ -615,7 +616,7 @@ def _guessed(component: str | None, model: Model, unsure: set[str]) -> bool:
     for link in model.connections:
         before[link.destination.component].add(link.origin.component)
     left = [
-        item.id for item in model.components if component in (item.id, item.settings.get("pool"))
+        item.id for item in model.components if component in (item.id, *pool_units(item.settings))
     ]
     found: set[str] = set()
     while left:  # bound: each block is added once
@@ -867,7 +868,7 @@ def _pool_use(
             users = [
                 item.id
                 for item in model.components
-                if item.type == "server" and item.settings.get("pool") == pool
+                if item.type == "server" and pool in pool_units(item.settings)
             ]
             text = f"{pool} is busy {percent(utilization)} {_of_the_time(pool, varying)}"
             verb = "waits" if len(users) == 1 else "wait"  # one server waits (#425)

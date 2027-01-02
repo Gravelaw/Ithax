@@ -22,6 +22,7 @@ from ithax.model.model import Model
 from ithax.model.validation.experiments import experiment_issues, metric_issues
 from ithax.model.validation.item_expressions import item_expression_issues
 from ithax.model.validation.item_types import item_type_issues
+from ithax.model.validation.kept_units import kept_unit_issues, pool_issues
 from ithax.model.validation.program import (
     bound_issues,
     coefficient_issues,
@@ -175,6 +176,8 @@ PASSES: tuple[Pass, ...] = (
     _row(unreachable_issues, _NO_BLOCKS + "; W200 walks connections"),
     _row(load_issues, _NO_BLOCKS + "; W201 reads servers and pools"),
     _row(locking_pool_issues, _NO_BLOCKS + "; W213 reads servers and pools"),
+    _row(pool_issues, _NO_BLOCKS + "; the pools of a server"),
+    _row(kept_unit_issues, _NO_BLOCKS + "; W213, W215 and W216 read servers and pools"),
     _row(run_length_issues, _NO_BLOCKS + "; W214 reads schedules and sources"),
     _row(clipping_issues, _NO_DISTRIBUTIONS + "; W202"),
     _row(failure_capacity_issues, _NO_BLOCKS + "; W203 reads failures"),

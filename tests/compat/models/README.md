@@ -75,3 +75,6 @@ On 2027-01-02 (M24a, #1168) it gained `0.23/benchmarks-item_expressions.json`, a
 
 On 2027-01-02 (M24a, #1172) it gained `0.23/benchmarks-measures.json`, a benchmark with 0.23's
 addition of the block `measure`.
+
+On 2027-01-02 (M24a, #924) it gained `0.23/benchmarks-shared_units.json`, a benchmark with 0.23's
+additions for several pools: `pools`, `keep` and `give_back` on a server.

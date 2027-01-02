@@ -55,7 +55,7 @@ import heapq
 import itertools
 import math
 from collections import deque
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
@@ -76,6 +76,7 @@ from ithax.engines.process.item_types import ItemType, ServerTypes, TypeResults,
 from ithax.engines.process.samplers import sampler_from_json
 from ithax.engines.process.statistics import Tally, TimeWeighted, Values, Window
 from ithax.model.exact import reported
+from ithax.model.pools import pool_units
 
 __all__ = [
     "BLOCK_TYPES",
@@ -111,13 +112,15 @@ class Item:
     now holding it, and, for a batch, the units it holds in the order the batch collected
     them (empty for a single item). A batch's ``created`` is its first unit's, and so are
     its ``attributes`` (#358), the numbers a source drew for the item, by name, and what it has
-    ``passed``: when it last came to each ``measure``, by id (#1172)."""
+    ``passed``: when it last came to each ``measure``, by id (#1172). A single item has the pool
+    units it has ``kept`` from a step before (#924); a batch's are those of the items in it."""
 
     created: float
     arrived: float
     contents: tuple[Item, ...] = ()
     attributes: dict[str, float] = field(default_factory=dict)
     passed: dict[str, float] = field(default_factory=dict)
+    kept: dict[ResourcePool, int] | None = None
 
     def singles(self) -> Iterator[Item]:
         """The single items the unit is, at any depth of batches."""
@@ -132,6 +135,55 @@ class Item:
         """The number of items the unit is: 1 for a single item, the items of every unit
         it holds for a batch."""
         return sum(part.count() for part in self.contents) if self.contents else 1
+
+
+def _kept_units(item: Item) -> dict[ResourcePool, int]:
+    """The pool units that an item keeps, or the items of a batch together (#924)."""
+    if not item.contents:
+        return item.kept or {}
+    kept: dict[ResourcePool, int] = {}
+    for unit in item.singles():
+        for pool, units in (unit.kept or {}).items():
+            kept[pool] = kept.get(pool, 0) + units
+    return kept
+
+
+def _keep(item: Item, pool: ResourcePool, units: int) -> None:
+    """The item keeps ``units`` more; a batch's are with its first item."""
+    while item.contents:  # bound: the depth of a batch
+        item = item.contents[0]
+    if units:
+        item.kept = {**(item.kept or {}), pool: (item.kept or {}).get(pool, 0) + units}
+
+
+def _let_go(item: Item, pools: Sequence[ResourcePool]) -> dict[ResourcePool, int]:
+    """The units of ``pools`` that the item, or each item of a batch, kept until now."""
+    found = {pool: units for pool, units in _kept_units(item).items() if pool in pools}
+    for unit in item.singles() if found else ():
+        unit.kept = {pool: n for pool, n in (unit.kept or {}).items() if pool not in found}
+    return found
+
+
+def _give(taken: Mapping[ResourcePool, int]) -> None:
+    for pool, units in taken.items():
+        pool.give(units)
+
+
+def _give_back(taken: Mapping[ResourcePool, int]) -> None:
+    """Every pool has its units back before anyone in line is looked at."""
+    for pool, units in taken.items():
+        pool.release(units)
+    for pool in taken:
+        pool.look_again()
+
+
+def _pools_named(names: Sequence[str], blocks: Mapping[str, Block]) -> dict[str, ResourcePool]:
+    found: dict[str, ResourcePool] = {}
+    for name in names:
+        pool = blocks[name]
+        assert isinstance(pool, ResourcePool)  # validation checks the type (E124)
+        found[name] = pool
+    return found
 
 
 def attribute_of(item: Item, name: str) -> float:
@@ -307,6 +359,10 @@ class Context:
     window: Window
     wip: TimeWeighted
     transfers: Transfers = field(default_factory=Transfers)
+    waiting: _Waiting = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "waiting", _Waiting(self.env, self.transfers))
 
 
 def _nothing() -> None:
@@ -564,8 +620,10 @@ class _Hold:
     timer: int = 0
     #: On a failed unit: the hold is then in ``_broken`` and in neither ``held`` nor ``busy``.
     broken: bool = False
-    #: Holds a pool unit.
+    #: Has the pool units it needs, and how many of each pool it asked for or has, beyond those
+    #: that its item keeps: they go back when the item moves on (#924).
     granted: bool = False
+    taken: Mapping[ResourcePool, int] = MappingProxyType({})
     #: Its finished item was refused by the next block, and waits on the unit to move.
     refused: bool = False
     #: The speed of its unit: below 1 while the unit is slowed by a failure with ``speed``
@@ -852,6 +910,7 @@ class _Patience:
         context = self.block.context
         now = context.env.now
         context.wip.add(now, -item.count())
+        _give_back(_kept_units(item))
         if context.window.observes(now):
             self.reneged += 1
         self.block.renege(item)
@@ -874,9 +933,12 @@ class Server(Units):
     ``queue_capacity`` the server accepts an item only while a unit is available or fewer
     than that many items wait; a finished item the next block refuses keeps its unit busy.
 
-    With ``pool`` an item that takes a unit then asks the pool for one of its units; its
-    wait and service begin when it holds both, and it releases both when it moves on (spec
-    2 "Pool"). While it waits for the pool unit it counts as waiting, not busy.
+    With ``pool``, or ``pools`` with a number of units of each, an item that takes a unit then
+    asks for the pool units; its wait and service begin when it holds them all, and it releases
+    them when it moves on (spec 2 "Pool"), or with ``release_at_end`` when its service ends.
+    While it waits for pool units it counts as waiting, not busy. Units of a pool in ``keep``
+    stay with the item until a block with that pool in ``give_back`` lets it go, and a server
+    that needs units of a pool asks only for those the item does not keep (#924).
 
     A ``failure`` takes one unit (``fail``): a unit that holds no item and that the crew could
     use if there is one (``_idle``), otherwise the unit of the item in service that started
@@ -901,9 +963,14 @@ class Server(Units):
         self.factor = factor_from_json(self.id, settings, "service_factor")
         queue_capacity = settings.get("queue_capacity")
         self.queue_capacity: int | None = None if queue_capacity is None else int(queue_capacity)
-        pool = settings.get("pool")
-        self.pool_id: str | None = None if pool is None else str(pool)
-        self.pool: ResourcePool | None = None
+        #: The units of each pool that an item is served with, by id and then by block.
+        self.units_of = {str(name): int(units) for name, units in pool_units(settings).items()}
+        self.pools: dict[ResourcePool, int] = {}
+        self.keep = tuple(dict.fromkeys(settings.get("keep") or ()))
+        self.keeps: tuple[ResourcePool, ...] = ()
+        self.give_back = tuple(settings.get("give_back") or ())
+        self.gives: tuple[ResourcePool, ...] = ()
+        self.release_at_end = bool(settings.get("release_at_end", False))
         self.waiting = _Line(self.id, settings)
         # Units holding an item and not failed, and items holding a unit whose service has not
         # begun; the busy units (``utilization``) are the units of ``held`` in service or
@@ -951,10 +1018,10 @@ class Server(Units):
         self.waiting_units.set(self.now, self.held - self.busy)
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
-        if self.pool_id is not None:
-            pool = blocks[self.pool_id]
-            assert isinstance(pool, ResourcePool)  # validation checks the type (E124)
-            self.pool = pool
+        by_id = _pools_named((*self.units_of, *self.keep, *self.give_back), blocks)
+        self.pools = {by_id[name]: units for name, units in self.units_of.items()}
+        self.keeps = tuple(by_id[name] for name in self.keep)
+        self.gives = tuple(by_id[name] for name in self.give_back)
 
     def accepts(self) -> bool:
         return (
@@ -1013,8 +1080,8 @@ class Server(Units):
             hold.before = None if hold.slow.unit is None else hold.slow.unit.kind
         elif self.types is not None:
             hold.before = self.types.take(hold.kind).kind
-        if self.pool is None or self.pool.take(self, hold):
-            hold.granted = self.pool is not None
+        if not self.pools or self._take_pools(hold):
+            hold.granted = bool(self.pools)
             self._begin(hold)
         else:
             self.reserved += 1
@@ -1035,12 +1102,36 @@ class Server(Units):
             slow.unit = self.types.take(kind)
         return slow
 
+    def _take_pools(self, hold: _Hold) -> bool:
+        """Whether the hold gets now every pool unit it needs beyond those its item keeps, all
+        at once; otherwise it joins the line of each pool."""
+        kept = _kept_units(hold.item)
+        hold.taken = {
+            pool: units - kept.get(pool, 0)
+            for pool, units in self.pools.items()
+            if units > kept.get(pool, 0)
+        }
+        return self.context.waiting.serves(self, hold)
+
+    def _served(self, hold: _Hold) -> None:
+        """The hold's service has ended: what its item keeps stays with it, and what it kept
+        for this step to give back goes with the units taken here."""
+        for pool in self.keeps:
+            _keep(hold.item, pool, hold.taken.get(pool, 0))
+        taken = {pool: n for pool, n in hold.taken.items() if pool not in self.keeps}
+        for pool, units in _let_go(hold.item, self.gives).items():
+            taken[pool] = taken.get(pool, 0) + units
+        if self.release_at_end:
+            _give_back(taken)
+            taken = {}
+        hold.granted, hold.taken = True, taken
+
     def pool_granted(self, hold: _Hold) -> None:
-        """The pool has given ``hold`` its unit; its service begins unless its server unit
+        """The pools have given ``hold`` its units; its service begins unless its server unit
         has failed meanwhile, and then begins at the repair."""
         hold.granted = True
         if hold.broken:
-            self._pool_stuck(1)
+            self._pool_stuck(hold, 1)
             return
         del self._reserving[hold.seized]
         self.reserved -= 1
@@ -1048,10 +1139,10 @@ class Server(Units):
         self._begin(hold)
         self._note_waiting_units()
 
-    def _pool_stuck(self, change: int) -> None:
-        """A pool unit is held by an item that cannot go on, or goes on again."""
-        assert self.pool is not None
-        self.pool.stuck(change)
+    def _pool_stuck(self, hold: _Hold, change: int) -> None:
+        """The hold's pool units are held by an item that cannot go on, or goes on again."""
+        for pool, units in hold.taken.items():
+            pool.stuck(change * units)
 
     def _refused(self, hold: _Hold) -> None:
         """The next block has refused the hold's finished item."""
@@ -1059,7 +1150,7 @@ class Server(Units):
         if not hold.broken:
             self.stuck(1)
             if hold.granted:
-                self._pool_stuck(1)
+                self._pool_stuck(hold, 1)
 
     def _begin(self, hold: _Hold) -> None:
         now = self.now
@@ -1122,6 +1213,8 @@ class Server(Units):
         # keeps the unit until it moves.
         del self._serving[hold.started]
         hold.state = "finished"
+        if self.keeps or self.gives or self.release_at_end:
+            self._served(hold)
         if self.has_failure:  # only ``fail`` reads it; kept off the path of every item
             self._done[hold.started] = hold
         self.send(
@@ -1133,7 +1226,7 @@ class Server(Units):
 
     def _release(self, hold: _Hold) -> None:
         if hold.granted and (hold.refused or hold.broken):
-            self._pool_stuck(-1)
+            self._pool_stuck(hold, -1)
         if hold.broken:  # its unit is out of service until the repair, now empty
             self._broken.remove(hold)
         else:
@@ -1155,8 +1248,7 @@ class Server(Units):
                 self._stop(hold.slow)
             else:
                 self._slow_free.append(hold.slow)
-        if self.pool is not None:
-            self.pool.release()
+        _give_back(hold.taken)
         self.track()
         self._fill()
         self.space_freed()
@@ -1225,7 +1317,7 @@ class Server(Units):
         if hold.refused:
             self.stuck(-change)
         elif hold.granted:
-            self._pool_stuck(change)
+            self._pool_stuck(hold, change)
         self._note_waiting_units()
 
     def _mend(self, hold: _Hold) -> None:
@@ -1377,20 +1469,49 @@ class Server(Units):
 
 class Delay(Block):
     """Holds each item for a time drawn when it arrives; no queue and no capacity limit, so
-    it always accepts. An item the next block refuses stays until space frees there."""
+    it always accepts. An item the next block refuses stays until space frees there. With
+    ``give_back`` the item lets go of the units of those pools that it has kept as it moves on
+    (#924)."""
 
     outputs = ("out",)
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.time = sampler_from_json(settings["time"])
         self.factor = factor_from_json(self.id, settings, "time_factor")
+        self.give_back = tuple(settings.get("give_back") or ())
+        self.gives: tuple[ResourcePool, ...] = ()
+
+    def bind(self, blocks: Mapping[str, Block]) -> None:
+        self.gives = tuple(_pools_named(self.give_back, blocks).values())
 
     def receive(self, item: Item) -> None:
         time = self.time(self.rng)
         if self.factor is not None:
             time = multiplied(time, self.factor(item.attributes))
         done = self.context.env.timeout(time)
-        done.callbacks.append(lambda _event: self.send(item, self.target("out"), _nothing))
+        if self.gives:
+            done.callbacks.append(lambda _event: self._move_on(item))
+        else:
+            done.callbacks.append(lambda _event: self.send(item, self.target("out"), _nothing))
+
+    def _move_on(self, item: Item) -> None:
+        given = _let_go(item, self.gives)
+        waits: list[bool] = []
+
+        def stuck(change: int) -> None:
+            for pool, units in given.items():
+                pool.stuck(change * units)
+
+        def refused() -> None:
+            waits.append(True)
+            stuck(1)
+
+        def moved() -> None:
+            if waits:
+                stuck(-1)
+            _give_back(given)
+
+        self.send(item, self.target("out"), moved, refused)
 
 
 class _PassThrough(Block):
@@ -1703,6 +1824,7 @@ class Queue(Block):
     def _discard(self, item: Item) -> None:
         now = self.now
         self.context.wip.add(now, -item.count())
+        _give_back(_kept_units(item))
         if self.context.window.observes(now):
             self.discarded += 1
 
@@ -2070,11 +2192,114 @@ class _Absence:
         return units - (absent if drawn == units else absent * units // drawn)
 
 
+#: The units of each pool that an item asks for.
+_Asked = tuple[tuple["ResourcePool", int], ...]
+
+
+def _when(waits: tuple[int, _Hold, Server]) -> int:
+    return waits[0]
+
+
+class _Waiting:
+    """The items that wait for units of pools, in the order they asked, and whose turn it is
+    (spec 2 "Pool"; #924).
+
+    An item is served when the units of every pool it asks for are free and nobody before it
+    holds it up. One before it does in the pool whose units alone it waits for. In the others it
+    does not: it would not be served with their units either, and what it waits for may be held
+    by those behind it, who would wait for ever (reviews of #924).
+
+    While everyone asks for one pool, the line of each pool is enough, and each looks at its
+    own first."""
+
+    def __init__(self, env: simpy.Environment, transfers: Transfers) -> None:
+        self._env = env
+        self._transfers = transfers
+        # By what they ask for, those who ask for the same: each with when it asked and where.
+        # Only the first of them counts, as the others have to wait at least as long.
+        self._alike: dict[_Asked, deque[tuple[int, _Hold, Server]]] = {}
+        self._count = itertools.count()
+        self.several = 0  # of them, those that ask for more pools than one
+        self._looking = False
+        self._due = False
+
+    def serves(self, server: Server, hold: _Hold) -> bool:
+        """Whether ``hold``, which asks now, gets its units at once; otherwise it waits."""
+        several = len(hold.taken) > 1
+        if several or self.several:
+            _, held_up = self._look_through(to_serve=False)
+        else:
+            held_up = {pool for pool in hold.taken if pool.line}
+        if all(pool not in held_up and pool.free() >= n for pool, n in hold.taken.items()):
+            _give(hold.taken)
+            self.look_again()
+            return True
+        alike = self._alike.setdefault(tuple(hold.taken.items()), deque())
+        alike.append((next(self._count), hold, server))
+        self.several += several
+        for pool in hold.taken:
+            pool.line.append(hold)
+        return False
+
+    def _look_through(self, *, to_serve: bool) -> tuple[_Hold | None, set[ResourcePool]]:
+        """The first whose turn has come, if it is ``to_serve``, and the pools where those
+        before it, or all, hold up who comes next."""
+        held_up: set[ResourcePool] = set()
+        for _, hold, _ in sorted((alike[0] for alike in self._alike.values()), key=_when):
+            lacks = [pool for pool, n in hold.taken.items() if pool in held_up or pool.free() < n]
+            if to_serve and not lacks:
+                return hold, held_up
+            if len(lacks) < 2:
+                held_up.update(lacks or hold.taken)
+        return None, held_up
+
+    def serve(self, hold: _Hold) -> None:
+        """``hold``, the first of those who ask for the same, leaves the lines with its units."""
+        for pool in hold.taken:
+            pool.line.remove(hold)
+        self.several -= len(hold.taken) > 1
+        asked = tuple(hold.taken.items())
+        _, _, server = self._alike[asked].popleft()
+        if not self._alike[asked]:
+            del self._alike[asked]
+        _give(hold.taken)
+        server.pool_granted(hold)
+
+    def look_again(self) -> None:
+        """What is free has changed: with someone who asks for several pools, the turn of any
+        item may have come."""
+        if self.several and not self._looking:
+            self._looking = True
+            self._transfers.run(self._look)
+
+    def look_at_the_end(self) -> None:
+        """The same after the other changes of this instant, such as another pool that opens."""
+        if self.several and not self._due:
+            self._due = True
+            event = self._env.timeout(0)
+            event.callbacks.append(self._end)
+
+    def _end(self, _: simpy.Event) -> None:
+        self._due = False
+        self.look_again()
+
+    def _look(self) -> None:
+        self._looking = False
+        while True:  # bound: each that is served leaves the lines
+            hold, _ = self._look_through(to_serve=True)
+            if hold is None:
+                return
+            self.serve(hold)
+
+
 class ResourcePool(Units):
-    """Shared units that servers name in their ``pool`` (spec 2 "Pool"). A server's item
-    asks for a unit with ``take``; it gets one at once when nobody is waiting and a unit is
-    available, and otherwise waits in ``line``, first come first served across servers.
-    ``release`` gives the unit back; the next item in line gets it in a transfer step.
+    """Shared units that servers name in their ``pool`` or ``pools`` (spec 2 "Pool"). A server's
+    item gets what it needs at once when nobody waits for those pools and the units are free,
+    and otherwise waits in the ``line`` of each pool, first come first served across servers:
+    it is served when its turn has come in every one of them and all its units are free, so that
+    nobody takes some while waiting for others. One that also waits for another pool holds up
+    nobody here meanwhile (``_Waiting``).
+    ``release`` gives units back; the next item in line gets them in a transfer step.
     ``utilization`` is over the pool's units, as a server's; a schedule may change them.
 
     With ``absenteeism`` the scheduled capacity of each shift is drawn at its start
@@ -2085,9 +2310,9 @@ class ResourcePool(Units):
         absence = settings.get("absenteeism")
         self.absence = None if absence is None else _Absence(absence, self.rng)
         # ``busy`` counts the units held.
-        self.line: deque[tuple[Server, _Hold]] = deque()
+        self.line: deque[_Hold] = deque()
         self._granting = False
-        self._setup_units(int(settings["capacity"]), self._capacity_rose)
+        self._setup_units(int(settings["capacity"]), self._opened)
 
     def start(self) -> None:
         if self.absence is not None and not self.has_schedule:
@@ -2110,36 +2335,45 @@ class ResourcePool(Units):
         if self.absence is not None:
             capacity = self.absence.present(min(capacity, self.capacity))
         super().set_scheduled(capacity)
+        self.context.waiting.look_at_the_end()
 
-    def take(self, server: Server, hold: _Hold) -> bool:
-        """Whether ``hold`` gets a unit now; otherwise it joins the line."""
-        if not self.line and self.busy < self.available:
-            self._hold_one()
-            return True
-        self.line.append((server, hold))
-        return False
+    def free(self) -> int:
+        """The units that an item can have now; below 0 while a shift has fewer than are held."""
+        return self.available - self.busy
 
-    def _hold_one(self) -> None:
-        self.busy += 1
+    def give(self, units: int) -> None:
+        """An item has ``units`` more from now."""
+        self.busy += units
         self.busy_units.set(self.now, self.busy)
         self.track()
 
-    def release(self) -> None:
-        """A unit comes back now."""
-        self.busy -= 1
+    def release(self, units: int) -> None:
+        """``units`` come back now; ``look_again`` gives them to the line."""
+        self.busy -= units
         self.busy_units.set(self.now, self.busy)
         self.track()
-        if self.line and not self._granting:
+
+    def look_again(self) -> None:
+        """Units may be free for the line."""
+        if self.context.waiting.several:
+            self.context.waiting.look_again()
+        elif self.line and not self._granting:
             self._granting = True
             self.context.transfers.run(self._capacity_rose)
 
+    def _opened(self) -> None:
+        """A shift with more units starts: ``set_scheduled`` has asked for a later look where
+        someone waits for several pools."""
+        if not self.context.waiting.several:
+            self._capacity_rose()
+
     def _capacity_rose(self) -> None:
-        """Gives units to the line, in order, while units are available."""
+        """Gives units to the line, in order, while there are enough for the first."""
         self._granting = False
-        while self.line and self.busy < self.available:
-            server, hold = self.line.popleft()
-            self._hold_one()
-            server.pool_granted(hold)
+        waiting = self.context.waiting
+        while self.line and not waiting.several and self.free() >= self.line[0].taken[self]:
+            waiting.serve(self.line[0])
+        waiting.look_again()
 
     def metrics(self) -> dict[str, float]:
         return {"utilization": self.utilization(), **self.shares()}
@@ -2336,6 +2570,7 @@ class Sink(Block):
         now = self.now
         items = item.count()
         self.context.wip.add(now, -items)
+        _give_back(_kept_units(item))
         if self.context.window.observes(now):
             self.count += 1
             self.items += items

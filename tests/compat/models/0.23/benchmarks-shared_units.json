@@ -1,0 +1,142 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Units kept and shared, benchmark",
+    "description": "Spec 2 benchmark shared_units (#924). One bed is taken at the first of two steps of 10 and 20 min and given back after the second, one patient an hour: an M/G/1 queue for the bed. Beside it, each operation needs two of four nurses and a doctor of three at once: two go on together, an M/M/2 queue."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "patients",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "60 min"
+        }
+      }
+    },
+    {
+      "id": "admit",
+      "type": "server",
+      "params": {
+        "capacity": 20,
+        "service": {
+          "dist": "exponential",
+          "mean": "10 min"
+        },
+        "pools": {
+          "bed": 1
+        },
+        "keep": [
+          "bed"
+        ]
+      }
+    },
+    {
+      "id": "treat",
+      "type": "server",
+      "params": {
+        "capacity": 20,
+        "service": {
+          "dist": "exponential",
+          "mean": "20 min"
+        },
+        "give_back": [
+          "bed"
+        ]
+      }
+    },
+    {
+      "id": "home",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "bed",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 1
+      }
+    },
+    {
+      "id": "requests",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "6.25 min"
+        }
+      }
+    },
+    {
+      "id": "operate",
+      "type": "server",
+      "params": {
+        "capacity": 50,
+        "service": {
+          "dist": "exponential",
+          "mean": "10 min"
+        },
+        "pools": {
+          "nurse": 2,
+          "doctor": 1
+        }
+      }
+    },
+    {
+      "id": "done",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "nurse",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 4
+      }
+    },
+    {
+      "id": "doctor",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 3
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "patients.out",
+      "to": "admit.in"
+    },
+    {
+      "from": "admit.out",
+      "to": "treat.in"
+    },
+    {
+      "from": "treat.out",
+      "to": "home.in"
+    },
+    {
+      "from": "requests.out",
+      "to": "operate.in"
+    },
+    {
+      "from": "operate.out",
+      "to": "done.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 924
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

@@ -102,6 +102,8 @@ class SettingSpec:
     # OBJECT with free keys (`values`): the component types its keys must name; empty for keys
     # that name no component (`distance_to`, by place; #627).
     keys_refer_to: tuple[str, ...] = ()
+    # Whether a key is something the block needs, so that it stays when its component is removed.
+    keys_needed: bool = False
     # OBJECT with fixed keys: one spec per key.
     fields: tuple[SettingSpec, ...] = ()
     # OBJECT keyed by the entries of another setting (`weights` by `routes`), with each
@@ -333,6 +335,12 @@ def _reference(name: str, refers_to: tuple[str, ...], *, required: bool = True) 
     return SettingSpec(name, SettingKind.IDENTIFIER, required, refers_to=refers_to)
 
 
+def _pools_list(name: str) -> SettingSpec:
+    return SettingSpec(
+        name, SettingKind.IDENTIFIER, False, many=True, refers_to=("resource_pool",), since="23"
+    )
+
+
 _DISCIPLINE = ("fifo", "lifo", "priority")
 # The attribute a `priority` discipline serves by, smallest first (#358).
 _PRIORITY = SettingSpec(
@@ -507,6 +515,19 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _number("queue_capacity", required=False),
                     _word("discipline", _DISCIPLINE, "fifo"),
                     _reference("pool", ("resource_pool",), required=False),
+                    # Several pools, and units kept after the service (#924).
+                    SettingSpec(
+                        "pools",
+                        SettingKind.OBJECT,
+                        False,
+                        values=_number("units", minimum=1),
+                        keys_refer_to=("resource_pool",),
+                        keys_needed=True,
+                        since="23",
+                    ),
+                    _pools_list("keep"),
+                    _pools_list("give_back"),
+                    SettingSpec("release_at_end", SettingKind.BOOLEAN, False, since="23"),
                     _PATIENCE,
                     _PRIORITY,
                     _LEARNING_RATE,
@@ -523,7 +544,10 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     "multiplies the service time by that rate; with types, each type of item, "
                     "told by an attribute, has its own service time, and a unit is set up when "
                     "it goes from one type to another; with service_factor, an expression on "
-                    "the item multiplies its service time."
+                    "the item multiplies its service time; an item is served with a unit of pool, "
+                    "or with the units that pools gives for each; they go back when it moves on, "
+                    "with release_at_end when its service ends, and those of a pool in keep at a "
+                    "later block that has the pool in give_back."
                 ),
             ),
             BlockType(
@@ -531,11 +555,16 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 inputs=("in",),
                 outputs=("out",),
                 outputs_from=None,
-                settings=(_distribution("time"), _item_expression("time_factor")),
+                settings=(
+                    _distribution("time"),
+                    _item_expression("time_factor"),
+                    _pools_list("give_back"),
+                ),
                 metrics=(),
                 description=(
                     "Holds each item for the sampled time, with no queue and no capacity limit; "
-                    "with time_factor, an expression on the item multiplies the time."
+                    "with time_factor, an expression on the item multiplies the time; with "
+                    "give_back, the item returns the shared units of those names that it kept."
                 ),
             ),
             BlockType(

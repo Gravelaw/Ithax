@@ -1,0 +1,84 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Three nurses of one"
+  },
+  "domain": "process",
+  "parameters": {},
+  "components": [
+    {
+      "id": "patients",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "10 min"
+        }
+      }
+    },
+    {
+      "id": "triage",
+      "type": "server",
+      "params": {
+        "capacity": 2,
+        "service": {
+          "dist": "exponential",
+          "mean": "3 min"
+        },
+        "pools": {
+          "nurse": 3
+        }
+      }
+    },
+    {
+      "id": "exam",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "exponential",
+          "mean": "4 min"
+        }
+      }
+    },
+    {
+      "id": "home",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "nurse",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 1
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "patients.out",
+      "to": "triage.in"
+    },
+    {
+      "from": "triage.out",
+      "to": "exam.in"
+    },
+    {
+      "from": "exam.out",
+      "to": "home.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "base",
+      "length": "210 h",
+      "warmup": "10 h",
+      "replications": 30,
+      "seed": 12345
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

@@ -158,8 +158,14 @@ const missing: Write = ({ parts, Place, place, owner }) => {
 /** The settings that hold expressions on an item (issue 1168). */
 const OF_ITEMS: ReadonlySet<string> = new Set(["set", "service_factor", "time_factor"]);
 
-const notAKey: Write = ({ parts, owner }) => {
+const notAKey: Write = ({ parts, owner, value }) => {
   const [, , , setting = "", ...rest] = parts;
+  if (setting === "keep") {
+    return {
+      text: `${owner} lets items keep ${value}, and takes none of its units.`,
+      hint: `Add ${value} to its Units of each pool, or clear it under Keep after this step.`,
+    };
+  }
   const name = rest.at(-1) ?? setting;
   if (setting === "types" && rest.at(-2) === "setup_after") {
     const own = rest.at(-3);
@@ -199,6 +205,12 @@ const wrongValue: Write = (said) => {
     return {
       text: `${said.owner} tells item types apart, and has none yet.`,
       hint: "Add a type, or remove the item types.",
+    };
+  }
+  if (/so how many of its units an item needs is not clear/.test(issue.message)) {
+    return {
+      text: `${parts[4]} is both the Pool of ${said.owner} and among its Units of each pool.`,
+      hint: "Clear the Pool, or remove it from the list.",
     };
   }
   const same = /^The item type '(.*)' of .* is told by the number (\S+), as '(.*)' already is/.exec(
@@ -696,15 +708,42 @@ const SENTENCES: Readonly<Record<string, Write>> = {
   W210: ofNumbers,
   W212: ofNumbers,
   W213: (said) => {
+    const { owner, parts } = said;
+    if (parts[3] === "keep") {
+      const waits = [...said.issue.message.matchAll(/wait at '([^']*)'/g)].map(([, at]) => at);
+      return {
+        text: `Items can stop for ever: each waits, at ${[...new Set(waits)].join(" or ")}, for what another keeps, and ${owner} is where they begin to keep ${said.value}.`,
+        hint: "Take all the units at the first of these steps, or in the same order everywhere, or give them back before the step that waits.",
+      };
+    }
     const after = namedAfter(said, "next block, and");
     if (after === null) return null;
-    const { owner, value } = said;
+    const value = parts[3] === "pools" ? (parts[4] ?? "") : said.value;
     const [, units, shifts] =
       /'capacity' of (\S+) or more(, its shifts too)?/.exec(said.issue.hint ?? "") ?? [];
     const more = units === undefined ? "" : ` to ${units}`;
     return {
       text: `Items can stop for ever at ${owner}: a finished one keeps its ${value} while it waits for room, and ${after} needs ${value} too.`,
       hint: `Clear the Queue capacity of ${after}, so that items can always wait there, or raise the Capacity of ${value}${more}${shifts === undefined ? "" : ", and that of its shifts"}.`,
+    };
+  },
+  W215: ({ owner, value, parts, issue }) =>
+    parts[3] === "give_back"
+      ? {
+          text: `${owner} gives back ${value}, and no item that comes there keeps any.`,
+          hint: `Tick ${value} under Keep after this step at an earlier server, or clear it here.`,
+        }
+      : {
+          text: `Items keep ${value} after ${owner} and can reach ${/can reach '([^']*)'/.exec(issue.message)?.[1]} without giving it back: it comes free as they leave.`,
+          hint: `At the last step that needs ${value}, tick it under Give back after this step.`,
+        },
+  W216: ({ owner, parts, issue }) => {
+    const shift = /of which at most (\S+) are at work/.exec(issue.message)?.[1];
+    const has =
+      shift === undefined ? "which has fewer" : `of which its shifts have ${shift} at most`;
+    return {
+      text: `An item at ${owner} needs ${/needs (\S+) units/.exec(issue.message)?.[1]} units of ${parts[4]}, ${has}, so none is ever served there.${caseOf(issue)}`,
+      hint: `Raise the Capacity of ${shift === undefined ? "" : "the shifts of "}${parts[4]}, or ask for fewer of its units.`,
     };
   },
   W214: ({ owner, issue }) => {

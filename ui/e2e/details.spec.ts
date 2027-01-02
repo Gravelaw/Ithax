@@ -37,6 +37,8 @@ const NAMES_WHAT_IT_HOLDS = [
   "process W501",
   "process W213",
   "process W214",
+  "process W215",
+  "process W216",
   "agents E110",
   "indexed E110",
 ];
