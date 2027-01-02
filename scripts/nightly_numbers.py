@@ -10,10 +10,14 @@ benchmarks on ``main``, each with ``--junitxml``. This script reads that file an
   over the time a fixed loop takes on this machine now, since GitHub's runners differ by 1.3
   times (``docs/decisions/2026-12-22-nightly-numbers.md``);
 - compares each with its recorded value, the median of its last ``NIGHTS`` nights, so one fast
-  or slow night does not set it: more than ``LIMIT`` times it fails. A number is compared from
-  its ``ENOUGH``-th night on. An increase smaller than its unit's ``FLOORS`` is timer or
-  allocator noise and never fails, and the numbers of ``NOT_COMPARED`` are only recorded;
-- writes the numbers for the next run. A number that failed is held: it is not added until it
+  or slow night does not set it: more than ``LIMIT`` times it is over the limit. A number is
+  compared from its ``ENOUGH``-th night on. An increase smaller than its unit's ``FLOORS`` is
+  timer or allocator noise and never fails, and the numbers of ``NOT_COMPARED`` are only
+  recorded;
+- fails for a number that was over the limit in the run before too. Over it for the first time,
+  the number is listed and does not fail: one job measures on one machine, and GitHub's differ,
+  for some of the numbers by more than the limit (#1011);
+- writes the numbers for the next run. A number over the limit is held: it is not added until it
   is within ``BACK`` times its recorded value again, so a slowdown never becomes the recorded
   value by itself. A run by hand with ``--accept`` starts every held number again from what it
   measures. A number not measured this time keeps its nights and is listed;
@@ -22,8 +26,8 @@ benchmarks on ``main``, each with ``--junitxml``. This script reads that file an
 
 Usage: ``python scripts/nightly_numbers.py <junit.xml> --name perf --report report.md
 [--numbers numbers.json] [--reference] [--accept]``. Without ``--numbers`` only the tests are
-judged. The exit status is 1 when a test failed, a number is over the limit or there is no
-usable result.
+judged. The exit status is 1 when a test failed, a number is over the limit a second time in a
+row or there is no usable result.
 """
 
 import argparse
@@ -37,9 +41,9 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
-#: A number over this many times its recorded value fails (the guide's rule).
+#: A number over this many times its recorded value is too slow (the guide's rule).
 LIMIT = 1.5
-#: A number that failed is held until it is at most this many times its recorded value.
+#: A number that was over it is held until it is at most this many times its recorded value.
 BACK = 1.25
 #: The recorded value is the median of this many nights, once there are ``ENOUGH``.
 NIGHTS = 7
@@ -183,7 +187,8 @@ def over_limit(name: str, now: float, nights: Sequence[float], limit: float = LI
 def next_nights(
     now: Mapping[str, float], nights: dict[str, list[float]], held: set[str], accept: bool
 ) -> None:
-    """Put ``now`` into the record: ``nights``, and ``held``, the numbers that failed."""
+    """Put ``now`` into the record: ``nights``, and ``held``, the numbers that were over the
+    limit."""
     for key, number in now.items():
         kept = nights.get(key, [])
         if over_limit(key, number, kept):
@@ -202,14 +207,17 @@ def report(
     now: Mapping[str, float],
     nights: Mapping[str, Sequence[float]],
     held: set[str],
+    over_before: set[str],
     failed: list[str],
 ) -> tuple[str, list[str]]:
-    """The Markdown report and the numbers over the limit."""
-    slow = [key for key in now if over_limit(key, now[key], nights.get(key, []))]
+    """The Markdown report and the numbers that fail: over the limit now and the time before."""
+    over = [key for key in now if over_limit(key, now[key], nights.get(key, []))]
+    slow = [key for key in over if key in over_before]
+    once = [key for key in over if key not in over_before]
     near = [
         key
         for key in sorted(held & now.keys())
-        if key not in slow and over_limit(key, now[key], nights[key], BACK)
+        if key not in over and over_limit(key, now[key], nights[key], BACK)
     ]
     last = {key: statistics.median(values) for key, values in nights.items()}
 
@@ -225,11 +233,16 @@ def report(
     if failed:
         lines += ["Failed tests:", "", *(f"- `{test}`" for test in failed), ""]
     if slow:
-        lines += [f"Over {LIMIT} times the recorded value:", "", *head, *map(row, slow), ""]
+        title = f"Over {LIMIT} times the recorded value, twice in a row:"
+        lines += [title, "", *head, *map(row, slow), ""]
+    if once:
+        title = f"Over {LIMIT} times the recorded value for the first time"
+        title += " (the next run fails if it is over the limit too):"
+        lines += [title, "", *head, *map(row, once), ""]
     if near:
-        title = f"Held since it failed, and still over {BACK} times the recorded value:"
+        title = f"Held since it was over the limit, and still over {BACK} times the recorded value:"
         lines += [title, "", *head, *map(row, near), ""]
-    if not failed and not slow:
+    if not failed and not over:
         lines += ["All tests passed and no number is over the limit.", ""]
     missing = sorted(last.keys() - now.keys())
     if missing:
@@ -269,17 +282,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"reference loop: {reference:.4f} s; times are given for {REFERENCE_S} s")
     nights: dict[str, list[float]] = {}
     held: set[str] = set()
+    over_before: set[str] = set()
     if args.numbers is not None and args.numbers.is_file():
         record = json.loads(args.numbers.read_text(encoding="utf-8"))
         nights, held = record["nights"], set(record["held"])
-    text, slow = report(args.name, now, nights, held, failed)
+        over_before = set(record.get("over", record["held"]))
+    text, slow = report(args.name, now, nights, held, over_before, failed)
     if ran == 0:
         text += "\nNo test ran.\n"
     args.report.write_text(text, encoding="utf-8")
     print(text)
     if args.numbers is not None:
+        over = [key for key in now if over_limit(key, now[key], nights.get(key, []))]
+        # One that was not measured keeps what the last run said of it.
+        over = sorted({*([] if args.accept else over), *(over_before - now.keys())})
         next_nights(now, nights, held, args.accept)
-        record = {"held": sorted(held), "nights": nights}
+        record = {"held": sorted(held), "nights": nights, "over": over}
         args.numbers.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", "utf-8")
     return 1 if failed or ran == 0 or (slow and not args.accept) else 0
 

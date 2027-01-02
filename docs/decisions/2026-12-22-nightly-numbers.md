@@ -105,3 +105,14 @@ None. The actions used are those of `checks.yml` and `fuzz.yml`.
 2026-12-24: the owner approved the proposed wording. The guide (row M23h and "Performance measurement
 protocol") now names the median of the last seven recorded nights, so the first point of
 "Consequences" no longer holds (#683).
+
+2027-01-02: a number now fails when it is over the limit in two runs in a row, and the first time it
+is listed and held (#1011). By the reports of the runs on `main` from 2026-12-23 to 2027-01-02, 9 of
+30 of `perf` and 2 of 28 of `package` had a number over the limit, and no known answer was wrong.
+The two of `package` were tests that unpack the archive, 1.5 to 1.7 times slower on two of GitHub's
+machines. Most of the others were one click or one drag on the Canvas, which is timed once. A queue
+that took 0.68 s instead of 0.39 s was timed with the garbage of other tests, until #1096. With this
+rule 2 of these runs fail, both for that queue. A slowdown that stays is reported one run later.
+The guide's wording was approved by the owner (D18), so this change of it is Claude's reading and
+is named to the owner. A number that was held when this rule came counts as over the limit in the
+run before.

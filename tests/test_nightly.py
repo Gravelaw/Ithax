@@ -86,20 +86,22 @@ def fit(tmp_path: Path, wall_s: float, *options: str) -> tuple[int, str, list[fl
     return status, text, kept["fit: wall_s"]
 
 
-def test_a_number_is_compared_from_its_fourth_night_and_fails_until_accepted(
+def test_a_number_is_compared_from_its_fourth_night_and_fails_the_second_time_until_accepted(
     tmp_path: Path,
 ) -> None:
     for night in range(3):  # three nights are recorded before anything is compared
         status, text, kept = fit(tmp_path, 2.0)
         assert (status, kept) == (0, [2.0] * (night + 1))
     assert fit(tmp_path, 3.0)[0] == 0  # 1.5 times is not over
-    for _ in range(3):  # a number over the limit is not added, so each night fails
+    for status_then in (0, 1, 1):  # it is not added, so each night from the second on fails
         status, text, kept = fit(tmp_path, 3.2)
-        assert (status, kept) == (1, [2.0, 2.0, 2.0, 3.0])
-        assert "Over 1.5 times the recorded value" in text and "| 2 | 3.2 | 1.60 |" in text
+        assert (status, kept) == (status_then, [2.0, 2.0, 2.0, 3.0])
+        when = ", twice in a row" if status else " for the first time"
+        assert f"Over 1.5 times the recorded value{when}" in text and "| 2 | 3.2 | 1.60 |" in text
+        assert "no number is over the limit" not in text
     status, _, kept = fit(tmp_path, 3.2, "--accept")
     assert (status, kept) == (0, [3.2] * 3)
-    assert fit(tmp_path, 5.0)[0] == 1  # compared again from the next night
+    assert [fit(tmp_path, 5.0)[0] for _ in range(2)] == [0, 1]  # compared again from the next night
 
 
 def test_accept_starts_a_held_number_again_though_it_is_under_the_limit(tmp_path: Path) -> None:
@@ -107,7 +109,7 @@ def test_accept_starts_a_held_number_again_though_it_is_under_the_limit(tmp_path
     ``--accept``, kept its old nights and failed again the night after."""
     for _ in range(4):
         fit(tmp_path, 10.0)
-    assert fit(tmp_path, 16.0)[0] == 1
+    assert [fit(tmp_path, 16.0)[0] for _ in range(2)] == [0, 1]
     assert fit(tmp_path, 14.5, "--accept")[::2] == (0, [14.5] * 3)
     assert fit(tmp_path, 16.0)[::2] == (0, [14.5] * 3 + [16.0])
 
@@ -124,10 +126,10 @@ def test_a_slowdown_near_the_limit_is_not_taken_in_without_accept(tmp_path: Path
     for _ in range(7):
         fit(tmp_path, 10.0)
     nights = (16.0, 14.5, 16.0, 14.5, 14.5, 14.5, 16.0, 16.0)
-    assert [fit(tmp_path, night)[0] for night in nights] == [1, 0, 1, 0, 0, 0, 1, 1]
+    assert [fit(tmp_path, night)[0] for night in nights] == [0, 0, 0, 0, 0, 0, 0, 1]
     status, text, kept = fit(tmp_path, 14.5)
     assert (status, kept) == (0, [10.0] * 7)
-    assert "Held since it failed" in text and "| 10 | 14.5 | 1.45 |" in text
+    assert "Held since it was over the limit" in text and "| 10 | 14.5 | 1.45 |" in text
     status, text, kept = fit(tmp_path, 11.0)  # fixed: added, and held no longer
     assert (status, kept) == (0, [10.0] * 6 + [11.0]) and "Held" not in text
     assert fit(tmp_path, 14.5)[2] == [10.0] * 5 + [11.0, 14.5]
@@ -139,6 +141,66 @@ def test_a_held_number_that_was_not_measured_stays_held(tmp_path: Path) -> None:
     fit(tmp_path, 16.0)
     compare(tmp_path, junit(tmp_path, body='<failure message="m"/>'), "--accept")
     assert fit(tmp_path, 14.5)[2] == [10.0] * 4
+
+
+#: What two numbers were in the runs of 2026-12-23 to 2027-01-02 (issue 1011): the seconds of a
+#: package test, slow on two machines, and of a queue that was timed with the garbage of other
+#: tests until #1096.
+INSTALL_S = [
+    float(number)
+    for number in (
+        "10.26 12.68 10.49 8.396 7.413 8.213 10.61 8.214 8.28 7.97 11.68 8.853 "
+        "11.62 9.441 9.645 8.914 15.26 11.42 8.95 11.55 11.87 10.16 11.71 8.875 "
+        "9.011 9.652 8.795 8.886 8.945 14.72 8.842 "
+    ).split()
+]
+PRIORITY_S = [
+    float(number)
+    for number in (
+        "0.6 0.546 0.6156 0.6846 0.3735 0.3711 0.3838 0.6788 0.3679 0.4095 0.3656 0.3847 "
+        "0.6924 0.3918 0.3871 0.6857 0.4113 0.4069 0.3888 0.4056 0.4253 0.6693 0.8109 0.6922 "
+        "0.4331 0.3459 0.4173 0.3678 0.4183 0.4216 0.4203 0.4319 0.3693 0.3844 "
+    ).split()
+]
+
+
+def test_a_number_that_was_not_measured_keeps_what_the_run_before_said(tmp_path: Path) -> None:
+    for _ in range(4):
+        fit(tmp_path, 10.0)
+    assert fit(tmp_path, 16.0)[0] == 0
+    compare(tmp_path, junit(tmp_path, {"check": "other", "wall_s": 1.0}))
+    assert fit(tmp_path, 16.0)[0] == 1
+
+
+def test_accept_leaves_a_number_that_it_did_not_measure(tmp_path: Path) -> None:
+    """The second review of #1011: the next slow run passed."""
+    for _ in range(4):
+        fit(tmp_path, 10.0)
+    fit(tmp_path, 16.0)
+    compare(tmp_path, junit(tmp_path, {"check": "other", "wall_s": 1.0}), "--accept")
+    assert fit(tmp_path, 16.0)[0] == 1
+
+
+def test_a_record_from_before_this_rule_fails_what_it_held(tmp_path: Path) -> None:
+    record = {"held": ["fit: wall_s"], "nights": {"fit: wall_s": [10.0] * 4}}
+    (tmp_path / "numbers.json").write_text(json.dumps(record), encoding="utf-8")
+    assert fit(tmp_path, 16.0)[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("nights", "over", "failed"),
+    [
+        (INSTALL_S, 2, 0),
+        (PRIORITY_S, 5, 2),
+    ],
+)
+def test_on_the_runs_of_december_a_slow_machine_raises_no_alarm_and_two_slow_runs_do(
+    tmp_path: Path, nights: list[float], over: int, failed: int
+) -> None:
+    """Issue 1011: most nights that failed for a number were one slow machine or click."""
+    runs = [fit(tmp_path, night)[:2] for night in nights]
+    assert sum("Over 1.5 times" in text for _, text in runs) == over
+    assert sum(status for status, _ in runs) == failed
 
 
 def test_only_the_last_seven_nights_are_kept(tmp_path: Path) -> None:
@@ -315,7 +377,7 @@ def test_without_a_numbers_file_only_the_tests_are_judged(tmp_path: Path) -> Non
 
 def test_a_long_report_is_cut(tmp_path: Path) -> None:
     now = {f"c: a{number}_s": 1.0 for number in range(2000)}
-    text, _ = nightly_numbers.report("perf", now, {}, set(), [])
+    text, _ = nightly_numbers.report("perf", now, {}, set(), set(), [])
     assert len(text) < nightly_numbers.MAX_REPORT + 100 and "(Cut;" in text
 
 
