@@ -47,7 +47,12 @@ interface Token {
 const TOKEN =
   /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|(\*\*|\S))/y;
 
-function tokensOf(typed: string): Token[] {
+/** The signs that a word processor or a keypad writes for these. */
+function tokensOf(text: string): Token[] {
+  return tokensIn(text.replaceAll("−", "-").replaceAll("·", "*"));
+}
+
+function tokensIn(typed: string): Token[] {
   const tokens: Token[] = [];
   TOKEN.lastIndex = 0;
   for (let found = TOKEN.exec(typed); found !== null; found = TOKEN.exec(typed)) {
@@ -58,8 +63,10 @@ function tokensOf(typed: string): Token[] {
   return [...tokens, { text: "", at: typed.trimEnd().length, kind: "end" }];
 }
 
-/** How deep brackets may go: a model file's own limit is 64 levels. */
+/** How deep brackets may go, and the lists and objects of what is read: a model file takes 64
+ * levels, the goal or the limit and its place in the file included. */
 const DEPTH = 24;
+const LEVELS = 58;
 
 type Node = number | Record<string, unknown>;
 
@@ -85,11 +92,30 @@ class Reader {
       throw new Unread(
         text === ")"
           ? "this bracket closes none."
-          : `${text} does not go on from what is before it. Is a * missing?`,
+          : (this.stray() ?? `${text} does not go on from what is before it. Is a * missing?`),
         at,
       );
     }
+    if (levels(node) > LEVELS) {
+      throw new Unread(
+        "the formula is too deep. Put divisors together in brackets, a / (b * c), or split it over two limits.",
+        0,
+      );
+    }
     return node;
+  }
+
+  /** What is meant by a sign that is often typed and stands for nothing here. */
+  private stray(): string | null {
+    const { text } = this.token;
+    if (/^[=<>≤≥]$/.test(text)) {
+      return `a formula has no ${text}. How a limit must hold and its number have fields of their own.`;
+    }
+    const [before, after] = [this.tokens[this.next - 1], this.tokens[this.next + 1]];
+    if (text === "," && before?.kind === "number" && after?.kind === "number") {
+      return `write a point for the decimals, ${before.text}.${after.text}, not a comma.`;
+    }
+    return text === "%" ? "write a share as a number, 0.1 for 10%." : null;
   }
 
   private get token(): Token {
@@ -135,7 +161,8 @@ class Reader {
     const base = this.atom();
     if (this.take("^", "**") === null) return base;
     const { at } = this.token;
-    const exponent = this.factor();
+    const typed = this.factor();
+    const exponent = plainly(typed) ?? typed;
     if (
       typeof exponent !== "number" &&
       !hasOwn(exponent, "$param") &&
@@ -177,7 +204,10 @@ class Reader {
       const { text, kind } = this.token;
       throw kind === "end"
         ? new Unread("this bracket is never closed.", at)
-        : new Unread(`a * or a closing bracket is missing before ${text}`, this.token.at);
+        : new Unread(
+            this.stray() ?? `a * or a closing bracket is missing before ${text}`,
+            this.token.at,
+          );
     }
     return node;
   }
@@ -250,6 +280,15 @@ class Reader {
       );
     }
     const isSet = names.map((one) => hasOwn(this.model.sets, one));
+    const both = names.find(
+      (one, place) => isSet[place] && membersOf(this.model, over[place] ?? "").includes(one),
+    );
+    if (both !== undefined) {
+      throw new Unread(
+        `${both} is both a set and a member of one, so this can be read in two ways. Give one of them another name.`,
+        given.at,
+      );
+    }
     if (isSet.every(Boolean)) {
       names.forEach((one, place) => {
         if (baseOf(this.model, one) !== baseOf(this.model, over[place] ?? "")) {
@@ -326,6 +365,25 @@ class Reader {
     this.bound = before;
     return { sum_over: { sets, of } };
   }
+}
+
+/** The number that `node` comes to, where it is made of plain numbers, as 1/2. */
+function plainly(node: Node): number | null {
+  if (typeof node === "number") return node;
+  const [kind, parts] = Object.entries(node)[0] ?? [];
+  if (!Array.isArray(parts) || !["divide", "product", "sum"].includes(kind ?? "")) return null;
+  const numbers = parts.map(plainly);
+  if (!numbers.every((one) => one !== null)) return null;
+  const made = numbers.reduce((total, one) =>
+    kind === "divide" ? total / one : kind === "sum" ? total + one : total * one,
+  );
+  return Number.isFinite(made) ? made : null;
+}
+
+/** How deep the lists and objects of `node` go. */
+function levels(node: unknown): number {
+  if (typeof node !== "object" || node === null) return 0;
+  return 1 + Math.max(0, ...Object.values(node).map(levels));
 }
 
 /** `node` with the other sign, in the number it starts with where it has one. */

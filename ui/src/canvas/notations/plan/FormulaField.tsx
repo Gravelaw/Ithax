@@ -5,8 +5,8 @@
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
+import { CommitInput, type Draft, FieldIssues, saidOf } from "../../CommitInput";
 import { own } from "../../own";
-import { CommitInput, type Draft, FieldIssues, saidOf } from "../../SettingFields";
 import { type PlanRows, planField } from "../../waiting";
 import { faultText, formulaTyped } from "./formula";
 import { formulaEdits, formulaFault } from "./plan";

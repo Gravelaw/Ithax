@@ -37,6 +37,8 @@ describe("a formula as typed", () => {
     ["x*y/2*3", { product: [{ divide: [{ product: [v("x"), v("y")] }, 2] }, 3] }],
     ["-x^2", { product: [-1, { power: [v("x"), 2] }] }],
     ["(x+1)**-0.5", { power: [{ sum: [v("x"), 1] }, -0.5] }],
+    ["x^(1/2)", { power: [v("x"), 0.5] }],
+    ["2·x − y", { sum: [{ product: [2, v("x")] }, { product: [-1, v("y")] }] }],
     ["x^pull", { power: [v("x"), { $param: "pull" }] }],
     [
       "exp(4.6*x + 6*x*y)",
@@ -218,6 +220,30 @@ describe("a formula written back", () => {
     { sum: [{ product: [x, b, { sum: [x, b, c] }] }, c] },
   ])("%j", (expression) => {
     expect(tree(formulaTyped(model, expression))).toEqual(expression);
+  });
+
+  it("refuses a name that is both a set and a member, and one too deep for the file", () => {
+    const both = {
+      ...model,
+      sets: { paints: ["parts", "gloss"], parts: ["latex"] },
+    } as unknown as Model;
+    expect(readFormula(both, "share[parts, latex]", [])).toMatchObject({
+      why: expect.stringMatching(/^parts is both a set and a member/),
+      at: 5,
+    });
+    expect(readFormula(model, `x${" / y".repeat(40)}`, [])).toMatchObject({
+      why: expect.stringMatching(/^the formula is too deep/),
+    });
+    expect(readFormula(model, `x${" / y".repeat(20)}`, [])).toHaveProperty("expression");
+  });
+
+  it.each([
+    ["x = 3", 2, /^a formula has no =/],
+    ["(x ≤ 3)", 3, /^a formula has no ≤/],
+    ["1,5*x", 1, /^write a point for the decimals, 1\.5, not/],
+    ["10% * x", 2, /^write a share as a number/],
+  ])("says what to write for %s", (typed, at, why) => {
+    expect(readFormula(model, typed, [])).toMatchObject({ at, why: expect.stringMatching(why) });
   });
 
   it("is empty where there is none", () => {
