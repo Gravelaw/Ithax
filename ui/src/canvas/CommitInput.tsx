@@ -79,6 +79,8 @@ export interface Draft {
   insert(text: string): void;
   /** Commits the draft, as leaving the box does. */
   commit(): void;
+  /** Puts the caret before the character at `at` of the draft, if the box still has the focus. */
+  point(at: number): void;
 }
 
 /** A text box that commits on Enter or on leaving it, and reverts on Escape. */
@@ -201,6 +203,9 @@ export function CommitInput({
       setCaret({ at: before.length + name.length });
     },
     commit,
+    point: (at) => {
+      if (document.activeElement === input.current) input.current?.setSelectionRange(at, at);
+    },
   }));
   // Once the box holds what was added, the caret stands after it.
   useLayoutEffect(() => {

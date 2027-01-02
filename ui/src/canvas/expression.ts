@@ -1,13 +1,14 @@
 /**
  * A nonlinear `expression` (spec 1 "Nonlinear expressions", format 0.5) read in words for
- * the Plan view: `x1 × x4 × (x1 + x2 + x3) + x3`. The view shows it and does not edit it
- * (issue 414). A node of no known form reads "?": the service reports it as E520.
+ * the Plan view: `x1 × x4 × (x1 + x2 + x3) - 3`, and as its formula is typed
+ * (`notations/plan/formula.ts`; issue 853). A node of no known form reads "?": the service reports
+ * it as E520.
  */
 import type { Model } from "../api/types";
-import { shown } from "./model";
+import { parameterOf, shown } from "./model";
 import { hasOwn, own } from "./own";
 
-const FUNCTIONS = ["exp", "log", "sqrt", "abs", "sin", "cos"] as const;
+export const FUNCTIONS = ["exp", "log", "sqrt", "abs", "sin", "cos"] as const;
 
 /** How deep an expression is read; a deeper one ends in "…" (no file is this deep). */
 const DEPTH = 200;
@@ -34,48 +35,100 @@ function at(read: Read, needs: Strength): string {
   return read.strength < needs ? `(${read.text})` : read.text;
 }
 
-function list(node: Record<string, unknown>, key: string, depth: number): Read[] | null {
-  const items = own(node, key);
-  return Array.isArray(items) && items.length > 0
-    ? items.map((item) => readNode(item, depth + 1))
-    : null;
+/** The sets of the decision `name`; `null` where the plan has none of that name. */
+export function overOf(model: Model, name: string): readonly string[] | null {
+  const list: unknown[] = Array.isArray(model.variables) ? model.variables : [];
+  const found = list.find((item) => own(item, "id") === name);
+  if (found === undefined) return null;
+  const over = own(found, "over");
+  return Array.isArray(over) ? over.map(String) : [];
 }
 
-function readOperator(node: Record<string, unknown>, depth: number): Read {
-  const sum = hasOwn(node, "sum") ? list(node, "sum", depth) : null;
-  if (sum) return { text: sum.map((part) => at(part, 1)).join(" + "), strength: 0 };
-  const product = hasOwn(node, "product") ? list(node, "product", depth) : null;
-  if (product) return { text: product.map((part) => at(part, 2)).join(" × "), strength: 1 };
-  const divide = hasOwn(node, "divide") ? list(node, "divide", depth) : null;
+const inSets = (name: string, sets: readonly unknown[]) =>
+  sets.length === 0 ? name : `${name}[${sets.map(String).join(", ")}]`;
+
+/** A decision, a parameter or a table by its name, or a sum over sets; `null` for anything else.
+ * A name that one before it in that order has too says what it is. */
+function readNamed(model: Model, node: Record<string, unknown>, depth: number): Read | null {
+  const read = (text: string): Read => ({ text, strength: 3 });
+  const variable = own(node, "variable");
+  if (typeof variable === "string") {
+    const index = own(node, "index");
+    return read(inSets(variable, Array.isArray(index) ? index : (overOf(model, variable) ?? [])));
+  }
+  const parameter = own(node, "$param");
+  if (typeof parameter === "string") {
+    return read(overOf(model, parameter) === null ? parameter : `parameter ${parameter}`);
+  }
+  const table = own(node, "$table");
+  if (typeof table === "string") {
+    const over = own(own(model.tables, table), "over");
+    const isTaken = overOf(model, table) !== null || parameterOf(model, table) !== undefined;
+    return read(inSets(isTaken ? `table ${table}` : table, Array.isArray(over) ? over : []));
+  }
+  const sum = own(node, "sum_over");
+  const sets = own(sum, "sets");
+  if (!Array.isArray(sets)) return null;
+  const of = readNode(model, own(sum, "of"), depth + 1).text;
+  return read(`sum(${sets.map(String).join(", ")}: ${of})`);
+}
+
+/** The parts of a sum with their signs: `a - 2 × b + c`. */
+function signed(parts: readonly Read[]): string {
+  return parts
+    .map((part, place) => {
+      const text = at(part, 1);
+      if (place === 0) return text;
+      return text.startsWith("-") ? ` - ${text.slice(1)}` : ` + ${text}`;
+    })
+    .join("");
+}
+
+function readOperator(model: Model, node: Record<string, unknown>, depth: number): Read {
+  const list = (key: string) => {
+    const items = own(node, key);
+    return Array.isArray(items) && items.length > 0
+      ? items.map((item) => readNode(model, item, depth + 1))
+      : null;
+  };
+  const one = [list("sum"), list("product")].find((parts) => parts?.length === 1)?.[0];
+  if (one) return one;
+  const sum = list("sum");
+  if (sum) return { text: signed(sum), strength: 0 };
+  const product = list("product");
+  if (product) {
+    const isNegated = product[0]?.text === "-1" && !/^[-\d]/.test(product[1]?.text ?? "");
+    const text = (isNegated ? product.slice(1) : product).map((part) => at(part, 2)).join(" × ");
+    return { text: isNegated ? `-${text}` : text, strength: 1 };
+  }
+  const divide = list("divide");
   if (divide?.length === 2) {
     const [top, bottom] = divide as [Read, Read];
     return { text: `${at(top, 2)} / ${at(bottom, 2)}`, strength: 1 };
   }
-  const power = hasOwn(node, "power") ? list(node, "power", depth) : null;
+  const power = list("power");
   if (power?.length === 2) {
     const [base, exponent] = power as [Read, Read];
     // A power's base and exponent are atoms: (x^2)^3, (-2)^2, x^(-1) (review of pull request 454).
     return { text: `${at(base, 3)}^${at(exponent, 3)}`, strength: 2 };
   }
   const name = FUNCTIONS.find((key) => hasOwn(node, key));
-  if (name) return { text: `${name}(${readNode(own(node, name), depth + 1).text})`, strength: 3 };
+  if (name)
+    return { text: `${name}(${readNode(model, own(node, name), depth + 1).text})`, strength: 3 };
   return UNKNOWN;
 }
 
-function readNode(node: unknown, depth: number): Read {
+function readNode(model: Model, node: unknown, depth: number): Read {
   if (depth > DEPTH) return { text: "…", strength: 3 };
   if (typeof node === "number") return { text: shown(node), strength: node < 0 ? 2 : 3 };
   if (!isPlain(node)) return UNKNOWN;
-  if (hasOwn(node, "variable")) {
-    const name = own(node, "variable");
-    return typeof name === "string" ? { text: name, strength: 3 } : UNKNOWN;
-  }
-  return readOperator(node, depth);
+  return readNamed(model, node, depth) ?? readOperator(model, node, depth);
 }
 
-/** The expression in words, `?` at each node of no known form. */
-export function expressionText(expression: unknown): string {
-  return readNode(expression, 0).text;
+/** The expression in words, `?` at each node of no known form; `model` gives each decision and
+ * table over sets those sets. */
+export function expressionText(expression: unknown, model: Model = {}): string {
+  return readNode(model, expression, 0).text;
 }
 
 /** Whether the goal or a limit holds an `expression` (a nonlinear plan). */

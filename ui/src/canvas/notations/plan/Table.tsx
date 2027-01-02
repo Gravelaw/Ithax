@@ -17,6 +17,7 @@ import { AddButton, GhostRows, MarkCell, markOf, RemoveButton, TableBox } from "
 import { isToFillIn } from "../../toFillIn";
 import { type FieldName, type PlanRows, planField } from "../../waiting";
 import { boundTableEdits, boundTables } from "./data";
+import { FormulaField } from "./FormulaField";
 import { amountTyped, tableOf } from "./numbers";
 import {
   addDecision,
@@ -72,6 +73,9 @@ export interface PlanContext {
   keys: RowKeys;
   /** What the sections of parameters and scenarios do, each change one undo step. */
   actions: ParameterActions;
+  /** Whether the goal and the limits show a field for a formula, and what shows them. */
+  formulas: boolean;
+  onFormulas: () => void;
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
 }
@@ -113,6 +117,8 @@ export function besides(issues: Issue[], path: string, fields: readonly string[]
       (issue.path === path || issue.path.startsWith(`${path}/`)) && !fields.includes(issue.path),
   );
 }
+
+const isIn = (path: string, holder: string) => path === holder || path.startsWith(`${holder}/`);
 
 /** The step's name for Undo, with what was typed. */
 function stepName(undo: Place["undo"], typed: string): string {
@@ -465,8 +471,36 @@ export function Goal({ ctx }: { ctx: PlanContext }) {
           );
         })}
       </div>
+      {ctx.formulas ? (
+        <div className="panel-field">
+          <span className="field-label" aria-hidden="true">
+            Formula (optional), added to the numbers above
+          </span>
+          <FormulaField
+            ctx={ctx}
+            holder={ctx.model.objective}
+            of={() => "/objective"}
+            label="Formula of the goal"
+          />
+          <p className="hint">
+            Use decisions, parameters, tables and numbers with + - * / ^ and brackets, and exp, log,
+            sqrt, abs, sin and cos. To add over a set, write sum(parts: price * share).
+          </p>
+        </div>
+      ) : ctx.readOnly ? null : (
+        <p>
+          <button type="button" className="secondary small-button" onClick={ctx.onFormulas}>
+            Write a formula
+          </button>{" "}
+          <span className="muted small">for a goal or a limit that is not a plain sum</span>
+        </p>
+      )}
       <p className="muted">{goalSentence(ctx.model)}</p>
-      <FieldIssues issues={besides(ctx.issues, "/objective", shownPaths)} />
+      <FieldIssues
+        issues={besides(ctx.issues, "/objective", shownPaths).filter(
+          ({ path }) => !ctx.formulas || !isIn(path, "/objective/expression"),
+        )}
+      />
     </section>
   );
 }
@@ -595,6 +629,10 @@ function LimitRow({
   ];
   const mark = markOf(ctx.marks, "constraints", id);
   const kind = mark ? changeKind(mark) : null;
+  const columns = decisions.length + (ctx.readsAs ? 6 : 5);
+  const left = besides(ctx.issues, base, fields).filter(
+    ({ path }) => !ctx.formulas || !isIn(path, `${base}/expression`),
+  );
   return (
     <>
       <tr className={`plan-row${kind ? ` mark-${kind}` : ""}${learnClass(ctx, id)}`}>
@@ -666,10 +704,28 @@ function LimitRow({
         </td>
         <MarkCell item={mark} subject={`limit ${id}`} />
       </tr>
-      {besides(ctx.issues, base, fields).length > 0 ? (
+      {ctx.formulas ? (
+        <tr className="plan-formula-row">
+          <td colSpan={columns}>
+            <div className="plan-formula-box">
+              <span className="field-label" aria-hidden="true">
+                and the formula
+              </span>
+              <FormulaField
+                ctx={ctx}
+                holder={item}
+                of={(at) => `/constraints/${at.constraints}`}
+                label={`Formula of ${id}`}
+                rows={{ constraints: index }}
+              />
+            </div>
+          </td>
+        </tr>
+      ) : null}
+      {left.length > 0 ? (
         <tr>
-          <td colSpan={decisions.length + (ctx.readsAs ? 6 : 5)}>
-            <FieldIssues issues={besides(ctx.issues, base, fields)} of={base} />
+          <td colSpan={columns}>
+            <FieldIssues issues={left} of={base} />
           </td>
         </tr>
       ) : null}

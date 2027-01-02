@@ -10,6 +10,7 @@ import { SettingsProvider } from "../../../settings/SettingsContext";
 import { ModelService, PID } from "../../../test/fakeModel";
 import { FakeService, SETTINGS } from "../../../test/fakes";
 import { CanvasScreen, WAIT } from "../../CanvasScreen";
+import { own } from "../../own";
 
 const PROJECT: Project = {
   id: PID,
@@ -774,7 +775,7 @@ describe("a nonlinear plan (issue 414)", () => {
   it("reads its goal and limits out and says they are expressions", async () => {
     const { toolbar } = renderPlan(hs71());
     expect(await screen.findByTestId("nonlinear-notice")).toHaveTextContent(
-      "This plan is nonlinear",
+      "This plan has a formula, which the solver SCIP takes.",
     );
     expect(screen.queryByText(/no decision has a coefficient yet/)).toBeNull();
     expect(screen.getByText("Minimize x1 × x4 × (x1 + x2 + x3) + x3")).toBeVisible();
@@ -782,7 +783,49 @@ describe("a nonlinear plan (issue 414)", () => {
     expect(screen.getByText("x1 × x2 × x3 × x4 ≥ 25")).toBeVisible();
     expect(screen.getByRole("combobox", { name: "How product must hold" })).toHaveValue(">=");
     expect(box("Limit of product")).toHaveValue("25");
+    expect(box("Formula of the goal")).toHaveValue("x1 * x4 * (x1 + x2 + x3) + x3");
+    expect(box("Formula of product")).toHaveValue("x1 * x2 * x3 * x4");
+    expect(screen.queryByRole("button", { name: "Solve with SCIP" })).toBeNull();
     await settled(toolbar);
+  });
+
+  it("takes a typed formula, points at what it cannot read, and offers SCIP (issue 853)", async () => {
+    const { service, toolbar, user } = renderPlan(mix());
+    await settled(toolbar);
+    expect(screen.queryByRole("textbox", { name: "Formula of the goal" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Write a formula" }));
+    const goal = await screen.findByRole("textbox", { name: "Formula of the goal" });
+    await waitFor(() => expect(goal).toHaveFocus());
+
+    await user.type(goal, "2 * chars^2{Enter}");
+    expect(
+      await screen.findByText(/Character 5: chars is no decision, parameter or table/),
+    ).toBeVisible();
+    expect(goal).toHaveValue("2 * chars^2");
+    expect((goal as HTMLInputElement).selectionStart).toBe(4);
+    expect(own(service.model.objective, "expression")).toBeUndefined();
+
+    await user.clear(goal);
+    await user.type(goal, "-0.1 * chairs^2{Enter}");
+    await settled(toolbar);
+    expect(own(service.model.objective, "expression")).toEqual({
+      product: [-0.1, { power: [{ variable: "chairs" }, 2] }],
+    });
+    await user.click(screen.getByRole("button", { name: "Solve with SCIP" }));
+    await settled(toolbar);
+    expect(own(service.model.run, "engine")).toBe("scip");
+    expect(screen.queryByRole("button", { name: "Solve with SCIP" })).toBeNull();
+
+    const limit = screen.getAllByRole("textbox", { name: /^Formula of (?!the goal)/ })[0];
+    await user.type(limit as HTMLElement, "sqrt(tables){Enter}");
+    await settled(toolbar);
+    expect(own((service.model.constraints as unknown[])[0], "expression")).toEqual({
+      sqrt: { variable: "tables" },
+    });
+    await user.clear(limit as HTMLElement);
+    await user.tab();
+    await settled(toolbar);
+    expect(own((service.model.constraints as unknown[])[0], "expression")).toBeUndefined();
   });
 
   it("opens a linear plan without the notice", async () => {

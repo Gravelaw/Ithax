@@ -480,7 +480,7 @@ E405 /components/2/params/equation
   screen:  Equation of zed depends on itself (zed, eliminated). Give a stock in the loop a starting value that does not use the others.
 E523 /objective/expression
   service: HiGHS does not solve a nonlinear 'expression'.
-  screen:  The solver HiGHS cannot take a formula, which this plan has. Take it out, or name the solver scip as the engine in the model file.
+  screen:  The solver HiGHS cannot take a formula, which this plan has. Take it out, or press Solve with SCIP.
 E523 /objective/expression
   service: HiGHS does not solve a nonlinear 'expression'.
   screen:  No solver in Ithax can take a formula together with several goals yet. Take one of them out of the model.
