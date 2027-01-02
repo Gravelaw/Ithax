@@ -543,6 +543,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
             "key measure",
             "token message",
             "service's answer",
+            "service's answer to the launcher",
             "run's child's report",
             "remote host's check",
             "folder on a remote host",

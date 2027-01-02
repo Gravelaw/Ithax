@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Settings } from "../api/types";
@@ -8,7 +8,7 @@ import { NO_PROJECTS, PROJECTS_BUSY } from "../screens/Home";
 import { coffeeShop, ModelService } from "../test/fakeModel";
 import { errorBody, SETTINGS, startedService } from "../test/fakes";
 import { OPENED_UNSAVED, STEP_UNSAVED } from "./App";
-import { Boot, CONNECTING, NO_TOKEN, NOT_ANSWERING, NoToken } from "./Boot";
+import { Boot, CODE_REFUSED, CONNECTING, NO_TOKEN, NOT_ANSWERING, NoToken } from "./Boot";
 
 function boot(settings: Settings = SETTINGS) {
   const fake = startedService(settings);
@@ -377,6 +377,13 @@ describe("boot", () => {
   it("asks for the launcher without a token", () => {
     render(<NoToken />);
     expect(screen.getByRole("alert")).toHaveTextContent(NO_TOKEN);
+    cleanup();
+    render(<NoToken refused />);
+    expect(screen.getByRole("alert")).toHaveTextContent(CODE_REFUSED);
+    // A way in that needs no other code.
+    expect(CODE_REFUSED).toContain("ithax-launcher --print-url");
+    expect(CODE_REFUSED).toContain("ithax --print-url");
+    expect(CODE_REFUSED).toContain("paste it into the address bar");
   });
 });
 

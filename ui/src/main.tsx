@@ -11,7 +11,7 @@ import "./theme/motion.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiClient } from "./api/client";
-import { takeToken } from "./api/token";
+import { type Taken, takeToken } from "./api/token";
 import { Boot, NoToken } from "./app/Boot";
 import { RootBoundary } from "./app/ErrorBoundary";
 import { ignoreDroppedFiles } from "./app/fileDrop";
@@ -21,26 +21,35 @@ import { installTheme } from "./theme/tokens";
 installTheme(document);
 ignoreDroppedFiles(window);
 watchPointer(window);
-const token = takeToken({ location, history, storage: () => window.sessionStorage });
 const container = document.getElementById("root");
 if (container === null) throw new Error("index.html has no #root");
 // An error no boundary catches is logged; the root's boundary catches every other one, so
 // a failure shows a message, never a blank page (issue 535).
-createRoot(container, {
+const root = createRoot(container, {
   onUncaughtError: (error, info) => {
     console.error("Ithax: an error no boundary caught.", error, info.componentStack);
   },
-}).render(
-  <StrictMode>
-    <RootBoundary reload={() => location.reload()}>
-      {token === null ? (
-        <NoToken />
-      ) : (
-        <Boot
-          client={new ApiClient({ origin: location.origin, token })}
-          root={document.documentElement}
-        />
-      )}
-    </RootBoundary>
-  </StrictMode>,
-);
+});
+function start(taken: Taken) {
+  root.render(
+    <StrictMode>
+      <RootBoundary reload={() => location.reload()}>
+        {taken.token === null ? (
+          <NoToken refused={taken.refused} />
+        ) : (
+          <Boot
+            client={new ApiClient({ origin: location.origin, token: taken.token })}
+            root={document.documentElement}
+          />
+        )}
+      </RootBoundary>
+    </StrictMode>,
+  );
+}
+// Not awaited here: a module that waits keeps the build from splitting the start's chunks.
+void takeToken({
+  location,
+  history,
+  storage: () => window.sessionStorage,
+  fetch: (input, init) => window.fetch(input, init),
+}).then(start);

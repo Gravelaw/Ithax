@@ -20,6 +20,8 @@ Python package (owner decision F7, 2026-11-13).
   scenarios: one run solves the plan as written and for each scenario, and says what each changes
   (#835; format 0.23).
 - A plan's formula can sum over a set and read a table or a parameter (#853; format 0.23).
+- The formula of a plan's goal and limits is typed on the Plan screen, with what is wrong told by its
+  character, and a button chooses the solver it needs (#853).
 - A search that ends at the end of its range says so, and a button on Results widens the range and
   runs again. One whose best setting still leaves a growing queue says that no setting tried is an
   answer (#1134).
@@ -170,6 +172,8 @@ Python package (owner decision F7, 2026-11-13).
 - A disk that fills during a run no longer leaves the run "running" for good: the run goes on if only
   its progress could not be written, and otherwise fails and says that a disk is full. Run on a
   full disk, or in a project that can only be read, says so and leaves nothing behind (#812).
+- On a shared computer, another user can no longer read the access token from the browser's command
+  line: the address Ithax opens holds a code that counts once (#832).
 - An undo no longer erases a change that another program made to a project's model file, such as an
   editor or a `git pull`. The change is taken in as a new revision, and the canvas shows it for
   review (#811).

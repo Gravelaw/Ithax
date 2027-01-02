@@ -1,6 +1,7 @@
 """The discovery file and the probe (spec 3 "Discovery" and "One service per user";
 AKS-110 acceptance: ``service.json`` written with mode 0600)."""
 
+import contextlib
 import json
 import os
 import stat
@@ -153,6 +154,51 @@ def test_the_probe_finds_nothing_on_a_closed_port() -> None:
     with bind_local() as sock:
         port = sock.getsockname()[1]
     assert not probe(ServiceInfo(port, "t", 1, "s"), timeout_s=0.5)
+
+
+@contextlib.contextmanager
+def answering(first: bytes, again: bytes, every_s: float) -> Iterator[ServiceInfo]:
+    """A program on a port of its own that answers ``first``, and then ``again`` for ever."""
+    done = threading.Event()
+
+    def serve() -> None:
+        with contextlib.suppress(OSError):  # the client left, or never came
+            link, _ = sock.accept()
+            with link:
+                link.recv(2**16)
+                link.sendall(first)
+                while not done.wait(every_s):
+                    link.sendall(again)
+
+    with bind_local() as sock:
+        sock.settimeout(30)
+        thread = threading.Thread(target=serve)
+        thread.start()
+        try:
+            yield ServiceInfo(sock.getsockname()[1], "t", 1, "s")
+        finally:
+            done.set()
+            thread.join(30)
+
+
+@pytest.mark.parametrize("first", [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n["])
+def test_the_probe_ends_in_its_time_however_slowly_an_answer_comes(first: bytes) -> None:
+    """Review of #832: each byte began the wait again, in the head and in the body."""
+    with answering(first, b"1", 0.05) as info:
+        began = time.monotonic()
+        assert not probe(info, timeout_s=0.5)
+        assert time.monotonic() - began < 5
+
+
+def test_the_probe_reads_no_more_than_an_answer_may_hold() -> None:
+    with answering(b"HTTP/1.1 200 OK\r\n\r\n[", b" " * 2**16, 0) as info:
+        began = time.monotonic()
+        assert not probe(info, timeout_s=20)
+        assert time.monotonic() - began < 10
+
+
+def test_the_probe_sends_no_token_that_is_not_one_word(running: ServiceInfo) -> None:
+    assert not probe(ServiceInfo(running.port, "real-token\r\nX: y", 1, "s"))
 
 
 @pytest.mark.parametrize("port", [0, 70000])
