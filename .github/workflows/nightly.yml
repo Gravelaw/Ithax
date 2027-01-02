@@ -3,12 +3,12 @@ name: nightly
 # The nightly run on main (#576, #574; guide "Performance measurement protocol"): the
 # performance checks, the package tests and every benchmark. scripts/nightly_numbers.py
 # compares each number of the first two with its recorded value, the median of its last seven
-# nights, and fails above 1.5 times it (docs/decisions/2026-12-22-nightly-numbers.md). It never
+# nights, and fails when one is above 1.5 times it in two runs in a row (docs/decisions/2026-12-22-nightly-numbers.md). It never
 # gates a PR: checks.yml's all-green does not need it.
 #
 # The recorded numbers live in the Actions cache, as fuzz.yml's examples do, and each run's
 # are kept 90 days as the artifact `nightly-<job>`. A number over the limit is not added,
-# so the run fails until the cause is fixed. When the new value is right, run this
+# so from its second run on it fails until the cause is fixed. When the new value is right, run this
 # workflow by hand on main with `accept` set: the numbers that failed start again from what
 # it measures.
 #
