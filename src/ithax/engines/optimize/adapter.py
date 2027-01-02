@@ -15,7 +15,8 @@ An optimization model has no experiments, so ``translate`` takes no experiment i
 a program with an integer or binary variable; #346), with the duals again and the solver's
 name and version beside it, and ``alternate``: whether a probe found a
 second plan of the same objective (#176). ``collect`` returns the layout as
-``Results.solution``, with no tables, and W211 among its warnings when ``alternate``.
+``Results.solution``, with no tables, and W211 among its warnings when ``alternate``. A model
+with scenarios is solved once more for each (``ithax.engines.optimize.scenarios``, #835).
 
 Time (#814): with the run's time limit beside the input (``ithax.engines.time_limit``), a solve
 of a program with a whole variable stops after ``SHARE`` of it, or at the model's own
@@ -40,9 +41,10 @@ from typing import TYPE_CHECKING, Any
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
+from ithax.engines.optimize.scenarios import PlanAdapter
 from ithax.engines.optimize.translate import INPUT_FILE, read_input, write_input
 from ithax.engines.optimize.values import is_tight
-from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first, read_time_limit
+from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
@@ -111,7 +113,7 @@ def _solution(program: LinearProgram, outcome: Outcome) -> dict[str, Any]:
     }
 
 
-class HighsAdapter:
+class HighsAdapter(PlanAdapter):
     """The HiGHS adapter for the ``optimization`` domain."""
 
     name: str = "highs"
@@ -137,24 +139,20 @@ class HighsAdapter:
         nonlinear ``expression`` (#348), which SCIP solves (``ithax.engines.features``)."""
         return unsupported(model, "highs")
 
-    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
-        """Writes ``model``'s program to ``workdir/input.json``. An optimization model has
-        no experiments: an ``experiment_id`` other than ``None`` raises ``ValueError``."""
-        if experiment_id is not None:
-            raise ValueError(
-                f"an optimization model has no experiments, but {experiment_id!r} was given"
-            )
-        write_input(model, workdir)
+    def write_plan(self, program: LinearProgram, folder: Path) -> None:
+        """Writes ``program`` to ``folder/input.json``."""
+        write_input(program, folder)
 
-    def run(
+    def solve_plan(
         self,
-        workdir: Path,
+        folder: Path,
         on_progress: Callable[[Progress], None],
         cancel: CancelToken,
         workers: int,
+        limit_s: float | None,
     ) -> None:
-        """Solves the program once, on ``workers`` threads at most, and writes
-        ``workdir/output/solution.json``; writes nothing when ``cancel`` is set before or
+        """Solves the program of ``folder`` once, on ``workers`` threads at most, and writes
+        ``folder/output/solution.json``; writes nothing when ``cancel`` is set before or
         after the solve. ``NoPlanInTime`` (E192) when a time limit comes before a plan,
         ``SolverStopped`` when HiGHS gives no answer of the three for another reason, and
         ``PlanBroken`` (E524) when its plans break the model's own limits (#787)."""
@@ -167,8 +165,8 @@ class HighsAdapter:
             solver_version,
         )
 
-        program = read_input(workdir)
-        output = workdir / SOLUTION_FILE
+        program = read_input(folder)
+        output = folder / SOLUTION_FILE
         remove(output)
         if cancel.is_set():
             return
@@ -180,7 +178,7 @@ class HighsAdapter:
             document = {"solver": solver, **_solution(program, outcome), **more}
             atomic_write(output, encode_json(document))
 
-        limit_s, started = read_time_limit(workdir), time.monotonic()
+        started = time.monotonic()
         given = {**options_for(program.settings), INTERRUPT: cancel.is_set, "threads": workers}
         options = _timed(program, given, limit_s)
         try:
@@ -252,10 +250,10 @@ class HighsAdapter:
             "stopped": sum(stopped),
         }
 
-    def collect(self, workdir: Path) -> Results:
-        """The solution ``run`` wrote, in the spec 2 layout, as ``Results.solution``;
-        ``FileNotFoundError`` when ``run`` did not finish."""
-        document = read_json_object_file(workdir / SOLUTION_FILE)
+    def read_plan(self, folder: Path) -> Results:
+        """The solution ``solve_plan`` wrote, in the spec 2 layout, as ``Results.solution``;
+        ``FileNotFoundError`` when it did not finish."""
+        document = read_json_object_file(folder / SOLUTION_FILE)
         # A solution written before #176 has no "alternate", and one before #347 no "gap"
         # and "settings".
         warnings = [ALTERNATE_OPTIMA] if document.get("alternate") is True else []

@@ -211,7 +211,7 @@ const wrongValue: Write = (said) => {
   if (/^Every value in .* is 0/.test(issue.message)) {
     return { text: `Every weight of ${said.owner} is 0.`, hint: "Give a route a weight above 0." };
   }
-  if (/ is text, not a number/.test(issue.message)) {
+  if (/ is (?:text, )?not a number/.test(issue.message)) {
     return { text: `${Place} takes a number, not ${value}.` };
   }
   const within = /, the 'end' \(.*\) is (not after the 'start'|after the end)/.exec(issue.message);

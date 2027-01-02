@@ -1,0 +1,113 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Varied"
+  },
+  "domain": "optimization",
+  "parameters": {
+    "growth": {
+      "type": "number",
+      "value": 1.1,
+      "min": 0.5,
+      "max": 3
+    },
+    "most": {
+      "type": "integer",
+      "value": 40
+    }
+  },
+  "sets": {
+    "shops": [
+      "city",
+      "park"
+    ]
+  },
+  "tables": {
+    "demand": {
+      "over": [
+        "shops"
+      ],
+      "values": {
+        "city": {
+          "$param": "most"
+        },
+        "park": 9
+      }
+    }
+  },
+  "variables": [
+    {
+      "id": "ship",
+      "type": "continuous",
+      "lower": 0,
+      "upper": {
+        "product": [
+          {
+            "$table": "demand"
+          },
+          {
+            "$param": "growth"
+          }
+        ]
+      },
+      "over": [
+        "shops"
+      ]
+    },
+    {
+      "id": "extra",
+      "type": "integer",
+      "lower": 0,
+      "upper": {
+        "$param": "most"
+      }
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "linear": {
+      "extra": {
+        "product": [
+          2,
+          {
+            "$param": "growth"
+          }
+        ]
+      }
+    },
+    "terms": [
+      {
+        "variable": "ship",
+        "coefficient": {
+          "$param": "growth"
+        }
+      }
+    ]
+  },
+  "constraints": [
+    {
+      "id": "room",
+      "linear": {
+        "extra": 1
+      },
+      "terms": [
+        {
+          "variable": "ship"
+        }
+      ],
+      "op": "<=",
+      "rhs": {
+        "$param": "most"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "busy",
+      "set": {
+        "growth": 2,
+        "most": 50
+      }
+    }
+  ]
+}

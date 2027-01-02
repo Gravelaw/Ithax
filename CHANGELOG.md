@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A plan's coefficients, limits, bounds and table cells can name a parameter, and a plan can have
+  scenarios: one run solves the plan as written and for each scenario, and says what each changes
+  (#835; format 0.23).
 - A search that ends at the end of its range says so, and a button on Results widens the range and
   runs again. One whose best setting still leaves a growing queue says that no setting tried is an
   answer (#1134).

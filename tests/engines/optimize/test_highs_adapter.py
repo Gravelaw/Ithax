@@ -20,7 +20,7 @@ from ithax.engines.adapter import Capabilities, EngineAdapter, Progress
 from ithax.engines.optimize import solver as solver_module
 from ithax.engines.optimize.adapter import INPUT_FILE, SOLUTION_FILE, HighsAdapter
 from ithax.engines.optimize.solver import SolverStopped, solver_version
-from ithax.engines.optimize.translate import read_input, write_input
+from ithax.engines.optimize.translate import read_input
 from ithax.engines.registry import installed_adapters, select_adapter
 from ithax.model.loading import load_document
 from ithax.model.model import Model
@@ -113,16 +113,16 @@ def test_translate_writes_the_program_with_floats(tmp_path: Path) -> None:
 
 def test_read_input_gives_back_the_program(tmp_path: Path) -> None:
     model = load(PRODUCT_MIX)
-    write_input(model, tmp_path)
+    HighsAdapter().translate(model, None, tmp_path)
     assert read_input(tmp_path) == model.program
 
 
 def test_meta_and_run_do_not_change_the_input(tmp_path: Path) -> None:
-    write_input(load(PRODUCT_MIX), tmp_path / "a")
+    HighsAdapter().translate(load(PRODUCT_MIX), None, tmp_path / "a")
     other = copy.deepcopy(PRODUCT_MIX)
     other["meta"] = {"name": "Renamed", "description": "Another text"}
     other["run"] = {"target": "local", "fidelity": "standard", "engine": "highs"}
-    write_input(load(other), tmp_path / "b")
+    HighsAdapter().translate(load(other), None, tmp_path / "b")
     assert (tmp_path / "a" / INPUT_FILE).read_bytes() == (tmp_path / "b" / INPUT_FILE).read_bytes()
 
 
@@ -314,7 +314,7 @@ def transport() -> dict[str, Any]:
 def test_translate_writes_an_indexed_model_expanded_into_the_flat_layout(tmp_path: Path) -> None:
     """Spec 2 "Indexed problems": the adapter sees the flat layout, so its input file holds
     the twelve routes and the seven limits by their expanded names; no sets or tables."""
-    write_input(load(transport()), tmp_path)
+    HighsAdapter().translate(load(transport()), None, tmp_path)
     document = json.loads((tmp_path / INPUT_FILE).read_text(encoding="utf-8"))
     assert set(document) == {"variables", "objective", "constraints", "settings"}
     assert [item["id"] for item in document["variables"]][:2] == [

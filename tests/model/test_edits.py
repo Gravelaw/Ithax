@@ -1373,17 +1373,20 @@ def _uses(minor: str) -> dict[str, Any]:
         "7": "benchmarks/transport/model.json",
         "9": "benchmarks/trade_off/model.json",
         "10": "benchmarks/pareto_tills/model.json",
+        "23": "benchmarks/product_mix/model.json",
     }[minor]
     document: dict[str, Any] = json.loads((ROOT / found).read_text(encoding="utf-8"))
     if minor == "7":
         document["solver"] = {"time_limit": "10 s"}
+    if minor == "23":
+        document["scenarios"] = [{"id": "more", "set": {}}]
     return document
 
 
 def test_every_later_minor_entry_is_covered() -> None:
     from ithax.model.schema import _LATER_MINORS
 
-    assert [minor for minor, _ in _LATER_MINORS] == ["4", "5", "7", "9", "10"]
+    assert [minor for minor, _ in _LATER_MINORS] == ["4", "5", "7", "9", "10", "23"]
 
 
 def _container(at: list[Any]) -> list[Any]:
@@ -1401,7 +1404,7 @@ def _remove(document: Any, at: list[Any]) -> None:
         holder.pop(at[-1], None)
 
 
-@pytest.mark.parametrize("minor", ["4", "5", "7", "9", "10"])
+@pytest.mark.parametrize("minor", ["4", "5", "7", "9", "10", "23"])
 def test_each_later_minor_raises_an_edited_file_to_at_least_its_minor(minor: str) -> None:
     """The orchestrator's check on PR #387: for each entry of ``_LATER_MINORS`` (the source
     E100 uses), a file without what it added, at the lowest minor it needs, gets it back by

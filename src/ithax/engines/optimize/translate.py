@@ -1,6 +1,6 @@
 """The HiGHS adapter's engine input, ``engine/input.json`` (AKS-108).
 
-``write_input`` writes the model's linear program (spec 2 "Mathematical optimization in
+``write_input`` writes a model's linear program (spec 2 "Mathematical optimization in
 the model file") in the model file's own layout, with every number as a float, since HiGHS
 works in floats; ``meta`` and ``run`` are left out, so changing them leaves the file
 byte-equal. ``read_input`` reads it back as a ``LinearProgram``.
@@ -21,7 +21,6 @@ from ithax.model.model import (
     LinearConstraint,
     LinearObjective,
     LinearProgram,
-    Model,
     SolverSettings,
     TradeOff,
     Variable,
@@ -42,14 +41,8 @@ def _bound(value: int | float | None) -> float | None:
     return None if value is None else float(value)
 
 
-def write_input(model: Model, workdir: Path) -> Path:
-    """Writes ``model``'s program to ``workdir/input.json`` and returns the path.
-
-    A model that is not an optimization model raises ``ValueError``.
-    """
-    program = model.program
-    if program is None:
-        raise ValueError(f"model {model.meta.name!r} is not an optimization model")
+def write_input(program: LinearProgram, workdir: Path) -> Path:
+    """Writes ``program`` to ``workdir/input.json`` and returns the path."""
     document = {
         "variables": [
             {

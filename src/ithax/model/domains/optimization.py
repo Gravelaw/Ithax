@@ -8,7 +8,7 @@ DOMAIN = Domain(
     default_engine="highs",
     component_types={},
     required=("variables", "objective"),
-    allowed=("parameters", "constraints", "sets", "tables", "trade_off", "solver"),
+    allowed=("parameters", "constraints", "sets", "tables", "trade_off", "solver", "scenarios"),
     experiments=None,
     new_model={
         "variables": [],
@@ -17,5 +17,5 @@ DOMAIN = Domain(
     },
     program=True,
     every_check=True,
-    editable=("variables", "objective", "sets", "tables", "trade_off", "solver"),
+    editable=("variables", "objective", "sets", "tables", "trade_off", "solver", "scenarios"),
 )

@@ -19,7 +19,6 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
-from ithax.model.domain import domains
 from ithax.model.exact import to_float
 from ithax.model.hours import OPENING_HOURS, schedules
 from ithax.model.issues import Issue
@@ -31,6 +30,7 @@ from ithax.model.model import (
     ParamRef,
     SettingValue,
 )
+from ithax.model.plan_numbers import used_parameters
 from ithax.model.references import model_references
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation._common import (
@@ -46,6 +46,7 @@ from ithax.model.validation._common import (
     _scalar,
     _setting_values,
     _Use,
+    scenario_lists,
 )
 
 # A flow into a block: the mean rate, per second, of the units arriving, by what each unit
@@ -1312,24 +1313,30 @@ def stop_issues(model: Model) -> list[Issue]:
 def unused_parameter_issues(model: Model) -> list[Issue]:
     """W209 (#887) for each parameter that a scenario or a search changes and no component uses:
     every option is then the same model."""
-    if domains()[model.domain].program:
-        return []
+    plan = model.declared
     used = {item.target for item in model_references(model) if item.kind == "parameter"}
+    used |= frozenset() if plan is None else used_parameters(plan)
+    user, place = (
+        ("block", "the setting it stands for, or take it out of the experiment")
+        if plan is None
+        else ("number of the plan", "the number it stands for, or take it out of the scenario")
+    )
     changed: dict[str, str] = {}
+    for _, owner, scenarios in scenario_lists(model):
+        for scenario in scenarios:
+            for name in scenario.set:
+                changed.setdefault(name, f"Scenario {_quote(scenario.id)} of {owner}")
     for experiment in model.experiments:
         of = f"of experiment {_quote(experiment.id)}"
-        for scenario in experiment.scenarios:
-            for name in scenario.set:
-                changed.setdefault(name, f"Scenario {_quote(scenario.id)} {of}")
         for name in experiment.search.variables if experiment.search else ():
             changed.setdefault(name, f"The search {of}")
     return [
         _issue(
             "W209",
             ("parameters", name),
-            f"{changed[name]} changes {_quote(name)}, which no block uses, so it makes no "
+            f"{changed[name]} changes {_quote(name)}, which no {user} uses, so it makes no "
             "difference to the results.",
-            f"Use {_quote(name)} in the setting it stands for, or take it out of the experiment.",
+            f"Use {_quote(name)} in {place}.",
         )
         for name in model.parameters
         if name in changed and name not in used

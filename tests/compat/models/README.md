@@ -62,6 +62,9 @@ on a sink.
 On 2026-12-27 (M21c, #823) it gained `0.23/benchmarks-opening_hours.json`, the opening hours
 benchmark, with 0.23's other addition, the type `opening_hours`.
 
+On 2027-01-02 (M26a, #835) `0.23/` gained `plan-with-scenarios.json`: a plan whose
+coefficients, limits, bounds and table cells name parameters, with a scenario.
+
 On 2027-01-02 (M24a, #1164) it gained `0.23/benchmarks-item_types.json` and
 `0.23/benchmarks-setup_sequence.json`, two benchmarks with 0.23's addition `types` on a server and
 a sink.

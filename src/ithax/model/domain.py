@@ -82,6 +82,7 @@ TOP_LEVEL_KEYS: tuple[str, ...] = (
     "tables",
     "trade_off",
     "solver",
+    "scenarios",
     "time_unit",
     "models",
     "links",

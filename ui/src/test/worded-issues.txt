@@ -347,13 +347,13 @@ E111 /variables/0/id
   service: The 'id' of variable 1 is 'Desk', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.
   screen:  Desk cannot be a name here. Use lower-case letters, digits and _, and begin with a letter, as in till_2.
 E123 /variables/0/lower
-  service: In the 'lower' of variable 'chairs', 'x' is text, not a number or a table reference.
+  service: In the 'lower' of variable 'chairs', 'x' is not a number, a table or a parameter.
   screen:  Lower bound of the decision chairs takes a number, not x.
 E179 /constraints/0/linear
   service: The constraint 'wood' has an empty 'linear', so it limits no variable.
   screen:  The limit wood counts no decision, so it limits nothing. Give a decision a number in it, or remove the limit.
 E123 /constraints/0/rhs
-  service: In the 'rhs' of constraint 'wood', 'x' is text, not a number or a table reference.
+  service: In the 'rhs' of constraint 'wood', 'x' is not a number, a table or a parameter.
   screen:  Amount of the limit wood takes a number, not x.
 E175 /objective/linear/desks
   service: The coefficient of 'desks' in the objective names no variable in 'variables'.
@@ -362,8 +362,8 @@ E175 /constraints/0/linear/desks
   service: The coefficient of 'desks' in constraint 'wood' names no variable in 'variables'.
   screen:  The limit wood counts desks, which is not a decision. Add the decision, or take it out here.
 E123 /constraints/0/linear/chairs
-  service: In the coefficient of 'chairs' in constraint 'wood', 'x' is text, but a plain number with no unit is expected.
-  screen:  Number of chairs in the limit wood takes a plain number with no unit, not x.
+  service: In the coefficient of 'chairs' in constraint 'wood', 'x' is not a number or a parameter.
+  screen:  Number of chairs in the limit wood takes a number, not x.
 E110 /variables/1/id
   service: The 'id' of variable 2 is 'chairs', which variable 1 already uses; each variable needs its own id.
   screen:  Another decision is already called chairs. Give one of them another name.

@@ -28,6 +28,7 @@ from ithax.model.model import (
     ParameterValue,
     ParamRef,
     Scalar,
+    Scenario,
     SettingValue,
 )
 from ithax.model.units import PHASE_1_UNITS, UNIT_SIZES, Dimension, Quantity, in_unit
@@ -238,6 +239,19 @@ def _fits(model: Model, value: Scalar, expects: Expects, dimension: Dimension | 
         and parameter.type in _FITS[expects]
         and (expects != "quantity" or parameter_dimension(parameter) is dimension)
     )
+
+
+def scenario_lists(
+    model: Model,
+) -> Iterator[tuple[tuple[Segment, ...], str, tuple[Scenario, ...]]]:
+    """Each list of scenarios the file gives: where its ``scenarios`` stands, whose they are, and
+    they: an experiment's, or a plan's (#835)."""
+    for index, experiment in enumerate(model.experiments):
+        if not experiment.default_scenario_added:
+            owner = f"experiment {_quote(experiment.id)}"
+            yield ("experiments", index), owner, experiment.scenarios
+    if model.scenarios:
+        yield (), "the plan", model.scenarios
 
 
 def parameter_dimension(parameter: Parameter) -> Dimension:

@@ -320,8 +320,8 @@ _OF_EACH_PART = ("variables", "constraints", "tight")
 
 def _without_values(held: Mapping[str, Any]) -> dict[str, Any]:
     """``held``, a plan's summary or its finding's evidence, with what it holds for each
-    decision and limit empty, in each plan of a trade-off too. Its fields stay, as a reader of
-    ``/v1`` may count on them."""
+    decision and limit empty, in each plan of a trade-off and each scenario too. Its fields
+    stay, as a reader of ``/v1`` may count on them."""
     short = {
         name: type(value)() if name in _OF_EACH_PART and isinstance(value, dict | list) else value
         for name, value in held.items()
@@ -330,6 +330,8 @@ def _without_values(held: Mapping[str, Any]) -> dict[str, Any]:
         short["trade_off"] = _without_values(trade_off)
     if isinstance(front := short.get("front"), list):
         short["front"] = [_without_values(at) if isinstance(at, dict) else at for at in front]
+    if isinstance(plans := short.get("scenario_plans"), dict):
+        short["scenario_plans"] = {name: _without_values(plan) for name, plan in plans.items()}
     return short
 
 

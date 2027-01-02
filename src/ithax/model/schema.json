@@ -59,6 +59,7 @@
       "additionalProperties": false,
       "properties": {"time_limit": {}, "mip_gap": {}}
     },
+    "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}},
     "models": {"type": "array", "items": {"$ref": "#/$defs/chain_member"}},
     "links": {"type": "array", "items": {"$ref": "#/$defs/chain_link"}},
     "run": {"$ref": "#/$defs/run"}

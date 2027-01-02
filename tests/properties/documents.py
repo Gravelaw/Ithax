@@ -335,6 +335,44 @@ INDEXED: dict[str, Any] = {
     ],
 }
 
+#: A plan whose numbers name parameters, with scenarios (#835).
+VARIED_PLAN: dict[str, Any] = {
+    "format_version": "0.23",
+    "meta": {"name": "Varied"},
+    "domain": "optimization",
+    "parameters": {
+        "growth": {"type": "number", "value": 1.1, "min": 0.5, "max": 3},
+        "most": {"type": "integer", "value": 40},
+    },
+    "sets": {"shops": ["city", "park"]},
+    "tables": {"demand": {"over": ["shops"], "values": {"city": {"$param": "most"}, "park": 9}}},
+    "variables": [
+        {
+            "id": "ship",
+            "type": "continuous",
+            "lower": 0,
+            "upper": {"product": [{"$table": "demand"}, {"$param": "growth"}]},
+            "over": ["shops"],
+        },
+        {"id": "extra", "type": "integer", "lower": 0, "upper": {"$param": "most"}},
+    ],
+    "objective": {
+        "sense": "maximize",
+        "linear": {"extra": {"product": [2, {"$param": "growth"}]}},
+        "terms": [{"variable": "ship", "coefficient": {"$param": "growth"}}],
+    },
+    "constraints": [
+        {
+            "id": "room",
+            "linear": {"extra": 1},
+            "terms": [{"variable": "ship"}],
+            "op": "<=",
+            "rhs": {"$param": "most"},
+        }
+    ],
+    "scenarios": [{"id": "busy", "set": {"growth": 2, "most": 50}}],
+}
+
 
 def _file(*parts: str) -> bytes:
     return ROOT.joinpath(*parts).read_bytes()
@@ -1033,7 +1071,9 @@ KINDS: dict[str, DocumentKind] = {
         lambda raw: model_or_issue(load_text(raw, engines=ROUTING_ENGINES)),
         _always(ROUTING, ROUTING_TABLE),
     ),
-    "indexed model": DocumentKind(lambda raw: model_or_issue(load_text(raw)), _always(INDEXED)),
+    "indexed model": DocumentKind(
+        lambda raw: model_or_issue(load_text(raw)), _always(INDEXED, VARIED_PLAN)
+    ),
     "stored model": DocumentKind(
         _in_folder(_stored_model), _models, (f"{_SERVICE}.model_store:ModelStore._parse",)
     ),
@@ -1259,7 +1299,7 @@ EXEMPT: dict[str, str] = {
         (
             "ithax.engines.agent.adapter:_input",
             "ithax.engines.nonlinear.adapter:ScipAdapter._solved",
-            "ithax.engines.nonlinear.adapter:ScipAdapter.run",
+            "ithax.engines.nonlinear.adapter:ScipAdapter.solve_plan",
             "ithax.engines.routing.adapter:PyvrpAdapter.run",
             "ithax.engines.stepped_adapter:SteppedAdapter.run",
         ),
@@ -1267,8 +1307,9 @@ EXEMPT: dict[str, str] = {
     ),
     **dict.fromkeys(
         (
-            "ithax.engines.nonlinear.adapter:ScipAdapter.collect",
-            "ithax.engines.optimize.adapter:HighsAdapter.collect",
+            "ithax.engines.nonlinear.adapter:ScipAdapter.read_plan",
+            "ithax.engines.optimize.adapter:HighsAdapter.read_plan",
+            "ithax.engines.optimize.scenarios:PlanAdapter._scenario",
             "ithax.engines.routing.adapter:PyvrpAdapter.collect",
             "ithax.engines.run_tables:read_run_table",
             "ithax.engines.run_tables:RunTables.parts",
@@ -1279,6 +1320,7 @@ EXEMPT: dict[str, str] = {
     **dict.fromkeys(
         (
             "ithax.engines.nonlinear.adapter:_timed",
+            "ithax.engines.optimize.scenarios:_scenarios",
             "ithax.engines.optimize.translate:read_input",
             "ithax.engines.process.translate:read_input",
             "ithax.engines.routing.translate:read_input",

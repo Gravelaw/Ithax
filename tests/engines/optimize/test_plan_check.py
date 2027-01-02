@@ -30,7 +30,6 @@ from ithax.engines.optimize.plan_check import (
     row_scale,
 )
 from ithax.engines.optimize.solver import SolverStopped, solve
-from ithax.engines.optimize.translate import write_input
 from ithax.model.loading import load_document
 from ithax.model.model import (
     Goal,
@@ -696,7 +695,7 @@ def test_a_bound(value: float, holds: bool) -> None:
 def test_the_adapter_ends_quietly_only_when_the_run_was_cancelled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cancelled: bool
 ) -> None:
-    write_input(case("knapsack"), tmp_path)
+    HighsAdapter().translate(case("knapsack"), None, tmp_path)
     cancel = threading.Event()
 
     def stopped(*_args: Any, **_kwargs: Any) -> Any:

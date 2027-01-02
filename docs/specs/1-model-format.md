@@ -274,7 +274,7 @@ Running three example models against the first draft of the format forced four c
 ### Identifiers
 
 - Pattern: `^[a-z][a-z0-9_]{0,63}$` (E111), for the id of every component, parameter, experiment, scenario, objective, constraint, variable, set and table, for each member of a set, and for each route of a branch (a route names an output port).
-- Unique within their list (E110): components, parameters, experiments, the scenarios of one experiment, objectives, constraints, variables, the members of one set, the routes of one branch (set and table ids are object keys, so a repeat is already E100).
+- Unique within their list (E110): components, parameters, experiments, the scenarios of one experiment or of a plan, objectives, constraints, variables, the members of one set, the routes of one branch (set and table ids are object keys, so a repeat is already E100).
   Lists are separate: a component and an experiment may share an id.
   E110 is reported at each later use.
 - Used unchanged in metric names, error messages and results.
@@ -302,6 +302,7 @@ Running three example models against the first draft of the format forced four c
 | `tables` | object keyed by table id; each value `{over, values}` (format 0.2) | `optimization` only; no | empty |
 | `solver` | object with `time_limit` (a time above zero) and `mip_gap` (a plain number from 0 to 1), both optional (format 0.7; #347): HiGHS stops at the time, or once its plan is within the gap of the best possible; spec 2 "Status" | `optimization` only; no | no limits |
 | `time_unit` | `s`, `min`, `h` or `d` (format 0.17; spec 5): the unit of a system dynamics model's `time` and of its flows' rates; another word is E123 | yes for `system_dynamics`; not allowed for the other domains |  |
+| `scenarios` | array of `{id, set: {parameter id: value}}`, both keys required (format 0.23; #835): a run solves the plan as written and then once for each, with the parameters set so; spec 2 "Parameters and scenarios" | `optimization` only (an experiment holds its own in the other domains); no | none |
 | `trade_off` | object `{method, objectives, points?}` (format 0.9; #349): `method` `weighted_sum` or `epsilon_constraint`; `objectives`, the goals weighed against `objective`, each `{id, sense, linear}`; `points` along each, a whole number from 2 to 101 (default 5); spec 2 "Several objectives" | `optimization` only; no | none |
 | `run` | object with `target` and `fidelity` (both required when `run` is present) and optional `engine` (adapter name) | no | `local`, `standard` |
 
@@ -339,9 +340,9 @@ The keys:
   The set it names lists its members; an alias of a set that is not in `sets`, or of another alias, is E176 at `/sets/<id>/alias`.
   Its members are not checked again ("Identifiers").
 - `tables`: `{"<table id>": {"over": [<set id>, ...], "values": ...}}`, both keys required.
-  `values` nests one object per set of `over`, in order, keyed by exactly that set's members, down to a plain number: `{"over": ["plants", "markets"], "values": {"north": {"city": 4, ...}, ...}}`.
+  `values` nests one object per set of `over`, in order, keyed by exactly that set's members, down to a number: `{"over": ["plants", "markets"], "values": {"north": {"city": 4, ...}, ...}}`.
   With an empty `over` the values are one plain number.
-  A member missing from a level, a key that is not a member, or a level that is not an object where one is due (or is one where the number is due) is E177; a value that is not a plain number is E123.
+  A member missing from a level, a key that is not a member, or a level that is not an object where one is due (or is one where the number is due) is E177; a value that is not a number ("A number of a plan") is E123.
 - A variable's `over` (array of set ids; empty or absent for one variable) declares one variable per combination of members.
   Its `lower` and `upper` may each be a `{"$table": "<table id>"}` whose sets are all in its `over`, one bound per member (format 0.4; #258); a table over another set is E178, and a member whose `lower` is above its `upper` is E123 at `lower`, naming the first such member.
 - A constraint's `for` (array of set ids; empty or absent for one constraint) declares one constraint per combination of members.
@@ -352,7 +353,15 @@ The keys:
   The term then reads the variable with each place filled by the set named there, bound by the constraint's `for` or summed as above: in a constraint for `nodes`, `{"variable": "flow", "index": ["to", "nodes"]}` adds `flow[j,i]` over every `j` for the constraint's node `i`.
   A set not in `sets` is E176, and a set named twice, a count other than the variable's sets, or a set whose members differ from its place's is E178, at `/…/terms/<j>/index` (at the set for the first two).
 - A constraint's `rhs` is a plain number or a `{"$table": "<table id>"}` whose sets are all in its `for`.
-- `linear` keeps its 0.1 meaning: plain-number coefficients keyed by variable name, where an indexed variable's names are those of spec 2's expansion (`ship[north,city]`).
+- `linear` keeps its 0.1 meaning: coefficients keyed by variable name, where an indexed variable's names are those of spec 2's expansion (`ship[north,city]`).
+
+**A number of a plan** (format 0.23; #835, `docs/decisions/2027-01-02-plans-you-can-vary.md`).
+A coefficient in `linear`, a term's `coefficient`, an `rhs`, a `lower` and an `upper` are each a plain number, `{"$table": "<table id>"}` where the keys above take one, `{"$param": "<parameter id>"}`, or `{"product": [...]}` of at least one of these: `{"product": [{"$table": "demand"}, {"$param": "growth"}]}` is each demand times the growth.
+A cell of a table is a plain number, a `{"$param": ...}` or a product of these.
+The parameter is an `integer` or a `number`; a `quantity` is E152 where it is named, since a plan's numbers have no units.
+A product of tables has the sets of all of them, each once, and those must fit its place as one table's do (E178).
+A result too large for a float is E123 at the product.
+In an older file a parameter, a product or `scenarios` is E100 there, with a hint to set `format_version` to `"0.23"`.
 
 What is checked, and with which code: a term naming no variable is E175 at `/…/terms/<j>/variable`; an `over`, a `for` or a table's `over` naming a set that is not in `sets`, or a `$table` naming a table that is not in `tables`, is E176; a table's `values` that do not match its sets, or a set with no members, is E177; a set named twice in one `over` or `for`, a `$table` coefficient whose table has a set that is neither in the constraint's `for` nor in the term variable's `over`, and a `$table` `rhs` whose table has a set not in the `for`, are E178.
 These are found while building, since a declaration with any of them cannot be expanded (as E150 is for a scenario); the expanded model then goes through the meaning pass, which checks `linear` keys against the expanded names (E175).
@@ -391,6 +400,7 @@ A `{"$param": "id"}` object may appear anywhere a component setting takes a numb
 - The parameter's `type` must fit the place that refers to it: `integer` where a whole number is taken, `integer` or `number` where a plain number is taken, and `quantity` where a time is taken, or, with a `unit`, where a quantity of that unit's dimension is taken (a rate parameter where a time is taken, or the reverse, is E152; #437).
   Otherwise E152.
 - A `value`, or a scenario's value, below `min` or above `max` is E151, at that value; a `min` above `max` is E151 at `min`.
+- In a plan, a number may name a parameter ("A number of a plan"; format 0.23), and the plan is checked at each parameter's `value` and in each of its `scenarios`: a `lower` above its `upper`, or a number too large, is E123, in a scenario at its `set`.
 - A setting or distribution field that refers to a parameter is checked, by the error rules for that setting or field, against every value the model gives the parameter: its `value`, its `min` and `max` (the range a search explores), and each scenario's value.
   Where several parameters feed one check (two weights, a `min` and a `max`), every combination of their bounds is also checked, since a search varies them together.
   An issue names the first case that fails.
@@ -611,7 +621,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W206 | meaning | A `schedule` and its target disagree on how many units there are: the target's `capacity` is above that of every shift, so some units never work (silent when a failure's crew moves to them, #809), or a shift's is above the target's, so the shift gets fewer than it asks for (spec 2 "Schedule"); at the schedule's `shifts`, with both numbers (#803). Silent when the fullest shift uses exactly the target's `capacity`; how long an experiment runs is not read |
 | W207 | meaning | An `agent` experiment's `time_step` is long for the model's rates: the rates out of a state, added up with the share of one `contact` state at 1, times the step can pass 0.1 with the values at `value` or in a scenario the experiment runs; at `/experiments/<n>/time_step`, with a shorter step to use (spec 5 "Agent-based models", Steps that are too long; #806) |
 | W208 | meaning | A failure's `stop_at_failed` is more units than it can have down at once, so its target never stops: 1, or with `per_unit` the target's `capacity` (spec 2 "Failure"; #809); at `stop_at_failed` |
-| W209 | meaning | A scenario or a search changes a parameter that no component uses, so every option is the same model; at the parameter, once for each, naming the first scenario or search that changes it. For a `process`, `system_dynamics` or `agent` model (#887) |
+| W209 | meaning | A scenario or a search changes a parameter that no component uses, so every option is the same model; at the parameter, once for each, naming the first scenario or search that changes it. For a `process`, `system_dynamics` or `agent` model (#887), and for the `scenarios` of a plan (#835) |
 | W210 | run | Results were still changing after warm-up: `warmup` is too short, or a queue keeps growing (#1017) |
 | W211 | run | An optimization's plan is one of several that reach the same objective: the HiGHS adapter found a second (spec 2 "Mathematical optimization in the model file", alternate optima; #176, owner option B) |
 | W212 | run | A `system_dynamics` run repeated at half its step moved a key number by more than 1% of its measure's size, or stopped, or no step falls in a stretch of time that an expression gives a value of its own (#1024): the step is too long, at `/experiments/<n>/time_step`; both values, or the two times, are given (spec 5 "System dynamics", Steps that are too long; #805). Or an `agent` run, with chance left out, moved one by more than 3% (spec 5 "Agent-based models", Steps that are too long; #1033) |

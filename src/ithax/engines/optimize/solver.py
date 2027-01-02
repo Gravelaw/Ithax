@@ -126,7 +126,7 @@ _STATUSES: dict[Condition, Status] = {
 }
 
 
-class SolverStopped(Exception):
+class SolverStopped(RuntimeError):
     """HiGHS ended without an optimal, infeasible or unbounded answer; ``condition`` is
     the name of the condition (``highs.Condition``)."""
 

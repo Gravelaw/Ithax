@@ -7,8 +7,14 @@ import sys
 from collections.abc import Iterator, Mapping
 from fractions import Fraction
 
-from ithax.model.indexed import bound_of, combinations, expanded_name
-from ithax.model.issues import Issue
+from ithax.model.indexed import (
+    CoefficientTooLarge,
+    bound_of,
+    combinations,
+    expand,
+    expanded_name,
+)
+from ithax.model.issues import Issue, pointer
 from ithax.model.model import (
     FUNCTIONS,
     Expression,
@@ -16,8 +22,10 @@ from ithax.model.model import (
     LinearConstraint,
     LinearProgram,
     Model,
+    Scenario,
     TableRef,
 )
+from ithax.model.plan_numbers import AmountTooLarge, scenario_declared
 from ithax.model.validation._common import (
     _LISTED_IDS,
     Segment,
@@ -81,13 +89,57 @@ def program_issues(model: Model) -> list[Issue]:
             )
     issues += _expression_variable_issues(declared, known)
     issues += _trade_off_sum_issues(program)
+    issues += _scenario_issues(model)
     return issues
 
 
-def _trade_off_sum_issues(program: LinearProgram) -> list[Issue]:
-    """E521 when a variable's coefficients in the objective and the trade-off's goals sum,
-    in absolute value, beyond the largest float (review of PR #377): the front's payoff
-    table adds them into one objective for HiGHS, which would read infinity."""
+def _scenario_issues(model: Model) -> list[Issue]:
+    """E123 (#835) at each scenario of a plan whose values give a number too large for a solver,
+    or a lower bound above its upper one: the plan as written has none of these."""
+    issues: list[Issue] = []
+    for number, scenario in enumerate(model.scenarios):
+        problem = _scenario_problem(model, scenario)
+        if problem:
+            issues.append(
+                _issue(
+                    "E123",
+                    ("scenarios", number, "set"),
+                    f"With the values of scenario {_quote(scenario.id)}, {problem}.",
+                    "Correct the values of the scenario, or what the plan does with them.",
+                )
+            )
+    return issues
+
+
+def _scenario_problem(model: Model, scenario: Scenario) -> str:
+    try:
+        declared = scenario_declared(model, scenario)
+        crossed = next(_crossed_bounds(declared), None)
+        if crossed is None:
+            too_large = _trade_off_sums(expand(declared))
+            return (
+                f"the coefficients of {_words(too_large, last='and')} in the objective and the "
+                "trade-off's goals add up to a number too large"
+                if too_large
+                else ""
+            )
+    except AmountTooLarge as problem:
+        why = "a whole number a float cannot hold exactly" if problem.inexact else "too large"
+        return f"the number at {pointer(*problem.at)} is {why} for the solver"
+    except CoefficientTooLarge as problem:
+        total = (
+            "whole number a float cannot hold exactly" if problem.inexact else "number too large"
+        )
+        return f"the coefficients of {_quote(problem.variable)} add up to a {total}"
+    _, name, low, high = crossed
+    return (
+        f"the 'lower' of variable {_quote(name)} is {_number_text(low)}, which is above its "
+        f"'upper', {_number_text(high)}"
+    )
+
+
+def _trade_off_sums(program: LinearProgram) -> list[str]:
+    """The variables whose coefficients ``_trade_off_sum_issues`` reports."""
     if program.trade_off is None:
         return []
     totals: dict[str, Fraction] = {}
@@ -95,7 +147,14 @@ def _trade_off_sum_issues(program: LinearProgram) -> list[Issue]:
         for name, coefficient in linear.items():
             totals[name] = totals.get(name, Fraction(0)) + abs(Fraction(coefficient))
     largest = Fraction(sys.float_info.max)
-    too_large = [name for name, total in totals.items() if total > largest]
+    return [name for name, total in totals.items() if total > largest]
+
+
+def _trade_off_sum_issues(program: LinearProgram) -> list[Issue]:
+    """E521 when a variable's coefficients in the objective and the trade-off's goals sum,
+    in absolute value, beyond the largest float (review of PR #377): the front's payoff
+    table adds them into one objective for HiGHS, which would read infinity."""
+    too_large = _trade_off_sums(program)
     return (
         [
             _issue(
@@ -162,7 +221,23 @@ def bound_issues(model: Model) -> list[Issue]:
     declared = model.declared
     if declared is None:
         return []
-    issues: list[Issue] = []
+    return [
+        _issue(
+            "E123",
+            ("variables", index, "lower"),
+            f"The 'lower' of variable {_quote(name)} is {_number_text(low)}, which "
+            f"is above its 'upper', {_number_text(high)}, so no value can meet both.",
+            "Make 'lower' no larger than 'upper'.",
+        )
+        for index, name, low, high in _crossed_bounds(declared)
+    ]
+
+
+def _crossed_bounds(
+    declared: IndexedProgram,
+) -> Iterator[tuple[int, str, int | float, int | float]]:
+    """Each declared variable whose bounds cross, by its place, with the first member that
+    does and its bounds."""
     for index, variable in enumerate(declared.variables):
         per_member = isinstance(variable.lower, TableRef) or isinstance(variable.upper, TableRef)
         over = variable.over if per_member else ()
@@ -171,18 +246,8 @@ def bound_issues(model: Model) -> list[Issue]:
             high = bound_of(declared, variable.upper, combination)
             if low is None or high is None or low <= high:
                 continue
-            name = expanded_name(variable.id, list(combination.values()))
-            issues.append(
-                _issue(
-                    "E123",
-                    ("variables", index, "lower"),
-                    f"The 'lower' of variable {_quote(name)} is {_number_text(low)}, which "
-                    f"is above its 'upper', {_number_text(high)}, so no value can meet both.",
-                    "Make 'lower' no larger than 'upper'.",
-                )
-            )
+            yield index, expanded_name(variable.id, list(combination.values())), low, high
             break
-    return issues
 
 
 def decision_issues(model: Model) -> list[Issue]:
