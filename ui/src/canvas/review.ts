@@ -1146,11 +1146,11 @@ export function fieldChanges(before: unknown, after: unknown, at: string[] = [])
     );
     if (!isReordered(before, after)) return found;
     // Given whole: an entry set or removed on its own would not put the order back.
-    const path = pointer([...at, "params", "set"]);
+    const place = pointer([...at, "params", "set"]);
     const set = (item: Plain) => own(own(item, "params"), "set");
     return [
-      ...found.filter((one) => !one.path.startsWith(`${path}/`)),
-      { path, before: set(before), after: set(after) },
+      ...found.filter((one) => !one.path.startsWith(`${place}/`)),
+      { path: place, before: set(before), after: set(after) },
     ];
   }
   return sameValue(before, after) ? [] : [{ path: pointer(at), before, after }];
