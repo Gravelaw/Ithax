@@ -143,9 +143,9 @@ Rules that apply across blocks:
   Served again, it goes on with the work it has left (preempt-resume), on any unit, and asks for its pool units anew; a set-up it was in is lost, and one is done again if its next unit needs it.
   Its wait is the one before its service first began, and its service counts once in "Learning curve"; the time it then waits is in `queue_length` and in its cycle time.
   Not interrupted are an item on a failed unit, one whose service ends at that instant, and one that waits for a pool or for room at the next block.
-  Nobody is interrupted while a shift has fewer units than are in use, of the server or of a pool the urgent item needs, since the first to finish then leaves.
+  Nobody gives up a unit while the shift has fewer of its kind than are in use, be it the server's or those of a pool the urgent item needs, since the first to finish then leaves.
   Where an urgent item has a free unit and waits for pools, it takes only the pool units of the less urgent item, by the same rules.
-  When pool units come for an item whose service has not begun, the most urgent item of the server that needs the same gets them, with the unit of one that waits for them if it has none; that one waits again at its place, and is not counted as interrupted.
+  When pool units come for an item whose service has not begun, the most urgent item of the server that needs the same gets them, with the unit of one that waits for them if it has none; that one waits again at its place, its patience ended, and is not counted as interrupted.
   An urgent item that finds the server's queue full is refused as any other, and interrupts nobody.
   Urgency holds within a server: in a pool's line the servers keep their order, whatever their items.
 - **Attributes** (#358; C5, D11; `docs/decisions/2026-12-05-item-attributes.md`).

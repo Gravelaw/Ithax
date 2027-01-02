@@ -109,7 +109,7 @@ class ServerTypes:
         return self._types.get(name, self._other)
 
     def served(self, kind: ItemType | None) -> Unit:
-        """The unit that an item of ``kind`` leaves now; None for a unit that has served nothing yet."""
+        """The unit that an item of ``kind`` leaves now; None for one that served nothing."""
         self._freed += 1
         return Unit(kind, self._freed)
 

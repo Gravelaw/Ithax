@@ -1176,6 +1176,14 @@ class Server(Units):
                 return True
         return False
 
+    def _interrupt_any(self) -> bool:
+        """Whether an item in service is interrupted now, by the most urgent that can."""
+        first = self.waiting.first()
+        turn = min(map(self._turn, self._reserving.values()), default=(math.inf, 0))
+        if first is not None and self.waiting.priority(first) < turn[0]:
+            return self._interrupt_first() or self._interrupt_for_pools()
+        return self._interrupt_for_pools() or self._interrupt_first()
+
     def _interrupt_first(self) -> bool:
         """Whether the next item of the line takes the unit of an item in service now."""
         first = self.waiting.first()
@@ -1468,7 +1476,7 @@ class Server(Units):
         items in service, with ``interrupts``."""
         self._fill_free_units()
         # bound: each turn serves a more urgent item in place of a less urgent one
-        while self.interrupts and (self._interrupt_for_pools() or self._interrupt_first()):
+        while self.interrupts and self._interrupt_any():
             self._fill_free_units()
             self._note_queue()
 
@@ -1586,6 +1594,8 @@ class Server(Units):
         self.track_failures()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
+        else:  # one on the repaired unit can take the pool units of a less urgent item
+            self.look_for_urgent()
 
     def _slowed_and_failed(self) -> int:
         """Units a failure with ``speed`` slowed that another failure has also stopped,

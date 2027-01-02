@@ -146,6 +146,38 @@ def test_who_waits_for_a_pool_lets_the_more_urgent_go_first(
     assert found["s.wait.mean"] == pytest.approx((3 + 14 + 23.5) / 3 * 60)
 
 
+def test_who_gets_the_pool_unit_of_another_waits_no_more(make_model: ModelMaker) -> None:
+    """high has low's unit and the nurse at 7, so the patience it began with at 4 has ended."""
+    found = run(
+        beside(make_model, came("x", 2, 1)),
+        NURSE | {"patience": constant("5 min")},
+        *(came("low", 3, 2), came("high", 4, 1)),
+    )
+    assert (found["high"], found["low"]) == pytest.approx((13, 24))
+    assert found["s.reneged"] == 0.0
+
+
+def test_the_most_urgent_of_all_who_wait_is_the_one_that_interrupts(
+    make_model: ModelMaker,
+) -> None:
+    """Two nurses until 5, then one. x has one from 2 to 7 and low the other. mid has a unit of
+    s from 3 and high none, from 6: at 7 high takes low's nurse, and nobody else begins."""
+    shifts = [
+        {"start": "0 min", "end": "5 min", "capacity": 2},
+        {"start": "5 min", "end": "24 h", "capacity": 1},
+    ]
+    made = beside(
+        make_model,
+        came("x", 2, 1),
+        block("nurse", "resource_pool", capacity=2),
+        block("day", "schedule", target="nurse", shifts=shifts),
+    )
+    sources = (came("low", 0, 3), came("mid", 6, 2), came("high", 6.5, 1))
+    found = run(made, NURSE | {"capacity": 2}, *sources)
+    assert (found["high"], found["mid"]) == pytest.approx((10.5, 21))
+    assert found["s.interrupted"] == pytest.approx(1 / 36000)
+
+
 def test_a_free_unit_does_not_keep_an_urgent_item_from_the_pool(make_model: ModelMaker) -> None:
     """Two units and one nurse: high has a free unit at 1 and takes low's nurse. mid, from 2,
     less urgent than high, has the nurse after it, at 11, and low at 21 for its last 9 min."""
@@ -273,6 +305,23 @@ def test_a_failure_ends_what_kept_an_urgent_item_waiting(make_model: ModelMaker)
     )
     assert (found["high"], found["a"]) == pytest.approx((11, 20))
     assert found["s.reneged"] == 0.0
+
+
+def test_on_a_repaired_unit_an_urgent_item_takes_the_pool_units(make_model: ModelMaker) -> None:
+    """Three units until 8.5, then two, and y has the nurse from 2 to 7. high, from 4, waits for
+    it on a unit that is down from 5 to 9, so the nurse goes to low at 7 and to high at 9."""
+    shifts = [
+        {"start": "0 min", "end": "8.5 min", "capacity": 3},
+        {"start": "8.5 min", "end": "24 h", "capacity": 2},
+    ]
+    times = {"time_to_failure": constant("5 min"), "time_to_repair": constant("4 min")}
+    found = run(
+        beside(make_model, came("x", 2, 1), block("day", "schedule", target="s", shifts=shifts)),
+        NURSE | {"capacity": 3},
+        *(came("low", 3, 2), came("late", 3.5, 2), came("high", 4, 1)),
+        others=[block("jam", "failure", target="s", **times)],
+    )
+    assert found["high"] == pytest.approx(9 + 10 - 4)
 
 
 def failing(after: str, **more: Any) -> dict[str, Any]:
