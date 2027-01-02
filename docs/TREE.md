@@ -1,14 +1,13 @@
 # Ithax project tree
 
-Generated on 2026-12-28 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
+Generated on 2027-01-02 by `python scripts/knowledge_tree.py` from GitHub (Gravelaw/Ithax);
 do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-guide.md`.
 
 - **Ithax**
   - Done before GitHub milestones: M0 to M20 and M22 (`docs/STATUS.md`)
   - **Phase 2: Spec 5 domains, the app's gaps and the beta**
-    - **M21 Data import and the walkthrough fixes** (open; 1 open, 10 closed issues)
-      - Chores (1 open, 2 closed)
-        - [ ] #558 Tag a pre-release at each milestone close, from M23's
+    - **M21 Data import and the walkthrough fixes** (closed; 0 open, 10 closed issues)
+      - Chores (0 open, 2 closed)
         - [x] #559 tests/compat/models has no 0.3 folder
         - [x] #644 M21: Stabilisation (fix-only)
       - Features (0 open, 4 closed)
@@ -92,13 +91,13 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #751 The Canvas screen fails on a connection without a 'from' or 'to' in a hand-edited model file
       - Research (0 open, 1 closed)
         - [x] #560 Research: the decode worker (which process, what limits, what a native error does)
-    - **M23a Canvas for every model domain** (closed; 1 open, 18 closed issues)
+    - **M23a Canvas for every model domain** (closed; 0 open, 19 closed issues)
       - Chores (0 open, 3 closed)
         - [x] #582 Canvas step 3: GraphView and the process notation, by moving
         - [x] #583 Canvas step 4: the plan notation, and one frame for both domains
         - [x] #589 One request-ordering primitive for the interface's screens
-      - Decisions and change requests (1 open, 0 closed)
-        - [ ] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
+      - Decisions and change requests (0 open, 1 closed)
+        - [x] #767 Owner decision: whether the read-only outline is built before M23i or stays in M23a (#581)
       - Features (0 open, 11 closed)
         - [x] #538 The interface cannot draw system dynamics or agent models
         - [x] #580 Canvas step 1: the notation registry and its contract test
@@ -143,24 +142,24 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (0 open, 2 closed)
         - [x] #800 Results: two plans cannot be compared, so a what-if on a plan has no answer
         - [x] #1056 M21a: Stabilisation (fix-only)
-    - **M21b Editing indexed models, and the review follow-ups** (open; 2 open, 11 closed issues)
+    - **M21b Editing indexed models, and the review follow-ups** (closed; 0 open, 13 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #546 Owner decision: how much of an indexed model the Table and Diagram views edit (#118, D14)
-      - Features (1 open, 4 closed)
-        - [ ] #554 M21b: Editing indexed models, and the review follow-ups (parent)
+      - Features (0 open, 5 closed)
         - [x] #118 Edit indexed optimization models in the Table and Diagram views
         - [x] #506 M21 follow-up: a renames field on the model event, for the review of an outside rename
         - [x] #507 M21 follow-up: show a rename combined with another edit of the same block as a rename
         - [x] #508 M21 follow-up: show a parameter's rename in the review as one change
+        - [x] #554 M21b: Editing indexed models, and the review follow-ups (parent)
       - Fixes and bugs (0 open, 3 closed)
         - [x] #888 Data: the preview of an imported file is gone after a visit to another screen
         - [x] #1117 Opening hours in fractions of a second can turn away an item due at opening
         - [x] #1120 Saving an edit just after a large plan opens waits for the last run's answer
-      - Other (1 open, 3 closed)
-        - [ ] #1130 M21b: Stabilisation (fix-only)
+      - Other (0 open, 4 closed)
         - [x] #872 Block settings and Experiment fields refuse a value typed while another is being saved
         - [x] #873 Undo and Redo may round a whole number beyond 2^53 in the model
         - [x] #1124 Renaming a decision leaves its old name in a plan's trade-off goals
+        - [x] #1130 M21b: Stabilisation (fix-only)
     - **M21c First use: the answer, the words and the starting state** (closed; 0 open, 21 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #600 Owner decision: how a new block, decision or search starts before it is filled in (product review, finding 5)
@@ -187,7 +186,7 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [x] #1102 A limit too large for a float makes a search raise
         - [x] #1104 A deep model is indented whole before its size is checked, and results over 64 MiB do not open
         - [x] #1107 M21c: Stabilisation (fix-only)
-    - **Beta checkpoint v0.2.0-beta.1** (open; 18 open, 2 closed issues)
+    - **Beta checkpoint v0.2.0-beta.1** (open; 16 open, 15 closed issues)
       - Chores (6 open, 0 closed)
         - [ ] #102 Before v0.1.0: owner checks
         - [ ] #103 Release v0.1.0
@@ -197,18 +196,29 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #831 A release that can be checked: attestation, SBOM, pinned actions and a current Python
       - Decisions and change requests (0 open, 1 closed)
         - [x] #848 Owner decision: does Ithax run natively on Windows, or only through WSL 2?
-      - Features (4 open, 1 closed)
+      - Features (4 open, 2 closed)
         - [ ] #556 Beta checkpoint: v0.2.0-beta.1 (stabilisation ticket and tag)
         - [ ] #828 The beta is tried by outside people, five first and five more after the fixes
         - [ ] #829 Save a problem report, and show the version
         - [ ] #1029 Import: name the bad cell, and count rows by hour of day
         - [x] #833 Native Windows, first part: a CI job, a safe save and a wheel that carries the interface
-      - Fixes and bugs (5 open, 0 closed)
+        - [x] #1144 A sentence of one's own, kept with a run
+      - Fixes and bugs (3 open, 12 closed)
         - [ ] #812 A full disk leaves a run "running" for ever, and a failed start leaves a ghost run
         - [ ] #815 After an upgrade the app can silently keep using the old service
         - [ ] #832 On a shared computer another user can read the access token from the browser's command line
-        - [ ] #844 One folder that does not answer stops the whole app
-        - [ ] #1028 One project that cannot be written stops Ithax from starting, and one failed read empties the project list
+        - [x] #844 One folder that does not answer stops the whole app
+        - [x] #1028 One project that cannot be written stops Ithax from starting, and one failed read empties the project list
+        - [x] #1134 A staffing search answers 5 when more than 5 are needed
+        - [x] #1135 The MCP server hands an assistant an answer that the app withholds
+        - [x] #1136 With several options the headline is about the first one added, not the best
+        - [x] #1137 A result made by an older Ithax carries no sign of it
+        - [x] #1138 An assistant gets "one more is worth" as a bare number, not as a bound
+        - [x] #1139 Pasting limits with their hours puts the hours in "Must be"
+        - [x] #1140 "Resume the lesson" opens the user's own project for a lesson never started
+        - [x] #1141 A shop with opening hours gets its output per hour averaged over the closed night
+        - [x] #1142 Models with opening hours lead Results with a false "still changing after warm-up" warning
+        - [x] #1143 After a state of an agent model is renamed, the next number typed is lost
       - Other (1 open, 0 closed)
         - [ ] #847 A known-faults page, and notes on the two public pre-releases
       - Research (2 open, 0 closed)
@@ -276,9 +286,10 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #841 A command and a small Python client for researchers
       - Other (1 open, 0 closed)
         - [ ] #875 Assistant: the summary of a plan's results holds its first 50 decisions, which may all be 0
-    - **M29 Phase 2 release** (open; 11 open, 0 closed issues)
-      - Chores (1 open, 0 closed)
+    - **M29 Phase 2 release** (open; 12 open, 0 closed issues)
+      - Chores (2 open, 0 closed)
         - [ ] #276 M29: Phase 2 release
+        - [ ] #558 Tag a pre-release at each milestone close, from M23's
       - Features (5 open, 0 closed)
         - [ ] #610 Data import stops at one use: no timestamps, no decimal comma, no word on a bad cell
         - [ ] #611 There is no help: no glossary, no description of a block
@@ -359,10 +370,11 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Other (2 open, 0 closed)
         - [ ] #999 An edit of a model with 2,000 components takes more than half a second
         - [ ] #1001 A line of 800 blocks takes most of a minute to open on the Canvas
-    - **M24a Process models for real projects** (open; 8 open, 1 closed issues)
+    - **M24a Process models for real projects** (open; 9 open, 1 closed issues)
       - Decisions and change requests (0 open, 1 closed)
         - [x] #809 Owner decision: are failed machines taken from the crew on shift?
-      - Features (6 open, 0 closed)
+      - Features (7 open, 0 closed)
+        - [ ] #616 Process constructs left by M19: an assign block, preemptive priority, per-class metrics
         - [ ] #851 M24a: Process models for real projects (parent)
         - [ ] #921 Costs, revenue and profit in a process model
         - [ ] #922 A repair needs a person
@@ -495,8 +507,8 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - Features (1 open, 0 closed)
         - [ ] #920 M51: Add-ons: optional engines installed from the app (parent)
   - **Other milestones**
-    - **Later: not placed yet** (open; 16 open, 0 closed issues)
-      - Features (7 open, 0 closed)
+    - **Later: not placed yet** (open; 19 open, 0 closed issues)
+      - Features (8 open, 0 closed)
         - [ ] #928 Holidays, and what the end of a shift does
         - [ ] #929 Results by hour of day
         - [ ] #930 Start with items already waiting
@@ -504,27 +516,29 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
         - [ ] #938 A chain passes a curve, not only a number
         - [ ] #941 Domains that wait for something named
         - [ ] #993 The Sketch rolling template: one cold pass, its what-ifs and a pass schedule
-      - Fixes and bugs (2 open, 0 closed)
+        - [ ] #1145 Compare two measures of different names, on one chart
+      - Fixes and bugs (3 open, 0 closed)
         - [ ] #1032 Calculators: say when an answer is outside its method
         - [ ] #1122 A schedule and opening hours of the same hours drift apart where the period is a fraction of a second
-      - Other (6 open, 0 closed)
+        - [ ] #1146 Small faults of the beta's journey walk
+      - Other (7 open, 0 closed)
         - [ ] #1059 The Canvas shows items moving along its lines after a run
         - [ ] #1060 The PDF report shows a picture of the model
         - [ ] #1078 A run with no randomness says that more repeat runs would tell its options apart
         - [ ] #1093 Routing: bring in stops and a table of distances from CSV or Excel
         - [ ] #1125 A rename of the user's own leaves the review's baseline naming the old block
         - [ ] #1133 The review shows a new block as a rename when one write removes, adds and renames under one name
+        - [ ] #1148 A cancelled chain once never ended on Windows
       - Research (1 open, 0 closed)
         - [ ] #940 Research notes: building energy, cutting and packing, product footprint, road traffic
-  - **Backlog** (28 open issues with no milestone)
-    - Chores (6 open, 0 closed)
+  - **Backlog** (25 open issues with no milestone)
+    - Chores (5 open, 0 closed)
       - [ ] #125 Hardware table after the engine work
-      - [ ] #126 Three outside testers' time to a first result
       - [ ] #131 Open contributions: licence or-later choice, sign-off and governance
       - [ ] #322 Phase 3 follow-ups from the spec 6 and 7 research (tracking)
       - [ ] #659 Move type aliases and generic functions to PEP 695 syntax (ruff UP040, UP047; left from #571)
       - [ ] #843 Each milestone walks four ordinary failures: full disk, upgrade, outside edit, second copy
-    - Features (13 open, 0 closed)
+    - Features (12 open, 0 closed)
       - [ ] #65 Phase 2: spec 5 (systems, people, design studies) and the SSH target
       - [ ] #66 Phase 3: physics platform (specs 6 and 7)
       - [ ] #67 Phase 3a: performance and engine optimization
@@ -536,7 +550,6 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #130 Graphics detection on Windows and macOS
       - [ ] #191 Carry validation warnings in the run response, as part of the Phase 3 API review
       - [ ] #273 M23–M26: Spec 5's models (parent of the four milestones' issues)
-      - [ ] #616 Process constructs left by M19: an assign block, preemptive priority, per-class metrics
       - [ ] #842 A course pack for teachers: one subject, a class set and a way to collect work
     - Fixes and bugs (1 open, 0 closed)
       - [ ] #617 The memory limit is not enforced on a remote run
@@ -547,6 +560,5 @@ do not edit by hand. Status detail: `docs/STATUS.md`; order: `docs/specs/build-g
       - [ ] #984 Control chart drawing: test the shape of the mark, and a limit at a single point
       - [ ] #1008 More machine calculators: strip tension, roll-bite film, bearings, springs, belts, US units
       - [ ] #1011 Nightly: a performance, package or benchmark run failed
-    - Research (2 open, 0 closed)
-      - [ ] #121 Specs 6 and 7 research and agent council
+    - Research (1 open, 0 closed)
       - [ ] #122 Structures engine trial: CalculiX and code_aster
