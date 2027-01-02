@@ -92,6 +92,9 @@ describe("sameValue", () => {
     expect(
       fieldChanges(was, block({ a: "b + 1", b: "3", c: "1" })).map(({ path }) => path),
     ).toEqual(["/params/set/b", "/params/set/c"]);
+    expect(fieldChanges(was, { ...was, params: {} }).map(({ path }) => path)).toEqual([
+      "/params/set",
+    ]);
     const [change] = changesBetween({ components: [was] }, { components: [now] });
     if (change === undefined) throw new Error("no change");
     const back = restore({ components: [now] }, change) as { components: (typeof was)[] };

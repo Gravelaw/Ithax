@@ -108,6 +108,8 @@ function calculated(item: Plain): string[] {
  * added to it. */
 function isReordered(before: Plain, after: Plain): boolean {
   if (own(before, "type") !== "assign" || own(after, "type") !== "assign") return false;
+  // Without one on either side the whole of it is a change already.
+  if (![before, after].every((item) => isPlain(own(own(item, "params"), "set")))) return false;
   const was = calculated(before);
   return !sameValue(calculated(after).slice(0, was.length), was);
 }
