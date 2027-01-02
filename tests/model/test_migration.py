@@ -592,6 +592,7 @@ LATER_MINORS = {
     "item_types": "0.23",
     "measures": "0.23",
     "shared_units": "0.23",
+    "interruption": "0.23",
     "setup_sequence": "0.23",
 }
 

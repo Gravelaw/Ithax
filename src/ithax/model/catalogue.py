@@ -370,7 +370,13 @@ _ATTRIBUTES = SettingSpec(
 
 # The wait, or the time in the system, that items should be within (spec 2 "Percentiles"; #819).
 _WAIT_TARGET = _time("wait_target", required=False, above_zero=True, since="23")
-_SERVER_METRICS_IF = MappingProxyType({"wait_target": "wait.within_target", "types": "state.setup"})
+_SERVER_METRICS_IF = MappingProxyType(
+    {
+        "wait_target": "wait.within_target",
+        "types": "state.setup",
+        "interrupts": "interrupted",
+    }
+)
 
 # How long an item waits before it leaves (spec 2 "Reneging"; #353, D11).
 _PATIENCE = SettingSpec(
@@ -530,6 +536,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     SettingSpec("release_at_end", SettingKind.BOOLEAN, False, since="23"),
                     _PATIENCE,
                     _PRIORITY,
+                    SettingSpec("interrupts", SettingKind.BOOLEAN, False, since="23"),
                     _LEARNING_RATE,
                     _WAIT_TARGET,
                     _SERVER_TYPES,
@@ -547,7 +554,8 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     "the item multiplies its service time; an item is served with a unit of pool, "
                     "or with the units that pools gives for each; they go back when it moves on, "
                     "with release_at_end when its service ends, and those of a pool in keep at a "
-                    "later block that has the pool in give_back."
+                    "later block that has the pool in give_back; with interrupts, a more urgent "
+                    "item takes the unit of a less urgent one, which goes on later."
                 ),
             ),
             BlockType(
@@ -1140,6 +1148,7 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         "orders": MeasureKind.RATE,
         "discarded": MeasureKind.RATE,
         "reneged": MeasureKind.RATE,
+        "interrupted": MeasureKind.RATE,
         "wait.within_target": MeasureKind.NUMBER,
         "cycle_time.within_target": MeasureKind.NUMBER,
         "time.within_target": MeasureKind.NUMBER,

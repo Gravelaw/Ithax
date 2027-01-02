@@ -5440,6 +5440,23 @@
           "hint": "Take all the units at the first of these steps, take them in the same order everywhere, or give them back before the step that waits."
         }
       ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/interrupts": true
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/discipline",
+          "message": "'till' has 'interrupts', and no 'discipline' 'priority' to say which item is more urgent.",
+          "hint": "Set 'discipline' to 'priority' and name the 'priority_attribute', or remove 'interrupts'."
+        }
+      ]
     }
   ]
 }

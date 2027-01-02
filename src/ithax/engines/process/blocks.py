@@ -177,6 +177,13 @@ def _give_back(taken: Mapping[ResourcePool, int]) -> None:
         pool.look_again()
 
 
+def _hand_over(units: Mapping[ResourcePool, int], needs: Mapping[ResourcePool, int]) -> None:
+    """An item gets what it ``needs`` of the ``units`` of another, which hold all of it, and
+    the others go back."""
+    rest = {pool: n - needs.get(pool, 0) for pool, n in units.items()}
+    _give_back({pool: n for pool, n in rest.items() if n > 0})
+
+
 def _pools_named(names: Sequence[str], blocks: Mapping[str, Block]) -> dict[str, ResourcePool]:
     found: dict[str, ResourcePool] = {}
     for name in names:
@@ -189,6 +196,12 @@ def _pools_named(names: Sequence[str], blocks: Mapping[str, Block]) -> dict[str,
 def attribute_of(item: Item, name: str) -> float:
     """An item's attribute ``name``; 0 for an item that has none of that name (#358)."""
     return item.attributes.get(name, 0.0)
+
+
+#: More than the items of any run, so that interrupted ones are before the others.
+_BEFORE_ALL = 1 << 62
+#: The ranks of items that had a unit and no service yet come after those of interrupted ones.
+_AFTER_INTERRUPTED = 1 << 60
 
 
 class _Line:
@@ -221,6 +234,29 @@ class _Line:
             return
         self._arrivals += 1
         heapq.heappush(self._heap, (attribute_of(item, self._attribute), self._arrivals, item))
+
+    def put_back(self, item: Item, rank: int) -> None:
+        """An item that had a unit waits again, in a priority line: before those of its
+        priority that had none, and among those that had by the order of ``rank``."""
+        assert self._attribute is not None  # validation: ``interrupts`` needs priorities (E122)
+        self._count += 1
+        value = attribute_of(item, self._attribute)
+        heapq.heappush(self._heap, (value, rank - _BEFORE_ALL, item))
+
+    def first(self) -> Item | None:
+        """The next item of a priority line, which stays in it."""
+        while self._heap:  # bound: each item is pushed once
+            item = self._heap[0][2]
+            if id(item) not in self._gone:
+                return item
+            heapq.heappop(self._heap)
+            self._gone.discard(id(item))
+        return None
+
+    def priority(self, item: Item) -> float:
+        """The value that orders ``item`` in a priority line."""
+        assert self._attribute is not None
+        return attribute_of(item, self._attribute)
 
     def take(self) -> Item:
         """Removes and returns the next item; the line is not empty."""
@@ -640,7 +676,16 @@ class _Hold:
     kind: ItemType | None = None
     before: ItemType | None = None
     setting_up: bool = False
-    service: float = 0.0
+    service: float | Fraction = 0.0
+
+
+@dataclass(frozen=True)
+class _Interrupted:
+    """An item whose service was interrupted: its full-speed work left, and when its service
+    first began among those of the server."""
+
+    left: float | Fraction
+    rank: int
 
 
 class _HoldTime:
@@ -950,6 +995,9 @@ class Server(Units):
     With ``learning_rate`` the n-th service the server starts takes its drawn time times
     n^b (spec 2 "Learning curve"; ``_learned``).
 
+    With ``interrupts`` a more urgent item takes the unit of the least urgent item in service
+    (``_interrupt``), which waits again and goes on later with the work it has left (#1180).
+
     With ``types`` an item's service time follows its type, and its unit is first set up when
     it served another type before (spec 2 "Item types"; ``ServerTypes``)."""
 
@@ -980,6 +1028,11 @@ class Server(Units):
         self.reserved = 0
         self._seized = 0
         self._started = 0
+        self._services = 0  # of these, without those that go on after an interruption
+        self.may_interrupt = settings.get("interrupts")
+        self.interrupts = self.may_interrupt is True
+        self._interrupted: dict[int, _Interrupted] = {}  # by the identity of the item
+        self.interruptions = 0
         # Holds in service by start order, and holds waiting for the pool by seizing order.
         self._serving: dict[int, _Hold] = {}
         self._reserving: dict[int, _Hold] = {}
@@ -1022,6 +1075,9 @@ class Server(Units):
         self.pools = {by_id[name]: units for name, units in self.units_of.items()}
         self.keeps = tuple(by_id[name] for name in self.keep)
         self.gives = tuple(by_id[name] for name in self.give_back)
+        if self.interrupts:
+            for pool in self.pools:
+                pool.interrupting.append(self)
 
     def accepts(self) -> bool:
         return (
@@ -1053,6 +1109,10 @@ class Server(Units):
         item.arrived = self.now
         if not self.waiting and self.held < self.available:
             self._seize(item)
+            if self.interrupts and self._reserving:
+                self._fill()  # it can take pool units as well
+        elif self.interrupts and self._interrupt(item):
+            pass  # it is served at once
         else:
             self.waiting.append(item)
             self.patience.start(item)
@@ -1064,8 +1124,87 @@ class Server(Units):
         self._note_queue()
         self.space_freed()
 
-    def _seize(self, item: Item) -> None:
-        """The item takes a unit, then a pool unit when the server has a pool."""
+    def _interrupt(self, item: Item) -> bool:
+        """Whether ``item`` takes the unit of an item in service now, and the pool units with
+        it. Not while a shift has fewer units than are in use, as one of them leaves."""
+        first = self.waiting.first()
+        urgency = self.waiting.priority
+        if self.held != self.available or not self._serving:
+            return False
+        if first is not None and first is not item and urgency(first) <= urgency(item):
+            return False
+        needs = self._needs(item)
+        hold = self._less_urgent(item, needs)
+        if hold is None:
+            return False
+        if first is item:
+            self.waiting.take()
+            self.patience.stop(item)
+        self._put_aside(hold)
+        self._seize(item, has_pools=True)
+        _hand_over(hold.taken, needs)
+        return True
+
+    def _less_urgent(self, item: Item, needs: Mapping[ResourcePool, int]) -> _Hold | None:
+        """Whom ``item`` interrupts: the least urgent item in service, the one that began last,
+        if it is less urgent than ``item``, has the pool units that ``item`` needs and has work
+        left. Nobody where a pool's shift has fewer units than are held, as one of them leaves."""
+        if any(pool.free() < 0 for pool in needs):
+            return None
+        urgency = self.waiting.priority
+        able = [
+            hold
+            for hold in self._serving.values()
+            if urgency(hold.item) > urgency(item)
+            and all(hold.taken.get(pool, 0) >= units for pool, units in needs.items())
+            and (hold.setting_up or hold.ends > self.now)
+        ]
+        return max(able, key=lambda each: (urgency(each.item), each.started), default=None)
+
+    def _interrupt_for_pools(self) -> bool:
+        """Whether an item that has a unit and waits for pools takes the pool units of an item
+        in service now: the most urgent that can. The unit of the other is then free."""
+        for hold in sorted(self._reserving.values(), key=self._turn):
+            other = self._less_urgent(hold.item, hold.taken)
+            if other is not None:
+                self._put_aside(other)
+                self.context.waiting.leave(hold)
+                self._has_its_pools(hold)
+                _hand_over(other.taken, hold.taken)
+                for pool in hold.taken:  # those behind it may have been held up by it alone
+                    pool.look_again()
+                return True
+        return False
+
+    def _interrupt_first(self) -> bool:
+        """Whether the next item of the line takes the unit of an item in service now."""
+        first = self.waiting.first()
+        return first is not None and self._interrupt(first)
+
+    def _put_aside(self, hold: _Hold) -> None:
+        """The item in service waits again, and its unit is free. A set-up that was not done
+        starts again with the next item that needs one."""
+        del self._serving[hold.started]
+        hold.timer += 1  # cancels its end
+        left = hold.service if hold.setting_up else self._work_left(hold)
+        before = self._interrupted.get(id(hold.item))
+        rank = hold.started if before is None else before.rank
+        self._interrupted[id(hold.item)] = _Interrupted(left, rank)
+        self.waiting.put_back(hold.item, rank)
+        if self.context.window.observes(self.now):
+            self.interruptions += 1
+        self.held -= 1
+        self.busy -= 1
+        self.busy_units.set(self.now, self.busy)
+        kind = hold.kind
+        if hold.setting_up:
+            self.setting_up.add(self.now, -1)
+            kind = hold.before
+        self._free_unit(hold, kind)
+
+    def _seize(self, item: Item, *, has_pools: bool = False) -> None:
+        """The item takes a unit, then pool units when the server has a pool; it
+        ``has_pools`` from the item that it interrupts."""
         # ``_idle`` is read only when a unit is slowed: it is a cost on every item
         free = self._idle() if self._slow_free else 0
         self.held += 1
@@ -1080,7 +1219,7 @@ class Server(Units):
             hold.before = None if hold.slow.unit is None else hold.slow.unit.kind
         elif self.types is not None:
             hold.before = self.types.take(hold.kind).kind
-        if not self.pools or self._take_pools(hold):
+        if not self.pools or self._take_pools(hold, has_pools):
             hold.granted = bool(self.pools)
             self._begin(hold)
         else:
@@ -1102,16 +1241,20 @@ class Server(Units):
             slow.unit = self.types.take(kind)
         return slow
 
-    def _take_pools(self, hold: _Hold) -> bool:
-        """Whether the hold gets now every pool unit it needs beyond those its item keeps, all
-        at once; otherwise it joins the line of each pool."""
-        kept = _kept_units(hold.item)
-        hold.taken = {
+    def _needs(self, item: Item) -> dict[ResourcePool, int]:
+        """The pool units that ``item`` needs beyond those it keeps."""
+        kept = _kept_units(item)
+        return {
             pool: units - kept.get(pool, 0)
             for pool, units in self.pools.items()
             if units > kept.get(pool, 0)
         }
-        return self.context.waiting.serves(self, hold)
+
+    def _take_pools(self, hold: _Hold, has_pools: bool) -> bool:
+        """Whether the hold has now every pool unit it needs, which it gets all at once;
+        otherwise it joins the line of each pool."""
+        hold.taken = self._needs(hold.item)
+        return has_pools or self.context.waiting.serves(self, hold)
 
     def _served(self, hold: _Hold) -> None:
         """The hold's service has ended: what its item keeps stays with it, and what it kept
@@ -1129,15 +1272,69 @@ class Server(Units):
     def pool_granted(self, hold: _Hold) -> None:
         """The pools have given ``hold`` its units; its service begins unless its server unit
         has failed meanwhile, and then begins at the repair."""
-        hold.granted = True
         if hold.broken:
+            hold.granted = True
             self._pool_stuck(hold, 1)
             return
+        if not (self.interrupts and self._more_urgent_gets(hold)):
+            self._has_its_pools(hold)
+        self.look_for_urgent()  # one can have come while it waited for the pools
+
+    def _more_urgent_gets(self, hold: _Hold) -> bool:
+        """Whether a more urgent item, which came while ``hold`` waited for the pools, gets in
+        its place the units that it needs as well. ``hold``, whose service has not begun, then
+        waits on for pools with its unit. An item that had no unit takes that of the last of
+        those who have one and wait for the same."""
+        alike = [each for each in self._reserving.values() if each.taken == hold.taken]
+        alike.sort(key=self._turn)
+        first = self.waiting.first()
+        if (
+            first is not None
+            and self.waiting.priority(first) < self.waiting.priority(alike[0].item)
+            and self.held == self.available
+            and self._needs(first) == hold.taken
+        ):
+            self.waiting.take()
+            self.patience.stop(first)
+            if alike[-1] is not hold:
+                self.context.waiting.replace(alike[-1], hold)
+            self._back_in_line(alike[-1])
+            self._seize(first, has_pools=True)
+            self._note_queue()
+            self._note_waiting_units()
+            return True
+        if alike[0] is not hold:
+            self.context.waiting.replace(alike[0], hold)
+            self._has_its_pools(alike[0])
+            return True
+        return False
+
+    def _turn(self, hold: _Hold) -> tuple[float, int]:
+        """The order of those who have a unit: the most urgent, and then the first to have it."""
+        return (self.waiting.priority(hold.item), hold.seized)
+
+    def _back_in_line(self, hold: _Hold) -> None:
+        """The item has a unit and has not begun: it waits again, at the place it had."""
+        del self._reserving[hold.seized]
+        self.reserved -= 1
+        self.held -= 1
+        before = self._interrupted.get(id(hold.item))
+        rank = _AFTER_INTERRUPTED + hold.seized if before is None else before.rank
+        self.waiting.put_back(hold.item, rank)
+        self._free_unit(hold, hold.before)
+
+    def _has_its_pools(self, hold: _Hold) -> None:
+        hold.granted = True
         del self._reserving[hold.seized]
         self.reserved -= 1
         self._note_queue()
         self._begin(hold)
         self._note_waiting_units()
+
+    def look_for_urgent(self) -> None:
+        """With ``interrupts``, what kept an urgent item from interrupting can have ended."""
+        if self.interrupts:
+            self.context.transfers.run(self._fill)
 
     def _pool_stuck(self, hold: _Hold, change: int) -> None:
         """The hold's pool units are held by an item that cannot go on, or goes on again."""
@@ -1154,7 +1351,8 @@ class Server(Units):
 
     def _begin(self, hold: _Hold) -> None:
         now = self.now
-        if self.context.window.observes(now):
+        interrupted = self._interrupted.get(id(hold.item)) if self._interrupted else None
+        if interrupted is None and self.context.window.observes(now):
             self.waits.observe(now - hold.item.arrived)
             if self.by_type is not None and hold.kind is not None:
                 self.by_type.observe(hold.kind.name, now - hold.item.arrived)
@@ -1165,12 +1363,7 @@ class Server(Units):
         hold.state = "serving"
         self._serving[hold.started] = hold
         self.track()
-        service = self.service if hold.kind is None else hold.kind.service
-        work = service(self.rng)
-        if self.factor is not None:
-            work = multiplied(work, self.factor(hold.item.attributes))
-        if self.learning is not None:
-            work = _learned(work, self._started, self.learning)
+        work: float | Fraction = self._draw(hold) if interrupted is None else interrupted.left
         if self.types is not None and hold.kind is not None:
             setup = self.types.setup(hold.before, hold.kind, self.rng)
             if setup > 0.0:
@@ -1178,6 +1371,17 @@ class Server(Units):
                 self.setting_up.add(now, 1)
                 work = setup
         self._serve(hold, work)
+
+    def _draw(self, hold: _Hold) -> float:
+        """The time that the service of the hold's item takes."""
+        self._services += 1
+        service = self.service if hold.kind is None else hold.kind.service
+        work = service(self.rng)
+        if self.factor is not None:
+            work = multiplied(work, self.factor(hold.item.attributes))
+        if self.learning is not None:
+            work = _learned(work, self._services, self.learning)
+        return work
 
     def _serve(self, hold: _Hold, work: float | Fraction) -> None:
         """Serves ``work`` seconds of full-speed service on the hold's unit. At full speed
@@ -1213,6 +1417,8 @@ class Server(Units):
         # keeps the unit until it moves.
         del self._serving[hold.started]
         hold.state = "finished"
+        if self._interrupted:
+            self._interrupted.pop(id(hold.item), None)
         if self.keeps or self.gives or self.release_at_end:
             self._served(hold)
         if self.has_failure:  # only ``fail`` reads it; kept off the path of every item
@@ -1237,9 +1443,17 @@ class Server(Units):
             self.held -= 1
             self.busy -= 1
             self.busy_units.set(self.now, self.busy)
+        self._free_unit(hold, hold.kind)
+        _give_back(hold.taken)
+        self.track()
+        self._fill()
+        self.space_freed()
+
+    def _free_unit(self, hold: _Hold, kind: ItemType | None) -> None:
+        """The hold's unit is free again, set up for ``kind``, or None if it served nothing."""
         unit = None
-        if self.types is not None and hold.kind is not None:
-            unit = self.types.served(hold.kind)
+        if self.types is not None:
+            unit = self.types.served(kind)
             if hold.slow is None:
                 (self.types.stop if hold.broken else self.types.give)(unit)
         if hold.slow is not None:  # the slowed unit is free again, or stopped while free
@@ -1248,13 +1462,17 @@ class Server(Units):
                 self._stop(hold.slow)
             else:
                 self._slow_free.append(hold.slow)
-        _give_back(hold.taken)
-        self.track()
-        self._fill()
-        self.space_freed()
 
     def _fill(self) -> None:
-        """Waiting items take units while units are available."""
+        """Waiting items take units while units are available, and then those of less urgent
+        items in service, with ``interrupts``."""
+        self._fill_free_units()
+        # bound: each turn serves a more urgent item in place of a less urgent one
+        while self.interrupts and (self._interrupt_for_pools() or self._interrupt_first()):
+            self._fill_free_units()
+            self._note_queue()
+
+    def _fill_free_units(self) -> None:
         while self.waiting and self.held < self.available:
             item = self.waiting.take()
             self.patience.stop(item)
@@ -1297,6 +1515,7 @@ class Server(Units):
             else:
                 self._stop(self._take_slowed(None))
         self.track_failures()
+        self.look_for_urgent()  # fewer units are in use than a shift may have had too many
 
     def _break(self, hold: _Hold) -> None:
         """The hold's unit is the failed one: neither counts among the units in use, so the
@@ -1452,12 +1671,19 @@ class Server(Units):
             "queue_length.mean": self.queue_length.mean(),
             "queue_length.max": self.queue_length.maximum(),
             "reneged": self.patience.rate(),
+            **self._interruptions(),
             **self.shares(
                 self.waiting_units.integral(),
                 None if self.by_type is None else self.setting_up.integral(),
             ),
             **({} if self.by_type is None else self.by_type.metrics("wait")),
         }
+
+    def _interruptions(self) -> dict[str, float]:
+        """Spec 2 ``<server>.interrupted``, where the setting is given."""
+        if self.may_interrupt is None:
+            return {}
+        return {"interrupted": self.interruptions / self.context.window.period}
 
     def levels(self) -> dict[str, float]:
         # Units holding a refused item are busy (spec 2 "Blocking").
@@ -2265,6 +2491,24 @@ class _Waiting:
         _give(hold.taken)
         server.pool_granted(hold)
 
+    def replace(self, hold: _Hold, other: _Hold) -> None:
+        """``other``, which needs the same, waits in the place of ``hold``."""
+        for pool in hold.taken:
+            pool.line[pool.line.index(hold)] = other
+        alike = self._alike[tuple(hold.taken.items())]
+        at = next(at for at, each in enumerate(alike) if each[1] is hold)
+        alike[at] = (alike[at][0], other, alike[at][2])
+
+    def leave(self, hold: _Hold) -> None:
+        """``hold`` has its units from an item that it interrupted, and waits no more."""
+        for pool in hold.taken:
+            pool.line.remove(hold)
+        self.several -= len(hold.taken) > 1
+        asked = tuple(hold.taken.items())
+        others = deque(each for each in self._alike.pop(asked) if each[1] is not hold)
+        if others:
+            self._alike[asked] = others
+
     def look_again(self) -> None:
         """What is free has changed: with someone who asks for several pools, the turn of any
         item may have come."""
@@ -2311,6 +2555,9 @@ class ResourcePool(Units):
         self.absence = None if absence is None else _Absence(absence, self.rng)
         # ``busy`` counts the units held.
         self.line: deque[_Hold] = deque()
+        #: The servers where an urgent item can take its units (spec 2 "Discipline"; #1180).
+        self.interrupting: list[Server] = []
+        self._short = False  # while the shift has fewer units than are held
         self._granting = False
         self._setup_units(int(settings["capacity"]), self._opened)
 
@@ -2334,7 +2581,9 @@ class ResourcePool(Units):
         """A shift of ``capacity`` units starts now, less its absent units."""
         if self.absence is not None:
             capacity = self.absence.present(min(capacity, self.capacity))
+        self._short = self.free() < 0
         super().set_scheduled(capacity)
+        self._is_short_no_more()
         self.context.waiting.look_at_the_end()
 
     def free(self) -> int:
@@ -2349,12 +2598,22 @@ class ResourcePool(Units):
 
     def release(self, units: int) -> None:
         """``units`` come back now; ``look_again`` gives them to the line."""
+        self._short = self._short or self.free() < 0
         self.busy -= units
         self.busy_units.set(self.now, self.busy)
         self.track()
 
+    def _is_short_no_more(self) -> None:
+        """Once a shift that had fewer units than are held has enough, urgent items can take
+        them again."""
+        if self._short and self.free() >= 0:
+            self._short = False
+            for server in self.interrupting:
+                server.look_for_urgent()
+
     def look_again(self) -> None:
         """Units may be free for the line."""
+        self._is_short_no_more()
         if self.context.waiting.several:
             self.context.waiting.look_again()
         elif self.line and not self._granting:
