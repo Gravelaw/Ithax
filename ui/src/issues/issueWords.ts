@@ -554,7 +554,10 @@ const unsolved: Write = ({ parts, issue }) => {
     return null;
   return {
     text: `The solver ${solver} cannot take ${what}, which this plan has.`,
-    hint: `Take it out, or name the solver ${other} as the engine in the model file.`,
+    hint:
+      what === "a formula" && other === "scip"
+        ? "Take it out, or press Solve with SCIP."
+        : `Take it out, or name the solver ${other} as the engine in the model file.`,
   };
 };
 

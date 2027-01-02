@@ -20,6 +20,8 @@ Python package (owner decision F7, 2026-11-13).
   scenarios: one run solves the plan as written and for each scenario, and says what each changes
   (#835; format 0.23).
 - A plan's formula can sum over a set and read a table or a parameter (#853; format 0.23).
+- The formula of a plan's goal and limits is typed on the Plan screen, with what is wrong told by its
+  character, and a button chooses the solver it needs (#853).
 - A search that ends at the end of its range says so, and a button on Results widens the range and
   runs again. One whose best setting still leaves a growing queue says that no setting tried is an
   answer (#1134).

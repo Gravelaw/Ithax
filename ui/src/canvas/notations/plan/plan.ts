@@ -20,6 +20,7 @@ import { expressionText } from "../../expression";
 import { pointer, readNumber, shown } from "../../model";
 import { hasOwn, own, setOwn } from "../../own";
 import { sameValue } from "../../review";
+import { type Fault, readFormula } from "./formula";
 import { factorsOf, readAmount, tableOf } from "./numbers";
 import { CARD_HEIGHT, CARD_WIDTH, gapFor } from "./planLabels";
 
@@ -169,7 +170,7 @@ function sideText(model: Model, holder: unknown, bound: readonly string[]): stri
   const linear = linearOf(holder);
   const parts = termsOf(holder).map((term) => termText(model, term, bound));
   if (Object.keys(linear).length > 0) parts.unshift(terms(model, linear));
-  if (hasOwn(holder, "expression")) parts.push(expressionText(own(holder, "expression")));
+  if (hasOwn(holder, "expression")) parts.push(expressionText(own(holder, "expression"), model));
   return parts.join(" + ");
 }
 
@@ -307,6 +308,40 @@ export function coefficientEdits(
   }
   if (text.trim() === "") return null;
   return [{ edit: "set_path", path: `${holder}/linear`, value: { [name]: read(text) } }];
+}
+
+/** Saves `typed` as the formula of the goal (`/objective`) or a limit (`/constraints/<i>`), or
+ * takes it out when it is emptied (issue 853). `null` for one that cannot be read. */
+export function formulaEdits(model: Model, holder: string, typed: string): Edit[] | null {
+  const found = valueAtPath(model, holder);
+  const path = `${holder}/expression`;
+  if (typed.trim() === "") {
+    return hasOwn(found, "expression") ? [{ edit: "remove_path", path }] : null;
+  }
+  const read = readFormula(model, typed, setsOf(found, "for"));
+  if ("why" in read || sameValue(own(found, "expression"), read.expression)) return null;
+  return [{ edit: "set_path", path, value: read.expression }];
+}
+
+/** Why `typed` is no formula for the goal or the limit at `holder`; `null` where it is one. */
+export function formulaFault(model: Model, holder: string, typed: string): Fault | null {
+  if (typed.trim() === "") return null;
+  const read = readFormula(model, typed, setsOf(valueAtPath(model, holder), "for"));
+  return "why" in read ? read : null;
+}
+
+/** Names SCIP as the solver, which takes a formula and HiGHS does not (spec 2 "Features an engine
+ * supports"). */
+export function solveWithScip(model: Model): Edit[] {
+  return isPlain(model.run)
+    ? [{ edit: "set_path", path: "/run/engine", value: "scip" }]
+    : [
+        {
+          edit: "set_path",
+          path: "/run",
+          value: { target: "local", fidelity: "standard", engine: "scip" },
+        },
+      ];
 }
 
 /** What has coefficients: the goal, the limits, and the goals weighed against the first. */

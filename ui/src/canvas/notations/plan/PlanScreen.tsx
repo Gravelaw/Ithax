@@ -33,6 +33,7 @@ import { hasExpression } from "../../expression";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../../frame";
 import { pointer } from "../../model";
 import { useModelKeys } from "../../modelKeys";
+import { hasOwn, own } from "../../own";
 import { ProblemsList } from "../../ProblemsList";
 import { editsWrite } from "../../plans";
 import { ReviewList } from "../../ReviewParts";
@@ -47,7 +48,7 @@ import { Diagram } from "./Diagram";
 import { emptyCellPath, grownBy } from "./data";
 import { PlanParameters } from "./PlanParameters";
 import { cellsOf, filteredPaste, pasteEdits } from "./paste";
-import { constraintsOf, isIndexed, variablesOf } from "./plan";
+import { constraintsOf, isIndexed, solveWithScip, variablesOf } from "./plan";
 import { Scenarios } from "./Scenarios";
 import {
   ADD_DECISION,
@@ -72,6 +73,32 @@ function EmptyPlan() {
         goal what it is worth, then add the limits that hold you back.
       </p>
       <p className="muted small">Or start from a template on Home.</p>
+    </div>
+  );
+}
+
+/** What a plan with a formula is solved by, and what it then does without. */
+function SolverOfFormulas({ ctx }: { ctx: PlanContext }) {
+  const { model } = ctx;
+  return (
+    <div className="notice" data-testid="nonlinear-notice">
+      <p>
+        This plan has a formula, which the solver SCIP takes. It finds the best plan, and gives no
+        shadow prices.
+        {hasOwn(model, "trade_off") ? " It cannot weigh several goals yet." : ""}
+      </p>
+      {own(model.run, "engine") === "scip" ? null : (
+        <p>
+          <button
+            type="button"
+            className="secondary small-button"
+            disabled={ctx.readOnly}
+            onClick={() => ctx.edit("solve with SCIP", solveWithScip)}
+          >
+            Solve with SCIP
+          </button>
+        </p>
+      )}
     </div>
   );
 }
@@ -106,6 +133,8 @@ export function PlanScreen({
     setFocusPath(path);
     setAsked({ path });
   }, []);
+  // Whether "Write a formula" was pressed: a plan that has one shows the fields in any case.
+  const [writes, setWrites] = useState(false);
   const marks = useMemo(
     () => marksOf({ baseline: state.baseline, model, types: state.types, told: state.told }),
     [state.baseline, model, state.types, state.told],
@@ -265,6 +294,12 @@ export function PlanScreen({
     asked,
     keys: state.rowKeys,
     learn: learnTarget,
+    formulas: nonlinear || writes,
+    onFormulas: () => {
+      setWrites(true);
+      setAsked({ path: "/objective/expression" });
+      setFocusPath("/objective/expression");
+    },
     actions: {
       edit: (label, edits) =>
         edit(label, (now) => (typeof edits === "function" ? edits(now) : edits)),
@@ -341,12 +376,7 @@ export function PlanScreen({
                 </button>
               </fieldset>
             </div>
-            {nonlinear ? (
-              <p className="notice" data-testid="nonlinear-notice">
-                This plan is nonlinear: its goal or some limits are expressions, read out beside
-                them. Change an expression in the model file or with an assistant.
-              </p>
-            ) : null}
+            {nonlinear ? <SolverOfFormulas ctx={ctx} /> : null}
             {indexed ? (
               <p className="notice" data-testid="indexed-notice">
                 This plan is indexed: some decisions and limits repeat over sets, with numbers from
