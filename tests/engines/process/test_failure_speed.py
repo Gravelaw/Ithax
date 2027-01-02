@@ -421,20 +421,23 @@ def _check_units(till: Server) -> None:
     slowed unit is free, on a hold, or stopped, once; a slowed unit also stopped is one on a
     broken hold or one marked stopped; availability is 1 exactly while some unit is neither
     stopped nor slowed."""
-    slows = [*till._slow_free, *till._stopped]
-    held = [hold.slow for hold in (*till._serving.values(), *till._broken, *till._done.values())]
+    stopped = [down.slow for down in till._out if down.hold is None and down.slow is not None]
+    broken = [down.hold for down in till._out if down.hold is not None]
+    slows = [*till._slow_free, *stopped]
+    held = [hold.slow for hold in (*till._serving.values(), *broken, *till._done.values())]
     held += [hold.slow for hold in till._reserving.values()]
-    attached = [slow for slow in held if slow is not None and slow not in till._stopped]
+    attached = [slow for slow in held if slow is not None and slow not in stopped]
     assert len(set(map(id, slows + attached))) == len(slows) + len(attached) == till.degraded
-    both = sum(1 for hold in till._broken if hold.slow is not None) + sum(
-        1 for slow in till._stopped if slow.stopped
+    both = sum(1 for hold in broken if hold.slow is not None) + sum(
+        1 for slow in stopped if slow.down is not None
     )
     assert 0 <= both <= min(till.failed, till.degraded)
     # A slowed unit is marked stopped only while free (#786).
-    assert all(slow.hold is None for slow in till._stopped)
+    assert all(slow.hold is None for slow in stopped)
     down = till.failed + till.degraded - both
     assert till.up.value == (1.0 if down < till.capacity else 0.0)
-    assert not any(hold.broken for hold in till._serving.values())
+    assert len(till._out) == till.failed
+    assert all(hold.down is None for hold in till._serving.values())
     assert till.busy == len(till._serving) + len(till._done)
     assert till.held == till.busy + len(till._reserving)
     assert not till.waiting or till.held >= till.available

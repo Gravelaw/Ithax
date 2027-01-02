@@ -22,6 +22,7 @@ import { SPREAD } from "./places";
 
 export const REFERENCE_STYLE: Record<ReferenceKind, { dash: string; word: string; icon: Icon }> = {
   pool: { dash: "10 5", word: "staffs", icon: UsersThreeIcon },
+  repair: { dash: "10 5", word: "repairs", icon: UsersThreeIcon },
   schedule: { dash: "1.5 4", word: "sets hours", icon: CalendarDotsIcon },
   failure: { dash: "8 4 2 4", word: "breaks down", icon: WrenchIcon },
 };

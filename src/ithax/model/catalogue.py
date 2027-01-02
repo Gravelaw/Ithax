@@ -881,10 +881,23 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     # What the crew on shift does, and when the target stops (#809).
                     _word("crew", ("moves", "stays"), "moves", since="21"),
                     _number("stop_at_failed", required=False, minimum=1, since="21"),
+                    # A person of a pool does each repair (#922).
+                    SettingSpec(
+                        "repair_pool",
+                        SettingKind.IDENTIFIER,
+                        False,
+                        refers_to=("resource_pool",),
+                        since="23",
+                    ),
+                    SettingSpec("repair_first", SettingKind.BOOLEAN, False, since="23"),
                 ),
                 metrics=(),
+                metrics_with=MappingProxyType(
+                    {"repair_pool": (*_spread("wait"), "queue_length.mean", "queue_length.max")}
+                ),
                 description=(
-                    "Takes a server out of service at random and returns it after repair."
+                    "Takes a server out of service at random and returns it after repair; with "
+                    "repair_pool, each repair waits for a unit of that pool and holds it."
                 ),
             ),
             BlockType(

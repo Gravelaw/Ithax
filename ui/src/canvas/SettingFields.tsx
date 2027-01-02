@@ -183,6 +183,8 @@ const NAMES: ReadonlyMap<string, string> = new Map([
     "Give pool units back at the end of the service, even while the item waits here",
   ],
   ["interrupts", "A more urgent item interrupts one in service, which goes on later"],
+  ["repair_pool", "Repaired by someone of"],
+  ["repair_first", "Repairs go before other work that waits for them"],
   ["crew", "Crew when units fail"],
   ["stop_at_failed", "Stop when this many units have failed"],
   ["types", "Item types"],

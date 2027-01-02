@@ -1,0 +1,83 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "One mechanic for three machines, benchmark",
+    "description": "Spec 2 benchmark repair person (#922): three machines fail after 10 h on average and a repair takes 2 h, both exponential, by one mechanic. It is the machine repairman model: 2.352 machines are up on average, and 2.5 with a mechanic for each."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "parts",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "2 h"
+        }
+      }
+    },
+    {
+      "id": "machines",
+      "type": "server",
+      "params": {
+        "capacity": 3,
+        "service": {
+          "dist": "exponential",
+          "mean": "1 h"
+        }
+      }
+    },
+    {
+      "id": "mechanic",
+      "type": "resource_pool",
+      "params": {
+        "capacity": 1
+      }
+    },
+    {
+      "id": "breakdowns",
+      "type": "failure",
+      "params": {
+        "target": "machines",
+        "time_to_failure": {
+          "dist": "exponential",
+          "mean": "10 h"
+        },
+        "time_to_repair": {
+          "dist": "exponential",
+          "mean": "2 h"
+        },
+        "per_unit": true,
+        "repair_pool": "mechanic"
+      }
+    },
+    {
+      "id": "done",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "parts.out",
+      "to": "machines.in"
+    },
+    {
+      "from": "machines.out",
+      "to": "done.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 922
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

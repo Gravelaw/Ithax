@@ -1862,6 +1862,21 @@ def test_a_busy_pool_used_by_one_server_says_it_waits() -> None:
     ]
 
 
+def test_a_busy_pool_names_the_failure_whose_repairs_wait_for_it() -> None:
+    """#922: a repair needs someone of the pool, as an item does."""
+
+    def repaired(document: dict[str, Any]) -> None:
+        time = {"dist": "constant", "value": "1 h"}
+        params = {"target": "exam_rooms", "time_to_failure": time, "time_to_repair": time}
+        params |= {"repair_pool": "nurses"}
+        document["format_version"] = "0.23"
+        document["components"].append({"id": "jam", "type": "failure", "params": params})
+
+    summary, model = read_run("pool_use_fires", repaired)
+    [text] = texts(find(summary, model), "pool_use")
+    assert text.endswith(": exam_rooms, treatment_rooms and jam wait for its units.")
+
+
 def test_a_pool_at_0_80_is_silent_and_the_threshold_moves_it() -> None:
     summary, model = read_run("pool_use_silent")
     assert "pool_use" not in rules_of(find(summary, model, Thresholds()))

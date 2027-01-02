@@ -85,5 +85,8 @@ additions for several pools: `pools`, `keep` and `give_back` on a server.
 On 2027-01-02 (M24a, #1180) it gained `0.23/benchmarks-interruption.json`, a benchmark with 0.23's
 addition of `interrupts` on a server.
 
+On 2027-01-02 (M24a, #922) it gained `0.23/benchmarks-repair_person.json`, a benchmark with 0.23's
+addition of `repair_pool` on a failure.
+
 On 2027-01-02 (M26a, #1159) it gained `chain-with-a-plan.json`: a forecast that feeds a plan, whose
 decision and goal feed a simulation.

@@ -59,7 +59,7 @@ from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Protocol
 
 import numpy
 import simpy
@@ -654,12 +654,14 @@ class _Hold:
     remaining: float | Fraction = 0.0
     #: Bumped to cancel the end of service already scheduled.
     timer: int = 0
-    #: On a failed unit: the hold is then in ``_broken`` and in neither ``held`` nor ``busy``.
-    broken: bool = False
+    #: Its unit, if it has failed: the hold is then in neither ``held`` nor ``busy``.
+    down: _Down | None = None
     #: Has the pool units it needs, and how many of each pool it asked for or has, beyond those
     #: that its item keeps: they go back when the item moves on (#924).
     granted: bool = False
     taken: Mapping[ResourcePool, int] = MappingProxyType({})
+    #: Waits for pools behind the repairs that go before others, and is none (``_Call``).
+    first: bool = False
     #: Its finished item was refused by the next block, and waits on the unit to move.
     refused: bool = False
     #: The speed of its unit: below 1 while the unit is slowed by a failure with ``speed``
@@ -734,12 +736,59 @@ class _Slow:
 
     speed: float
     hold: _Hold | None = None
-    #: Also stopped by another failure while free (review of PR #390); a slowed unit whose
-    #: hold is broken is stopped through that hold.
-    stopped: bool = False
+    #: Also stopped by another failure while free (review of PR #390); a slowed unit that
+    #: failed with an item is stopped through that item's hold.
+    down: _Down | None = None
     #: The unit while it is free, on a server with ``types``; ``None`` also where the failure
     #: came while an item that had finished was still on it.
     unit: Unit | None = None
+
+
+@dataclass(eq=False)
+class _Down:
+    """A failed unit of a server: the hold on it, or, without one, what it is when repaired: a
+    slowed unit, or on a server with ``types`` the unit with the type it served last."""
+
+    hold: _Hold | None = None
+    slow: _Slow | None = None
+    unit: Unit | None = None
+    #: The repair that waits for a person.
+    call: _Call | None = None
+
+
+@dataclass(eq=False)
+class _Call:
+    """A repair that needs a person of a pool (spec 2 "Repair by a person"; #922)."""
+
+    taken: Mapping[ResourcePool, int]
+    #: The person is there.
+    came: simpy.Event
+    #: Goes before the items that wait for the pool.
+    first: bool
+    #: The failed unit, until the person is there.
+    down: _Down | None = None
+    #: Done by the person whom the item on the failed unit has, and whether that one's unit
+    #: counts as held up by the item meanwhile.
+    own: bool = False
+    counted: bool = False
+
+    def served(self) -> None:
+        """The person is there now."""
+        if self.down is not None:
+            self.down.call = None
+        self.came.succeed()
+
+    def at_work(self, change: int) -> None:
+        """The item's own person begins the repair (1), or is held up by the item again (-1)."""
+        for pool, units in self.taken.items():
+            pool.stuck(-change * units)
+
+
+class _Asks(Protocol):
+    """Who waits for units of pools: an item (``_Hold``) or a repair (``_Call``)."""
+
+    taken: Mapping[ResourcePool, int]
+    first: bool
 
 
 class Units(Block):
@@ -1036,13 +1085,11 @@ class Server(Units):
         # Holds in service by start order, and holds waiting for the pool by seizing order.
         self._serving: dict[int, _Hold] = {}
         self._reserving: dict[int, _Hold] = {}
-        # Holds on a failed unit, oldest failure first; free slowed units (#356).
-        self._broken: deque[_Hold] = deque()
+        # Failed units in the order they failed; free slowed units (#356); finished holds by
+        # start order.
+        self._out: deque[_Down] = deque()
         self._slow_free: deque[_Slow] = deque()
-        # Finished holds by start order, and slowed units a failure has also stopped while
-        # free, oldest first (review of PR #390).
         self._done: dict[int, _Hold] = {}
-        self._stopped: deque[_Slow] = deque()
         self._setup_units(int(settings["capacity"]), self._capacity_rose)
         self.queue_length = TimeWeighted(self.context.window)
         self.waiting_units = TimeWeighted(self.context.window)
@@ -1064,7 +1111,7 @@ class Server(Units):
         return self.held
 
     def held_up(self) -> int:
-        return len(self._broken)
+        return sum(1 for down in self._out if down.hold is not None)
 
     def _note_waiting_units(self) -> None:
         """Records the good units whose item waits for a pool unit."""
@@ -1262,7 +1309,7 @@ class Server(Units):
         """Whether the hold has now every pool unit it needs, which it gets all at once;
         otherwise it joins the line of each pool."""
         hold.taken = self._needs(hold.item)
-        return has_pools or self.context.waiting.serves(self, hold)
+        return has_pools or self.context.waiting.serves(self.pool_granted, hold)
 
     def _served(self, hold: _Hold) -> None:
         """The hold's service has ended: what its item keeps stays with it, and what it kept
@@ -1280,13 +1327,31 @@ class Server(Units):
     def pool_granted(self, hold: _Hold) -> None:
         """The pools have given ``hold`` its units; its service begins unless its server unit
         has failed meanwhile, and then begins at the repair."""
-        if hold.broken:
+        if hold.down is not None:
             hold.granted = True
             self._pool_stuck(hold, 1)
+            call = hold.down.call
+            if call is not None and self.lends(hold.down, call):
+                self.context.waiting.leave(call)
+                call.served()
             return
         if not (self.interrupts and self._more_urgent_gets(hold)):
             self._has_its_pools(hold)
         self.look_for_urgent()  # one can have come while it waited for the pools
+
+    def lends(self, down: _Down, call: _Call) -> bool:
+        """Whether the item on the failed unit ``down`` has a person of the pool, who then does
+        the repair: that one could do nothing else meanwhile, and another may never come. Not
+        where the item is finished, as it can leave with its person before the repair ends."""
+        hold = down.hold
+        if hold is None or hold.state == "finished":
+            return False
+        kept, taken = _kept_units(hold.item), hold.taken if hold.granted else {}
+        call.counted = all(taken.get(pool, 0) >= n for pool, n in call.taken.items())
+        call.own = call.counted or all(kept.get(pool, 0) >= n for pool, n in call.taken.items())
+        if call.counted:
+            call.at_work(1)
+        return call.own
 
     def _more_urgent_gets(self, hold: _Hold) -> bool:
         """Whether a more urgent item, which came while ``hold`` waited for the pools, gets in
@@ -1352,7 +1417,7 @@ class Server(Units):
     def _refused(self, hold: _Hold) -> None:
         """The next block has refused the hold's finished item."""
         hold.refused = True
-        if not hold.broken:
+        if hold.down is None:
             self.stuck(1)
             if hold.granted:
                 self._pool_stuck(hold, 1)
@@ -1439,10 +1504,10 @@ class Server(Units):
         )
 
     def _release(self, hold: _Hold) -> None:
-        if hold.granted and (hold.refused or hold.broken):
+        if hold.granted and (hold.refused or hold.down is not None):
             self._pool_stuck(hold, -1)
-        if hold.broken:  # its unit is out of service until the repair, now empty
-            self._broken.remove(hold)
+        if hold.down is not None:  # its unit is out of service until the repair, now empty
+            hold.down.hold = None
         else:
             if hold.refused:
                 self.stuck(-1)
@@ -1459,17 +1524,18 @@ class Server(Units):
 
     def _free_unit(self, hold: _Hold, kind: ItemType | None) -> None:
         """The hold's unit is free again, set up for ``kind``, or None if it served nothing."""
-        unit = None
-        if self.types is not None:
-            unit = self.types.served(kind)
-            if hold.slow is None:
-                (self.types.stop if hold.broken else self.types.give)(unit)
-        if hold.slow is not None:  # the slowed unit is free again, or stopped while free
-            hold.slow.hold, hold.slow.unit = None, unit
-            if hold.broken:
-                self._stop(hold.slow)
-            else:
-                self._slow_free.append(hold.slow)
+        unit = None if self.types is None else self.types.served(kind)
+        slow = hold.slow
+        if slow is not None:  # the slowed unit is free again, or stopped while free
+            slow.hold, slow.unit = None, unit
+        if hold.down is not None:
+            hold.down.slow, hold.down.unit = slow, unit
+            if slow is not None:
+                slow.down = hold.down
+        elif slow is not None:
+            self._slow_free.append(slow)
+        elif self.types is not None and unit is not None:
+            self.types.give(unit)
 
     def _fill(self) -> None:
         """Waiting items take units while units are available, and then those of less urgent
@@ -1498,38 +1564,42 @@ class Server(Units):
         crew = self.capacity if self.crew_moves else min(self.scheduled, self.capacity)
         return crew - self.failed - self.held
 
-    def fail(self) -> None:
-        """One unit fails now (spec 2 "Failure")."""
+    def fail(self) -> _Down:
+        """One unit fails now (spec 2 "Failure"); ``repair`` takes it back."""
         idle = self._idle()
         self.failed += 1
+        down = _Down()
         if idle > 0:  # a free unit fails: a slowed one only if none is at full speed
-            if idle <= len(self._slow_free):
-                self._stop(self._take_slowed(None))
-            elif self.types is not None:
-                self.types.stop(self.types.take(None))
+            self._stop_free(down, slowed=idle <= len(self._slow_free))
         elif self._serving:  # no unit is free
             hold = self._serving.pop(max(self._serving))
             hold.timer += 1  # cancels its end
             hold.remaining = self._work_left(hold)
             hold.state = "suspended"
-            self._break(hold)
+            self._break(hold, down)
         elif self._done:  # the unit holds a finished item, which still moves on
-            self._break(self._done.pop(max(self._done)))
+            self._break(self._done.pop(max(self._done)), down)
         elif self._reserving:
-            self._break(self._reserving.pop(max(self._reserving)))
+            self._break(self._reserving.pop(max(self._reserving)), down)
         elif self.types is not None:  # one that the crew on shift has left
-            if self.types.has_free():
-                self.types.stop(self.types.take(None))
-            else:
-                self._stop(self._take_slowed(None))
+            self._stop_free(down, slowed=not self.types.has_free())
+        self._out.append(down)
         self.track_failures()
         self.look_for_urgent()  # fewer units are in use than a shift may have had too many
+        return down
 
-    def _break(self, hold: _Hold) -> None:
+    def _stop_free(self, down: _Down, *, slowed: bool) -> None:
+        """The failed unit ``down`` is a free one, and one of the ``slowed`` or not."""
+        if slowed:
+            down.slow = self._take_slowed(None)
+            down.slow.down = down
+        elif self.types is not None:
+            down.unit = self.types.take(None)
+
+    def _break(self, hold: _Hold, down: _Down) -> None:
         """The hold's unit is the failed one: neither counts among the units in use, so the
         other units go on taking items (#786)."""
-        hold.broken = True
-        self._broken.append(hold)
+        hold.down, down.hold = down, hold
         self.held -= 1
         if hold.state != "reserved":
             self.busy -= 1
@@ -1549,7 +1619,7 @@ class Server(Units):
 
     def _mend(self, hold: _Hold) -> None:
         """The hold's unit is repaired, and counts among the units in use again."""
-        hold.broken = False
+        hold.down = None
         self.held += 1
         if hold.state != "reserved":
             self.busy += 1
@@ -1558,50 +1628,55 @@ class Server(Units):
             self.setting_up.add(self.now, 1)
         self._stuck_as_broken(hold, -1)
 
-    def _stop(self, slow: _Slow) -> None:
-        """A slowed unit that is free is also stopped by a failure."""
-        slow.stopped = True
-        self._stopped.append(slow)
-
-    def repair(self) -> None:
-        """The failed unit that failed first is repaired now; the item it held goes on."""
+    def repair(self, down: _Down | None = None) -> None:
+        """The failed unit ``down`` is repaired now and the item it held goes on; without
+        ``down``, the one that failed first of those with an item, and then of the others."""
         before = self.available
         self.failed -= 1
-        if self._broken:
-            hold = self._broken.popleft()
-            self._mend(hold)
-            if hold.state == "suspended":
-                hold.state = "serving"
-                self._serving[hold.started] = hold
-                self._serve(hold, hold.remaining)
-            elif hold.state == "finished":
-                self._done[hold.started] = hold
-            elif hold.granted:  # it got its pool unit while its server unit was failed
-                self.reserved -= 1
-                self._note_queue()
-                self._begin(hold)
-                self._note_waiting_units()
-            else:
-                self._reserving[hold.seized] = hold
-        elif self._stopped:  # a slowed unit stopped while free: slowed again
-            slow = self._stopped.popleft()
-            slow.stopped = False
+        if down is None:
+            down = next((each for each in self._out if each.hold is not None), self._out[0])
+        self._out.remove(down)
+        slow = down.slow
+        if down.hold is not None:
+            self._mend(down.hold)
+            self._goes_on(down.hold)
+        elif slow is not None:  # a slowed unit stopped while free: slowed again
+            slow.down = None
             if self.types is not None and slow.unit is not None:
                 slow.unit = self.types.repaired(slow.unit)
             self._slow_free.append(slow)
-        elif self.types is not None:
-            self.types.mend()
+        elif self.types is not None and down.unit is not None:
+            self.types.give(self.types.repaired(down.unit))
         self.track_failures()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
         else:  # one on the repaired unit can take the pool units of a less urgent item
             self.look_for_urgent()
 
+    def _goes_on(self, hold: _Hold) -> None:
+        """The hold's unit works again."""
+        if hold.state == "suspended":
+            hold.state = "serving"
+            self._serving[hold.started] = hold
+            self._serve(hold, hold.remaining)
+        elif hold.state == "finished":
+            self._done[hold.started] = hold
+        elif hold.granted:  # it got its pool unit while its server unit was failed
+            self.reserved -= 1
+            self._note_queue()
+            self._begin(hold)
+            self._note_waiting_units()
+        else:
+            self._reserving[hold.seized] = hold
+
     def _slowed_and_failed(self) -> int:
         """Units a failure with ``speed`` slowed that another failure has also stopped,
-        from each unit's own state, not from free capacity (reviews of PR #390): a broken
-        hold on a slowed unit, or a slowed unit marked stopped."""
-        return sum(1 for hold in self._broken if hold.slow is not None) + len(self._stopped)
+        from each unit's own state, not from free capacity (reviews of PR #390)."""
+        return sum(
+            1
+            for down in self._out
+            if (down.slow if down.hold is None else down.hold.slow) is not None
+        )
 
     def degrade(self, speed: float) -> _Slow:
         """A unit slows to ``speed`` now (#356; judge decision on #359): a free full-speed
@@ -1634,11 +1709,9 @@ class Server(Units):
         """The slowed unit works at full speed again."""
         before = self.available
         self.degraded -= 1
-        if slow.stopped:  # still failed, now at full speed
-            slow.stopped = False
-            self._stopped.remove(slow)
-            if self.types is not None and slow.unit is not None:
-                self.types.stop(slow.unit)
+        if slow.down is not None:  # still failed, now at full speed
+            slow.down.slow, slow.down.unit = None, slow.unit
+            slow.down = None
         elif slow.hold is None:
             self._slow_free.remove(slow)
             if self.types is not None and slow.unit is not None:
@@ -2432,8 +2505,22 @@ class _Absence:
 _Asked = tuple[tuple["ResourcePool", int], ...]
 
 
-def _when(waits: tuple[int, _Hold, Server]) -> int:
+#: Who waits for pools: its turn, itself and what is called with it when it has its units.
+_Waits = tuple[tuple[bool, int], _Asks, Callable[[Any], None]]
+
+
+def _when(waits: _Waits) -> tuple[bool, int]:
     return waits[0]
+
+
+def _goes_first(waits: _Waits) -> bool:
+    return not waits[0][0]
+
+
+def _insert[T](line: deque[T], new: T, goes_first: Callable[[T], bool]) -> None:
+    """``new`` is the last of the line or, if it goes first, the last of those at its front."""
+    at = sum(1 for _ in itertools.takewhile(goes_first, line)) if goes_first(new) else len(line)
+    line.insert(at, new)
 
 
 class _Waiting:
@@ -2453,35 +2540,40 @@ class _Waiting:
         self._transfers = transfers
         # By what they ask for, those who ask for the same: each with when it asked and where.
         # Only the first of them counts, as the others have to wait at least as long.
-        self._alike: dict[_Asked, deque[tuple[int, _Hold, Server]]] = {}
+        self._alike: dict[_Asked, deque[_Waits]] = {}
         self._count = itertools.count()
         self.several = 0  # of them, those that ask for more pools than one
         self._looking = False
         self._due = False
 
-    def serves(self, server: Server, hold: _Hold) -> bool:
-        """Whether ``hold``, which asks now, gets its units at once; otherwise it waits."""
+    def serves(self, granted: Callable[[Any], None], hold: _Asks) -> bool:
+        """Whether ``hold``, which asks now, gets its units at once; otherwise it waits: after
+        those who wait already or, where it goes ``first``, after those who do too."""
         several = len(hold.taken) > 1
         if several or self.several:
-            _, held_up = self._look_through(to_serve=False)
+            _, held_up = self._look_through(to_serve=False, first=hold.first)
         else:
-            held_up = {pool for pool in hold.taken if pool.line}
+            held_up = {pool for pool in hold.taken if pool.line and pool.holds_up(hold)}
         if all(pool not in held_up and pool.free() >= n for pool, n in hold.taken.items()):
             _give(hold.taken)
             self.look_again()
             return True
         alike = self._alike.setdefault(tuple(hold.taken.items()), deque())
-        alike.append((next(self._count), hold, server))
+        _insert(alike, ((not hold.first, next(self._count)), hold, granted), _goes_first)
         self.several += several
         for pool in hold.taken:
-            pool.line.append(hold)
+            _insert(pool.line, hold, lambda each: each.first)
         return False
 
-    def _look_through(self, *, to_serve: bool) -> tuple[_Hold | None, set[ResourcePool]]:
+    def _look_through(
+        self, *, to_serve: bool, first: bool = False
+    ) -> tuple[_Asks | None, set[ResourcePool]]:
         """The first whose turn has come, if it is ``to_serve``, and the pools where those
-        before it, or all, hold up who comes next."""
+        before it, or all, hold up who comes next, who can be one that goes ``first``."""
         held_up: set[ResourcePool] = set()
         for _, hold, _ in sorted((alike[0] for alike in self._alike.values()), key=_when):
+            if first and not hold.first:
+                break
             lacks = [pool for pool, n in hold.taken.items() if pool in held_up or pool.free() < n]
             if to_serve and not lacks:
                 return hold, held_up
@@ -2489,17 +2581,17 @@ class _Waiting:
                 held_up.update(lacks or hold.taken)
         return None, held_up
 
-    def serve(self, hold: _Hold) -> None:
+    def serve(self, hold: _Asks) -> None:
         """``hold``, the first of those who ask for the same, leaves the lines with its units."""
         for pool in hold.taken:
             pool.line.remove(hold)
         self.several -= len(hold.taken) > 1
         asked = tuple(hold.taken.items())
-        _, _, server = self._alike[asked].popleft()
+        _, _, granted = self._alike[asked].popleft()
         if not self._alike[asked]:
             del self._alike[asked]
         _give(hold.taken)
-        server.pool_granted(hold)
+        granted(hold)
 
     def replace(self, hold: _Hold, other: _Hold) -> None:
         """``other``, which needs the same, waits in the place of ``hold``."""
@@ -2509,7 +2601,7 @@ class _Waiting:
         at = next(at for at, each in enumerate(alike) if each[1] is hold)
         alike[at] = (alike[at][0], other, alike[at][2])
 
-    def leave(self, hold: _Hold) -> None:
+    def leave(self, hold: _Asks) -> None:
         """``hold`` has its units from an item that it interrupted, and waits no more."""
         for pool in hold.taken:
             pool.line.remove(hold)
@@ -2564,7 +2656,7 @@ class ResourcePool(Units):
         absence = settings.get("absenteeism")
         self.absence = None if absence is None else _Absence(absence, self.rng)
         # ``busy`` counts the units held.
-        self.line: deque[_Hold] = deque()
+        self.line: deque[_Asks] = deque()
         #: The servers where an urgent item can take its units (spec 2 "Discipline"; #1180).
         self.interrupting: list[Server] = []
         self._short = False  # while the shift has fewer units than are held
@@ -2595,6 +2687,10 @@ class ResourcePool(Units):
         super().set_scheduled(capacity)
         self._is_short_no_more()
         self.context.waiting.look_at_the_end()
+
+    def holds_up(self, asker: _Asks) -> bool:
+        """Whether someone in the line goes before ``asker``, who asks now."""
+        return self.line[0].first or not asker.first
 
     def free(self) -> int:
         """The units that an item can have now; below 0 while a shift has fewer than are held."""
@@ -2784,8 +2880,15 @@ class Failure(Block):
         stop_at = settings.get("stop_at_failed")
         self.stop_at: int | None = None if stop_at is None else int(stop_at)
         self.subject: Server | None = None
+        pool = settings.get("repair_pool")
+        self.person: tuple[str, ...] = () if pool is None else (str(pool),)
+        self.needs: Mapping[ResourcePool, int] = {}
+        self.first = bool(settings.get("repair_first", False))
+        self.waits = Tally(None)
+        self.queue_length = TimeWeighted(self.context.window)
 
     def bind(self, blocks: Mapping[str, Block]) -> None:
+        self.needs = {pool: 1 for pool in _pools_named(self.person, blocks).values()}
         subject = blocks[self.target_id]
         assert isinstance(subject, Server)  # validation checks the type (E124)
         self.subject = subject
@@ -2808,19 +2911,68 @@ class Failure(Block):
             if self.age is not None and self.duration is not None and life >= self.age:
                 # Preventive replacement at ``age``: the drawn life is dropped (#357).
                 yield env.timeout(self.age)
-                self.subject.fail()
-                yield env.timeout(self.duration(self.rng))
+                yield from self._repair(self.subject.fail(), self.duration)
             elif self.speed > 0.0:  # the unit slows instead of stopping (#356)
                 yield env.timeout(life)
                 slow = self.subject.degrade(self.speed)
+                call = yield from self._person(None)
                 yield env.timeout(self.time_to_repair(self.rng))
+                self._done(call)
                 self.subject.restore(slow)
-                continue
             else:
                 yield env.timeout(life)
-                self.subject.fail()
-                yield env.timeout(self.time_to_repair(self.rng))
-            self.subject.repair()
+                yield from self._repair(self.subject.fail(), self.time_to_repair)
+
+    def _repair(
+        self, down: _Down, time: Callable[[numpy.random.Generator], float]
+    ) -> Generator[simpy.Event, Any, None]:
+        """The repair of a stopped unit: of ``down`` itself where a person does it, and
+        otherwise of the unit whose turn it is."""
+        assert self.subject is not None
+        call = yield from self._person(down)
+        yield self.context.env.timeout(time(self.rng))
+        self._done(call)
+        self.subject.repair(None if call is None else down)
+
+    def _person(self, down: _Down | None) -> Generator[simpy.Event, Any, _Call | None]:
+        """Waits for a person of the pool, where the repair needs one: the item's own on the
+        failed unit ``down``, or the next that is free."""
+        if not self.needs:
+            return None
+        assert self.subject is not None
+        call = _Call(self.needs, self.context.env.event(), self.first, down)
+        since = self.now
+        if not (down is not None and self.subject.lends(down, call)):
+            if not self.context.waiting.serves(self.pool_granted, call):
+                if down is not None:
+                    down.call = call
+                self.queue_length.add(since, 1)
+                yield call.came
+                self.queue_length.add(self.now, -1)
+        if self.context.window.observes(self.now):
+            self.waits.observe(self.now - since)
+        return call
+
+    def _done(self, call: _Call | None) -> None:
+        """The person of the repair is free again, or has the item again."""
+        if call is None:
+            return
+        if call.counted:
+            call.at_work(-1)
+        if not call.own:
+            _give_back(call.taken)
+
+    def pool_granted(self, call: _Call) -> None:
+        call.served()
+
+    def metrics(self) -> dict[str, float]:
+        if not self.needs:
+            return {}
+        return {
+            **self.waits.metrics("wait"),
+            "queue_length.mean": self.queue_length.mean(),
+            "queue_length.max": self.queue_length.maximum(),
+        }
 
 
 class Sink(Block):

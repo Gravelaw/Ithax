@@ -125,7 +125,7 @@ Where they differ from the summary above, these win.
 | `resource_pool` | none | `capacity` (integer), optional `absenteeism` (`{probability, shift}`, format 0.20, see "Absenteeism") | Shared staff or tools; servers name it in `pool` or `pools` |
 | `schedule` | none | `target`, `shifts`, optional `period` (time quantity, default 24 h) | Changes the capacity of a server or pool over time |
 | `opening_hours` | none | `targets` (array of identifiers, at least one), `hours` (array of `{start, end}`, at least one), optional `period` (time quantity, default 24 h); format 0.23, see "Opening hours" | Opens and closes several sources, servers and pools at the same hours |
-| `failure` | none | `target`, `time_to_failure`, `time_to_repair`, optional `per_unit` (true or false) and `preventive` (`{age, duration}`), both format 0.13, and `speed` (a number at least 0 and below 1, format 0.14), `crew` (`moves`, the default, or `stays`) and `stop_at_failed` (a whole number of at least 1), both format 0.21 (see "Failure") | Takes a server out of service at random and returns it after repair |
+| `failure` | none | `target`, `time_to_failure`, `time_to_repair`, optional `per_unit` (true or false) and `preventive` (`{age, duration}`), both format 0.13, and `speed` (a number at least 0 and below 1, format 0.14), `crew` (`moves`, the default, or `stays`) and `stop_at_failed` (a whole number of at least 1), both format 0.21 (see "Failure"), `repair_pool` (identifier of a `resource_pool`) and `repair_first` (`true` or `false`), both format 0.23 (see "Repair by a person") | Takes a server out of service at random and returns it after repair |
 | `sink` | `in` | optional `time_target` (time above 0, format 0.23, see "Percentiles"), `types` (format 0.23, see "Item types") | Removes the item and records its statistics |
 
 Item attributes, the `attribute` rule and the `priority` discipline come in format 0.16 (#358, see "Attributes").
@@ -381,6 +381,17 @@ Rules that apply across blocks:
   At the repair the unit's work in progress goes on at full speed.
   A slowed unit counts as failed for `availability`.
   `speed` applies to repair only: preventive downtime is a full stop.
+- **Order of repair** (#1167).
+  Without a `repair_pool` each repair that ends returns the unit that failed first among those that hold an item, and otherwise the one that failed first; slowed and stopped units are not told apart by it.
+- **Repair by a person** (#922; `docs/decisions/2027-01-02-a-repair-needs-a-person.md`).
+  With `repair_pool` a `failure` needs one unit of that pool, such as a mechanic, for each repair: the unit that failed waits until one is free, and the `time_to_repair` is drawn and begins only then.
+  The person is in use until the repair ends, which returns that unit and no other.
+  A unit that waits for its repair is down as one in repair is, and one slowed by `speed` stays slowed; a `preventive` stop waits for a person too, and its `duration` begins when one comes.
+  Repairs wait in the pool's line with the items, first come first served; with `repair_first` `true` they go before the items that wait, in the order in which they came, and never interrupt what a person is doing.
+  Where the item in service on the failed unit has a unit of the pool, by the server's `pool` or `pools` or kept from an earlier step, that person does the repair at once: nobody else could be sure to come.
+  So does one that an item waiting there for another pool has kept, and the one that comes for an item waiting on a failed unit; its service begins after the repair.
+  A finished item does not lend its person, as it can leave before the repair ends.
+  The wait of a repair is reported ("Statistic definitions"); without `repair_pool` a repair begins at the failure and no result changes.
 - **Ranges.** A server's, queue's or pool's `capacity`, a batch's `size`, a store's `order_quantity` and `order_up_to` and a source's `max_items` are at least 1, since a smaller value never passes an item; a `queue_capacity`, a store's `initial` and `reorder_point`, and a shift's `capacity` are at least 0; each weight is at least 0 and at least one is above 0; `first_arrival` and a shift's `start` are at least 0 s; `timeout`, `period` and a store's `review_period` are above 0 s; a branch has at least one route; a shift's `end` is after its `start` and no later than `period`.
   A value outside these is E123 (spec 1).
   Proposed defaults (AKS-90), owner to confirm.
@@ -441,6 +452,8 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | `<measure>.value.mean`, `.min`, `.max`, `.total` | Over those items, the mean, the smallest, the largest and the sum of `value`, a plain number; without an item the sum is 0 and the others are not defined, nor is a sum beyond the largest float; the sum is kept exactly and rounded once, for it and for the mean |
 | `<measure>.time.<statistic>` | Over those that had come to the measure named in `since`, the time since: `.mean`, `.p50`, `.p90`, `.p95`, `.max`, and with `time_target` `.within_target`, as "Percentiles" says |
 | `<server>.interrupted` | Of a server with `interrupts`: how often an item in service was interrupted at or after warm-up, divided by the period, a rate; an item can be interrupted more than once ("Discipline"; #1180) |
+| `<failure>.wait.<statistic>` | Of a failure with `repair_pool`: over the repairs whose person came at or after warm-up, the time from the failure, or the planned stop, until then: `.mean`, `.p50`, `.p90`, `.p95`, `.max` ("Repair by a person"; #922) |
+| `<failure>.queue_length.mean`, `.max` | Of such a failure: the time-weighted average and the largest number of units that wait for a person |
 | `<server\|queue>.reneged` | Items that left the block's waiting line when their patience ran out ("Reneging"), counted when they leave, at or after warm-up, divided by the period: a rate, like `discarded`; 0 without `patience` (#353) |
 | `<source>.discarded`, `<queue>.discarded` | Items discarded after warm-up, divided by the period: a rate, like throughput. A source discards an item its next block refuses; a `queue` with `on_full` `discard` an item arriving when it is full; a batch discarded counts once (confirmed at M4, AKS-105; owner to confirm) |
 | `model.wip.mean` | Time-weighted number of items in the system: created and not yet at a sink or discarded |
@@ -563,6 +576,7 @@ Each engine's answer is also checked against its own model, with no known answer
 | Priority, two classes | Two Poisson sources, 0.3/min with `attributes` class 1 and 0.4/min with class 2, into one server, exponential service of mean 1 min, `discipline` `priority` by class → branch `attribute` by class → a sink per class | `exit_high.cycle_time.mean` 120 s and `exit_low.cycle_time.mean` 260 s (waits 1 min and 10/3 min, Cobham's formula), `till.wait.mean` 140 s, `till.utilization` 0.7, `exit_high.throughput` 0.3/min | M19 |
 | Item types | Two Poisson sources, 0.3/min of class 1 and 0.2/min of class 2, into one server with `types` quick and slow, exponential service of mean 30 s and 2 min, `discipline` `priority` by class → a sink with the same `types` | `till.quick.wait.mean` 61.76 s and `till.slow.wait.mean` 137.25 s (Cobham's formula, W0 0.875 min), `till.wait.mean` 91.96 s, `exit.quick.cycle_time.mean` 91.76 s, `exit.slow.cycle_time.mean` 257.25 s, `till.utilization` 0.55, `exit.quick.throughput` 0.3/min | M24a |
 | Interruption | "Item types" with `interrupts` `true` | `exit.quick.cycle_time.mean` 35.29 s and `exit.slow.cycle_time.mean` 278.43 s (preemptive resume M/G/1), `till.quick.wait.mean` 5.29 s, `till.interrupted` 0.12/min, `till.utilization` 0.55 | M24 |
+| Repair person | Poisson source of 0.5/h → server `machines` of 3 units, exponential service of mean 1 h → sink, with a `failure` of `time_to_failure` exponential mean 10 h, `time_to_repair` exponential mean 2 h, `per_unit` `true` and `repair_pool` one `mechanic` | `machines.state.down` 0.2161 (2.352 of 3 machines up; 2.5 with a mechanic for each), `breakdowns.queue_length.mean` 0.1780, `breakdowns.wait.mean` 45.41 min, `mechanic.utilization` 0.4703 | M24 |
 | Expressions on items | Poisson source of 0.9/min with `length` uniform on 0 to 2 → `assign` of `area` = `length * $width`, width 3 → branch `condition` `area >= 2 and area < 4` → server `press`, 30 s × `area`, then delay 1 min × `length` → sink; the others → server `saw`, exponential of mean 15 s × `area` → sink | `press.wait.mean` 38.18 s and `saw.wait.mean` 54.55 s (Pollaczek and Khinchine), `press.utilization` and `saw.utilization` 0.45, `pressed.cycle_time.mean` 188.18 s, `pressed.throughput` 0.3/min |
 | Shared units | A patient each hour at random → server `admit`, exponential of mean 10 min, `pools` one `bed` of 1, `keep` → server `treat`, mean 20 min, `give_back` → sink; an operation each 6.25 min → server `operate`, mean 10 min, `pools` 2 of 4 `nurse` and 1 of 3 `doctor` → sink | `admit.wait.mean` 23.33 min, `treat.wait.mean` 0, `bed.utilization` 0.5; `operate.wait.mean` 17.78 min, `nurse.utilization` 0.8, `doctor.utilization` 0.5333 | M24 |
 | Measures | M/M/1, 0.5/min in and 1/min served, between measures `came` and `served` (`since` `came`, `time_target` 4 min, `value` `size ^ 2`, size uniform on 1 to 3), then a delay of 10 min → sink | `served.time.mean` 2 min, `served.time.p90` 4.605 min, `served.time.within_target` 0.8647, `served.value.mean` 13/3, `served.rate` 0.5/min |
@@ -660,6 +674,12 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
   In a preemptive resume M/G/1 queue an item of class k spends E[S_k]/(1 − σ(k−1)) + R_k/((1 − σ(k−1))(1 − σ_k)), R_k = Σ(i≤k) λi E[Si²]/2 (Gross and Harris, Fundamentals of Queueing Theory, section 3.4).
   With the numbers of "Item types", σ1 = 0.15, σ2 = 0.55, R1 = 0.075 min and R2 = 0.875 min: quick 0.5 + 0.075/0.85 = 0.588 min, slow 2/0.85 + 0.875/(0.85 × 0.45) = 4.641 min.
   A quick item interrupts when a slow one is served, the share 0.2 × 2 = 0.4 of the time, so 0.3 × 0.4 = 0.12 times a minute.
+- **Repair person** (#922).
+  `benchmarks/repair_person` (seed 922; the stochastic defaults) as the table says, every row `three_se`.
+  It is the machine repairman model (Gross and Harris, Fundamentals of Queueing Theory, section 2.7): with r = λ/μ = 0.2 and n machines down, p_n = p_0 3!/(3 − n)!
+  rⁿ, so 1/p_0 = 1 + 0.6 + 0.24 + 0.048 = 1.888.
+  On average (0.6 + 0.48 + 0.144)/1.888 = 0.6483 machines are down, a share of 0.2161, and (0.24 + 0.096)/1.888 = 0.1780 wait; the mechanic is busy the share 0.888/1.888.
+  A failure comes 2.3517/10 times an hour, so by Little's law its wait is 0.7568 h = 45.41 min.
 - **Measures** (#1172).
   `benchmarks/measures` (seed 1172; the stochastic defaults) as the table says, every row `three_se`.
   The time in an M/M/1 queue is exponential with the rate μ − λ = 0.5/min: a mean of 2 min, 90% within 2 ln 10 = 4.605 min and 1 − e⁻² within 4 min; the walk after the second measure is not in it.

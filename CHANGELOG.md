@@ -30,6 +30,8 @@ Python package (owner decision F7, 2026-11-13).
   attributes for times and routes (#1168), and measures of your own (#1172; format 0.23).
 - A server takes units of several pools at once, and an item can keep them through later steps, as a
   patient keeps a bed (#924). A more urgent item can interrupt one in service (#1180; format 0.23).
+- A failure can need a person for each repair, such as one mechanic for three machines: a machine then
+  stays down until the mechanic is free, and the results say how long it waited (#922; format 0.23).
 - A plan's formula can sum over a set and read a table or a parameter (#853; format 0.23).
 - The formula of a plan's goal and limits is typed on the Plan screen, with what is wrong told by its
   character, and a button chooses the solver it needs (#853).

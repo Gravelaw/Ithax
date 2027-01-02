@@ -1,0 +1,30 @@
+[
+  {
+    "metric": "machines.state.down",
+    "value": 0.21610169491525424,
+    "method": "three_se",
+    "source": "Machine repairman model with 3 machines and 1 repairer (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 2.7): p_n = p_0 3!/(3-n)! (2/10)^n, so 2.3517 machines are up and 0.6483 of 3 are down.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "breakdowns.queue_length.mean",
+    "value": 0.17796610169491525,
+    "method": "three_se",
+    "source": "Machine repairman model with 3 machines and 1 repairer (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 2.7): p_n = p_0 3!/(3-n)! (2/10)^n, and the mean number that waits is the sum of (n - 1) p_n.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "breakdowns.wait.mean",
+    "value": 2724.324324324324,
+    "method": "three_se",
+    "source": "Machine repairman model with 3 machines and 1 repairer (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 2.7): p_n = p_0 3!/(3-n)! (2/10)^n, and by Little's law the wait is that number over the 2.3517/10 failures an hour.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "mechanic.utilization",
+    "value": 0.4703389830508475,
+    "method": "three_se",
+    "source": "Machine repairman model with 3 machines and 1 repairer (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 2.7): p_n = p_0 3!/(3-n)! (2/10)^n, and the mechanic is busy unless all are up, 1 - p_0.",
+    "milestone": "M24"
+  }
+]

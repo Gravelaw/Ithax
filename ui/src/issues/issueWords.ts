@@ -155,6 +155,12 @@ const missing: Write = ({ parts, Place, place, owner }) => {
       hint: "Choose priority as its Discipline, or turn the interruption off.",
     };
   }
+  if (setting === "repair_pool") {
+    return {
+      text: `${owner} puts its repairs first, and nothing says who does them.`,
+      hint: "Choose a resource under Repaired by someone of, or clear the tick at Repairs go before other work.",
+    };
+  }
   if (setting === "weights" && key !== undefined) {
     return { text: `The route ${key} of ${owner} has no weight.`, hint: "Give it one." };
   }
@@ -718,6 +724,17 @@ const SENTENCES: Readonly<Record<string, Write>> = {
   W212: ofNumbers,
   W213: (said) => {
     const { owner, parts } = said;
+    if (parts[3] === "repair_pool") {
+      const machine = /^The repair of '([^']*)'/.exec(said.issue.message)?.[1];
+      // Where items wait, and the machines, this one too, whose repair waits.
+      const waits = said.issue.message.matchAll(/(?:wait at |, and |: )'([^']*)'/g);
+      const others = new Set([...waits].map(([, at]) => at).filter((at) => at !== machine));
+      const where = others.size === 0 ? "" : `, at ${[...others].join(" or ")},`;
+      return {
+        text: `The repair of ${machine} can wait for ever: every unit of ${said.value} can be with items that wait${where} for ${machine} or what its items have.`,
+        hint: "Choose another resource under Repaired by someone of, or have items give it back before the step where they wait.",
+      };
+    }
     if (parts[3] === "keep") {
       const waits = [...said.issue.message.matchAll(/wait at '([^']*)'/g)].map(([, at]) => at);
       return {

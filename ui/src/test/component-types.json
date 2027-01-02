@@ -1360,7 +1360,7 @@
     "type": "failure",
     "domain": "process",
     "engine": "simpy",
-    "description": "Takes a server out of service at random and returns it after repair.",
+    "description": "Takes a server out of service at random and returns it after repair; with repair_pool, each repair waits for a unit of that pool and holds it.",
     "inputs": [],
     "outputs": [],
     "outputs_from": null,
@@ -1432,11 +1432,32 @@
         "required": false,
         "integer": true,
         "minimum": 1
+      },
+      {
+        "name": "repair_pool",
+        "kind": "identifier",
+        "required": false,
+        "refers_to": ["resource_pool"]
+      },
+      {
+        "name": "repair_first",
+        "kind": "boolean",
+        "required": false
       }
     ],
     "metrics": [],
     "metrics_if": {},
-    "metrics_with": {},
+    "metrics_with": {
+      "repair_pool": [
+        "wait.mean",
+        "wait.p50",
+        "wait.p90",
+        "wait.p95",
+        "wait.max",
+        "queue_length.mean",
+        "queue_length.max"
+      ]
+    },
     "metrics_by_type": []
   },
   "sink": {

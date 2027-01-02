@@ -103,7 +103,6 @@ class ServerTypes:
         # The free full-speed units that have served something, by their type, longest free first.
         self._free: dict[ItemType, deque[Unit]] = {}
         self._freed = 0
-        self._down: deque[Unit] = deque()
 
     def of(self, name: str) -> ItemType:
         return self._types.get(name, self._other)
@@ -133,14 +132,6 @@ class ServerTypes:
             self._fresh += 1
         else:
             insort(self._free.setdefault(unit.kind, deque()), unit, key=lambda each: each.since)
-
-    def stop(self, unit: Unit) -> None:
-        """A unit without an item, at full speed, is down."""
-        self._down.append(unit)
-
-    def mend(self) -> None:
-        """A failed unit without an item is repaired; it is still set up as it was."""
-        self.give(self.repaired(self._down.popleft()))
 
     def repaired(self, unit: Unit) -> Unit:
         """``unit`` again, free from now: a failed unit is not free."""

@@ -24,9 +24,9 @@ test("the palette filters by text and by kind, and sorts", async ({ page, servic
   await expect(palette(page).locator(".palette-group")).toHaveText(["Flow", "Work", "Resources"]);
   await page.getByLabel("Kind").selectOption({ label: "Resources" });
   await expect(items(page)).toHaveText(["Resource pool", "Schedule", "Opening hours", "Failure"]);
-  // Text, read in descriptions too: a schedule's and opening hours' speak of pools.
-  await page.getByRole("searchbox", { name: "Filter blocks" }).fill("pool");
-  await expect(items(page)).toHaveText(["Resource pool", "Schedule", "Opening hours"]);
+  // Text, read in descriptions too: only a schedule's and opening hours' say this.
+  await page.getByRole("searchbox", { name: "Filter blocks" }).fill("server or pool");
+  await expect(items(page)).toHaveText(["Schedule", "Opening hours"]);
   await page.getByRole("searchbox", { name: "Filter blocks" }).fill("nothing like it");
   // Announced as a status (WCAG 4.1.3), not only shown.
   await expect(palette(page).getByRole("status")).toHaveText("No block matches.");
