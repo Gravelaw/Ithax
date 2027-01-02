@@ -92,6 +92,9 @@ PROVEN_GAP = 1e-4
 
 #: HiGHS refuses a program with a coefficient of a row this large (``large_matrix_value``).
 LARGEST_COEFFICIENT = 1e15
+#: HiGHS reads a right-hand side this large as infinite (``infinite_bound``), and refuses a row
+#: that has to reach it.
+INFINITE = 1e20
 
 #: Beside HiGHS's options: the ``time.monotonic()`` after which no solve goes on (#814).
 DEADLINE = "deadline"
@@ -198,6 +201,14 @@ def _holds(constraint: LinearConstraint) -> bool:
     if constraint.op == ">=":
         return 0 >= constraint.rhs
     return constraint.rhs == 0
+
+
+def _refused(row: LinearConstraint) -> bool:
+    """Whether HiGHS refuses ``row`` for the size of its numbers."""
+    rhs = float(row.rhs)
+    far = {">=": rhs, "<=": -rhs, "==": abs(rhs)}[row.op] >= INFINITE
+    large = any(abs(float(value)) >= LARGEST_COEFFICIENT for value in row.linear.values())
+    return bool(row.linear) and (far or large)
 
 
 def _column(variable: Variable) -> tuple[float, float]:
@@ -347,11 +358,7 @@ def solve(
         }
         # A program with no variables is a linear one: its gap is 0 (review of PR #375).
         return Outcome("optimal", 0.0, {}, cleaned, dict.fromkeys(constant, 0.0), gap=0.0)
-    if any(
-        abs(float(coefficient)) >= LARGEST_COEFFICIENT
-        for row in program.constraints
-        for coefficient in row.linear.values()
-    ):
+    if any(map(_refused, program.constraints)):
         raise PlanBroken("HiGHS")
     given = dict(options or {})
     started = time.monotonic()
@@ -415,6 +422,8 @@ def _checked(
         if isinstance(fixed, _Answer):
             return fixed
         ended = fixed if _out_of_time(fixed) else ended
+    if stop():  # the cancel ended the last of them
+        raise SolverStopped("cancelled")
     if isinstance(ended, SolverStopped):
         raise ended
     raise PlanBroken("HiGHS")

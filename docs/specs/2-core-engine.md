@@ -816,7 +816,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
     That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
   - **When no plan holds** the run fails with E524 (spec 1), or with E192 when the time ended one of the later solves (#814); a point of a trade-off is left out.
     A solve that finds no plan does not make the model `infeasible` when another found a broken one: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
-    A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
+    A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, or with a right-hand side of 10²⁰ or more to reach (#1156), which HiGHS refuses, is E524 without a solve.
   - Each of these solves has the model's `time_limit`, as each probe for other plans has, and ends inside the run's time ("Time").
     Such a probe's plan counts only when it meets the limits too.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above).

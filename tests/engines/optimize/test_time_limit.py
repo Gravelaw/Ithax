@@ -27,7 +27,7 @@ from ithax.engines.optimize import solver
 from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
 from ithax.engines.optimize.front import front
 from ithax.engines.optimize.highs import Program, Results
-from ithax.engines.optimize.solver import DEADLINE, SolverStopped, capped, solve
+from ithax.engines.optimize.solver import DEADLINE, INTERRUPT, SolverStopped, capped, solve
 from ithax.engines.optimize.translate import read_input
 from ithax.engines.time_limit import (
     LAST,
@@ -496,3 +496,14 @@ def test_a_solve_keeps_to_the_run_s_workers(
     assert solution is not None and solution["status"] == "optimal"
     assert solution["trade_off"]["front"]
     assert set(seen) == {workers}
+
+
+def test_what_the_cancel_raises_is_not_lost(tmp_path: Path) -> None:
+    """HiGHS would end with an error of its own, which names no cause."""
+    HighsAdapter().translate(loaded(hard()), None, tmp_path)
+
+    def broken() -> bool:
+        raise OSError("the cancel cannot be read")
+
+    with pytest.raises(OSError, match="cannot be read"):
+        solve(read_input(tmp_path), options={INTERRUPT: broken})

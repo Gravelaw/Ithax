@@ -25,8 +25,9 @@ after them. Without a plan it is written before the reasons are looked for
 (``ithax.engines.optimize.why``, #826), and again with them as ``why``.
 
 Cancel: HiGHS asks ``cancel`` while it searches (``solver.INTERRUPT``), and ``run`` before and
-after each solve, and then writes nothing. HiGHS's presolve asks nothing: one longer than the
-cancel grace is ended by the run target, which terminates the worker.
+after each solve, and then writes nothing. Its presolve, and the first linear program of a
+whole-number one, ask nothing: one of these longer than the cancel grace is ended by the run
+target, which terminates the worker.
 """
 
 from __future__ import annotations

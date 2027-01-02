@@ -374,8 +374,16 @@ warnings=[]`, and `ERROR ModuleNotFoundError: No module named
   `feasible` in place of `optimal`, both at 55; in Pyomo's order HiGHS reads the same file, byte
   for byte.
 - **Cancel.** HiGHS calls back while it searches (`cbMipInterrupt`, `cbSimplexInterrupt`,
-  `cbIpmInterrupt`), not in its presolve.
+  `cbIpmInterrupt`), not in its presolve, nor in the first linear program of a whole-number one: in
+  the review a program of 9,000 yes/no decisions and 6,000 limits asked at 0.4 s and then at 9.9 s.
+  Such a run ends when its worker is terminated, after the cancel grace, as before.
+- **Numbers HiGHS refuses.** Pyomo did not look at a refusal and solved without the refused row. A
+  right-hand side of 10²⁰ or more to reach is now E524; and when the objective has a coefficient
+  of 10¹⁵ or more, as scaled, the probes for other plans find none, where a few found one by this luck.
 - **Threads.** HiGHS has one scheduler in a process and refuses a solve that asks for another
-  number of threads than it started with, until `resetGlobalScheduler`.
+  number of threads than it started with, until `resetGlobalScheduler`. On one thread it searches
+  in another order than on two or more: the job shop FT06 with a limit of 10⁹, which needs the
+  search's bound as its proof, is `optimal` on two and four threads and `feasible` on one, at 55
+  each time. With limits of 197 and 10⁷ every number of threads proves it.
 - **Decision.** Pyomo leaves (`docs/decisions/2027-01-02-plans-you-can-vary.md`).
 - **Tested.** `tests/engines/optimize/`; `taskset -c 0-3 pytest -m perf tests/perf/test_plan_solve.py`.

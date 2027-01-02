@@ -99,7 +99,7 @@ Python package (owner decision F7, 2026-11-13).
 ### Changed
 
 - Large plans solve sooner: 100,000 decisions in about 5 s in place of 14 s, in less memory. A
-  plan's run that you cancel ends at once, also while the solver searches, and it keeps to the
+  plan's run that you cancel ends while the solver searches, not after it, and it keeps to the
   workers you gave it (#1156).
 - Agent models of 1,000 agents and more run many times faster, a run of 10,000 agents about 30
   times, with the same results for a seed (#1033).

@@ -123,17 +123,19 @@ class Program:
         self, options: Mapping[str, Any], interrupt: Callable[[], bool] | None = None
     ) -> Results:
         """One solve with HiGHS's ``options``. ``interrupt``, asked while HiGHS searches, ends it
-        once it is true; HiGHS does not ask in its presolve."""
+        once it is true; HiGHS does not ask in its presolve, nor in the first linear program of
+        a whole-number one. What ``interrupt`` raises is raised here."""
         highs = highspy.Highs()  # type: ignore[no-untyped-call]
         highs.setOptionValue("output_flag", False)
         for name, value in options.items():
             highs.setOptionValue(name, value)
-        _share_threads(options.get("threads"))
-        if interrupt is not None:
-            _ask(highs, interrupt)
+        _share_threads(options.get("threads", 0))
+        raised = [] if interrupt is None else _ask(highs, interrupt)
         if highs.passModel(self._lp()) == highspy.HighsStatus.kError:
             return Results(Condition.error)
         highs.run()
+        if raised:
+            raise raised[0]
         return self._read(highs)
 
     def _read(self, highs: highspy.Highs) -> Results:
@@ -155,22 +157,33 @@ class Program:
         )
 
 
-def _share_threads(threads: object) -> None:
-    """Starts HiGHS's scheduler again when another number of ``threads`` is asked for: it has one
-    in a process, and refuses a solve with a number other than the one it started with."""
-    if isinstance(threads, int) and _threads != [threads]:
+def _share_threads(threads: int) -> None:
+    """Starts HiGHS's scheduler again when another number of ``threads`` is asked for, 0 for its
+    own choice: it has one in a process, which refuses a solve with another number, and which
+    would give a solve that names none the number of the solve before."""
+    if _threads != [threads]:
         highspy.Highs.resetGlobalScheduler(True)
         _threads[:] = [threads]
 
 
-def _ask(highs: highspy.Highs, interrupt: Callable[[], bool]) -> None:
+def _ask(highs: highspy.Highs, interrupt: Callable[[], bool]) -> list[Exception]:
+    """Has ``highs`` ask ``interrupt``; what that raises is put in the list returned, since
+    HiGHS would only end with an error of its own."""
+    raised: list[Exception] = []
+
     def asked(event: HighsCallbackEvent) -> None:
-        if interrupt():
+        try:
+            ended = interrupt()
+        except Exception as error:
+            raised.append(error)
+            ended = True
+        if ended:
             event.interrupt()
 
     highs.cbSimplexInterrupt += asked
     highs.cbIpmInterrupt += asked
     highs.cbMipInterrupt += asked
+    return raised
 
 
 def version() -> str:

@@ -700,7 +700,7 @@ Proposed default, owner to confirm.
 The optimization adapter (AKS-108): `translate` writes `engine/input.json`, the model's `variables`, `objective` and `constraints` in the model file's layout with every number as a float (no `meta` or `run`, so changing them leaves the file byte-equal; a whole number too large for a float fails the run with E190).
 `run` solves it once with HiGHS in the calling process, on at most `workers` threads (#1156), and writes `engine/output/solution.json`: the spec 2 `summary.json` layout (`status`, `objective`, `variables`, `constraints`), with the duals of a program whose variables are all `continuous` and the solver's name and version beside it; it writes nothing when `cancel` is set before or after the solve.
 HiGHS asks for the cancel while it searches, so a cancel ends a solve that is under way (#1156).
-Its presolve does not ask: a cancel during a long one takes effect after it, or when the run target terminates the worker after the cancel grace.
+Its presolve and the first linear program of a whole-number one do not ask: a cancel during a long one of these takes effect after it, or when the run target terminates the worker after the cancel grace.
 `collect` returns the layout as `Results.solution` and no tables.
 Proposed default, owner to confirm.
 
