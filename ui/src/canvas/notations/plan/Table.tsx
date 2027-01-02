@@ -39,6 +39,8 @@ import {
   textEdits,
   variablesOf,
 } from "./plan";
+import { wordEdits } from "./planning";
+import { hasWords, LimitWords, TermWords } from "./Words";
 
 /** The id of the button that adds a decision, where an empty plan starts. */
 export const ADD_DECISION = "add-decision";
@@ -76,6 +78,9 @@ export interface PlanContext {
   /** Whether the goal and the limits show a field for a formula, and what shows them. */
   formulas: boolean;
   onFormulas: () => void;
+  /** Whether each limit shows the fields of the planning words, and what shows them. */
+  words: boolean;
+  onWords: () => void;
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
 }
@@ -146,7 +151,7 @@ interface Place {
 }
 
 /** A choice from a fixed list; a value the model holds that is not in it is shown too. */
-function Choice({
+export function Choice({
   ctx,
   label,
   value,
@@ -268,6 +273,7 @@ export function Decisions({ ctx }: { ctx: PlanContext }) {
               <th scope="col">Kind</th>
               <th scope="col">Lower bound</th>
               <th scope="col">Upper bound</th>
+              <th scope="col">Or 0</th>
               <th scope="col">
                 <span className="visually-hidden">Remove</span>
               </th>
@@ -280,7 +286,7 @@ export function Decisions({ ctx }: { ctx: PlanContext }) {
             {decisions.map((row) => (
               <DecisionRow key={ctx.keys.variables[row.index]} ctx={ctx} row={row} />
             ))}
-            <GhostRows marks={ctx.marks} list="variables" noun="decision" columns={5} />
+            <GhostRows marks={ctx.marks} list="variables" noun="decision" columns={6} />
           </tbody>
         </table>
       </TableBox>
@@ -335,6 +341,24 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
           </td>
         ))}
         <td>
+          {item.type === "binary" && !item.or_zero ? null : (
+            <input
+              type="checkbox"
+              data-path={`${base}/or_zero`}
+              aria-label={`${id} may also be 0`}
+              title="0, or within its bounds: nothing, or at least the smallest lot"
+              checked={item.or_zero === true}
+              disabled={ctx.readOnly}
+              onChange={(event) => {
+                const { checked } = event.target;
+                ctx.edit(`${checked ? "let" : "no longer let"} ${id} be 0`, (model) =>
+                  wordEdits(model, base, "or_zero", checked ? true : undefined),
+                );
+              }}
+            />
+          )}
+        </td>
+        <td>
           <RemoveButton
             label={`Remove decision ${id}`}
             readOnly={ctx.readOnly}
@@ -345,7 +369,7 @@ function DecisionRow({ ctx, row }: { ctx: PlanContext; row: Row<Variable> }) {
       </tr>
       {besides(ctx.issues, base, fields).length > 0 ? (
         <tr>
-          <td colSpan={6}>
+          <td colSpan={7}>
             <FieldIssues issues={besides(ctx.issues, base, fields)} />
           </td>
         </tr>
@@ -496,6 +520,16 @@ export function Goal({ ctx }: { ctx: PlanContext }) {
         </p>
       )}
       <p className="muted">{goalSentence(ctx.model)}</p>
+      {ctx.words || hasWords(ctx.model.objective) ? (
+        <TermWords
+          ctx={ctx}
+          holder={ctx.model.objective}
+          base="/objective"
+          of={() => "/objective"}
+          rows={{}}
+          owner="the goal"
+        />
+      ) : null}
       <FieldIssues
         issues={besides(ctx.issues, "/objective", shownPaths).filter(
           ({ path }) => !ctx.formulas || !isIn(path, "/objective/expression"),
@@ -563,6 +597,17 @@ export function Limits({ ctx }: { ctx: PlanContext }) {
         readOnly={ctx.readOnly}
         onAdd={() => ctx.edit("add a limit", addLimit)}
       />
+      {ctx.words || ctx.readOnly || limits.length === 0 ? null : (
+        <p>
+          <button type="button" className="secondary small-button" onClick={ctx.onWords}>
+            More rules for each limit
+          </button>{" "}
+          <span className="muted small">
+            let it be missed at a cost, hold only when a yes/no decision is yes, or read an earlier
+            period
+          </span>
+        </p>
+      )}
     </section>
   );
 }
@@ -630,8 +675,12 @@ function LimitRow({
   const mark = markOf(ctx.marks, "constraints", id);
   const kind = mark ? changeKind(mark) : null;
   const columns = decisions.length + (ctx.readsAs ? 6 : 5);
+  const words = ctx.words || hasWords(item);
+  const said = words ? ["soft/penalty", "when", "where"].map((key) => `${base}/${key}`) : [];
   const left = besides(ctx.issues, base, fields).filter(
-    ({ path }) => !ctx.formulas || !isIn(path, `${base}/expression`),
+    ({ path }) =>
+      (!ctx.formulas || !isIn(path, `${base}/expression`)) &&
+      !said.some((holder) => isIn(path, holder)),
   );
   return (
     <>
@@ -718,6 +767,15 @@ function LimitRow({
                 label={`Formula of ${id}`}
                 rows={{ constraints: index }}
               />
+            </div>
+          </td>
+        </tr>
+      ) : null}
+      {words ? (
+        <tr className="plan-formula-row">
+          <td colSpan={columns}>
+            <div className="plan-formula-box">
+              <LimitWords ctx={ctx} holder={item} index={index} />
             </div>
           </td>
         </tr>

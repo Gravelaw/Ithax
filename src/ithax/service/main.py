@@ -413,7 +413,8 @@ def _serve(
             on_idle=stop,
             on_stopping=_end_children,
         )
-        info = ServiceInfo(port=port, token=config.token, pid=os.getpid(), started=utc_now())
+        build = config.build
+        info = ServiceInfo(port, config.token, os.getpid(), utc_now(), build.version, build.commit)
         server = SignalServer(
             uvicorn.Config(
                 create_app(config),

@@ -1564,9 +1564,12 @@ def _goal_text(program: IndexedProgram) -> str:
             continue
         part = _part_text(term.variable, factor.table if isinstance(factor, TableRef) else factor)
         parts.append(f"total of {part}" if term.variable in summed else part)
+    priced = any(item.penalty is not None for item in program.constraints)
+    sign = "less" if word == "most" else "plus"
+    missed = f", {sign} the cost of what is missed" if priced else ""
     if objective.expression is not None or not 0 < len(parts) <= PARTS:
-        return f"the {word} of the objective in the model"
-    return f"the {word} {' + '.join(parts).replace('+ -', '- ')}"
+        return f"the {word} of the objective in the model{missed}"
+    return f"the {word} {' + '.join(parts).replace('+ -', '- ')}{missed}"
 
 
 def _part_text(variable: str, factor: float | str) -> str:
@@ -1576,6 +1579,29 @@ def _part_text(variable: str, factor: float | str) -> str:
     if factor == 1:
         return variable
     return f"-{variable}" if factor == -1 else f"{plan_number(factor)} {variable}"
+
+
+def _missed_text(
+    constraints: Mapping[str, Mapping[str, Any]], evidence: dict[str, JsonValue]
+) -> str:
+    """By how much the soft limits are missed, and what that costs the goal (#1158)."""
+    soft = {name: item for name, item in constraints.items() if "missed" in item}
+    missed = {name: item["missed"] for name, item in soft.items() if item["missed"] > 0}
+    if not soft:
+        return ""
+    evidence["missed"] = dict(missed)
+    if not missed:
+        return " No soft limit is missed."
+    cost = math.fsum(soft[name]["cost"] for name in missed)
+    evidence["missed_cost"] = cost
+    named = [f"{name} by {plan_number(value)}" for name, value in missed.items()]
+    which = (
+        _listed(named)
+        if len(named) <= FEW_DECISIONS
+        else _count_text(len(named), len(soft), "soft limit", "missed")
+    )
+    start = f" It misses {which}" if len(named) <= FEW_DECISIONS else f" {which}"
+    return f"{start}, which counts for {plan_number(cost)} in the goal."
 
 
 def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
@@ -1615,6 +1641,7 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
         "tight": list(tight),
         "goal": _goal_text(model.declared),
     }
+    text += _missed_text(constraints, evidence)
     if status == "feasible":
         text += _stopped_text(summary.get("gap"))
         evidence["gap"] = summary.get("gap")

@@ -37,7 +37,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -327,7 +327,7 @@ class ModelStore:
             return None
         changed = replace(record, model_revision=record.model_revision + 1, model_sha256=digest)
         try:
-            write_json(folder / PROJECT_FILE, asdict(changed))
+            write_json(folder / PROJECT_FILE, changed.document())
         except OSError:
             _log.warning("The change to %s could not be recorded.", folder, exc_info=True)
             return None
@@ -511,7 +511,7 @@ class ModelStore:
             )
         # The record was read by the strict reader, so it can be written back (PR #36).
         project_data = encode_json(
-            asdict(replace(record, model_revision=revision, model_sha256=sha256(data)))
+            replace(record, model_revision=revision, model_sha256=sha256(data)).document()
         )
         try:
             replace_in_order(
@@ -569,7 +569,7 @@ class ModelStore:
         other; the model and its revision are unchanged."""
         with self.settled(pid) as (folder, record):
             try:
-                write_json(folder / PROJECT_FILE, asdict(replace(record, name=name)))
+                write_json(folder / PROJECT_FILE, replace(record, name=name).document())
             except OSError:
                 raise _folder_error(
                     f"The project folder '{folder}' cannot be written, so it was not renamed."

@@ -117,7 +117,7 @@ class ProjectEntry(BaseModel):
     template: str | None
     lesson_step: int | None
     edited: str | None
-    problem: Literal["silent", "missing", "damaged", "read_only"] | None
+    problem: Literal["silent", "missing", "damaged", "read_only", "newer"] | None
 
 
 def _absolute(state: ServiceState, path: str) -> Path:

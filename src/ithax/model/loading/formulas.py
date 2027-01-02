@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from ithax.model.issues import quoted
 from ithax.model.loading._common import OBJECTIVE, Segments, _Index, _missing_hint, _show
+from ithax.model.loading.planning import idle_outside, read_lags, read_where
 from ithax.model.model import FUNCTIONS, Expression, TableRef
 from ithax.model.plan_numbers import parameter_values
 from ithax.strict_json import is_number
@@ -24,6 +25,7 @@ __all__ = ["MAX_PARTS", "read_expression"]
 MAX_PARTS = 500_000
 
 #: Each node with a list of arguments, and whether a count of them fits (#348).
+_LAGGED = {"variable", "index", "outside"}
 _ARITY: dict[str, Callable[[int], bool]] = {
     "sum": lambda count: count >= 1,
     "product": lambda count: count >= 1,
@@ -72,6 +74,13 @@ def _parts(node: Expression, sets: Mapping[str, tuple[str, ...]]) -> int:
     return 1 + times * sum(_parts(item, sets) for item in node.args)
 
 
+def _is_place(item: object) -> bool:
+    """Whether ``item`` can fill a place of an ``index``: a set, or one with a lag (#1158)."""
+    return isinstance(item, str) or (
+        isinstance(item, dict) and set(item) == {"set", "lag"} and isinstance(item["set"], str)
+    )
+
+
 class _Reader:
     """Reads the nodes of one expression. The JSON nesting limit (64 levels) bounds it."""
 
@@ -86,8 +95,8 @@ class _Reader:
         if is_number(raw):
             number = self.builder.exact_number(raw, self.where, at)
             return None if number is None else Expression("number", number=number)
-        if isinstance(raw, dict) and set(raw) == {"variable", "index"}:
-            return self.variable(raw["variable"], raw["index"], at, bound)
+        if isinstance(raw, dict) and {"variable", "index"} <= set(raw) <= _LAGGED:
+            return self.variable(raw["variable"], raw["index"], at, bound, raw.get("outside"))
         if isinstance(raw, dict) and len(raw) == 1:
             ((kind, value),) = raw.items()
             if kind == "variable" and isinstance(value, str):
@@ -151,13 +160,18 @@ class _Reader:
         return Expression("table", name=name)
 
     def variable(
-        self, name: object, index: object, at: Segments, bound: tuple[str, ...] | None
+        self,
+        name: object,
+        index: object,
+        at: Segments,
+        bound: tuple[str, ...] | None,
+        outside: object = None,
     ) -> Expression | None:
         """A variable: a flat or an expanded name, which the meaning pass checks (E175), or one
-        over sets by its id, each place filled by its own set or the one ``index`` names."""
+        over sets by its id, each place filled by its own set or the one ``index`` names, or by
+        the member before it (#1158), with ``outside``, a number, where there is none."""
         if not isinstance(name, str) or not (
-            index is None
-            or (isinstance(index, list) and all(isinstance(item, str) for item in index))
+            index is None or (isinstance(index, list) and all(map(_is_place, index)))
         ):
             self.unknown({"variable": name, "index": index}, at)
             return None
@@ -176,13 +190,30 @@ class _Reader:
         if over is None:  # its 'over' has issues of its own
             return None
         assert index is None or isinstance(index, list)
+        where = f"The 'index' of {quoted(name)} in {self.where}"
+        lagged = read_lags(self.builder, index or (), where, at)
+        if lagged is None:
+            return None
+        places, lags = lagged
         read, named = self.builder.variable_index(
-            index, name, f"The 'index' of {quoted(name)} in {self.where}", at, self.index
+            None if index is None else places, name, where, at, self.index
         )
+        before = None
+        if lags is None and outside is not None:
+            idle_outside(self.builder, f"{quoted(name)} in {self.where}", at)
+            return None
+        if lags is not None:
+            outside = 0 if outside is None else outside
+            before = self.node(outside, (*at, "outside"), bound)
+            if before is None or before.kind not in ("number", "table"):
+                if before is not None:
+                    self.unknown(outside, (*at, "outside"))
+                return None
         sets = over if named is None else named
         if not read or not self.chosen(quoted(name), sets, at, bound):
             return None
-        return Expression("variable", name=name, sets=sets or None)
+        args = () if before is None else (before,)
+        return Expression("variable", args, name=name, sets=sets or None, lags=lags)
 
     def chosen(
         self,
@@ -216,7 +247,7 @@ class _Reader:
         that has a member here already."""
         if (
             not isinstance(raw, dict)
-            or set(raw) != {"sets", "of"}
+            or not {"sets", "of"} <= set(raw) <= {"sets", "of", "where"}
             or not isinstance(raw["sets"], list)
             or not raw["sets"]
             or not all(isinstance(name, str) for name in raw["sets"])
@@ -239,4 +270,9 @@ class _Reader:
                 break
         inner = None if bound is None or sets is None else (*bound, *sets)
         of = self.node(raw["of"], (*at, "of"), inner)
-        return None if of is None or sets is None else Expression("sum_over", (of,), sets=sets)
+        filtered, pairs = read_where(
+            self.builder, raw, inner, f"a 'sum_over' in {self.where}", at, self.index
+        )
+        if of is None or sets is None or not filtered:
+            return None
+        return Expression("sum_over", (of,), sets=sets, where=pairs)

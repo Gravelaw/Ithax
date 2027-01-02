@@ -46,9 +46,10 @@ import { planCommit } from "../../waiting";
 import { Sets, Tables } from "./DataTables";
 import { Diagram } from "./Diagram";
 import { emptyCellPath, grownBy } from "./data";
+import { Filters } from "./Filters";
 import { PlanParameters } from "./PlanParameters";
 import { cellsOf, filteredPaste, pasteEdits } from "./paste";
-import { constraintsOf, isIndexed, solveWithScip, variablesOf } from "./plan";
+import { constraintsOf, isIndexed, isPlanned, solveWithScip, variablesOf } from "./plan";
 import { Scenarios } from "./Scenarios";
 import {
   ADD_DECISION,
@@ -135,6 +136,7 @@ export function PlanScreen({
   }, []);
   // Whether "Write a formula" was pressed: a plan that has one shows the fields in any case.
   const [writes, setWrites] = useState(false);
+  const [isWorded, setWorded] = useState(false);
   const marks = useMemo(
     () => marksOf({ baseline: state.baseline, model, types: state.types, told: state.told }),
     [state.baseline, model, state.types, state.told],
@@ -285,7 +287,7 @@ export function PlanScreen({
   const ctx: PlanContext = {
     model,
     indexed,
-    readsAs: indexed || nonlinear,
+    readsAs: indexed || nonlinear || isWorded || isPlanned(model),
     issues,
     readOnly,
     marks,
@@ -299,6 +301,11 @@ export function PlanScreen({
       setWrites(true);
       setAsked({ path: "/objective/expression" });
       setFocusPath("/objective/expression");
+    },
+    words: isWorded,
+    onWords: () => {
+      setWorded(true);
+      setFocusPath("/constraints/0/soft/penalty");
     },
     actions: {
       edit: (label, edits) =>
@@ -326,6 +333,7 @@ export function PlanScreen({
         <Goal ctx={ctx} />
         <Limits ctx={ctx} />
         <Sets ctx={ctx} />
+        <Filters ctx={ctx} />
         <Tables ctx={ctx} />
         <PlanParameters ctx={ctx} />
         <Scenarios ctx={ctx} />
@@ -380,9 +388,9 @@ export function PlanScreen({
             {indexed ? (
               <p className="notice" data-testid="indexed-notice">
                 This plan is indexed: some decisions and limits repeat over sets, with numbers from
-                tables. Change the sets and the tables below the limits; change the terms, which say
-                how a table counts, in the model file or with an assistant. A run solves every
-                repeat, and Results names each one, as in ship[north,city].
+                tables. Change the sets and the tables below the limits; add a term, which says how
+                a table counts, in the model file or with an assistant. A run solves every repeat,
+                and Results names each one, as in ship[north,city].
               </p>
             ) : null}
             <ReviewList

@@ -47,6 +47,7 @@ const PROBLEMS: Record<NonNullable<Project["problem"]>, string> = {
   missing: "Not available: its folder is not there. It was moved, renamed or removed.",
   damaged: "Not available: its project file is damaged, or another project's.",
   read_only: "Can be read but not changed: its folder is read-only.",
+  newer: "Not available: a newer version of Ithax saved it. Update Ithax to open it.",
 };
 
 function when(project: Project): string {

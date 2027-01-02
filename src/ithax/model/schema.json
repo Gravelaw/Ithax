@@ -30,6 +30,15 @@
             "required": ["alias"],
             "additionalProperties": false,
             "properties": {"alias": {"type": "string"}}
+          },
+          {
+            "type": "object",
+            "required": ["over", "members"],
+            "additionalProperties": false,
+            "properties": {
+              "over": {"$ref": "#/$defs/set_ids"},
+              "members": {"type": "array", "items": {"$ref": "#/$defs/set_ids"}}
+            }
           }
         ]
       }
@@ -90,7 +99,7 @@
   "$defs": {
     "chain_member": {
       "type": "object",
-      "required": ["id", "experiment", "model"],
+      "required": ["id", "model"],
       "additionalProperties": false,
       "properties": {
         "id": {"type": "string"},
@@ -105,9 +114,13 @@
       "properties": {
         "from": {
           "type": "object",
-          "required": ["model", "metric"],
+          "required": ["model"],
           "additionalProperties": false,
-          "properties": {"model": {"type": "string"}, "metric": {"type": "string"}}
+          "properties": {
+            "model": {"type": "string"},
+            "metric": {"type": "string"},
+            "variable": {"type": "string"}
+          }
         },
         "to": {
           "type": "object",
@@ -231,6 +244,7 @@
         "type": {},
         "lower": {},
         "upper": {},
+        "or_zero": {"type": "boolean"},
         "over": {"$ref": "#/$defs/set_ids"}
       }
     },
@@ -256,7 +270,38 @@
         "terms": {"$ref": "#/$defs/terms"},
         "expression": {},
         "op": {},
-        "rhs": {}
+        "rhs": {},
+        "where": {"type": "string"},
+        "soft": {
+          "type": "object",
+          "required": ["penalty"],
+          "additionalProperties": false,
+          "properties": {"penalty": {}}
+        },
+        "when": {
+          "type": "object",
+          "required": ["variable", "is"],
+          "additionalProperties": false,
+          "properties": {
+            "variable": {"type": "string"},
+            "index": {"$ref": "#/$defs/set_ids"},
+            "is": {}
+          }
+        }
+      }
+    },
+    "index": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {"type": "string"},
+          {
+            "type": "object",
+            "required": ["set", "lag"],
+            "additionalProperties": false,
+            "properties": {"set": {"type": "string"}, "lag": {}}
+          }
+        ]
       }
     },
     "set_ids": {"type": "array", "items": {"type": "string"}},
@@ -268,7 +313,9 @@
       "properties": {
         "variable": {"type": "string"},
         "coefficient": {},
-        "index": {"$ref": "#/$defs/set_ids"}
+        "index": {"$ref": "#/$defs/index"},
+        "outside": {},
+        "where": {"type": "string"}
       }
     },
     "table": {

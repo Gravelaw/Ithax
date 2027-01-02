@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import itertools
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from fractions import Fraction
 
 from ithax.model.formula_values import no_value
 from ithax.model.indexed import (
     CoefficientTooLarge,
     bound_of,
+    chosen,
     combinations,
     expand,
     expanded_name,
@@ -20,14 +21,18 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.model import (
     FUNCTIONS,
     Expression,
+    IndexedConstraint,
     IndexedProgram,
     LinearConstraint,
+    LinearObjective,
     LinearProgram,
     Model,
     Scenario,
     TableRef,
+    Variable,
 )
 from ithax.model.plan_numbers import AmountTooLarge, scenario_declared
+from ithax.model.planning import NeedsBound, RoomTooLarge, plain, relief
 from ithax.model.validation._common import (
     _LISTED_IDS,
     Segment,
@@ -93,8 +98,109 @@ def program_issues(model: Model) -> list[Issue]:
     issues += _one_member_issues(declared, known)
     issues += _trade_off_sum_issues(program)
     issues += _valueless_issues(declared, program)
+    issues += _planning_issues(declared, program)
     issues += _scenario_issues(model)
     return issues
+
+
+def _declared_rows(
+    declared: IndexedProgram, program: LinearProgram
+) -> Iterator[tuple[int, IndexedConstraint, list[LinearConstraint]]]:
+    """Each constraint as the file declares it, by its place, with those it stands for."""
+    rows = iter(program.constraints)
+    for number, item in enumerate(declared.constraints):
+        count = sum(1 for _ in chosen(declared, item.over, item.where))
+        yield number, item, list(itertools.islice(rows, count))
+
+
+def _planning_issues(declared: IndexedProgram, program: LinearProgram) -> list[Issue]:
+    """What is wrong with the planning words (#1158): E123 for a penalty that is not above 0,
+    E175 for a ``when`` on no yes/no variable, E525 for a bound that a large number needs."""
+    found = [(at, *said) for at, said in _planning_problems(declared, program)]
+    return [_issue(code, at, message, hint) for at, code, message, hint in found]
+
+
+def _planning_problems(
+    declared: IndexedProgram, program: LinearProgram
+) -> Iterator[tuple[tuple[Segment, ...], tuple[str, str, str]]]:
+    variables = {item.id: item for item in program.variables}
+    for number, _, rows in _declared_rows(declared, program):
+        for row in rows:
+            problem = _row_problem(row, variables)
+            if problem:
+                place, *said = problem
+                yield ("constraints", number, *place), (said[0], said[1], said[2])
+                break
+    for number, variable in enumerate(declared.variables):
+        if not variable.or_zero:
+            continue
+        names = (
+            expanded_name(variable.id, list(each.values()))
+            for each in combinations(declared.sets, variable.over)
+        )
+        for name in names:
+            try:
+                plain(LinearProgram((variables[name],), LinearObjective("minimize", {}), ()))
+            except NeedsBound as problem:
+                yield (
+                    ("variables", number, "or_zero"),
+                    (
+                        "E525",
+                        f"Variable {_quote(name)} may be 0 or within its bounds, and it has no "
+                        f"'{problem.side}'.",
+                        f"Give it an '{problem.side}', the "
+                        f"{'most' if problem.side == 'upper' else 'least'} it can ever be.",
+                    ),
+                )
+                break
+
+
+def _row_problem(
+    row: LinearConstraint, variables: Mapping[str, Variable]
+) -> tuple[tuple[Segment, ...], str, str, str] | None:
+    """Where under its constraint, the code, the message and the hint of what is wrong."""
+    owner = f"constraint {_quote(row.id)}"
+    if row.penalty is not None and row.penalty <= 0:
+        return (
+            ("soft", "penalty"),
+            "E123",
+            f"The 'penalty' of {owner} is {_number_text(row.penalty)}, so missing the limit costs "
+            "nothing and it holds nothing back.",
+            "Write what each unit missed costs, a number above 0, or remove the constraint.",
+        )
+    if row.when is None:
+        return None
+    switch = variables.get(row.when[0])
+    if switch is None or switch.type != "binary":
+        what = "not a variable in 'variables'" if switch is None else "not a yes/no variable"
+        return (
+            ("when", "variable"),
+            "E175",
+            f"The 'when' of {owner} names {_quote(row.when[0])}, which is {what}.",
+            "Name a variable of type 'binary'.",
+        )
+    try:
+        relief(row, variables)
+    except NeedsBound as problem:
+        return (
+            ("when",),
+            "E525",
+            f"{owner[0].upper()}{owner[1:]} has a 'when': it holds only when "
+            f"{_quote(row.when[0])} is {row.when[1]}, and {_quote(problem.variable)} has no "
+            f"'{problem.side}', so how far the limit must give way otherwise is not known.",
+            f"Give {_quote(problem.variable)} an '{problem.side}', the "
+            f"{'most' if problem.side == 'upper' else 'least'} it can ever be.",
+        )
+    except RoomTooLarge:
+        return (
+            ("when",),
+            "E525",
+            f"{owner[0].upper()}{owner[1:]} has a 'when': it holds only when "
+            f"{_quote(row.when[0])} is {row.when[1]}, and how far it must give way otherwise, "
+            "from the bounds of its decisions, is a number too large.",
+            "Give its decisions the smallest bounds that still leave room for any plan.",
+        )
+    return None
 
 
 def _valueless_issues(declared: IndexedProgram, program: LinearProgram) -> list[Issue]:
@@ -117,11 +223,7 @@ def _valueless(
     """The place, the owner and the reason of each declared expression with no value."""
     if program.objective.expression is not None and (why := no_value(program.objective.expression)):
         yield ("objective",), "the objective", why
-    written = iter(program.constraints)
-    for number, item in enumerate(declared.constraints):
-        made = list(
-            itertools.islice(written, sum(1 for _ in combinations(declared.sets, item.over)))
-        )
+    for number, item, made in _declared_rows(declared, program):
         for limit in made if item.expression is not None else ():
             if limit.expression is not None and (why := no_value(limit.expression)):
                 yield ("constraints", number), f"constraint {_quote(limit.id)}", why
@@ -154,6 +256,8 @@ def _scenario_problem(model: Model, scenario: Scenario) -> str:
             program = expand(declared)
             for _, owner, why in _valueless(declared, program):
                 return f"the 'expression' of {owner} {why}, so it has no value"
+            for _, (_, message, _) in _planning_problems(declared, program):
+                return f"{message[0].lower()}{message[1:-1]}"
             too_large = _trade_off_sums(program)
             return (
                 f"the coefficients of {_words(too_large, last='and')} in the objective and the "
@@ -375,16 +479,38 @@ def coefficient_issues(model: Model) -> list[Issue]:
     program, declared = model.program, model.declared
     if program is None or declared is None:
         return []
-    rows = iter(program.constraints)
     issues: list[Issue] = []
-    for index, constraint in enumerate(declared.constraints):
-        # Every row is taken, so that the next constraint starts at its own.
-        members = [next(rows) for _ in combinations(declared.sets, constraint.over)]
+    variables = {item.id: item for item in program.variables}
+    for index, constraint, members in _declared_rows(declared, program):
+        if constraint.when is not None and (issue := _room_issue(index, members, variables)):
+            issues.append(issue)
         found = next((row for row in members if _too_far_apart(row.linear)), None)
         if found is not None:
             written = "terms" if constraint.terms else "linear"
             issues.append(_coefficient_issue((index, written), found))
     return issues
+
+
+def _room_issue(
+    index: int, rows: Sequence[LinearConstraint], variables: Mapping[str, Variable]
+) -> Issue | None:
+    """W520 (#1158) for a limit with ``when`` that gives way by ``APART`` or more when it does
+    not hold: the yes/no decision is whole only to a solver's tolerance, which is then a unit."""
+    for row in rows:
+        try:
+            most = max(relief(row, variables).values())
+        except (NeedsBound, RoomTooLarge):  # E525
+            return None
+        if most >= APART:
+            return _issue(
+                "W520",
+                ("constraints", index, "when"),
+                f"When {_quote(row.id)} does not hold, it can be missed by as much as "
+                f"{_figures(Fraction(most))}, from the bounds of its decisions: a number too large "
+                "for a solver, which may find no plan or miss a better one.",
+                "Give its decisions the smallest bounds that still leave room for any plan.",
+            )
+    return None
 
 
 def _sizes(linear: Mapping[str, int | float]) -> list[tuple[int | float, str]]:

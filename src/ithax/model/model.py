@@ -13,7 +13,9 @@ Every object is frozen and every mapping is read-only. Experiment defaults of sp
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import itertools
+import operator
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cached_property
@@ -305,6 +307,8 @@ class Variable:
     type: Literal["continuous", "integer", "binary"]
     lower: int | float | None
     upper: int | float | None
+    #: It may also be 0, whatever its bounds (#1158).
+    or_zero: bool = False
 
 
 #: The forms of a nonlinear expression's node (spec 1 "Nonlinear expressions"; #348).
@@ -321,14 +325,18 @@ class Expression:
     As declared (#853), a ``number`` with a ``name`` is that parameter's value, a ``variable``
     may have ``sets``, the set at each of its places, and there are two more kinds: ``table``
     (``name``), its value at the members its sets have there, and ``sum_over`` (``sets`` and one
-    of ``args``), summed over each combination of their members. ``ithax.model.indexed.expand``
-    writes those out, so no engine sees them."""
+    of ``args``), summed over each combination of their members, or over those of the filter
+    ``where``. A ``variable`` with ``lags`` (#1158) reads at each place the member so many before,
+    and its one of ``args`` is read where there is none. ``ithax.model.indexed.expand`` writes
+    those out, so no engine sees them."""
 
     kind: str
     args: tuple[Expression, ...] = ()
     number: int | float | None = None
     name: str | None = None
     sets: tuple[str, ...] | None = None
+    lags: tuple[int, ...] | None = None
+    where: str | None = None
 
 
 @dataclass(frozen=True)
@@ -339,18 +347,25 @@ class LinearObjective:
     sense: Sense
     linear: Mapping[str, int | float]
     expression: Expression | None = None
+    #: A number on top, what terms read outside their set (#1158).
+    added: int | float = 0
 
 
 @dataclass(frozen=True)
 class LinearConstraint:
-    """An ``optimization`` constraint: the sum of ``linear`` and ``expression`` (#348; none
-    when ``None``) ``op`` ``rhs``."""
+    """An ``optimization`` constraint: the sum of ``linear``, ``expression`` (#348; none when
+    ``None``) and ``added`` ``op`` ``rhs``. ``penalty`` is what each unit missed costs the goal,
+    ``None`` for one that must hold, and ``when`` the yes/no variable and the value of it at
+    which the constraint holds (#1158; ``ithax.model.planning`` writes both out)."""
 
     id: str
     linear: Mapping[str, int | float]
     op: Literal["<=", ">=", "=="]
     rhs: int | float
     expression: Expression | None = None
+    added: int | float = 0
+    penalty: int | float | None = None
+    when: tuple[str, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -442,16 +457,58 @@ class Table:
 
 
 @dataclass(frozen=True)
+class Filter:
+    """A set of pairs (#1158): of the combinations of members of the sets ``over``, those that
+    something that names it in ``where`` takes, in the order of the sets' members."""
+
+    over: tuple[str, ...]
+    members: tuple[tuple[str, ...], ...]
+    _groups: dict[tuple[str, ...], dict[tuple[str, ...], list[tuple[str, ...]]]] = field(
+        default_factory=dict, compare=False, repr=False
+    )
+
+    def beside(self, fixed: tuple[str, ...], names: tuple[str, ...]) -> Sequence[tuple[str, ...]]:
+        """What the filter has beside ``names``, members of its sets ``fixed``: the members of
+        its other sets. They are grouped once for each ``fixed``, not once for each limit."""
+        groups = self._groups.get(fixed)
+        if groups is None:
+            groups = {}
+            inside = [name in fixed for name in self.over]
+            for members in self.members:
+                key = tuple(itertools.compress(members, inside))
+                rest = tuple(itertools.compress(members, map(operator.not_, inside)))
+                groups.setdefault(key, []).append(rest)
+            self._groups[fixed] = groups
+        return groups.get(names, ())
+
+
+@dataclass(frozen=True)
+class When:
+    """A constraint's ``when`` (#1158): it holds where the yes/no ``variable``, read at the
+    members of ``sets``, or a flat name, is ``value``."""
+
+    variable: str
+    value: int
+    sets: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Term:
     """A term of an indexed objective or constraint: ``variable`` times ``coefficient``,
     summed over the variable's sets that the constraint's ``for`` does not name. ``index``
     (format 0.4; #258) names the set that fills each position of the variable's ``over``,
     each that position's set or one with the same members (an alias), so that a constraint
-    for ``nodes`` can read ``flow[j,i]``; ``None`` reads the variable by its own ``over``."""
+    for ``nodes`` can read ``flow[j,i]``; ``None`` reads the variable by its own ``over``.
+    ``lags`` (#1158) has for each place how many members before it reads, in their order, and
+    ``outside`` the number read where there is none; ``where`` is the filter whose combinations
+    alone are summed."""
 
     variable: str
     coefficient: int | float | TableRef
     index: tuple[str, ...] | None = None
+    lags: tuple[int, ...] | None = None
+    outside: int | float | TableRef = 0
+    where: str | None = None
 
 
 @dataclass(frozen=True)
@@ -465,6 +522,7 @@ class IndexedVariable:
     lower: int | float | TableRef | None
     upper: int | float | TableRef | None
     over: tuple[str, ...]
+    or_zero: bool = False
 
 
 @dataclass(frozen=True)
@@ -490,6 +548,11 @@ class IndexedConstraint:
     rhs: int | float | TableRef
     #: The same in every constraint the ``for`` declares (#348).
     expression: Expression | None = None
+    #: The filter whose combinations alone the constraint is for, what each unit missed costs,
+    #: and the yes/no variable it depends on (#1158).
+    where: str | None = None
+    penalty: int | float | TableRef | None = None
+    when: When | None = None
 
 
 @dataclass(frozen=True)
@@ -510,6 +573,8 @@ class IndexedProgram:
     aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     #: The numbers above that a parameter or a product gives (#835).
     varied: Varied = Varied()
+    #: The sets of pairs in ``sets`` (#1158), which ``sets`` above does not hold.
+    filters: Mapping[str, Filter] = field(default_factory=lambda: MappingProxyType({}))
 
 
 @dataclass(frozen=True)
@@ -538,24 +603,26 @@ class Meta:
 @dataclass(frozen=True)
 class ChainMember:
     """One model of a chain (spec 5 "Combining engines"; #443): its id, the model as
-    loaded, and the experiment that runs it."""
+    loaded, and the experiment that runs it, ``None`` for a model that is solved once (#1159)."""
 
     id: str
     model: Model
-    experiment: str
+    experiment: str | None
 
 
 @dataclass(frozen=True)
 class ChainLink:
-    """A scalar passed from one member's metric (its mean across replications) to another
-    member's parameter; ``unit`` reads a plain-number metric as a quantity of that unit,
-    ``None`` when the metric is passed as it is."""
+    """A scalar passed from one member's metric (its mean across replications, or the
+    ``objective`` of a model that is solved once), or a plan's decision, ``variable``, to
+    another member's parameter: one of ``metric`` and ``variable`` is ``None``. ``unit`` reads
+    a plain number as a quantity of that unit, ``None`` when it is passed as it is."""
 
     source: str
-    metric: str
+    metric: str | None
     target: str
     parameter: str
     unit: str | None
+    variable: str | None = None
 
 
 @dataclass(frozen=True)

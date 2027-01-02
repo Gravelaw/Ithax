@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
+from ithax import __version__
 from ithax.service import hardware
 from ithax.service.hardware import (
     SETTINGS_FILE,
@@ -236,6 +237,8 @@ def test_get_system_reports_hardware_tier_and_workers(client: TestClient) -> Non
         "tier": "mid",
         "workers": 8,
         "remote_host": None,
+        "version": __version__,
+        "commit": None,
     }
 
 
@@ -259,6 +262,8 @@ def test_get_system_with_unknown_graphics_and_memory(tmp_path: Path) -> None:
             "tier": "low",
             "workers": 2,
             "remote_host": None,
+            "version": __version__,
+            "commit": None,
         }
 
 

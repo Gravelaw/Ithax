@@ -514,7 +514,9 @@ def _per_member_places(document: Mapping[str, Any]) -> list[tuple[list[Segment],
     sets = document.get("sets")
     if isinstance(sets, dict):
         places += [
-            (["sets", name], "An alias set") for name, v in sets.items() if isinstance(v, dict)
+            (["sets", name], "An alias set")
+            for name, v in sets.items()
+            if isinstance(v, dict) and "members" not in v
         ]
     for at, holder in _holders(document):
         terms = holder.get("terms")
@@ -599,7 +601,11 @@ def _formula_places(document: Mapping[str, Any]) -> list[list[Segment]]:
     while stack:  # bound: the values of a finite JSON document
         at, value = stack.pop()
         if isinstance(value, dict):
-            if set(value) in added or (set(value) == {"variable"} and value["variable"] in indexed):
+            if (
+                set(value) in added
+                or set(value) == {"variable", "index", "outside"}
+                or (set(value) == {"variable"} and value["variable"] in indexed)
+            ):
                 places.append(at)
             else:
                 stack += [([*at, key], item) for key, item in value.items()]
@@ -608,10 +614,48 @@ def _formula_places(document: Mapping[str, Any]) -> list[list[Segment]]:
     return places
 
 
+def _planning_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a plan uses a planning word (#1158)."""
+    sets, variables = document.get("sets"), document.get("variables")
+    places: list[tuple[list[Segment], str]] = [
+        (["sets", name], "A filter, a set of pairs,")
+        for name, value in (sets.items() if isinstance(sets, dict) else ())
+        if isinstance(value, dict) and "members" in value
+    ]
+    places += [
+        (["variables", index, "or_zero"], "A variable's 'or_zero'")
+        for index, item in enumerate(variables if isinstance(variables, list) else ())
+        if isinstance(item, dict) and "or_zero" in item
+    ]
+    for at, holder in _holders(document):
+        places += [
+            ([*at, key], f"A constraint's '{key}'")
+            for key in ("where", "soft", "when")
+            if key in holder and at[0] == "constraints"
+        ]
+        terms = holder.get("terms")
+        for position, term in enumerate(terms if isinstance(terms, list) else ()):
+            if not isinstance(term, dict):
+                continue
+            places += [
+                ([*at, "terms", position, key], f"A term's '{key}'")
+                for key in ("where", "outside")
+                if key in term
+            ]
+            index = term.get("index")
+            places += [
+                ([*at, "terms", position, "index", place], "A lag in an 'index'")
+                for place, item in enumerate(index if isinstance(index, list) else ())
+                if isinstance(item, dict)
+            ]
+    return places
+
+
 def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
-    """Where a plan uses what #835 added: scenarios, and a parameter or a product as a number."""
+    """Where a plan uses what #835 added: scenarios, and a parameter or a product as a number;
+    and where a chain uses what #1159 did."""
     if document.get("domain") != "optimization":
-        return []
+        return _once_places(document)
     places: list[tuple[list[Segment], str]] = (
         [(["scenarios"], "A plan's 'scenarios'")] if "scenarios" in document else []
     )
@@ -619,6 +663,7 @@ def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str
         (at, "A parameter, a table or a sum over sets in an 'expression'")
         for at in _formula_places(document)
     ]
+    places += _planning_places(document)
     held = ("variables", "constraints", "objective", "tables", "trade_off")
     stack: list[tuple[list[Segment], object]] = [([key], document.get(key)) for key in held]
     while stack:  # bound: the values of a finite JSON document
@@ -634,6 +679,28 @@ def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str
             stack += [([*at, key], item) for key, item in value.items() if key != "expression"]
         elif isinstance(value, list):
             stack += [([*at, index], item) for index, item in enumerate(value)]
+    return places
+
+
+def _once_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a chain uses what #1159 added: a model without an ``experiment``, and a decision
+    passed on by a link."""
+    if document.get("domain") != "chain":
+        return []
+    places: list[tuple[list[Segment], str]] = []
+    for key, what in (
+        ("models", "A chain's model without an 'experiment'"),
+        ("links", "A link's 'variable'"),
+    ):
+        items = document.get(key)
+        for index, item in enumerate(items if isinstance(items, list) else ()):
+            if not isinstance(item, dict):
+                continue
+            if key == "models" and "experiment" not in item:
+                places.append(([key, index], what))
+            start = item.get("from")
+            if key == "links" and isinstance(start, dict) and "variable" in start:
+                places.append(([key, index, "from", "variable"], what))
     return places
 
 

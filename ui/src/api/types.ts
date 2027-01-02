@@ -240,6 +240,8 @@ export interface Variable {
   type: unknown;
   lower?: unknown;
   upper?: unknown;
+  /** It may also be 0, whatever its bounds (issue 1158). */
+  or_zero?: unknown;
 }
 
 /** The objective of an `optimization` model. */
@@ -528,9 +530,23 @@ export interface Run {
 /** One member of a chain run: an ordinary run of the project, `run_id` `null` until made. */
 export interface ChainMember {
   id: string;
-  experiment_id: string;
+  /** `null` for a model that is solved once, as a plan is (issue 1159). */
+  experiment_id: string | null;
   run_id: string | null;
   reused: boolean;
+  /** What the links to it gave it; `null` or absent for a chain an older build ran. */
+  inputs?: ChainInput[] | null;
+}
+
+/** A value a link of a chain passed on: to `parameter`, from a `metric` or, where it is a
+ * plan's decision, a `variable` of `member`. */
+export interface ChainInput {
+  parameter: string;
+  member: string;
+  metric: string | null;
+  variable: string | null;
+  value: number;
+  unit: string | null;
 }
 
 /** Where a run goes, as it is chosen beside Run. */

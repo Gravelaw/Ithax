@@ -22,6 +22,13 @@ refused (nothing reached the service) or it was answered 401 (refused by the tok
 before any route ran, as after a restart with a new token). A request that may have reached
 a route (a dropped connection, a timeout) is never repeated, since it may have been applied.
 
+The first time a client finds a service of another build of Ithax, as after an upgrade, it stops
+that one and starts its own, or says what the other is busy with
+(``ithax.service_protocol.replace_other_build``; #815). An assistant starts this server by itself,
+so a window of the app that was used within the service's idle limit counts as open. Later it
+takes whichever answers: one that took the place of the service it used is the app's, which the
+user has open.
+
 When no answer can be had the client raises ``ServiceUnavailable``, which becomes spec 1
 issue E193 (AKS-115, owner to confirm).
 
@@ -44,6 +51,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+from ithax.build import this_build
 from ithax.mcp.limits import StartedRuns
 from ithax.model.issues import Issue
 from ithax.service_protocol import (
@@ -53,6 +61,7 @@ from ithax.service_protocol import (
     canonical,
     probe,
     read_service_file,
+    replace_other_build,
 )
 from ithax.strict_json import UnreadableJSON, json_text, read_json
 
@@ -92,6 +101,10 @@ _POLL_S = 0.1
 _HINT = (
     "Check that Ithax is installed for the Python that runs the MCP server, then start the "
     "service with 'python -m ithax.service' and try again."
+)
+_OTHER_BUILD_HINT = (
+    "Close the windows of the other Ithax and open this one, whose service takes its place; then "
+    "ask again."
 )
 
 
@@ -175,6 +188,7 @@ class ServiceClient:
         self.started: subprocess.Popen[bytes] | None = None
         self.started_runs = StartedRuns()
         self._info: ServiceInfo | None = None
+        self._found_before = False
         self._lock = threading.Lock()
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
@@ -245,6 +259,7 @@ class ServiceClient:
         with self._lock:
             if self._info is None:
                 self._info = self._find()
+                self._found_before = True
             return self._info
 
     def _forget(self, info: ServiceInfo) -> None:
@@ -259,9 +274,20 @@ class ServiceClient:
     def _find(self) -> ServiceInfo:
         """The service ``service.json`` names once it answers the probe, starting one
         when none answers."""
-        found = self._answering()
-        if found is not None:
-            return found
+        replaced = 0
+        while True:  # bound: MOST_REPLACED, past which replace_other_build gives a reason
+            # What answers after a start is compared too: another build may have been started
+            # at the same moment, and its service was the first.
+            found = self._answering() or self._started_one()
+            if self._found_before or found.build == this_build():
+                return found
+            why = replace_other_build(self.config_dir, found, CLIENT, replaced)
+            if why is not None:
+                raise ServiceUnavailable(why, _OTHER_BUILD_HINT)
+            replaced += 1
+
+    def _started_one(self) -> ServiceInfo:
+        """The service that answers once one is started."""
         process = self._start()
         deadline = time.monotonic() + self.start_timeout_s
         while True:  # bound: deadline, start_timeout_s

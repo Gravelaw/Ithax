@@ -892,6 +892,27 @@ Each is worked out at the parameters' values before an engine sees the plan, so 
   One whose solve ends without an answer, or outside the time, has `"status": null` and its `issue`, and the others keep theirs; the plan as written without an answer fails the run, as before.
 - The engine input and the answer of each are in `engine/scenarios/<n>`, by its place in the list, and `engine/scenarios.json` names them.
 
+**Planning words** (format 0.23; #1158, M26a; `ithax.model.planning`).
+Spec 1 "Planning words" has the keys.
+Each is written out into plain variables and limits before an engine sees the plan, so both engines take them, and a plan without them gives what it gave before.
+What is added has a name that starts with `#`, which no id or expanded name does, and is taken out of the answer again; two plans that differ only in it are one plan (W211).
+
+- **Filters and lags** choose which variables an expanded limit adds up; they add nothing.
+  A filtered `for` makes a limit only for the combinations the filter has.
+  A number read `outside` a set is added to the left side, or to the objective.
+- **A soft limit** gets a variable of at least 0 for what it is missed by, on the side that it holds (both for `==`), which costs `penalty` a unit in the objective: added when it is minimized, taken off when it is maximized.
+  `objective` in the results includes that cost.
+- **A limit with `when`** gets room to give way, of the most that its left side can pass its `rhs` by at its variables' bounds (one more below it, so that it still gives way where its `rhs` is one higher, "What a limit is worth"), and a row that takes the room away when the yes/no variable has the value of `is`.
+  With `soft` as well, it can be missed at a cost when it holds.
+- **An `or_zero` variable** whose bounds do not hold 0 gets a yes/no variable, 0 where it is 0, and its bounds then widen to 0.
+- **Duals.** An `or_zero` or a `when` that adds a yes/no variable, or depends on one, makes the plan one with whole numbers, without duals ("Duals"); a soft limit does not.
+- **Results.** A soft limit's entry in `constraints` also has `missed`, by how much it is, in the unit of the limit and 0 when it is kept, and `cost`, that times its penalty.
+  Its `tight` and `slack` are those of the limit with what is missed taken off, so a missed limit is `tight` with a slack of 0.
+  The entry of a limit with `when` also has `in_force`; where that is `false` its `tight` is `false` and its `slack` is `null`, since it held nothing back.
+  The `optimization_result` finding says which soft limits are missed, by how much, and what that counts for in the goal, with the evidence `missed` and `missed_cost`.
+- **No plan.** Why there is none ("No plan") names only the limits and bounds of the file: what was added for a planning word stays as it is.
+  A soft limit is never the reason.
+
 `summary.json` for `optimization` is:
 
 ```json
@@ -1195,7 +1216,7 @@ If a finding contradicts this spec, update the spec first.
 | A formula typed in a goal or a limit is saved as the tree, an error points at its character, and it sums over a set and reads a table; the council's paint and Haverly's first problem are built from a blank plan in the app with the answers of their files; a formula that is the same in every limit of a `for` warns, and the app offers SCIP and says what cannot be combined with a formula (#853) | M26a | agent; `ui/e2e/formula.spec.ts`, `tests/model/test_expressions.py` | |
 | Haverly 1 to 3 give 400, 600 and 750, each proven, and the best blend of the NIST yarn mixture is that of its published equation; the small copper case is compared with its paper, with what it does not check (#854) | M26a | agent; `benchmarks/`, `tests/benchmarks/` | |
 | The product mix's labour is worth 4 from 300 to 800 hours and its wood 1 from 225 to 600, and Results says so; a plan whose worth is not one number says that, and a plan with whole numbers says what one unit more brings, or nothing (#1157) | M26a | agent; `tests/engines/optimize/`, `ui/e2e/plan.spec.ts` | |
-| A filter, a lag, a soft limit, a limit that depends on a yes/no decision, and a decision that is 0 or within its bounds each equal a case worked out by hand or by enumeration, and are set on the Plan screen; Results says by how much a soft limit was missed (#1158) | M26a | agent; `tests/model/`, `tests/engines/optimize/`, `ui/e2e/plan.spec.ts` | |
+| A filter, a lag, a soft limit, a limit that depends on a yes/no decision, and a decision that is 0 or within its bounds each equal a case worked out by hand or by enumeration, and are set on the Plan screen; Results says by how much a soft limit was missed (#1158) | M26a | agent; `tests/model/test_planning_keys.py`, `tests/engines/optimize/test_planning_words.py`, `ui/e2e/plan-words.spec.ts` | |
 | A chain that plans and then simulates the plan runs, with an answer checked by hand; a link from a plan without an answer fails with the reason (#1159) | M26a | agent; `tests/runs/`, `ui/e2e/outline.spec.ts` | |
 | A trade-off with a formula gives the front worked out by hand, and a linear one the same front on both engines (#1160) | M26a | agent; `tests/engines/nonlinear/` | |
 | A solve that starts from an earlier plan never takes it as proof, says so when it breaks a limit, and its results name the run it started from (#1161) | M26a | agent; `tests/engines/` | |

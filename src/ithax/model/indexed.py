@@ -11,7 +11,8 @@ outermost; coefficients of one variable from ``linear`` and from terms add up. A
 an ``index`` reads its variable with each position filled by the set ``index`` names there
 (an alias, format 0.4), and a bound that is a table gives each variable its member's value
 (#258). An expression's tables, indexed variables and sums over sets become numbers, flat names
-and plain sums (#853).
+and plain sums (#853). A filter leaves out the combinations it does not have, and a lag reads
+an earlier member, or a number outside the set (#1158).
 
 ``expand`` assumes a declaration the loader has checked (every set, table and variable a
 term or ``$table`` names exists, every table is complete and every index is bound); the
@@ -45,6 +46,7 @@ from ithax.strict_json import floats_exactly
 __all__ = [
     "CoefficientTooLarge",
     "bound_of",
+    "chosen",
     "combinations",
     "expand",
     "expanded_name",
@@ -84,6 +86,43 @@ def combinations(
         yield dict(zip(over, members, strict=True))
 
 
+def chosen(
+    program: IndexedProgram, over: Sequence[str], where: str | None
+) -> Iterator[dict[str, str]]:
+    """``combinations``, and of them those of the filter ``where`` (#1158)."""
+    if where is None:
+        yield from combinations(program.sets, over)
+        return
+    for members in _filtered(program, where, {}, over):
+        yield dict(zip(over, members, strict=True))
+
+
+def _filtered(
+    program: IndexedProgram, where: str, bound: Mapping[str, str], free: Sequence[str]
+) -> Iterator[tuple[str, ...]]:
+    """The combinations of members of the sets ``free`` that the filter ``where`` has with the
+    members ``bound``, in the order of ``combinations``. Only those it has are gone through: a
+    filter is for the few that count of very many."""
+    pairs = program.filters[where]
+    fixed = tuple(name for name in pairs.over if name not in free)
+    found = pairs.beside(fixed, tuple(bound[name] for name in fixed))
+    inside = [name for name in pairs.over if name in free]
+    if inside == list(free):
+        yield from found
+        return
+    others = [name for name in free if name not in inside]
+    read = _reader([[*inside, *others].index(name) for name in free])
+    rest = list(itertools.product(*(program.sets[name] for name in others))) if found else []
+    made = (read(members + more) for members in found for more in rest)
+    if [*inside, *others] == list(free):
+        yield from made
+        return
+    places = [{member: at for at, member in enumerate(program.sets[name])} for name in free]
+    yield from sorted(
+        made, key=lambda members: [place[name] for place, name in zip(places, members, strict=True)]
+    )
+
+
 def _coefficient(
     program: IndexedProgram, coefficient: int | float | TableRef, binding: Mapping[str, str]
 ) -> int | float:
@@ -111,11 +150,27 @@ def _reader(places: Sequence[int]) -> Callable[[tuple[str, ...]], tuple[str, ...
     return lambda members: (members[place],)
 
 
+def _lagged(
+    program: IndexedProgram, sets: Sequence[str], lags: Sequence[int], members: Sequence[str]
+) -> tuple[str, ...] | None:
+    """The member so many before each of ``members`` in its set, as ``lags`` has it, a negative
+    one after it; ``None`` where one of them is outside its set (#1158)."""
+    read = []
+    for name, lag, member in zip(sets, lags, members, strict=True):
+        order = program.sets[name]
+        place = order.index(member) - lag if lag else 0
+        if not 0 <= place < len(order):
+            return None
+        read.append(order[place] if lag else member)
+    return tuple(read)
+
+
 def _entries(
     program: IndexedProgram, term: Term, bound: Mapping[str, str], sets: Sequence[str]
-) -> Iterator[tuple[str, int | float]]:
+) -> Iterator[tuple[str | None, int | float]]:
     """The expanded name and the coefficient ``term`` adds for each combination of the members
-    of its variable's ``sets`` that ``bound`` does not fix. Which member stands at which place
+    of its variable's ``sets`` that ``bound`` does not fix, and no name with the number that a
+    term adds where its lag is outside the set (#1158). Which member stands at which place
     is worked out once a term, not once a combination: a plan has a hundred thousand (#696)."""
     free = [name for name in sets if name not in bound]
     # Where each set's member stands in a combination; of a set named twice, the last.
@@ -123,9 +178,24 @@ def _entries(
     named = _reader([place[name] for name in sets])
     fixed = tuple(bound.values())
     combined = (
-        fixed + chosen for chosen in itertools.product(*(program.sets[name] for name in free))
+        fixed + others
+        for others in (
+            itertools.product(*(program.sets[name] for name in free))
+            if term.where is None
+            else _filtered(program, term.where, bound, free)
+        )
     )
     coefficient = term.coefficient
+    if term.lags is not None:
+        for members in combined:
+            binding = {name: members[at] for name, at in place.items()}
+            factor = _coefficient(program, coefficient, binding)
+            read = _lagged(program, sets, term.lags, named(members))
+            if read is None:
+                yield None, factor * _coefficient(program, term.outside, binding)
+            else:
+                yield expanded_name(term.variable, read), factor
+        return
     if not isinstance(coefficient, TableRef):
         for members in combined:
             yield expanded_name(term.variable, named(members)), coefficient
@@ -143,29 +213,33 @@ def _linear(
     bound: Mapping[str, str],
     constraint: int | None,
     over: Mapping[str, tuple[str, ...]],
-) -> Mapping[str, int | float]:
-    """``linear`` plus every term, with the sets of ``bound`` fixed to its members.
+) -> tuple[Mapping[str, int | float], int | float]:
+    """``linear`` plus every term, with the sets of ``bound`` fixed to its members, and the
+    number that the terms add by themselves, outside their sets.
     ``CoefficientTooLarge`` when a sum cannot be computed (``constraint`` names where)."""
-    coefficients: dict[str, int | float] = dict(linear)
-    last: dict[str, int] = {}
+    coefficients: dict[str | None, int | float] = dict(linear.items())
+    last: dict[str | None, int] = {}
     for position, term in enumerate(terms):
         sets = term.index if term.index is not None else over[term.variable]
         for name, value in _entries(program, term, bound, sets):
             try:
                 total = coefficients.get(name, 0) + value
             except OverflowError:
-                raise CoefficientTooLarge(constraint, position, name) from None
+                raise CoefficientTooLarge(constraint, position, name or term.variable) from None
             # Float addition overflows to infinity without raising (review of PR #53).
             if isinstance(total, float) and not math.isfinite(total):
-                raise CoefficientTooLarge(constraint, position, name)
+                raise CoefficientTooLarge(constraint, position, name or term.variable)
             coefficients[name] = total
             last[name] = position
     # Exactness is judged on each finished sum, so whole terms that cancel (2**60 + 1 - 1)
     # load whatever their order (review of PR #374); the last term adding to it is named.
     for name, position in last.items():
         if not floats_exactly(coefficients[name]):
-            raise CoefficientTooLarge(constraint, position, name, inexact=True)
-    return MappingProxyType(coefficients)
+            raise CoefficientTooLarge(
+                constraint, position, name or terms[position].variable, inexact=True
+            )
+    added = coefficients.pop(None, 0)
+    return MappingProxyType({str(name): value for name, value in coefficients.items()}), added
 
 
 def _written_out(
@@ -183,20 +257,36 @@ def _written_out(
         sets = node.sets if node.sets is not None else over.get(str(node.name), ())
         if not sets:
             return node
-        name = expanded_name(str(node.name), [bound[item] for item in sets])
-        return Expression("variable", name=name)
+        read: Sequence[str] | None = [bound[item] for item in sets]
+        if node.lags is not None and read is not None:
+            read = _lagged(program, sets, node.lags, read)
+        if read is None:  # before the first member or after the last
+            return _written_out(program, node.args[0], bound, over)
+        return Expression("variable", name=expanded_name(str(node.name), read))
     if node.kind == "sum_over":
-        return Expression(
-            "sum",
-            tuple(
-                _written_out(program, node.args[0], {**bound, **chosen}, over)
-                for chosen in combinations(program.sets, node.sets or ())
-            ),
+        fixed = dict(bound)
+        parts = tuple(
+            _written_out(program, node.args[0], {**fixed, **free}, over)
+            for free in _free(program, node, fixed)
         )
+        return Expression("sum", parts) if parts else Expression("number", number=0)
     args = tuple(_written_out(program, item, bound, over) for item in node.args)
     if all(new is old for new, old in zip(args, node.args, strict=True)):
         return node
     return Expression(node.kind, args)
+
+
+def _free(
+    program: IndexedProgram, node: Expression, bound: Mapping[str, str]
+) -> Iterator[dict[str, str]]:
+    """The combinations that a ``sum_over`` sums over, beside the members ``bound`` fixes: its
+    filter may be over sets of both."""
+    if node.where is None:
+        yield from combinations(program.sets, node.sets or ())
+        return
+    sets = node.sets or ()
+    for members in _filtered(program, node.where, bound, sets):
+        yield dict(zip(sets, members, strict=True))
 
 
 def repeats_a_long_name(program: IndexedProgram) -> bool:
@@ -221,7 +311,37 @@ def _variables(program: IndexedProgram, variable: IndexedVariable) -> Iterator[V
             type=variable.type,
             lower=bound_of(program, lower, binding),
             upper=bound_of(program, upper, binding),
+            or_zero=variable.or_zero,
         )
+
+
+def _constraint(
+    program: IndexedProgram,
+    position: int,
+    combination: Mapping[str, str],
+    over: Mapping[str, tuple[str, ...]],
+) -> LinearConstraint:
+    """The constraint at ``position`` for the members of ``combination``."""
+    constraint = program.constraints[position]
+    linear, added = _linear(
+        program, constraint.linear, constraint.terms, combination, position, over
+    )
+    when = constraint.when
+    return LinearConstraint(
+        id=expanded_name(constraint.id, list(combination.values())),
+        linear=linear,
+        op=constraint.op,
+        rhs=_coefficient(program, constraint.rhs, combination),
+        expression=constraint.expression
+        and _written_out(program, constraint.expression, combination, over),
+        added=added,
+        penalty=None
+        if constraint.penalty is None
+        else _coefficient(program, constraint.penalty, combination),
+        when=None
+        if when is None
+        else (expanded_name(when.variable, [combination[name] for name in when.sets]), when.value),
+    )
 
 
 def expand(program: IndexedProgram) -> LinearProgram:
@@ -232,25 +352,20 @@ def expand(program: IndexedProgram) -> LinearProgram:
     variables = tuple(
         expanded for variable in program.variables for expanded in _variables(program, variable)
     )
+    linear, added = _linear(
+        program, program.objective.linear, program.objective.terms, {}, None, over
+    )
     objective = LinearObjective(
         sense=program.objective.sense,
-        linear=_linear(program, program.objective.linear, program.objective.terms, {}, None, over),
+        linear=linear,
+        added=added,
         expression=program.objective.expression
         and _written_out(program, program.objective.expression, {}, over),
     )
     constraints = tuple(
-        LinearConstraint(
-            id=expanded_name(constraint.id, list(combination.values())),
-            linear=_linear(
-                program, constraint.linear, constraint.terms, combination, position, over
-            ),
-            op=constraint.op,
-            rhs=_coefficient(program, constraint.rhs, combination),
-            expression=constraint.expression
-            and _written_out(program, constraint.expression, combination, over),
-        )
+        _constraint(program, position, combination, over)
         for position, constraint in enumerate(program.constraints)
-        for combination in combinations(program.sets, constraint.over)
+        for combination in chosen(program, constraint.over, constraint.where)
     )
     return LinearProgram(
         variables=variables,

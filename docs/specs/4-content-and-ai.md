@@ -494,6 +494,7 @@ How the server runs and answers (AKS-115, owner to confirm; research notes `docs
 - **One way in.** Every tool call is one or more requests to the `/v1` API, never a private channel: to `127.0.0.1` without any proxy, with `Authorization: Bearer` and the token of `service.json`, and `X-Client: mcp`.
   Every response body is read with the service's strict JSON reader.
 - **Starting the service.** The port and token come from `service.json` in the configuration folder.
+  The first service it finds of another build of Ithax is replaced when it is idle, and named with E193 when it is busy, which a window of the app used within the service's idle limit keeps it (spec 3 "One service per user"; #815).
   When the file is missing or its service does not answer the spec 3 probe, the MCP server starts `python -m ithax.service` with the same folders, detached from itself so that the service and its runs outlive it (spec 3 "Lifetime", which has an exception on Windows), with its input and output discarded, and waits up to 30 seconds for `service.json` to name a service that answers the probe; the service's own lock settles two starts at once (spec 3 "One service per user").
   A request refused at connection, or answered 401 (a service restarted since, with a new token), is sent once more after finding or starting the service again; a request that may have reached a route is never sent twice.
 - **Results.** A tool's result is the response body as JSON text, and the same object as `structuredContent` when it is a JSON object (the list endpoints return arrays).

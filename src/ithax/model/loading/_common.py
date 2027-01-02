@@ -10,6 +10,7 @@ from typing import TypeVar
 
 from ithax.model.issues import Issue, quoted
 from ithax.model.model import (
+    Filter,
     Model,
     Table,
 )
@@ -102,6 +103,9 @@ class _Index:
     aliases: Mapping[str, str] = field(default_factory=dict)
     #: The tables made for products of tables (#835), by the name they have.
     made: dict[str, Table] = field(default_factory=dict)
+    #: The filters that loaded, and the ids of every one written (#1158).
+    filters: Mapping[str, Filter] = field(default_factory=dict)
+    filter_names: frozenset[str] = frozenset()
 
     def base(self, name: str) -> str:
         """The set ``name`` stands for: the set an alias names, or ``name`` itself."""

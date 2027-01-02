@@ -57,7 +57,7 @@ describe("Home", () => {
   });
 
   it("says what is wrong with a project's folder", async () => {
-    const problems = ["silent", "missing", "damaged", "read_only"] as const;
+    const problems = ["silent", "missing", "damaged", "read_only", "newer"] as const;
     const listed = problems.map((problem) => ({
       ...project(problem, "", problem === "read_only"),
       problem,
@@ -67,6 +67,7 @@ describe("Home", () => {
     expect(screen.getByText(/its folder is not there/)).toBeInTheDocument();
     expect(screen.getByText(/its project file is damaged/)).toBeInTheDocument();
     expect(screen.getByText(/^Can be read but not changed/)).toBeInTheDocument();
+    expect(screen.getByText(/Update Ithax to open it/)).toBeInTheDocument();
   });
 
   it("opens a project, but not one that is not available", async () => {

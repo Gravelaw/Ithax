@@ -43,7 +43,7 @@ import contextlib
 import logging
 import os
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,6 +56,7 @@ __all__ = [
     "FILE_ERRORS",
     "RECORD",
     "CommitFailed",
+    "NotOurs",
     "Overtaken",
     "Planned",
     "replace_in_order",
@@ -101,6 +102,13 @@ class Overtaken(CommitFailed):
 
     def __init__(self) -> None:
         super().__init__(pending=False)
+
+
+class NotOurs(CommitFailed):
+    """The recorded change is not for this program to finish: a later Ithax's (#815)."""
+
+    def __init__(self) -> None:
+        super().__init__(pending=True)
 
 
 def _held(folder: Path) -> AbstractContextManager[None]:
@@ -211,12 +219,16 @@ def _finish(folder: Path, renames: Sequence[tuple[str, str]]) -> None:
         raise CommitFailed(pending=True) from None
 
 
-def replay(folder: Path) -> bool:
+def replay(
+    folder: Path, may_finish: Callable[[Mapping[str, Path]], bool] = lambda _pending: True
+) -> bool:
     """Finishes the change recorded in ``folder``; whether there was one. It waits for a
     commit or replay of ``folder`` under way. ``CommitFailed`` (``pending``) when the
-    record cannot be read or its renames fail."""
+    record cannot be read or its renames fail. ``may_finish`` is asked first, with the files
+    that are still to take their places, by the names of those; ``NotOurs``, and nothing is
+    written, when it says no."""
     try:
-        finished = _replay(folder)
+        finished = _replay(folder, may_finish)
     except FILE_ERRORS:
         # A folder that cannot be looked into is refused as a recorded change is: the one
         # guard of the class (fourth review of PR #182).
@@ -227,7 +239,7 @@ def replay(folder: Path) -> bool:
     return finished
 
 
-def _replay(folder: Path) -> bool:
+def _replay(folder: Path, may_finish: Callable[[Mapping[str, Path]], bool]) -> bool:
     """``replay`` without its guard: it may raise any of ``FILE_ERRORS``."""
     with _held(folder):
         record = folder / RECORD
@@ -237,5 +249,7 @@ def _replay(folder: Path) -> bool:
         if renames is None:
             _log.error("The commit record %s cannot be read.", record)
             raise CommitFailed(pending=True)
+        if not may_finish({target: folder / source for source, target in renames}):
+            raise NotOurs
         _finish(folder, renames)
     return True

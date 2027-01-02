@@ -32,6 +32,8 @@ FEATURES = ("integer", "indexed", "expression", "trade_off", "solver")
 FEATURE_KEYS: Mapping[str, tuple[str, ...]] = {
     "integer": ("type",),
     "indexed": (
+        "where",
+        "outside",
         "sets",
         "tables",
         "for",
@@ -50,6 +52,8 @@ FEATURE_KEYS: Mapping[str, tuple[str, ...]] = {
 CORE_KEYS = frozenset(
     {"format_version", "meta", "domain", "parameters", "run", "variables", "objective"}
     | {"constraints", "id", "sense", "linear", "op", "rhs", "lower", "upper", "scenarios"}
+    # Words that are written out before a model reaches its engine (#1158).
+    | {"when", "soft", "or_zero"}
 )
 #: The features each optimization engine solves (HiGHS from M5, SCIP from M20, #348): an
 #: indexed model reaches both expanded, and SCIP takes the solver settings as its limits.

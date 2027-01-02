@@ -646,7 +646,11 @@ def build(out: Path, prebuilt: bool) -> Path:
                 path.unlink()
 
         wheels = Path(scratch) / "wheels"
-        constraint_env = {**os.environ, "PIP_CONSTRAINT": str(BUILD_CONSTRAINTS)}
+        constraint_env = {
+            **os.environ,
+            "PIP_CONSTRAINT": str(BUILD_CONSTRAINTS),
+            "ITHAX_COMMIT": commit,  # written in the wheel (hatch_build.py; #815)
+        }
         _run(
             [python, "-I", "-m", "pip", "wheel", "--no-deps", "-w", wheels, ROOT],
             env=constraint_env,

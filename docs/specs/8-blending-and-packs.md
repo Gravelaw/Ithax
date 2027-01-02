@@ -72,9 +72,11 @@ Each smelter blends its own way, so a limit is never built into a module or hidd
 
 A second view of the same model for people who think in ingredients.
 
-- One row for each ingredient: share, cost, density and the user's own columns. The total is held at 100%.
+- One row for each ingredient: share, cost, density and the user's own columns.
+  The total is held at 100%.
 - An ingredient may be "absent, or between 2% and 8%".
-- Mass and volume are named and never mixed. The sheet asks whether the goal is cost per kilogram or per litre, because they give different recipes: in the council's paint they were 0.296 and 0.357 of latex.
+- Mass and volume are named and never mixed.
+  The sheet asks whether the goal is cost per kilogram or per litre, because they give different recipes: in the council's paint they were 0.296 and 0.357 of latex.
 - Each property stands beside its limit, with the room that is left.
 - Rounding to a batch or a pack size checks every limit again.
 
@@ -126,7 +128,8 @@ A pack is not called ready until one person who does that work has used it on th
 
 ## Acceptance tests
 
-Drafts. Each gets its test's name when its milestone starts (guide rule 10).
+Drafts.
+Each gets its test's name when its milestone starts (guide rule 10).
 
 | Milestone | Check |
 | --- | --- |

@@ -72,7 +72,7 @@ from ithax.model.loading import build_document, load_text
 from ithax.model.model import Model
 from ithax.model.model_file import read_model_file
 from ithax.model.validation import meaning_pass
-from ithax.runs.chain import ChainRun
+from ithax.runs.chain import INPUT_KEYS, ChainRun
 from ithax.runs.column_reads import CHANGING, ColumnReads, ColumnsUnread
 from ithax.runs.disk import DISK_FULL, refusal
 from ithax.runs.host_folders import HostFolders
@@ -248,8 +248,9 @@ def _text(value: object) -> str | None:
 
 def _chain(value: object) -> dict[str, Any] | None:
     """A chain run's ``chain`` record as the run endpoints show it, ``{members}``, each
-    member ``{id, experiment_id, run_id, reused}``; ``None`` for a run that is not a chain's
-    or a record changed outside the product (spec 5 "Combining engines"; #444)."""
+    member ``{id, experiment_id, run_id, reused, inputs}``; ``None`` for a run that is not a
+    chain's or a record changed outside the product (spec 5 "Combining engines"; #444). A
+    member that is solved once has no experiment (#1159)."""
     if not isinstance(value, dict) or not isinstance(value.get("members"), list):
         return None
     members = []
@@ -259,13 +260,33 @@ def _chain(value: object) -> dict[str, Any] | None:
         fields = {key: item.get(key) for key in ("id", "experiment_id", "run_id", "reused")}
         if not (
             isinstance(fields["id"], str)
-            and isinstance(fields["experiment_id"], str)
+            and (fields["experiment_id"] is None or isinstance(fields["experiment_id"], str))
             and (fields["run_id"] is None or isinstance(fields["run_id"], str))
             and isinstance(fields["reused"], bool)
         ):
             return None
-        members.append(fields)
+        members.append({**fields, "inputs": _given(item.get("inputs"))})
     return {"members": members}
+
+
+def _given(value: object) -> list[dict[str, Any]] | None:
+    """What a chain's member was given by its links (#1159): each ``{parameter, member, metric,
+    variable, value, unit}``; ``None`` for a record that does not say, as an older one."""
+    if not isinstance(value, list):
+        return None
+    given = []
+    for item in value:
+        fields = {key: item.get(key) for key in INPUT_KEYS} if isinstance(item, dict) else {}
+        names = (fields.get("metric"), fields.get("variable"), fields.get("unit"))
+        if not (
+            isinstance(fields.get("parameter"), str)
+            and isinstance(fields.get("member"), str)
+            and is_number(fields.get("value"))
+            and all(name is None or isinstance(name, str) for name in names)
+        ):
+            return None
+        given.append(fields)
+    return given
 
 
 def _is_chain(model_file: bytes) -> bool:
@@ -670,7 +691,7 @@ class RunService:
         """Records a run just made and queues it. One that cannot be is cancelled, forgotten and
         its folder removed, so nothing of it holds the project or the service (#812)."""
         hold = contextlib.ExitStack()
-        hold.enter_context(self.lifetime.hold())
+        hold.enter_context(self.lifetime.hold("run"))
         with self._lock:
             self._active[run.run_id] = _Active(pid, run, hold)
         try:

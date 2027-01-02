@@ -21,6 +21,7 @@ import {
   roomText,
   STATE,
   UNDEFINED,
+  usedText,
   valueText,
 } from "./display";
 import { emptyText, frontCell, frontName, shownTradeOff, unprovenText } from "./front";
@@ -37,6 +38,7 @@ import {
   keyNumbersOf,
   kindOf,
   noiseOf,
+  type PlanLimit,
   partialText,
   replacedText,
   scenariosOf,
@@ -62,6 +64,19 @@ export const RULE_NAMES: Readonly<Record<string, string>> = {
   busiest: "Busiest",
   no_answer: "No answer yet",
 };
+
+/** How the report says whether a limit is used up. */
+const USED: Readonly<Record<string, string>> = {
+  Yes: "fully used",
+  No: "not fully used",
+  "Did not apply": "did not apply",
+};
+
+/** "missed by 5 at a cost of 15, ", for a limit that is missed (issue 1158). */
+function missedText({ missed }: PlanLimit): string {
+  if (missed === undefined || missed.by === 0) return "";
+  return `missed by ${planNumber(missed.by)} at a cost of ${planNumber(missed.cost ?? 0)}, `;
+}
 
 /** A finding's rule in plain words; an unknown rule as the service named it. */
 export function ruleName(rule: string): string {
@@ -284,7 +299,7 @@ export function reportBlocks(
     for (const limit of solution.limits) {
       const slack = roomText(limit);
       line(
-        `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
+        `${limit.name}: ${USED[usedText(limit)]}, slack ${slack}, ${missedText(limit)}` +
           `goal change per unit more, at best ${worthText(limit, noise.duals)}`,
       );
     }

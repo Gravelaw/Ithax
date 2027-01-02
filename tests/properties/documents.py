@@ -83,13 +83,20 @@ from ithax.service.projects_store import (
     PROJECT_FILE,
     PROJECTS_FILE,
     ProjectRegistry,
+    _is_ours,
     read_project,
 )
 from ithax.service.recent_findings import RecentFindings
 from ithax.service.run_service import RunService, _is_chain
 from ithax.service.run_table import LAYOUT, TABLE_LIMITS, UnreadableTable, read_run_table
 from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
-from ithax.service_protocol import SERVICE_FILE, ServiceInfo, page_code, read_service_file
+from ithax.service_protocol import (
+    SERVICE_FILE,
+    ServiceInfo,
+    page_code,
+    read_service_file,
+    replace_other_build,
+)
 from ithax.templates.package import key_measure, load_package
 from properties import hostile_files
 from properties.hostile_files import Packing
@@ -502,6 +509,8 @@ def _project(folder: Path, raw: bytes) -> bool:
     (folder / PROJECT_FILE).write_bytes(raw)
     found = read_project(folder)
     assert found is None or found.model_revision >= 0
+    # The one that an interrupted save would put in place is read for its layout alone.
+    assert found is None or _is_ours({PROJECT_FILE: folder / PROJECT_FILE})
     return found is not None
 
 
@@ -687,7 +696,7 @@ def _members_results(folder: Path, raw: bytes) -> bool:
     (folder / MODEL_FILE).write_bytes(b"{}")
     (folder / SUMMARY_FILE).write_bytes(raw)
     chain = SimpleNamespace(
-        _chain=SimpleNamespace(links=[SimpleNamespace(source="first")]),
+        _out_of={"first"},
         _fail=lambda issue: "failed",
     )
     values: dict[str, dict[str, Any]] = {}
@@ -866,7 +875,9 @@ def _token_message(raw: bytes) -> bool:
     async def close(code: int, reason: str) -> None:
         closed.append(code)
 
-    socket = SimpleNamespace(accept=nothing, receive_text=text, close=close)
+    socket = SimpleNamespace(
+        accept=nothing, receive_text=text, close=close, scope={"ithax.admit": lambda: None}
+    )
     try:
         given = asyncio.run(authenticate_websocket(cast(Any, socket), TOKEN, 5.0))
     except WebSocketDisconnect:
@@ -881,7 +892,7 @@ def _services_answer(raw: bytes) -> bool:
         request_timeout_s=1.0,
         _opener=SimpleNamespace(open=lambda request, timeout: _Response(raw)),
     )
-    info = ServiceInfo(port=8765, token=TOKEN, pid=1, started="")
+    info = ServiceInfo(8765, TOKEN, 1, "", "0.2.0", "0" * 40)
     try:
         ServiceClient._send(cast(Any, client), info, "GET", "/v1/system", None)
     except ServiceUnavailable as unavailable:
@@ -895,11 +906,17 @@ class _Response(io.BytesIO):
 
 
 def _services_word(raw: bytes) -> bool:
-    """The body of the service's answer to the launcher: a page's code."""
-    info = ServiceInfo(port=8765, token=TOKEN, pid=1, started="")
+    """The body of the service's answer to the launcher: a page's code, or whether it stops."""
+    info = ServiceInfo(8765, TOKEN, 1, "", "0.2.0", "0" * 40)
     answer = b"HTTP/1.1 200 OK\r\n\r\n" + raw
-    with mock.patch("ithax.service_protocol._exchange", lambda *_asked: answer):
-        return page_code(info) is not None
+    with (
+        tempfile.TemporaryDirectory() as folder,  # no ``service.json``: the service has gone
+        mock.patch("ithax.service_protocol._exchange", lambda *_asked: answer),
+        mock.patch("ithax.service_protocol.REQUESTS_WAIT_S", 0.0),
+    ):
+        code, why = page_code(info), replace_other_build(Path(folder), info)
+    assert why is None or info.token not in why
+    return code is not None
 
 
 HOST_CORES = 4
@@ -1142,11 +1159,18 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "service.json": DocumentKind(
         _in_folder(_service_file),
-        _always({"port": 8765, "token": TOKEN, "pid": 1, "started": "2026-12-23"}),
+        _always(
+            {
+                **{"port": 8765, "token": TOKEN, "pid": 1, "started": "2026-12-23"},
+                **{"version": "0.2.0", "commit": "0" * 40},
+            }
+        ),
         ("ithax.service_protocol:read_service_file",),
     ),
     "project.json": DocumentKind(
-        _in_folder(_project), _always(PROJECT), (f"{_SERVICE}.projects_store:read_project",)
+        _in_folder(_project),
+        _always(PROJECT),
+        (f"{_SERVICE}.projects_store:_content", f"{_SERVICE}.projects_store:_is_ours"),
     ),
     "project's zip": DocumentKind(
         _in_folder(_projects_zip),
@@ -1196,7 +1220,9 @@ KINDS: dict[str, DocumentKind] = {
         _in_folder(_members_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._keep",)
     ),
     "earlier run's summary.json": DocumentKind(
-        _in_folder(_reused_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._finished",)
+        _in_folder(_reused_results),
+        lambda: (*_ran(SUMMARY_FILE)(), as_json({"status": "infeasible", "objective": None})),
+        ("ithax.runs.chain:ChainRun._finished",),
     ),
     # Each read starts the bounded child process, as the data files' do.
     "run table": DocumentKind(
@@ -1248,7 +1274,14 @@ KINDS: dict[str, DocumentKind] = {
         _services_answer, _always({"version": "0"}), ("ithax.mcp.client:ServiceClient._send",)
     ),
     "service's answer to the launcher": DocumentKind(
-        _services_word, _always({"code": "c"}), ("ithax.service_protocol:_ask",)
+        _services_word,
+        _always(
+            {
+                **{"code": "c", "stopping": True, "unfinished_runs": 0, "requests": 0},
+                **{"window_open": False, "window_recent": False},
+            }
+        ),
+        ("ithax.service_protocol:_ask",),
     ),
     "run's child's report": DocumentKind(_report, _reports, ("ithax.runs.reports:decode",)),
     "remote host's check": DocumentKind(
@@ -1337,6 +1370,7 @@ EXEMPT: dict[str, str] = {
         (
             "ithax.engines.nonlinear.adapter:ScipAdapter.read_plan",
             "ithax.engines.optimize.adapter:HighsAdapter.read_plan",
+            "ithax.engines.optimize.scenarios:PlanAdapter._read",
             "ithax.engines.optimize.scenarios:PlanAdapter._scenario",
             "ithax.engines.routing.adapter:PyvrpAdapter.collect",
             "ithax.engines.run_tables:read_run_table",

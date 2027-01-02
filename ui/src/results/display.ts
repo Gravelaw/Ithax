@@ -123,6 +123,12 @@ export function planNumber(value: number, noise = 0): string {
   });
 }
 
+/** Whether a limit is used up; one that its decision switched off did not apply (issue 1158). */
+export function usedText({ tight, applies }: { tight: boolean; applies?: boolean }): string {
+  if (applies === false) return "Did not apply";
+  return tight ? "Yes" : "No";
+}
+
 /**
  * A limit's room left: 0 for a fully used one, whose slack is within the solver's tolerance
  * (spec 2 "Slack and tight": |slack| ≤ 10⁻⁶), so SCIP's -0.000000795 is not shown (issue

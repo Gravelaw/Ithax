@@ -40,6 +40,8 @@ function settingsService(initial: Settings = SETTINGS, issues: Issue[] = []) {
       graphics: ["intel"],
       tier: "mid",
       workers: 8,
+      version: "0.2.0",
+      commit: "0123456789abcdef0123456789abcdef01234567",
     })
     .answer("GET /v1/engines", [
       {
@@ -139,6 +141,11 @@ describe("Settings reads", () => {
     expect(fake.requested("GET", "/v1/settings")).toHaveLength(1);
   });
 
+  it("names the build that runs, under About", async () => {
+    await open(settingsService().fake);
+    expect(screen.getByText("Ithax 0.2.0, build 0123456")).toBeVisible();
+  });
+
   it("shows the service's W220 issues, and what it could not say", async () => {
     const { fake } = settingsService(SETTINGS, [W220]);
     fake.answer("GET /v1/system", {
@@ -147,6 +154,8 @@ describe("Settings reads", () => {
       graphics: null,
       tier: "low",
       workers: 2,
+      version: "0.2.0",
+      commit: null,
     });
     fake.answer(
       "GET /v1/engines",
@@ -156,6 +165,7 @@ describe("Settings reads", () => {
     await open(fake);
     expect(await screen.findByText(W220.message)).toBeVisible();
     expect(await screen.findByText(/memory unknown, graphics: unknown/)).toBeVisible();
+    expect(screen.getByText("Ithax 0.2.0, run from its source")).toBeVisible();
     expect(await screen.findByText("Something went wrong inside Ithax.")).toBeVisible();
   });
 

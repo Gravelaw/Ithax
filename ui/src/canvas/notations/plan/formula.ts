@@ -249,19 +249,50 @@ class Reader {
     );
   }
 
-  /** The names in square brackets after a name; `null` where there are none. */
-  private members(): { names: string[]; at: number } | null {
+  /** The names in square brackets after a name, with how many members before each is read and
+   * what is read where there is none (issue 1158); `null` where there are none. */
+  private members(): { names: string[]; lags: number[]; outside: Node | null; at: number } | null {
     const { at } = this.token;
     if (this.take("[") === null) return null;
     const names: string[] = [];
+    const lags: number[] = [];
     do {
       const { text, kind, at: here } = this.token;
       if (kind !== "name") throw new Unread("the name of a set or a member is needed here.", here);
       names.push(text);
       this.next += 1;
+      lags.push(this.lag());
     } while (this.take(",") !== null);
+    let outside: Node | null = null;
+    if (this.token.kind === "name" && this.token.text === "else") {
+      this.next += 1;
+      const { at: here } = this.token;
+      outside = this.factor();
+      const isNumber = typeof outside === "number" || hasOwn(outside, "$param");
+      if (!isNumber && !hasOwn(outside, "$table")) {
+        throw new Unread("a number, a parameter or a table is needed after else.", here);
+      }
+      if (lags.every((lag) => lag === 0)) {
+        throw new Unread(
+          "else goes with an earlier or a later member, as in [months - 1 else 0].",
+          at,
+        );
+      }
+    }
     this.expect("]", "the list");
-    return { names, at };
+    return { names, lags, outside, at };
+  }
+
+  /** ` - 1` after a set's name: how many members before. */
+  private lag(): number {
+    const sign = this.take("-", "+");
+    if (sign === null) return 0;
+    const { text, kind, at } = this.token;
+    if (kind !== "number" || !/^\d+$/.test(text)) {
+      throw new Unread("a whole number of members is needed here, as in [months - 1].", at);
+    }
+    this.next += 1;
+    return sign === "-" ? Number(text) : -Number(text);
   }
 
   private decision(name: string, over: readonly string[], at: number): Node {
@@ -270,7 +301,7 @@ class Reader {
       this.chosen(name, over, at);
       return { variable: name };
     }
-    const { names } = given;
+    const { names, lags, outside } = given;
     if (names.length !== over.length) {
       throw new Unread(
         over.length === 0
@@ -299,8 +330,15 @@ class Reader {
         }
       });
       this.chosen(name, names, at);
+      if (lags.some((lag) => lag !== 0)) {
+        const index = names.map((set, place) => (lags[place] ? { set, lag: lags[place] } : set));
+        return { variable: name, index, ...(outside === null ? {} : { outside }) };
+      }
       const isOwn = names.every((one, place) => one === over[place]);
       return isOwn ? { variable: name } : { variable: name, index: names };
+    }
+    if (lags.some((lag) => lag !== 0)) {
+      throw new Unread("an earlier member is read of a set, as in [months - 1].", given.at);
     }
     names.forEach((one, place) => {
       const members = membersOf(this.model, over[place] ?? "");
@@ -319,7 +357,8 @@ class Reader {
     const list = own(own(this.model.tables, name), "over");
     const over = Array.isArray(list) ? list.map(String) : [];
     const given = this.members();
-    if (given !== null && given.names.join() !== over.join()) {
+    const isLagged = given?.lags.some((lag) => lag !== 0) === true;
+    if (given !== null && (isLagged || given.names.join() !== over.join())) {
       throw new Unread(`the table ${name} is read as ${name}[${over.join(", ")}].`, given.at);
     }
     this.chosen(name, over, at);
@@ -358,12 +397,32 @@ class Reader {
       sets.push(text);
       this.next += 1;
     } while (this.take(",") !== null);
-    this.expect(":", "a sum");
     const before = this.bound;
     this.bound = [...before, ...sets];
+    const where = this.filter();
+    this.expect(":", "a sum");
     const of = this.sum();
     this.bound = before;
-    return { sum_over: { sets, of } };
+    return { sum_over: { sets, ...(where === null ? {} : { where }), of } };
+  }
+
+  /** ` in routes`, the filter that a sum is over; `null` where it has none. */
+  private filter(): string | null {
+    const word = this.token;
+    if (word.kind !== "name" || word.text !== "in") return null;
+    this.next += 1;
+    const { text, at } = this.token;
+    const held = own(this.model.sets, text);
+    const over = own(held, "over");
+    if (own(held, "members") === undefined || !Array.isArray(over)) {
+      throw new Unread(`${text === "" ? "this" : text} is no filter of this plan.`, at);
+    }
+    const free = over.find((one) => !this.bound.includes(String(one)));
+    if (free !== undefined) {
+      throw new Unread(`${text} is over ${String(free)}, which this sum does not have.`, at);
+    }
+    this.next += 1;
+    return text;
   }
 }
 
