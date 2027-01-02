@@ -122,6 +122,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- A disk that fills during a run no longer leaves the run "running" for good: the run goes on if only
+  its progress could not be written, and otherwise fails and says that a disk is full. Run on a
+  full disk, or in a project that can only be read, says so and leaves nothing behind (#812).
 - With three options or more, the headline of Results names the best of them and those that cannot be
   told apart from it, whatever the order they were added in (#1136).
 - A model with opening hours, a schedule or an arrival rate by the hour no longer warns that it was

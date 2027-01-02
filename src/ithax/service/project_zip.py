@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
-from ithax.files import is_temporary
+from ithax.files import free_space, is_temporary
 from ithax.model.data import INDEX_FILE as DATA_INDEX
 from ithax.model.issues import Issue
 from ithax.runs.index import INDEX_FILE, RUNS_FOLDER
@@ -249,7 +249,8 @@ def packed(file: IO[bytes]) -> Iterator[Packed]:
 def unpack(zipped: Packed, folder: Path) -> None:
     """Writes the project's files into ``folder``, which is empty; E186 when the disk has no
     room for them or a file cannot be read. What was written stays for the caller to remove."""
-    if shutil.disk_usage(folder).free < sum(info.file_size for info, _ in zipped.files):
+    free = free_space(folder)
+    if free is not None and free < sum(info.file_size for info, _ in zipped.files):
         raise zip_refused(
             "The disk that holds the projects has no room for what is in the zip.",
             "Free some space, or unpack the zip on another disk and open the folder.",

@@ -17,7 +17,7 @@ chain run itself is a run folder whose manifest is an ordinary one (engine ``cha
 experiment) with a ``chain`` record: the members in order, each with its run id and whether it
 was reused. It ends ``done`` when every member is done, ``cancelled`` when cancelled, and
 ``failed`` with the failing member's issue, at its place in the chain file, otherwise; any
-other error of its own fails it with E190.
+other error of its own fails it with E190, or E560 when the disk is full (#812).
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
 from ithax.model.model_file import member_file, read_model_file
+from ithax.runs.disk import abandon, issue_of
 from ithax.runs.ids import new_run_id
 from ithax.runs.lock import LOCK_FILE, RunLock, take_lock
 from ithax.runs.manager import ExperimentChoiceError
@@ -71,6 +72,8 @@ class MemberRun(Protocol):
 
     @property
     def state(self) -> JobState: ...
+    @property
+    def error(self) -> object: ...
     def execute(self) -> JobState: ...
     def cancel(self) -> bool: ...
     def interrupt(self) -> None: ...
@@ -138,11 +141,12 @@ class ChainRun:
         self.runs_root = runs_root
         # Held until the chain is final, as a run's is, so ``recover_interrupted`` leaves a
         # live chain alone and marks one whose process is gone (review of #519).
-        self._lock: RunLock | None = take_lock(folder / LOCK_FILE)
+        self._lock: RunLock | None = None
         try:
+            self._lock = take_lock(folder / LOCK_FILE)
             self._write_start(model, chain_file, created, project_id, client)
         except BaseException:
-            self._release()
+            abandon(folder, self._lock)
             raise
 
     def _write_start(
@@ -192,6 +196,11 @@ class ChainRun:
     @property
     def manifest(self) -> dict[str, Any]:
         return self._manifest.data
+
+    @property
+    def is_written(self) -> bool:
+        """As ``LocalRun.is_written``."""
+        return self._manifest.is_written
 
     def _move(self, state: JobState, **fields: object) -> None:
         """Moves the chain to ``state`` and writes the manifest; a final state releases
@@ -292,7 +301,7 @@ class ChainRun:
             # (second review of PR #685).
             self._interrupted = True
             return self._stop()
-        except Exception:
+        except Exception as error:
             # Not a member's error (a member ends on its own) but the chain's, such as a
             # full disk: the chain must still end, or it would stay ``running`` (AKS-112).
             details = traceback.format_exc()
@@ -303,7 +312,7 @@ class ChainRun:
             if current is not None:
                 current.cancel()  # created but not yet run: it ends ``cancelled``
             RunLog(self.folder).write(self._now(), f"the chain run raised:\n{details}")
-            return self._fail(_chain_error())
+            return self._fail(issue_of(error) or _chain_error())
 
     def _members(self) -> JobState:
         values: dict[str, dict[str, Any]] = {}  # member id -> its summary and run
@@ -414,8 +423,7 @@ class ChainRun:
         if run.state == "cancelled" or self._cancelled:
             return self._stop()
         if run.state != "done":
-            error = (read_run_manifest(run.folder) or {}).get("error")
-            issue = Issue.from_found(error) or _unreadable_error(run.run_id)
+            issue = Issue.from_found(run.error) or _unreadable_error(run.run_id)
             return self._fail(self._in_member(member, issue, "failed"))
         return None
 
@@ -556,6 +564,10 @@ class _Finished:
     @property
     def state(self) -> JobState:
         return "done"
+
+    @property
+    def error(self) -> object:
+        return None
 
     def execute(self) -> JobState:
         return "done"

@@ -18,17 +18,18 @@ when it has ended. The service's messages are pickled tuples; the driver's are `
 
 from __future__ import annotations
 
+import sys
 import traceback
 from collections.abc import Callable
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Literal
 
-from ithax.engines.adapter import CancelToken, Progress, Results, RunIssue
+from ithax.engines.adapter import CancelToken, Progress, Results
 from ithax.engines.pool import keeping_workers
-from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import ChildLink, receive_task, send
+from ithax.runs.disk import issue_of
 from ithax.runs.reports import Report, UnreadableReport, progress_report
 from ithax.runs.run_child import HELD_RESULTS, RunTask, child_steps, hold_results, how_it_failed
 from ithax.runs.scenario_search import run_experiment_search
@@ -79,11 +80,12 @@ class _Stopped(Exception):
 
 
 class _StepFailed(Exception):
-    """A candidate's step raised; the report of it, which carries the issue of a model that
-    stopped its run (#74)."""
+    """A candidate's step raised, and is being handled; the report of it, which carries the
+    issue of a model (#74) or a full disk that stopped the run."""
 
-    def __init__(self, step: str, place: str, issue: Issue | None = None) -> None:
+    def __init__(self, step: str, place: str) -> None:
         super().__init__(step)
+        issue = issue_of(sys.exception())
         kind: Literal["issue", "error"] = "error" if issue is None else "issue"
         self.report = Report(kind, text=traceback.format_exc(), step=step, place=place, issue=issue)
 
@@ -214,7 +216,5 @@ class _Search(_Driver):
         task = self.task
         try:
             self.adapter.run(task.workdir / folder, report, self.token, task.workers)
-        except RunIssue as stopped:
-            raise _StepFailed("run", folder, stopped.issue) from None
         except Exception:
             raise _StepFailed("run", folder) from None

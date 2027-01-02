@@ -37,6 +37,7 @@ from typing import BinaryIO
 __all__ = [
     "atomic_write",
     "atomic_write_with",
+    "free_space",
     "is_temporary",
     "move",
     "open_read",
@@ -174,6 +175,17 @@ def remove_tree(folder: Path) -> bool:
 def _remove(how: Callable[[str], None], path: str) -> None:
     with contextlib.suppress(OSError):
         how(path)
+
+
+def free_space(folder: Path) -> int | None:
+    """The bytes free on the disk of ``folder``, which is there; ``None`` when that is not known:
+    it cannot be read, or the file system says that it holds nothing at all, as some network and
+    FUSE ones do (#812)."""
+    try:
+        usage = shutil.disk_usage(folder)
+    except OSError:
+        return None
+    return usage.free if usage.total > 0 else None
 
 
 def write_synced(path: Path, data: bytes) -> None:

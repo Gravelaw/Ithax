@@ -4,6 +4,7 @@ stand-in ``ssh`` (``fake_ssh.py``) that runs each command here: the check before
 error, cancel, the time limit, a lost connection and a failed transfer. The same target
 against a real sshd is ``test_remote_sshd.py`` (marker ``remote``)."""
 
+import errno
 import io
 import json
 import os
@@ -669,6 +670,30 @@ def test_results_larger_than_the_limit_fail_the_run(
     assert not (run.folder / "received.tar").exists()
     assert not (run.folder / "received").exists()
     assert host_folder_gone(tmp_path, run), log_text(run)
+    assert no_threads_left()
+
+
+def test_results_the_disk_has_no_room_for_fail_the_run_with_e560(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#812: the disk of this machine, not the host's."""
+
+    class Full(io.BytesIO):
+        def write(self, _: Any) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    real = remote._Output.read
+
+    def read(output: remote._Output, stream: Any) -> None:
+        output.file = Full()
+        real(output, stream)
+
+    monkeypatch.setattr(RemoteTarget, "check", lambda *_, **__: (None, 1))
+    monkeypatch.setattr(remote._Output, "read", read)
+    run = remote_target(tmp_path, DummyAdapter()).create(remote_document(), "base")
+    assert run.execute() == "failed"
+    assert manifest(run)["error"]["code"] == "E560"
+    assert "No space left on device" in log_text(run)
     assert no_threads_left()
 
 

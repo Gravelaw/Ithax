@@ -381,6 +381,7 @@ class _Output:
     def __init__(self, file: BinaryIO, limit: int) -> None:
         self.file = file
         self.problem: str | None = None
+        self.failure: Exception | None = None
         self.whole = False
         self._limit = limit
 
@@ -397,6 +398,7 @@ class _Output:
                     self.file.write(chunk)
                 self.whole = True
             except (OSError, ValueError) as failed:
+                self.failure = failed
                 self.problem = f"what it sent could not be kept: {failed}"
 
 
@@ -848,8 +850,7 @@ class RemoteRun(LocalRun):
                 return (limit_issue("time", self._target.limits), "time limit exceeded"), sent
             return None, sent  # a cancel: the run ends cancelled
         except Exception as problem:
-            failed = engine_error(self._adapter.name)
-            return (failed, f"bringing the results back failed: {problem!r}"), sent
+            return (self._error(), f"bringing the results back failed: {problem!r}"), sent
         finally:
             with contextlib.suppress(OSError):  # as ``remove_tree`` does
                 remove(archive)
@@ -893,7 +894,7 @@ class RemoteRun(LocalRun):
                 kill_wait_s=self._target.kill_grace_s,
             )
         if output.problem is not None and reason == output.problem:
-            raise OSError(output.problem)
+            raise OSError(output.problem) from output.failure
         if reason == "timeout":
             raise TimeoutError(f"the download took more than {TRANSFER_TIMEOUT_S:g} s")
         if reason is not None:
