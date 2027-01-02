@@ -1834,7 +1834,11 @@ def test_decoder_imports_finds_each_form() -> None:
 # ``.parameter`` or a setting's ``.refers_to`` is walking references, except in the
 # functions named below, which use a reference the walker found (review of PR #487).
 REFERENCE_WALKER = SRC / "model" / "references.py"
-PARAM_KEY_READERS = {REFERENCE_WALKER, SRC / "model" / "loading" / "building.py"}
+PARAM_KEY_READERS = {
+    REFERENCE_WALKER,
+    SRC / "model" / "loading" / "building.py",
+    SRC / "model" / "schema.py",  # which format a plan's parameter needs (#835)
+}
 NAME_LISTS = frozenset({"names", "parameters"})
 PARSER_MODULE = "ithax.model.sd_expressions"
 WALK_ATTRIBUTES = frozenset({"parameter", "refers_to"})

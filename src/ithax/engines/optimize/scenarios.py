@@ -21,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Progress, Results, RunIssue
-from ithax.engines.optimize.solver import SolverStopped
 from ithax.engines.time_limit import read_time_limit
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
@@ -115,7 +114,7 @@ class PlanAdapter:
             try:
                 remove(folder / PROBLEM_FILE)
                 self.solve_plan(folder, report, cancel, workers, share)
-            except (RunIssue, SolverStopped, RuntimeError) as problem:
+            except (RunIssue, RuntimeError) as problem:
                 if not done:
                     raise
                 issue = problem.issue if isinstance(problem, RunIssue) else _no_answer(problem)

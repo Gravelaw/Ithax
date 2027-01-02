@@ -49,7 +49,7 @@ FEATURE_KEYS: Mapping[str, tuple[str, ...]] = {
 #: The keys of an ``optimization`` model that every optimization engine solves.
 CORE_KEYS = frozenset(
     {"format_version", "meta", "domain", "parameters", "run", "variables", "objective"}
-    | {"constraints", "id", "sense", "linear", "op", "rhs", "lower", "upper"}
+    | {"constraints", "id", "sense", "linear", "op", "rhs", "lower", "upper", "scenarios"}
 )
 #: The features each optimization engine solves (HiGHS from M5, SCIP from M20, #348): an
 #: indexed model reaches both expanded, and SCIP takes the solver settings as its limits.

@@ -1530,21 +1530,7 @@ class _Builder:
         of the next set, down to a plain number (E177 for the shape, E123 for a value)."""
         label = quoted(str(at[-1]))
         if len(members) == len(over):
-            if isinstance(value, dict) and len(value) == 1 and {"$param", "product"} & set(value):
-                number = self.cell(value, f"table {quoted(name)} at {label}", at)
-                if number is not None:
-                    values[members] = number
-                return
-            if isinstance(value, dict | list):
-                self.issue(
-                    "E177",
-                    at,
-                    f"In table {quoted(name)}, {label} must be a number, since the table is over "
-                    f"{len(over)} set(s), not {_kind(value)}.",
-                    "Write one number here, or correct the table's 'over'.",
-                )
-                return
-            number = self.exact_number(value, f"table {quoted(name)} at {label}", at)
+            number = self.table_value(name, value, len(over), at)
             if number is not None:
                 values[members] = number
             return
@@ -1577,6 +1563,23 @@ class _Builder:
                 )
             else:
                 self.table_values(name, item, over, sets, (*members, key), (*at, key), values)
+
+    def table_value(self, name: str, value: object, sets: int, at: Segments) -> int | float | None:
+        """One number of the table ``name``, over ``sets`` sets: a plain one, a parameter or a
+        product of these."""
+        where = f"table {quoted(name)} at {quoted(str(at[-1]))}"
+        if isinstance(value, dict) and len(value) == 1 and {"$param", "product"} & set(value):
+            return self.cell(value, where, at)
+        if isinstance(value, dict | list):
+            self.issue(
+                "E177",
+                at,
+                f"In table {quoted(name)}, {quoted(str(at[-1]))} must be a number, since the table "
+                f"is over {sets} set(s), not {_kind(value)}.",
+                "Write one number here, or correct the table's 'over'.",
+            )
+            return None
+        return self.exact_number(value, where, at)
 
     def not_by_member(
         self, name: str, value: object, set_name: str, members: Sequence[str], at: Segments
