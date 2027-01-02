@@ -75,9 +75,11 @@ from __future__ import annotations
 
 import math
 import sys
+from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
+from itertools import zip_longest
 from typing import Any, Literal
 
 from ithax.findings.display import (
@@ -702,15 +704,68 @@ def _repeats(model: Model, values: Mapping[str, ParameterValue]) -> float:
     return max(load_periods(model, values), default=0.0)
 
 
+#: The most items a unit holds, then the most once it is taken apart, and so on: a pallet of 4
+#: trays of 10 is (40, 10, 1), and a single item (1,).
+_Most = tuple[float, ...]
+_ITEM: _Most = (1.0,)
+#: How often each block may be looked at again for a larger unit: a model without loops and with
+#: its blocks in any order settles in far fewer.
+_LOOKS = 50
+
+
+def _made_of(item: Component, comes: _Most, model: Model, values: Mapping[str, Any]) -> _Most:
+    """What leaves ``item`` when ``comes`` is what reaches it."""
+    if item.type == "unbatch":
+        return comes[1:] or _ITEM
+    sizes: Iterable[object] = ()
+    if item.type == "batch":
+        sizes = (item.settings.get("size"),)
+    parts = item.settings.get("parts") if item.type == "assemble" else None
+    if isinstance(parts, Mapping):
+        sizes = parts.values()
+    size = sum(ran_value(each, model, values, 1.0) for each in sizes)
+    return (size * comes[0], *comes) if size else comes
+
+
+def _reaching(model: Model, values: Mapping[str, ParameterValue]) -> dict[str, _Most] | None:
+    """The most items in a unit that reaches each block; ``None`` where that is not found, as
+    where a loop puts batches into batches again and again (#1061)."""
+    blocks = {item.id: item for item in model.components}
+    after: dict[str, list[str]] = {ident: [] for ident in blocks}
+    for link in model.connections:
+        after[link.origin.component].append(link.destination.component)
+    found: dict[str, _Most] = dict.fromkeys(blocks, _ITEM)
+    joining = [item.id for item in model.components if item.type in ("batch", "assemble")]
+    left, looks = deque(joining), _LOOKS * len(blocks)
+    while left:  # bound: ``looks``
+        looks -= 1
+        ident = left.popleft()
+        leaves = _made_of(blocks[ident], found[ident], model, values)
+        if looks < 0 or len(leaves) > len(joining) + 1:
+            return None
+        for target in after[ident]:
+            known = found[target]
+            most = tuple(map(max, zip_longest(known, leaves, fillvalue=0.0)))
+            if most != known:
+                found[target] = most
+                left.append(target)
+    return found
+
+
 def _held_on_purpose(metrics: Metrics, model: Model, values: Mapping[str, ParameterValue]) -> float:
     """The items that a line which keeps up may hold: in service on average, each server's
-    rounded up, and those that wait for their batch to be full."""
-    serving = (
-        math.ceil(_units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0))
+    rounded up, and those that wait for their batch to be full, each unit counted by the items
+    in it (#1061). Infinite where that cannot be told."""
+    reaching = _reaching(model, values)
+    if reaching is None:
+        return math.inf
+    busy = {
+        server: _units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0)
         for server in _servers(model)
-    )
+    }
+    serving = (math.ceil(units) * reaching[server][0] for server, units in busy.items() if units)
     batches = (
-        ran_value(item.settings.get("size"), model, values, 0.0)
+        _made_of(item, reaching[item.id], model, values)[0]
         for item in model.components
         if item.type == "batch"
     )

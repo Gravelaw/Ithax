@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import math
 from array import array
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, NamedTuple, TypeAlias
@@ -57,10 +57,13 @@ from ithax.model.catalogue import (
     MODEL_METRICS,
     PROCESS_TYPES,
     MeasureKind,
+    SettingKind,
+    SettingSpec,
     component_metrics,
 )
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_for
+from ithax.model.units import Dimension
 
 __all__ = [
     "ROUNDING",
@@ -194,9 +197,61 @@ class TimeSeries:
         return Samples(metrics, np.array(self._times), values.T)
 
 
-def zero_time_issue(at: float, scenario: str, replication: int) -> Issue:
+#: The times that a block waits for again and again, beside its distributions of times.
+_REPEATED = ("period", "review_period", "shift", "timeout", "age")
+
+
+def _too_short(settings: Mapping[str, Any], specs: Iterable[SettingSpec], step: float) -> str:
+    """The first of a block's repeated times that is above 0 and at most ``step``, as its
+    settings name it (``arrival_rate.period``), or nothing."""
+    for spec in specs:
+        value = settings.get(spec.name)
+        if value is None:
+            continue
+        longest = 0.0
+        if spec.kind is SettingKind.DISTRIBUTION and spec.dimension is Dimension.TIME:
+            times = (value[name] for name in value if name not in ("dist", "shape", "values"))
+            longest = max((*times, *value.get("values", ())))
+        elif spec.name in _REPEATED and isinstance(value, int | float):
+            longest = value
+        elif spec.fields and isinstance(value, Mapping):
+            inner = _too_short(value, spec.fields, step)
+            if inner:
+                return f"{spec.name}.{inner}"
+        if 0.0 < longest <= step:
+            return spec.name
+    return ""
+
+
+def _shortest_time(components: Sequence[Mapping[str, Any]], end: float) -> tuple[str, str] | None:
+    """The first block with a repeated time that the clock of a run to ``end`` cannot tell from
+    nothing, and the setting that gives it (#1057)."""
+    for component in components:
+        specs = PROCESS_TYPES[component["type"]].settings
+        setting = _too_short(component["settings"], specs, math.ulp(end))
+        if setting:
+            return component["id"], setting
+    return None
+
+
+def zero_time_issue(
+    at: float, scenario: str, replication: int, short: tuple[str, str] | None = None
+) -> Issue:
     """E196 (#74): more than ``INSTANT_STEP_LIMIT`` events and moves happened at the
-    instant ``at`` without time passing, so items circle blocks that take no time."""
+    instant ``at`` without time passing, so items circle blocks that take no time, or the
+    block and setting of ``short`` give a time too short for the clock (#1057)."""
+    why = "so items circle blocks that take no time"
+    hint = (
+        "Give a block on the loop a time above zero (a service, delay or lead time), or "
+        "route the items out of the loop."
+    )
+    if short is not None:  # which of the two it is cannot be told from the steps
+        named = f"the '{short[1]}' of '{short[0]}'"
+        why += (
+            ", or a block waits again and again for a time too short for the clock of this "
+            f"run: {named} is"
+        )
+        hint = f"Make {named} longer. {hint}"
     return Issue(
         code="E196",
         component=None,
@@ -204,12 +259,9 @@ def zero_time_issue(at: float, scenario: str, replication: int) -> Issue:
         message=(
             f"The run was stopped: more than {INSTANT_STEP_LIMIT:,} events happened at "
             f"{at:g} s of replication {replication + 1} of scenario '{scenario}' without "
-            "time passing, so items circle blocks that take no time."
+            f"time passing, {why}."
         ),
-        hint=(
-            "Give a block on the loop a time above zero (a service, delay or lead time), or "
-            "route the items out of the loop."
-        ),
+        hint=hint,
     )
 
 
@@ -223,7 +275,7 @@ def run_replication(
     experiment = engine_input["experiment"]
     window = Window(warmup=float(experiment["warmup"]), end=float(experiment["length"]))
     env = simpy.Environment()
-    counter = InstantCounter(env)
+    counter = InstantCounter(env, window.end)
     context = Context(
         env=env,
         window=window,
@@ -260,9 +312,9 @@ def run_replication(
         except Stopped:  # items circling blocks that take no time; see ``Transfers``
             return None
         except ZeroTimeLoop as loop:
-            raise RunIssue(
-                zero_time_issue(loop.at, engine_input["scenarios"][scenario]["id"], replication)
-            ) from None
+            chosen = engine_input["scenarios"][scenario]
+            short = _shortest_time(chosen["components"], window.end)
+            raise RunIssue(zero_time_issue(loop.at, chosen["id"], replication, short)) from None
     while series.next_time < window.end:
         if stopped():
             return None
