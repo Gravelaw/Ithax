@@ -7,7 +7,7 @@ reads it with ``service_state`` (a FastAPI dependency: ``Depends(service_state)`
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from starlette.requests import HTTPConnection
 
@@ -19,6 +19,7 @@ from ithax.service.events import ProjectEvents
 from ithax.service.hardware import Hardware, TierName
 from ithax.service.lifetime import Lifetime
 from ithax.service.model_store import ModelStore
+from ithax.service.page_codes import PageCodes
 from ithax.service.projects_store import ProjectRegistry
 from ithax.service.run_service import RunService
 from ithax.service.settings_store import SettingsStore
@@ -30,7 +31,7 @@ __all__ = ["ServiceState", "service_state"]
 class ServiceState:
     """The configuration, lifetime, hardware and active tier, the installed adapters,
     the project registry, the projects' models, the project events, the runs, the
-    imported data and the settings file of one service."""
+    imported data, the settings file and the pages' codes of one service."""
 
     config: ServiceConfig
     lifetime: Lifetime
@@ -45,6 +46,7 @@ class ServiceState:
     runs: RunService
     data: DataStore
     settings: SettingsStore
+    page_codes: PageCodes = field(default_factory=PageCodes)
 
 
 def service_state(connection: HTTPConnection) -> ServiceState:

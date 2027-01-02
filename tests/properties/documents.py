@@ -89,7 +89,7 @@ from ithax.service.recent_findings import RecentFindings
 from ithax.service.run_service import RunService, _is_chain
 from ithax.service.run_table import LAYOUT, TABLE_LIMITS, UnreadableTable, read_run_table
 from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
-from ithax.service_protocol import SERVICE_FILE, ServiceInfo, read_service_file
+from ithax.service_protocol import SERVICE_FILE, ServiceInfo, page_code, read_service_file
 from ithax.templates.package import key_measure, load_package
 from properties import hostile_files
 from properties.hostile_files import Packing
@@ -894,6 +894,14 @@ class _Response(io.BytesIO):
     status = 200
 
 
+def _services_word(raw: bytes) -> bool:
+    """The body of the service's answer to the launcher: a page's code."""
+    info = ServiceInfo(port=8765, token=TOKEN, pid=1, started="")
+    answer = b"HTTP/1.1 200 OK\r\n\r\n" + raw
+    with mock.patch("ithax.service_protocol._exchange", lambda *_asked: answer):
+        return page_code(info) is not None
+
+
 HOST_CORES = 4
 
 
@@ -1238,6 +1246,9 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "service's answer": DocumentKind(
         _services_answer, _always({"version": "0"}), ("ithax.mcp.client:ServiceClient._send",)
+    ),
+    "service's answer to the launcher": DocumentKind(
+        _services_word, _always({"code": "c"}), ("ithax.service_protocol:_ask",)
     ),
     "run's child's report": DocumentKind(_report, _reports, ("ithax.runs.reports:decode",)),
     "remote host's check": DocumentKind(

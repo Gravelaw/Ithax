@@ -96,6 +96,20 @@ export interface FileColumns {
 }
 
 /**
+ * The body of `POST /v1/page-codes`, and of the request that gives the code back.
+ */
+export interface PageCode {
+  code: string;
+}
+
+/**
+ * The body of `POST /v1/page-codes/take`.
+ */
+export interface PageToken {
+  token: string;
+}
+
+/**
  * A project as `GET /v1/projects` lists it (`ProjectRegistry.view`): its record's fields, each
  * `null` when the project cannot be read (`available` `false`), the interface's notes, each
  * `null` when unknown (issue 97), and when its model was last saved, `edited` (issue 265), and
@@ -143,6 +157,8 @@ export interface SystemInfo {
 export interface Responses {
   "POST /v1/calculators/columns": FileColumns;
   "POST /v1/calculators/{kind}": Calculated;
+  "POST /v1/page-codes": PageCode;
+  "POST /v1/page-codes/take": PageToken;
   "GET /v1/projects": ProjectEntry[];
   "POST /v1/settings/remote/check": RemoteCheck;
   "GET /v1/system": SystemInfo;

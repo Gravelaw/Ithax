@@ -11,7 +11,8 @@ WebSocket upgrade it checks, in this order:
 3. for HTTP, ``Authorization: Bearer <token>`` carries the service's token, else 401 with
    E182 and ``WWW-Authenticate: Bearer``; a ``GET`` or ``HEAD`` under ``/v1/ui/``, the
    interface's own files, needs none (AKS-119), since a browser loads the page before the
-   page can send the token;
+   page can send the token; nor does ``POST /v1/page-codes/take``, whose body holds a
+   one-time code (#832);
 4. for HTTP, an ``X-Client`` header, when present, is ``ui``, ``mcp`` or ``script``, else
    400 with E184 (review of PR #34: no route may see another value).
 
@@ -69,6 +70,14 @@ _LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 #: The path prefix of the interface's files, which need no token (spec 3 "Token").
 INTERFACE_PREFIX = "/v1/ui/"
+#: Where a page gives its one-time code back for the token (``ithax.service.pages``).
+TAKE_CODE = ("POST", "/v1/page-codes/take")
+
+
+def _needs_no_token(method: str, path: str) -> bool:
+    return (method, path) == TAKE_CODE or (
+        method in ("GET", "HEAD") and path.startswith(INTERFACE_PREFIX)
+    )
 
 
 def host_allowed(host: str | None, port: int) -> bool:
@@ -156,10 +165,7 @@ class Hardening:
             with self.lifetime.hold():
                 await self.app(scope, receive, send)
             return
-        interface_file = scope["method"] in ("GET", "HEAD") and str(scope["path"]).startswith(
-            INTERFACE_PREFIX
-        )
-        if not interface_file and not token_matches(
+        if not _needs_no_token(scope["method"], scope["path"]) and not token_matches(
             bearer_token(headers.get("authorization")), self.token
         ):
             response = error_response(

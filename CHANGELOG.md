@@ -172,6 +172,8 @@ Python package (owner decision F7, 2026-11-13).
 - A disk that fills during a run no longer leaves the run "running" for good: the run goes on if only
   its progress could not be written, and otherwise fails and says that a disk is full. Run on a
   full disk, or in a project that can only be read, says so and leaves nothing behind (#812).
+- On a shared computer, another user can no longer read the access token from the browser's command
+  line: the address Ithax opens holds a code that counts once (#832).
 - An undo no longer erases a change that another program made to a project's model file, such as an
   editor or a `git pull`. The change is taken in as a new revision, and the canvas shows it for
   review (#811).

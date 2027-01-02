@@ -28,16 +28,20 @@ folder": equal canonical paths, or, when both exist, ``os.path.samefile``.
 
 from __future__ import annotations
 
+import http.client
+import io
 import os
+import re
+import socket
 import sys
-import urllib.error
-import urllib.request
+import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from typing import cast
 
 from ithax.files import atomic_write, remove
-from ithax.strict_json import is_whole, json_text, read_json_file
+from ithax.strict_json import is_whole, json_text, read_json, read_json_file
 
 __all__ = [
     "APP_FOLDER",
@@ -53,6 +57,7 @@ __all__ = [
     "default_config_dir",
     "default_data_dir",
     "fully_qualified",
+    "page_code",
     "probe",
     "read_service_file",
     "remove_service_file",
@@ -92,6 +97,10 @@ def same_folder(first: Path, second: Path) -> bool:
         return False
 
 
+#: Spec 3 "Local only".
+LOCAL_ADDRESS = "127.0.0.1"
+
+
 #: Spec 3 "Discovery".
 SERVICE_FILE = "service.json"
 
@@ -101,6 +110,12 @@ PROBE_TIMEOUT_S = 2.0
 
 
 _MODE = 0o600
+#: A page's code is put in an address.
+_CODE = re.compile(r"[A-Za-z0-9_-]+")
+#: A token that one header line can hold.
+_HEADER = re.compile(r"[!-~]+")
+#: The most that an answer to ``_ask`` may hold: each is a few hundred bytes.
+_MAX_ANSWER = 2**16
 
 
 @dataclass(frozen=True)
@@ -148,25 +163,65 @@ def remove_service_file(config_dir: Path, info: ServiceInfo) -> bool:
     return True
 
 
-def probe(info: ServiceInfo, timeout_s: float = PROBE_TIMEOUT_S) -> bool:
-    """Whether a service answers ``GET /v1/system`` with 200 at ``info``'s port and token
-    within ``timeout_s`` seconds. The request goes to ``127.0.0.1`` without any proxy."""
-    if not 0 < info.port < 65536:
-        return False
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{info.port}/v1/system",
-        headers={"Authorization": f"Bearer {info.token}"},
+class _Received:
+    """A whole answer as ``http.client`` reads one: from a socket's file."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    def makefile(self, _mode: str) -> io.BytesIO:
+        return io.BytesIO(self._data)
+
+
+def _exchange(port: int, request: bytes, timeout_s: float) -> bytes:
+    """What ``port`` answers to ``request`` until it closes the connection: at most
+    ``_MAX_ANSWER`` bytes, all of it within ``timeout_s`` seconds, however slowly they come;
+    ``OSError`` past either."""
+    deadline = time.monotonic() + timeout_s
+    data = b""
+    with socket.create_connection((LOCAL_ADDRESS, port), timeout=timeout_s) as link:
+        link.sendall(request)
+        while len(data) <= _MAX_ANSWER and (left := deadline - time.monotonic()) > 0:
+            link.settimeout(left)
+            piece = link.recv(_MAX_ANSWER)
+            if not piece:
+                return data
+            data += piece
+    raise OSError("the answer is too long, or comes too slowly")
+
+
+def _ask(
+    info: ServiceInfo, method: str, path: str, timeout_s: float = PROBE_TIMEOUT_S
+) -> object | None:
+    """The body of a 200 answer to ``method path`` at ``info``'s port and token within
+    ``timeout_s`` seconds, else ``None`` (``_exchange``). The request goes to ``127.0.0.1``
+    without any proxy. What holds the port may be another program, when the file is a stale one."""
+    if not 0 < info.port < 65536 or not _HEADER.fullmatch(info.token):
+        return None
+    request = (
+        f"{method} {path} HTTP/1.1\r\nHost: {LOCAL_ADDRESS}:{info.port}\r\n"
+        f"Authorization: Bearer {info.token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(request, timeout=timeout_s) as response:
-            return bool(response.status == 200)
-    except (urllib.error.URLError, OSError, ValueError):
-        return False
+        received = _Received(_exchange(info.port, request.encode("ascii"), timeout_s))
+        response = http.client.HTTPResponse(cast(socket.socket, received), method=method)
+        response.begin()
+        return read_json(response.read()) if response.status == 200 else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
 
 
-#: Spec 3 "Local only".
-LOCAL_ADDRESS = "127.0.0.1"
+def probe(info: ServiceInfo, timeout_s: float = PROBE_TIMEOUT_S) -> bool:
+    """Whether a service answers ``GET /v1/system`` with 200 and a JSON body (``_ask``)."""
+    return _ask(info, "GET", "/v1/system", timeout_s) is not None
+
+
+def page_code(info: ServiceInfo) -> str | None:
+    """A one-time code for the address of a page (``POST /v1/page-codes``; #832), or ``None``
+    from a service that gives none."""
+    body = _ask(info, "POST", "/v1/page-codes")
+    code = body.get("code") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and _CODE.fullmatch(code) else None
 
 
 #: The lock a running service holds in its configuration folder (AKS-110); the launcher

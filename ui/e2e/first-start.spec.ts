@@ -42,6 +42,20 @@ test("the notice is shown once and remembered by the service", async ({
   expect(outside).toEqual([]);
 });
 
+test("a page opened with a one-time code works, and after a reload", async ({ page, service }) => {
+  const { body } = await service.api("POST", "/v1/page-codes");
+  const address = `${service.origin}/v1/ui/#code=${(body as { code: string }).code}`;
+  await page.goto(address);
+  await expect(page.getByRole("dialog", { name: "Welcome" })).toBeVisible();
+  expect(page.url()).toBe(`${service.origin}/v1/ui/`);
+  await page.reload();
+  await expect(page.getByRole("dialog", { name: "Welcome" })).toBeVisible();
+
+  const second = await page.context().newPage();
+  await second.goto(address);
+  await expect(second.getByRole("alert")).toContainText("its address was used before");
+});
+
 test("the page without the token asks for the launcher", async ({ page, service }) => {
   await page.goto(`${service.origin}/v1/ui/`);
   await expect(page.getByRole("alert")).toContainText("python -m ithax.launcher");

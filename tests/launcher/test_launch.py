@@ -7,6 +7,7 @@ or prints the interface's address with the token in its fragment.
 
 import io
 import os
+import shlex
 import signal
 import socket
 import subprocess
@@ -166,9 +167,55 @@ def test_the_launcher_opens_the_browser_without_printing_the_token(
 
     run = Run(folders, opener)
     assert run.status == 0
-    assert opened == [interface_url(info)]
-    assert info.token not in run.out.getvalue()
+    page = f"http://127.0.0.1:{info.port}/v1/ui/#code="
+    assert [address[: len(page)] for address in opened] == [page]
+    assert info.token not in run.out.getvalue() + opened[0]
+    assert "--print-url" in run.out.getvalue()  # the way in for a page that is refused
     assert f"http://127.0.0.1:{info.port}/v1/ui/" in run.out.getvalue()
+
+
+def test_the_browser_s_command_line_holds_a_code_and_never_the_token(
+    started: tuple[Run, ServiceInfo], folders: list[str], tmp_path: Path
+) -> None:
+    """Acceptance row (#832): every user of the computer can read the arguments that a program
+    was started with, so the token is in none of them. The browser is a program that writes
+    down its own; what it was given opens the page once."""
+    _, info = started
+    script, seen = tmp_path / "browser.py", tmp_path / "seen"
+    script.write_text(
+        "import pathlib, sys\n"
+        f"pathlib.Path({str(seen)!r}).write_text('\\n'.join(sys.orig_argv), 'utf-8')\n",
+        encoding="utf-8",
+    )
+    browser = f"{shlex.quote(Path(sys.executable).as_posix())} {shlex.quote(script.as_posix())} %s"
+    done = subprocess.run(
+        [sys.executable, "-m", "ithax.launcher", *folders],
+        env={**os.environ, "BROWSER": browser},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    arguments = seen.read_text(encoding="utf-8")
+    assert info.token not in arguments + done.stdout + done.stderr
+    address, _, code = arguments.splitlines()[-1].partition("#code=")
+    assert address == f"http://127.0.0.1:{info.port}/v1/ui/"
+    origin = f"http://127.0.0.1:{info.port}"
+    with httpx2.Client(base_url=origin, trust_env=False, timeout=5) as page:
+        answers = [page.post("/v1/page-codes/take", json={"code": code}) for _ in range(2)]
+    assert [answer.status_code for answer in answers] == [200, 401]
+    assert answers[0].json() == {"token": info.token}
+
+
+def test_a_service_that_gives_no_code_opens_no_browser(
+    started: tuple[Run, ServiceInfo], folders: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, info = started
+    monkeypatch.setattr(launcher, "page_code", lambda _info: None)
+    opened: list[str] = []
+    run = Run(folders, opened.append)
+    assert (run.status, opened) == (0, [])
+    assert interface_url(info) in run.out.getvalue()
 
 
 def test_without_a_browser_the_launcher_prints_the_whole_address(
