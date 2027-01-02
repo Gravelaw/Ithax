@@ -27,6 +27,7 @@ from fastapi import Path as PathParameter
 from ithax.engines.adapter import EngineAdapter
 from ithax.model.catalogue import BlockType, SettingKind, SettingSpec
 from ithax.model.domain import Domain, component_types, domains
+from ithax.model.item_expressions import CONDITION_HELP, ITEM_HELP
 from ithax.model.schema import published_schema
 from ithax.model.sd_expressions import HELP
 from ithax.model.units import Quantity
@@ -98,9 +99,8 @@ def describe_component(
     type_name: str, block: BlockType, engine: str, domain: str
 ) -> dict[str, Any]:
     """One component type as ``GET /v1/schema/components/{type}`` returns it. A type with an
-    expression setting also says how one is written (``expression``, #807)."""
-    written = any(spec.kind is SettingKind.EXPRESSION for spec in block.settings)
-    help_text = {"expression": {name: _json_value(part) for name, part in HELP.items()}}
+    expression setting also says how one is written (``expression``, ``item_expression``,
+    ``condition``; #807, #1168)."""
     return {
         "type": type_name,
         "domain": domain,
@@ -118,7 +118,25 @@ def describe_component(
         "metrics_if": dict(block.metrics_if),
         # The measures also reported for each of the component's item types (#1164).
         "metrics_by_type": list(block.metrics_by_type),
-        **(help_text if written else {}),
+        **_written(block),
+    }
+
+
+#: How each kind of text is written (#807, #1168), by the kind, which is also its key.
+_WRITTEN = {
+    SettingKind.EXPRESSION: HELP,
+    SettingKind.ITEM_EXPRESSION: ITEM_HELP,
+    SettingKind.CONDITION: CONDITION_HELP,
+}
+
+
+def _written(block: BlockType) -> dict[str, Any]:
+    kinds = {spec.kind for spec in block.settings}
+    kinds |= {spec.values.kind for spec in block.settings if spec.values is not None}
+    return {
+        kind.value: {name: _json_value(part) for name, part in help_text.items()}
+        for kind, help_text in _WRITTEN.items()
+        if kind in kinds
     }
 
 

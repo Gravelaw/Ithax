@@ -458,8 +458,8 @@ E121 /components/2/params/matches/back
   service: The 'matches' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').
   screen:  back has a match, and is not a route of split. Remove the match, or add the route.
 W501 /components/2/params/attribute
-  service: No source gives the attribute 'size' that the 'attribute' of 'split' names, so every item reads it as 0.
-  screen:  No source gives the attribute size that split looks at, so every item counts as 0. Add it to a source's Attributes, or correct its spelling.
+  service: No block gives the attribute 'size' that the 'attribute' of 'split' names, so every item reads it as 0.
+  screen:  No block gives the attribute size that split looks at, so every item counts as 0. Add it to a source's Attributes or to an assign block, or correct its spelling.
 W208 /components/6/params/stop_at_failed
   service: The 'stop_at_failed' of failure 'jams' is 3, but a failure without 'per_unit' takes down one at a time, so 'till' never stops.
   screen:  jams never stops its block: it waits for more failed units than can fail at once. Lower how many units must have failed, or turn on Per unit.
@@ -671,8 +671,8 @@ E123 /tables/cost/values/north/city
   service: In table 'cost' at 'city', 'four' is text, but a plain number with no unit is expected.
   screen:  Number of cost for north, city takes a plain number with no unit, not four.
 W501 /components/1/params/types/attribute
-  service: No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.
-  screen:  No source gives the attribute product that till looks at, so every item counts as 0. Add it to a source's Attributes, or correct its spelling.
+  service: No block gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.
+  screen:  No block gives the attribute product that till looks at, so every item counts as 0. Add it to a source's Attributes or to an assign block, or correct its spelling.
 E123 /components/1/params/types/each
   service: The 'types' of 'till' have no entry in 'each'; they need at least one type.
   screen:  till tells item types apart, and has none yet. Add a type, or remove the item types.
@@ -709,3 +709,27 @@ E121 /components/1/params/types/each/bread/setup_after/bread
 E121 /components/1/params/types/each/bread/setup_after/pie
   service: The 'setup_after' of the item type 'bread' of 'till' has a key 'pie', which is not one of its item types.
   screen:  The type bread of till has a set-up time after pie, which is not one of its types. Add the type pie, or remove the time.
+E404 /components/2/params/conditions/pay
+  service: In the condition of 'pay' in the 'conditions' setting of 'split', the condition 'size >' does not parse at character 7: expected a number, a name or '(' but found the end of the comparison.
+  screen:  Condition of pay in split cannot be read as a condition, from character 7. Compare two values, such as size > 10, and join more with and, or.
+E122 /components/2/params/conditions/pay
+  service: The 'conditions' of 'split' has no entry for 'pay', which is one of its 'routes'.
+  screen:  Give condition of pay in split a value.
+E404 /components/1/params/service_factor
+  service: In the 'service_factor' setting of 'till', the expression '1 / size +' does not parse at character 11: expected a number, a name or '(' but found the end of the text.
+  screen:  Service factor of till cannot be read as a formula, from character 11. Use numbers, names and + - * / ^ with brackets, such as size * 2.
+E123 /components/1/params/set
+  service: The 'set' of 'till' has no entry; it needs at least one attribute.
+  screen:  till calculates nothing yet. Add an attribute to it.
+E404 /components/1/params/set/area
+  service: In the value of 'area' in the 'set' setting of 'till', the expression 'time * 2' does not parse at character 1: 'time' has no meaning for an item.
+  screen:  Value of area in set of till cannot be read as a formula, from character 1. Use numbers, names and + - * / ^ with brackets, such as size * 2.
+E121 /components/2/params/conditions/back
+  service: The 'conditions' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').
+  screen:  back has a condition, and is not a route of split. Remove the condition, or add the route.
+W501 /components/2/params/conditions/pay
+  service: No block gives the attribute 'size' that the 'conditions' of 'split' name, so every item reads it as 0.
+  screen:  No block gives the attribute size that split looks at, so every item counts as 0. Add it to a source's Attributes or to an assign block, or correct its spelling.
+W501 /components/2/params/conditions/back
+  service: No block gives the attribute 'size' that the 'conditions' of 'split' name, so every item reads it as 0.
+  screen:  No block gives the attribute size that split looks at, so every item counts as 0. Add it to a source's Attributes or to an assign block, or correct its spelling.

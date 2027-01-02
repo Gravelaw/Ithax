@@ -76,6 +76,9 @@ class SettingKind(Enum):
     OBJECT = "object"  # an object with fixed `fields`, or keyed by another setting
     BOOLEAN = "boolean"  # true or false (a failure's `per_unit`, #357)
     EXPRESSION = "expression"  # a system dynamics expression, written as text (spec 5; #438)
+    # An expression on the item, and a condition (spec 2 "Item expressions"; #1168).
+    ITEM_EXPRESSION = "item_expression"
+    CONDITION = "condition"
 
 
 @dataclass(frozen=True)
@@ -329,6 +332,13 @@ _PRIORITY = SettingSpec(
     required_when=("discipline", "priority"),
     since="16",
 )
+
+
+def _item_expression(name: str) -> SettingSpec:
+    """An optional expression on the item (spec 2 "Item expressions"; #1168)."""
+    return SettingSpec(name, SettingKind.ITEM_EXPRESSION, False, since="23")
+
+
 # Each item's attributes, by name: a distribution of plain numbers each (#358).
 _ATTRIBUTES = SettingSpec(
     "attributes",
@@ -485,6 +495,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _LEARNING_RATE,
                     _WAIT_TARGET,
                     _SERVER_TYPES,
+                    _item_expression("service_factor"),
                 ),
                 metrics=_SERVER_METRICS,
                 metrics_if=_SERVER_METRICS_IF,
@@ -494,7 +505,8 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     "service time; with learning_rate, each doubling of the services started "
                     "multiplies the service time by that rate; with types, each type of item, "
                     "told by an attribute, has its own service time, and a unit is set up when "
-                    "it goes from one type to another."
+                    "it goes from one type to another; with service_factor, an expression on "
+                    "the item multiplies its service time."
                 ),
             ),
             BlockType(
@@ -502,11 +514,32 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 inputs=("in",),
                 outputs=("out",),
                 outputs_from=None,
-                settings=(_distribution("time"),),
+                settings=(_distribution("time"), _item_expression("time_factor")),
                 metrics=(),
                 description=(
-                    "Holds each item for the sampled time, with no queue and no capacity limit."
+                    "Holds each item for the sampled time, with no queue and no capacity limit; "
+                    "with time_factor, an expression on the item multiplies the time."
                 ),
+            ),
+            BlockType(
+                "assign",
+                inputs=("in",),
+                outputs=("out",),
+                outputs_from=None,
+                settings=(
+                    SettingSpec(
+                        "set",
+                        SettingKind.OBJECT,
+                        True,
+                        values=SettingSpec("value", SettingKind.ITEM_EXPRESSION, True),
+                    ),
+                ),
+                metrics=(),
+                description=(
+                    "Gives each item attributes, each calculated from its other attributes and the "
+                    "parameters, in the order written, and passes it on at once."
+                ),
+                since="23",
             ),
             BlockType(
                 "branch",
@@ -516,7 +549,9 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 settings=(
                     SettingSpec("routes", SettingKind.IDENTIFIER, True, many=True, min_items=1),
                     _word(
-                        "rule", ("probability", "least_busy", "shortest_queue", "attribute"), None
+                        "rule",
+                        ("probability", "least_busy", "shortest_queue", "attribute", "condition"),
+                        None,
                     ),
                     SettingSpec(
                         "weights",
@@ -544,12 +579,24 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                         required_when=("rule", "attribute"),
                         since="16",
                     ),
+                    # `condition` (#1168): an item takes the first route whose condition
+                    # holds, in the order of `routes`, else the last route.
+                    SettingSpec(
+                        "conditions",
+                        SettingKind.OBJECT,
+                        False,
+                        keyed_by="routes",
+                        values=SettingSpec("condition", SettingKind.CONDITION, True),
+                        required_when=("rule", "condition"),
+                        since="23",
+                    ),
                 ),
                 metrics=(),
                 description=(
                     "Sends each item down one of its routes: by probability, to the least busy "
                     "next block (items waiting or in service for each unit), to the shortest "
-                    "queue (items waiting only), or by an attribute of the item."
+                    "queue (items waiting only), by an attribute of the item, or by conditions on "
+                    "its attributes."
                 ),
             ),
             BlockType(

@@ -27,7 +27,13 @@ from ithax.model.sd_expressions import Expr, SyntaxProblem, find_loop, parse
 from ithax.model.units import Quantity
 from ithax.model.validation._common import _issue, _quote
 
-__all__ = ["EXPRESSION_SETTINGS", "expressions_of", "system_dynamics_issues"]
+__all__ = [
+    "EXPRESSION_SETTINGS",
+    "beyond_floats",
+    "expressions_of",
+    "parameter_issues",
+    "system_dynamics_issues",
+]
 
 #: The setting that holds each type's expression.
 EXPRESSION_SETTINGS: Mapping[str, str] = {
@@ -59,7 +65,7 @@ def system_dynamics_issues(model: Model) -> list[Issue]:
         if ref.how == "expression":
             named.setdefault(model.components[int(ref.path[1])].id, []).append(ref)
     issues: list[Issue] = []
-    beyond = _beyond_floats(model)
+    beyond = beyond_floats(model)
     for component_id in trees:
         index, component = places[component_id]
         refs = named.get(component_id, [])
@@ -96,7 +102,7 @@ def _name_issues(
     beyond: Mapping[str, str],
 ) -> list[Issue]:
     """``component``'s E403, E150, E152 and E123. ``known`` (the components' ids) and ``beyond``
-    (``_beyond_floats``) are the model's, made once for all its components (#566)."""
+    (``beyond_floats``) are the model's, made once for all its components (#566)."""
     setting = EXPRESSION_SETTINGS[component.type]
     at = ("components", index, "params", setting)
     where = f"The '{setting}' of {_quote(component.id)}"
@@ -113,34 +119,46 @@ def _name_issues(
         if name not in known
     ]
     for name in (ref.target for ref in refs if ref.kind == "parameter"):
-        parameter = model.parameters.get(name)
-        if parameter is None:
-            issues.append(
-                _issue(
-                    "E150",
-                    at,
-                    f"{where} refers to the parameter {_quote(name)}, which is not in "
-                    "'parameters'.",
-                    f"Add a parameter {_quote(name)} to 'parameters', or correct the name.",
-                    component.id,
-                )
-            )
-        elif parameter.type == "quantity":
-            issues.append(
-                _issue(
-                    "E152",
-                    at,
-                    f"{where} refers to the parameter {_quote(name)}, whose 'type' is "
-                    "'quantity'; an expression takes plain numbers, so the parameter's 'type' "
-                    "must be 'integer' or 'number'.",
-                    f"Change the 'type' of {_quote(name)} to 'number', written in the model's "
-                    "'time_unit'.",
-                    component.id,
-                )
-            )
-        elif name in beyond:
-            issues.append(_beyond_issue(at, where, name, beyond[name], component.id))
+        written = "'number', written in the model's 'time_unit'"
+        issues += parameter_issues(model, at, where, name, beyond, component.id, written)
     return issues
+
+
+def parameter_issues(
+    model: Model,
+    at: tuple[str | int, ...],
+    where: str,
+    name: str,
+    beyond: Mapping[str, str],
+    component: str,
+    written: str,
+) -> list[Issue]:
+    """E150, E152 and E123 for the parameter ``name`` that the expression at ``at`` uses;
+    ``written`` is what its 'type' becomes where it is a quantity."""
+    parameter = model.parameters.get(name)
+    if parameter is None:
+        return [
+            _issue(
+                "E150",
+                at,
+                f"{where} refers to the parameter {_quote(name)}, which is not in 'parameters'.",
+                f"Add a parameter {_quote(name)} to 'parameters', or correct the name.",
+                component,
+            )
+        ]
+    if parameter.type == "quantity":
+        return [
+            _issue(
+                "E152",
+                at,
+                f"{where} refers to the parameter {_quote(name)}, whose 'type' is "
+                "'quantity'; an expression takes plain numbers, so the parameter's 'type' "
+                "must be 'integer' or 'number'.",
+                f"Change the 'type' of {_quote(name)} to {written}.",
+                component,
+            )
+        ]
+    return [_beyond_issue(at, where, name, beyond[name], component)] if name in beyond else []
 
 
 def _beyond_issue(
@@ -157,7 +175,7 @@ def _beyond_issue(
     )
 
 
-def _beyond_floats(model: Model) -> dict[str, str]:
+def beyond_floats(model: Model) -> dict[str, str]:
     """The parameters whose value, or a scenario's value for them, no float holds, each with
     the first place that gives one: the engine computes in floats (E123; review of PR #486;
     checked through ``ithax.model.exact``)."""

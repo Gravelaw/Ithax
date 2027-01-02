@@ -31,6 +31,7 @@
 
 import type { Edit, Model, Rename } from "../api/types";
 import { counted, plural } from "../components/counts";
+import { itemTexts, parametersOf, renamedIn } from "./itemExpression";
 import {
   changeParameters,
   components,
@@ -98,7 +99,23 @@ function isPlain(value: unknown): value is Plain {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Deep equality of JSON values; key order does not count, list order does. */
+/** The attributes that an `assign` block calculates, in order: each may use those before it, so
+ * there the order counts (spec 2 "Item expressions"; issue 1168). */
+function calculated(item: Plain): string[] {
+  return own(item, "type") === "assign" ? Object.keys(own(own(item, "params"), "set") ?? {}) : [];
+}
+
+/** Whether an `assign` block no longer calculates what it did, in the same order, before what was
+ * added to it. */
+function isReordered(before: Plain, after: Plain): boolean {
+  if (own(before, "type") !== "assign" || own(after, "type") !== "assign") return false;
+  // Without one on either side the whole of it is a change already.
+  if (![before, after].every((item) => isPlain(own(own(item, "params"), "set")))) return false;
+  const was = calculated(before);
+  return !sameValue(calculated(after).slice(0, was.length), was);
+}
+
+/** Deep equality of JSON values; key order does not count, save in `calculated`, list order does. */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -108,6 +125,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
   if (isPlain(a) && isPlain(b)) {
     const keys = Object.keys(a);
     if (keys.length !== Object.keys(b).length) return false;
+    if (!sameValue(calculated(a), calculated(b))) return false;
     return keys.every((key) => hasOwn(b, key) && sameValue(own(a, key), own(b, key)));
   }
   return false;
@@ -240,13 +258,15 @@ function renamedUses(
 ): Plain {
   const copy: Plain = {};
   for (const [name, value] of Object.entries(params)) {
-    const isExpression =
-      typeof value === "string" &&
-      settings.some((spec) => spec.name === name && spec.kind === "expression");
+    const spec = settings.find((one) => one.name === name);
+    const isExpression = typeof value === "string" && spec?.kind === "expression";
     setOwn(
       copy,
       name,
-      isExpression ? renamedExpression(value, from, to, true) : renamedValues(value, from, to),
+      isExpression
+        ? renamedExpression(value, from, to, true)
+        : (renamedIn(spec, value, [from, to], (held) => renamedValues(held, from, to)) ??
+            renamedValues(value, from, to)),
     );
   }
   return copy;
@@ -828,6 +848,8 @@ function parameterUses(model: Model, types: RenameTypes): Missing[] {
     const expressions = settings.filter(({ kind }) => kind === "expression");
     const texts = expressions.flatMap(({ name }) => own(params, name) ?? []);
     add(namedParameters(params), `block ${id}`);
+    for (const { text, kind } of itemTexts(settings, params))
+      add(parametersOf(text, kind), `block ${id}`);
     const uses = texts.flatMap((text) => (typeof text === "string" ? usesIn(text) : []));
     add(
       uses.flatMap((use) => (use.parameter ? [use.id] : [])),
@@ -1120,7 +1142,17 @@ export function fieldChanges(before: unknown, after: unknown, at: string[] = [])
       ...Object.keys(before),
       ...Object.keys(after).filter((key) => !hasOwn(before, key)),
     ];
-    return keys.flatMap((key) => fieldChanges(own(before, key), own(after, key), [...at, key]));
+    const found = keys.flatMap((key) =>
+      fieldChanges(own(before, key), own(after, key), [...at, key]),
+    );
+    if (!isReordered(before, after)) return found;
+    // Given whole: an entry set or removed on its own would not put the order back.
+    const place = pointer([...at, "params", "set"]);
+    const set = (item: Plain) => own(own(item, "params"), "set");
+    return [
+      ...found.filter((one) => !one.path.startsWith(`${place}/`)),
+      { path: place, before: set(before), after: set(after) },
+    ];
   }
   return sameValue(before, after) ? [] : [{ path: pointer(at), before, after }];
 }

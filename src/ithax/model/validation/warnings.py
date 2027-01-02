@@ -19,6 +19,7 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
+from ithax.model.domain import component_types
 from ithax.model.exact import to_float
 from ithax.model.hours import OPENING_HOURS, schedules
 from ithax.model.issues import Issue
@@ -31,7 +32,7 @@ from ithax.model.model import (
     SettingValue,
 )
 from ithax.model.plan_numbers import used_parameters
-from ithax.model.references import model_references
+from ithax.model.references import item_texts, model_references
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation._common import (
     Expects,
@@ -941,7 +942,10 @@ def _service_mean(model: Model, server: Component, case: _Case) -> Fraction | No
     """A server's mean service time in the long run; ``None`` when it cannot be known. With a
     ``learning_rate`` below 1 it is 0, which the times fall towards however long the first
     (#781): such a server loads neither itself nor its pool, but what else loads the pool, or
-    a capacity of 0, still grows a queue (review of PR 869)."""
+    a capacity of 0, still grows a queue (review of PR 869). With a ``service_factor`` it is
+    counted as 0 too, the least it can be: it depends on the items (#1168)."""
+    if "service_factor" in server.settings:
+        return Fraction(0)
     learns = _learns(model, server, case)
     if learns is not False:
         return None if learns is None else Fraction(0)
@@ -966,6 +970,8 @@ def _type_means(model: Model, server: Component, case: _Case) -> tuple[Fraction 
     set-ups come on top of it (#1164)."""
     service = server.settings["service"]
     assert isinstance(service, Distribution)
+    if "service_factor" in server.settings:  # it depends on the items (#1168)
+        return None, False
     means = [_mean(model, service, Dimension.TIME, case)]
     types = server.settings.get("types")
     each = types["each"] if isinstance(types, Mapping) else {}
@@ -1120,7 +1126,11 @@ def _load_issue(
     if capacity is None or mean is None or not _overloaded(rate * mean, capacity[0], case):
         return None
     name = _quote(component.id)
-    learnt = ", counted as 0 since it learns" if _learns(model, component, case) else ""
+    learnt = ""
+    if "service_factor" in settings:
+        learnt = ", counted as 0 since its items decide it"
+    elif _learns(model, component, case):
+        learnt = ", counted as 0 since it learns"
     return _issue(
         "W201",
         ("components", index),
@@ -1172,8 +1182,13 @@ def _pool_load_issue(
         return None
     name = _quote(pool.id)
     users = ", ".join(_quote(server.id) for server in servers)
-    learning = [_quote(server.id) for server in servers if _learns(model, server, case)]
-    learnt = f"; {', '.join(learning)} counted as 0 for learning" if learning else ""
+    scaled = [server for server in servers if "service_factor" in server.settings]
+    learning = [each for each in servers if each not in scaled and _learns(model, each, case)]
+    learnt = "".join(
+        f"; {', '.join(_quote(server.id) for server in counted)} counted as 0 {why}"
+        for counted, why in ((learning, "for learning"), (scaled, "as the items decide it"))
+        if counted
+    )
     return _issue(
         "W201",
         ("components", index),
@@ -1541,20 +1556,26 @@ def unknown_attribute_issues(model: Model) -> list[Issue]:
         if component.type == "source" and isinstance(component.settings.get("attributes"), Mapping)
         for name in component.settings["attributes"]  # type: ignore[union-attr]
     }
+    for component in model.components:
+        made = component.settings.get("set")
+        if component.type == "assign" and isinstance(made, Mapping):
+            given |= set(made)
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
         issues += [
             _issue(
                 "W501",
                 ("components", index, "params", *at),
-                f"No source gives the attribute {_quote(name)} that the '{at[0]}' of "
-                f"{_quote(component.id)} {'name' if at[0] == 'types' else 'names'}, so every "
+                f"No block gives the attribute {_quote(name)} that the '{at[0]}' of "
+                f"{_quote(component.id)} {verb}, so every "
                 "item reads it as 0.",
-                f"Add {_quote(name)} to a source's 'attributes', or correct its spelling.",
+                f"Add {_quote(name)} to a source's 'attributes' or an assign's 'set', or correct "
+                "its spelling.",
                 component.id,
             )
             for at, name in _attributes_read(component)
             if name not in given
+            for verb in ("name" if at[0] in ("types", "conditions") else "names",)
         ]
     return issues
 
@@ -1568,4 +1589,7 @@ def _attributes_read(component: Component) -> list[tuple[tuple[str, ...], str]]:
     types = component.settings.get("types")
     if isinstance(types, Mapping):
         read.append((("types", "attribute"), types["attribute"]))
+    for spec in component_types()[component.type][1].settings:
+        for path, attributes, _ in item_texts(spec, component.settings.get(spec.name)):
+            read += [((spec.name, *path), name) for name in attributes]
     return [(at, name) for at, name in read if isinstance(name, str)]

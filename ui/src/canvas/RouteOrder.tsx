@@ -16,6 +16,8 @@ const MEANINGS: Readonly<Record<string, string>> = {
     "When queues are equally short, an item takes the first of these routes. Only items that wait count, so an item can wait behind one that is served while another route is free.",
   attribute:
     "An item takes the first route whose number it matches, and the last route when it matches none.",
+  condition:
+    "An item takes the first route whose condition it meets, and the last route when it meets none.",
 };
 
 /** What the order of `component`'s routes means, or `null` when it means nothing. */

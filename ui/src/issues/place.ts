@@ -47,7 +47,7 @@ const SEARCH: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** The settings of a block that hold a value for each name that the user gave. */
-const KEYED: ReadonlySet<string> = new Set(["attributes", "initial", "matches"]);
+const KEYED: ReadonlySet<string> = new Set(["attributes", "initial", "matches", "set"]);
 
 /** The name that the model gives the entry of `list` at `index`, else its place in the list. */
 function nameIn(model: Model | null, list: string, index: string): string {
@@ -85,6 +85,7 @@ export function placeOf(
     if (rest[0] !== "params" || rest.length < 2) return rest[0] === "id" ? `id of ${id}` : id;
     const [, setting = "", key = ""] = rest;
     // A key of these is a name the user gave, which never begins the words.
+    if (rest.length === 3 && setting === "conditions") return `condition of ${key} in ${id}`;
     if (rest.length === 3 && setting === "weights") return `weight of ${key} in ${id}`;
     if (rest.length === 3 && KEYED.has(setting)) return `value of ${key} in ${setting} of ${id}`;
     if (rest.length === 2) {

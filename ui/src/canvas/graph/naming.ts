@@ -32,7 +32,7 @@ export function useNaming(isOn: boolean, model: Model, selected: readonly string
     /** Takes a press on an item while an expression has the focus; whether it did. */
     press: (event: MouseEvent): boolean => {
       named.current = false;
-      const field = document.activeElement?.closest(".expression");
+      const field = document.activeElement?.closest(".expression:not([data-item])");
       if (!isOn || !field || event.button !== 0) return false;
       const node = (event.target as Element).closest<HTMLElement>(".react-flow__node");
       const id = node?.dataset.id;

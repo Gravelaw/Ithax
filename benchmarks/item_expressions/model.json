@@ -1,0 +1,144 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Times and routes from an item's size, benchmark",
+    "description": "Spec 2 benchmark expressions on items (#1168): sheets arrive at random, 0.9 a minute, with a length uniform from 0 to 2 m and a width of 3 m. A block multiplies the two. Areas from 2 to 4 m² go to the press, which takes 30 s a m², then walk 1 min a metre of length; the others go to the saw, whose exponential time has a mean of 15 s a m². Both waits are Pollaczek and Khinchine's."
+  },
+  "domain": "process",
+  "parameters": {
+    "width": {
+      "value": 3,
+      "type": "number"
+    }
+  },
+  "components": [
+    {
+      "id": "sheets",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "66.66666666666667 s"
+        },
+        "attributes": {
+          "length": {
+            "dist": "uniform",
+            "min": 0,
+            "max": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "measured",
+      "type": "assign",
+      "params": {
+        "set": {
+          "area": "length * $width"
+        }
+      }
+    },
+    {
+      "id": "by_area",
+      "type": "branch",
+      "params": {
+        "rule": "condition",
+        "routes": [
+          "middle",
+          "others"
+        ],
+        "conditions": {
+          "middle": "area >= 2 and area < 4"
+        }
+      }
+    },
+    {
+      "id": "press",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "30 s"
+        },
+        "service_factor": "area"
+      }
+    },
+    {
+      "id": "carried",
+      "type": "delay",
+      "params": {
+        "time": {
+          "dist": "constant",
+          "value": "1 min"
+        },
+        "time_factor": "length"
+      }
+    },
+    {
+      "id": "pressed",
+      "type": "sink",
+      "params": {}
+    },
+    {
+      "id": "saw",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "exponential",
+          "mean": "15 s"
+        },
+        "service_factor": "area"
+      }
+    },
+    {
+      "id": "sawn",
+      "type": "sink",
+      "params": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": "sheets.out",
+      "to": "measured.in"
+    },
+    {
+      "from": "measured.out",
+      "to": "by_area.in"
+    },
+    {
+      "from": "by_area.middle",
+      "to": "press.in"
+    },
+    {
+      "from": "press.out",
+      "to": "carried.in"
+    },
+    {
+      "from": "carried.out",
+      "to": "pressed.in"
+    },
+    {
+      "from": "by_area.others",
+      "to": "saw.in"
+    },
+    {
+      "from": "saw.out",
+      "to": "sawn.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1168
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}
