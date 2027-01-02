@@ -28,8 +28,9 @@ def page(app: FastAPI) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def own_user(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The page is the service's own user's: a ``TestClient`` has no socket to ask about."""
+def own_user(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The page is the service's own user's: a ``TestClient`` has no socket to ask about.
+    ``tmp_path`` is made first, since pytest checks that its folder is this user's."""
     monkeypatch.setattr(pages, "PEERS_KNOWN", True)
     monkeypatch.setattr(os, "getuid", lambda: 1000, raising=False)
     monkeypatch.setattr(pages, "peer_users", lambda *_ends: {1000})
