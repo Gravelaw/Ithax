@@ -377,7 +377,7 @@ def test_put_with_a_stale_base_revision_is_409_with_e181(client: TestClient) -> 
     response = put(client, pid, changed, base_revision=0)
     assert response.status_code == 409
     body = response.json()
-    assert set(body) == {"error", "issues", "model", "revision"}
+    assert set(body) == {"error", "issues", "request_id", "model", "revision"}
     assert body["error"]["code"] == "E181"
     assert body["error"]["message"]
     assert body["issues"] == []
@@ -884,7 +884,7 @@ def test_a_stale_base_revision_is_409_with_e181_and_nothing_is_applied(client: T
     response = edit(client, pid, {"edit": "set_label", "id": "till", "label": "X"}, base_revision=0)
     assert response.status_code == 409
     body = response.json()
-    assert set(body) == {"error", "issues", "model", "revision"}
+    assert set(body) == {"error", "issues", "request_id", "model", "revision"}
     assert body["error"]["code"] == "E181"
     assert "0" in body["error"]["message"] and "1" in body["error"]["message"]
     assert body["issues"] == []

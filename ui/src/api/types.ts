@@ -33,6 +33,7 @@ export type {
   CalculatorIssue,
   FileColumn,
   FileColumns,
+  ProblemReport,
   RemoteCheck,
   SystemInfo,
 } from "./schema";

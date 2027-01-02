@@ -90,6 +90,7 @@ from ithax.service.discovery import (
 )
 from ithax.service.hardware import physical_memory
 from ithax.service.idle_settings import read_idle_settings
+from ithax.service.logs import logging_to_stderr
 from ithax.service.paths import canonical
 from ithax.service.projects_store import utc_now
 from ithax.service.run_service import STOP_WAIT_S
@@ -360,8 +361,9 @@ def main(
         return owned
     try:
         # Read once the lock is taken: a second start serves nothing and needs no idle time.
-        timeout_s = idle_timeout_s(arguments.idle_minutes, config_dir)
-        caught = _serve(config_dir, data_dir, ui_dir, templates_dir, timeout_s, out)
+        with logging_to_stderr():
+            timeout_s = idle_timeout_s(arguments.idle_minutes, config_dir)
+            caught = _serve(config_dir, data_dir, ui_dir, templates_dir, timeout_s, out)
     finally:
         owned.release()
     raise_again(caught)
@@ -420,6 +422,7 @@ def _serve(
                 create_app(config),
                 ws="websockets-sansio",
                 lifespan="on",
+                log_config=None,  # its messages go where the service's own do (#829)
                 log_level="warning",
                 timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
                 proxy_headers=False,
@@ -431,7 +434,7 @@ def _serve(
         server.take_signals()
         try:
             write_service_file(config_dir, info)
-            print(f"Ithax service on {LOCAL_ADDRESS}:{port}", file=out, flush=True)
+            print(f"{utc_now()} Ithax service on {LOCAL_ADDRESS}:{port}", file=out, flush=True)
             server.run(sockets=[sock])
         finally:
             server.finish()  # for a server that did not get as far as serving

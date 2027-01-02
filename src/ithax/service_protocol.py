@@ -51,6 +51,7 @@ __all__ = [
     "APP_FOLDER",
     "LEGACY_APP_FOLDER",
     "LOCAL_ADDRESS",
+    "LOG_FILE",
     "MOST_REPLACED",
     "PATH_FLAVOUR",
     "PROBE_TIMEOUT_S",
@@ -311,6 +312,11 @@ def replace_other_build(
         f"{other} It cannot be stopped from here. It ends by itself when it has been idle for a "
         f"while; or end its process, {info.pid}. Then try again."
     )
+
+
+#: The service's log in its configuration folder: the output of a service that the launcher
+#: started, appended.
+LOG_FILE = "service.log"
 
 
 #: The lock a running service holds in its configuration folder (AKS-110); the launcher

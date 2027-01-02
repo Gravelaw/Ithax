@@ -110,6 +110,14 @@ export interface PageToken {
 }
 
 /**
+ * The body of `GET /v1/problem-report`: the report, and a name to save it under.
+ */
+export interface ProblemReport {
+  name: string;
+  text: string;
+}
+
+/**
  * A project as `GET /v1/projects` lists it (`ProjectRegistry.view`): its record's fields, each
  * `null` when the project cannot be read (`available` `false`), the interface's notes, each
  * `null` when unknown (issue 97), and when its model was last saved, `edited` (issue 265), and
@@ -173,6 +181,7 @@ export interface Responses {
   "POST /v1/calculators/{kind}": Calculated;
   "POST /v1/page-codes": PageCode;
   "POST /v1/page-codes/take": PageToken;
+  "GET /v1/problem-report": ProblemReport;
   "GET /v1/projects": ProjectEntry[];
   "POST /v1/settings/remote/check": RemoteCheck;
   "GET /v1/system": SystemInfo;

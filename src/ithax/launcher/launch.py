@@ -42,6 +42,7 @@ from ithax.build import this_build
 from ithax.file_lock import RunLock, take_lock
 from ithax.files import move
 from ithax.service_protocol import (
+    LOG_FILE,
     SERVICE_LOCK,
     ServiceInfo,
     canonical,
@@ -68,8 +69,6 @@ __all__ = [
     "wait_until_ready",
 ]
 
-#: The service's output, appended, in the configuration folder.
-LOG_FILE = "service.log"
 #: The log before the last rotation, beside ``LOG_FILE``.
 PREVIOUS_LOG_FILE = LOG_FILE + ".1"
 #: The size past which a start rotates the log (spec 3 "Launcher"; proposed).

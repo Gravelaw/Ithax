@@ -186,7 +186,9 @@ def test_a_service_error_keeps_its_status_and_code(config: ServiceConfig) -> Non
     with TestClient(app_with_test_routes(config), base_url=BASE_URL, headers=AUTH) as client:
         response = client.get("/v1/test/state")
     assert response.status_code == 409
-    assert response.json() == {
+    body = response.json()
+    assert len(body.pop("request_id")) == 8
+    assert body == {
         "error": {"code": "E181", "message": "The model changed."},
         "issues": [],
     }
