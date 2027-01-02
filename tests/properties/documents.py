@@ -875,7 +875,9 @@ def _token_message(raw: bytes) -> bool:
     async def close(code: int, reason: str) -> None:
         closed.append(code)
 
-    socket = SimpleNamespace(accept=nothing, receive_text=text, close=close)
+    socket = SimpleNamespace(
+        accept=nothing, receive_text=text, close=close, scope={"ithax.admit": lambda: None}
+    )
     try:
         given = asyncio.run(authenticate_websocket(cast(Any, socket), TOKEN, 5.0))
     except WebSocketDisconnect:
