@@ -1,7 +1,7 @@
 /** A field of a row that has a name of its own in the plan: a parameter's, or a scenario's. */
 import type { Edit, Model } from "../../../api/types";
+import { CommitInput, FieldIssues, saidOf } from "../../CommitInput";
 import { editsWrite } from "../../plans";
-import { CommitInput, FieldIssues, saidOf } from "../../SettingFields";
 import { GONE_WHY } from "../../waiting";
 import type { PlanContext } from "./Table";
 

@@ -4,9 +4,9 @@
  */
 import { GitBranchIcon } from "@phosphor-icons/react";
 import { takenWhy } from "../../../experiment/typed";
+import { FieldIssues } from "../../CommitInput";
 import { parameterOf, pointer, shown } from "../../model";
 import { own } from "../../own";
-import { FieldIssues } from "../../SettingFields";
 import { AddButton, GhostRows, MarkCell, markOf, RemoveButton, TableBox } from "../../tables";
 import { type RowChange, RowField } from "./RowField";
 import {
