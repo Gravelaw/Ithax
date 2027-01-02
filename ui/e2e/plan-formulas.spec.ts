@@ -141,3 +141,24 @@ test("the cheapest litre of an eight-ingredient paint, with what is wrong in a f
   await solved(page);
   await expect(page.locator("main")).toContainText("1.299");
 });
+
+test("two goals with formulas give the plans between them, known by hand", async ({
+  page,
+  service,
+}) => {
+  test.setTimeout(120_000);
+  // x^2 against (x - 2)^2: every x from 0 to 2 is a plan between the two. Held to five steps of
+  // the second goal, 0 to 4, x is 2 less its root: 2, 1, 0.59, 0.27 and 0.
+  await openPlan(page, service, BLANK);
+  await decisions(page, ["x"]);
+  await page.getByRole("button", { name: "Write a formula" }).click();
+  await enter(page, "Formula of the goal", "x^2");
+  await page.getByRole("button", { name: "Add another goal" }).click();
+  await enter(page, "Name of goal 2", "near_two");
+  await enter(page, "Formula of near_two", "(x - 2)^2");
+  await enter(page, "Steps along each goal", "5");
+  await solved(page);
+  const table = page.getByRole("region", { name: "The trade-off" });
+  await expect(table).toContainText("near_two");
+  await expect(page.locator("main")).toContainText("5 plans");
+});

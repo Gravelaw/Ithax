@@ -74,6 +74,9 @@ def _expressions(program: IndexedProgram) -> Iterator[tuple[Segments, Expression
     for n, item in enumerate(program.constraints):
         if item.expression is not None:
             yield ("constraints", n, "expression"), item.expression
+    for n, goal in enumerate(program.trade_off.goals if program.trade_off else ()):
+        if goal.expression is not None:
+            yield ("trade_off", "objectives", n, "expression"), goal.expression
 
 
 def _named(node: Expression) -> Iterator[str]:

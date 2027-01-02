@@ -100,7 +100,7 @@ const KINDS: readonly [string, string][] = [
   ["integer", "Integer (whole numbers)"],
   ["binary", "Binary (yes or no)"],
 ];
-const SENSES: readonly [string, string][] = [
+export const SENSES: readonly [string, string][] = [
   ["maximize", "Maximize"],
   ["minimize", "Minimize"],
 ];
@@ -131,7 +131,7 @@ function stepName(undo: Place["undo"], typed: string): string {
 }
 
 /** The id the model gives the entry at `row` of its list. */
-function idAt(model: Model, key: "variables" | "constraints", row = -1): string {
+export function idAt(model: Model, key: "variables" | "constraints", row = -1): string {
   const item = (key === "variables" ? variablesOf(model) : constraintsOf(model)).find(
     ({ index }) => index === row,
   );

@@ -828,6 +828,77 @@ describe("a nonlinear plan (issue 414)", () => {
     expect(own((service.model.constraints as unknown[])[0], "expression")).toBeUndefined();
   });
 
+  it("adds goals weighed against the first, and edits and removes them (issue 1160)", async () => {
+    const { service, toolbar, user } = renderPlan(mix());
+    await settled(toolbar);
+    expect(screen.queryByRole("textbox", { name: "Steps along each goal" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add another goal" }));
+    await settled(toolbar);
+    await user.clear(box("Name of goal 2"));
+    await user.type(box("Name of goal 2"), "carbon{Enter}");
+    await settled(toolbar);
+    await user.type(box("Coefficient of chairs in carbon"), "3{Enter}");
+    await settled(toolbar);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Maximize or minimize carbon" }),
+      "maximize",
+    );
+    await settled(toolbar);
+    expect(screen.getByText("Maximize 3 × chairs")).toBeVisible();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "How the plans between are found" }),
+      "weighted_sum",
+    );
+    await settled(toolbar);
+    await user.clear(box("Steps along each goal"));
+    await user.type(box("Steps along each goal"), "9{Enter}");
+    await settled(toolbar);
+    expect(service.model.trade_off).toEqual({
+      method: "weighted_sum",
+      points: 9,
+      objectives: [{ id: "carbon", sense: "maximize", linear: { chairs: 3 } }],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove goal carbon" }));
+    await settled(toolbar);
+    expect(service.model.trade_off).toBeUndefined();
+  });
+
+  it("writes a formula to its own goal while another's removal is saved (issue 1160)", async () => {
+    const goal = (id: string) => ({ id, sense: "minimize", expression: { variable: "chairs" } });
+    const { fake, service, toolbar, user } = renderPlan({
+      ...mix(),
+      trade_off: { method: "weighted_sum", objectives: [goal("aa"), goal("bb"), goal("cc")] },
+    } as unknown as Model);
+    await settled(toolbar);
+    const release = fake.holdWrites();
+    await user.click(screen.getByRole("button", { name: "Remove goal aa" }));
+    await user.clear(box("Formula of bb"));
+    await user.type(box("Formula of bb"), "chairs^3{Enter}");
+    release();
+    await settled(toolbar);
+    expect(own(service.model.trade_off, "objectives")).toEqual([
+      { ...goal("bb"), expression: { power: [{ variable: "chairs" }, 3] } },
+      goal("cc"),
+    ]);
+  });
+
+  it("offers a formula for a goal where the decisions are over a set (issue 1160)", async () => {
+    const { toolbar } = renderPlan({
+      ...mix(),
+      sets: { shops: ["a", "b"] },
+      variables: [{ id: "chairs", type: "continuous", lower: 0, over: ["shops"] }],
+      objective: { sense: "maximize", linear: { "chairs[a]": 1 } },
+      constraints: [],
+      trade_off: {
+        method: "weighted_sum",
+        objectives: [{ id: "carbon", sense: "minimize", linear: { "chairs[a]": 3 } }],
+      },
+    } as unknown as Model);
+    await settled(toolbar);
+    expect(box("Formula of carbon")).toHaveValue("");
+    expect(screen.getByText("Minimize 3 × chairs[a]")).toBeVisible();
+  });
+
   it("opens a linear plan without the notice", async () => {
     const { toolbar } = renderPlan(mix());
     await settled(toolbar);

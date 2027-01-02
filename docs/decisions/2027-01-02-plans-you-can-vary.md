@@ -56,3 +56,5 @@ None; Pyomo is removed in #1156.
 Added on 2027-01-02 (#1158): a `when` may also name one member's decision, as `open[north]`; `outside` is any number of a plan, a table's included; a soft limit that is missed is told as fully used, with no room left; and a `when` on a limit with a formula is refused, since the most that a formula can be is not worked out.
 
 Added on 2027-01-02 (#1159): a plan with a trade-off passes on its best plan for the main goal; a routing model, which is solved once too, is a member by the same rule and passes its `objective`; and the chain's record keeps what each model was given, so that Results can say it.
+
+Added on 2027-01-02 (#1160): a trade-off on SCIP is solved to a tolerance of 1e-9, every point with a goal of weight 0 twice, and two points closer than 1e-3 of a goal's spread are one; the goals are added on the Plan screen, which showed none before.

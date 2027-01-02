@@ -1360,7 +1360,7 @@ EXEMPT: dict[str, str] = {
         (
             "ithax.engines.agent.adapter:_input",
             "ithax.engines.nonlinear.adapter:ScipAdapter._solved",
-            "ithax.engines.nonlinear.adapter:ScipAdapter.solve_plan",
+            "ithax.engines.nonlinear.adapter:ScipAdapter._sound_plan",
             "ithax.engines.routing.adapter:PyvrpAdapter.run",
             "ithax.engines.stepped_adapter:SteppedAdapter.run",
         ),

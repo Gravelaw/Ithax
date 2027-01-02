@@ -33,7 +33,7 @@ import { hasExpression } from "../../expression";
 import { ModelContexts, ModelNotices, ModelTools, useFrame } from "../../frame";
 import { pointer } from "../../model";
 import { useModelKeys } from "../../modelKeys";
-import { hasOwn, own } from "../../own";
+import { own } from "../../own";
 import { ProblemsList } from "../../ProblemsList";
 import { editsWrite } from "../../plans";
 import { ReviewList } from "../../ReviewParts";
@@ -47,6 +47,7 @@ import { Sets, Tables } from "./DataTables";
 import { Diagram } from "./Diagram";
 import { emptyCellPath, grownBy } from "./data";
 import { Filters } from "./Filters";
+import { OtherGoals } from "./OtherGoals";
 import { PlanParameters } from "./PlanParameters";
 import { cellsOf, filteredPaste, pasteEdits } from "./paste";
 import { constraintsOf, isIndexed, isPlanned, solveWithScip, variablesOf } from "./plan";
@@ -86,7 +87,6 @@ function SolverOfFormulas({ ctx }: { ctx: PlanContext }) {
       <p>
         This plan has a formula, which the solver SCIP takes. It finds the best plan, and gives no
         shadow prices.
-        {hasOwn(model, "trade_off") ? " It cannot weigh several goals yet." : ""}
       </p>
       {own(model.run, "engine") === "scip" ? null : (
         <p>
@@ -331,6 +331,7 @@ export function PlanScreen({
         )}
         <Decisions ctx={ctx} />
         <Goal ctx={ctx} />
+        <OtherGoals ctx={ctx} />
         <Limits ctx={ctx} />
         <Sets ctx={ctx} />
         <Filters ctx={ctx} />

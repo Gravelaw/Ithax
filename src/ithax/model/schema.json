@@ -56,9 +56,14 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "sense", "linear"],
+            "required": ["id", "sense"],
             "additionalProperties": false,
-            "properties": {"id": {"type": "string"}, "sense": {}, "linear": {"type": "object"}}
+            "properties": {
+              "id": {"type": "string"},
+              "sense": {},
+              "linear": {"type": "object"},
+              "expression": {}
+            }
           }
         }
       }

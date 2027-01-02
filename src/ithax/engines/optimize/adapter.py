@@ -224,6 +224,7 @@ class HighsAdapter(PlanAdapter):
         """What each limit of a plan is worth (#1157); and what stands beside it, the trade-off
         of a model with several goals (#349), or in its place, the reasons that there is none
         (#826)."""
+        from ithax.engines.optimize.front import trade_off
         from ithax.engines.optimize.ranges import worth
         from ithax.engines.optimize.why import why
 
@@ -231,39 +232,8 @@ class HighsAdapter(PlanAdapter):
         if outcome.status not in ("optimal", "feasible"):
             more["why"] = why(program, outcome.status, options=options, stop=cancel.is_set)
         elif program.trade_off is not None:
-            more["trade_off"] = self._trade_off(program, options, cancel)
+            more["trade_off"] = trade_off(program, options, cancel.is_set)
         return worth(program, outcome, options, cancel.is_set), more
-
-    def _trade_off(
-        self, program: LinearProgram, options: Mapping[str, object], cancel: CancelToken
-    ) -> dict[str, Any]:
-        """The front of ``program``'s trade-off (#349), for ``summary.json``: ``proven`` and
-        the limits (#1026) of each point of ``front``, and how many solves it is short of
-        (#814)."""
-        from ithax.engines.optimize.front import front
-
-        assert program.trade_off is not None
-        stopped: list[int] = []
-        points = front(program, options, stop=cancel.is_set, on_stopped=stopped.append)
-        ids = ["objective", *(goal.id for goal in program.trade_off.goals)]
-        return {
-            "method": program.trade_off.method,
-            "objectives": ids,
-            "front": [
-                {**{name: point.values[name] for name in ids}, "variables": dict(point.variables)}
-                for point in points
-            ],
-            "proven": [point.proven for point in points],
-            "constraints": [
-                {
-                    item.id: {"tight": is_tight(slack), "slack": slack}
-                    for item in program.constraints
-                    if (slack := point.slacks.get(item.id)) is not None
-                }
-                for point in points
-            ],
-            "stopped": sum(stopped),
-        }
 
     def read_plan(self, folder: Path) -> Results:
         """The solution ``solve_plan`` wrote, in the spec 2 layout, as ``Results.solution``;

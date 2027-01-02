@@ -994,7 +994,8 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
 
 ### Several objectives
 
-An `optimization` model with a `trade_off` (spec 1; format 0.4; #349, owner decision B1, M20) has a front of plans, each one or two HiGHS solves of a linear program built from the model's (`ithax.engines.optimize.front`); nothing in Ithax optimizes (guide rule 7).
+An `optimization` model with a `trade_off` (spec 1; format 0.4; #349, owner decision B1, M20) has a front of plans, each one or two solves of a program built from the model's (`ithax.engines.optimize.front`), by HiGHS, or by SCIP where the model runs on it; nothing in Ithax optimizes (guide rule 7).
+A goal may have an `expression`, in `objective` or in the `trade_off`, which SCIP takes (#1160).
 Each objective is made a minimization by its sign.
 
 - **Payoff table.** Each objective is optimized alone, then the scaled sum of the others is optimized with it held at its best, so each row whose two solves are proven is Pareto optimal; a row with a solve that finds no plan (another objective unbounded there) is left out, so a front can be empty.
@@ -1006,10 +1007,15 @@ Each objective is made a minimization by its sign.
   For each combination of `points` values of each other objective, evenly from its ideal to its nadir, `objective` is minimized with each other objective held no worse than its value.
 - Both add 10⁻⁶ times every scaled objective, so a tie goes to a Pareto-optimal plan.
   With `integer` or `binary` variables that weight is below HiGHS's tolerances, so each point with an objective of weight 0 is solved a second time: the scaled sum of those objectives, with what the first solve minimized held at the value it found (#1021).
+  SCIP's tolerance, 10⁻⁶, holds for any decision, so there every such point is solved a second time (#1160).
   A second solve that is stopped, or finds no plan, leaves the first one's plan, marked as not proven.
   A solve stopped at a gap or a time limit gives its best plan as a point, marked as not proven (#814); a solve that finds no plan gives no point.
   No solve starts once the run's time for solves has passed ("Time").
+  On SCIP each solve keeps the limits to 10⁻⁹, since a goal held to within 10⁻⁶ of its best lets a plan move a thousandth along a curve; where SCIP ends such a solve in an error, with a plan that breaks a limit, or not within 10 s or 0.4 of its time, it is asked again with its own tolerance.
+  A goal whose values, at the plans found first and at the bounds of its decisions, differ by less than 1 is held, and by less than 10⁻³ also optimized, in numbers of its own size, since a tolerance is large beside it.
+  A plan at which a goal has no value, as `1 / x` at 0, is no point.
   The points kept are those no other point dominates, without repeats, ordered by `objective` from its worst value to its best.
+  Two points of SCIP are one where each goal differs by no more than 10⁻³ of its spread over the front, or 10⁻⁶ (of its size, where that is below 1).
 - **Results.** `summary.json` keeps `status`, `objective`, `variables` and `constraints` of `objective` alone, and adds `trade_off`: `{"method", "objectives": ["objective", <goal ids>], "front": [{"objective": …, "<goal id>": …, "variables": {…}}, …], "proven": [true, …], "constraints": [{"<constraint id>": {"tight", "slack"}, …}, …], "stopped": 0}`.
   `constraints` gives, for each point of `front` in its order, the room each of the model's limits has left at its plan ("Slack and tight"; #1026), without a `dual`, since the solve held the other goals too; a summary from before it has none.
   `proven` says for each point of `front`, in its order, whether each solve that gave it was `optimal`, and `stopped` how many solves the front is short of: those that reached a limit with no plan, those not started for lack of time, and those that did not prove an objective's best value, before which the front may then end; a summary from before #814 has neither, and all its points are proven.
@@ -1051,9 +1057,9 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 ### Features an engine supports
 
 An optimization adapter never drops a part of a model it does not solve (review of PR #381: SCIP solved a `trade_off`'s first objective alone and reported success).
-`ithax.engines.features` lists the features a model may use beyond a linear program of continuous variables (`integer`, `indexed`, `expression`, `trade_off`, `solver`) and the features each optimization engine solves: HiGHS all but `expression`, SCIP all but `trade_off`.
+`ithax.engines.features` lists the features a model may use beyond a linear program of continuous variables (`integer`, `indexed`, `expression`, `trade_off`, `solver`) and the features each optimization engine solves: HiGHS all but `expression`, SCIP every one (`trade_off` from #1160).
 An indexed model reaches both expanded, and SCIP takes the `solver` settings as `limits/time` and `limits/gap` and reports them under `settings` as HiGHS does.
-An adapter's `validate` refuses every other feature the model uses with E523 (spec 1) at the feature's first place, its hint naming an engine that solves it, or, where none solves it together with what else the model uses, saying which two do not go together (#596).
+An adapter's `validate` refuses every other feature the model uses with E523 (spec 1) at the feature's first place, its hint naming an engine that solves it with all else that the model uses (#596).
 `tests/engines/test_features.py` walks every feature against every optimization adapter, and checks that every key the schema allows an `optimization` model is either a core key or brings a listed feature, so a feature added later must be listed.
 
 ### Simulation-based optimization

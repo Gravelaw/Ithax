@@ -371,11 +371,12 @@ class LinearConstraint:
 @dataclass(frozen=True)
 class Goal:
     """One more objective of a trade-off (#349): ``linear`` coefficients by variable name,
-    an expanded name for an indexed variable."""
+    an expanded name for an indexed variable, plus a formula where the file gives one (#1160)."""
 
     id: str
     sense: Sense
     linear: Mapping[str, int | float]
+    expression: Expression | None = None
 
 
 @dataclass(frozen=True)
