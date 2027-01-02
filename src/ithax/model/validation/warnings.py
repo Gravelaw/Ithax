@@ -19,7 +19,7 @@ from ithax.model.catalogue import (
     PROCESS_TYPES,
     FieldKind,
 )
-from ithax.model.domain import domains
+from ithax.model.domain import component_types, domains
 from ithax.model.exact import to_float
 from ithax.model.hours import OPENING_HOURS, schedules
 from ithax.model.issues import Issue
@@ -31,7 +31,7 @@ from ithax.model.model import (
     ParamRef,
     SettingValue,
 )
-from ithax.model.references import model_references
+from ithax.model.references import item_texts, model_references
 from ithax.model.units import Dimension, Quantity
 from ithax.model.validation._common import (
     Expects,
@@ -965,6 +965,8 @@ def _type_means(model: Model, server: Component, case: _Case) -> tuple[Fraction 
     set-ups come on top of it (#1164)."""
     service = server.settings["service"]
     assert isinstance(service, Distribution)
+    if "service_factor" in server.settings:  # it depends on the items (#1168)
+        return None, False
     means = [_mean(model, service, Dimension.TIME, case)]
     types = server.settings.get("types")
     each = types["each"] if isinstance(types, Mapping) else {}
@@ -1534,20 +1536,26 @@ def unknown_attribute_issues(model: Model) -> list[Issue]:
         if component.type == "source" and isinstance(component.settings.get("attributes"), Mapping)
         for name in component.settings["attributes"]  # type: ignore[union-attr]
     }
+    for component in model.components:
+        made = component.settings.get("set")
+        if component.type == "assign" and isinstance(made, Mapping):
+            given |= set(made)
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
         issues += [
             _issue(
                 "W501",
                 ("components", index, "params", *at),
-                f"No source gives the attribute {_quote(name)} that the '{at[0]}' of "
-                f"{_quote(component.id)} {'name' if at[0] == 'types' else 'names'}, so every "
+                f"No block gives the attribute {_quote(name)} that the '{at[0]}' of "
+                f"{_quote(component.id)} {verb}, so every "
                 "item reads it as 0.",
-                f"Add {_quote(name)} to a source's 'attributes', or correct its spelling.",
+                f"Add {_quote(name)} to a source's 'attributes' or an assign's 'set', or correct "
+                "its spelling.",
                 component.id,
             )
             for at, name in _attributes_read(component)
             if name not in given
+            for verb in ("name" if at[0] in ("types", "conditions") else "names",)
         ]
     return issues
 
@@ -1561,4 +1569,7 @@ def _attributes_read(component: Component) -> list[tuple[tuple[str, ...], str]]:
     types = component.settings.get("types")
     if isinstance(types, Mapping):
         read.append((("types", "attribute"), types["attribute"]))
+    for spec in component_types()[component.type][1].settings:
+        for path, attributes, _ in item_texts(spec, component.settings.get(spec.name)):
+            read += [((spec.name, *path), name) for name in attributes]
     return [(at, name) for at, name in read if isinstance(name, str)]

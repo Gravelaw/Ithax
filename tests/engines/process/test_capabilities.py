@@ -18,6 +18,7 @@ SPEC_2_TYPES = {
     "queue",
     "server",
     "delay",
+    "assign",
     "branch",
     "batch",
     "unbatch",

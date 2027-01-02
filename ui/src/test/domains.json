@@ -7,6 +7,7 @@
       "source",
       "server",
       "delay",
+      "assign",
       "branch",
       "queue",
       "batch",

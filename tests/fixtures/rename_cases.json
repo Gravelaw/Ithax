@@ -1,11 +1,118 @@
 {
   "types": {
+    "assign": {
+      "settings": [
+        {
+          "name": "set",
+          "kind": "object",
+          "required": true,
+          "values": {
+            "name": "value",
+            "kind": "item_expression",
+            "required": true
+          }
+        }
+      ]
+    },
     "auxiliary": {
       "settings": [
         {
           "name": "equation",
           "kind": "expression",
           "required": true
+        }
+      ]
+    },
+    "branch": {
+      "settings": [
+        {
+          "name": "routes",
+          "kind": "identifier",
+          "required": true,
+          "many": true,
+          "min_items": 1
+        },
+        {
+          "name": "rule",
+          "kind": "identifier",
+          "required": true,
+          "choices": [
+            "probability",
+            "least_busy",
+            "shortest_queue",
+            "attribute",
+            "condition"
+          ]
+        },
+        {
+          "name": "weights",
+          "kind": "object",
+          "required": false,
+          "keyed_by": "routes",
+          "values": {
+            "name": "weight",
+            "kind": "number",
+            "required": true,
+            "minimum": 0
+          },
+          "required_when": [
+            "rule",
+            "probability"
+          ]
+        },
+        {
+          "name": "attribute",
+          "kind": "identifier",
+          "required": false,
+          "required_when": [
+            "rule",
+            "attribute"
+          ]
+        },
+        {
+          "name": "matches",
+          "kind": "object",
+          "required": false,
+          "keyed_by": "routes",
+          "values": {
+            "name": "match",
+            "kind": "number",
+            "required": true
+          },
+          "required_when": [
+            "rule",
+            "attribute"
+          ]
+        },
+        {
+          "name": "conditions",
+          "kind": "object",
+          "required": false,
+          "keyed_by": "routes",
+          "values": {
+            "name": "condition",
+            "kind": "condition",
+            "required": true
+          },
+          "required_when": [
+            "rule",
+            "condition"
+          ]
+        }
+      ]
+    },
+    "delay": {
+      "settings": [
+        {
+          "name": "time",
+          "kind": "distribution",
+          "required": true,
+          "dimension": "time"
+        },
+        {
+          "name": "time_factor",
+          "kind": "item_expression",
+          "required": false
         }
       ]
     },
@@ -371,6 +478,11 @@
               }
             }
           ]
+        },
+        {
+          "name": "service_factor",
+          "kind": "item_expression",
+          "required": false
         }
       ]
     },
@@ -3153,6 +3265,269 @@
             "time_step": "1 d"
           }
         ]
+      }
+    },
+    {
+      "name": "$name in the expressions and the condition on an item",
+      "old": "limit",
+      "new": "most",
+      "before": {
+        "format_version": "0.23",
+        "meta": {
+          "name": "Workshop"
+        },
+        "domain": "process",
+        "parameters": {
+          "limit": {
+            "type": "number",
+            "value": 4
+          },
+          "scale": {
+            "type": "integer",
+            "value": 2
+          },
+          "pause": {
+            "type": "quantity",
+            "value": "1 min"
+          }
+        },
+        "components": [
+          {
+            "id": "plates",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "constant",
+                "value": "10 min"
+              },
+              "attributes": {
+                "width": {
+                  "dist": "constant",
+                  "value": 3
+                }
+              }
+            }
+          },
+          {
+            "id": "measure",
+            "type": "assign",
+            "params": {
+              "set": {
+                "area": "width ^ 2",
+                "big": "area * $scale"
+              }
+            }
+          },
+          {
+            "id": "split",
+            "type": "branch",
+            "params": {
+              "routes": [
+                "saw",
+                "laser"
+              ],
+              "rule": "condition",
+              "conditions": {
+                "saw": "area > $limit and big >= 1"
+              }
+            }
+          },
+          {
+            "id": "saw",
+            "type": "server",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "constant",
+                "value": "1 min"
+              },
+              "service_factor": "area / $limit"
+            }
+          },
+          {
+            "id": "laser",
+            "type": "delay",
+            "params": {
+              "time": {
+                "dist": "constant",
+                "value": "1 min"
+              },
+              "time_factor": "area"
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "plates.out",
+            "to": "measure.in"
+          },
+          {
+            "from": "measure.out",
+            "to": "split.in"
+          },
+          {
+            "from": "split.saw",
+            "to": "saw.in"
+          },
+          {
+            "from": "split.laser",
+            "to": "laser.in"
+          },
+          {
+            "from": "saw.out",
+            "to": "exit.in"
+          },
+          {
+            "from": "laser.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "day",
+            "length": "24 h",
+            "warmup": "0 h",
+            "replications": 2
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
+      },
+      "after": {
+        "format_version": "0.23",
+        "meta": {
+          "name": "Workshop"
+        },
+        "domain": "process",
+        "parameters": {
+          "most": {
+            "type": "number",
+            "value": 4
+          },
+          "scale": {
+            "type": "integer",
+            "value": 2
+          },
+          "pause": {
+            "type": "quantity",
+            "value": "1 min"
+          }
+        },
+        "components": [
+          {
+            "id": "plates",
+            "type": "source",
+            "params": {
+              "interarrival": {
+                "dist": "constant",
+                "value": "10 min"
+              },
+              "attributes": {
+                "width": {
+                  "dist": "constant",
+                  "value": 3
+                }
+              }
+            }
+          },
+          {
+            "id": "measure",
+            "type": "assign",
+            "params": {
+              "set": {
+                "area": "width ^ 2",
+                "big": "area * $scale"
+              }
+            }
+          },
+          {
+            "id": "split",
+            "type": "branch",
+            "params": {
+              "routes": [
+                "saw",
+                "laser"
+              ],
+              "rule": "condition",
+              "conditions": {
+                "saw": "area > $most and big >= 1"
+              }
+            }
+          },
+          {
+            "id": "saw",
+            "type": "server",
+            "params": {
+              "capacity": 1,
+              "service": {
+                "dist": "constant",
+                "value": "1 min"
+              },
+              "service_factor": "area / $most"
+            }
+          },
+          {
+            "id": "laser",
+            "type": "delay",
+            "params": {
+              "time": {
+                "dist": "constant",
+                "value": "1 min"
+              },
+              "time_factor": "area"
+            }
+          },
+          {
+            "id": "exit",
+            "type": "sink",
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": "plates.out",
+            "to": "measure.in"
+          },
+          {
+            "from": "measure.out",
+            "to": "split.in"
+          },
+          {
+            "from": "split.saw",
+            "to": "saw.in"
+          },
+          {
+            "from": "split.laser",
+            "to": "laser.in"
+          },
+          {
+            "from": "saw.out",
+            "to": "exit.in"
+          },
+          {
+            "from": "laser.out",
+            "to": "exit.in"
+          }
+        ],
+        "experiments": [
+          {
+            "id": "day",
+            "length": "24 h",
+            "warmup": "0 h",
+            "replications": 2
+          }
+        ],
+        "run": {
+          "target": "local",
+          "fidelity": "standard"
+        }
       }
     }
   ],

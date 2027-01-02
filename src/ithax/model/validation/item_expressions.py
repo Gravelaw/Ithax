@@ -1,0 +1,51 @@
+"""The expressions on an item of a process model (spec 2 "Item expressions"; #1168)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from ithax.model.issues import Issue
+from ithax.model.model import Model
+from ithax.model.references import model_references
+from ithax.model.validation._common import _issue, _quote
+from ithax.model.validation.structure import names_not_identifiers
+from ithax.model.validation.system_dynamics import beyond_floats, parameter_issues
+
+
+def item_expression_issues(model: Model) -> list[Issue]:
+    """- E123: an ``assign`` that sets nothing.
+    - E111: a name it sets that is not an identifier, which no expression could read.
+    - E150, E152, E123: a parameter an expression names that the model lacks, whose value is a
+      quantity, or whose value no float holds.
+    """
+    if model.domain != "process":
+        return []
+    issues: list[Issue] = []
+    for index, component in enumerate(model.components):
+        given = component.settings.get("set")
+        if component.type != "assign" or not isinstance(given, Mapping):
+            continue
+        at = ("components", index, "params", "set")
+        owner = _quote(component.id)
+        if not given:
+            issues.append(
+                _issue(
+                    "E123",
+                    at,
+                    f"The 'set' of {owner} has no entry; it needs at least one attribute.",
+                    'Add one, as in {"area": "width * length"}, or remove the block.',
+                    component.id,
+                )
+            )
+        issues += names_not_identifiers(component.id, f"An attribute set by {owner}", given, at)
+    beyond = beyond_floats(model)
+    for ref in model_references(model):
+        if ref.kind == "parameter" and ref.how in ("item expression", "condition"):
+            component = model.components[int(ref.path[1])]
+            place = "/".join(str(part) for part in ref.path[3:])
+            where = f"The '{place}' of {_quote(component.id)}"
+            hint = "'number'"
+            issues += parameter_issues(
+                model, ref.path, where, ref.target, beyond, component.id, hint
+            )
+    return issues

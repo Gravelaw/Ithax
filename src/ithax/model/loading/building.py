@@ -24,6 +24,7 @@ from ithax.model.catalogue import (
 from ithax.model.domain import domains
 from ithax.model.indexed import CoefficientTooLarge, expand, repeats_a_long_name
 from ithax.model.issues import Issue, quoted
+from ithax.model.item_expressions import parse_condition, parse_item
 from ithax.model.loading._common import (
     _CONFIDENCE,
     _DEFAULT_FIDELITY,
@@ -162,6 +163,8 @@ def _missing_hint(noun: str, name: str, known: Collection[str], key: str) -> str
 
 
 # A hint lists at most this many names.
+#: The kinds of setting that hold an expression written as text.
+_TEXTS = (SettingKind.EXPRESSION, SettingKind.ITEM_EXPRESSION, SettingKind.CONDITION)
 _LISTED_NAMES = 12
 
 
@@ -578,8 +581,8 @@ class _Builder:
                 self.wrong_kind(value, "true or false", where, at, component)
                 return None
             return value
-        if kind is SettingKind.EXPRESSION:
-            return self.expression_text(value, where, at, component)
+        if kind in _TEXTS:
+            return self.written_text(kind, value, where, at, component)
         if kind is SettingKind.IDENTIFIER:
             if spec.choices:
                 return self.word(value, spec.choices, where, at, component)
@@ -1861,6 +1864,13 @@ class _Builder:
 
     # --- the stepped domains (spec 5; #437) ---
 
+    def written_text(
+        self, kind: SettingKind, value: object, where: str, at: Sequence[Segment], component: str
+    ) -> str | None:
+        if kind is SettingKind.EXPRESSION:
+            return self.expression_text(value, where, at, component)
+        return self.item_text(kind, value, where, at, component)
+
     def expression_text(
         self, value: object, where: str, at: Sequence[Segment], component: str
     ) -> str | None:
@@ -1882,6 +1892,31 @@ class _Builder:
             )
             return None
         return value
+
+    def item_text(
+        self, kind: SettingKind, value: object, where: str, at: Sequence[Segment], component: str
+    ) -> str | None:
+        """An expression or a condition on an item (spec 2 "Item expressions"; #1168), kept as
+        written once it parses (E404)."""
+        is_condition = kind is SettingKind.CONDITION
+        what = "a condition" if is_condition else "an expression"
+        if not isinstance(value, str):
+            self.wrong_kind(value, f"{what} written as text", where, at, component)
+            return None
+        parsed = parse_condition(value) if is_condition else parse_item(value)
+        if not isinstance(parsed, SyntaxProblem):
+            return value
+        joined = ", as comparisons joined by 'and' and 'or'" if is_condition else ""
+        self.issue(
+            "E404",
+            at,
+            f"In {where}, the {what.split()[1]} {_show(value)} does not parse at character "
+            f"{parsed.position + 1}: {parsed.message}.",
+            "Write numbers, the item's attributes and $parameters with + - * / ^ and parentheses, "
+            f"and the functions min, max, exp, ln, abs and if_then_else{joined}.",
+            component,
+        )
+        return None
 
     def time_unit(self) -> str | None:
         """``system_dynamics``'s ``time_unit``: ``s``, ``min``, ``h`` or ``d`` (E123)."""

@@ -25,8 +25,9 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ithax.model.catalogue import BlockType, SettingKind
+from ithax.model.catalogue import BlockType, SettingKind, SettingSpec
 from ithax.model.domain import domains
+from ithax.model.item_expressions import names_in
 from ithax.model.model import Distribution, Model, ParamRef
 from ithax.model.sd_expressions import SyntaxProblem, names, parameters, parse
 
@@ -43,7 +44,8 @@ class Reference:
 
     ``path`` is the JSON path to the value that holds the name; ``how`` is how it holds
     it: ``"text"`` (the whole value), ``"item"`` (an entry of a list value), ``"param"``
-    (a ``{"$param": id}`` object), ``"expression"`` (inside an expression), ``"end"`` (a
+    (a ``{"$param": id}`` object), ``"expression"`` (inside an expression), ``"item
+    expression"`` and ``"condition"`` (inside one on an item; #1168), ``"end"`` (a
     connection end, ``<id>.<port>``), ``"metric"`` (``<id>.<measure>``) or ``"key"`` (a
     key of a scenario's ``set``, or of an object setting); ``where`` says the place in plain
     language. ``allowed`` is the component types the place may name, for a setting that names
@@ -126,6 +128,7 @@ def _setting_references(
                 for target in parameters(tree):
                     yield Reference("parameter", target, at, "expression", where)
             continue
+        yield from _item_references(spec, value, at, where)
         if spec is not None and spec.refers_to:
             if isinstance(value, str):
                 yield Reference("component", value, at, "text", where, spec.refers_to)
@@ -137,6 +140,37 @@ def _setting_references(
             for name in value:
                 yield Reference("component", name, (*at, name), "key", where, spec.keys_refer_to)
         yield from _param_objects(value, at, where)
+
+
+def _item_references(
+    spec: SettingSpec | None, value: object, at: tuple[str | int, ...], where: str
+) -> Iterator[Reference]:
+    if spec is None:
+        return
+    kind = spec.kind if spec.values is None else spec.values.kind
+    for path, _, used in item_texts(spec, value):
+        for target in used:
+            if kind is SettingKind.CONDITION:
+                yield Reference("parameter", target, (*at, *path), "condition", where)
+            else:
+                yield Reference("parameter", target, (*at, *path), "item expression", where)
+
+
+def item_texts(
+    spec: SettingSpec, value: object
+) -> Iterator[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]]:
+    """Each expression or condition on an item in a setting (spec 2 "Item expressions"; #1168):
+    where it is in the setting, and the attributes and the parameters it names."""
+    if spec.kind in _ITEM_KINDS:
+        if isinstance(value, str):
+            yield ((), *names_in(value, condition=spec.kind is SettingKind.CONDITION))
+    elif spec.values is not None and spec.values.kind in _ITEM_KINDS and isinstance(value, Mapping):
+        for key, entry in value.items():
+            for _, attributes, used in item_texts(spec.values, entry):
+                yield (key,), attributes, used
+
+
+_ITEM_KINDS = (SettingKind.ITEM_EXPRESSION, SettingKind.CONDITION)
 
 
 def _param_objects(value: object, at: tuple[str | int, ...], where: str) -> Iterator[Reference]:

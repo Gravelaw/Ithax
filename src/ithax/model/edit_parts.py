@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ithax.model.catalogue import BlockType
+from ithax.model.item_expressions import renamed_item
 from ithax.model.references import PARAM_KEY, Kind, Reference, references
 from ithax.model.schema import known_keys, problem_count
 from ithax.model.sd_expressions import renamed
@@ -130,6 +131,8 @@ class Place:
             holder[key] = new + value[len(old) :]
         elif self.how == "expression":
             holder[key] = renamed(value, old, new, parameter=self.is_parameter)
+        elif self.how in ("item expression", "condition"):
+            holder[key] = renamed_item(value, old, new, condition=self.how == "condition")
         elif self.how == "item":
             holder[key] = [new if entry == old else entry for entry in value]
         elif self.how == "key":  # in its place among the keys; one that named nothing goes
@@ -186,6 +189,8 @@ class Uses:
             depth = len(change.path)
             item = _object_at(change.document, (*change.path[: len(use.path)], *use.path[depth:]))
             path = (PARAM_KEY,)
+        elif use.how in ("item expression", "condition"):  # an object can hold several
+            path = tuple(map(str, use.path[2:]))
         named = (use.kind, use.target)
         places = self._places.setdefault(named, {})
         found = Place(kind, item, path, use.how, use.kind == "parameter")

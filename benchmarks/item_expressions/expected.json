@@ -1,0 +1,44 @@
+[
+  {
+    "metric": "press.wait.mean",
+    "value": 38.18181818181818,
+    "method": "three_se",
+    "source": "Pollaczek-Khinchine mean wait of an M/G/1, lambda E[S^2] / (2 (1 - rho)) (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 5.1). A third of a Poisson stream of 0.9 a minute goes to the press, itself Poisson of 0.3; S = 0.5 A min with A uniform from 2 to 4, so S is uniform from 1 to 2 min: E[S] = 1.5, E[S^2] = 7/3, rho = 0.45, wait 7/11 min.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "saw.wait.mean",
+    "value": 54.54545454545455,
+    "method": "three_se",
+    "source": "Pollaczek-Khinchine mean wait of an M/G/1, lambda E[S^2] / (2 (1 - rho)) (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 5.1). The others are Poisson of 0.6 a minute; S = A X with X exponential of mean 0.25 min and A uniform on 0 to 2 and 4 to 6: E[A] = 3, E[A^2] = 40/3, so E[S] = 0.75, E[S^2] = 2 x 0.0625 x 40/3 = 5/3, rho = 0.45, wait 10/11 min.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "press.utilization",
+    "value": 0.45,
+    "method": "three_se",
+    "source": "rho = 0.3 x 1.5: a third of the sheets, each 1.5 min on average.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "saw.utilization",
+    "value": 0.45,
+    "method": "three_se",
+    "source": "rho = 0.6 x 0.75: two thirds of the sheets, each 0.75 min on average.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "pressed.cycle_time.mean",
+    "value": 188.1818181818182,
+    "method": "three_se",
+    "source": "The press's wait of 7/11 min, its mean service of 1.5 min, and a walk of 1 min a metre of a length uniform from 2/3 to 4/3 m, 1 min on average.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "pressed.throughput",
+    "value": 0.005,
+    "method": "three_se",
+    "source": "A stable queue passes its arrival rate: a third of 0.9 a minute, 1/200 per second.",
+    "milestone": "M24"
+  }
+]

@@ -155,6 +155,9 @@ const missing: Write = ({ parts, Place, place, owner }) => {
   return { text: `Give ${place} a value.` };
 };
 
+/** The settings that hold expressions on an item (issue 1168). */
+const OF_ITEMS: ReadonlySet<string> = new Set(["set", "service_factor", "time_factor"]);
+
 const notAKey: Write = ({ parts, owner }) => {
   const [, , , setting = "", ...rest] = parts;
   const name = rest.at(-1) ?? setting;
@@ -170,8 +173,9 @@ const notAKey: Write = ({ parts, owner }) => {
           hint: `Add the type ${name}, or remove the time.`,
         };
   }
-  if (setting === "weights" || (setting === "matches" && rest.length === 1)) {
-    const what = setting === "weights" ? "weight" : "match";
+  const ofRoute = { weights: "weight", matches: "match", conditions: "condition" };
+  if (Object.hasOwn(ofRoute, setting) && rest.length === 1) {
+    const what = ofRoute[setting as keyof typeof ofRoute];
     return {
       text: `${name} has a ${what}, and is not a route of ${owner}.`,
       hint: `Remove the ${what}, or add the route.`,
@@ -187,6 +191,9 @@ const wrongValue: Write = (said) => {
       text: `The lower bound of the decision ${said.owner} is above its upper bound.`,
       hint: "Lower the one, or raise the other.",
     };
+  }
+  if (/^The 'set' of .* has no entry/.test(issue.message)) {
+    return { text: `${said.owner} calculates nothing yet.`, hint: "Add an attribute to it." };
   }
   if (/^The 'types' of .* have no entry/.test(issue.message)) {
     return {
@@ -619,11 +626,17 @@ const SENTENCES: Readonly<Record<string, Write>> = {
           hint: `Correct the name, or add ${name}. A parameter is written with $ before it.`,
         };
   },
-  E404: ({ Place, issue }) => {
+  E404: ({ Place, issue, parts }) => {
     const at = /at character (\d+)/.exec(issue.message)?.[1];
+    if (parts.includes("conditions")) {
+      return {
+        text: `${Place} cannot be read as a condition${at === undefined ? "" : `, from character ${at}`}.`,
+        hint: "Compare two values, such as size > 10, and join more with and, or.",
+      };
+    }
     return {
       text: `${Place} cannot be read as a formula${at === undefined ? "" : `, from character ${at}`}.`,
-      hint: "Use numbers, names and + - * / ^ with brackets, such as 0.1 * stock.",
+      hint: `Use numbers, names and + - * / ^ with brackets, such as ${parts.some((part) => OF_ITEMS.has(part)) ? "2 * size" : "0.1 * stock"}.`,
     };
   },
   E405: loop,
@@ -737,10 +750,14 @@ const SENTENCES: Readonly<Record<string, Write>> = {
     hint: "Give at least one piece a rate above 0.",
   }),
   E523: unsolved,
-  W501: ({ value, owner }) => ({
-    text: `No source gives the attribute ${value} that ${owner} looks at, so every item counts as 0.`,
-    hint: "Add it to a source's Attributes, or correct its spelling.",
-  }),
+  W501: ({ value, owner, issue }) => {
+    // The setting may be an expression that names it among others.
+    const name = /^No block gives the attribute '(.*?)' that the '/.exec(issue.message)?.[1];
+    return {
+      text: `No block gives the attribute ${name ?? value} that ${owner} looks at, so every item counts as 0.`,
+      hint: "Add it to a source's Attributes or to an assign block, or correct its spelling.",
+    };
+  },
 };
 
 /** The codes that have a sentence of the interface's. */

@@ -23,9 +23,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ithax.model.catalogue import PROCESS_TYPES
+from ithax.model.catalogue import PROCESS_TYPES, SettingKind, SettingSpec
 from ithax.model.distributions import DataNotReadError
 from ithax.model.exact import to_float
+from ithax.model.item_expressions import names_in
 from ithax.model.model import (
     Component,
     Distribution,
@@ -120,10 +121,24 @@ def _component(
     settings: dict[str, Any] = {}
     for spec in PROCESS_TYPES[component.type].settings:
         if spec.name in component.settings:
-            settings[spec.name] = resolve_setting(model, component.settings[spec.name], values)
+            settings[spec.name] = _setting(model, spec, component.settings[spec.name], values)
         elif spec.default is not None:
             settings[spec.name] = resolve_setting(model, spec.default, values)
     return {"id": component.id, "type": component.type, "settings": settings}
+
+
+def _setting(
+    model: Model, spec: SettingSpec, value: SettingValue, values: Mapping[str, ParameterValue]
+) -> JsonValue:
+    """A setting as plain JSON; an expression on an item with the values of its parameters."""
+    if spec.values is not None and isinstance(value, Mapping):
+        return {key: _setting(model, spec.values, entry, values) for key, entry in value.items()}
+    if spec.kind is SettingKind.ITEM_EXPRESSION or spec.kind is SettingKind.CONDITION:
+        assert isinstance(value, str)
+        _, used = names_in(value, condition=spec.kind is SettingKind.CONDITION)
+        given = {name: resolve_setting(model, ParamRef(name), values) for name in used}
+        return {"text": value, "parameters": {name: _float(each) for name, each in given.items()}}
+    return resolve_setting(model, value, values)
 
 
 def _number(value: ParameterValue) -> int | float:

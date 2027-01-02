@@ -31,6 +31,7 @@
 
 import type { Edit, Model, Rename } from "../api/types";
 import { counted, plural } from "../components/counts";
+import { itemTexts, parametersOf, renamedIn } from "./itemExpression";
 import {
   changeParameters,
   components,
@@ -239,13 +240,14 @@ function renamedUses(
 ): Plain {
   const copy: Plain = {};
   for (const [name, value] of Object.entries(params)) {
-    const isExpression =
-      typeof value === "string" &&
-      settings.some((spec) => spec.name === name && spec.kind === "expression");
+    const spec = settings.find((one) => one.name === name);
+    const isExpression = typeof value === "string" && spec?.kind === "expression";
     setOwn(
       copy,
       name,
-      isExpression ? renamedExpression(value, from, to, true) : renamedValues(value, from, to),
+      isExpression
+        ? renamedExpression(value, from, to, true)
+        : (renamedIn(spec, value, from, to) ?? renamedValues(value, from, to)),
     );
   }
   return copy;
@@ -827,6 +829,8 @@ function parameterUses(model: Model, types: RenameTypes): Missing[] {
     const expressions = settings.filter(({ kind }) => kind === "expression");
     const texts = expressions.flatMap(({ name }) => own(params, name) ?? []);
     add(namedParameters(params), `block ${id}`);
+    for (const { text, kind } of itemTexts(settings, params))
+      add(parametersOf(text, kind), `block ${id}`);
     const uses = texts.flatMap((text) => (typeof text === "string" ? usesIn(text) : []));
     add(
       uses.flatMap((use) => (use.parameter ? [use.id] : [])),
