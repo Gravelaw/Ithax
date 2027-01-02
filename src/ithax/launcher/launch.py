@@ -12,12 +12,14 @@ Until the desktop shell exists (M11) this is how the interface reaches the servi
    ``MAX_LOG_BYTES`` is first renamed ``service.log.1``, replacing an earlier one
    (``rotate_log``; #571), unless a service holds ``service.lock``;
 3. wait up to ``READY_WAIT_S`` for ``service.json`` to name a service that answers;
-4. open ``http://127.0.0.1:<port>/v1/ui/#token=<token>`` in the default browser, or with
-   ``--print-url`` print it, for scripts and tests.
+4. open ``http://127.0.0.1:<port>/v1/ui/#code=<code>`` in the default browser, or with
+   ``--print-url`` print ``.../v1/ui/#token=<token>``, for scripts and tests. Every user of
+   the computer can read the address a browser was started with, so that one holds a
+   one-time code which the page gives back for the token (``ithax.service.page_codes``; #832).
 
 The exit status is 0 once the address is opened or printed, and 1 when no service answered
 in time. ``--config-dir``, ``--data-dir``, ``--ui-dir`` and ``--idle-minutes`` are passed to
-a service the launcher starts. The page takes the token from the fragment, which a browser
+a service the launcher starts. The page takes either from the fragment, which a browser
 never sends to the service (``ui/src/api/token.ts``).
 """
 
@@ -40,6 +42,7 @@ from ithax.service_protocol import (
     ServiceInfo,
     canonical,
     default_config_dir,
+    page_code,
     probe,
     read_service_file,
 )
@@ -85,6 +88,13 @@ _CREATE_NEW_PROCESS_GROUP = 0x00000200
 def interface_url(info: ServiceInfo) -> str:
     """The interface's address on the service ``info`` names, its token in the fragment."""
     return f"http://127.0.0.1:{info.port}/v1/ui/#token={info.token}"
+
+
+def _opens(info: ServiceInfo, opener: Callable[[str], bool]) -> bool:
+    """Whether ``opener`` opened the interface. Its address is on a command line, so it holds a
+    one-time code and never the token (module docstring); with no code nothing is opened."""
+    code = page_code(info)
+    return code is not None and opener(f"http://127.0.0.1:{info.port}/v1/ui/#code={code}")
 
 
 def running_service(config_dir: Path) -> ServiceInfo | None:
@@ -246,8 +256,13 @@ def main(
     url = interface_url(info)
     if arguments.print_url:
         print(url, file=out)
-    elif opener(url):
-        print(f"Opened the interface at http://127.0.0.1:{info.port}/v1/ui/", file=out)
+    elif _opens(info, opener):
+        print(
+            f"Opened the interface at http://127.0.0.1:{info.port}/v1/ui/\n"
+            "If its page cannot connect, run this again with --print-url, and open the address "
+            "that it prints.",
+            file=out,
+        )
     else:
         print(f"No browser could be opened. Open this address: {url}", file=out)
     return 0

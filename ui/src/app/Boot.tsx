@@ -18,6 +18,11 @@ export const NOT_ANSWERING = "The engine service did not answer.";
 export const NO_TOKEN =
   "This page needs the engine service's token. Open the interface with the launcher: python -m ithax.launcher";
 
+/** The page's one-time code was not taken: late, taken before, or sent by what the service takes
+ * for another user. An address with the token, opened by hand, needs no code. */
+export const CODE_REFUSED =
+  "Ithax did not let this page in: it was opened too late, or its address was used before, perhaps by another user of this computer. Open Ithax again. If that does not help, run it in a terminal with --print-url added (ithax-launcher --print-url) and open the address that it prints.";
+
 export function Boot({ client, root }: { client: ApiClient; root: HTMLElement }) {
   const [loaded, setLoaded] = useState<ApiResult<SettingsBody> | null>(null);
 
@@ -66,10 +71,10 @@ export function Boot({ client, root }: { client: ApiClient; root: HTMLElement })
   );
 }
 
-export function NoToken() {
+export function NoToken({ refused = false }: { refused?: boolean }) {
   return (
     <p className="splash" role="alert">
-      {NO_TOKEN}
+      {refused ? CODE_REFUSED : NO_TOKEN}
     </p>
   );
 }

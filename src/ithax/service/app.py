@@ -41,6 +41,7 @@ from ithax.service import (
     interface_files,
     licences,
     models,
+    pages,
     project_import,
     projects,
     runs,
@@ -80,6 +81,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     data.router,
     export.router,
     interface_files.router,
+    pages.router,
 )
 
 # FastAPI's built-in telemetry, all off: no spans, metrics or logs, and no exporter even if
