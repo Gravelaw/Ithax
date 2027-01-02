@@ -69,7 +69,8 @@ _SHAPES = (
     ),
     # What ssh says of a host, which may be a name that only the user's ssh configuration has.
     (
-        r"(?i)((?:connect to (?:host|address)|(?:closed|reset) by|disconnect(?:ed)? from) )"
+        r"(?i)((?:connect to (?:host|address)|(?:closed|reset) by"
+        r"|disconnect(?:ed)? from|negotiate with|connection to) )"
         r"[^\s<]\S*(?= port )",
         r"\1<host>",
     ),
@@ -79,10 +80,11 @@ _SHAPES = (
     (r"(?i)(host key (?:is known )?for )[^\s<]\S*(?= (?:has|and) )", r"\1<host>"),
     (r"(?i)((?:authenticity of host|permanently added) )'[^'\n]+'", r"\1<host>"),
 )
-#: The folder of anyone's home: up to the separator after it, spaces and all, else one word.
+#: The folder of anyone's home: up to the separator after it, spaces and all (not past
+#: a comma or a closing quote), else one word.
 _HOMES = re.compile(
     r"(?i)([\\/](?:home|users)[\\/]+)"
-    r"(?:[^\\/\r\n\t\"<>:|?*]{1,64}(?<!\s)(?=[\\/])|[^\\/\s\"':<]+)"
+    r"(?:(?:[^\\/\r\n\t\"'<>:|?*,]|'(?=\w)){1,64}(?<!\s)(?=[\\/])|[^\\/\s\"':<]+)"
 )
 _PLACEHOLDER = "<(?:removed|key path|user|host|home|remote python|remote folder)>"
 #: Where a name may begin: not inside a word, unless that is an escape of JSON or of an address.

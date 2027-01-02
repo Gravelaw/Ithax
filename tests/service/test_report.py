@@ -168,6 +168,13 @@ def test_an_address_s_first_number_and_a_computer_s_stay(monkeypatch: pytest.Mon
         ("resolve hostname lab7.corp: Name", "resolve hostname <host>: Name"),
         ("Connection closed by 10.1.2.3 port 22", "Connection closed by <host> port 22"),
         ("Connection reset by lab7 port 22", "Connection reset by <host> port 22"),
+        (
+            "Unable to negotiate with 10.1.2.3 port 22: no",
+            "Unable to negotiate with <host> port 22: no",
+        ),
+        ("Connection to 10.1.2.3 port 22 timed out", "Connection to <host> port 22 timed out"),
+        ("'/home/bob' is not in '/data/x'", "'/home/<user>' is not in '/data/x'"),
+        ("/home/bob, done 3/10 runs", "/home/<user> done 3/10 runs"),
         ("Connection reset by peer", "Connection reset by peer"),
         ("Connection to lab7 closed.", "Connection to <host> closed."),
         ("server lab7 not responding", "server <host> not responding"),
