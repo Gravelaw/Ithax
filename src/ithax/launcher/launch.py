@@ -11,6 +11,9 @@ Until the desktop shell exists (M11) this is how the interface reaches the servi
    ``service.log`` in the configuration folder. A ``service.log`` larger than
    ``MAX_LOG_BYTES`` is first renamed ``service.log.1``, replacing an earlier one
    (``rotate_log``; #571), unless a service holds ``service.lock``;
+   One that answers but is another build's, as after an upgrade, is stopped first when it is
+   idle; a busy one is named on the standard error, and nothing is opened
+   (``ithax.service_protocol.replace_other_build``; #815);
 3. wait up to ``READY_WAIT_S`` for ``service.json`` to name a service that answers;
 4. open ``http://127.0.0.1:<port>/v1/ui/#code=<code>`` in the default browser, or with
    ``--print-url`` print ``.../v1/ui/#token=<token>``, for scripts and tests. Every user of
@@ -18,9 +21,9 @@ Until the desktop shell exists (M11) this is how the interface reaches the servi
    one-time code which the page gives back for the token (``ithax.service.page_codes``; #832).
 
 The exit status is 0 once the address is opened or printed, and 1 when no service answered
-in time. ``--config-dir``, ``--data-dir``, ``--ui-dir`` and ``--idle-minutes`` are passed to
-a service the launcher starts. The page takes either from the fragment, which a browser
-never sends to the service (``ui/src/api/token.ts``).
+in time or another build's is busy. ``--config-dir``, ``--data-dir``, ``--ui-dir`` and
+``--idle-minutes`` are passed to a service the launcher starts. The page takes either from the
+fragment, which a browser never sends to the service (``ui/src/api/token.ts``).
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from ithax.build import this_build
 from ithax.file_lock import RunLock, take_lock
 from ithax.files import move
 from ithax.service_protocol import (
@@ -45,6 +49,7 @@ from ithax.service_protocol import (
     page_code,
     probe,
     read_service_file,
+    replace_other_build,
 )
 
 __all__ = [
@@ -198,6 +203,41 @@ def wait_until_ready(
         time.sleep(_POLL_S)
 
 
+def _own_service(
+    config_dir: Path, arguments: argparse.Namespace, err: TextIO
+) -> ServiceInfo | None:
+    """The service of this build that answers, found or started; ``None`` once ``err`` says why
+    there is none. What answers after a start is compared too: another build may have been
+    started at the same moment, and its service was the first (#815)."""
+    log = config_dir / LOG_FILE
+    replaced = 0
+    while True:  # bound: MOST_REPLACED, past which replace_other_build gives a reason
+        info = running_service(config_dir)
+        if info is None:
+            config_dir.mkdir(parents=True, exist_ok=True)
+            rotate_log(log)
+            command = service_command(
+                config_dir,
+                None if arguments.data_dir is None else canonical(arguments.data_dir),
+                None if arguments.ui_dir is None else canonical(arguments.ui_dir),
+                arguments.idle_minutes,
+            )
+            info = wait_until_ready(config_dir, start_service(command, log), READY_WAIT_S)
+        if info is None:
+            print(
+                f"The engine service did not answer within {READY_WAIT_S:g} s; its log is {log}.",
+                file=err,
+            )
+            return None
+        if info.build == this_build():
+            return info
+        why = replace_other_build(config_dir, info, tries=replaced)
+        if why is not None:
+            print(why, file=err)
+            return None
+        replaced += 1
+
+
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m ithax.launcher",
@@ -235,24 +275,9 @@ def main(
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     config_dir = canonical(arguments.config_dir or default_config_dir())
-    info = running_service(config_dir)
+    info = _own_service(config_dir, arguments, err)
     if info is None:
-        config_dir.mkdir(parents=True, exist_ok=True)
-        log = config_dir / LOG_FILE
-        rotate_log(log)
-        command = service_command(
-            config_dir,
-            None if arguments.data_dir is None else canonical(arguments.data_dir),
-            None if arguments.ui_dir is None else canonical(arguments.ui_dir),
-            arguments.idle_minutes,
-        )
-        info = wait_until_ready(config_dir, start_service(command, log), READY_WAIT_S)
-        if info is None:
-            print(
-                f"The engine service did not answer within {READY_WAIT_S:g} s; its log is {log}.",
-                file=err,
-            )
-            return 1
+        return 1
     url = interface_url(info)
     if arguments.print_url:
         print(url, file=out)

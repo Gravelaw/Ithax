@@ -330,6 +330,19 @@ def test_a_zip_whose_project_json_is_not_one_is_refused(client: TestClient, reco
     assert "not the zip of a project" in refused(client, import_zip(client, made.getvalue()))
 
 
+def test_a_zip_of_a_newer_layout_is_refused(client: TestClient) -> None:
+    """#815: it says to update, not that the zip is no project's."""
+    record = json.loads((folder_of(client, project(client, shop())) / "project.json").read_text())
+    before = made_folders(client)
+    made = io.BytesIO()
+    with zipfile.ZipFile(made, "w") as archive:
+        archive.writestr("project.json", json.dumps(record | {"layout_version": 2}))
+    response = import_zip(client, made.getvalue())
+    assert "newer version" in refused(client, response)
+    assert "Update Ithax" in response.json()["issues"][0]["hint"]
+    assert made_folders(client) == before
+
+
 def test_a_form_without_the_file_is_400(client: TestClient) -> None:
     for response in (
         client.post("/v1/projects/import", json={}),
@@ -429,10 +442,13 @@ def test_a_copied_folder_opens_as_a_separate_copy(client: TestClient, tmp_path: 
     member = {"id": "m", "experiment_id": "base", "run_id": first, "reused": True}
     write_manifest(chain, {**manifest, "chain": {"members": [member]}})
     copy = copied(client, pid, tmp_path / "copy")
+    record = json.loads((copy / "project.json").read_text())
+    (copy / "project.json").write_text(json.dumps(record | {"later": [1]}))
 
     opened = client.post("/v1/projects/open", json={"path": str(copy), "as": "copy"})
 
     assert opened.status_code == 200, opened.text
+    assert json.loads((copy / "project.json").read_text())["later"] == [1]  # unknown, kept (#815)
     assert opened.json()["path"] == str(copy)
     own = client.get(f"/v1/projects/{opened.json()['id']}/runs").json()
     assert {run["run_id"] for run in own}.isdisjoint({first, second})

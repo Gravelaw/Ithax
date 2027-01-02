@@ -486,6 +486,12 @@ export function SettingsScreen({ client }: { client: ApiClient }) {
           are. Results are estimates from a simulation. Use them to support your judgement, not to
           replace it.
         </p>
+        {detected === null ? null : (
+          <p>
+            Ithax {detected.version}
+            {detected.commit ? `, build ${detected.commit.slice(0, 7)}` : ", run from its source"}
+          </p>
+        )}
         <p>
           This is free software under the GNU AGPL version 3.{" "}
           <a href="./LICENSE.txt">Read the licence</a>.{" "}

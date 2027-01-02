@@ -46,6 +46,7 @@ from ithax.service.projects_store import (
     MAX_RECORD_BYTES,
     PROJECT_FILE,
     ProjectRecord,
+    is_newer,
     project_record,
 )
 from ithax.strict_json import read_json
@@ -238,9 +239,16 @@ def packed(file: IO[bytes]) -> Iterator[Packed]:
         try:
             with archive.open(record) as source:
                 text = source.read(MAX_RECORD_BYTES + 1)
-            read = project_record(read_json(text)) if len(text) <= MAX_RECORD_BYTES else None
+            loaded = read_json(text) if len(text) <= MAX_RECORD_BYTES else None
         except _UNREADABLE:
-            read = None
+            loaded = None
+        if is_newer(loaded):
+            raise zip_refused(
+                "The project in the zip was saved by a newer version of Ithax, in a form that "
+                "this one does not know.",
+                "Update Ithax, then open the zip again.",
+            )
+        read = project_record(loaded)
         if read is None:
             raise _not_a_project()
         yield Packed(archive, files, read)

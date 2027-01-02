@@ -163,6 +163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     service = Service(int(match["port"]), match["token"])
     result["service_ready_s"] = round(time.monotonic() - started, 2)
 
+    result["commit"] = service.call("GET", "/v1/system")["commit"]
     page = service.call("GET", "/v1/ui/", token=False)
     title = re.search(r"<title>([^<]*)</title>", page)
     result["interface_title"] = title.group(1) if title else None

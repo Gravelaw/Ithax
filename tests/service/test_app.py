@@ -74,6 +74,7 @@ ISSUE_825_ROUTES = {
     ("GET", "/v1/projects/{pid}/export/contents"),
 }
 ISSUE_951_ROUTES = {("POST", "/v1/calculators/columns")}
+ISSUE_815_ROUTES = {("POST", "/v1/system/stop")}
 ISSUE_832_ROUTES = {("POST", "/v1/page-codes"), ("POST", "/v1/page-codes/take")}
 
 
@@ -96,6 +97,7 @@ def test_the_app_has_the_aks_110_to_aks_113_aks_119_and_aks_138_routes_and_nothi
         | ISSUE_825_ROUTES
         | ISSUE_951_ROUTES
         | ISSUE_832_ROUTES
+        | ISSUE_815_ROUTES
     )
 
 

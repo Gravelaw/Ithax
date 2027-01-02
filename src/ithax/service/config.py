@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ithax.build import Build, this_build
 from ithax.engines.adapter import EngineAdapter
 from ithax.service.hardware import Hardware
 from ithax.service.idle_settings import DEFAULT_IDLE_MINUTES
@@ -141,9 +142,11 @@ class ServiceConfig:
     interface's own, ``http://127.0.0.1:<port>`` and ``http://localhost:<port>`` (AKS-119;
     the desktop shell's is added at M11). ``idle_timeout_s`` is the lifetime's
     idle limit and ``idle_check_s`` how often it is checked; ``on_idle`` is called once
-    when it is reached (``None``: never checked). ``on_stopping`` is called as the
-    application stops, before it waits for its runs (#687). ``hardware`` is detected when ``None``;
+    when it is reached (``None``: never checked), or when another build's start asks the
+    service to stop (#815). ``on_stopping`` is called as the application stops, before it
+    waits for its runs (#687). ``hardware`` is detected when ``None``;
     ``adapters`` are the installed adapters when ``None``. ``clock`` measures idle time.
+    ``build`` is the build that runs, as its files were at the start (#815).
     """
 
     config_dir: Path
@@ -162,6 +165,7 @@ class ServiceConfig:
     hardware: Hardware | None = None
     adapters: Mapping[str, EngineAdapter] | None = None
     clock: Callable[[], float] = field(default=time.monotonic)
+    build: Build = field(default_factory=this_build)
 
     def __post_init__(self) -> None:
         # Absolute, so that paths stored in projects.json do not depend on the working

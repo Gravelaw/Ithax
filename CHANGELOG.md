@@ -180,6 +180,10 @@ Python package (owner decision F7, 2026-11-13).
   full disk, or in a project that can only be read, says so and leaves nothing behind (#812).
 - On a shared computer, another user can no longer read the access token from the browser's command
   line: the address Ithax opens holds a code that counts once (#832).
+- After an upgrade, Ithax no longer goes on using the old version's service in silence: it replaces
+  an idle one and names a busy one. Settings, About says which build runs (#815).
+- A project that a newer Ithax saved in a form this one does not know is refused with "Update Ithax"
+  and left as it is, and what a newer Ithax added to a project's record is kept (#815).
 - An undo no longer erases a change that another program made to a project's model file, such as an
   editor or a `git pull`. The change is taken in as a new revision, and the canvas shows it for
   review (#811).

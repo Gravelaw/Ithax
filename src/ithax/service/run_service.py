@@ -670,7 +670,7 @@ class RunService:
         """Records a run just made and queues it. One that cannot be is cancelled, forgotten and
         its folder removed, so nothing of it holds the project or the service (#812)."""
         hold = contextlib.ExitStack()
-        hold.enter_context(self.lifetime.hold())
+        hold.enter_context(self.lifetime.hold("run"))
         with self._lock:
             self._active[run.run_id] = _Active(pid, run, hold)
         try:

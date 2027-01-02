@@ -16,8 +16,11 @@ WebSocket upgrade it checks, in this order:
 4. for HTTP, an ``X-Client`` header, when present, is ``ui``, ``mcp`` or ``script``, else
    400 with E184 (review of PR #34: no route may see another value).
 
-It also keeps the lifetime's account: an HTTP request and an open WebSocket each hold the
-service. No CORS headers are ever added.
+It also keeps the lifetime's account: an HTTP request and an open WebSocket that gave the token
+each hold the service, but for the request that asks whether anything does (``STOP``). Once the
+service stops for another build of Ithax, such a request is 503 and such a WebSocket closes with
+1001, each with E187 (#815).
+No CORS headers are ever added.
 
 WebSockets cannot carry headers from a webview, so a WebSocket route calls
 ``authenticate_websocket`` first: it accepts the connection and waits for the first text
@@ -32,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from contextlib import ExitStack
 from typing import Literal, get_args
 
 from starlette.datastructures import Headers
@@ -40,8 +44,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ithax.model.issues import Issue
-from ithax.service.errors import REFUSED, TOKEN, error_response, malformed
-from ithax.service.lifetime import Lifetime
+from ithax.service.errors import INTERNAL, REFUSED, TOKEN, error_response, malformed
+from ithax.service.lifetime import Ended, Lifetime
 from ithax.strict_json import read_json
 
 __all__ = [
@@ -60,6 +64,8 @@ __all__ = [
 #: The WebSocket close code for a connection without the token (RFC 6455: policy
 #: violation).
 POLICY_VIOLATION = 1008
+#: The WebSocket close code of a service that stops (RFC 6455: going away).
+GOING_AWAY = 1001
 
 Client = Literal["ui", "mcp", "script"]
 
@@ -72,6 +78,12 @@ _LOCAL_HOSTS = ("127.0.0.1", "localhost")
 INTERFACE_PREFIX = "/v1/ui/"
 #: Where a page gives its one-time code back for the token (``ithax.service.pages``).
 TAKE_CODE = ("POST", "/v1/page-codes/take")
+
+#: Where ``Hardening`` leaves ``authenticate_websocket`` the way to hold the lifetime.
+_ADMIT = "ithax.admit"
+
+#: How another build asks an idle service to stop (``ithax.service.system``).
+STOP = ("POST", "/v1/system/stop")
 
 
 def _needs_no_token(method: str, path: str) -> bool:
@@ -162,10 +174,10 @@ class Hardening:
             ):
                 await self._refuse(scope, receive, send, "")
                 return
-            with self.lifetime.hold():
-                await self.app(scope, receive, send)
+            await self._socket(scope, receive, send)
             return
-        if not _needs_no_token(scope["method"], scope["path"]) and not token_matches(
+        asked = (scope["method"], scope["path"])
+        if not _needs_no_token(*asked) and not token_matches(
             bearer_token(headers.get("authorization")), self.token
         ):
             response = error_response(
@@ -183,7 +195,22 @@ class Hardening:
                 scope, receive, send
             )
             return
-        with self.lifetime.hold():
+        # Any user of the computer may send what needs no token, and never end it: that does not
+        # keep the service from stopping, or from being replaced (#815).
+        if asked == STOP or _needs_no_token(*asked):
+            await self.app(scope, receive, send)
+            return
+        try:
+            with self.lifetime.hold("request", window=client == "ui"):
+                await self.app(scope, receive, send)
+        except Ended:
+            message = "The engine service is stopping: another version of Ithax takes its place."
+            await error_response(503, INTERNAL, message)(scope, receive, send)
+
+    async def _socket(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """A WebSocket: ``authenticate_websocket`` takes the hold, once it has the token."""
+        with ExitStack() as held:
+            scope[_ADMIT] = lambda: held.enter_context(self.lifetime.hold("socket"))
             await self.app(scope, receive, send)
 
     @staticmethod
@@ -200,7 +227,9 @@ async def authenticate_websocket(websocket: WebSocket, token: str, timeout_s: fl
 
     Returns ``True`` when the token is the service's. Otherwise, or when no text message
     arrives within ``timeout_s`` seconds, closes the connection with 1008 and the reason
-    ``E182`` and returns ``False``; a client that leaves first also gives ``False``.
+    ``E182`` and returns ``False``; a client that leaves first also gives ``False``. From
+    ``True`` on the connection holds the service's lifetime until it ends; a service that
+    stops for another build closes it with 1001.
     """
     await websocket.accept()
     try:
@@ -221,6 +250,11 @@ async def authenticate_websocket(websocket: WebSocket, token: str, timeout_s: fl
         if isinstance(message, dict) and isinstance(message.get("token"), str):
             given = message["token"]
     if token_matches(given, token):
+        try:
+            websocket.scope[_ADMIT]()
+        except Ended:
+            await websocket.close(code=GOING_AWAY, reason=INTERNAL)
+            return False
         return True
     await websocket.close(code=POLICY_VIOLATION, reason=TOKEN)
     return False
