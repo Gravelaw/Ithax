@@ -11,7 +11,7 @@ import { counted, plural } from "../components/counts";
 import { foundIn, modelOf } from "../issues/issueWords";
 import { partsOf } from "../issues/place";
 import { valueAt } from "./model";
-import { isMember, isPlain } from "./notations/plan/data";
+import { isMember, isPlain } from "./notations/plan/members";
 
 export const TO_FILL_IN = "To fill in";
 
