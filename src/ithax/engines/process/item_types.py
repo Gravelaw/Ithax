@@ -140,7 +140,11 @@ class ServerTypes:
 
     def mend(self) -> None:
         """A failed unit without an item is repaired; it is still set up as it was."""
-        self.give(self._down.popleft())
+        self.give(self.repaired(self._down.popleft()))
+
+    def repaired(self, unit: Unit) -> Unit:
+        """``unit`` again, free from now: a failed unit is not free."""
+        return unit if unit.kind is None else self.served(unit.kind)
 
     def setup(self, before: ItemType | None, kind: ItemType, rng: numpy.random.Generator) -> float:
         """The time to set a unit up from ``before`` to ``kind``: 0 for the same type, and for

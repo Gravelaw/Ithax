@@ -384,3 +384,15 @@ def test_a_unit_that_slows_under_a_finished_item_keeps_its_type(make_context: Co
     context.env.run(until=1000.0)
     # 25 s in the second oven each, in at 0, 25, 50 (made at 45) and 80 (made from 50 on).
     assert out.times == [25.0, 50.0, 75.0, 105.0]
+
+
+def test_a_repaired_unit_is_free_from_its_repair(make_context: ContextMaker) -> None:
+    """The oven that made bread, free from 10 s, is down from 21 s to 29 s. The item of neither
+    type at 30 s takes the one that made cake, free from 11 s; so the bread has no set-up."""
+    context = make_context(0.0, 1000.0)
+    server, times = two_ovens(context)
+    comes(context, server, (30.0, OTHER), (31.0, BREAD))
+    at(context, 21.0, server.fail)
+    at(context, 29.0, server.repair)
+    context.env.run(until=1000.0)
+    assert times == [10.0, 11.0, 41.0, 45.0]

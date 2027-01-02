@@ -152,7 +152,7 @@ Rules that apply across blocks:
   When it turns to an item of another type it is first set up: for the time that the new type's `setup_after` gives for the type before, else the type's `setup`, else the `setup` of `types`, else not at all.
   An item of no type counts as a type of its own, with the server's `service` and the `setup` of `types`.
   A unit's first item in a replication needs no set-up.
-  An item takes a free unit that served its own type last; without one, a unit that has served nothing yet; otherwise the unit that has been free the longest, which a failure of a free unit takes as well.
+  An item takes a free unit that served its own type last; without one, a unit that has served nothing yet; otherwise the unit that has been free the longest, which a failure of a free unit takes as well; a repaired unit is free from its repair.
   A free unit at full speed comes before all that a failure has slowed ("Partial availability"), and a slowed unit keeps its type.
   The order of the waiting items does not look at set-ups: `discipline` alone gives it.
   An item's wait ends as its unit turns to it, before the set-up, and the unit, and the pool's with `pool`, is busy from then on; a failure suspends a set-up as it does a service.

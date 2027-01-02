@@ -1246,6 +1246,8 @@ class Server(Units):
         elif self._stopped:  # a slowed unit stopped while free: slowed again
             slow = self._stopped.popleft()
             slow.stopped = False
+            if self.types is not None and slow.unit is not None:
+                slow.unit = self.types.repaired(slow.unit)
             self._slow_free.append(slow)
         elif self.types is not None:
             self.types.mend()
