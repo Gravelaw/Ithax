@@ -1627,6 +1627,59 @@ def _program_result(summary: Mapping[str, Any], model: Model) -> list[Finding]:
     return [Finding("optimization_result", "info", None, None, text, evidence)]
 
 
+def _plan_scenarios(summary: Mapping[str, Any]) -> list[Finding]:
+    """What each scenario of a plan changes (#835): its goal beside that of the model as
+    written, and the decisions that are not the same."""
+    plans = summary.get("scenario_plans", {})
+    return [_plan_scenario(name, plan, summary) for name, plan in plans.items()]
+
+
+def _plan_scenario(name: str, plan: Mapping[str, Any], base: Mapping[str, Any]) -> Finding:
+    status = plan["status"]
+    evidence: dict[str, JsonValue] = {"status": status, "set": dict(plan["set"])}
+    if status not in ("optimal", "feasible"):
+        why = {
+            "infeasible": "no plan keeps every limit.",
+            "unbounded": "the goal can be improved without limit.",
+        }.get(status) or f"no plan was found. {plan['issue']['message']}"
+        text = f"In the scenario {name}, {why}"
+        return Finding("optimization_result", "warning", None, name, text, evidence)
+    goal, noise = plan["objective"], goal_noise(plan["variables"].values())
+    best = "the best plan" if status == "optimal" else "the plan found, not proven the best,"
+    text = f"In the scenario {name}, {best} reaches a goal of {plan_number(goal, noise)}"
+    evidence["objective"] = goal
+    if base["status"] not in ("optimal", "feasible"):
+        return Finding("optimization_result", "info", None, name, f"{text}.", evidence)
+    beside = plan_number(base["objective"], goal_noise(base["variables"].values()))
+    text += f", against {beside} for the model as written."
+    changed = _changed_decisions(base["variables"], plan["variables"])
+    evidence |= {"variables": {one: plan["variables"][one] for one in changed}}
+    evidence["changed"] = len(changed)
+    if not changed:
+        text += " Every decision stays the same."
+    elif len(changed) <= FEW_DECISIONS:
+        text += f" It changes {_listed(list(changed.values()))}."
+    else:
+        text += f" It changes {len(changed):,} of {len(plan['variables']):,} decisions."
+    others = any(issue.get("code") == "W211" for issue in base["warnings"])
+    if changed and (plan["alternate"] or others):
+        text += " Other plans are as good, so a decision may differ for that reason alone."
+        evidence["alternate"] = True
+    return Finding("optimization_result", "info", None, name, text, evidence)
+
+
+def _changed_decisions(before: Mapping[str, float], after: Mapping[str, float]) -> dict[str, str]:
+    """The decisions that differ by more than a solver's noise and read differently, each in
+    words: "chairs from 24 to 30"."""
+    noise = noise_among([*before.values(), *after.values()])
+    words = {
+        name: (plan_number(before[name], noise), plan_number(value, noise))
+        for name, value in after.items()
+        if name in before and abs(value - before[name]) > noise
+    }
+    return {name: f"{name} from {was} to {now}" for name, (was, now) in words.items() if was != now}
+
+
 def _no_plan(model: Model, why: Mapping[str, Any] | None) -> Finding:
     """That no plan keeps every limit, with the limits in conflict and the least change that
     allows one, as far as the engine found them (#826; ``ithax.engines.optimize.why``). ``None``
@@ -1809,7 +1862,11 @@ def find(
     was made from. ``summary`` is read, never changed."""
     found: list[Finding] = []
     if model.program is not None:
-        return _plan_answer(summary, model, key_measure) + _program_result(summary, model)
+        return [
+            *_plan_answer(summary, model, key_measure),
+            *_program_result(summary, model),
+            *_plan_scenarios(summary),
+        ]
     if model.domain == "routing":
         return _routes_answer(summary, key_measure) + _routes_result(summary)
     if solved_once(model):  # what its answer holds is its domain's

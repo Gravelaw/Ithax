@@ -99,6 +99,8 @@ class _Index:
     variables: dict[str, tuple[str, ...] | None]
     #: Each alias set and the set whose members it has (format 0.4; #258).
     aliases: Mapping[str, str] = field(default_factory=dict)
+    #: The tables made for products of tables (#835), by the name they have.
+    made: dict[str, Table] = field(default_factory=dict)
 
     def base(self, name: str) -> str:
         """The set ``name`` stands for: the set an alias names, or ``name`` itself."""

@@ -364,7 +364,9 @@ GET_SCHEMA = ToolSpec(
         '(domain optimization), compactly: variables [{"id": "chairs", "type": '
         '"continuous", "lower": 0}, ...], objective {"sense": "maximize", "linear": '
         '{"chairs": 45, "tables": 80}} and constraints [{"id": "wood", "linear": '
-        '{"chairs": 5, "tables": 20}, "op": "<=", "rhs": 400}, ...].'
+        '{"chairs": 5, "tables": 20}, "op": "<=", "rhs": 400}, ...]. A coefficient, rhs, lower, '
+        "upper or table cell may be a parameter, and scenarios "
+        '[{"id": "busy", "set": {"wood": 500}}] solves the plan for each too.'
     ),
     inputs=(
         Input(
@@ -577,12 +579,25 @@ def _counts(items: object) -> dict[str, int] | None:
     return None
 
 
+def _first_of(plan: dict[str, Any]) -> dict[str, Any]:
+    """A plan with its first ``SHOWN`` variables and constraints."""
+    return {k: _first(v) if k in ("variables", "constraints") else v for k, v in plan.items()}
+
+
 def _cut_summary(summary: dict[str, Any], run: str) -> dict[str, Any]:
     """An optimization summary with at most ``SHOWN`` variables and constraints (and duals),
     and ``cut_short`` saying how many there are and where the rest are."""
-    counts = {key: _counts(summary.get(key)) for key in ("variables", "constraints")}
+    plans = summary.get("scenario_plans")
+    # Every plan of a run has the same variables, or none when there is no answer.
+    every = [summary, *(plans.values() if isinstance(plans, dict) else [])]
+    counts = {
+        key: next((found for plan in every if (found := _counts(plan.get(key)))), None)
+        for key in ("variables", "constraints")
+    }
     if not any(counts.values()):
         return summary
+    if isinstance(plans, dict):
+        summary = {**summary, "scenario_plans": {k: _first_of(v) for k, v in plans.items()}}
     cut = {
         key: _first(value) if key in ("variables", "constraints", "duals") else value
         for key, value in summary.items()
@@ -818,13 +833,13 @@ EDIT_MODEL = ToolSpec(
         "set_experiment {id, and any fields such as length, warmup, "
         "replications, seed, search, time_step in a stepped model}; a new one there copies "
         "the first's length and time_step; length includes the warmup (results cover "
-        "length minus warmup: 200 h measured after a 10 h warm-up is length 210 h and "
+        "length minus warmup: 200 h after a 10 h warm-up is length 210 h and "
         "warmup 10 h), remove_experiment_field {id, field} and remove_experiment {id}; "
         "set_scenario "
         "{experiment_id, id, set} and remove_scenario {experiment_id, id}; set_path {path, "
         "value} and remove_path {path}, a JSON Pointer on the whole model for /meta, /run, "
         "/objectives, /constraints, /experiments/<n>/search and, in an optimization model, "
-        "/variables, /objective, /sets, /tables, /trade_off and /solver or, in a "
+        "/variables, /objective, /sets, /tables, /scenarios, /trade_off and /solver or, in a "
         "system_dynamics model, /time_unit (converts nothing), a list entry by index from 0 "
         "(set_path with '-' adds one at the end, remove_path closes the gap); set_ui {id, "
         "ui}; set_label {id, label}. "
@@ -966,10 +981,11 @@ GET_RESULTS = ToolSpec(
         "n}, in SI units (times in seconds, rates per second): mean plus or minus half_width is "
         "the confidence interval at summary.confidence over n replications, by the Student t "
         "quantile. A plain run has the one scenario 'default'. A search run adds summary.search "
-        "(status, the best values in best.set, the objective before and after, and separated: "
-        "true when the best is told apart from the next best), and its metrics are the best "
+        "(status, best.set, the objective before and after, and separated: "
+        "true when the best is told apart from the next), and its metrics are the best "
         "candidate's. An optimization run's summary holds status, objective, variables and "
-        "constraints instead, and it has no tables; this answer holds at most the first 50 of "
+        "constraints instead, and scenario_plans.<scenario> the same, and has no tables; this "
+        "answer holds at most the first 50 of "
         "each, and summary.cut_short gives the totals (GET /v1/runs/{run_id}/summary holds every "
         "value). A constraint's dual is the change of the goal for one more unit of its limit, "
         "for small changes: a gain is at best that, a loss at least that; for a large change run "

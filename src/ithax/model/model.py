@@ -396,6 +396,35 @@ class TableRef:
 
 
 @dataclass(frozen=True)
+class Product:
+    """A ``{"product": [...]}`` where a plan takes a number (#835): its factors multiplied, each
+    a number, a parameter or, outside a table, a table."""
+
+    factors: tuple[int | float | TableRef | ParamRef, ...]
+
+
+#: What a plan's file may write where it takes a number.
+Amount: TypeAlias = int | float | TableRef | ParamRef | Product
+#: The keys and positions from the top of a file to a place in it.
+Segments: TypeAlias = tuple[str | int, ...]
+
+
+@dataclass(frozen=True)
+class Varied:
+    """What a plan's file writes as a parameter or a product (#835), which the program itself
+    holds worked out: ``places``, each place of a number and what stands there; and
+    ``products``, each table that stands for a product of tables, with the product and the first
+    place that has it (``ithax.model.plan_numbers``)."""
+
+    places: Mapping[Segments, ParamRef | Product] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    products: Mapping[str, tuple[Product, Segments]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+
+@dataclass(frozen=True)
 class Table:
     """A table of an indexed ``optimization`` model: one plain number per combination of
     members of the sets ``over``, keyed by the members in the order of ``over`` (the empty
@@ -472,6 +501,8 @@ class IndexedProgram:
     #: Each alias set (format 0.4; #258) and the set whose members it has; ``sets`` holds
     #: the alias with those members.
     aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    #: The numbers above that a parameter or a product gives (#835).
+    varied: Varied = Varied()
 
 
 @dataclass(frozen=True)
@@ -562,6 +593,8 @@ class Model:
     time_unit: str | None = None
     #: A ``chain`` model's members and links (spec 5; #443); ``None`` otherwise.
     chain: Chain | None = None
+    #: A plan's scenarios, which are solved after the model as written (#835).
+    scenarios: tuple[Scenario, ...] = ()
 
     def component(self, component_id: str) -> Component | None:
         """The component with id ``component_id``, or ``None``."""

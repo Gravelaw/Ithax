@@ -798,7 +798,19 @@ The transport plan, three depots supplying four customers at a cost per crate on
   A table as `lower` or `upper` gives each expanded variable its member's value.
   The shortest path benchmark uses all three.
 - **Limits of this layout.** A set may be named only once in one `over` or `for` (E178); a second use is written with an alias.
-  Tables hold plain numbers only.
+
+**Parameters and scenarios** (format 0.23; #835, M26a).
+Spec 1 "A number of a plan" says which numbers may name a parameter.
+Each is worked out at the parameters' values before an engine sees the plan, so an engine is given plain numbers, and a model without parameters or scenarios gives what it gave before.
+
+- A run solves the plan as written and then, in the order of `scenarios`, once for each with the parameters it sets; the others keep their `value`.
+  `summary.json` keeps its keys for the plan as written and adds `scenario_plans`, by scenario id: `{"more": {"set": {"hours": 500}, "status": "optimal", "objective": 2400, "gap": 0, ..., "variables": {...}, "constraints": {...}, "alternate": false}}`.
+  A model without scenarios has no such key.
+- Each plan has the keys that the summary has for the plan as written, its `why` and its `trade_off` included, and `alternate`, which says that other plans reach the same goal (W211 for the plan as written): a decision can then differ between two scenarios for that reason alone.
+- The solves share the run's time: each may take an equal part of what is left for every solve still to come ("Time").
+- A scenario that is `infeasible` or `unbounded` says so in its `status`.
+  One whose solve ends without an answer, or outside the time, has `"status": null` and its `issue`, and the others keep theirs; the plan as written without an answer fails the run, as before.
+- The engine input and the answer of each are in `engine/scenarios/<n>`, by its place in the list, and `engine/scenarios.json` names them.
 
 `summary.json` for `optimization` is:
 

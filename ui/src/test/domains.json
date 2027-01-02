@@ -47,7 +47,8 @@
       "sets",
       "tables",
       "trade_off",
-      "solver"
+      "solver",
+      "scenarios"
     ],
     "model_measures": []
   },

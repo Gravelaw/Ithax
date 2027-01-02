@@ -32,6 +32,7 @@ from ithax.model.validation._common import (
     _quote,
     _text,
     _words,
+    scenario_lists,
 )
 
 
@@ -84,19 +85,17 @@ def identifier_issues(model: Model) -> list[Issue]:
         ),
         "each experiment needs its own id",
     )
-    for index, experiment in enumerate(model.experiments):
-        if experiment.default_scenario_added:
-            continue
-        where = f"of experiment {_quote(experiment.id)}"
+    for above, owner, listed in scenario_lists(model):
+        where = f"of {owner}"
         scenarios = [
             _Entry(
                 item.id,
-                ("experiments", index, "scenarios", number, "id"),
+                (*above, "scenarios", number, "id"),
                 None,
                 f"The 'id' of scenario {number + 1} {where}",
                 f"scenario {number + 1}",
             )
-            for number, item in enumerate(experiment.scenarios)
+            for number, item in enumerate(listed)
         ]
         issues += _identifier_list(scenarios, f"each scenario {where} needs its own id")
         issues += _reserved(scenarios, {RESERVED_SCENARIO_ID: _DEFAULT_REASON})
@@ -147,6 +146,7 @@ def _index_identifier_issues(declared: IndexedProgram) -> list[Issue]:
         [
             _Entry(name, ("tables", name), None, "The id of a table", f"table {name}")
             for name in declared.tables
+            if name not in declared.varied.products  # the loader's own (#835)
         ],
         "each table needs its own id",
     )

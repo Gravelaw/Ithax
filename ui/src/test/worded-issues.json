@@ -2665,8 +2665,8 @@
           "severity": "error",
           "component": null,
           "path": "/variables/0/lower",
-          "message": "In the 'lower' of variable 'chairs', 'x' is text, not a number or a table reference.",
-          "hint": "Write a number, or {\"$table\": \"<table id>\"} naming a table."
+          "message": "In the 'lower' of variable 'chairs', 'x' is not a number, a table or a parameter.",
+          "hint": "Write a number, {\"$table\": \"<table id>\"} naming a table, {\"$param\": \"<parameter id>\"} naming a parameter, or {\"product\": [...]} of these."
         }
       ]
     },
@@ -2699,8 +2699,8 @@
           "severity": "error",
           "component": null,
           "path": "/constraints/0/rhs",
-          "message": "In the 'rhs' of constraint 'wood', 'x' is text, not a number or a table reference.",
-          "hint": "Write a number, or {\"$table\": \"<table id>\"} naming a table."
+          "message": "In the 'rhs' of constraint 'wood', 'x' is not a number, a table or a parameter.",
+          "hint": "Write a number, {\"$table\": \"<table id>\"} naming a table, {\"$param\": \"<parameter id>\"} naming a parameter, or {\"product\": [...]} of these."
         }
       ]
     },
@@ -2750,8 +2750,8 @@
           "severity": "error",
           "component": null,
           "path": "/constraints/0/linear/chairs",
-          "message": "In the coefficient of 'chairs' in constraint 'wood', 'x' is text, but a plain number with no unit is expected.",
-          "hint": "Write a plain number, as in 3."
+          "message": "In the coefficient of 'chairs' in constraint 'wood', 'x' is not a number or a parameter.",
+          "hint": "Write a number, {\"$param\": \"<parameter id>\"} naming a parameter, or {\"product\": [...]} of these."
         }
       ]
     },

@@ -13,6 +13,8 @@ each place that names a component or a parameter:
   parser validation uses, never by matching text;
 - a connection's ends;
 - an objective's or constraint's metric (``<component>.<measure>``);
+- a ``{"$param": id}`` where a plan takes a number: in its variables, its objective, its
+  constraints, its tables and its trade-off (#835);
 - a scenario's ``set`` and a search's ``variables``, which name parameters.
 
 ``ithax.model.edits`` renames and removes through it; ``tests/test_conventions.py`` fails
@@ -88,6 +90,21 @@ def references(document: Mapping[str, Any], types: Mapping[str, BlockType]) -> I
                 yield Reference("component", metric.split(".", 1)[0], at, "metric", where)
     for index, experiment in _objects(document.get("experiments")):
         yield from _experiment_references(index, experiment)
+    if document.get("domain") == "optimization":
+        yield from _plan_references(document)
+
+
+def _plan_references(document: Mapping[str, Any]) -> Iterator[Reference]:
+    """The parameters a plan's numbers name, and its scenarios (#835)."""
+    for key, noun in (("variables", "variable"), ("constraints", "constraint")):
+        for index, item in _objects(document.get(key)):
+            yield from _param_objects(item, (key, index), f"{noun} '{item.get('id')}'")
+    tables = document.get("tables")
+    for name, table in tables.items() if isinstance(tables, dict) else ():
+        yield from _param_objects(table, ("tables", name), f"table '{name}'")
+    for key, where in (("objective", "the objective"), ("trade_off", "the trade-off")):
+        yield from _param_objects(document.get(key), (key,), where)
+    yield from _scenario_references(document.get("scenarios"), (), "the plan")
 
 
 def model_references(model: Model) -> Iterator[Reference]:
@@ -194,13 +211,21 @@ def _param_objects(value: object, at: tuple[str | int, ...], where: str) -> Iter
             stack += [(item, (*path, n)) for n, item in enumerate(current)]
 
 
-def _experiment_references(index: int, experiment: Mapping[str, Any]) -> Iterator[Reference]:
-    for number, scenario in _objects(experiment.get("scenarios")):
+def _scenario_references(
+    scenarios: object, above: tuple[str | int, ...], owner: str
+) -> Iterator[Reference]:
+    for number, scenario in _objects(scenarios):
         values = scenario.get("set")
-        where = f"the scenario '{scenario.get('id')}' of '{experiment.get('id')}'"
+        where = f"the scenario '{scenario.get('id')}' of {owner}"
         for name in values if isinstance(values, dict) else ():
-            at: tuple[str | int, ...] = ("experiments", index, "scenarios", number, "set", name)
-            yield Reference("parameter", name, at, "key", where)
+            yield Reference(
+                "parameter", name, (*above, "scenarios", number, "set", name), "key", where
+            )
+
+
+def _experiment_references(index: int, experiment: Mapping[str, Any]) -> Iterator[Reference]:
+    owner = f"'{experiment.get('id')}'"
+    yield from _scenario_references(experiment.get("scenarios"), ("experiments", index), owner)
     search = experiment.get("search")
     variables = search.get("variables") if isinstance(search, dict) else None
     for number, name in enumerate(variables if isinstance(variables, list) else ()):

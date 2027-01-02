@@ -51,6 +51,7 @@ from ithax.model.validation._common import (
     _value_text,
     _words,
     parameter_dimension,
+    scenario_lists,
 )
 
 _TAKES: dict[Expects, str] = {
@@ -223,10 +224,8 @@ def parameter_issues(model: Model) -> list[Issue]:
                     f"Set the 'value' of {_quote(name)} within its range, or change the range.",
                 )
             )
-    for index, experiment in enumerate(model.experiments):
-        if experiment.default_scenario_added:
-            continue
-        for number, scenario in enumerate(experiment.scenarios):
+    for above, owner, scenarios in scenario_lists(model):
+        for number, scenario in enumerate(scenarios):
             for name, value in scenario.set.items():
                 parameter = model.parameters[name]
                 problem = _outside(value, parameter.min, parameter.max) if name in usable else ""
@@ -234,9 +233,8 @@ def parameter_issues(model: Model) -> list[Issue]:
                     issues.append(
                         _issue(
                             "E151",
-                            ("experiments", index, "scenarios", number, "set", name),
-                            f"Scenario {_quote(scenario.id)} of experiment "
-                            f"{_quote(experiment.id)} sets {_quote(name)} to "
+                            (*above, "scenarios", number, "set", name),
+                            f"Scenario {_quote(scenario.id)} of {owner} sets {_quote(name)} to "
                             f"{_value_text(value)}, {problem}.",
                             f"Set {_quote(name)} within its range in this scenario, or change "
                             "the parameter's range.",

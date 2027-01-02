@@ -50,6 +50,7 @@ from ithax.model.loading._common import (
 )
 from ithax.model.model import (
     FUNCTIONS,
+    Amount,
     Component,
     Connection,
     DataRef,
@@ -70,6 +71,7 @@ from ithax.model.model import (
     Parameter,
     ParameterValue,
     ParamRef,
+    Product,
     RunSettings,
     Scalar,
     Scenario,
@@ -81,6 +83,14 @@ from ithax.model.model import (
     TableRef,
     Term,
     TradeOff,
+    Varied,
+)
+from ithax.model.plan_numbers import (
+    AmountTooLarge,
+    number_of,
+    parameter_values,
+    product_table,
+    tables_of,
 )
 from ithax.model.sd_expressions import SyntaxProblem
 from ithax.model.sd_expressions import parse as parse_expression
@@ -191,6 +201,12 @@ class _Builder:
         self.parameters: dict[str, Parameter] = {}
         #: A ``process`` model's built part when some of it could not be built (#92).
         self.partial: _Partial | None = None
+        #: The numbers of a plan that a parameter or a product gives (#835).
+        self.places: dict[Segments, ParamRef | Product] = {}
+        self.products: dict[str, tuple[Product, Segments]] = {}
+        self.named: dict[Product, str] = {}
+        #: A plan names a parameter that could not be read, which has its own issue.
+        self.lacks_parameter = False
 
     # --- issues ---
 
@@ -309,6 +325,7 @@ class _Builder:
         constraints: tuple[MetricConstraint, ...] = ()
         program: LinearProgram | None = None
         declared: IndexedProgram | None = None
+        scenarios: tuple[Scenario, ...] = ()
         kept: dict[str, tuple[int, ...]] = {}
         if not kind.program:
             components, kept["components"] = _built(
@@ -339,6 +356,8 @@ class _Builder:
             built = self.program()
             if built is not None:
                 declared, program = built
+            if document.get("scenarios"):
+                scenarios = self.scenarios("the plan", document["scenarios"], ())
         model = Model(
             format_version=document["format_version"],
             meta=Meta(
@@ -358,6 +377,7 @@ class _Builder:
             run=self.run(),
             declared=declared,
             time_unit=self.time_unit(),
+            scenarios=scenarios,
         )
         if self.issues:
             if kind.every_check:
@@ -895,7 +915,9 @@ class _Builder:
         if "confidence" in raw:
             confidence = self.number(raw["confidence"], where("confidence"), (*at, "confidence"))
         record_interval, time_step, grid = self.recording(raw, at, where, length)
-        scenarios = self.scenarios(experiment_id, raw.get("scenarios") or [], at)
+        scenarios = self.scenarios(
+            f"experiment {quoted(experiment_id)}", raw.get("scenarios") or [], at
+        )
         search = self.search(experiment_id, raw["search"], at) if "search" in raw else None
         if len(self.issues) != before:
             return None
@@ -919,10 +941,10 @@ class _Builder:
         )
 
     def scenarios(
-        self, experiment_id: str, raw: list[Mapping[str, Any]], at: tuple[Segment, ...]
+        self, owner: str, raw: list[Mapping[str, Any]], at: tuple[Segment, ...]
     ) -> tuple[Scenario, ...]:
-        """The experiment's scenarios; none given (or an empty list) is the one ``default``
-        scenario with an empty ``set``."""
+        """The scenarios of ``owner``, an experiment or a plan; none given (or an
+        empty list) is the one ``default`` scenario with an empty ``set``."""
         if not raw:
             return (Scenario(id=_DEFAULT_SCENARIO, set=MappingProxyType({})),)
         scenarios: list[Scenario] = []
@@ -937,8 +959,7 @@ class _Builder:
                         self.issue(
                             "E150",
                             value_at,
-                            f"Scenario {quoted(scenario_id)} of experiment "
-                            f"{quoted(experiment_id)} sets "
+                            f"Scenario {quoted(scenario_id)} of {owner} sets "
                             f"{quoted(parameter_id)}, which is not a parameter.",
                             f"Add a parameter {quoted(parameter_id)} to 'parameters', or correct "
                             "the name.",
@@ -949,8 +970,7 @@ class _Builder:
                     parameter.type,
                     value,
                     f"the value of {quoted(parameter_id)} in scenario {quoted(scenario_id)} of "
-                    f"experiment "
-                    f"{quoted(experiment_id)}",
+                    f"{owner}",
                     value_at,
                     parameter.unit,
                 )
@@ -1183,16 +1203,19 @@ class _Builder:
         settings = self.solver_settings(document.get("solver", {}))
         if (
             len(self.issues) != before
+            or self.lacks_parameter
             or sense is None
             or objective_linear is None
             or objective_terms is None
         ):
             return None
+        tables |= index.made
         declared = IndexedProgram(
             trade_off=trade_off,
             aliases=MappingProxyType(aliases),
             sets=MappingProxyType(sets),
             tables=MappingProxyType(tables),
+            varied=Varied(MappingProxyType(self.places), MappingProxyType(self.products)),
             variables=tuple(variables),
             objective=IndexedObjective(
                 sense=sense,  # type: ignore[arg-type]  # one of _SENSES
@@ -1491,7 +1514,8 @@ class _Builder:
         values: dict[tuple[str, ...], int | float] = {}
         before = len(self.issues)
         self.table_values(name, raw["values"], over, sets, (), (*at, "values"), values)
-        if len(self.issues) != before:
+        cells = math.prod(len(set(sets[each])) for each in over)  # a repeat is E110
+        if len(self.issues) != before or len(values) < cells:  # a parameter that failed to load
             return None
         return Table(over=over, values=MappingProxyType(values))
 
@@ -1509,16 +1533,7 @@ class _Builder:
         of the next set, down to a plain number (E177 for the shape, E123 for a value)."""
         label = quoted(str(at[-1]))
         if len(members) == len(over):
-            if isinstance(value, dict | list):
-                self.issue(
-                    "E177",
-                    at,
-                    f"In table {quoted(name)}, {label} must be a number, since the table is over "
-                    f"{len(over)} set(s), not {_kind(value)}.",
-                    "Write one number here, or correct the table's 'over'.",
-                )
-                return
-            number = self.exact_number(value, f"table {quoted(name)} at {label}", at)
+            number = self.table_value(name, value, len(over), at)
             if number is not None:
                 values[members] = number
             return
@@ -1552,6 +1567,23 @@ class _Builder:
             else:
                 self.table_values(name, item, over, sets, (*members, key), (*at, key), values)
 
+    def table_value(self, name: str, value: object, sets: int, at: Segments) -> int | float | None:
+        """One number of the table ``name``, over ``sets`` sets: a plain one, a parameter or a
+        product of these."""
+        where = f"table {quoted(name)} at {quoted(str(at[-1]))}"
+        if isinstance(value, dict) and len(value) == 1 and {"$param", "product"} & set(value):
+            return self.cell(value, where, at)
+        if isinstance(value, dict | list):
+            self.issue(
+                "E177",
+                at,
+                f"In table {quoted(name)}, {quoted(str(at[-1]))} must be a number, since the table "
+                f"is over {sets} set(s), not {_kind(value)}.",
+                "Write one number here, or correct the table's 'over'.",
+            )
+            return None
+        return self.exact_number(value, where, at)
+
     def not_by_member(
         self, name: str, value: object, set_name: str, members: Sequence[str], at: Segments
     ) -> None:
@@ -1568,28 +1600,133 @@ class _Builder:
             "with one key for each.",
         )
 
-    def table_ref(self, value: object, where: str, at: Segments) -> int | float | TableRef | None:
-        """A plain number or a ``{"$table": "id"}`` reference; anything else is E123."""
-        if isinstance(value, dict):
-            name = value.get("$table")
-            if len(value) == 1 and isinstance(name, str):
-                return TableRef(name)
+    def amount(
+        self, value: object, where: str, at: Segments, *, tables: bool = True, inside: bool = False
+    ) -> Amount | None:
+        """What a plan may write for a number (#835): a plain number, a ``{"$param": "id"}``, a
+        ``{"$table": "id"}`` with ``tables``, or, but ``inside`` one, a ``product`` of these. E123
+        for anything else, E150 or E152 for a parameter that cannot stand there."""
+        if isinstance(value, dict) and len(value) == 1:
+            ((key, held),) = value.items()
+            if key == "$table" and tables and isinstance(held, str):
+                return TableRef(held)
+            if key == "$param" and isinstance(held, str):
+                return self.plan_parameter(held, where, at)
+            if key == "product" and isinstance(held, list) and held and not inside:
+                factors = [
+                    self.amount(item, where, (*at, key, place), tables=tables, inside=True)
+                    for place, item in enumerate(held)
+                ]
+                found = [item for item in factors if item is not None]
+                if len(found) < len(factors):
+                    return None
+                return Product(tuple(item for item in found if not isinstance(item, Product)))
+        if isinstance(value, dict | str):
+            table = ', {"$table": "<table id>"} naming a table' if tables else ""
             self.issue(
                 "E123",
                 at,
-                f"In {where}, {_show(value)} is neither a number nor a table reference.",
-                'Write a number, or {"$table": "<table id>"} naming a table.',
-            )
-            return None
-        if isinstance(value, str):
-            self.issue(
-                "E123",
-                at,
-                f"In {where}, {_show(value)} is text, not a number or a table reference.",
-                'Write a number, or {"$table": "<table id>"} naming a table.',
+                f"In {where}, {_show(value)} is not a number{', a table' if tables else ''} or a "
+                "parameter.",
+                f'Write a number{table}, {{"$param": "<parameter id>"}} naming a parameter'
+                + ("." if inside else ', or {"product": [...]} of these.'),
             )
             return None
         return self.exact_number(value, where, at)
+
+    def plan_parameter(self, name: str, where: str, at: Segments) -> ParamRef | None:
+        """The parameter ``name`` where a plan takes a number: E150 when there is none, E152
+        for a ``quantity``, since a plan has no units to convert it to (#835)."""
+        parameter = self.parameters.get(name)
+        if parameter is None:
+            if name not in self.document.get("parameters", {}):
+                self.issue(
+                    "E150",
+                    at,
+                    f"In {where}, {quoted(name)} is not a parameter.",
+                    f"Add a parameter {quoted(name)} to 'parameters', or correct the name.",
+                )
+            else:
+                self.lacks_parameter = True
+            return None
+        if parameter.type == "quantity":
+            self.issue(
+                "E152",
+                at,
+                f"In {where}, the parameter {quoted(name)} is a quantity with a unit, and a plan "
+                "takes plain numbers.",
+                f"Make {quoted(name)} a 'number', in the unit that the plan is written in.",
+            )
+            return None
+        return ParamRef(name)
+
+    def settled(
+        self, amount: Amount, where: str, at: Segments, index: _Index
+    ) -> int | float | TableRef | None:
+        """``amount`` at the parameters' own values: a number, or the table it names or a
+        product of tables becomes (#835). What was written is kept for a scenario."""
+        if isinstance(amount, Product) and tables_of(amount):
+            return self.settled_product(amount, where, at, index)
+        if isinstance(amount, ParamRef | Product):
+            return self.worked_out(amount, where, at)
+        return amount
+
+    def worked_out(
+        self, amount: ParamRef | Product, where: str, at: Segments
+    ) -> int | float | None:
+        """The number of an ``amount`` without a table, which ``places`` keeps."""
+        try:
+            number = number_of(amount, parameter_values(self.parameters))
+        except AmountTooLarge as problem:
+            self.too_large(problem, where, at)
+            return None
+        self.places[at] = amount
+        return number
+
+    def settled_product(
+        self, product: Product, where: str, at: Segments, index: _Index
+    ) -> TableRef | None:
+        """The table that stands for a ``product`` of tables, made once for each product."""
+        if product in self.named:
+            return TableRef(self.named[product])
+        if any(item.table not in index.tables for item in tables_of(product)):
+            return None  # a table with issues of its own
+        values = parameter_values(self.parameters)
+        try:
+            table = product_table(product, index.tables, index.sets, values)
+        except AmountTooLarge as problem:
+            self.too_large(problem, where, at)
+            return None
+        name = f"#{len(self.products)}"
+        self.products[name] = (product, at)
+        self.named[product] = name
+        index.made[name] = table
+        return TableRef(name)
+
+    def too_large(self, problem: AmountTooLarge, where: str, at: Segments) -> None:
+        """E197 for a number that only a whole number too long for a float can write, E123 for
+        one beyond every float."""
+        self.issue(
+            "E197" if problem.inexact else "E123",
+            at,
+            f"In {where}, the parameters and factors give "
+            + (
+                "a whole number a float cannot hold exactly, and the solver works in floats."
+                if problem.inexact
+                else "a number too large to compute."
+            ),
+            "Write factors whose product is at most 2**53 (9,007,199,254,740,992) in size."
+            if problem.inexact
+            else "Write factors whose product is at most about 1.8e308.",
+        )
+
+    def cell(self, value: object, where: str, at: Segments) -> int | float | None:
+        """A number that a table's cell or a ``linear`` takes: no table can stand there."""
+        amount = self.amount(value, where, at, tables=False)
+        if isinstance(amount, ParamRef | Product):
+            return self.worked_out(amount, where, at)
+        assert not isinstance(amount, TableRef)
+        return amount
 
     def exact_number(self, value: object, where: str, at: Segments) -> int | float | None:
         """A plain number a float holds exactly (E123, then E197; #259)."""
@@ -1624,9 +1761,7 @@ class _Builder:
             term_at = (*at, "terms", position)
             place = f"the 'coefficient' of term {position + 1} in {owner}"
             variable: str = item["variable"]
-            coefficient = self.table_ref(
-                item.get("coefficient", 1), place, (*term_at, "coefficient")
-            )
+            written = self.amount(item.get("coefficient", 1), place, (*term_at, "coefficient"))
             if variable not in index.variables:
                 self.issue(
                     "E175",
@@ -1638,15 +1773,22 @@ class _Builder:
                 )
                 complete = False
             read, term_index = self.term_index(item.get("index"), variable, owner, term_at, index)
-            if coefficient is None or not read:
+            if written is None or not read:
                 complete = False
                 continue
-            if isinstance(coefficient, TableRef):
-                own = term_index if term_index is not None else index.variables.get(variable)
-                if not self.coefficient_table(
-                    coefficient, variable, own, owner, bound, index, term_at
-                ):
-                    complete = False
+            own = term_index if term_index is not None else index.variables.get(variable)
+            readable = [
+                self.coefficient_table(table, variable, own, owner, bound, index, term_at)
+                for table in tables_of(written)
+            ]
+            coefficient = (
+                self.settled(written, place, (*term_at, "coefficient"), index)
+                if all(readable)
+                else None
+            )
+            if coefficient is None:
+                complete = False
+                continue
             terms.append(Term(variable, coefficient, term_index))
         return tuple(terms) if complete else None
 
@@ -1743,24 +1885,26 @@ class _Builder:
         """A variable's ``lower`` or ``upper``: a plain number, or (format 0.4; #258) a table
         over sets the variable's ``over`` names, one bound per member: E176 for no such
         table, E178 for a table over another set."""
-        bound = self.table_ref(value, where, at)
-        if not isinstance(bound, TableRef):
-            return bound
-        table = self.known_table(bound, where[0].upper() + where[1:], at, index)
-        if table is None or over is None:
+        bound = self.amount(value, where, at)
+        if bound is None:
             return None
-        unbound = [name for name in table.over if name not in over]
-        if unbound:
+        for ref in tables_of(bound):
+            table = self.known_table(ref, where[0].upper() + where[1:], at, index)
+            if table is None or over is None:
+                return None
+            unbound = [name for name in table.over if name not in over]
+            if not unbound:
+                continue
             self.issue(
                 "E178",
                 at,
-                f"{where[0].upper() + where[1:]} is the table {quoted(bound.table)}, over the set "
+                f"{where[0].upper() + where[1:]} is the table {quoted(ref.table)}, over the set "
                 f"{quoted(unbound[0])}, which the variable's 'over' does not name, so no member of "
                 "it is chosen.",
                 "Use a table over sets the variable's 'over' names.",
             )
             return None
-        return bound
+        return self.settled(bound, where, at, index)
 
     def rhs(
         self,
@@ -1771,27 +1915,28 @@ class _Builder:
         index: _Index,
     ) -> int | float | TableRef | None:
         """A constraint's ``rhs``: a plain number, or a table over sets its ``for`` names."""
-        rhs = self.table_ref(value, f"the 'rhs' of {owner}", (*at, "rhs"))
-        if not isinstance(rhs, TableRef):
-            return rhs
-        where = f"The 'rhs' of {owner}"
-        table = self.known_table(rhs, where, (*at, "rhs"), index)
-        if table is None:
+        place = f"the 'rhs' of {owner}"
+        rhs = self.amount(value, place, (*at, "rhs"))
+        if rhs is None:
             return None
-        if bound is None:
-            return rhs
-        unbound = [name for name in table.over if name not in bound]
-        if unbound:
+        where = f"The 'rhs' of {owner}"
+        for ref in tables_of(rhs):
+            table = self.known_table(ref, where, (*at, "rhs"), index)
+            if table is None:
+                return None
+            unbound = [name for name in table.over if bound is not None and name not in bound]
+            if not unbound:
+                continue
             self.issue(
                 "E178",
                 (*at, "rhs"),
-                f"{where} is the table {quoted(rhs.table)}, over the set {quoted(unbound[0])}, "
+                f"{where} is the table {quoted(ref.table)}, over the set {quoted(unbound[0])}, "
                 f"which its "
                 "'for' does not name, so no member of it is chosen.",
                 f"Add {quoted(unbound[0])} to the 'for' of {owner}, or use a table over its 'for'.",
             )
             return None
-        return rhs
+        return self.settled(rhs, place, (*at, "rhs"), index)
 
     def linear(
         self, raw: Mapping[str, Any], owner: str, at: tuple[Segment, ...]
@@ -1801,15 +1946,10 @@ class _Builder:
         coefficients: dict[str, int | float] = {}
         complete = True
         for variable_id, value in raw.items():
-            number = self.number(
+            number = self.cell(
                 value,
                 f"the coefficient of {quoted(variable_id)} in {owner}",
                 (*at, "linear", variable_id),
-            )
-            number = self.exact(
-                number,
-                f"the coefficient of {quoted(variable_id)} in {owner}",
-                at=(*at, "linear", variable_id),
             )
             if number is None:
                 complete = False
