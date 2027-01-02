@@ -146,6 +146,30 @@ test("a chain opens as an outline, read-only, and runs", async ({ page, service 
   expect(checked.status).toBe(0);
 });
 
+test("a plan in a chain sizes a crew that the chain then simulates (#1159)", async ({
+  page,
+  service,
+}) => {
+  const path = ["tests", "compat", "models", "0.23", "chain-with-a-plan.json"];
+  const model: Written = JSON.parse(readFileSync(join(REPOSITORY_ROOT, ...path), "utf8"));
+  await open(page, service, model);
+  const crew = page.locator(".outline-row").filter({ hasText: "1 decision and 1 limit" });
+  await expect(crew.first()).toBeVisible();
+  await expect(page.locator(".outline-main")).toContainText("model crew, variable clerks");
+  await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".state-badge")).toHaveText("Done", { timeout: 120_000 });
+  await page.getByRole("button", { name: "See the results" }).click();
+  // By hand: 60 people an hour at 16 a clerk is 3.75, so 4 clerks, at 20 each.
+  await expect(
+    page.getByRole("list", { name: "What the models passed on" }).getByRole("listitem"),
+  ).toHaveText([
+    "In crew, people is 60: the average of people.value.final of demand.",
+    "In shop, clerks is 4: the decision clerks of crew.",
+    "In shop, cost is 80: the goal's value of crew.",
+  ]);
+  await expect(page.getByText("93.8%").first()).toBeVisible();
+});
+
 test("a name selects the row it names, and the details say what names it", async ({
   page,
   service,

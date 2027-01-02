@@ -403,6 +403,33 @@ def _sparse_filter(count: int) -> bytes:
     )
 
 
+def _chained_plan(count: int) -> bytes:
+    """Each of a plan's decisions feeds a parameter of another (#1159)."""
+    names = [f"m{n}" for n in range(count)]
+    plan = {
+        "format_version": "0.23",
+        "meta": {"name": "Plan"},
+        "domain": "optimization",
+        "parameters": {name: {"type": "number", "value": 1} for name in names},
+        "sets": {"all": names},
+        "variables": [{"id": "x", "type": "continuous", "over": ["all"], "upper": 1}],
+        "objective": {"sense": "maximize", "terms": [{"variable": "x"}]},
+    }
+    links = [
+        {"from": {"model": "a", "variable": f"x[{name}]"}, "to": {"model": "b", "parameter": name}}
+        for name in names
+    ]
+    return as_json(
+        {
+            "format_version": "0.23",
+            "meta": {"name": "Plans"},
+            "domain": "chain",
+            "models": [{"id": "a", "model": plan}, {"id": "b", "model": plan}],
+            "links": links,
+        }
+    )
+
+
 def _repeated_keys(count: int) -> bytes:
     """Each key twice: the loader names every place (#570)."""
     text = ",".join(f'"k{n}":1,"k{n}":2' for n in range(count))
@@ -505,6 +532,7 @@ GROWN: dict[str, dict[str, tuple[Grown, int]]] = {
         "auxiliaries and scenarios": (_auxiliaries, 60),
         "one long expression": (_long_expression, 200),
         "a filter of one combination": (_sparse_filter, 40),
+        "decisions passed on by a chain": (_chained_plan, 60),
         "repeated keys": (_repeated_keys, 200),
         "servers with one pool": (_one_crew, 100),
         "blocks that open at the same hours": (_open_hours, 60),

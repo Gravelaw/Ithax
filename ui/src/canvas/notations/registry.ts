@@ -161,7 +161,8 @@ export const NOTATIONS: readonly Notation[] = [
     hasTarget: false,
     nouns: nouns({ models: "model", links: "link" }),
     noExperiments:
-      "A chain has no experiments of its own: each of its models names the one it runs.",
+      "A chain has no experiments of its own: each of its models names the one it runs, and a " +
+      "plan, which is solved once, needs none.",
   },
 ];
 

@@ -7,7 +7,11 @@ metric's mean across replications, in the upstream's first scenario. With the li
 ``unit``, a plain number is written in that unit; a time or rate metric is written in
 seconds or per second, as the summary holds it. The member's ``manifest.json`` gains
 ``chain_inputs``: for each such parameter the upstream run id, the SHA-256 of the model
-file that ran, the metric, the statistic (``mean``), the value and the unit.
+file that ran, the metric, the statistic (``mean``), the value and the unit. A member that is
+solved once (a plan; #1159) runs without an experiment and passes its answer: its
+``objective``, or a plan's decision, named as ``variable``, with no statistic. One that found
+no answer fails the chain with the reason. What each member was given is in the chain's own
+record too, as its ``inputs``.
 
 An upstream member is not run again when a ``done`` run in the target's runs folder has the
 same model file and the same result record (``manifest.RESULT_KEYS``: experiment, engine and
@@ -36,6 +40,7 @@ from typing import Any, Protocol
 
 import ithax
 from ithax.model.bounded_child import ChildrenEnded
+from ithax.model.domain import solved_once
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading.chain import in_member
 from ithax.model.model import ChainLink, Model
@@ -62,6 +67,14 @@ __all__ = ["CHAIN_ENGINE", "ChainRun", "ChainTarget", "MemberRun", "member_docum
 #: The engine name a chain run's manifest records: no adapter runs it.
 CHAIN_ENGINE = "chain"
 _MODEL_FILE = "model.json"
+#: What the chain's record tells of each value a member was given.
+INPUT_KEYS = ("parameter", "member", "metric", "variable", "value", "unit")
+#: Why a model that is solved once gave no answer, by its status.
+_NO_ANSWER = {
+    "infeasible": "its limits cannot all be met, so it has no plan",
+    "unbounded": "its goal can be improved without limit, so it has no best plan",
+    "no_plan": "its search found no plan that keeps every limit",
+}
 
 
 class MemberRun(Protocol):
@@ -114,6 +127,14 @@ class ChainRun:
     ) -> None:
         assert model.chain is not None
         self._chain = model.chain
+        self._members_by_id = {member.id: member for member in model.chain.members}
+        # Each member's links in and out, with their places in the file: looked up once, since
+        # a chain may have thousands (review of #1159).
+        self._into: dict[str, list[tuple[int, ChainLink]]] = {}
+        self._out_of: dict[str, list[ChainLink]] = {}
+        for index, link in enumerate(model.chain.links):
+            self._into.setdefault(link.target, []).append((index, link))
+            self._out_of.setdefault(link.source, []).append(link)
         self._document = read_json(chain_file, unique_keys=True)
         self._target = target
         self._now = now
@@ -179,9 +200,10 @@ class ChainRun:
             "members": [
                 {
                     "id": member,
-                    "experiment_id": self._chain.member(member).experiment,
+                    "experiment_id": self._members_by_id[member].experiment,
                     "run_id": None,
                     "reused": False,
+                    "inputs": [],
                 }
                 for member in self._chain.order
             ]
@@ -334,18 +356,21 @@ class ChainRun:
         """Runs (or reuses) one member; the chain's final state when it ends the chain."""
         if self._cancelled:
             return self._stop()
-        feeding = [link for link in self._chain.links if link.target == member]
+        feeding = self._into.get(member, [])
         try:
-            inputs = [
-                _input(link, self._chain.links.index(link), values[link.source]) for link in feeding
-            ]
+            inputs = [self._input(index, link, values[link.source]) for index, link in feeding]
         except _NoValue as missing:
             return self._fail(missing.issue)
+        if inputs:  # kept also where the member is refused for what it was given
+            given = [{key: item[key] for key in INPUT_KEYS} for item in inputs]
+            self._record(position, inputs=given)
         model_file = member_file(member_document(self._document, member, inputs))
         if isinstance(model_file, Issue):  # over the size limit (#564)
             return self._fail(self._in_member(member, model_file, "was refused"))
-        experiment = self._chain.member(member).experiment
-        reused = None if feeding else self._finished(model_file, experiment)
+        experiment = self._members_by_id[member].experiment
+        once = solved_once(self._members_by_id[member].model)
+        needed = self._out_of.get(member, []) if once else []
+        reused = None if feeding else self._finished(model_file, experiment, needed)
         try:
             run = reused or self._target.create(model_file, experiment, chain_inputs=inputs)
         except RunRefused as refused:
@@ -364,16 +389,38 @@ class ChainRun:
                 self._current = run
                 if self._cancelled:
                     run.cancel()
-            self._record(position, run.run_id, reused is not None)
+            self._record(position, run_id=run.run_id, reused=reused is not None)
+            self._tell(position)
         if reused is None:
             ended = self._execute(member, run)
             if ended is not None:
                 return ended
         return self._keep(member, run, values)
 
-    def _finished(self, model_file: bytes, experiment: str) -> MemberRun | None:
+    def _input(self, index: int, link: ChainLink, upstream: Mapping[str, Any]) -> dict[str, Any]:
+        """What ``link``, at ``index``, passes from the results ``upstream``; raises
+        ``_NoValue``."""
+        once = solved_once(self._members_by_id[link.source].model)
+        value, unit = _answer(link, index, upstream) if once else _mean(link, index, upstream)
+        takes = self._members_by_id[link.target].model.parameters[link.parameter]
+        return {
+            "parameter": link.parameter,
+            "run_id": upstream["run_id"],
+            "model_sha256": upstream["model_sha256"],
+            "member": link.source,
+            "metric": link.metric,
+            "variable": link.variable,
+            "statistic": None if once else "mean",
+            "value": int(value) if takes.type == "integer" else value,
+            "unit": link.unit if link.unit is not None else unit,
+        }
+
+    def _finished(
+        self, model_file: bytes, experiment: str | None, needed: Sequence[ChainLink] = ()
+    ) -> MemberRun | None:
         """A ``done`` run in the runs folder, the newest, of the same model file whose
-        ``result_record`` equals the one a new run would have, as a reused member."""
+        ``result_record`` equals the one a new run would have, as a reused member. Its
+        answer, where it is solved once, holds what the links ``needed`` take of it."""
         record = self._target.result_record(model_file, experiment)
         if record is None:
             return None  # ``create`` refuses it and says why
@@ -386,7 +433,11 @@ class ChainRun:
             try:
                 same = read_model_file(folder / _MODEL_FILE) == model_file
                 if same:  # results that cannot be read are made again (#1019)
-                    read_json_object_file(folder / SUMMARY_FILE, MAX_SUMMARY_BYTES)
+                    summary = read_json_object_file(folder / SUMMARY_FILE, MAX_SUMMARY_BYTES)
+                    # So is an answer that lacks what a link takes, and does not say why.
+                    same = _why_none(summary) is not None or all(
+                        _held(link, summary) is not None for link in needed
+                    )
             except (OSError, ValueError):  # UnreadableJSON and ModelFileTooLarge are
                 continue
             if same:
@@ -440,17 +491,23 @@ class ChainRun:
                 "summary": read_json_object_file(run.folder / SUMMARY_FILE, MAX_SUMMARY_BYTES),
             }
         except (OSError, ValueError):  # UnreadableJSON and ModelFileTooLarge are
-            if any(link.source == member for link in self._chain.links):
+            if member in self._out_of:
                 return self._fail(_no_value(member, run.run_id, "its results cannot be read", ""))
         return None
 
-    def _record(self, position: int, run_id: str, reused: bool) -> None:
+    def _record(self, position: int, **fields: object) -> None:
+        """Writes what is known of the member at ``position`` into the chain's record."""
         chain = self._manifest.data["chain"]
         members = [dict(item) for item in chain["members"]]
-        members[position].update(run_id=run_id, reused=reused)
+        members[position].update(fields)
         fraction = position / len(members)
         self._manifest.update(chain={**chain, "members": members}, fraction=fraction)
+
+    def _tell(self, position: int) -> None:
         if self._on_progress is not None:
+            members = self._manifest.data["chain"]["members"]
+            reused = members[position]["reused"]
+            fraction = position / len(members)
             member = members[position]["id"]
             verb = "Reusing" if reused else "Running"
             message = f"{verb} member '{member}' ({position + 1} of {len(members)})"
@@ -498,21 +555,27 @@ class _NoValue(Exception):
         self.issue = issue
 
 
-def _no_value(member: str, run_id: str, why: str, path: str) -> Issue:
+def _no_value(
+    member: str,
+    run_id: str,
+    why: str,
+    path: str,
+    hint: str = "Open that run's results; a metric with no observations has no mean to pass.",
+) -> Issue:
     """E422: what member ``member`` (run ``run_id``) should pass cannot be passed."""
     return Issue(
         code="E422",
         component=None,
         path=path,
         message=f"Member {member!r} of the chain (run {run_id}) gave no value to pass on: {why}.",
-        hint="Open that run's results; a metric with no observations has no mean to pass.",
+        hint=hint,
     )
 
 
-def _input(link: ChainLink, index: int, upstream: Mapping[str, Any]) -> dict[str, Any]:
-    """What one link passes: the upstream metric's mean in its one scenario. Raises
-    ``_NoValue`` when the summary holds no finite mean for it (a metric with no
-    observations, or a summary changed on disk)."""
+def _mean(link: ChainLink, index: int, upstream: Mapping[str, Any]) -> tuple[float, str | None]:
+    """The upstream metric's mean in its one scenario, and its unit. Raises ``_NoValue`` when
+    the summary holds no finite mean for it (a metric with no observations, or a summary
+    changed on disk)."""
     metric: object = None
     try:
         scenario = next(iter(upstream["summary"]["scenarios"].values()))
@@ -525,16 +588,46 @@ def _input(link: ChainLink, index: int, upstream: Mapping[str, Any]) -> dict[str
     if value is None or (link.unit is None and not isinstance(unit, str)):
         why = f"its summary holds no finite mean of {link.metric!r}"
         raise _NoValue(_no_value(link.source, upstream["run_id"], why, pointer("links", index)))
-    return {
-        "parameter": link.parameter,
-        "run_id": upstream["run_id"],
-        "model_sha256": upstream["model_sha256"],
-        "member": link.source,
-        "metric": link.metric,
-        "statistic": "mean",
-        "value": mean,
-        "unit": link.unit if link.unit is not None else unit,
-    }
+    return value, unit if isinstance(unit, str) else None
+
+
+def _held(link: ChainLink, summary: Mapping[str, Any]) -> float | None:
+    """What ``link`` takes of the answer ``summary``: its objective, or the decision it names;
+    ``None`` when it holds no finite number there."""
+    held = summary.get("objective")
+    if link.variable is not None:
+        decisions = summary.get("variables")
+        held = decisions.get(link.variable) if isinstance(decisions, dict) else None
+    return real_in(held, -sys.float_info.max, sys.float_info.max)
+
+
+def _why_none(summary: Mapping[str, Any]) -> str | None:
+    """Why a model that is solved once found no answer; ``None`` when ``summary`` does not
+    say so."""
+    status = summary.get("status")
+    return _NO_ANSWER.get(status) if isinstance(status, str) else None
+
+
+def _answer(link: ChainLink, index: int, upstream: Mapping[str, Any]) -> tuple[float, None]:
+    """The answer of a model that is solved once (#1159): its objective, or the value of the
+    plan's decision the link names. Raises ``_NoValue`` with the reason when it found none."""
+    summary: Mapping[str, Any] = upstream["summary"]
+    value = _held(link, summary)
+    if value is not None:
+        return value, None
+    name = "objective" if link.variable is None else link.variable
+    why = _why_none(summary)
+    raise _NoValue(
+        _no_value(
+            link.source,
+            upstream["run_id"],
+            why or f"its summary holds no finite value of {name!r}",
+            pointer("links", index),
+            "Open that run's results: they say what to change in its model."
+            if why
+            else "Open that run's results, and run the chain again.",
+        )
+    )
 
 
 def member_document(

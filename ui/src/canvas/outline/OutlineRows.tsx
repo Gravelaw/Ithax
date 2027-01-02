@@ -164,13 +164,15 @@ function SectionRows({ section, level, ...shown }: Shown & { section: Section; l
   }, [chosen, asked, rows, first, end, turn]);
   const Heading = `h${level}` as const;
   const whole = topMark(marks, key);
+  // A plan's goal is one thing, and its rows are its parts.
+  const noun = singular(key) === key ? "part" : singular(key);
   return (
     <section className="outline-section" aria-label={title}>
       <div className="table-tools">
         <Heading className="heading">{title}</Heading>
-        <span className="muted small">{placeText(at, rows.length, singular(key))}</span>
+        <span className="muted small">{placeText(at, rows.length, noun)}</span>
         {whole === undefined ? null : <MarkChip kind={changeKind(whole)} />}
-        <PageButtons at={at} noun={singular(key)} />
+        <PageButtons at={at} noun={noun} />
       </div>
       <ul className="outline-rows">
         {rows.slice(first, end).map((row) => (

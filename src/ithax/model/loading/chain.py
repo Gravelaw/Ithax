@@ -5,13 +5,17 @@ Each member's ``model`` is an ordinary model file, loaded as one; its issues are
 at their place under ``/models/<i>/model``. Then the chain itself is checked:
 
 - E111, E110: a member id that is not an identifier, or that repeats;
-- E422: a member that is itself a chain; an ``experiment`` its model lacks; a link naming
-  a member, a metric or a parameter its chain lacks; a parameter fed by two links;
+- E422: a member that is itself a chain; an ``experiment`` its model lacks, none for a
+  model that has them, or one for a model that is solved once (#1159); a link naming a
+  member, a metric, a decision or a parameter its chain lacks; a parameter fed by two links;
 - E421: the links form a cycle (a link from a member to itself included), named;
 - E152: a link whose metric does not fit its parameter: a plain number feeds a ``number``
   parameter, a time a time ``quantity``, a rate a rate ``quantity``; a plain-number metric
   feeds a ``quantity`` through the link's ``unit``. A metric's mean is no whole number, so
-  an ``integer`` parameter takes none.
+  an ``integer`` parameter takes none: only a plan's whole-number decision feeds one.
+
+A member that is solved once gives its answer: ``"metric": "objective"``, or for a plan one
+decision, ``"variable": "<name>"``, both plain numbers.
 
 A chain's members run in a topological order, each after every member it takes a value
 from, ties in file order (``Chain.order``).
@@ -21,12 +25,15 @@ from __future__ import annotations
 
 import heapq
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from ithax.model.catalogue import MeasureKind
+from ithax.model.domain import solved_once
 from ithax.model.issues import Issue, pointer
 from ithax.model.loading._common import LoadResult
-from ithax.model.model import Chain, ChainLink, ChainMember, Meta, Model, RunSettings
+from ithax.model.model import Chain, ChainLink, ChainMember, Experiment, Meta, Model, RunSettings
+from ithax.model.planning import MADE
 from ithax.model.sd_expressions import find_loop
 from ithax.model.units import PHASE_1_UNITS, Dimension
 from ithax.model.validation._common import IDENTIFIER_PATTERN, _issue, _quote, _words
@@ -39,6 +46,43 @@ __all__ = ["in_member", "load_chain"]
 _ABSENT = object()
 #: What a metric of each kind is as a quantity, when its link gives no unit.
 _KIND_DIMENSION = {MeasureKind.TIME: Dimension.TIME, MeasureKind.RATE: Dimension.RATE}
+#: The metric of a model that is solved once: what its answer costs or earns (#1159).
+OBJECTIVE = "objective"
+
+
+class _Decisions:
+    """The decisions of the chain's plans by name, listed once for each plan: a plan may have
+    very many, and a chain very many links (review of #1159)."""
+
+    def __init__(self) -> None:
+        self._listed: dict[str, dict[str, bool]] = {}
+        self._first: dict[str, dict[str, str]] = {}
+
+    def of(self, member: ChainMember) -> tuple[Mapping[str, bool], Mapping[str, str]]:
+        """Whether each decision is a whole number, by name, without those the program made;
+        and by the name of one that has a value for each member of its sets, the first."""
+        if member.id not in self._listed:
+            program = member.model.program
+            own = [
+                item
+                for item in (() if program is None else program.variables)
+                if not item.id.startswith(MADE)
+            ]
+            self._listed[member.id] = {item.id: item.type != "continuous" for item in own}
+            first = self._first[member.id] = {}
+            for item in own:
+                name, bracket, _ = item.id.partition("[")
+                if bracket:
+                    first.setdefault(name, item.id)
+        return self._listed[member.id], self._first[member.id]
+
+
+@dataclass(frozen=True)
+class _Given:
+    """What a link passes: what it is measured in, and whether it is a whole number."""
+
+    kind: MeasureKind
+    whole: bool = False
 
 
 def load_chain(
@@ -65,7 +109,7 @@ def load_chain(
         loaded = load_member(raw["model"])
         issues += [in_member(issue, index) for issue in loaded.issues]
         if loaded.model is not None:
-            members.append(ChainMember(member_id, loaded.model, raw["experiment"]))
+            members.append(ChainMember(member_id, loaded.model, raw.get("experiment")))
     issues += _member_issues(document["models"], members)
     # A link to a member that did not load is left unchecked: its issues are reported.
     failed = {raw["id"] for raw in document["models"]} - {item.id for item in members}
@@ -144,19 +188,49 @@ def _member_issues(raw: Sequence[Mapping[str, Any]], members: Sequence[ChainMemb
     by_id = {member.id: member for member in members}
     for index, item in enumerate(raw):
         member = by_id.get(item["id"])
-        if member is not None and member.experiment not in [e.id for e in member.model.experiments]:
-            known = [e.id for e in member.model.experiments]
-            issues.append(
-                _issue(
-                    "E422",
-                    ("models", index, "experiment"),
-                    f"The 'experiment' of member {_quote(member.id)} is "
-                    f"{_quote(member.experiment)}, which its model does not have"
-                    + (f"; it has {_words(known)}." if known else "; it has no experiments."),
-                    "Name one of its experiments.",
-                )
-            )
+        if member is not None:
+            issues += _experiment_issues(index, member)
     return issues
+
+
+def _experiment_issues(index: int, member: ChainMember) -> list[Issue]:
+    """E422 unless the member names one of its model's experiments, or none where its model is
+    solved once."""
+    at = ("models", index)
+    known = [e.id for e in member.model.experiments]
+    if solved_once(member.model):
+        if member.experiment is None:
+            return []
+        return [
+            _issue(
+                "E422",
+                (*at, "experiment"),
+                f"The 'experiment' of member {_quote(member.id)} is {_quote(member.experiment)}, "
+                "but its model is solved once and has no experiments.",
+                "Leave 'experiment' out of this member.",
+            )
+        ]
+    if member.experiment in known:
+        return []
+    have = f"it has {_words(known)}." if known else "it has no experiments."
+    if member.experiment is None:
+        return [
+            _issue(
+                "E422",
+                at,
+                f"Member {_quote(member.id)} names no 'experiment', and its model runs one: {have}",
+                "Add 'experiment' with the id of one of its experiments.",
+            )
+        ]
+    return [
+        _issue(
+            "E422",
+            (*at, "experiment"),
+            f"The 'experiment' of member {_quote(member.id)} is {_quote(member.experiment)}, "
+            f"which its model does not have; {have}",
+            "Name one of its experiments.",
+        )
+    ]
 
 
 def _links(
@@ -165,15 +239,14 @@ def _links(
     links: list[ChainLink] = []
     issues: list[Issue] = []
     fed: set[tuple[str, str]] = set()
+    decisions = _Decisions()
     for index, item in enumerate(raw):
         at = ("links", index)
         source, target = item["from"]["model"], item["to"]["model"]
-        metric, parameter = item["from"]["metric"], item["to"]["parameter"]
+        parameter = item["to"]["parameter"]
         if source in failed or target in failed:
             continue
-        found = _link_issues(
-            index + 1, members, source, metric, target, parameter, item.get("unit", _ABSENT)
-        )
+        found = _link_issues(index + 1, members, decisions, item)
         if not found and (target, parameter) in fed:
             found = [
                 _issue(
@@ -188,7 +261,14 @@ def _links(
         issues += found
         unit = item.get("unit")
         links.append(
-            ChainLink(source, metric, target, parameter, unit if isinstance(unit, str) else None)
+            ChainLink(
+                source,
+                item["from"].get("metric"),
+                target,
+                parameter,
+                unit if isinstance(unit, str) else None,
+                item["from"].get("variable"),
+            )
         )
     return links, issues
 
@@ -196,13 +276,12 @@ def _links(
 def _link_issues(
     number: int,
     members: Mapping[str, ChainMember],
-    source: str,
-    metric: str,
-    target: str,
-    parameter: str,
-    unit: object,
+    decisions: _Decisions,
+    item: Mapping[str, Any],
 ) -> list[Issue]:
     at = ("links", number - 1)
+    source, target = item["from"]["model"], item["to"]["model"]
+    parameter = item["to"]["parameter"]
     issues: list[Issue] = []
     for key, name in (("from", source), ("to", target)):
         if name not in members:
@@ -217,18 +296,10 @@ def _link_issues(
             )
     if issues:
         return issues
-    upstream, downstream = members[source].model, members[target].model
-    problem = metric_problem(upstream, metric)
-    if problem is not None:
-        return [
-            _issue(
-                "E422",
-                (*at, "from", "metric"),
-                f"The 'metric' of link {number} is {_quote(metric)} of {_quote(source)}, "
-                f"{problem}.",
-                "Name a metric of that member, with its statistic.",
-            )
-        ]
+    given = _given(number, members[source], decisions, item["from"])
+    if isinstance(given, Issue):
+        return [given]
+    downstream = members[target].model
     found = downstream.parameters.get(parameter)
     if found is None:
         return [
@@ -243,8 +314,76 @@ def _link_issues(
     scenario_issue = _scenario_issue(number, members[source], members[target], parameter)
     if scenario_issue is not None:
         return [scenario_issue]
-    kind = metric_kind(upstream, metric) or MeasureKind.NUMBER  # not known: as a plain number
-    return _fit_issues(number, kind, found.type, found.unit, unit, parameter)
+    unit = item.get("unit", _ABSENT)
+    return _fit_issues(number, given, found.type, found.unit, unit, parameter)
+
+
+def _given(
+    number: int, member: ChainMember, decisions: _Decisions, start: Mapping[str, Any]
+) -> _Given | Issue:
+    """What link ``number`` takes from ``member``, or the E422 of a ``from`` that names
+    nothing it gives."""
+    at = ("links", number - 1, "from")
+    if ("metric" in start) == ("variable" in start):
+        return _issue(
+            "E422",
+            at,
+            f"The 'from' of link {number} names "
+            + (
+                "both a 'metric' and a 'variable'"
+                if "metric" in start
+                else "neither a 'metric' nor a 'variable'"
+            )
+            + "; a link passes one value.",
+            "Give it a 'metric' of that member, or, where that is a plan and the file is of "
+            "format 0.23 or later, a 'variable'.",
+        )
+    if "variable" in start:
+        return _decision(number, member, decisions, start["variable"])
+    metric = start["metric"]
+    once = solved_once(member.model)
+    if once:
+        known = metric == OBJECTIVE
+        problem = None if known else "which is not what a model that is solved once gives"
+        hint = "Name 'objective', or, where that member is a plan, a decision as 'variable'."
+    else:
+        problem = metric_problem(member.model, metric)
+        hint = "Name a metric of that member, with its statistic."
+    if problem is not None:
+        return _issue(
+            "E422",
+            (*at, "metric"),
+            f"The 'metric' of link {number} is {_quote(metric)} of {_quote(member.id)}, {problem}.",
+            hint,
+        )
+    if once:
+        return _Given(MeasureKind.NUMBER)
+    # A kind that is not known is taken as a plain number.
+    return _Given(metric_kind(member.model, metric) or MeasureKind.NUMBER)
+
+
+def _decision(number: int, member: ChainMember, decisions: _Decisions, name: str) -> _Given | Issue:
+    """The plan's decision ``name`` as a link gives it. Where the decision has one value for
+    each member of its sets, a link names one of them as the results do: ``make[bread,mon]``."""
+    listed, first = decisions.of(member)
+    if name in listed:
+        return _Given(MeasureKind.NUMBER, whole=listed[name])
+    each = first.get(name)
+    if member.model.program is None:
+        why = "whose model is not a plan, so it has no decisions"
+        hint = "Name a 'metric' of that member."
+    elif each is not None:
+        why = "which has a value for each member of its sets; a link passes one value"
+        hint = f"Name one of them, such as {_quote(each)}."
+    else:
+        why = "which that plan does not have"
+        hint = "Name one of its decisions."
+    return _issue(
+        "E422",
+        ("links", number - 1, "from", "variable"),
+        f"The 'variable' of link {number} is {_quote(name)} of {_quote(member.id)}, {why}.",
+        hint,
+    )
 
 
 def _member_hint(members: Mapping[str, ChainMember]) -> str:
@@ -261,38 +400,42 @@ def _scenario_issue(
     """E422 when a link's value is not one value: the upstream experiment has several
     scenarios, or a downstream scenario sets the parameter the link feeds."""
     at = ("links", number - 1)
-    upstream = next((e for e in source.model.experiments if e.id == source.experiment), None)
-    downstream = next((e for e in target.model.experiments if e.id == target.experiment), None)
-    if upstream is None or downstream is None:
+    upstream = _experiment(source)
+    downstream = _experiment(target)
+    wrong = (source, upstream), (target, downstream)
+    if any(ran is None and not solved_once(member.model) for member, ran in wrong):
         return None  # E422 at the member's 'experiment' already
-    if upstream.search is not None:
+    if upstream is not None and upstream.search is not None:
         return _issue(
             "E422",
             (*at, "from", "model"),
             f"The 'model' of link {number}'s 'from', {_quote(source.id)}, runs experiment "
-            f"{_quote(source.experiment)}, which has a 'search': it gives a value for each "
+            f"{_quote(upstream.id)}, which has a 'search': it gives a value for each "
             "candidate, and a link passes one value.",
             "Give that member an experiment with one scenario and no 'search'.",
         )
-    if downstream.search is not None and parameter in downstream.search.variables:
+    search = None if downstream is None else downstream.search
+    if downstream is not None and search is not None and parameter in search.variables:
         return _issue(
             "E422",
             (*at, "to", "parameter"),
             f"The 'parameter' of link {number}, {_quote(parameter)} of {_quote(target.id)}, is "
-            f"varied by the 'search' of its experiment {_quote(target.experiment)}, which "
+            f"varied by the 'search' of its experiment {_quote(downstream.id)}, which "
             "would replace the linked value.",
             f"Leave {_quote(parameter)} out of the search's 'variables'.",
         )
-    if len(upstream.scenarios) > 1:
+    if upstream is not None and len(upstream.scenarios) > 1:
         return _issue(
             "E422",
             (*at, "from", "model"),
             f"The 'model' of link {number}'s 'from', {_quote(source.id)}, runs experiment "
-            f"{_quote(source.experiment)}, which has {len(upstream.scenarios):,} scenarios; a "
+            f"{_quote(upstream.id)}, which has {len(upstream.scenarios):,} scenarios; a "
             "link passes one value.",
             "Give that member an experiment with one scenario.",
         )
-    setting = next((item.id for item in downstream.scenarios if parameter in item.set), None)
+    # A plan's own scenarios are solved after the plan as written (#835).
+    scenarios = target.model.scenarios if downstream is None else downstream.scenarios
+    setting = next((item.id for item in scenarios if parameter in item.set), None)
     if setting is None:
         return None
     return _issue(
@@ -304,15 +447,20 @@ def _scenario_issue(
     )
 
 
+def _experiment(member: ChainMember) -> Experiment | None:
+    return next((e for e in member.model.experiments if e.id == member.experiment), None)
+
+
 def _fit_issues(
     number: int,
-    kind: MeasureKind,
+    given: _Given,
     parameter_type: str,
     parameter_unit: str | None,
     unit: object,
     parameter: str,
 ) -> list[Issue]:
-    """E152 unless the metric fits the parameter (spec 5: "whose unit must fit")."""
+    """E152 unless the value fits the parameter (spec 5: "whose unit must fit")."""
+    kind = given.kind
     at = ("links", number - 1)
     takes = Dimension.TIME if parameter_unit is None else PHASE_1_UNITS[parameter_unit]
     if unit is not _ABSENT and (
@@ -332,23 +480,24 @@ def _fit_issues(
                 "Remove 'unit' or correct it.",
             )
         ]
-    if parameter_type == "number" and kind is MeasureKind.NUMBER and unit is _ABSENT:
+    takes_number = parameter_type == "number" or (parameter_type == "integer" and given.whole)
+    if takes_number and kind is MeasureKind.NUMBER and unit is _ABSENT:
         return []
     if parameter_type == "quantity":
-        given = _KIND_DIMENSION.get(kind) if unit is _ABSENT else PHASE_1_UNITS[str(unit)]
-        if given is takes:
+        gives = _KIND_DIMENSION.get(kind) if unit is _ABSENT else PHASE_1_UNITS[str(unit)]
+        if gives is takes:
             return []
     return [
         _issue(
             "E152",
             (*at, "to", "parameter"),
-            f"The 'parameter' of link {number} is fed a metric measured as a {kind.value}: "
+            f"The 'parameter' of link {number} is fed a value measured as a {kind.value}: "
             f"{_quote(parameter)}, whose 'type' is {_quote(parameter_type)}"
             + (f" in {_quote(parameter_unit)}" if parameter_unit else "")
             + ", which does not fit.",
             "Feed a 'number' parameter from a plain number, a time 'quantity' from a time, a "
-            "rate 'quantity' from a rate, or give the link a 'unit' to read a plain number "
-            "as a quantity.",
+            "rate 'quantity' from a rate, an 'integer' from a plan's whole-number decision, or "
+            "give the link a 'unit' to read a plain number as a quantity.",
         )
     ]
 

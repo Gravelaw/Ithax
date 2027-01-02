@@ -1761,6 +1761,53 @@ describe("a chain's results (issue 1027)", () => {
     });
   });
 
+  it("say what each model was given, and by which (issue 1159)", async () => {
+    const given = { member: "crew", metric: null, variable: null, unit: null };
+    const passed = [
+      { ...given, parameter: "clerks", variable: "clerks[mon]", value: 4 },
+      { ...given, parameter: "cost", metric: "objective", value: 1040444.375 },
+      { ...given, parameter: "pause", metric: "objective", value: 2.5, unit: "min" },
+      {
+        ...given,
+        parameter: "service",
+        member: "demand",
+        metric: "a.wait.mean",
+        value: 90,
+        unit: "s",
+      },
+    ];
+    const first = { id: "crew", experiment_id: null, run_id: "first", reused: false, inputs: [] };
+    const last = { ...first, id: "shop", experiment_id: "base", run_id: RID, inputs: passed };
+    const planned = { ...chain, chain: { members: [first, last] } };
+    show(service().answer("GET /v1/runs/chain", planned), "chain");
+    const list = await screen.findByRole("list", { name: "What the models passed on" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent),
+    ).toEqual([
+      "In shop, clerks is 4: the decision clerks[mon] of crew.",
+      "In shop, cost is 1,040,444.375: the goal's value of crew.",
+      "In shop, pause is 2.5 minutes: the goal's value of crew.",
+      "In shop, service is 1.5 min: the average of a.wait.mean of demand.",
+    ]);
+  });
+
+  it("list the first values passed on, and the rest when asked", async () => {
+    const given = { member: "crew", metric: "objective", variable: null, value: 1, unit: "h" };
+    const inputs = Array.from({ length: 14 }, (_, at) => ({ ...given, parameter: `p${at}` }));
+    const last = { id: "shop", experiment_id: "base", run_id: RID, reused: false, inputs };
+    const fed = { ...chain, chain: { members: [last] } };
+    const { user } = show(service().answer("GET /v1/runs/chain", fed), "chain");
+    const list = await screen.findByRole("list", { name: "What the models passed on" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(12);
+    expect(list).toHaveTextContent("In shop, p0 is 1 hour: the goal's value of crew.");
+    await user.click(screen.getByRole("button", { name: "Show all 14 values passed on" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(14);
+    await user.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(12);
+  });
+
   it("are shown for the project when the newest finished run is its last model's", async () => {
     const fake = service()
       .answer("GET /v1/projects/p1/runs", [chain, aRun({ run_id: "first" }), aRun()])

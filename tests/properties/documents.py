@@ -696,7 +696,7 @@ def _members_results(folder: Path, raw: bytes) -> bool:
     (folder / MODEL_FILE).write_bytes(b"{}")
     (folder / SUMMARY_FILE).write_bytes(raw)
     chain = SimpleNamespace(
-        _chain=SimpleNamespace(links=[SimpleNamespace(source="first")]),
+        _out_of={"first"},
         _fail=lambda issue: "failed",
     )
     values: dict[str, dict[str, Any]] = {}
@@ -1220,7 +1220,9 @@ KINDS: dict[str, DocumentKind] = {
         _in_folder(_members_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._keep",)
     ),
     "earlier run's summary.json": DocumentKind(
-        _in_folder(_reused_results), _ran(SUMMARY_FILE), ("ithax.runs.chain:ChainRun._finished",)
+        _in_folder(_reused_results),
+        lambda: (*_ran(SUMMARY_FILE)(), as_json({"status": "infeasible", "objective": None})),
+        ("ithax.runs.chain:ChainRun._finished",),
     ),
     # Each read starts the bounded child process, as the data files' do.
     "run table": DocumentKind(

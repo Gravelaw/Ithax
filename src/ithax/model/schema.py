@@ -652,9 +652,10 @@ def _planning_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], s
 
 
 def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
-    """Where a plan uses what #835 added: scenarios, and a parameter or a product as a number."""
+    """Where a plan uses what #835 added: scenarios, and a parameter or a product as a number;
+    and where a chain uses what #1159 did."""
     if document.get("domain") != "optimization":
-        return []
+        return _once_places(document)
     places: list[tuple[list[Segment], str]] = (
         [(["scenarios"], "A plan's 'scenarios'")] if "scenarios" in document else []
     )
@@ -678,6 +679,28 @@ def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str
             stack += [([*at, key], item) for key, item in value.items() if key != "expression"]
         elif isinstance(value, list):
             stack += [([*at, index], item) for index, item in enumerate(value)]
+    return places
+
+
+def _once_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a chain uses what #1159 added: a model without an ``experiment``, and a decision
+    passed on by a link."""
+    if document.get("domain") != "chain":
+        return []
+    places: list[tuple[list[Segment], str]] = []
+    for key, what in (
+        ("models", "A chain's model without an 'experiment'"),
+        ("links", "A link's 'variable'"),
+    ):
+        items = document.get(key)
+        for index, item in enumerate(items if isinstance(items, list) else ()):
+            if not isinstance(item, dict):
+                continue
+            if key == "models" and "experiment" not in item:
+                places.append(([key, index], what))
+            start = item.get("from")
+            if key == "links" and isinstance(start, dict) and "variable" in start:
+                places.append(([key, index, "from", "variable"], what))
     return places
 
 
