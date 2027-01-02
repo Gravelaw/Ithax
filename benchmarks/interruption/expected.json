@@ -1,0 +1,37 @@
+[
+  {
+    "metric": "exit.quick.cycle_time.mean",
+    "value": 35.294117647058826,
+    "method": "three_se",
+    "source": "Preemptive resume M/G/1 (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 3.4): class k spends E[S_k]/(1 - s(k-1)) + R_k/((1 - s(k-1))(1 - s_k)), R_k the sum of l_i E[S_i^2]/2 up to k, here 0.5 + 0.075/0.85 = 0.5882 min.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit.slow.cycle_time.mean",
+    "value": 278.43137254901956,
+    "method": "three_se",
+    "source": "Preemptive resume M/G/1 (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 3.4): class k spends E[S_k]/(1 - s(k-1)) + R_k/((1 - s(k-1))(1 - s_k)), R_k the sum of l_i E[S_i^2]/2 up to k, here 2/0.85 + 0.875/(0.85 x 0.45) = 4.6405 min.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "till.quick.wait.mean",
+    "value": 5.294117647058824,
+    "method": "three_se",
+    "source": "The quick see only each other: an M/M/1 queue of load 0.15 and mean service 30 s, 0.15 x 30/0.85 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "till.interrupted",
+    "value": 0.002,
+    "method": "three_se",
+    "source": "A quick item that comes while a slow one is served interrupts it: 0.3 a minute find the server so for its share of time 0.4, 0.12 a minute.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "till.utilization",
+    "value": 0.55,
+    "method": "three_se",
+    "source": "The work is that of both classes: 0.3 x 0.5 + 0.2 x 2.",
+    "milestone": "M24"
+  }
+]

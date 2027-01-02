@@ -741,14 +741,15 @@ const isFilled = (value: unknown): boolean =>
 const takesUnits = ({ pool, pools }: Record<string, unknown>): boolean =>
   isFilled(pool) || isFilled(pools);
 
-/** When each setting about the units of pools has something to say (issue 924). */
+/** When a setting that builds on others has something to say (issues 924 and 1180). */
 type Asks = (params: Record<string, unknown>, model: Model) => boolean;
-const POOLS_ASK: ReadonlyMap<string, Asks> = new Map<string, Asks>([
+const HAS_A_SAY: ReadonlyMap<string, Asks> = new Map<string, Asks>([
   // One unit of one pool is the short way to say what `pools` says.
   ["pool", ({ pools }) => !isFilled(pools)],
   ["pools", (_, model) => components(model).some(({ type }) => type === "resource_pool")],
   ["keep", takesUnits],
   ["release_at_end", takesUnits],
+  ["interrupts", ({ discipline }) => discipline === "priority"],
   [
     "give_back",
     (own, model) => components(model).some(({ params }) => params !== own && isFilled(params.keep)),
@@ -756,7 +757,7 @@ const POOLS_ASK: ReadonlyMap<string, Asks> = new Map<string, Asks>([
 ]);
 
 /**
- * Whether the panel shows a setting: not one about pools where there is nothing to choose, and not one that belongs to another choice of the setting
+ * Whether the panel shows a setting: not one where there is nothing to choose, and not one that belongs to another choice of the setting
  * its `required_when` names (a branch's `weights` under the `attribute` rule; issue 427),
  * unless it holds a value, which stays in view to be seen and cleared.
  */
@@ -766,7 +767,7 @@ export function isShown(
   model?: Model,
 ): boolean {
   if (model !== undefined && params[setting.name] === undefined) {
-    if (!(POOLS_ASK.get(setting.name)?.(params, model) ?? true)) return false;
+    if (!(HAS_A_SAY.get(setting.name)?.(params, model) ?? true)) return false;
   }
   const when = setting.required_when;
   if (when === undefined || params[setting.name] !== undefined) return true;

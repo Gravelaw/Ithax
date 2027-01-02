@@ -78,3 +78,6 @@ addition of the block `measure`.
 
 On 2027-01-02 (M24a, #924) it gained `0.23/benchmarks-shared_units.json`, a benchmark with 0.23's
 additions for several pools: `pools`, `keep` and `give_back` on a server.
+
+On 2027-01-02 (M24a, #1180) it gained `0.23/benchmarks-interruption.json`, a benchmark with 0.23's
+addition of `interrupts` on a server.

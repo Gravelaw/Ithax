@@ -182,6 +182,7 @@ const NAMES: ReadonlyMap<string, string> = new Map([
     "release_at_end",
     "Give pool units back at the end of the service, even while the item waits here",
   ],
+  ["interrupts", "A more urgent item interrupts one in service, which goes on later"],
   ["crew", "Crew when units fail"],
   ["stop_at_failed", "Stop when this many units have failed"],
   ["types", "Item types"],
@@ -1419,7 +1420,7 @@ function BooleanField({
             else clear(ctx, segments);
           }}
         />{" "}
-        {words(setting.name)}
+        {nameOf(setting)}
       </label>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} />
     </div>

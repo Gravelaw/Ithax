@@ -1,4 +1,5 @@
-"""The item types of a server or a sink (spec 2 "Item types"; #1164)."""
+"""The item types of a server or a sink (spec 2 "Item types"; #1164), and the interruption of
+a less urgent item (spec 2 "Discipline"; #1180)."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ def item_type_issues(model: Model) -> list[Issue]:
     """- E123: no type under ``each``, or a number that an earlier type already has.
     - E111: a type's name that is not an identifier; results are named after it.
     - E121: a ``setup_after`` key that is not another of the types.
+    - E122: no ``discipline`` ``priority`` beside ``interrupts``.
     """
     issues: list[Issue] = []
     for index, component in enumerate(model.components if model.domain == "process" else ()):
@@ -29,7 +31,25 @@ def item_type_issues(model: Model) -> list[Issue]:
             assert isinstance(each, Mapping)
             at = ("components", index, "params", "types", "each")
             issues += _each_issues(component, each, at)
+        if component.settings.get("interrupts") is True:
+            issues += _without_priority(component, index)
     return issues
+
+
+def _without_priority(server: Component, index: int) -> list[Issue]:
+    if server.settings.get("discipline") == "priority":
+        return []
+    return [
+        _issue(
+            "E122",
+            ("components", index, "params", "discipline"),
+            f"{_quote(server.id)} has 'interrupts', and no 'discipline' 'priority' to say which "
+            "item is more urgent.",
+            "Set 'discipline' to 'priority' and name the 'priority_attribute', or remove "
+            "'interrupts'.",
+            server.id,
+        )
+    ]
 
 
 def _each_issues(

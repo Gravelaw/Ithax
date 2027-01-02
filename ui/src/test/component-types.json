@@ -540,7 +540,7 @@
     "type": "server",
     "domain": "process",
     "engine": "simpy",
-    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate; with types, each type of item, told by an attribute, has its own service time, and a unit is set up when it goes from one type to another; with service_factor, an expression on the item multiplies its service time; an item is served with a unit of pool, or with the units that pools gives for each; they go back when it moves on, with release_at_end when its service ends, and those of a pool in keep at a later block that has the pool in give_back.",
+    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate; with types, each type of item, told by an attribute, has its own service time, and a unit is set up when it goes from one type to another; with service_factor, an expression on the item multiplies its service time; an item is served with a unit of pool, or with the units that pools gives for each; they go back when it moves on, with release_at_end when its service ends, and those of a pool in keep at a later block that has the pool in give_back; with interrupts, a more urgent item takes the unit of a less urgent one, which goes on later.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -624,6 +624,11 @@
         "kind": "identifier",
         "required": false,
         "required_when": ["discipline", "priority"]
+      },
+      {
+        "name": "interrupts",
+        "kind": "boolean",
+        "required": false
       },
       {
         "name": "learning_rate",
@@ -727,7 +732,8 @@
     ],
     "metrics_if": {
       "wait_target": "wait.within_target",
-      "types": "state.setup"
+      "types": "state.setup",
+      "interrupts": "interrupted"
     },
     "metrics_with": {},
     "metrics_by_type": [

@@ -763,3 +763,6 @@ W215 /components/1/params/give_back/0
 W213 /components/1/params/keep/0
   service: Items that keep units of 'bed' by the 'keep' of 'till' can wait for ever: items with units of 'bed' wait at 'till' for a place at 'till', and items with a place at 'till' wait at 'till' for units of 'bed'. Once all that is waited for is held like this, none of them moves again.
   screen:  Items can stop for ever: each waits, at till, for what another keeps, and till is where they begin to keep bed. Take all the units at the first of these steps, or in the same order everywhere, or give them back before the step that waits.
+E122 /components/1/params/discipline
+  service: 'till' has 'interrupts', and no 'discipline' 'priority' to say which item is more urgent.
+  screen:  till lets a more urgent item interrupt, and nothing says which is more urgent. Choose priority as its Discipline, or turn the interruption off.
