@@ -105,6 +105,7 @@ function OneFilter({ ctx, filter }: { ctx: PlanContext; filter: PlanFilter }) {
   );
   const columns = layout.across?.slice(along.first, along.end) ?? [null];
   const issues = ctx.issues.filter(({ path }) => path === base || path.startsWith(`${base}/`));
+  const called = (noun: string) => `${id} ${noun}`;
   return (
     <div className="plan-set" data-path={base}>
       <h4 className="subheading plan-heading">
@@ -115,8 +116,8 @@ function OneFilter({ ctx, filter }: { ctx: PlanContext; filter: PlanFilter }) {
         {rowCount(layout) > PAGE ? (
           <span className="small">{placeText(down, rowCount(layout), "row")}</span>
         ) : null}
-        <PageButtons at={down} noun={`${id} row`} />
-        <PageButtons at={along} noun={`${id} column`} />
+        <PageButtons at={down} noun={called("row")} />
+        <PageButtons at={along} noun={called("column")} />
         <RemoveButton
           label={`Remove filter ${id}`}
           readOnly={ctx.readOnly}
