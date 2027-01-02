@@ -717,13 +717,13 @@ E122 /components/2/params/conditions/pay
   screen:  Give condition of pay in split a value.
 E404 /components/1/params/service_factor
   service: In the 'service_factor' setting of 'till', the expression '1 / size +' does not parse at character 11: expected a number, a name or '(' but found the end of the text.
-  screen:  Service factor of till cannot be read as a formula, from character 11. Use numbers, names and + - * / ^ with brackets, such as 2 * size.
+  screen:  Service factor of till cannot be read as a formula, from character 11. Use numbers, names and + - * / ^ with brackets, such as size * 2.
 E123 /components/1/params/set
   service: The 'set' of 'till' has no entry; it needs at least one attribute.
   screen:  till calculates nothing yet. Add an attribute to it.
 E404 /components/1/params/set/area
   service: In the value of 'area' in the 'set' setting of 'till', the expression 'time * 2' does not parse at character 1: 'time' has no meaning for an item.
-  screen:  Value of area in set of till cannot be read as a formula, from character 1. Use numbers, names and + - * / ^ with brackets, such as 2 * size.
+  screen:  Value of area in set of till cannot be read as a formula, from character 1. Use numbers, names and + - * / ^ with brackets, such as size * 2.
 E121 /components/2/params/conditions/back
   service: The 'conditions' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').
   screen:  back has a condition, and is not a route of split. Remove the condition, or add the route.

@@ -104,6 +104,14 @@ function calculated(item: Plain): string[] {
   return own(item, "type") === "assign" ? Object.keys(own(own(item, "params"), "set") ?? {}) : [];
 }
 
+/** Whether an `assign` block no longer calculates what it did, in the same order, before what was
+ * added to it. */
+function isReordered(before: Plain, after: Plain): boolean {
+  if (own(before, "type") !== "assign" || own(after, "type") !== "assign") return false;
+  const was = calculated(before);
+  return !sameValue(calculated(after).slice(0, was.length), was);
+}
+
 /** Deep equality of JSON values; key order does not count, save in `calculated`, list order does. */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -1134,15 +1142,13 @@ export function fieldChanges(before: unknown, after: unknown, at: string[] = [])
     const found = keys.flatMap((key) =>
       fieldChanges(own(before, key), own(after, key), [...at, key]),
     );
-    if (found.length > 0 || sameValue(before, after)) return found;
-    // Only the order of what an `assign` block calculates differs.
-    const set = ["params", "set"];
+    if (!isReordered(before, after)) return found;
+    // Given whole: an entry set or removed on its own would not put the order back.
+    const path = pointer([...at, "params", "set"]);
+    const set = (item: Plain) => own(own(item, "params"), "set");
     return [
-      {
-        path: pointer([...at, ...set]),
-        before: own(own(before, "params"), "set"),
-        after: own(own(after, "params"), "set"),
-      },
+      ...found.filter((one) => !one.path.startsWith(`${path}/`)),
+      { path, before: set(before), after: set(after) },
     ];
   }
   return sameValue(before, after) ? [] : [{ path: pointer(at), before, after }];

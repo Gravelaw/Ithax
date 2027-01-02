@@ -84,6 +84,14 @@ describe("sameValue", () => {
     expect(fieldChanges(was, now)).toEqual([
       { path: "/params/set", before: was.params.set, after: now.params.set },
     ]);
+    const rows = [{ b: "2" }, { b: "3", a: "b + 1" }, { b: "2", a: "b + 1", c: "1" }];
+    for (const set of [...rows, { a: "b + 1" }])
+      expect(fieldChanges(was, block(set as Record<string, string>))).toEqual([
+        { path: "/params/set", before: was.params.set, after: set },
+      ]);
+    expect(
+      fieldChanges(was, block({ a: "b + 1", b: "3", c: "1" })).map(({ path }) => path),
+    ).toEqual(["/params/set/b", "/params/set/c"]);
     const [change] = changesBetween({ components: [was] }, { components: [now] });
     if (change === undefined) throw new Error("no change");
     const back = restore({ components: [now] }, change) as { components: (typeof was)[] };

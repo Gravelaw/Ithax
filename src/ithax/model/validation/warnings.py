@@ -1124,7 +1124,11 @@ def _load_issue(
     if capacity is None or mean is None or not _overloaded(rate * mean, capacity[0], case):
         return None
     name = _quote(component.id)
-    learnt = ", counted as 0 since it learns" if _learns(model, component, case) else ""
+    learnt = ""
+    if "service_factor" in settings:
+        learnt = ", counted as 0 since its items decide it"
+    elif _learns(model, component, case):
+        learnt = ", counted as 0 since it learns"
     return _issue(
         "W201",
         ("components", index),
@@ -1176,8 +1180,13 @@ def _pool_load_issue(
         return None
     name = _quote(pool.id)
     users = ", ".join(_quote(server.id) for server in servers)
-    learning = [_quote(server.id) for server in servers if _learns(model, server, case)]
-    learnt = f"; {', '.join(learning)} counted as 0 for learning" if learning else ""
+    scaled = [server for server in servers if "service_factor" in server.settings]
+    learning = [each for each in servers if each not in scaled and _learns(model, each, case)]
+    learnt = "".join(
+        f"; {', '.join(_quote(server.id) for server in counted)} counted as 0 {why}"
+        for counted, why in ((learning, "for learning"), (scaled, "as the items decide it"))
+        if counted
+    )
     return _issue(
         "W201",
         ("components", index),

@@ -46,6 +46,7 @@ describe("the expressions on an item", () => {
       expect(renamed(CONDITIONS, { a: text }, "y")).toEqual({ a: text });
     expect(renamed(FACTOR, "time * $x", "y")).toBe("time * $x");
     expect(renamed(CONDITIONS, ["$x"], "y")).toEqual(["other", ["$x"]]);
+    expect(renamed(CONDITIONS, { $param: "x", a: "$x > 1" }, "y")).toMatchObject({ a: "$y > 1" });
     expect(renamed(CONDITIONS, { $param: "x" }, "y")).toEqual(["other", { $param: "x" }]);
   });
 

@@ -159,3 +159,15 @@ def test_a_pool_is_overloaded_by_what_else_uses_it() -> None:
     ]
     found = [issue for issue in load_document(document).issues if issue.code == "W201"]
     assert [issue.component for issue in found] == ["crew"]
+    assert "'saw' counted as 0 as the items decide it" in found[0].message
+
+
+def test_a_server_that_never_works_is_overloaded_whatever_its_factor() -> None:
+    document = workshop(split={"rule": "probability", "weights": {"saw": 1, "laser": 0}})
+    shift = {"start": "0 h", "end": "24 h", "capacity": 0}
+    document["components"].append(
+        {"id": "shut", "type": "schedule", "params": {"target": "saw", "shifts": [shift]}}
+    )
+    found = [issue for issue in load_document(document).issues if issue.code == "W201"]
+    assert [issue.component for issue in found] == ["saw"]
+    assert "(0 s, counted as 0 since its items decide it)" in found[0].message

@@ -636,7 +636,7 @@ const SENTENCES: Readonly<Record<string, Write>> = {
     }
     return {
       text: `${Place} cannot be read as a formula${at === undefined ? "" : `, from character ${at}`}.`,
-      hint: `Use numbers, names and + - * / ^ with brackets, such as ${parts.some((part) => OF_ITEMS.has(part)) ? "2 * size" : "0.1 * stock"}.`,
+      hint: `Use numbers, names and + - * / ^ with brackets, such as ${parts.some((part) => OF_ITEMS.has(part)) ? "size * 2" : "0.1 * stock"}.`,
     };
   },
   E405: loop,

@@ -118,7 +118,8 @@ export function renamedIn(
     typeof held === "string" ? renamedText(held, kind, from, to) : other(held);
   if (isItemText(setting?.kind)) return renamed(value);
   const isTable = typeof value === "object" && value !== null && !Array.isArray(value);
-  if (!isTable || own(value, "$param") !== undefined) return other(value);
+  const isParameter = isTable && Object.keys(value).join() === "$param";
+  if (!isTable || isParameter) return other(value);
   const copy: Record<string, unknown> = {};
   for (const [name, held] of Object.entries(value)) setOwn(copy, name, renamed(held));
   return copy;
