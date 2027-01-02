@@ -19,7 +19,8 @@ nonlinear program). Nothing here solves anything (guide rule 7).
 A plan is reported only when it meets the model's own limits at the values reported (#787;
 ``ithax.engines.optimize.plan_check``): ``run`` reads every bound and row again, starts the
 driver once more with the feasibility tolerance ``STRICT`` when one is broken, and raises
-``PlanBroken`` (E524) when one still is.
+``PlanBroken`` (E524) when one still is, and when the limits leave plans and the goal none that is
+best.
 
 A model with scenarios is solved once more for each (``ithax.engines.optimize.scenarios``, #835).
 """
@@ -31,7 +32,8 @@ import math
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Mapping, Sequence, Set
+from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 from typing import Any, TypeAlias
@@ -39,6 +41,7 @@ from typing import Any, TypeAlias
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
 from ithax.engines.optimize.plan_check import (
+    PLAN_TOLERANCE,
     PlanBroken,
     Term,
     bounds_hold,
@@ -256,21 +259,69 @@ UNARY: Mapping[str, Callable[[float], float]] = {
 }
 
 
-def _evaluated(node: Node, values: Mapping[str, float]) -> float:
-    """A driver node's value; ``ArithmeticError`` or ``ValueError`` where it has none."""
-    if isinstance(node, int | float):
-        return float(node)
-    ((kind, value),) = node.items()
-    if kind == "variable":
-        return values[value]
-    if kind in UNARY:
-        return UNARY[kind](_evaluated(value, values))
-    parts = [_evaluated(item, values) for item in value]
-    if kind == "sum":
-        return math.fsum(parts)
-    if kind == "product":
-        return math.prod(parts)
-    return parts[0] / parts[1] if kind == "divide" else math.pow(parts[0], parts[1])
+def _factors(node: Node) -> list[Node]:
+    """The factors of a product, those of a product inside it included."""
+    if isinstance(node, dict) and "product" in node:
+        return [factor for part in node["product"] for factor in _factors(part)]
+    return [node]
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """Reads driver nodes at a plan's ``values``: ``ArithmeticError`` or ``ValueError`` where one
+    has no value.
+
+    What must be 0 or more (under a root or a logarithm, or raised to a power that is no whole
+    number) may lie below 0 by what a plan may miss a limit by, which rounding alone makes of
+    ``2 - 1.1 - 0.9``, and counts as 0. Near 0 a root turns such a miss into a far larger one of
+    its own, so ``shift`` moves what stands under one by a share of that tolerance."""
+
+    values: Mapping[str, float]
+    shift: float = 0.0
+
+    def of(self, node: Node) -> float:
+        if isinstance(node, int | float):
+            return float(node)
+        ((kind, value),) = node.items()
+        if kind == "variable":
+            return self.values[value]
+        if kind == "sqrt":
+            return math.sqrt(self.from_0(value, self.shift))
+        if kind == "log":
+            return math.log(self.from_0(value))
+        if kind in UNARY:
+            return UNARY[kind](self.of(value))
+        if kind == "product":
+            return self.product(node)
+        if kind == "power":
+            if float(value[1]).is_integer():
+                return math.pow(self.of(value[0]), value[1])
+            return math.pow(self.from_0(value[0], self.shift), value[1])
+        parts = [self.of(item) for item in value]
+        return math.fsum(parts) if kind == "sum" else parts[0] / parts[1]
+
+    def from_0(self, node: Node, shift: float = 0.0) -> float:
+        value = self.of(node)
+        parts = node["sum"] if isinstance(node, dict) and "sum" in node else ()
+        miss = PLAN_TOLERANCE * max([1.0, *(abs(self.of(part)) for part in parts)])
+        return max(value + shift * miss, 0.0) if value >= -miss else value
+
+    def product(self, node: Node) -> float:
+        """A product's value, where ``a * log(a)`` is 0 at an ``a`` of 0, as it is near there."""
+        factors = _factors(node)
+        logs = [item["log"] for item in factors if isinstance(item, dict) and "log" in item]
+        if any(self.from_0(part) == 0 for part in logs if part in factors):
+            return 0.0
+        return math.prod(map(self.of, factors))
+
+
+def _worth(node: Node, values: Mapping[str, float | None]) -> float | None:
+    """A driver node's value at a plan, ``None`` where it has none."""
+    known = {name: value for name, value in values.items() if value is not None}
+    try:
+        return _Reading(known).of(node)
+    except (ArithmeticError, KeyError, ValueError):
+        return None
 
 
 def _names(node: Node) -> set[str]:
@@ -283,13 +334,13 @@ def _names(node: Node) -> set[str]:
     return set().union(*map(_names, value if isinstance(value, list) else [value]))
 
 
-def _term(node: Node, values: Mapping[str, float], whole: Set[str]) -> Term:
+def _term(node: Node, reading: _Reading, whole: Set[str]) -> Term:
     """One part of a row's sum: a coefficient times a variable as such, any other
     expression as its value times 1."""
     exact = _names(node) <= whole
     if isinstance(node, dict) and (part := _linear_part(node)) is not None:
-        return Term(part[0], _evaluated(node["product"][1], values), exact)
-    return Term(1.0, _evaluated(node, values), exact)
+        return Term(part[0], reading.of(node["product"][1]), exact)
+    return Term(1.0, reading.of(node), exact)
 
 
 def _planned(found: Mapping[str, Any]) -> bool:
@@ -297,9 +348,30 @@ def _planned(found: Mapping[str, Any]) -> bool:
     return status_of(found["status"], found["solutions"]) in ("optimal", "feasible")
 
 
+def _goal_holds(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
+    """Whether the value reported is the goal's at the plan, judged as a row is. SCIP
+    bounds a variable of its own by the goal, and where that has no end, as ``log(x)`` near 0, it
+    can call any value of it optimal. A plan that is not proved best may
+    still be better than the value says."""
+    if found["objective"] is None:
+        return True
+    goal = given["objective"]
+    better = "<=" if goal["sense"] == "minimize" else ">="
+    op = "==" if found["status"] == "optimal" else better
+    row = {"expression": goal["expression"], "op": op, "rhs": found["objective"]}
+    return _rows_hold(given, found, [row])
+
+
 def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
     """Whether the plan of the driver's answer meets every bound and row of the input at the
-    values reported. A plan with an infinite value is not judged."""
+    values reported, and its goal is what SCIP says (#853). A plan with an infinite value is not
+    judged."""
+    return _rows_hold(given, found, given["constraints"]) and _goal_holds(given, found)
+
+
+def _rows_hold(
+    given: Mapping[str, Any], found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
+) -> bool:
     values = _reported(given["types"], found["values"])
     known = {name: value for name, value in values.items() if value is not None}
     if len(known) != len(values):
@@ -311,18 +383,22 @@ def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
     ]
     if not bounds_hold(variables, known):
         return False
+    judged = [row for row in rows if isinstance(row["expression"], dict)]
     try:
-        return all(
-            row_holds(
-                [_term(part, known, whole) for part in row["expression"]["sum"]],
-                row["op"],
-                row["rhs"],
-            )
-            for row in given["constraints"]
-            if isinstance(row["expression"], dict)
-        )
-    except (ArithmeticError, ValueError):  # an expression with no value at the plan
+        return any([_all_hold(judged, _Reading(known, shift), whole) for shift in (0, 1, -1)])
+    except (ArithmeticError, ValueError):  # an expression with no value at the plan, or beside it
         return False
+
+
+def _all_hold(rows: Sequence[Mapping[str, Any]], reading: _Reading, whole: Set[str]) -> bool:
+    return all(
+        row_holds(
+            [_term(part, reading, whole) for part in row["expression"]["sum"]],
+            row["op"],
+            row["rhs"],
+        )
+        for row in rows
+    )
 
 
 def _reported(
@@ -415,6 +491,9 @@ class ScipAdapter(PlanAdapter):
 
         if _out_of_time(found):
             raise no_plan()
+        elsewhere = found.get("without_goal")
+        if elsewhere is not None and _rows_hold(given, elsewhere, given["constraints"]):
+            raise PlanBroken("SCIP", endless=True)  # the limits leave plans, and none is best
         if _planned(found) and not _sound(given, found):
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
             if limit_s is not None:
@@ -432,7 +511,8 @@ class ScipAdapter(PlanAdapter):
                 raise no_plan()
             # The first solve found a plan, so none from the strict one proves nothing.
             if not (_planned(found) and _sound(given, found)):
-                raise PlanBroken("SCIP")
+                endless = _planned(found) and _rows_hold(given, found, given["constraints"])
+                raise PlanBroken("SCIP", endless=endless)
         atomic_write(output, encode_json(found))
         on_progress(Progress(1.0, "Solved with SCIP"))
 
@@ -483,7 +563,10 @@ class ScipAdapter(PlanAdapter):
         variables = _reported(given["types"], found["values"])
         constraints = {}
         for item in given["constraints"]:
-            slack = _slack(item["op"], found["activities"].get(item["name"]), item["rhs"])
+            activity = found["activities"].get(item["name"])
+            if activity is None and found["activities"]:  # as SCIP has none for 0 * log(0)
+                activity = _worth(item["expression"], found["values"])
+            slack = _slack(item["op"], activity, item["rhs"])
             if slack is not None:
                 slack /= item.get("scale", 1.0)
             constraints[item["name"]] = {

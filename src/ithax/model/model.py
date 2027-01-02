@@ -316,12 +316,19 @@ class Expression:
     """A node of a nonlinear expression (format 0.5; #348): ``number`` (``number`` set),
     ``variable`` (``name`` set, a flat or expanded variable name), ``sum`` and ``product``
     (one or more ``args``), ``divide`` (two), ``power`` (a base and a ``number`` node), or
-    one of ``FUNCTIONS`` (one)."""
+    one of ``FUNCTIONS`` (one).
+
+    As declared (#853), a ``number`` with a ``name`` is that parameter's value, a ``variable``
+    may have ``sets``, the set at each of its places, and there are two more kinds: ``table``
+    (``name``), its value at the members its sets have there, and ``sum_over`` (``sets`` and one
+    of ``args``), summed over each combination of their members. ``ithax.model.indexed.expand``
+    writes those out, so no engine sees them."""
 
     kind: str
     args: tuple[Expression, ...] = ()
     number: int | float | None = None
     name: str | None = None
+    sets: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

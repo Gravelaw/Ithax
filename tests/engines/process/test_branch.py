@@ -17,7 +17,16 @@ import pytest
 import simpy
 from conftest import ContextMaker, ModelMaker, Recorder, recorder
 
-from ithax.engines.process.blocks import BLOCK_TYPES, Block, Branch, Context, Item, Queue, Server
+from ithax.engines.process.blocks import (
+    BLOCK_TYPES,
+    Assign,
+    Block,
+    Branch,
+    Context,
+    Item,
+    Queue,
+    Server,
+)
 from ithax.engines.process.replication import run_replication
 from ithax.engines.process.translate import engine_input
 from ithax.model.catalogue import PROCESS_TYPES
@@ -474,3 +483,19 @@ def test_an_endless_zero_time_loop_can_still_be_stopped(make_model: ModelMaker) 
     assert run_replication(engine, 0, 0, stop_on_third_check) is None
     assert len(calls) == 3
     assert monotonic() - started < 1.0
+
+
+def test_least_busy_looks_through_an_assign(make_context: ContextMaker) -> None:
+    """#1168: it holds no item, so what counts is the server behind it."""
+    context = make_context(0.0, 100.0)
+    block = branch(context, ["a", "b"], "least_busy")
+    servers = {name: server(context, name) for name in ("a", "b")}
+    for name, target in servers.items():
+        target.connect("out", recorder(context, name=f"{name}_out"))
+        given = {"size": {"text": "1", "parameters": {}}}
+        before = Assign(f"{name}_size", {"set": given}, context, generator_for(5, 0, name))
+        before.connect("out", target)
+        block.connect(name, before)
+    send(context, block, 5)
+    assert [target.busy for target in servers.values()] == [1, 1]
+    assert [len(target.waiting) for target in servers.values()] == [2, 1]

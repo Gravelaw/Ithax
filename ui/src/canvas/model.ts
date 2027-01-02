@@ -22,7 +22,7 @@ import { hasOwn, own } from "./own";
 export type Category = "flow" | "work" | "resource" | "other";
 
 export const GROUPS: readonly { category: Category; label: string; types: readonly string[] }[] = [
-  { category: "flow", label: "Flow", types: ["source", "sink", "delay", "branch"] },
+  { category: "flow", label: "Flow", types: ["source", "sink", "delay", "assign", "branch"] },
   {
     category: "work",
     label: "Work",
@@ -651,6 +651,10 @@ export function typeLine(component: Component): string {
   if (component.type === "opening_hours") {
     const count = openedBy(component).length;
     return count === 0 ? type : `${type} · ${count} ${count === 1 ? "block" : "blocks"}`;
+  }
+  if (component.type === "assign") {
+    const names = Object.keys(own<object>(params, "set") ?? {});
+    return names.length === 0 ? type : `${type} · ${names.join(", ")}`;
   }
   const key: Record<string, string> = {
     source: "interarrival",

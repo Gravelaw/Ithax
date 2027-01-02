@@ -467,7 +467,7 @@ Notes on the rows:
   Results lists the answer of such a domain that is solved once: each key its engine gave, and its value.
   That of `routing` has a plot and tables of its own (`domains/routing.md` "In the app"; #627).
   An annotation does not change what the schema accepts, so the composed schema validates exactly as the static one (AKS-110, owner to confirm).
-- `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807).
+- `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807); in the same way `item_expression` for one with an expression on an item, and `condition`, `{grammar, example}`, for one with a condition (#1168).
   `metrics_from` names the setting whose entries give more measures, each with the stepped statistics (a population's `states`; spec 5), or is `null`.
   `metrics_if` maps a setting to the measure that it adds when it is given (a server's `wait_target` to `wait.within_target`; #819).
   `metrics_by_type` lists the measures that are also reported for each of the component's item types, as `<type>.<measure>` (#1164).
@@ -686,7 +686,7 @@ How edits are written and applied (AKS-111, owner to confirm):
 | `set_parameter` | `id` and any of `value`, `type`, `unit`, `min`, `max`; a new `id` creates the parameter and then needs `value` and `type`. `unit` is a `quantity` parameter's unit (spec 5 "Parameters", format 0.17), so a parameter can be a rate (`1/d`) or a physical setting; loading checks it as for a file (E152 where its dimension does not fit the place that uses it), and an edit that brings it into a file of an older minor raises the file to 0.17 (#530) |
 | `remove_parameter_field` | `id`, `field`; removes the parameter's `min`, `max` (#262) or `unit` (#530), which it must hold; `value` and `type` are not removed (E180) |
 | `remove_parameter` | `id`; E180 if referenced |
-| `rename_parameter` | `id`, `new_id`; renames the parameter in its place, and each `{"$param": id}` in a component setting, `$id` in an expression, scenario `set` key and `search.variables` entry; a `new_id` that another parameter has cannot be applied (#508) |
+| `rename_parameter` | `id`, `new_id`; renames the parameter in its place, and each `{"$param": id}` in a component setting, `$id` in an expression or a condition, scenario `set` key and `search.variables` entry; a `new_id` that another parameter has cannot be applied (#508) |
 | `set_experiment` | `id` and any experiment fields; a new `id` creates the experiment, and fields not given take the values of the `base` experiment of a new project (`length` 24 h, `warmup` 0 s, `replications` 30). The fields include `time_step`, and in a stepped domain (spec 5: `system_dynamics`, `agent`) a new experiment starts instead from the `length` and `time_step` of the model's first experiment, or when it has none from those of a new project (100 d, at 0.25 d in `system_dynamics` and 1 d in `agent`); in `agent` it has `replications` 30, and in neither a `warmup` (#807). In a domain that does not allow `time_step` the edit fails the schema pass (E180) |
 | `remove_experiment_field` | `id`, `field`; removes one of the fields `set_experiment` sets (`length`, `warmup`, `replications`, `seed`, `scenarios`, `confidence`, `time_step`, `record_interval`, `search`), which the experiment must hold; removing a required one fails the schema pass (E180) (#262) |
 | `remove_experiment` | `id` |
@@ -1148,6 +1148,9 @@ Each says its milestone where it is not built yet, and until then the screens do
   A new project runs for a whole day, 24 h, so that a shift added to it counts whole; spec 1's W214 says so when a run does not.
 - **Opening hours** (#823, M21c).
   The item types of a server or a sink (#1164) have a group each, with the number that tells the type and, on a server, its times; a new one takes the first whole number that is free, and the type before a set-up is chosen from the others in a menu.
+  An expression on an item and a condition (#1168, spec 2 "Item expressions") have the field of an expression of a stock and flow model, whose menu of names offers the attributes that a source or an `assign` gives and the parameters.
+  Conditions are asked for by route; the last says that it takes every other item, and has a field only where the file has a condition for it.
+  The panel shows the order of the routes under the rule `condition`, and says what it means.
   Results write a type's measure with the type in brackets, "average wait (bread)", and a comparison counts it as a part of its block's.
   The `targets` of an `opening_hours` block are ticked, not typed: a tick box for each block of the model that may be named, and for each name in the file that is no such block, so that it can be taken out.
   The block's card says how many blocks it opens, and a "sets hours" line leads to each.

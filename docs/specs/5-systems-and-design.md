@@ -73,7 +73,7 @@ Format 0.17, the next free minor format version after M19's and M20's (#234; #43
 | E401 | meaning | `record_interval` does not divide `length`, or, in a stepped domain, is not a whole multiple of `time_step`; or an agent `warmup` is not a whole multiple of `record_interval` |
 | E402 | meaning | A population's `initial` counts do not sum to its `count`, or name a state it lacks; a transition names a state its population lacks |
 | E403 | meaning | An expression names something that is not a stock, flow, auxiliary or `$parameter` |
-| E404 | meaning | An expression does not parse |
+| E404 | meaning | An expression does not parse; also one on an item of a process model, and a condition (#1168, spec 2 "Item expressions") |
 | E405 | meaning | A loop in what must be evaluated before it is known: flows and auxiliaries with no stock between, or stocks' `initial` expressions |
 | E406 | meaning | A physical connection joins connectors of different kinds |
 | E407 | meaning | In a stepped domain, `length` is not a whole multiple of `time_step` |

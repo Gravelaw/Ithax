@@ -112,7 +112,18 @@ def test_the_cases_show_every_form_a_parameter_is_named_in() -> None:
         for ref in references(case["before"], domains()[case["before"]["domain"]].component_types)
         if ref.kind == "parameter" and ref.target == case["old"]
     }
-    assert shown == forms_of("parameter") == {"param", "expression", "key", "item"}
+    assert (
+        shown
+        == forms_of("parameter")
+        == {
+            "param",
+            "expression",
+            "item expression",
+            "condition",
+            "key",
+            "item",
+        }
+    )
 
 
 @pytest.mark.parametrize("case", cases("edited"), ids=lambda case: str(case["name"]))

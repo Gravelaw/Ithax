@@ -3,10 +3,12 @@ W520 (numbers too far apart for the solver)."""
 
 from __future__ import annotations
 
+import itertools
 import sys
 from collections.abc import Iterator, Mapping
 from fractions import Fraction
 
+from ithax.model.formula_values import no_value
 from ithax.model.indexed import (
     CoefficientTooLarge,
     bound_of,
@@ -88,9 +90,42 @@ def program_issues(model: Model) -> list[Issue]:
                 )
             )
     issues += _expression_variable_issues(declared, known)
+    issues += _one_member_issues(declared, known)
     issues += _trade_off_sum_issues(program)
+    issues += _valueless_issues(declared, program)
     issues += _scenario_issues(model)
     return issues
+
+
+def _valueless_issues(declared: IndexedProgram, program: LinearProgram) -> list[Issue]:
+    """E123 (#853) at each expression with a part that has no value whatever is decided, as a
+    division by a table's 0 or the logarithm of a parameter of 0: once for each declared limit."""
+    return [
+        _issue(
+            "E123",
+            (*at, "expression"),
+            f"The 'expression' of {owner} {why}, so it has no value.",
+            "Correct the number, the parameter or the table that the expression reads there.",
+        )
+        for at, owner, why in _valueless(declared, program)
+    ]
+
+
+def _valueless(
+    declared: IndexedProgram, program: LinearProgram
+) -> Iterator[tuple[tuple[Segment, ...], str, str]]:
+    """The place, the owner and the reason of each declared expression with no value."""
+    if program.objective.expression is not None and (why := no_value(program.objective.expression)):
+        yield ("objective",), "the objective", why
+    written = iter(program.constraints)
+    for number, item in enumerate(declared.constraints):
+        made = list(
+            itertools.islice(written, sum(1 for _ in combinations(declared.sets, item.over)))
+        )
+        for limit in made if item.expression is not None else ():
+            if limit.expression is not None and (why := no_value(limit.expression)):
+                yield ("constraints", number), f"constraint {_quote(limit.id)}", why
+                break
 
 
 def _scenario_issues(model: Model) -> list[Issue]:
@@ -116,7 +151,10 @@ def _scenario_problem(model: Model, scenario: Scenario) -> str:
         declared = scenario_declared(model, scenario)
         crossed = next(_crossed_bounds(declared), None)
         if crossed is None:
-            too_large = _trade_off_sums(expand(declared))
+            program = expand(declared)
+            for _, owner, why in _valueless(declared, program):
+                return f"the 'expression' of {owner} {why}, so it has no value"
+            too_large = _trade_off_sums(program)
             return (
                 f"the coefficients of {_words(too_large, last='and')} in the objective and the "
                 "trade-off's goals add up to a number too large"
@@ -176,8 +214,10 @@ def expression_variables(
 ) -> Iterator[tuple[tuple[Segment, ...], str]]:
     """Each variable a nonlinear expression names (#348), with the path to its node: a
     ``sum``'s third argument is under ``("sum", 2)``, a function's under its name."""
-    if node.name is not None:
-        yield at, node.name
+    if node.kind == "variable":
+        yield at, str(node.name)
+    elif node.kind == "sum_over":
+        yield from expression_variables(node.args[0], (*at, node.kind, "of"))
     elif node.kind in FUNCTIONS:
         yield from expression_variables(node.args[0], (*at, node.kind))
     else:
@@ -195,6 +235,8 @@ def _expression_variable_issues(declared: IndexedProgram, known: set[str]) -> li
         for index, item in enumerate(declared.constraints)
     ]
     issues: list[Issue] = []
+    # One by its own id is over sets: the loader has checked that each has a member there.
+    known = known | {variable.id for variable in declared.variables}
     for at, owner, expression in holders:
         if expression is None:
             continue
@@ -210,6 +252,39 @@ def _expression_variable_issues(declared: IndexedProgram, known: set[str]) -> li
                         f"{_quote(name)}.",
                     )
                 )
+    return issues
+
+
+def _one_member_issues(declared: IndexedProgram, known: set[str]) -> list[Issue]:
+    """W521 (#853) for a constraint with a ``for`` whose expression names one member's decision,
+    ``w[a]``, where the decision is over a set of the ``for``: it is the same in every constraint
+    declared, so that of ``b`` reads ``w[a]`` too."""
+    over = {item.id: item.over for item in declared.variables if item.over}
+    base = declared.aliases
+    issues: list[Issue] = []
+    for position, item in enumerate(declared.constraints):
+        if item.expression is None or not item.over:
+            continue
+        fixed = {base.get(name, name) for name in item.over}
+        for path, name in expression_variables(
+            item.expression, ("constraints", position, "expression")
+        ):
+            variable = name.partition("[")[0]
+            sets = [each for each in over.get(variable, ()) if base.get(each, each) in fixed]
+            if name == variable or name not in known or not sets:
+                continue
+            issues.append(
+                _issue(
+                    "W521",
+                    (*path, "variable"),
+                    f"A 'variable' in the expression of constraint {_quote(item.id)} is "
+                    f"{_quote(name)}, and the constraint has a 'for' over {_quote(sets[0])}: every "
+                    f"one of its constraints reads {_quote(name)}, not its own member's.",
+                    f'Write {{"variable": "{variable}"}} to read the member of each constraint, or '
+                    "keep this if one member is meant for all.",
+                )
+            )
+            break
     return issues
 
 

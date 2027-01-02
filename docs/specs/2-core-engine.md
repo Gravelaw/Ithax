@@ -112,9 +112,10 @@ Where they differ from the summary above, these win.
 | Type | Ports | Settings | Behaviour |
 | --- | --- | --- | --- |
 | `source` | `out` | `interarrival` (distribution) or, from format 0.8, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer), `attributes` (object of distributions of plain numbers, by attribute name, format 0.16, see "Attributes") | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
-| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `wait_target` (time above 0, format 0.23, see "Percentiles"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve"), `types` (format 0.23, see "Item types") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
-| `delay` | `in`, `out` | `time` (distribution) | Holds each item for the sampled time; no queue, no capacity limit |
-| `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue`, from format 0.16 `attribute` or, from format 0.23, `least_busy`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute` | Sends each item down one route |
+| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `wait_target` (time above 0, format 0.23, see "Percentiles"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve"), `types` (format 0.23, see "Item types"), `service_factor` (an expression on the item, format 0.23, see "Item expressions") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
+| `delay` | `in`, `out` | `time` (distribution), optional `time_factor` (an expression on the item, format 0.23, see "Item expressions") | Holds each item for the sampled time; no queue, no capacity limit |
+| `assign` | `in`, `out` | `set` (object of expressions on the item, keyed by attribute, at least one) | Gives each item the attributes of `set`, each calculated, and passes it on at once; format 0.23 (see "Item expressions") |
+| `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue`, from format 0.16 `attribute` or, from format 0.23, `least_busy` or `condition`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute`; `conditions` (object keyed by route, each a condition on the item, format 0.23, required for `condition`, see "Item expressions") | Sends each item down one route |
 | `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `wait_target` (time above 0, format 0.23, see "Percentiles"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
 | `batch` | `in`, `out` | `size` (integer), optional `timeout` (time quantity) | Collects `size` items and releases them as one |
 | `unbatch` | `in`, `out` | none | Splits a batch back into its items |
@@ -140,7 +141,7 @@ Rules that apply across blocks:
   An item without an attribute reads it as 0.
   A batch and an assembled item carry the attributes of their first unit (for an assembly, the first part taken, parts being taken in port-name order), as a batch's creation time is its first unit's; an unbatched item has its own again.
   The `attribute` rule reads the branch's `attribute` from the item and sends it down the first route, in `routes` order, whose number in `matches` equals it, and down the last route when none does; it draws nothing.
-  W501 (spec 1) warns when no source gives an attribute a branch or a `priority_attribute` names.
+  W501 (spec 1) warns when no source, and no `assign` ("Item expressions"), gives an attribute that a setting names.
   An attribute's distribution takes plain numbers, inline or from a `data` column without a unit (E162 for a column with one), and `matches` may all be 0.
   The priority and attribute routing benchmarks check it.
 - **Item types** (#1164; M24a, #616; `docs/decisions/2027-01-02-item-types-by-a-number.md`).
@@ -161,6 +162,20 @@ Rules that apply across blocks:
   Both report results for each type ("Statistic definitions").
   W201 is given where even the shortest of the types' mean service times overloads the server; how many items come of each type, and the set-ups, are not worked out.
   The item types and set-ups benchmarks check it.
+- **Item expressions** (#1168; M24a; `docs/decisions/2027-01-02-expressions-on-an-item.md`).
+  An expression on an item is text in the grammar of spec 5's "Expression grammar": numbers, `+ - * / ^`, parentheses and the six functions.
+  A name is an attribute of the item, 0 where it has none, and `$id` a `number` or `integer` parameter, which a scenario and a search may change; an item has no `time`, so that word is refused (E404).
+  A condition is one comparison of two such expressions, or several joined by `and` and `or`; `and` binds first, and no parentheses stand round a comparison.
+  Ithax reads the text itself: nothing in a model file is run as code.
+  - `assign` gives the item each attribute of `set`, in the order written, so that one may use those before it, its own old value included.
+    Each item inside a batch or an assembly is given its own; the batch has its first unit's ("Attributes").
+  - A server's `service_factor` and a delay's `time_factor` multiply the time drawn for the item, one from the item's type too; a set-up, a failure and the pool are not multiplied, and `learning_rate` shortens the result as it does any service.
+  - The branch rule `condition` sends an item down the first route, in `routes` order, whose condition in `conditions` holds, and down the last when none does; the last needs no condition, and one that it has changes nothing.
+  - None of them draws a number, so a model keeps its other draws when one is added.
+  - An `assign` always accepts an item and keeps one that the next block refuses, as a branch does ("Blocking").
+  - An answer that is no finite number, and a factor below 0, end the run with E503, at the first item that gives it.
+  - The `if_then_else` of an expression works out only the side it takes, so `if_then_else(size > 0, 10 / size, 0)` has an answer for a size of 0.
+    The benchmark "Expressions on items" checks it.
 - **Blocking.** If the next block cannot accept an item, the item stays where it is and keeps holding its capacity.
   In M2 only a server with `queue_capacity` can refuse: it accepts an item while a unit is free or fewer than `queue_capacity` items wait (so `queue_capacity` 0 accepts only into a free unit).
   A server whose finished item is refused keeps it on its unit, which stays busy (and counts as busy in `utilization`) until the item moves, or until the unit fails ("Failure"); a delay always accepts and holds a refused item past its sampled time; a branch always accepts and keeps a refused item itself, so the unit upstream of a branch is freed.
@@ -177,7 +192,7 @@ Rules that apply across blocks:
   A server without such a unit (closed, off shift or all failed) comes after every other, and among such servers the fewest items decide.
   An item on a failed unit is not counted, as its unit is not.
   On their way are the items the server has refused, which wait for space there, and those a `least_busy` branch has sent at this instant.
-  A `queue` is looked through: its items count as on their way to the block behind it, and so on through each queue in a row.
+  A `queue` is looked through: its items count as on their way to the block behind it, and so on through each queue in a row; an `assign` is looked through too (#1168).
   At a `store` the items are those without stock, this one included.
   Nothing else is looked through: items inside a `delay` on the way are not counted, and the side panel says so.
   The route is not changed later, when another server frees; a unit whose item waits for its `pool` counts as any other, and a server whose pool has no unit left still counts as free.
@@ -185,7 +200,8 @@ Rules that apply across blocks:
   The route is chosen when the item reaches the branch.
   `probability` draws one number per item, even when only one weight is above 0: a uniform u in [0, 1), and the first route whose running sum of weights, in `routes` order, exceeds u × sum of weights; a route of weight 0 is never chosen.
   `shortest_queue` and `least_busy` draw nothing and ignore `weights`.
-  A server's waiting items are its queue, not the items on its units; a delay, a branch and a sink count 0.
+  `attribute` and `condition` draw nothing either ("Attributes", "Item expressions").
+  A server's waiting items are its queue, not the items on its units; a delay, an `assign`, a branch and a sink count 0.
   Proposed default (AKS-99), owner to confirm.
   A `queue`'s waiting items are every item it holds; a `batch` and an `unbatch` count 0, having no queue (AKS-105, owner to confirm).
   A `store`'s waiting items are the items waiting for stock, not those that have their unit and are refused by the next block (AKS-106, owner to confirm).
@@ -502,6 +518,7 @@ Each engine's answer is also checked against its own model, with no known answer
 | Orders in multiples (R, s, nQ) | Arrivals constant every 6 min from 3 min → store initial 30, `reorder_point` 20, `order_quantity` 4, `multiples` true, `review_period` 1 h, `lead_time` constant 30 min → sink; 2 replications of 1,002 h, warm-up 2 h | `stock.mean` 13.0; `orders` one an hour (alternately 8 and 12 units); `stockouts` 0 | M19 |
 | Priority, two classes | Two Poisson sources, 0.3/min with `attributes` class 1 and 0.4/min with class 2, into one server, exponential service of mean 1 min, `discipline` `priority` by class → branch `attribute` by class → a sink per class | `exit_high.cycle_time.mean` 120 s and `exit_low.cycle_time.mean` 260 s (waits 1 min and 10/3 min, Cobham's formula), `till.wait.mean` 140 s, `till.utilization` 0.7, `exit_high.throughput` 0.3/min | M19 |
 | Item types | Two Poisson sources, 0.3/min of class 1 and 0.2/min of class 2, into one server with `types` quick and slow, exponential service of mean 30 s and 2 min, `discipline` `priority` by class → a sink with the same `types` | `till.quick.wait.mean` 61.76 s and `till.slow.wait.mean` 137.25 s (Cobham's formula, W0 0.875 min), `till.wait.mean` 91.96 s, `exit.quick.cycle_time.mean` 91.76 s, `exit.slow.cycle_time.mean` 257.25 s, `till.utilization` 0.55, `exit.quick.throughput` 0.3/min | M24a |
+| Expressions on items | Poisson source of 0.9/min with `length` uniform on 0 to 2 → `assign` of `area` = `length * $width`, width 3 → branch `condition` `area >= 2 and area < 4` → server `press`, 30 s × `area`, then delay 1 min × `length` → sink; the others → server `saw`, exponential of mean 15 s × `area` → sink | `press.wait.mean` 38.18 s and `saw.wait.mean` 54.55 s (Pollaczek and Khinchine), `press.utilization` and `saw.utilization` 0.45, `pressed.cycle_time.mean` 188.18 s, `pressed.throughput` 0.3/min |
 | Set-ups | An item every 5 min, of type a, b or c with shares 1/2, 1/4, 1/4, into one server of constant 4, 6 and 8 min with a set-up for each pair of types, from 2 to 12 min | One item each 9.75 min (mean service 5.5 min, mean set-up 4.25 min): `exit.throughput` 1/585 per s, half of it a and a quarter c; `machine.state.setup` 0.4359 and `machine.state.working` 0.5641 | M24a |
 | Attribute routing | Poisson arrivals 1/min, `attributes` kind drawn from 1, 2, 2, 2 → branch `attribute` by kind → kind 1 to one sink, kind 2 to another | `exit_one.throughput` 1/4 per min, `exit_two.throughput` 3/4 per min (thinning) | M19 |
 | Arrival rate | A source with `arrival_rate` 75/h from 8 h to 12 h and 48/h from 12 h to 17 h (JaamSim's example: one every 0.8 min to noon and every 1.25 min after) → sink; 100 replications of 24 h, and of 12 h for the noon case, no warm-up | `exit.count` 540 a day (300 + 240) and 300 to noon (JaamSim User Manual 2021-04, section 13.6) | M19 |
@@ -586,6 +603,11 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
   Item types: Cobham's formula as in "Priority, two classes", with E[S²] 0.5 and 8 min², so W0 = (0.3 × 0.5 + 0.2 × 8)/2 = 0.875 min, σ1 = 0.15 and σ2 = 0.55; the quick wait 0.875/0.85 min and the slow 0.875/(0.85 × 0.45) min.
   Set-ups: the machine always has items waiting and the types are drawn independently, so the mean set-up is Σ p(i) p(j) s(i, j) over the pairs that differ: 1/8 × (6 + 8 + 2 + 10) + 1/16 × (12 + 4) = 4.25 min.
   The time from c to b is given with b, that from b to c is c's `setup`, and that from c to a the `setup` of `types`, so the three places a time may stand are all used.
+- **Expressions on items** (#1168).
+  `benchmarks/item_expressions` (seed 1168; the stochastic defaults) as the table says, every row `three_se`.
+  With the length uniform on 0 to 2 m the area A is uniform on 0 to 6 m², so each branch thins the Poisson stream by a share of it, and each server is an M/G/1 queue of Pollaczek and Khinchine, W = λ E[S²]/(2 (1 − ρ)).
+  The press has λ = 0.3/min and S uniform on 1 to 2 min, E[S²] = 7/3 min² and ρ = 0.45, so W = 7/11 min; the saw has λ = 0.6/min and S = A X with X exponential of mean 0.25 min, E[S²] = 2 × 0.0625 × 40/3 = 5/3 min² and ρ = 0.45, so W = 10/11 min.
+  The walk of 1 min a metre takes 1 min on average, as the lengths that go to the press lie between 2/3 and 4/3 m.
 - **Attribute routing** (#358).
   `benchmarks/attribute_routing` (seed 1044; the stochastic defaults) as the table says, every row `three_se`: an `empirical` kind of 1, 2, 2, 2 is 1 with probability 1/4, so the branch thins the Poisson stream into rates of 1/240 and 1/80 per s.
   The engine gave 0.0041465 ± 0.0000080 and 0.0124769 ± 0.0000126.
@@ -928,6 +950,13 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 - **Plan check.** As "Mathematical optimization in the model file" says, for expressions too: a term that is not a coefficient times a variable counts as one with the coefficient 1, and an expression with no value at the plan breaks its constraint.
   A broken plan is solved for once more, with SCIP's `numerics/feastol` at 10⁻⁹; when that plan is broken too, the run fails with E524.
   A plan with an infinite value is not checked.
+  The goal's value is checked at the plan as an equality is, or on the side it may miss when the plan is not proved best: SCIP calls a number of its own the best value of a goal that has no end, such as the smallest `log(x)` from 0 on.
+  Such a goal is E524 at `/objective` (#853).
+- **Where a formula has a value.** What stands under a `sqrt` or a `log`, or is raised to a power that is no whole number, is given to SCIP as a variable of its own from 0 up, which the results leave out: without it SCIP 10 ends `min sqrt(18z + 3)` over −3 to 4 with no answer (the adversarial council's AOPT-8; #853).
+  A division is given as a product with a variable that is 1 divided by the divisor: as a division, SCIP calls `1 / x >= 2` impossible where x goes from 0 to 1.
+  In the plan check, what should be 0 or more counts as 0 where it is below by no more than the tolerance, and `a · log(a)` is 0 at an `a` of 0.
+  A program that SCIP calls infeasible is solved once more without its goal: when that has a plan, the limits leave plans and the goal has no best one, which is E524 at `/objective` and not `infeasible`.
+- **Sets and tables in a formula** are written out as a term's are, before the adapter sees them (spec 1 "Nonlinear expressions"; format 0.23, #853).
 - **Benchmarks.** HS71 (Hock and Schittkowski 1981), the six-hump camel (Dixon and Szegő 1978), a server-count MINLP and a two-of-three-sites MINLP (both enumerated); `pytest -m package` solves HS71 and the server count with the package's own SCIP, offline.
 
 ### Features an engine supports

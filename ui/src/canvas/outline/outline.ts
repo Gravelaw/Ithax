@@ -6,6 +6,7 @@
  */
 import type { ComponentType, Model, SettingDescription } from "../../api/types";
 import { counted, plural } from "../../components/counts";
+import { isItemText, itemUses } from "../itemExpression";
 import {
   components,
   paramOf,
@@ -115,7 +116,9 @@ function linked(text: string, to: string | undefined): Part {
 function expressionParts(text: string, link: Link, place: Place): Part[] {
   const parts: Part[] = [];
   let done = 0;
-  for (const { id, parameter, start, end } of usesIn(text)) {
+  const kind = place.setting?.kind;
+  const uses = isItemText(kind) ? itemUses(text, kind) : usesIn(text);
+  for (const { id, parameter, start, end } of uses) {
     const to = link(id, { ...place, parameter });
     if (to === undefined) continue;
     if (start > done) parts.push({ text: text.slice(done, start) });
@@ -134,7 +137,8 @@ function said(value: unknown, link: Link, place: Place, inner = false): Part[] {
   const param = paramOf(value);
   if (param !== null) return [linked(`$${param}`, link(param, { ...place, parameter: true }))];
   if (typeof value === "string") {
-    if (place.setting?.kind === "expression") return expressionParts(value, link, place);
+    if (place.setting?.kind === "expression" || isItemText(place.setting?.kind))
+      return expressionParts(value, link, place);
     return [linked(value === "" ? "empty" : value, link(value, place))];
   }
   if (Array.isArray(value)) {

@@ -65,6 +65,12 @@ import simpy
 
 from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, OpenClock, RateSchedule, floated
 from ithax.engines.process.clock import delay_until, event_at, exact
+from ithax.engines.process.item_expressions import (
+    calculation_from_json,
+    condition_from_json,
+    factor_from_json,
+    multiplied,
+)
 from ithax.engines.process.item_types import ItemType, ServerTypes, TypeResults, Unit
 from ithax.engines.process.samplers import sampler_from_json
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
@@ -108,7 +114,7 @@ class Item:
     created: float
     arrived: float
     contents: tuple[Item, ...] = ()
-    attributes: Mapping[str, float] = field(default_factory=dict)
+    attributes: dict[str, float] = field(default_factory=dict)
 
     def count(self) -> int:
         """The number of items the unit is: 1 for a single item, the items of every unit
@@ -880,6 +886,7 @@ class Server(Units):
         rate = settings.get("learning_rate")
         # Crawford's exponent b = log2(learning rate), 0 or below (#781).
         self.learning: float | None = None if rate is None else math.log2(rate)
+        self.factor = factor_from_json(self.id, settings, "service_factor")
         queue_capacity = settings.get("queue_capacity")
         self.queue_capacity: int | None = None if queue_capacity is None else int(queue_capacity)
         pool = settings.get("pool")
@@ -1057,6 +1064,8 @@ class Server(Units):
         self.track()
         service = self.service if hold.kind is None else hold.kind.service
         work = service(self.rng)
+        if self.factor is not None:
+            work = multiplied(work, self.factor(hold.item.attributes))
         if self.learning is not None:
             work = _learned(work, self._started, self.learning)
         if self.types is not None and hold.kind is not None:
@@ -1362,10 +1371,42 @@ class Delay(Block):
 
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.time = sampler_from_json(settings["time"])
+        self.factor = factor_from_json(self.id, settings, "time_factor")
 
     def receive(self, item: Item) -> None:
-        done = self.context.env.timeout(self.time(self.rng))
+        time = self.time(self.rng)
+        if self.factor is not None:
+            time = multiplied(time, self.factor(item.attributes))
+        done = self.context.env.timeout(time)
         done.callbacks.append(lambda _event: self.send(item, self.target("out"), _nothing))
+
+
+class Assign(Block):
+    """Gives each item attributes calculated from those it has, in the order written, so that
+    one can use those before it (spec 2 "Item expressions"; #1168); it takes no time. Each item
+    of a batch is given its own; the batch reads its first item's, which it shares."""
+
+    outputs = ("out",)
+
+    def configure(self, settings: Mapping[str, Any]) -> None:
+        self.given = [
+            (name, calculation_from_json(self.id, ("set", name), written))
+            for name, written in settings["set"].items()
+        ]
+
+    def receive(self, item: Item) -> None:
+        pending = [item]
+        while pending:  # bound: the items a batch holds
+            unit = pending.pop()
+            pending += unit.contents
+            if not unit.contents:
+                for name, value in self.given:
+                    unit.attributes[name] = value(unit.attributes)
+        self.send(item, self.target("out"), _nothing, counted=True)
+
+    def held_back(self) -> int:
+        """None: an item that the next block refuses waits in that block's ``blocked`` line."""
+        return 0
 
 
 #: The disciplines of spec 2 "Discipline".
@@ -1377,7 +1418,7 @@ ON_FULL = ("block", "discard")
 
 
 #: The branch rules of spec 2 "Branch rules".
-BRANCH_RULES = ("probability", "least_busy", "shortest_queue", "attribute")
+BRANCH_RULES = ("probability", "least_busy", "shortest_queue", "attribute", "condition")
 
 
 class Branch(Block):
@@ -1401,6 +1442,13 @@ class Branch(Block):
         self._matches = [
             (route, float(matches[route])) for route in self.routes if route in matches
         ]
+        # ``condition`` (#1168): each route's condition, in route order.
+        conditions = settings.get("conditions") or {}
+        self._conditions = [
+            (route, condition_from_json(self.id, ("conditions", route), conditions[route]))
+            for route in self.routes
+            if self.rule == "condition" and route in conditions
+        ]
         self._sums: list[float] = []
         total = 0.0
         for weight in weights:
@@ -1413,6 +1461,8 @@ class Branch(Block):
     def receive(self, item: Item) -> None:
         if self.rule == "attribute":
             route = self._by_attribute(item)
+        elif self.rule == "condition":
+            route = self._by_condition(item)
         elif self.rule == "least_busy":
             route = self._least_busy()
         else:
@@ -1434,6 +1484,11 @@ class Branch(Block):
         value = attribute_of(item, self.attribute)
         return next((route for route, match in self._matches if match == value), self.routes[-1])
 
+    def _by_condition(self, item: Item) -> str:
+        """The first route whose condition holds for the item; else the last route."""
+        holding = (route for route, holds in self._conditions if holds(item.attributes))
+        return next(holding, self.routes[-1])
+
     def _shortest(self) -> str:
         """The route whose next block has the fewest waiting items; the earliest on a tie."""
         return min(self.routes, key=lambda route: self.target(route).waiting_items())
@@ -1444,13 +1499,14 @@ class Branch(Block):
         return min(self.routes, key=self._load)
 
     def _load(self, route: str) -> tuple[float, int]:
-        """The ``load`` of the first block on ``route`` that is no ``queue``, with every item
+        """The ``load`` of the first block on ``route`` that is no ``queue`` or ``assign``, with
+        every item
         on its way there: in the queues before it, refused by a full one, or sent at this
         instant and not yet there."""
         target = self.target(route)
         ahead = target.coming + len(target.blocked)
         passed: set[str] = set()
-        while isinstance(target, Queue) and target.id not in passed:
+        while isinstance(target, Queue | Assign) and target.id not in passed:
             passed.add(target.id)
             ahead += target.held_back()
             target = target.target("out")
@@ -2213,6 +2269,7 @@ BLOCK_TYPES: Mapping[str, type[Block]] = MappingProxyType(
         "source": Source,
         "server": Server,
         "delay": Delay,
+        "assign": Assign,
         "branch": Branch,
         "queue": Queue,
         "batch": Batch,

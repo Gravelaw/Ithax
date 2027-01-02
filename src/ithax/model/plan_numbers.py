@@ -12,7 +12,7 @@ with ``#``, as no identifier does. Nothing here solves anything.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
@@ -20,6 +20,7 @@ from typing import Any
 from ithax.model.indexed import combinations, expand
 from ithax.model.model import (
     Amount,
+    Expression,
     IndexedProgram,
     LinearProgram,
     Model,
@@ -66,8 +67,36 @@ def tables_of(amount: Amount) -> tuple[TableRef, ...]:
     return tuple(item for item in _factors(amount) if isinstance(item, TableRef))
 
 
+def _expressions(program: IndexedProgram) -> Iterator[tuple[Segments, Expression]]:
+    """Each expression of ``program``, with its place in the file."""
+    if program.objective.expression is not None:
+        yield ("objective", "expression"), program.objective.expression
+    for n, item in enumerate(program.constraints):
+        if item.expression is not None:
+            yield ("constraints", n, "expression"), item.expression
+
+
+def _named(node: Expression) -> Iterator[str]:
+    """The parameters that ``node`` and those under it name (#853)."""
+    if node.kind == "number" and node.name is not None:
+        yield node.name
+    for item in node.args:
+        yield from _named(item)
+
+
+def _valued(node: Expression, values: Mapping[str, int | float]) -> Expression:
+    """``node`` with each parameter it names at its value in ``values``."""
+    if node.kind == "number":
+        return node if node.name is None else replace(node, number=_usable(values[node.name]))
+    args = tuple(_valued(item, values) for item in node.args)
+    if all(new is old for new, old in zip(args, node.args, strict=True)):
+        return node
+    return replace(node, args=args)
+
+
 def used_parameters(program: IndexedProgram) -> frozenset[str]:
     """The parameters that a number of ``program`` names."""
+    in_expressions = [name for _, item in _expressions(program) for name in _named(item)]
     written = [
         *program.varied.places.values(),
         *(item for item, _ in program.varied.products.values()),
@@ -77,7 +106,7 @@ def used_parameters(program: IndexedProgram) -> frozenset[str]:
         for amount in written
         for item in _factors(amount)
         if isinstance(item, ParamRef)
-    )
+    ) | frozenset(in_expressions)
 
 
 def parameter_values(
@@ -141,14 +170,17 @@ def product_table(
     return Table(over, MappingProxyType(made))
 
 
-def _placed(program: IndexedProgram, numbers: Mapping[Segments, int | float]) -> IndexedProgram:
-    """``program`` with each of ``numbers`` at its place in the file."""
+def _placed(
+    program: IndexedProgram, numbers: Mapping[Segments, int | float | Expression]
+) -> IndexedProgram:
+    """``program`` with each of ``numbers``, or an expression, at its place in the file."""
     tables: dict[str, dict[tuple[str, ...], int | float]] = {}
     inside: dict[Segments, dict[Any, Any]] = {}
     for at, number in numbers.items():
         if at[0] == "tables":
             name = str(at[1])
             cells = tables.setdefault(name, dict(program.tables[name].values))
+            assert not isinstance(number, Expression)
             cells[tuple(str(member) for member in at[3:])] = number
         else:  # by what holds it: a variable, the 'linear' or a term of a limit, or a limit
             inside.setdefault(at[:-1], {})[at[-1]] = number
@@ -199,10 +231,15 @@ def _placed(program: IndexedProgram, numbers: Mapping[Segments, int | float]) ->
 def with_values(program: IndexedProgram, values: Mapping[str, int | float]) -> IndexedProgram:
     """``program`` with each number its file writes as a parameter or a product worked out for
     the parameters' ``values``. ``AmountTooLarge`` at the first that no solver can use."""
-    numbers: dict[Segments, int | float] = {}
+    numbers: dict[Segments, int | float | Expression] = {}
     for at, amount in program.varied.places.items():
         try:
             numbers[at] = number_of(amount, values)
+        except AmountTooLarge as problem:
+            raise AmountTooLarge(problem.inexact, at) from None
+    for at, expression in _expressions(program):
+        try:
+            numbers[at] = _valued(expression, values)
         except AmountTooLarge as problem:
             raise AmountTooLarge(problem.inexact, at) from None
     placed = _placed(program, numbers)

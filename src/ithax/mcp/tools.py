@@ -340,7 +340,8 @@ GET_SCHEMA = ToolSpec(
         "default; any number or time setting, a distribution's fields included, may "
         'instead be a parameter, {"$param": "<id>"} (set_parameter), which scenarios and an '
         "experiment's search change. A stock, flow or auxiliary also gives, under "
-        "'expression', the grammar, functions and an example of its expressions. "
+        "'expression', the grammar, functions and an example of its expressions, and a process "
+        "block under 'item_expression' and 'condition'. "
         "list_engines names the installed types. Behaviour "
         "defaults, from the "
         "engine's block reference: a server's queue is unlimited, first in first out, "
@@ -514,7 +515,7 @@ LIST_ENGINES = ToolSpec(
     example_result=(
         '[{"name": "highs", "domains": ["optimization"], "component_types": [], ...}, '
         '{"name": "simpy", "domains": ["process"], "component_types": ["source", "server", '
-        '"delay", "branch", "queue", "batch", "unbatch", "store", "resource_pool", '
+        '"delay", "assign", "branch", "queue", "batch", "unbatch", "store", "resource_pool", '
         '"schedule", "opening_hours", "failure", "sink"], "parallel_modes": ["replications"], ...}]'
     ),
     calls=_get("/v1/engines"),

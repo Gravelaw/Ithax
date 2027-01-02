@@ -51,6 +51,7 @@ from ithax.engines.process.blocks import (
     Transfers,
     ZeroTimeLoop,
 )
+from ithax.engines.process.item_expressions import NoAnswer
 from ithax.engines.process.statistics import TimeWeighted, Window
 from ithax.model.catalogue import (
     MEASURE_KINDS,
@@ -62,7 +63,7 @@ from ithax.model.catalogue import (
     component_metrics,
     measure_kind,
 )
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, pointer
 from ithax.model.streams import generator_for
 from ithax.model.units import Dimension
 
@@ -266,6 +267,30 @@ def zero_time_issue(
     )
 
 
+def no_answer_issue(
+    none: NoAnswer, scenario: Mapping[str, Any], replication: int, at: float
+) -> Issue:
+    """E503 (#1168): an expression has no usable number for an item that came to its block."""
+    index = next(i for i, each in enumerate(scenario["components"]) if each["id"] == none.block)
+    written = scenario["components"][index]["settings"]
+    for key in none.place:
+        written = written[key]
+    return Issue(
+        code="E503",
+        component=none.block,
+        path=pointer("components", index, "params", *none.place),
+        message=(
+            f"The run was stopped: at {at:g} s of replication {replication + 1} of scenario "
+            f"'{scenario['id']}', the '{'/'.join(none.place)}' of '{none.block}', "
+            f"'{written['text']}', has no answer for an item: {none.why}."
+        ),
+        hint=(
+            "Check the item's attributes, which are 0 where nothing gives them, and keep such an "
+            "item out, as in if_then_else(size > 0, 1 / size, 0)."
+        ),
+    )
+
+
 def run_replication(
     engine_input: Mapping[str, Any],
     scenario: int,
@@ -316,6 +341,9 @@ def run_replication(
             chosen = engine_input["scenarios"][scenario]
             short = _shortest_time(chosen["components"], window.end)
             raise RunIssue(zero_time_issue(loop.at, chosen["id"], replication, short)) from None
+        except NoAnswer as none:
+            chosen = engine_input["scenarios"][scenario]
+            raise RunIssue(no_answer_issue(none, chosen, replication, env.now)) from None
     while series.next_time < window.end:
         if stopped():
             return None

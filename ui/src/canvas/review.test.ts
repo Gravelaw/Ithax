@@ -75,6 +75,31 @@ describe("sameValue", () => {
     expect(sameValue(undefined, null)).toBe(false);
     expect(sameValue(1, "1")).toBe(false);
   });
+
+  it("counts the order in which an assign block calculates, which its results follow", () => {
+    const block = (set: Record<string, string>) => ({ id: "m", type: "assign", params: { set } });
+    const [was, now] = [block({ a: "b + 1", b: "2" }), block({ b: "2", a: "b + 1" })];
+    expect(sameValue(was, now)).toBe(false);
+    expect(sameValue({ ...was, type: "x" }, { ...now, type: "x" })).toBe(true);
+    expect(fieldChanges(was, now)).toEqual([
+      { path: "/params/set", before: was.params.set, after: now.params.set },
+    ]);
+    const rows = [{ b: "2" }, { b: "3", a: "b + 1" }, { b: "2", a: "b + 1", c: "1" }];
+    for (const set of [...rows, { a: "b + 1" }])
+      expect(fieldChanges(was, block(set as Record<string, string>))).toEqual([
+        { path: "/params/set", before: was.params.set, after: set },
+      ]);
+    expect(
+      fieldChanges(was, block({ a: "b + 1", b: "3", c: "1" })).map(({ path }) => path),
+    ).toEqual(["/params/set/b", "/params/set/c"]);
+    expect(fieldChanges(was, { ...was, params: {} }).map(({ path }) => path)).toEqual([
+      "/params/set",
+    ]);
+    const [change] = changesBetween({ components: [was] }, { components: [now] });
+    if (change === undefined) throw new Error("no change");
+    const back = restore({ components: [now] }, change) as { components: (typeof was)[] };
+    expect(Object.keys(back.components[0]?.params.set ?? {})).toEqual(["a", "b"]);
+  });
 });
 
 describe("changesBetween compares item by item", () => {

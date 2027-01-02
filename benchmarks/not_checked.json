@@ -18,6 +18,7 @@
   "failure_preventive": "Waits and throughput: it checks availability only.",
   "failure_speed": "Waits; random failures; more than one unit slowed at a time.",
   "hs71": "Whether another plan is as good; a stopped solve.",
+  "item_expressions": "An attribute that no block gives; a batch's attributes; a factor below 0, which ends the run; priorities.",
   "item_types": "More than one unit; an item of no type; percentiles of a type; a set-up, which setup_sequence checks.",
   "knapsack": "Prices, which a plan with whole decisions has none of; quantities linked to a yes/no decision.",
   "learning_curve": "Waits; the curve with a failure, a shift or more than one unit.",

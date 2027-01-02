@@ -50,12 +50,23 @@ _INFINITE = 1e20
 
 
 class PlanBroken(RunIssue):
-    """The solver has no plan that meets the model's own limits: the run fails with E524."""
+    """The solver has no plan that meets the model's own limits, or, ``endless``, one whose goal
+    is what it says (#853): the run fails with E524."""
 
-    def __init__(self, solver: str) -> None:
-        self.solver = solver
+    def __init__(self, solver: str, endless: bool = False) -> None:
+        self.solver, self.endless = solver, endless
         super().__init__(
             Issue(
+                code="E524",
+                component=None,
+                path="/objective",
+                message=f"{solver} found no best plan: the goal has no value, or no end, near "
+                "some plan within the limits, as a logarithm of 0 or a division by 0 has.",
+                hint="Keep the formula away from there, for example with a lower bound above 0 on "
+                "what stands under the logarithm or the division.",
+            )
+            if endless
+            else Issue(
                 code="E524",
                 component=None,
                 path="/constraints",
@@ -66,8 +77,8 @@ class PlanBroken(RunIssue):
             )
         )
 
-    def __reduce__(self) -> tuple[type[PlanBroken], tuple[str]]:
-        return PlanBroken, (self.solver,)
+    def __reduce__(self) -> tuple[type[PlanBroken], tuple[str, bool]]:
+        return PlanBroken, (self.solver, self.endless)
 
 
 @dataclass(frozen=True)

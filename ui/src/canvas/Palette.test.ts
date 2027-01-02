@@ -12,7 +12,7 @@ const shown = (options: Partial<Parameters<typeof paletteGroups>[1]>) =>
 describe("the palette's groups", () => {
   it("lists the process types by kind, and no other domain's", () => {
     expect(shown({})).toEqual([
-      ["Flow", ["source", "sink", "delay", "branch"]],
+      ["Flow", ["source", "sink", "delay", "assign", "branch"]],
       ["Work", ["server", "queue", "batch", "unbatch", "assemble", "store"]],
       ["Resources", ["resource_pool", "schedule", "opening_hours", "failure"]],
     ]);
@@ -44,8 +44,8 @@ describe("the palette's groups", () => {
     const [byName] = paletteGroups(TYPES, { ...ALL, order: "name" });
     if (byName === undefined) throw new Error("no list");
     expect(byName.label).toBe("A to Z");
-    expect(byName.types.slice(0, 3)).toEqual(["assemble", "batch", "branch"]);
-    expect(byName.types).toHaveLength(14);
+    expect(byName.types.slice(0, 3)).toEqual(["assemble", "assign", "batch"]);
+    expect(byName.types).toHaveLength(15);
     const counts = { server: 2, sink: 1, source: 1 };
     const [used] = paletteGroups(TYPES, { ...ALL, order: "used", counts });
     if (used === undefined) throw new Error("no list");
@@ -53,7 +53,7 @@ describe("the palette's groups", () => {
     expect(used.types.slice(0, 4)).toEqual(["server", "sink", "source", "assemble"]);
     // The kind filter holds in every order.
     expect(shown({ order: "name", kind: "flow" })).toEqual([
-      ["A to Z", ["branch", "delay", "sink", "source"]],
+      ["A to Z", ["assign", "branch", "delay", "sink", "source"]],
     ]);
   });
 });

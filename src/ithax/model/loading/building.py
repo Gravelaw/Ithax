@@ -5,7 +5,7 @@ converted (``ithax.model.units``), and each one that cannot be is an issue at it
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from types import MappingProxyType
@@ -24,6 +24,7 @@ from ithax.model.catalogue import (
 from ithax.model.domain import domains
 from ithax.model.indexed import CoefficientTooLarge, expand, repeats_a_long_name
 from ithax.model.issues import Issue, quoted
+from ithax.model.item_expressions import parse_condition, parse_item
 from ithax.model.loading._common import (
     _CONFIDENCE,
     _DEFAULT_FIDELITY,
@@ -44,11 +45,13 @@ from ithax.model.loading._common import (
     Segments,
     _built,
     _Index,
+    _missing_hint,
     _Partial,
     _present,
+    _show,
 )
+from ithax.model.loading.formulas import read_expression
 from ithax.model.model import (
-    FUNCTIONS,
     Amount,
     Component,
     Connection,
@@ -56,7 +59,6 @@ from ithax.model.model import (
     Distribution,
     Endpoint,
     Experiment,
-    Expression,
     Goal,
     IndexedConstraint,
     IndexedObjective,
@@ -107,13 +109,6 @@ from ithax.model.validation import InstalledEngine, engine_issues
 from ithax.model.validation._common import _words
 from ithax.strict_json import floats_exactly, is_finite_real, is_number
 
-#: Each node with a list of arguments, and whether a count of them fits (#348).
-_ARITY: dict[str, Callable[[int], bool]] = {
-    "sum": lambda count: count >= 1,
-    "product": lambda count: count >= 1,
-    "divide": lambda count: count == 2,
-    "power": lambda count: count == 2,
-}
 #: Ids a goal may not take: the first objective's, and the plan's key in each point of the
 #: front (review of PR #377).
 RESERVED_GOAL_IDS = ("objective", "variables")
@@ -133,23 +128,6 @@ def solve_count(method: str, objectives: int, points: int) -> int:
     return payoff + math.comb(points - 1 + objectives - 1, objectives - 1)
 
 
-def _show(value: object) -> str:
-    """A JSON value as a message quotes it; never a long or unprintable one."""
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str):
-        return quoted(value)
-    if isinstance(value, int) and value.bit_length() > 64:
-        return "a very large whole number"
-    if isinstance(value, int | float):
-        return repr(value)
-    if isinstance(value, list):
-        return "an array"
-    return "an object"
-
-
 def _kind(value: object) -> str:
     """The kind of a JSON value, as a message names it."""
     if isinstance(value, dict):
@@ -159,20 +137,8 @@ def _kind(value: object) -> str:
     return _show(value)
 
 
-def _missing_hint(noun: str, name: str, known: Collection[str], key: str) -> str:
-    """The hint for a name that is not among ``known``, the ids of ``key``."""
-    if not known:
-        return f"The model has no {key}; add a {noun} {quoted(name)} to '{key}'."
-    listed = sorted(known)
-    if len(listed) > _LISTED_NAMES:
-        return f"Correct the name to one of the {key}, or add a {noun} {quoted(name)} to '{key}'."
-    return (
-        f"Correct the name to one of the {key}, {_words(listed)}, or add {quoted(name)} to '{key}'."
-    )
-
-
-# A hint lists at most this many names.
-_LISTED_NAMES = 12
+#: The kinds of setting that hold an expression written as text.
+_TEXTS = (SettingKind.EXPRESSION, SettingKind.ITEM_EXPRESSION, SettingKind.CONDITION)
 
 
 def _param_ref(value: object) -> ParamRef | None:
@@ -598,8 +564,8 @@ class _Builder:
                 self.wrong_kind(value, "true or false", where, at, component)
                 return None
             return value
-        if kind is SettingKind.EXPRESSION:
-            return self.expression_text(value, where, at, component)
+        if kind in _TEXTS:
+            return self.written_text(kind, value, where, at, component)
         if kind is SettingKind.IDENTIFIER:
             if spec.choices:
                 return self.word(value, spec.choices, where, at, component)
@@ -1156,6 +1122,9 @@ class _Builder:
         sense = self.word(
             objective_raw["sense"], _SENSES, "the 'sense' of the objective", ("objective", "sense")
         )
+        objective_expression = read_expression(
+            self, objective_raw, OBJECTIVE, ("objective",), (), index
+        )
         objective_linear = self.linear(
             objective_raw.get("linear", {}), "the objective", ("objective",)
         )
@@ -1177,7 +1146,7 @@ class _Builder:
                 (*at, "op"),
             )
             rhs = self.rhs(raw["rhs"], owner, at, over, index)
-            expression = self.optional_expression(raw, owner, at)
+            expression = read_expression(self, raw, owner, at, over, index)
             if (
                 over is not None
                 and linear is not None
@@ -1218,7 +1187,7 @@ class _Builder:
                 sense=sense,  # type: ignore[arg-type]  # one of _SENSES
                 linear=objective_linear,
                 terms=objective_terms,
-                expression=self.optional_expression(objective_raw, OBJECTIVE, ("objective",)),
+                expression=objective_expression,
             ),
             constraints=tuple(constraints),
         )
@@ -1289,60 +1258,6 @@ class _Builder:
             elif gap is not None:
                 mip_gap = float(gap)
         return SolverSettings(time_limit=time_limit, mip_gap=mip_gap)
-
-    def optional_expression(
-        self, holder: Mapping[str, Any], owner: str, at: Segments
-    ) -> Expression | None:
-        """The ``expression`` of the objective or a constraint (format 0.5; #348), or
-        ``None`` when it has none or it has issues (which the caller counts)."""
-        if "expression" not in holder:
-            return None
-        return self.expression(holder["expression"], owner, (*at, "expression"))
-
-    def expression(self, raw: object, owner: str, at: Segments) -> Expression | None:
-        """One node of a nonlinear expression and those under it (spec 1 "Nonlinear
-        expressions"): E520 for a node of no known form, E123 or E197 for a number. The
-        JSON nesting limit (64 levels) bounds the recursion."""
-        where = f"the 'expression' of {owner}"
-        if is_number(raw):
-            number = self.exact_number(raw, where, at)
-            return None if number is None else Expression("number", number=number)
-        if isinstance(raw, dict) and len(raw) == 1:
-            ((kind, value),) = raw.items()
-            if kind == "variable" and isinstance(value, str):
-                return Expression("variable", name=value)
-            if kind in FUNCTIONS:
-                child = self.expression(value, owner, (*at, kind))
-                return None if child is None else Expression(kind, (child,))
-            fits = _ARITY.get(kind)
-            if fits is not None and isinstance(value, list) and fits(len(value)):
-                return self.expression_node(kind, value, owner, (*at, kind))
-        place = (*at, "variable") if isinstance(raw, dict) and set(raw) == {"variable"} else at
-        self.issue(
-            "E520",
-            place,
-            f"In {where}, {_show(raw)} is not an expression node.",
-            'Write a number, {"variable": "<id>"}, {"sum": [...]}, {"product": [...]}, '
-            '{"divide": [a, b]}, {"power": [a, <number>]}, or one of '
-            f"{', '.join(FUNCTIONS)} with one expression.",
-        )
-        return None
-
-    def expression_node(
-        self, kind: str, value: Sequence[object], owner: str, at: Segments
-    ) -> Expression | None:
-        """A ``sum``, ``product``, ``divide`` or ``power`` node whose argument count fits."""
-        if kind == "power" and not is_number(value[1]):
-            self.issue(
-                "E520",
-                (*at, 1),
-                f"In the 'expression' of {owner}, the exponent {_show(value[1])} is not a number.",
-                'Write the exponent as a plain number, as in {"power": [x, 2]}.',
-            )
-            return None
-        args = [self.expression(item, owner, (*at, place)) for place, item in enumerate(value)]
-        found = [item for item in args if item is not None]
-        return Expression(kind, tuple(found)) if len(found) == len(args) else None
 
     def trade_off(self, raw: Mapping[str, Any]) -> TradeOff | None:
         """The ``trade_off`` (format 0.4; #349): its method, its goals beside ``objective``
@@ -1769,7 +1684,13 @@ class _Builder:
                     _missing_hint("variable", variable, index.variables, "variables"),
                 )
                 complete = False
-            read, term_index = self.term_index(item.get("index"), variable, owner, term_at, index)
+            read, term_index = self.variable_index(
+                item.get("index"),
+                variable,
+                f"The 'index' of term {position + 1} in {owner}",
+                term_at,
+                index,
+            )
             if written is None or not read:
                 complete = False
                 continue
@@ -1831,23 +1752,22 @@ class _Builder:
         )
         return False
 
-    def term_index(
+    def variable_index(
         self,
         raw: Sequence[str] | None,
         variable: str,
-        owner: str,
+        where: str,
         at: Segments,
         index: _Index,
     ) -> tuple[bool, tuple[str, ...] | None]:
-        """A term's ``index`` (format 0.4; #258): whether it was read, and the set filling
+        """The ``index`` of a term (format 0.4; #258) or of an expression's variable (#853),
+        which a message calls ``where``: whether it was read, and the set filling
         each place of the variable's ``over`` (``None`` when the term has none). E176 for a
         set not in ``sets``; E178 for a set named twice, a count other than the variable's
         sets, or a set whose members differ from its place's (neither it, nor an alias of
         it, nor the set it aliases)."""
         if raw is None:
             return True, None
-        position = int(at[-1]) + 1
-        where = f"The 'index' of term {position} in {owner}"
         names = self.index_sets(raw, index.sets, where, (*at, "index"))
         over = index.variables.get(variable)
         if names is None:
@@ -2001,6 +1921,13 @@ class _Builder:
 
     # --- the stepped domains (spec 5; #437) ---
 
+    def written_text(
+        self, kind: SettingKind, value: object, where: str, at: Sequence[Segment], component: str
+    ) -> str | None:
+        if kind is SettingKind.EXPRESSION:
+            return self.expression_text(value, where, at, component)
+        return self.item_text(kind, value, where, at, component)
+
     def expression_text(
         self, value: object, where: str, at: Sequence[Segment], component: str
     ) -> str | None:
@@ -2022,6 +1949,31 @@ class _Builder:
             )
             return None
         return value
+
+    def item_text(
+        self, kind: SettingKind, value: object, where: str, at: Sequence[Segment], component: str
+    ) -> str | None:
+        """An expression or a condition on an item (spec 2 "Item expressions"; #1168), kept as
+        written once it parses (E404)."""
+        is_condition = kind is SettingKind.CONDITION
+        what = "a condition" if is_condition else "an expression"
+        if not isinstance(value, str):
+            self.wrong_kind(value, f"{what} written as text", where, at, component)
+            return None
+        parsed = parse_condition(value) if is_condition else parse_item(value)
+        if not isinstance(parsed, SyntaxProblem):
+            return value
+        joined = ", as comparisons joined by 'and' and 'or'" if is_condition else ""
+        self.issue(
+            "E404",
+            at,
+            f"In {where}, the {what.split()[1]} {_show(value)} does not parse at character "
+            f"{parsed.position + 1}: {parsed.message}.",
+            "Write numbers, the item's attributes and $parameters with + - * / ^ and parentheses, "
+            f"and the functions min, max, exp, ln, abs and if_then_else{joined}.",
+            component,
+        )
+        return None
 
     def time_unit(self) -> str | None:
         """``system_dynamics``'s ``time_unit``: ``s``, ``min``, ``h`` or ``d`` (E123)."""

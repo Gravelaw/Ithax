@@ -68,3 +68,7 @@ coefficients, limits, bounds and table cells name parameters, with a scenario.
 On 2027-01-02 (M24a, #1164) it gained `0.23/benchmarks-item_types.json` and
 `0.23/benchmarks-setup_sequence.json`, two benchmarks with 0.23's addition `types` on a server and
 a sink.
+
+On 2027-01-02 (M24a, #1168) it gained `0.23/benchmarks-item_expressions.json`, a benchmark with
+0.23's additions for expressions on items: the block `assign`, the branch rule `condition`,
+`service_factor` on a server and `time_factor` on a delay.

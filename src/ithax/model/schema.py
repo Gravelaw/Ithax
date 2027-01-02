@@ -580,6 +580,34 @@ def _search_objective(document: Mapping[str, Any]) -> list[_Problem]:
     ]
 
 
+def _formula_places(document: Mapping[str, Any]) -> list[list[Segment]]:
+    """Where an expression reads a parameter, a table or an ``index``, or sums over sets, or names
+    a variable over sets for the members fixed there (#853)."""
+    added = ({"$param"}, {"$table"}, {"sum_over"}, {"variable", "index"})
+    variables = document.get("variables")
+    indexed = [
+        item.get("id")
+        for item in (variables if isinstance(variables, list) else ())
+        if isinstance(item, dict) and item.get("over")
+    ]
+    stack: list[tuple[list[Segment], object]] = [
+        ([*at, "expression"], holder["expression"])
+        for at, holder in _holders(document)
+        if "expression" in holder
+    ]
+    places: list[list[Segment]] = []
+    while stack:  # bound: the values of a finite JSON document
+        at, value = stack.pop()
+        if isinstance(value, dict):
+            if set(value) in added or (set(value) == {"variable"} and value["variable"] in indexed):
+                places.append(at)
+            else:
+                stack += [([*at, key], item) for key, item in value.items()]
+        elif isinstance(value, list):
+            stack += [([*at, index], item) for index, item in enumerate(value)]
+    return places
+
+
 def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
     """Where a plan uses what #835 added: scenarios, and a parameter or a product as a number."""
     if document.get("domain") != "optimization":
@@ -587,6 +615,10 @@ def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str
     places: list[tuple[list[Segment], str]] = (
         [(["scenarios"], "A plan's 'scenarios'")] if "scenarios" in document else []
     )
+    places += [
+        (at, "A parameter, a table or a sum over sets in an 'expression'")
+        for at in _formula_places(document)
+    ]
     held = ("variables", "constraints", "objective", "tables", "trade_off")
     stack: list[tuple[list[Segment], object]] = [([key], document.get(key)) for key in held]
     while stack:  # bound: the values of a finite JSON document

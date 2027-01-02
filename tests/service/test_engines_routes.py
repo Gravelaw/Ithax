@@ -196,7 +196,9 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
                 },
             ],
         },
+        {"name": "service_factor", "kind": "item_expression", "required": False},
     ]
+    assert "size" in server["item_expression"]["example"]
     assert server["metrics_if"] == {
         "wait_target": "wait.within_target",
         "types": "state.setup",

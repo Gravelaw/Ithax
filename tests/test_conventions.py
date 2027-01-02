@@ -1837,6 +1837,7 @@ REFERENCE_WALKER = SRC / "model" / "references.py"
 PARAM_KEY_READERS = {
     REFERENCE_WALKER,
     SRC / "model" / "loading" / "building.py",
+    SRC / "model" / "loading" / "formulas.py",
     SRC / "model" / "schema.py",  # which format a plan's parameter needs (#835)
 }
 NAME_LISTS = frozenset({"names", "parameters"})
@@ -1933,7 +1934,8 @@ def test_only_the_walker_finds_references() -> None:
     found = {
         f"{path.relative_to(SRC)}:{place}"
         for path in sorted(SRC.rglob("*.py"))
-        if path.name != "sd_expressions.py"
+        # The grammar, and what it means for an item (#1168).
+        if path.name != "sd_expressions.py" and path != SRC / "model" / "item_expressions.py"
         for place in second_walkers(path, path.read_text(encoding="utf-8"))
     }
     assert not found, f"references walked outside ithax.model.references: {sorted(found)}"

@@ -27,6 +27,7 @@ import { figures, inUnit, quantity } from "../results/display";
 import { lock, useBusy, useDraft, usePicked } from "./busy";
 import { CommitInput, type Draft, FieldIssues, saidOf } from "./CommitInput";
 import { clockAt } from "./clock";
+import { isItemText } from "./itemExpression";
 import {
   components,
   DISTRIBUTIONS,
@@ -181,12 +182,16 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ["equals", "When the attribute is"],
   ["setup", "Set-up time"],
   ["setup_after", "Set-up time after another type"],
+  ["set", "Attributes to calculate"],
+  ["service_factor", "Multiply service time by"],
+  ["time_factor", "Multiply time by"],
 ]);
 const CHOICES: ReadonlyMap<string, string> = new Map([
   ["moves", "moves to working units"],
   ["stays", "stays with its own units"],
   ["least_busy", "least busy (counts items in service)"],
   ["shortest_queue", "shortest queue (items waiting only)"],
+  ["condition", "condition on the item"],
 ]);
 
 function nameOf(setting: Pick<SettingDescription, "name" | "refers_to">): string {
@@ -1030,16 +1035,32 @@ function KeyedField({
       {listed.length === 0 ? (
         <p className="hint">One entry for each of {words(setting.keyed_by ?? "")}; none yet.</p>
       ) : (
-        listed.map((key) => (
-          <ValueField
-            key={key}
-            ctx={ctx}
-            setting={values}
-            segments={[...segments, key]}
-            required
-            label={key}
-          />
-        ))
+        listed.map((key, at) =>
+          values.kind !== "condition" ? (
+            <ValueField
+              key={key}
+              ctx={ctx}
+              setting={values}
+              segments={[...segments, key]}
+              required
+              label={key}
+            />
+          ) : at < listed.length - 1 ||
+            listed.length === 1 ||
+            valueAt(ctx.component.params, [...segments, key]) !== undefined ? (
+            <ExpressionField
+              key={key}
+              ctx={ctx}
+              setting={values}
+              segments={[...segments, key]}
+              required={at < listed.length - 1}
+              label={key}
+            />
+          ) : (
+            // The last route needs no condition (issue 1168).
+            <p key={key} className="hint">{`${key} takes every other item.`}</p>
+          ),
+        )
       )}
     </fieldset>
   );
@@ -1055,6 +1076,7 @@ function firstValue(values: SettingDescription, model: Model, there: unknown): u
     while (used.has(number)) number += 1;
     return { equals: number };
   }
+  if (values.kind === "item_expression") return "0";
   if (values.kind !== "distribution") return 1;
   return { dist: "constant", value: fieldIsTime(values, true) ? `1 ${offeredTimeUnit(model)}` : 1 };
 }
@@ -1104,6 +1126,15 @@ function NamedField({
           ) : values.kind === "distribution" ? (
             // A source's attributes (issue 358): one distribution per name.
             <DistributionField
+              ctx={ctx}
+              setting={values}
+              segments={[...segments, key]}
+              required
+              label={key}
+            />
+          ) : isItemText(values.kind) ? (
+            // What an assign block calculates (issue 1168).
+            <ExpressionField
               ctx={ctx}
               setting={values}
               segments={[...segments, key]}
@@ -1431,7 +1462,7 @@ export function SettingField({
       return <GroupField ctx={ctx} setting={setting} segments={segments} required={required} />;
     }
   }
-  if (setting.kind === "expression") {
+  if (setting.kind === "expression" || isItemText(setting.kind)) {
     return <ExpressionField ctx={ctx} setting={setting} segments={segments} required={required} />;
   }
   return <TextSetting ctx={ctx} setting={setting} segments={segments} required={required} />;
@@ -1439,6 +1470,19 @@ export function SettingField({
 
 /** What a click on an item sends to an expression in focus: its name (`graph/naming.ts`). */
 export const NAME_EVENT = "ithax-name";
+
+const FACTOR_HINT = "Each item's own number, such as size / 10.";
+
+/** Names that mean something else in an expression on an item. */
+const RESERVED: ReadonlySet<string> = new Set(["time", "and", "or"]);
+
+/** The attributes that some block gives an item, as an expression on it can name them. */
+function attributesIn(model: Model): string[] {
+  const given = components(model).flatMap(({ type, params }) =>
+    Object.keys(own<object>(params, type === "assign" ? "set" : "attributes") ?? {}),
+  );
+  return [...new Set(given)].filter((name) => !RESERVED.has(name)).sort();
+}
 
 /**
  * An expression of a system dynamics model (spec 5 "System dynamics"), as text, with a list of
@@ -1451,11 +1495,14 @@ function ExpressionField({
   setting,
   segments,
   required,
+  label,
 }: {
   ctx: FieldContext;
   setting: SettingDescription;
   segments: Segments;
   required: boolean;
+  /** Its own, for an entry of an object. */
+  label?: string;
 }) {
   const busy = useBusy();
   const id = fieldOf(ctx.component.id, segments);
@@ -1469,28 +1516,32 @@ function ExpressionField({
   const issues = ctx.issues.get(pointer(segments));
   // An item clicked on the canvas (`graph/naming.ts`).
   const field = useRef<HTMLSpanElement>(null);
+  const isOfItem = isItemText(setting.kind);
   useEffect(() => {
     const element = field.current;
     const take = (event: Event) => draft.current?.insert((event as CustomEvent<string>).detail);
     element?.addEventListener(NAME_EVENT, take);
     return () => element?.removeEventListener(NAME_EVENT, take);
   }, []);
-  const items = components(ctx.model)
-    .map((item) => item.id)
-    .filter((name) => name !== ctx.component.id);
+  const items = isOfItem
+    ? attributesIn(ctx.model)
+    : components(ctx.model)
+        .map((item) => item.id)
+        .filter((name) => name !== ctx.component.id);
   const given = parameters(ctx.model).map(([name]) => `$${name}`);
-  const builtIn = ["time"];
+  const builtIn = isOfItem ? [] : ["time"];
   // One that has gone from the model since is no longer chosen.
   const chosen = [...items, ...given, ...builtIn].includes(picked) ? picked : "";
-  const unit = setting.name === "rate" ? timeUnit(ctx.model) : null;
-  const hint = unit === null ? {} : { hint: `per ${unit}`, hintId: `${id}-unit` };
+  const unit = setting.name === "rate" ? `per ${timeUnit(ctx.model)}` : null;
+  const about = unit ?? (isOfItem && label === undefined ? FACTOR_HINT : null);
+  const hint = about === null ? {} : { hint: about, hintId: `${id}-unit` };
   return (
-    <Field label={labelOf(ctx, setting, required)} htmlFor={id} issues={issues} {...hint}>
-      <span className="expression" data-draft ref={field}>
+    <Field label={label ?? labelOf(ctx, setting, required)} htmlFor={id} issues={issues} {...hint}>
+      <span className="expression" data-draft data-item={isOfItem || undefined} ref={field}>
         <CommitInput
           id={id}
           draft={draft}
-          said={saidOf(id, issues, ctx.model, unit === null ? undefined : `${id}-unit`)}
+          said={saidOf(id, issues, ctx.model, about === null ? undefined : `${id}-unit`)}
           value={shown(valueAt(ctx.component.params, segments))}
           mono
           readOnly={ctx.readOnly}
@@ -1499,14 +1550,14 @@ function ExpressionField({
         />
         <span className="expression-names">
           <select
-            aria-label={`Name to insert into ${nameOf(setting)}`}
+            aria-label={`Name to insert into ${label ?? nameOf(setting)}`}
             value={chosen}
             {...lock(ctx.readOnly, busy)}
             onChange={(event) => setPicked(event.target.value)}
             onBlur={leave}
           >
             <option value="">Choose a name</option>
-            <NameOptions label="In the model" names={items} />
+            <NameOptions label={isOfItem ? "Of the item" : "In the model"} names={items} />
             <NameOptions label="Parameters" names={given} />
             <NameOptions label="Built in" names={builtIn} />
           </select>

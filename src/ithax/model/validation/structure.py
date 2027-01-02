@@ -481,7 +481,8 @@ def _keyed_issues(index: int, component: Component, setting: str, keyed_by: str)
             component.id,
         )
         for name in names
-        if name not in values
+        # The last route takes what no condition before it takes (#1168).
+        if name not in values and not (setting == "conditions" and name == entries[-1])
     ]
     return issues
 

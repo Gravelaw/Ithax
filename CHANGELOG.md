@@ -19,6 +19,7 @@ Python package (owner decision F7, 2026-11-13).
 - A plan's coefficients, limits, bounds and table cells can name a parameter, and a plan can have
   scenarios: one run solves the plan as written and for each scenario, and says what each changes
   (#835; format 0.23).
+- A plan's formula can sum over a set and read a table or a parameter (#853; format 0.23).
 - A search that ends at the end of its range says so, and a button on Results widens the range and
   runs again. One whose best setting still leaves a growing queue says that no setting tried is an
   answer (#1134).
@@ -122,9 +123,11 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
-- A disk that fills during a run no longer leaves the run "running" for good: the run goes on if only
-  its progress could not be written, and otherwise fails and says that a disk is full. Run on a
-  full disk, or in a project that can only be read, says so and leaves nothing behind (#812).
+- A nonlinear plan with a ratio whose divisor may be 0, such as `y / x >= 2`, was called impossible,
+  and one whose best plan lies where a root ends could be called best when another was better. A
+  formula that divides by a table's 0 is now told before the run (#853).
+- A plan with a root or a logarithm of something that is negative in part of its range is solved over
+  the rest, and a goal with no end is no longer given a made-up best value (#853).
 - With three options or more, the headline of Results names the best of them and those that cannot be
   told apart from it, whatever the order they were added in (#1136).
 - A model with opening hours, a schedule or an arrival rate by the hour no longer warns that it was
@@ -164,6 +167,9 @@ Python package (owner decision F7, 2026-11-13).
   chance, not the step (#806).
 - The largest, smallest and mean values of system dynamics and agent models now count every step.
   A peak between two recorded points was missed (#808).
+- A disk that fills during a run no longer leaves the run "running" for good: the run goes on if only
+  its progress could not be written, and otherwise fails and says that a disk is full. Run on a
+  full disk, or in a project that can only be read, says so and leaves nothing behind (#812).
 - An undo no longer erases a change that another program made to a project's model file, such as an
   editor or a `git pull`. The change is taken in as a new revision, and the canvas shows it for
   review (#811).

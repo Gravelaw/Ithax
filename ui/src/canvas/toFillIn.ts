@@ -20,6 +20,7 @@ export const TO_FILL_IN = "To fill in";
 export const TABLES: ReadonlySet<string> = new Set([
   "weights",
   "matches",
+  "conditions",
   "distance_to",
   "time_to",
 ]);

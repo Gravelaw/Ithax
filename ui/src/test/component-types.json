@@ -531,7 +531,7 @@
     "type": "server",
     "domain": "process",
     "engine": "simpy",
-    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate; with types, each type of item, told by an attribute, has its own service time, and a unit is set up when it goes from one type to another.",
+    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate; with types, each type of item, told by an attribute, has its own service time, and a unit is set up when it goes from one type to another; with service_factor, an expression on the item multiplies its service time.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -656,6 +656,11 @@
             }
           }
         ]
+      },
+      {
+        "name": "service_factor",
+        "kind": "item_expression",
+        "required": false
       }
     ],
     "metrics": [
@@ -689,13 +694,26 @@
       "wait.p95",
       "wait.max",
       "wait.within_target"
-    ]
+    ],
+    "item_expression": {
+      "grammar": "Text. Numbers; the item's attributes by name, 0 where it has none; parameters written $id. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
+      "functions": [
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)"
+      ],
+      "comparisons": ["<=", ">=", "==", "!=", "<", ">"],
+      "example": "if_then_else(size > $large, 2 * size, size)"
+    }
   },
   "delay": {
     "type": "delay",
     "domain": "process",
     "engine": "simpy",
-    "description": "Holds each item for the sampled time, with no queue and no capacity limit.",
+    "description": "Holds each item for the sampled time, with no queue and no capacity limit; with time_factor, an expression on the item multiplies the time.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -707,17 +725,74 @@
         "kind": "distribution",
         "required": true,
         "dimension": "time"
+      },
+      {
+        "name": "time_factor",
+        "kind": "item_expression",
+        "required": false
       }
     ],
     "metrics": [],
     "metrics_if": {},
-    "metrics_by_type": []
+    "metrics_by_type": [],
+    "item_expression": {
+      "grammar": "Text. Numbers; the item's attributes by name, 0 where it has none; parameters written $id. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
+      "functions": [
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)"
+      ],
+      "comparisons": ["<=", ">=", "==", "!=", "<", ">"],
+      "example": "if_then_else(size > $large, 2 * size, size)"
+    }
+  },
+  "assign": {
+    "type": "assign",
+    "domain": "process",
+    "engine": "simpy",
+    "description": "Gives each item attributes, each calculated from its other attributes and the parameters, in the order written, and passes it on at once.",
+    "inputs": ["in"],
+    "outputs": ["out"],
+    "outputs_from": null,
+    "inputs_from": null,
+    "metrics_from": null,
+    "settings": [
+      {
+        "name": "set",
+        "kind": "object",
+        "required": true,
+        "values": {
+          "name": "value",
+          "kind": "item_expression",
+          "required": true
+        }
+      }
+    ],
+    "metrics": [],
+    "metrics_if": {},
+    "metrics_by_type": [],
+    "item_expression": {
+      "grammar": "Text. Numbers; the item's attributes by name, 0 where it has none; parameters written $id. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
+      "functions": [
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)"
+      ],
+      "comparisons": ["<=", ">=", "==", "!=", "<", ">"],
+      "example": "if_then_else(size > $large, 2 * size, size)"
+    }
   },
   "branch": {
     "type": "branch",
     "domain": "process",
     "engine": "simpy",
-    "description": "Sends each item down one of its routes: by probability, to the least busy next block (items waiting or in service for each unit), to the shortest queue (items waiting only), or by an attribute of the item.",
+    "description": "Sends each item down one of its routes: by probability, to the least busy next block (items waiting or in service for each unit), to the shortest queue (items waiting only), by an attribute of the item, or by conditions on its attributes.",
     "inputs": ["in"],
     "outputs": [],
     "outputs_from": "routes",
@@ -735,7 +810,7 @@
         "name": "rule",
         "kind": "identifier",
         "required": true,
-        "choices": ["probability", "least_busy", "shortest_queue", "attribute"]
+        "choices": ["probability", "least_busy", "shortest_queue", "attribute", "condition"]
       },
       {
         "name": "weights",
@@ -767,11 +842,27 @@
           "required": true
         },
         "required_when": ["rule", "attribute"]
+      },
+      {
+        "name": "conditions",
+        "kind": "object",
+        "required": false,
+        "keyed_by": "routes",
+        "values": {
+          "name": "condition",
+          "kind": "condition",
+          "required": true
+        },
+        "required_when": ["rule", "condition"]
       }
     ],
     "metrics": [],
     "metrics_if": {},
-    "metrics_by_type": []
+    "metrics_by_type": [],
+    "condition": {
+      "grammar": "Text. One comparison between two item expressions, or several joined by 'and' and 'or'; 'and' binds first, and no parentheses stand around a comparison.",
+      "example": "size > $large and urgent == 1"
+    }
   },
   "queue": {
     "type": "queue",

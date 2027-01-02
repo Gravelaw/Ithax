@@ -20,6 +20,7 @@ from ithax.model.extensions import in_words
 from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.model.validation.experiments import experiment_issues, metric_issues
+from ithax.model.validation.item_expressions import item_expression_issues
 from ithax.model.validation.item_types import item_type_issues
 from ithax.model.validation.program import (
     bound_issues,
@@ -141,6 +142,7 @@ PASSES: tuple[Pass, ...] = (
     _row(identifier_issues, APPLIED),
     _row(setting_issues, APPLIED),
     _row(item_type_issues, _NO_BLOCKS + "; the item types of a server or a sink"),
+    _row(item_expression_issues, _NO_BLOCKS + "; the expressions on an item"),
     _row(absenteeism_issues, _NO_BLOCKS + "; a pool's 'absenteeism' and its schedule"),
     _row(
         connection_issues,

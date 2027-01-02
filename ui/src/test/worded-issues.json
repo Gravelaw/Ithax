@@ -3333,8 +3333,8 @@
           "severity": "warning",
           "component": "split",
           "path": "/components/2/params/attribute",
-          "message": "No source gives the attribute 'size' that the 'attribute' of 'split' names, so every item reads it as 0.",
-          "hint": "Add 'size' to a source's 'attributes', or correct its spelling."
+          "message": "No block gives the attribute 'size' that the 'attribute' of 'split' names, so every item reads it as 0.",
+          "hint": "Add 'size' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
     },
@@ -4719,8 +4719,8 @@
           "severity": "warning",
           "component": "till",
           "path": "/components/1/params/types/attribute",
-          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
-          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+          "message": "No block gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
     },
@@ -4747,8 +4747,8 @@
           "severity": "warning",
           "component": "till",
           "path": "/components/1/params/types/attribute",
-          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
-          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+          "message": "No block gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
     },
@@ -4822,8 +4822,8 @@
           "severity": "warning",
           "component": "till",
           "path": "/components/1/params/types/attribute",
-          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
-          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+          "message": "No block gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
     },
@@ -4956,8 +4956,8 @@
           "severity": "warning",
           "component": "till",
           "path": "/components/1/params/types/attribute",
-          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
-          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+          "message": "No block gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
     },
@@ -4993,8 +4993,8 @@
           "severity": "warning",
           "component": "till",
           "path": "/components/1/params/types/attribute",
-          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
-          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+          "message": "No block gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
     },
@@ -5046,8 +5046,156 @@
           "severity": "warning",
           "component": "till",
           "path": "/components/1/params/types/attribute",
-          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
-          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+          "message": "No block gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes' or an assign's 'set', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/rule": "condition",
+        "/components/2/params/conditions": {
+          "pay": "size >",
+          "back": "size > 1"
+        }
+      },
+      "remove": ["/components/2/params/weights"],
+      "issues": [
+        {
+          "code": "E404",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/conditions/pay",
+          "message": "In the condition of 'pay' in the 'conditions' setting of 'split', the condition 'size >' does not parse at character 7: expected a number, a name or '(' but found the end of the comparison.",
+          "hint": "Write numbers, the item's attributes and $parameters with + - * / ^ and parentheses, and the functions min, max, exp, ln, abs and if_then_else, as comparisons joined by 'and' and 'or'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/rule": "condition",
+        "/components/2/params/conditions": {}
+      },
+      "remove": ["/components/2/params/weights"],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/conditions/pay",
+          "message": "The 'conditions' of 'split' has no entry for 'pay', which is one of its 'routes'.",
+          "hint": "Add 'pay' to 'conditions'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/rule": "condition",
+        "/components/2/params/conditions": {
+          "pay": "size > $limit"
+        },
+        "/components/1/params/service_factor": "1 / size +"
+      },
+      "remove": ["/components/2/params/weights"],
+      "issues": [
+        {
+          "code": "E404",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/service_factor",
+          "message": "In the 'service_factor' setting of 'till', the expression '1 / size +' does not parse at character 11: expected a number, a name or '(' but found the end of the text.",
+          "hint": "Write numbers, the item's attributes and $parameters with + - * / ^ and parentheses, and the functions min, max, exp, ln, abs and if_then_else."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/type": "assign",
+        "/components/1/params": {
+          "set": {}
+        }
+      },
+      "remove": ["/components/6", "/components/5", "/objectives", "/constraints"],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/set",
+          "message": "The 'set' of 'till' has no entry; it needs at least one attribute.",
+          "hint": "Add one, as in {\"area\": \"width * length\"}, or remove the block."
+        },
+        {
+          "code": "W209",
+          "severity": "warning",
+          "component": null,
+          "path": "/parameters/tills",
+          "message": "Scenario 'more' of experiment 'base' changes 'tills', which no block uses, so it makes no difference to the results.",
+          "hint": "Use 'tills' in the setting it stands for, or take it out of the experiment."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/type": "assign",
+        "/components/1/params": {
+          "set": {
+            "area": "time * 2",
+            "cost": "$tills * bag"
+          }
+        }
+      },
+      "remove": ["/components/6", "/components/5", "/objectives", "/constraints"],
+      "issues": [
+        {
+          "code": "E404",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/set/area",
+          "message": "In the value of 'area' in the 'set' setting of 'till', the expression 'time * 2' does not parse at character 1: 'time' has no meaning for an item.",
+          "hint": "Write numbers, the item's attributes and $parameters with + - * / ^ and parentheses, and the functions min, max, exp, ln, abs and if_then_else."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/2/params/rule": "condition",
+        "/components/2/params/conditions": {
+          "pay": "size > 1",
+          "back": "size > 1"
+        }
+      },
+      "remove": ["/components/2/params/weights"],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "split",
+          "path": "/components/2/params/conditions/back",
+          "message": "The 'conditions' of 'split' has a key 'back', which is not one of its 'routes' ('pay' or 'leave').",
+          "hint": "Remove 'back' from 'conditions', or add it to 'routes'."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2/params/conditions/pay",
+          "message": "No block gives the attribute 'size' that the 'conditions' of 'split' name, so every item reads it as 0.",
+          "hint": "Add 'size' to a source's 'attributes' or an assign's 'set', or correct its spelling."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "split",
+          "path": "/components/2/params/conditions/back",
+          "message": "No block gives the attribute 'size' that the 'conditions' of 'split' name, so every item reads it as 0.",
+          "hint": "Add 'size' to a source's 'attributes' or an assign's 'set', or correct its spelling."
         }
       ]
     }
