@@ -417,11 +417,14 @@ class Batch:
 
     def drop_keys(self, ident: str, types: Mapping[str, BlockType]) -> None:
         """Takes the entry for the component ``ident`` out of each object setting keyed by
-        components: a distance to a place goes with the place, as a connection does."""
-        if not any(spec.keys_refer_to for block in types.values() for spec in block.settings):
+        components: a distance to a place goes with the place, as a connection does. One that says
+        what a block needs (the ``pools`` of a server) stays, for E124 to tell of."""
+        settings = [spec for block in types.values() for spec in block.settings]
+        leaving = {spec.name for spec in settings if spec.keys_refer_to and not spec.keys_needed}
+        if not leaving:
             return
         for place in self._used(types).places(ident):
-            if place.how == "key":
+            if place.how == "key" and place.path[-1] in leaving:
                 with self.changing(place.kind, place.item, *place.path):
                     place.drop(ident)
 

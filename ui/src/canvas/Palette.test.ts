@@ -26,8 +26,9 @@ describe("the palette's groups", () => {
   });
 
   it("filters by text in the name, the id or the description", () => {
-    // The descriptions of a schedule and of opening hours speak of pools, so they are found too.
+    // Those of a server, a schedule and of opening hours speak of pools, so they are found too.
     expect(shown({ filter: "pool" })).toEqual([
+      ["Work", ["server"]],
       ["Resources", ["resource_pool", "schedule", "opening_hours"]],
     ]);
     expect(shown({ filter: "Resource pool" })).toEqual([["Resources", ["resource_pool"]]]);

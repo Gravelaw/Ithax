@@ -175,6 +175,13 @@ export function labelOf(
 
 /** Settings and choices whose own names say too little beside a field (issue 809). */
 const NAMES: ReadonlyMap<string, string> = new Map([
+  ["pools", "Units of each pool"],
+  ["keep", "Keep after this step"],
+  ["give_back", "Give back after this step"],
+  [
+    "release_at_end",
+    "Give pool units back at the end of the service, even while the item waits here",
+  ],
   ["crew", "Crew when units fail"],
   ["stop_at_failed", "Stop when this many units have failed"],
   ["types", "Item types"],
@@ -918,7 +925,11 @@ function BlocksField({
   const offered = components(ctx.model)
     .filter(({ id, type }) => setting.refers_to?.includes(type) && id !== ctx.component.id)
     .map(({ id }) => id);
-  const names = [...new Set([...offered, ...named])];
+  // Only what the block takes can be kept (issue 924).
+  const { pool, pools } = ctx.component.params;
+  const taken = [shown(pool), ...Object.keys(pools ?? {})];
+  const useful = setting.name === "keep" ? offered.filter((id) => taken.includes(id)) : offered;
+  const names = [...new Set([...useful, ...named])];
   const tick = (name: string, on: boolean) =>
     write(ctx, segments, (current: unknown) => {
       const held = Array.isArray(current) ? current.filter((item) => item !== name) : [];
@@ -1163,6 +1174,8 @@ function NamedField({
       ))}
       {setting.name === "setup_after" ? (
         <AddOther ctx={ctx} segments={segments} taken={keys} onAdd={add} />
+      ) : setting.keys_refer_to ? (
+        <AddBlock ctx={ctx} setting={setting} segments={segments} taken={keys} onAdd={add} />
       ) : (
         <Field label={`Add to ${name}`} htmlFor={id} issues={undefined}>
           <CommitInput
@@ -1180,6 +1193,47 @@ function NamedField({
         </Field>
       )}
     </fieldset>
+  );
+}
+
+/** Adds an entry for one of the blocks it can be for (a server's `pools`, issue 924), from a menu. */
+function AddBlock({
+  ctx,
+  setting,
+  segments,
+  taken,
+  onAdd,
+}: {
+  ctx: FieldContext;
+  setting: SettingDescription;
+  segments: Segments;
+  taken: readonly string[];
+  onAdd: (name: string) => boolean;
+}) {
+  const busy = useBusy();
+  const own = shown(ctx.component.params.pool);
+  const others = components(ctx.model)
+    .filter(({ type }) => setting.keys_refer_to?.includes(type))
+    .map(({ id }) => id)
+    .filter((id) => id !== own && !taken.includes(id));
+  if (others.length === 0) return null;
+  const id = `${fieldOf(ctx.component.id, segments)}-add`;
+  return (
+    <Field label={`Add to ${nameOf(setting).toLowerCase()}`} htmlFor={id} issues={undefined}>
+      <select
+        id={id}
+        value=""
+        {...lock(ctx.readOnly, busy)}
+        onChange={(event) => onAdd(event.target.value)}
+      >
+        <option value="">Choose a pool</option>
+        {others.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </Field>
   );
 }
 

@@ -678,7 +678,7 @@ How edits are written and applied (AKS-111, owner to confirm):
   `connect` and `disconnect` name ports, not component ids: a `connect` to an unknown component or port is applied and the meaning pass reports it (E130), and a `disconnect` of a port with no connection changes nothing.
   A `connect` leaves exactly one connection from its `from`.
   `remove_component` removes every connection whose `from` or `to` names the component; settings and metrics that still name it are reported by the meaning pass (E124, E174).
-  `rename_component` rewrites the component part of connection ends, every setting its type declares as naming a component (`pool`, `target`) that names it, and every objective and constraint `metric` that starts with `<id>.`; a `new_id` that another component has cannot be applied.
+  `rename_component` rewrites the component part of connection ends, every setting its type declares as naming a component (`pool`, `target`, a key of `pools`, an entry of `keep` and `give_back`) that names it, and every objective and constraint `metric` that starts with `<id>.`; a `new_id` that another component has cannot be applied.
   `remove_parameter` treats as references a `{"$param": id}` in any component setting, a scenario `set` key and a `search.variables` entry.
   `set_parameter` and `set_experiment` set fields and never remove one.
 - **Domain.** No edit changes `domain`.
@@ -688,7 +688,7 @@ How edits are written and applied (AKS-111, owner to confirm):
 | --- | --- |
 | `add_component` | `id`, `type`, `params`, optional `ui` |
 | `remove_component` | `id`; its connections are removed with it, and the ways to it from other places (`distance_to`, `time_to`; `domains/routing.md`) |
-| `rename_component` | `id`, `new_id`; rewrites connections, `schedule`, `opening_hours` and `failure` targets, `pool` references, objectives and constraints |
+| `rename_component` | `id`, `new_id`; rewrites connections, `schedule`, `opening_hours` and `failure` targets, `pool`, `pools`, `keep` and `give_back` references, objectives and constraints |
 | `set_setting` | `id`, `path`, `value`; `path` is a JSON Pointer relative to the component's `params`, for example `/service/mean`; the last segment may be new, every earlier one must exist |
 | `remove_setting` | `id`, `path`; removes the value at `path`, a JSON Pointer relative to the component's `params` as for `set_setting`, which must exist; an array item closes the gap. A required setting may be removed: validation afterwards reports it, as for any value it refuses (#262) |
 | `connect` | `from`, `to`; if `from` is already connected, the old connection is replaced |
@@ -880,7 +880,7 @@ Each notation has its own rule below.
   A fit the canvas makes by itself is clear of the panel where that takes no smaller zoom, or where the panel has been open from the start, as in a lesson, and else leaves the panel out of account; a line counts as clear when its middle is.
   Once it has opened, the view never moves by itself while a button of the pointer is down, so that what is dragged stays under it.
 - **Connect.** A line is made by dragging from one end to the other, or by choosing one end and then the other; only ends the notation allows are offered.
-  What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).
+  What is sent depends on where the model keeps the link: `connect` for an entry of `connections`; `set_setting` for a setting that names another item (a server's `pool` or an entry of its `pools`, a flow's `from`, a transition's `to`); `add_component` where the line is itself a component (a flow, a transition).
   In a `process` model, dragging from an output port to an input port sends `connect`, and dragging from an output port that is already connected replaces its connection.
   Every link that is a setting can also be set from that setting's field in the side panel.
 - **Delete.** Removes the selection and what cannot stand without it, after a confirmation the user can turn off in Settings (on by default): a block's connections; an agent state's transitions.
@@ -1045,7 +1045,7 @@ Each notation has its own rule below.
   After an import, a removal or a unit change, in this window or another (a `data` event), the model is validated again, since `data` references read the column index (AKS-120, owner to confirm; #266).
 - **References.** A setting that names another component, which `GET /v1/schema` marks with `refers_to`, is drawn as a line between the two when both exist.
   It is not a connection: it is set in the side panel, or by dragging where the notation says so, with `set_setting`, and cleared with `remove_setting`, or with `set_setting` to `null` where the schema marks the setting `nullable`.
-  In a `process` model, blocks without ports (`resource_pool`, `schedule`, `opening_hours`, `failure`) are placed like any block, and their `pool`, `target` and `targets` settings are drawn as reference lines that differ by kind in pattern, icon and word.
+  In a `process` model, blocks without ports (`resource_pool`, `schedule`, `opening_hours`, `failure`) are placed like any block, and the `pool`, `pools`, `target` and `targets` settings that name them are drawn as reference lines that differ by kind in pattern, icon and word.
   A screen reader hears each as its two blocks and that word, such as "nurses staffs exam_rooms".
   A setting that names a component the model does not have draws no line; the block shows the service's issue (E124).
 - **System dynamics models** (#538; built, #585; spec 5 "System dynamics").
@@ -1167,6 +1167,8 @@ Each says its milestone where it is not built yet, and until then the screens do
   An expression on an item and a condition (#1168, spec 2 "Item expressions") have the field of an expression of a stock and flow model, whose menu of names offers the attributes that a source or an `assign` gives and the parameters.
   Conditions are asked for by route; the last says that it takes every other item, and has a field only where the file has a condition for it.
   The panel shows the order of the routes under the rule `condition`, and says what it means.
+  A server's "Units of each pool" (#924) offers the pools of the model in a menu; "Keep after this step" and the units' return at the end of the service are there once it takes a unit, and "Give back after this step" once a block keeps one.
+  Each pool a server takes units of has its line on the Canvas.
   A `measure` (#1172) says on its card what it measures, as "time since came"; Results show its times with the waits and times in the system.
   Results write a type's measure with the type in brackets, "average wait (bread)", and a comparison counts it as a part of its block's.
   The `targets` of an `opening_hours` block are ticked, not typed: a tick box for each block of the model that may be named, and for each name in the file that is no such block, so that it can be taken out.
