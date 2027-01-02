@@ -188,7 +188,7 @@ def test_the_archive_holds_the_interface_service_engines_and_templates(archive: 
     ):
         assert f"{NAME}/{name}" in members, name
     site = f"{NAME}/python/lib/python3.13/site-packages"
-    for package in ("ithax", "simpy", "highspy", "pyomo", "optuna", "scipy", "fastapi"):
+    for package in ("ithax", "simpy", "highspy", "optuna", "scipy", "fastapi"):
         assert f"{site}/{package}/__init__.py" in members, package
     assert f"{site}/ithax/service/__init__.py" in members
     shipped = {

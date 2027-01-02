@@ -61,7 +61,7 @@ Each comes as a mean, a confidence interval and a time series.
 
 | Kind | Use | Engine |
 | --- | --- | --- |
-| Mathematical | Problems written as an objective and constraints: product mix, transport, assignment, blending, scheduling | HiGHS through Pyomo |
+| Mathematical | Problems written as an objective and constraints: product mix, transport, assignment, blending, scheduling | HiGHS |
 | Simulation-based | Finding the best parameter values of a simulation model, such as number of machines | Optuna, or pymoo for several objectives, with a set replication budget per candidate |
 
 Mathematical problems are entered in a table-style editor: decision variables, objective, constraints.
@@ -764,15 +764,17 @@ The transport plan, three depots supplying four customers at a cost per crate on
 
 How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer.md`; proposed default, owner to confirm):
 
-- **Solve.** HiGHS through Pyomo's `pyomo.contrib.solver` interface (`SolverFactory("highs")`), in-process through `highspy`, with HiGHS's default options but for the time below.
+- **Solve.** HiGHS in-process through `highspy`, given the whole program in one call (#1156; through Pyomo until then), with HiGHS's default options but for the time below and `threads`, the run's workers.
+  The columns are the variables in the order the constraints first name them, then the rest: of plans that are as good, the one reported follows the order, and this one is that of the releases before.
 - **Time** (#814; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`).
-  A solve cannot be interrupted, so one that outlasts the run's time limit (spec 1, E192) is killed with the plans it had found.
+  One solve that outlasts the run's time limit (spec 1, E192) is killed with the plans it had found.
   The run target therefore leaves what remains of the limit, less 1 s, in `engine/time-limit.json`, and the solves end inside it, on HiGHS and on SCIP.
   A search for a better plan stops after 80% of it, or at the model's `time_limit` when that is sooner, and its plan is `feasible`; every solve after it, such as one that checks the plan, a probe or a point of a trade-off, stops at 90%.
   A linear program stopped early has no plan to keep, so its solves may take the whole 90%.
   The points of a trade-off share what is left: each solve may take an equal part of it for every solve still to come.
   `settings` in `summary.json` stays the model's own.
-- **Status.** Pyomo's termination condition `convergenceCriteriaSatisfied` is `optimal`; `provenInfeasible` and `locallyInfeasible` are `infeasible`; `unbounded` is `unbounded`.
+- **Status.** Each ending of HiGHS has a name here, a termination condition (`ithax.engines.optimize.highs.Condition`, which kept Pyomo's names).
+  `convergenceCriteriaSatisfied` is `optimal`, `provenInfeasible` is `infeasible`, and `unbounded` is `unbounded`.
   `infeasibleOrUnbounded`, which HiGHS can leave for an integer program after presolve, is settled by one more solve with HiGHS's `presolve` `off`, mapped the same way.
   Any other ending, or `infeasibleOrUnbounded` again, has no `status` of the three, so the run fails with E190 and `log.txt` names the condition.
   **Feasible** (#347; E1 M5-1, M5-10; M20): the model's `solver` settings pass to HiGHS as `time_limit` and `mip_rel_gap`.

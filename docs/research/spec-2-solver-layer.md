@@ -353,3 +353,29 @@ The version check printed one line per venv, for example
 unb=unbounded | mipunb=infeasibleOrUnbounded | mipunb_nopre=unbounded | assign=9.0 |
 warnings=[]`, and `ERROR ModuleNotFoundError: No module named
 'pyomo.contrib.solver.common'` for pyomo 6.9.1 and older.
+
+## Without Pyomo (2027-01-02, #1156)
+
+- **Question.** What does a plan gain when HiGHS is given the program directly, and does any
+  answer change?
+- **Finding.** The plan of `tests/perf/test_large_models.py` (100 sites, 1,000 customers, 100,100
+  decisions, 1,100 limits), one adapter run in a process of its own, with its reading, three
+  solves and writing, on the 4 cores of the agent container, twice each:
+
+  | | Time | Peak memory |
+  | --- | --- | --- |
+  | Through Pyomo 6.11.0 (fa3d8c2) | 14.0 s, 14.6 s | 591 MiB, 599 MiB |
+  | `highspy` 1.16.0 directly | 5.1 s, 5.0 s | 429 MiB, 429 MiB |
+
+- **Answers.** The 14 linear models of `benchmarks/`, `templates/` and `examples/` that the two
+  were given have the same outcome in every digit: status, objective, values, slacks, duals, gap
+  and `alternate`. That needs Pyomo's order of columns, the order in which the constraints first
+  name the variables. In the order of the model file, the job shop FT06 with a limit of 10⁹ ends
+  `feasible` in place of `optimal`, both at 55; in Pyomo's order HiGHS reads the same file, byte
+  for byte.
+- **Cancel.** HiGHS calls back while it searches (`cbMipInterrupt`, `cbSimplexInterrupt`,
+  `cbIpmInterrupt`), not in its presolve.
+- **Threads.** HiGHS has one scheduler in a process and refuses a solve that asks for another
+  number of threads than it started with, until `resetGlobalScheduler`.
+- **Decision.** Pyomo leaves (`docs/decisions/2027-01-02-plans-you-can-vary.md`).
+- **Tested.** `tests/engines/optimize/`; `taskset -c 0-3 pytest -m perf tests/perf/test_plan_solve.py`.

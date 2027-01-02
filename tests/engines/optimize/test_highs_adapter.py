@@ -260,7 +260,7 @@ def test_a_cancel_before_the_solve_writes_nothing(
 
 
 def test_a_cancel_during_the_solve_writes_nothing(tmp_path: Path) -> None:
-    # The solve cannot be interrupted (engine gap); a cancel during it is honoured after.
+    # HiGHS may be done with a small program before it asks; the cancel is honoured after.
     adapter = HighsAdapter()
     adapter.translate(load(PRODUCT_MIX), None, tmp_path)
     cancel = threading.Event()

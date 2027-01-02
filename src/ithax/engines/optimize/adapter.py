@@ -1,12 +1,11 @@
-"""The HiGHS adapter: the ``optimization`` domain on HiGHS through Pyomo (spec 2
+"""The HiGHS adapter: the ``optimization`` domain on HiGHS (spec 2
 "Optimization"; AKS-108).
 
 Registered in ``pyproject.toml`` as entry point ``highs`` in group ``ithax.engines``
 (spec 1 "Engine contract"). Its ``capabilities()`` reports the ``optimization`` domain, no
 component types (an optimization model has none), no special hardware, no parallel mode
-(one solve per run), HiGHS's licence (MIT; Pyomo's BSD-3-Clause is recorded in
-``docs/DECISIONS.md``) and ``in-process`` invocation (HiGHS runs inside the worker through
-``highspy``; spec 1 "Engine licence rule").
+(one solve per run), HiGHS's licence (MIT) and ``in-process`` invocation (HiGHS runs inside the
+worker through ``highspy``; spec 1 "Engine licence rule").
 
 An optimization model has no experiments, so ``translate`` takes no experiment id
 (``None``) and writes ``workdir/input.json`` (``ithax.engines.optimize.translate``).
@@ -25,10 +24,9 @@ found is reported. ``solution.json`` is written before the probes for other plan
 after them. Without a plan it is written before the reasons are looked for
 (``ithax.engines.optimize.why``, #826), and again with them as ``why``.
 
-Cancel: a HiGHS solve called through Pyomo cannot be interrupted (engine gap, recorded in
-``docs/DECISIONS.md``), so ``run`` checks ``cancel`` before and after the solve, and before
-each alternate-optimum probe (review of PR #178), and writes nothing when it is set; a
-solve longer than the cancel grace is ended by the run target, which terminates the worker.
+Cancel: HiGHS asks ``cancel`` while it searches (``solver.INTERRUPT``), and ``run`` before and
+after each solve, and then writes nothing. HiGHS's presolve asks nothing: one longer than the
+cancel grace is ended by the run target, which terminates the worker.
 """
 
 from __future__ import annotations
@@ -154,13 +152,14 @@ class HighsAdapter:
         cancel: CancelToken,
         workers: int,
     ) -> None:
-        """Solves the program once (``workers`` is not used) and writes
+        """Solves the program once, on ``workers`` threads at most, and writes
         ``workdir/output/solution.json``; writes nothing when ``cancel`` is set before or
         after the solve. ``NoPlanInTime`` (E192) when a time limit comes before a plan,
         ``SolverStopped`` when HiGHS gives no answer of the three for another reason, and
         ``PlanBroken`` (E524) when its plans break the model's own limits (#787)."""
         # The engine is imported where it runs, not with the adapter at every service start (#658).
         from ithax.engines.optimize.solver import (
+            INTERRUPT,
             SolverStopped,
             options_for,
             solve,
@@ -181,7 +180,8 @@ class HighsAdapter:
             atomic_write(output, encode_json(document))
 
         limit_s, started = read_time_limit(workdir), time.monotonic()
-        options = _timed(program, options_for(program.settings), limit_s)
+        given = {**options_for(program.settings), INTERRUPT: cancel.is_set, "threads": workers}
+        options = _timed(program, given, limit_s)
         try:
             outcome = solve(program, options=options, stop=cancel.is_set, on_plan=write)
         except SolverStopped as stopped:

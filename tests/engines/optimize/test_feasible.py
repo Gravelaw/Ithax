@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pyomo.contrib.solver.common.results import TerminationCondition
 
 from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
+from ithax.engines.optimize.highs import Condition, Results
 from ithax.engines.time_limit import NoPlanInTime
 from ithax.model.loading import load_document
 
@@ -126,12 +126,7 @@ def test_a_stop_without_a_solution_is_still_an_error(
     # A time limit reached before any plan is found leaves nothing to report: E192 (#814).
     from ithax.engines.optimize import solver
 
-    class Stopped:
-        termination_condition = TerminationCondition.maxTimeLimit
-        incumbent_objective = None
-        objective_bound = None
-
-    monkeypatch.setattr(solver, "_solve_once", lambda *_: Stopped())
+    monkeypatch.setattr(solver, "_solve_once", lambda *_: Results(Condition.maxTimeLimit))
     result = load_document(knapsack(time_limit="1 s"))
     assert result.model is not None
     HighsAdapter().translate(result.model, None, tmp_path)
@@ -196,28 +191,22 @@ def test_a_process_model_has_no_solver_settings() -> None:
 def test_a_limit_with_a_plan_is_feasible_only_for_an_integer_program(condition: str) -> None:
     from ithax.engines.optimize import solver
 
-    class Stopped:
-        termination_condition = getattr(TerminationCondition, condition)
-        incumbent_objective = 12.0
-        objective_bound = 15.0
-
-    assert solver._status(Stopped(), integer=True) == "feasible"
-    assert solver._status(Stopped(), integer=False) is None
-    assert solver._gap(Stopped(), continuous=False) == pytest.approx(0.25)
+    stopped = Results(Condition[condition], 12.0, 15.0)
+    assert solver._status(stopped, integer=True) == "feasible"
+    assert solver._status(stopped, integer=False) is None
+    assert solver._gap(stopped, continuous=False) == pytest.approx(0.25)
 
 
 def test_a_gap_is_none_without_a_finite_bound_or_with_a_zero_plan() -> None:
     from ithax.engines.optimize import solver
 
-    class Results:
-        def __init__(self, incumbent: float | None, bound: float | None) -> None:
-            self.incumbent_objective = incumbent
-            self.objective_bound = bound
+    def given(incumbent: float | None, bound: float | None) -> Results:
+        return Results(Condition.maxTimeLimit, incumbent, bound)
 
-    assert solver._gap(Results(3.0, None), continuous=False) is None
-    assert solver._gap(Results(3.0, float("inf")), continuous=False) is None
-    assert solver._gap(Results(0.0, 1.0), continuous=False) is None
-    assert solver._gap(Results(0.0, 0.0), continuous=False) == 0
+    assert solver._gap(given(3.0, None), continuous=False) is None
+    assert solver._gap(given(3.0, float("inf")), continuous=False) is None
+    assert solver._gap(given(0.0, 1.0), continuous=False) is None
+    assert solver._gap(given(0.0, 0.0), continuous=False) == 0
 
 
 def test_the_gap_is_compared_exactly_at_the_threshold() -> None:
@@ -227,11 +216,9 @@ def test_the_gap_is_compared_exactly_at_the_threshold() -> None:
 
     from ithax.engines.optimize import solver
 
-    class Results:
-        incumbent_objective = 8325635763.4449
-        objective_bound = 8324803199.868555
+    found = Results(Condition.maxTimeLimit, 8325635763.4449, 8324803199.868555)
 
-    exact = solver.exact_gap(Results(), continuous=False)
+    exact = solver.exact_gap(found, continuous=False)
     assert exact is not None
     assert abs(8325635763.4449 - 8324803199.868555) / 8325635763.4449 == 1e-4
     assert exact > Fraction(solver.PROVEN_GAP)
@@ -257,13 +244,11 @@ def test_a_gap_beyond_the_largest_float_is_reported_as_none() -> None:
     from ithax.engines.optimize import solver
     from ithax.model import exact as exact_module
 
-    class Results:
-        incumbent_objective = 1e-300
-        objective_bound = 1e10
+    found = Results(Condition.maxTimeLimit, 1e-300, 1e10)
 
-    exact = solver.exact_gap(Results(), continuous=False)
+    exact = solver.exact_gap(found, continuous=False)
     assert exact is not None and exact > Fraction(solver.PROVEN_GAP)
-    assert solver._gap(Results(), continuous=False) is None
+    assert solver._gap(found, continuous=False) is None
     assert exact_module.reported(None) is None
     assert exact_module.reported(Fraction(1, 4)) == 0.25
 
@@ -285,13 +270,11 @@ def test_a_plan_with_a_gap_beyond_a_float_keeps_its_plan(
 @pytest.mark.parametrize("incumbent", [float("inf"), float("-inf"), float("nan")])
 def test_a_gap_is_none_for_an_incumbent_that_is_not_finite(incumbent: float) -> None:
     """#395: the bound was checked for finiteness but the incumbent was not, so
-    ``Fraction(inf)`` raised. HiGHS through Pyomo is not known to report such an incumbent
+    ``Fraction(inf)`` raised. HiGHS is not known to report such an incumbent
     with a finite bound; the guard is a defence, as the bound's is."""
     from ithax.engines.optimize import solver
 
-    class Results:
-        incumbent_objective = incumbent
-        objective_bound = 10.0
+    found = Results(Condition.maxTimeLimit, incumbent, 10.0)
 
-    assert solver.exact_gap(Results(), continuous=False) is None
-    assert solver._gap(Results(), continuous=False) is None
+    assert solver.exact_gap(found, continuous=False) is None
+    assert solver._gap(found, continuous=False) is None

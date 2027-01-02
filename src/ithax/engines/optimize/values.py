@@ -1,6 +1,6 @@
 """Solver noise and tight constraints, for both optimization adapters (#76; spec 2
 "Mathematical optimization in the model file"): plain arithmetic, apart from the solver so
-that the SCIP adapter uses it without loading Pyomo (#658)."""
+that the SCIP adapter uses it without loading HiGHS (#658)."""
 
 from __future__ import annotations
 
