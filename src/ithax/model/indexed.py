@@ -10,7 +10,8 @@ names takes the constraint's member. Combinations follow the members' order, the
 outermost; coefficients of one variable from ``linear`` and from terms add up. A term with
 an ``index`` reads its variable with each position filled by the set ``index`` names there
 (an alias, format 0.4), and a bound that is a table gives each variable its member's value
-(#258).
+(#258). An expression's tables, indexed variables and sums over sets become numbers, flat names
+and plain sums (#853).
 
 ``expand`` assumes a declaration the loader has checked (every set, table and variable a
 term or ``$table`` names exists, every table is complete and every index is bound); the
@@ -29,6 +30,7 @@ from types import MappingProxyType
 
 from ithax.model.issues import MAX_NAME_SHOWN
 from ithax.model.model import (
+    Expression,
     IndexedProgram,
     IndexedVariable,
     LinearConstraint,
@@ -166,6 +168,37 @@ def _linear(
     return MappingProxyType(coefficients)
 
 
+def _written_out(
+    program: IndexedProgram,
+    node: Expression,
+    bound: Mapping[str, str],
+    over: Mapping[str, tuple[str, ...]],
+) -> Expression:
+    """A declared expression in flat names and numbers (#853), for the members ``bound`` fixes;
+    ``node`` itself where nothing in it depends on them, so that a large one is not copied."""
+    if node.kind == "table":
+        number = _coefficient(program, TableRef(str(node.name)), bound)
+        return Expression("number", number=number)
+    if node.kind == "variable":
+        sets = node.sets if node.sets is not None else over.get(str(node.name), ())
+        if not sets:
+            return node
+        name = expanded_name(str(node.name), [bound[item] for item in sets])
+        return Expression("variable", name=name)
+    if node.kind == "sum_over":
+        return Expression(
+            "sum",
+            tuple(
+                _written_out(program, node.args[0], {**bound, **chosen}, over)
+                for chosen in combinations(program.sets, node.sets or ())
+            ),
+        )
+    args = tuple(_written_out(program, item, bound, over) for item in node.args)
+    if all(new is old for new, old in zip(args, node.args, strict=True)):
+        return node
+    return Expression(node.kind, args)
+
+
 def repeats_a_long_name(program: IndexedProgram) -> bool:
     """Whether ``expand`` would write a name longer than any message shows once for each member:
     an indexed variable's or constraint's id, or a member of a set. Such a name is E111, so the
@@ -202,7 +235,8 @@ def expand(program: IndexedProgram) -> LinearProgram:
     objective = LinearObjective(
         sense=program.objective.sense,
         linear=_linear(program, program.objective.linear, program.objective.terms, {}, None, over),
-        expression=program.objective.expression,
+        expression=program.objective.expression
+        and _written_out(program, program.objective.expression, {}, over),
     )
     constraints = tuple(
         LinearConstraint(
@@ -212,7 +246,8 @@ def expand(program: IndexedProgram) -> LinearProgram:
             ),
             op=constraint.op,
             rhs=_coefficient(program, constraint.rhs, combination),
-            expression=constraint.expression,
+            expression=constraint.expression
+            and _written_out(program, constraint.expression, combination, over),
         )
         for position, constraint in enumerate(program.constraints)
         for combination in combinations(program.sets, constraint.over)

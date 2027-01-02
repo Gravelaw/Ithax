@@ -80,7 +80,7 @@ Two passes, both run before any engine starts:
 
 The JSON Schema checks only the top-level keys, the JSON type of each top-level value, and that every component, connection, parameter and experiment entry is an object with its required keys of the right JSON type.
 Identifiers and names (`domain`, a component's `type`, `metric`, `run.engine`) are typed as plain strings and component settings (`params`) as a plain object, with no patterns and no per-type required lists; quantities, plain numbers and the enumerated words (a parameter's or variable's `type`, `sense`, `op`, `run.target` and `run.fidelity`) may be any JSON value in the schema.
-This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206 to W209, W213, W214, W500, W520) and the run codes E172 and E173 are reported with their specific codes.
+This is so that the meaning-pass codes in the table below (E102, E110 to E171, E174 to E179, E198, W200 to W204, W206 to W209, W213, W214, W500, W520, W521) and the run codes E172 and E173 are reported with their specific codes.
 The schema is `src/ithax/model/schema.json` with the part of each installed domain added ("Domains"); `GET /v1/schema` serves it (spec 3).
 Component type descriptions (settings, ports) come from the adapter's `Capabilities`; the model layer carries a type catalogue for each domain that has components (`process` from spec 2's block reference, the others from spec 5), and the adapter's `capabilities()` must equal it (tested).
 Flow rates for W201 are propagated from sources: a probability branch multiplies by weight/total, a batch divides by `size`, an unbatch multiplies by it, merges add; where a rate cannot be propagated (branches by `least_busy`, `shortest_queue` or an attribute, stores, timeouts, and loss points: a `queue` with `on_full: discard`, or a source whose next block has a finite capacity, since either admits less than the offered rate) the check is skipped for every server downstream.
@@ -326,7 +326,18 @@ In this version only a component has a `ui` key; a top-level `ui` is an unknown 
 **Nonlinear expressions** (format 0.5; #348, owner decision B1, M20).
 The objective and each `optimization` constraint may hold an `expression`, added to its `linear` and `terms` (a constraint may have only an `expression`).
 An expression is a number, `{"variable": "<name>"}` (a variable's id, or an expanded name such as `ship[north,city]`), `{"sum": [<expression>, ...]}` or `{"product": [...]}` (at least one), `{"divide": [<a>, <b>]}`, `{"power": [<a>, <number>]}` (a plain number as the exponent), or one of `{"exp" | "log" | "sqrt" | "abs" | "sin" | "cos": <expression>}`.
-A constraint with a `for` repeats the same expression in each constraint it declares.
+From format 0.23 (#853) a node may also be:
+
+- `{"$param": "<parameter id>"}` and `{"$table": "<table id>"}`, a number as in "A number of a plan", also as the exponent of a `power`;
+- `{"variable": "<id>"}` for a variable with an `over`, which reads the member that each of its sets has at that place, and `{"variable": "<id>", "index": [...]}`, whose `index` is a term's ("Indexed optimization");
+- `{"sum_over": {"sets": [...], "of": <expression>}}`, the sum of `of` over each combination of the sets' members: `{"sum_over": {"sets": ["parts"], "of": {"product": [{"$table": "price"}, {"variable": "share"}]}}}` is the price of a mix.
+
+A set has a member where the constraint's `for` or a `sum_over` around the node names it.
+A variable or a table over a set that has none, a `sum_over` of a set that has one already, or an `index` that does not fit is E178; a set or a table that does not exist is E176, a variable with an `index` that does not exist E175, and a parameter E150 or E152.
+A formula that comes to more than 500,000 numbers, variables and operations once its sums are written out, in all the limits that the `for` makes of it, is E178.
+A part with no variable in it that has no value, as a division by a table's 0 or the logarithm of a parameter of 0, is E123 at the `expression`, in any format, and at a scenario's `set` when only its values make it so.
+In an older file these nodes are E100, with a hint to set `format_version` to `"0.23"`.
+A constraint with a `for` repeats an expression with none of these in each constraint it declares; one that names a single member's variable, where its own member's may be meant, is W521.
 A node of no known form, a wrong number of arguments or an exponent that is not a number is E520 at the node (at its `variable` when that is not text); a variable that does not exist is E175 at the node's `variable`; a number is read as any coefficient (E123).
 HiGHS refuses a model with an expression (E523 at its first `expression`, with a hint to set `run.engine` to `scip`); the `scip` adapter solves it (spec 2 "Nonlinear optimization").
 A file of format 0.0 to 0.4 with an `expression` is E100 at it, with a hint to set `format_version` to `"0.5"`.
@@ -589,7 +600,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | E521 | meaning | A `trade_off` that cannot be run: no goal in its `objectives` (at `objectives`), a goal id used twice or named `objective` or `variables` (at the `id`), more than 1,000 solves for its objectives and `points` (at `points`), or a variable whose coefficients in the objective and the goals sum, in absolute value, beyond the largest float (at `objectives`; review of PR #377). A wrong `method`, `sense` or `points` is E123; a goal coefficient naming no variable E175 (#349, M20's block) |
 | E522 | meaning | A search's `objectives` given with `objective` or an `indifference_zone`, listing fewer than two, or naming one twice (#350, M20's block) |
 | E523 | engine | The model uses a feature its engine does not solve: an `expression` on `highs`, a `trade_off` on `scip` (spec 2 "Features an engine supports"); at the feature's first place, with a hint naming an engine that solves it (review of PR #381, M20's block) |
-| E524 | run | The solver has no plan that meets the model's own limits within the tolerance, so none is reported (spec 2 "Plan check"); at `/constraints`, with a hint about very large numbers in a limit (#787, M20's block); also a `routing` plan that breaks a limit of its model, at `/components` |
+| E524 | run | The solver has no plan that meets the model's own limits within the tolerance, so none is reported (spec 2 "Plan check"); at `/constraints`, with a hint about very large numbers in a limit (#787, M20's block), or at `/objective` for a goal that has no value or no end near some plan (#853); also a `routing` plan that breaks a limit of its model, at `/components` |
 | E550 | meaning | A `routing` model without a depot, a stop or a vehicle, as a new one is; at `/components` (#627, M33's block, as the next five; `domains/routing.md` "What is refused") |
 | E551 | meaning | More than 1,000 stops in a `routing` model; at the first beyond them |
 | E552 | meaning | A stop's `latest` before its `earliest`, or a vehicle's not after its own; at `latest` |
@@ -632,6 +643,7 @@ In every text people read, issues and other messages, a count has thousands sepa
 | W220 | service | A finding threshold in `settings.json` cannot be used: a value that is not a number in its range, a key that is not one of the five thresholds, `finding_thresholds` that is not an object, or a `settings.json` that is not a JSON object the service can read; or the idle timeout `idle_timeout_minutes` cannot be used: a value that is not a whole number from 1 to 10,080 (M11, AKS-141). The default is used for what is refused, and `GET /v1/settings` lists the issue in `issues`, as `GET .../summary` does for a threshold, with `path` the place in `settings.json` (spec 3 "Service rules"; AKS-135, AKS-119, owner to confirm) |
 | W500 | meaning | A source's `arrival_rate` has every `rate` 0, so it creates no items (#352; judge decision on #359) |
 | W501 | meaning | No source, and no `assign`, gives the attribute that a `priority_attribute`, a branch's `attribute`, that of `types` (#1164) or an expression or condition on an item (#1168) names, so every item reads it as 0 (#358, M19's block); at that setting |
+| W521 | meaning | The `expression` of a constraint with a `for` names one member's variable, `w[a]`, where the variable is over a set of that `for`: every constraint declared reads `w[a]`, not its own member's; at the first such `variable`, once for each constraint the file declares (#853, M20's block) |
 | W520 | meaning | A constraint of an `optimization` model whose largest coefficient is 10⁷ times its smallest one that is not 0, or more, or is 10¹⁵ or more, in size: too large or too far apart for a solver, which may find no plan that meets it (E524) or miss a better one; at the constraint's `linear`, or its `terms` when it has them, once for each constraint the file declares, with the first member that does so; numbers inside an `expression` are not judged (#787, M20's block) |
 | W550 | meaning | A stop's `demand` is more than any vehicle's `capacity` (at `demand`), or all the demands more than all the vehicles carry in one route each (at `/components`), so no plan exists (#627) |
 
@@ -781,7 +793,7 @@ How the experiment manager fills `summary.json` for a process run (AKS-102, prop
 - **Differences.** `differences` holds the paired scenario differences of spec 2 "Between scenarios": one entry for each pair of scenarios, in the experiment's order (the first with the second, the first with the third and so on, then the second with the third), written `{"scenario": <later id>, "against": <earlier id>, "metrics": {<metric>: {mean, half_width, unit, n, separated}}}`.
   Each difference is `scenario` minus `against`; `separated` is `true` when the interval excludes zero.
   With one scenario, `differences` is empty.
-- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206 to W209, W213, W214, W500 and W520; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
+- **Warnings.** `warnings` holds issue objects: the warnings found when the model was loaded (W200 to W204, W206 to W209, W213, W214, W500, W520 and W521; AKS-103, owner to confirm), then the adapter's `validate` warnings, then those `collect` returned, then the manager's W210.
 - **Fidelity label.** "<fidelity, capitalised>: <replications> replications of <length>, <confidence × 100>% confidence".
   The length is written as a whole number in the largest Phase 1 time unit that gives one (`d`, `h`, `min`, `s`), and otherwise in seconds; `200 h` is "200 h" and `48 h` is "2 d".
   The percentage drops a trailing `.0` ("95%", "97.5%").

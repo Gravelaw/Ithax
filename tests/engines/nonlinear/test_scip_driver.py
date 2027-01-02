@@ -3,15 +3,20 @@
 
 from __future__ import annotations
 
+import itertools
 import json
+import math
+import random
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pyscipopt import Model
 
-from ithax_scip_driver.__main__ import expression, main, reported, solve
+from ithax_scip_driver.__main__ import Reader, main, reported, solve
 
 
 def var(name: str) -> dict[str, str]:
@@ -207,7 +212,7 @@ def test_a_gap_limit_stops_with_a_solution_and_its_gap() -> None:
 )
 def test_a_node_of_no_known_form_is_refused(node: Any) -> None:
     with pytest.raises(ValueError, match="expression"):
-        expression(node, {})
+        Reader(Model(), {}).expression(node)
 
 
 def test_the_module_reads_and_writes_files(tmp_path: Path) -> None:
@@ -284,3 +289,112 @@ def test_a_variable_at_scips_infinity_is_written_as_null() -> None:
     assert found["status"] == "optimal"
     assert found["values"] == {"x": None, "y": 0.0}
     assert found["activities"] == {"c": None}
+
+
+def plus(*parts: Any) -> dict[str, Any]:
+    return {"sum": list(parts)}
+
+
+Z = var("z")
+
+
+@pytest.mark.parametrize(
+    ("goal", "best"),
+    [
+        ({"sqrt": plus({"product": [18, Z]}, 3)}, 3**0.5),  # at 0: below it there is no root
+        ({"log": plus({"sqrt": plus(Z, 2)}, 8)}, math.log(8)),  # at -2
+        ({"power": [plus(Z, 1.25), 0.5]}, 0.5),  # at -1
+        (plus({"sqrt": {"abs": Z}}, {"sqrt": 4}), 2),
+    ],
+)
+def test_a_root_is_read_only_where_it_has_a_value(goal: Any, best: float) -> None:
+    """AOPT-8 (the adversarial council of 2026-12-26), over whole numbers from -3 to 4, checked
+    against every one of them."""
+    found = solve(program([variable("z", -3, 4, "integer")], goal, []))
+    assert (found["status"], found["objective"]) == ("optimal", pytest.approx(best, abs=1e-6))
+    assert found["activities"] == {}
+
+
+def test_a_root_in_a_limit_keeps_to_its_range_too() -> None:
+    limit = {"name": "c", "expression": {"sqrt": Z}, "op": "<=", "rhs": 1}
+    found = solve(program([variable("z", -3, 4)], Z, [limit, {**limit, "name": "d"}]))
+    assert found["objective"] == pytest.approx(0, abs=1e-5)
+    assert set(found["activities"]) == {"c", "d"}
+
+
+@pytest.mark.parametrize("root", [lambda base: {"sqrt": base}, lambda base: {"power": [base, 0.6]}])
+def test_a_plan_at_the_end_of_a_root_is_found_and_best(root: Callable[[Any], Any]) -> None:
+    """A concave goal is least at a corner of the plans, or where the root's part is 0 (#853):
+    SCIP once called a corner best that was not. The corners are counted here."""
+    chance = random.Random(853)
+    for _ in range(40):
+        top = round(chance.uniform(0.3, 2), 1)
+        start, steep = round(chance.uniform(0.3, 3), 1), chance.choice([1, 2, 10])
+        less = [round(chance.uniform(0.1, 3), 1) for _ in "xy"]
+        worth = [round(chance.uniform(-1, 3), 1) for _ in "xy"]
+        base = plus(start, *({"product": [-k, var(n)]} for k, n in zip(less, "xy", strict=True)))
+        linear = ({"product": [-k, var(n)]} for k, n in zip(worth, "xy", strict=True))
+        goal = plus({"product": [steep, root(base)]}, *linear)
+        found = solve(program([variable(n, 0, top) for n in "xy"], goal, []))
+
+        def left(point: Sequence[float], less: list[float] = less, start: float = start) -> float:
+            return start - sum(k * at for k, at in zip(less, point, strict=True))
+
+        corners = [(x, y) for x in (0, top) for y in (0, top)]
+        corners += [((start - less[1] * y) / less[0], y) for y in (0, top)]
+        corners += [(x, (start - less[0] * x) / less[1]) for x in (0, top)]
+        power = 0.5 if "sqrt" in root(0) else 0.6
+        best = min(
+            steep * max(left(point), 0) ** power
+            - sum(k * at for k, at in zip(worth, point, strict=True))
+            for point in corners
+            if left(point) > -1e-9 and all(0 <= at <= top for at in point)
+        )
+        assert found["status"] == "optimal"
+        assert found["objective"] == pytest.approx(best, abs=2e-2 * max(1, abs(best)))
+
+
+def test_a_ratio_of_whole_numbers_reaches_its_counted_optimum() -> None:
+    """Each plan of three whole numbers from 0 to 3 is counted; none divides by 0."""
+    chance = random.Random(853)
+    names = "xyz"
+    for _ in range(25):
+        over, under, worth = ([chance.choice([-1, 0, 1, 2, 3]) for _ in range(4)] for _ in range(3))
+        op, rhs = chance.choice([">=", "<="]), chance.choice([0.5, 1, 2, 3])
+
+        def line(numbers: list[int]) -> dict[str, Any]:
+            return plus(
+                numbers[3],
+                *({"product": [k, var(n)]} for k, n in zip(numbers, names, strict=False)),
+            )
+
+        def at(numbers: list[int], point: tuple[int, ...]) -> int:
+            return numbers[3] + sum(k * x for k, x in zip(numbers, point, strict=False))
+
+        counted = [
+            at(worth, point)
+            for point in itertools.product(range(4), repeat=3)
+            if at(under, point) != 0
+            and (at(over, point) / at(under, point) - rhs) * (1 if op == ">=" else -1) >= -1e-9
+        ]
+        ratio = {"name": "r", "expression": {"divide": [line(over), line(under)]}}
+        whole = [variable(n, 0, 3, "integer") for n in names]
+        found = solve(program(whole, line(worth), [{**ratio, "op": op, "rhs": rhs}]))
+        assert found["status"] == ("optimal" if counted else "infeasible")
+        assert found["objective"] == (pytest.approx(min(counted), abs=1e-5) if counted else None)
+
+
+def test_a_limit_with_no_value_at_the_plan_has_no_activity() -> None:
+    log = {"name": "c", "expression": {"log": var("x")}, "op": "<=", "rhs": 1}
+    found = solve(program([variable("x", 0, 4)], var("x"), [log]))
+    assert (found["status"], found["values"], found["activities"]) == (
+        "optimal",
+        {"x": 0},
+        {"c": None},
+    )
+
+
+def test_a_function_of_a_plain_number_is_a_number() -> None:
+    node = {"product": [{"exp": 0}, {"log": 1}, {"cos": 0}, {"sin": 0}, {"abs": -2}]}
+    found = solve(program([variable("z", 0, 1)], plus(Z, node), []))
+    assert found["objective"] == 0

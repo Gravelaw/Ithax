@@ -1,0 +1,47 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Two blends"
+  },
+  "domain": "optimization",
+  "sets": {
+    "blends": [
+      "matt",
+      "gloss"
+    ]
+  },
+  "variables": [
+    {
+      "id": "oil",
+      "type": "continuous",
+      "lower": 0,
+      "upper": 1,
+      "over": [
+        "blends"
+      ]
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "terms": [
+      {
+        "variable": "oil"
+      }
+    ]
+  },
+  "constraints": [
+    {
+      "id": "shine",
+      "for": [
+        "blends"
+      ],
+      "expression": {
+        "exp": {
+          "variable": "oil[matt]"
+        }
+      },
+      "op": ">=",
+      "rhs": 2
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Two paints"
+  },
+  "domain": "optimization",
+  "parameters": {
+    "pull": {
+      "type": "number",
+      "value": 4.6
+    }
+  },
+  "sets": {
+    "paints": [
+      "matt",
+      "gloss"
+    ],
+    "parts": [
+      "latex",
+      "glycol"
+    ],
+    "others": {
+      "alias": "parts"
+    }
+  },
+  "tables": {
+    "price": {
+      "over": [
+        "parts"
+      ],
+      "values": {
+        "latex": 3,
+        "glycol": 1
+      }
+    },
+    "least": {
+      "over": [
+        "paints"
+      ],
+      "values": {
+        "matt": 1.5,
+        "gloss": 2
+      }
+    }
+  },
+  "variables": [
+    {
+      "id": "share",
+      "type": "continuous",
+      "lower": 0,
+      "upper": 1,
+      "over": [
+        "paints",
+        "parts"
+      ]
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": {
+      "sum_over": {
+        "sets": [
+          "paints",
+          "parts"
+        ],
+        "of": {
+          "product": [
+            {
+              "$table": "price"
+            },
+            {
+              "variable": "share"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "constraints": [
+    {
+      "id": "all",
+      "for": [
+        "paints"
+      ],
+      "terms": [
+        {
+          "variable": "share"
+        }
+      ],
+      "op": "==",
+      "rhs": 1
+    },
+    {
+      "id": "thick",
+      "for": [
+        "paints"
+      ],
+      "expression": {
+        "exp": {
+          "sum": [
+            {
+              "sum_over": {
+                "sets": [
+                  "parts"
+                ],
+                "of": {
+                  "product": [
+                    {
+                      "$param": "pull"
+                    },
+                    {
+                      "variable": "share"
+                    },
+                    {
+                      "$table": "price"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "sum_over": {
+                "sets": [
+                  "parts",
+                  "others"
+                ],
+                "of": {
+                  "product": [
+                    {
+                      "variable": "share"
+                    },
+                    {
+                      "variable": "share",
+                      "index": [
+                        "paints",
+                        "others"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "op": ">=",
+      "rhs": {
+        "$table": "least"
+      }
+    }
+  ]
+}

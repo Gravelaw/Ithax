@@ -734,6 +734,10 @@ const SENTENCES: Readonly<Record<string, Write>> = {
     text: `The numbers of the limit ${owner} are very far apart in size, so the best plan may be missed.`,
     hint: "Where a large number only means no limit, use the smallest that still leaves room.",
   }),
+  W521: ({ owner }) => ({
+    text: `The formula of the limit ${owner} names one member, and every limit it stands for reads that same one.`,
+    hint: "Write the decision's name alone to read each limit's own member, or keep this if one is meant for all.",
+  }),
   W202: ({ place }) => ({
     text: `Many of the times drawn for ${place} fall below zero and count as zero.`,
     hint: "Choose lognormal, which is never below zero, or a smaller sd.",
