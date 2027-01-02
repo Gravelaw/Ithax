@@ -146,6 +146,7 @@ def test_a_lock_file_that_cannot_be_removed_is_left_and_the_lock_is_free(
     assert path.exists() and not is_held(path)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="flock")
 def test_a_lock_whose_system_calls_fail_is_let_go_of_all_the_same(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

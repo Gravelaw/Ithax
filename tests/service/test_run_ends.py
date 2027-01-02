@@ -194,6 +194,7 @@ def an_end(project: Path) -> tuple[Path, dict[str, Any]]:
     """The folder of a run in ``project`` and the manifest it is to have."""
     folder = project / "runs" / "20270102T000000-AAAAAA"
     folder.mkdir(parents=True)
+    (project / "project.json").touch()
     return folder, {
         "run_id": folder.name,
         "state": "failed",
@@ -270,6 +271,9 @@ def test_the_end_of_a_run_that_was_deleted_is_dropped_but_not_with_its_project_a
     ends.keep(folder, end)
     project_folder.rename(tmp_path / "away")
     assert ends.read(folder) == end
+    project_folder.mkdir()  # as the mount point of a drive that is away
+    assert ends.read(folder) == end
+    project_folder.rmdir()
     (tmp_path / "away").rename(project_folder)
     with monkeypatch.context() as patch:
         fill(patch)
@@ -279,6 +283,40 @@ def test_the_end_of_a_run_that_was_deleted_is_dropped_but_not_with_its_project_a
     assert ends.read(folder) is None
     folder.mkdir()
     assert ends.read(folder) is None  # dropped for good
+
+
+def test_a_member_is_shown_as_ended_once_its_end_is_written(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Second review of #812: a note taken before that was lost, with the answer 200."""
+    chain = two_cafes()
+    for member in chain["models"]:
+        member["model"]["run"]["engine"] = "gated"
+    pid = project(client, chain)
+    real, ending, go = manifest_module.write_manifest, threading.Event(), threading.Event()
+
+    def write(folder: Path, data: dict[str, Any]) -> None:
+        if data["state"] == "done":
+            ending.set()
+            assert go.wait(WAIT_S)
+        real(folder, data)
+
+    monkeypatch.setattr(manifest_module, "write_manifest", write)
+    rid = start(client, pid, {})
+    wait_until(lambda: get_run(client, rid)["chain"]["members"][0]["run_id"] is not None)
+    member_run = get_run(client, rid)["chain"]["members"][0]["run_id"]
+    wait_state(client, member_run, "running")
+    release(client, pid, member_run)
+    assert ending.wait(WAIT_S)
+    try:
+        assert get_run(client, member_run)["state"] == "running"
+        assert client.patch(f"/v1/runs/{member_run}", json={"note": "Kept"}).status_code == 409
+    finally:
+        go.set()
+    wait_state(client, member_run, "done")
+    client.post(f"/v1/runs/{rid}/cancel")
+    wait_state(client, rid, *FINAL)
 
 
 def test_a_running_chain_shows_the_members_its_folder_did_not_take(

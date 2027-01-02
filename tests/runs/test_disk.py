@@ -14,8 +14,8 @@ from dummy_adapters import (
     SearchDiskFullAdapter,
     TranslateFailingAdapter,
 )
+from fault_runs import created, left_loadable, log_text
 from test_chain_runs import chain_file, chain_run
-from test_faults import created, left_loadable, log_text
 from test_local_target import coffee_shop, file_bytes
 from test_lock import refuse_writing
 

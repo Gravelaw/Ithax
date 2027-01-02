@@ -860,12 +860,15 @@ class RunService:
 
     def _manifest(self, place: Path) -> dict[str, Any] | None:
         """The manifest of the run in the folder ``place``: one that goes on has its own, which
-        the disk may not have taken (#812)."""
+        the disk may not have taken (#812). One that ends has the file's until its end is there
+        (spec 1 "Finishing order"): a note written before it would be lost."""
         with self._lock:
             active, member = self._active.get(place.name), self._members.get(place.name)
         run = active.run if active is not None else member[2] if member is not None else None
         if run is not None and run.folder == place:
-            return run.manifest
+            manifest = run.manifest
+            if manifest["state"] not in FINAL_STATES:
+                return manifest
         return self.ends.read(place)
 
     def _remember(self, rid: str, pid: str, folder: Path) -> None:

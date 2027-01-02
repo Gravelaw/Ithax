@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ithax.runs.manifest import read_run_manifest, write_manifest
+from ithax.service.projects_store import PROJECT_FILE
 
 __all__ = ["RunEnds"]
 
@@ -99,11 +100,12 @@ class RunEnds:
 
 def _is_deleted(folder: Path) -> bool:
     """Whether the run's ``folder`` is gone from a project (``<project>/runs/<run_id>``) that is
-    still there; not when the whole project is away, as on a drive not connected."""
+    still there; not when the whole project is away, as on a drive not connected, whose mount
+    point can be an empty folder."""
     try:
         os.lstat(folder)
     except FileNotFoundError:
-        return os.path.isdir(folder.parent.parent)
+        return os.path.isfile(folder.parent.parent / PROJECT_FILE)
     except OSError:  # it does not say
         return False
     return False
