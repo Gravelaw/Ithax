@@ -21,8 +21,8 @@ A fresh Claude agent reviews each PR by "Code Review Rules" in `docs/agents/rule
 - GitHub: `gh issue list --milestone "<M>"`, `gh pr create --draft`, `gh pr checks <n> --watch`, `gh run view <id> --log-failed`.
 
 ## Milestones
-- Build milestones in the order of `docs/STATUS.md`; start the next after the current one closes, or beside it (three at most: two for release 1.0, one for a new domain) when they do not depend on each other or change the same files.
-- Each milestone starts new agent sessions and never reuses a closed milestone's; at most 3 run in parallel, and no two edit the same file.
+- Build milestones in the order of `docs/STATUS.md`; start the next after the current one closes, or beside it (at most three milestones at once, release 1.0's first and at most one for a new domain) when they do not depend on each other or change the same files.
+- Each milestone starts new agent sessions and never reuses a closed milestone's; at most 3 run in parallel inside each milestone, and no two edit the same file.
 - Every piece of work has a GitHub issue in its milestone and appears on the GitHub project roadmap.
 - After every 4 closed milestones, tester agents (`.claude/agents/tester.md`) walk the journey map in `docs/release/`, and a fix sub-milestone (`M<n>f`) closes what they file before the next milestone.
 - A feature is done only when a user can reach it in the interface, not only through `/v1` or MCP.
