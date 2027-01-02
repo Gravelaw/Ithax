@@ -78,6 +78,7 @@ const LISTS: Readonly<Record<string, string>> = Object.assign(record<string>(), 
   experiments: "id",
   objectives: "id",
   variables: "id",
+  scenarios: "id",
   constraints: "id",
   models: "id",
 });

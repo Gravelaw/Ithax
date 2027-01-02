@@ -11,17 +11,15 @@
  */
 import type { Edit, Model } from "../../../api/types";
 import { identifier } from "../../identifiers";
-import { pointer, readNumber, singular, valueAt } from "../../model";
+import { pointer, singular, valueAt } from "../../model";
 import { hasOwn, own, setOwn } from "../../own";
 import { sameValue } from "../../review";
 import type { MemberAt } from "../../waiting";
-import { holders, renamedNode, setsOf, tableOf, variablesOf } from "./plan";
+import { holderOf, isPlain } from "./members";
+import { readAmount, tableOf } from "./numbers";
+import { holders, renamedNode, setsOf, variablesOf } from "./plan";
 
 type Plain = Record<string, unknown>;
-
-export function isPlain(value: unknown): value is Plain {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export interface PlanSet {
   id: string;
@@ -46,28 +44,11 @@ export function planSets(model: Model): PlanSet[] {
 }
 
 /** The set that holds the members of `id`: the one an alias names, or itself. */
-function holderOf(model: Model, id: string): string {
-  const alias = own(own(model.sets, id), "alias");
-  return typeof alias === "string" ? alias : id;
-}
-
 /** The members of a set or an alias, or `null` when it lists none that can be read. */
 export function membersOf(model: Model, id: string): string[] | null {
   const list = own(model.sets, holderOf(model, id));
   if (!Array.isArray(list) || !list.every((name) => typeof name === "string")) return null;
   return [...new Set(list as string[])];
-}
-
-const MEMBERS = new WeakMap<readonly unknown[], ReadonlySet<unknown>>();
-
-/** Whether `name` is a member of the set or alias `id`. A list is read once, as a table may lack
- * thousands of numbers and each is asked about. */
-export function isMember(model: Model, id: string, name: string): boolean {
-  const list = own(model.sets, holderOf(model, id));
-  if (!Array.isArray(list)) return false;
-  const known = MEMBERS.get(list) ?? new Set<unknown>(list);
-  MEMBERS.set(list, known);
-  return known.has(name);
 }
 
 export interface PlanTable {
@@ -203,7 +184,7 @@ export function cellEdits(
     if (held === undefined || names.length === 0) return null;
     return [{ edit: "remove_path", path: cellPath(table, names) }];
   }
-  const value = readNumber(typed);
+  const value = readAmount(model, typed, false);
   return sameValue(held, value) ? null : [setCells(model, table, [{ names, value }])].flat();
 }
 

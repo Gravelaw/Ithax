@@ -10,6 +10,7 @@ import { own } from "../../own";
 import { byLook, isTried } from "../../toFillIn";
 import { UnsetWords, unsetClass } from "../../Unset";
 import {
+  amountText,
   type Card,
   constraintsOf,
   diagramLayout,
@@ -202,8 +203,8 @@ export function Diagram({
       {layout.decisions.map((card) => {
         const variable = variables.find((row) => row.index === card.index)?.item;
         const bounds = [
-          variable?.lower !== undefined ? `≥ ${text(variable.lower)}` : null,
-          variable?.upper !== undefined ? `≤ ${text(variable.upper)}` : null,
+          variable?.lower !== undefined ? `≥ ${amountText(model, variable.lower)}` : null,
+          variable?.upper !== undefined ? `≤ ${amountText(model, variable.upper)}` : null,
         ].filter(Boolean);
         return (
           <PlanCard

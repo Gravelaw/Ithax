@@ -9,6 +9,7 @@ import { usePicked } from "../../busy";
 import { CommitInput, FieldIssues, saidOf, unsetId } from "../../CommitInput";
 import { pointer } from "../../model";
 import { own } from "../../own";
+import type { ParameterActions } from "../../Parameters";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import { type Change, changeKind } from "../../review";
 import type { RowKeys } from "../../rows";
@@ -16,12 +17,13 @@ import { AddButton, GhostRows, MarkCell, markOf, RemoveButton, TableBox } from "
 import { isToFillIn } from "../../toFillIn";
 import { type FieldName, type PlanRows, planField } from "../../waiting";
 import { boundTableEdits, boundTables } from "./data";
+import { amountTyped, tableOf } from "./numbers";
 import {
   addDecision,
   addLimit,
+  amountEdits,
   coefficientEdits,
   constraintsOf,
-  fieldEdits,
   goalSentence,
   limitText,
   linearOf,
@@ -32,7 +34,6 @@ import {
   repeatsText,
   setsOf,
   solverEdits,
-  tableOf,
   text,
   textEdits,
   variablesOf,
@@ -69,6 +70,8 @@ export interface PlanContext {
   asked: { path: string } | null;
   /** For each decision, limit and member, by its place, a key it keeps when it is renamed. */
   keys: RowKeys;
+  /** What the sections of parameters and scenarios do, each change one undo step. */
+  actions: ParameterActions;
   /** What a Learn step highlights: a decision's or a limit's id, or `objective` (AKS-124). */
   learn: string | null;
 }
@@ -218,7 +221,7 @@ export function Cell({
     >
       <CommitInput
         id={id}
-        value={text(value)}
+        value={amountTyped(ctx.model, value)}
         label={label}
         mono={mono}
         {...(blank === undefined ? {} : { placeholder: blank })}
@@ -375,7 +378,7 @@ function Bound({
           {...(item.type === "binary" ? {} : { blank: "no limit" })}
           rows={rows}
           undo={undo}
-          edits={(model, value, at) => fieldEdits(model, pathIn(at), value, true)}
+          edits={(model, value, at) => amountEdits(model, pathIn(at), value, true)}
         />
       ) : null}
       {table === null && tables.length === 0 ? null : (
@@ -642,24 +645,17 @@ function LimitRow({
           <FieldIssues issues={at(ctx.issues, `${base}/op`)} />
         </td>
         <td>
-          {tableOf(item.rhs) !== null ? (
-            <span className="mono" data-path={`${base}/rhs`}>
-              {`table ${tableOf(item.rhs)}`}
-              <FieldIssues issues={at(ctx.issues, `${base}/rhs`)} />
-            </span>
-          ) : (
-            <Cell
-              ctx={ctx}
-              path={`${base}/rhs`}
-              label={`Limit of ${id}`}
-              value={item.rhs}
-              rows={{ constraints: index }}
-              undo={`set the limit of ${id}`}
-              edits={(model, value, at) =>
-                fieldEdits(model, `/constraints/${at.constraints}/rhs`, value, false)
-              }
-            />
-          )}
+          <Cell
+            ctx={ctx}
+            path={`${base}/rhs`}
+            label={`Limit of ${id}`}
+            value={item.rhs}
+            rows={{ constraints: index }}
+            undo={`set the limit of ${id}`}
+            edits={(model, value, at) =>
+              amountEdits(model, `/constraints/${at.constraints}/rhs`, value, false)
+            }
+          />
         </td>
         <td>
           <RemoveButton

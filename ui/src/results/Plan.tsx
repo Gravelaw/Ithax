@@ -10,6 +10,7 @@ import { own } from "../canvas/own";
 import { Chart } from "../charts/Chart";
 import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
+import { LoadedWhenShown, partOf } from "../components/LoadedWhenShown";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
 import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, shownTradeOff } from "./front";
@@ -22,11 +23,15 @@ import {
   noiseOf,
   noPlanOf,
   type PlanLimit,
+  type PlanScenario,
+  planScenariosOf,
   type Solution,
   solutionOf,
   type TradeOff,
 } from "./summary";
 import { Front } from "./TradeOffFront";
+
+const SCENARIOS = partOf(() => import("./ScenarioPlans").then((module) => module.ScenarioPlans));
 
 interface Decision {
   name: string;
@@ -122,18 +127,43 @@ export function Plans({
     [summary, point],
   );
   const reasons = useMemo(() => noPlanOf(summary), [summary]);
+  const scenarios = useMemo(() => planScenariosOf(summary), [summary]);
+  const written = useMemo(() => solutionOf(summary), [summary]);
+  const [shown, setShown] = useState<number | null>(null);
+  const scenario = shown === null ? undefined : scenarios[shown];
   // It stays as the plan changes, so the keyboard's place is kept when the button back goes.
   const title = useRef<HTMLHeadingElement>(null);
+  const options =
+    scenarios.length === 0 ? null : (
+      <LoadedWhenShown
+        part={SCENARIOS}
+        props={{ written, scenarios, choice: { shown, onShow: setShown } }}
+      >
+        <p role="status">Opening the scenarios…</p>
+      </LoadedWhenShown>
+    );
+  if (scenario !== undefined) {
+    return (
+      <>
+        {options}
+        <ScenarioPlan {...{ scenario, title, onModel }} />
+      </>
+    );
+  }
   if (tradeOff === null) {
     return (
-      <Plan heading={planHeading(solution.status)} solution={solution}>
-        <PlanGoal solution={solution} goal={goal} reasons={reasons} onModel={onModel} />
-      </Plan>
+      <>
+        {options}
+        <Plan heading={planHeading(solution.status)} solution={solution}>
+          <PlanGoal solution={solution} goal={goal} reasons={reasons} onModel={onModel} />
+        </Plan>
+      </>
     );
   }
   const main = `${planHeading(solution.status)} for the main goal`;
   return (
     <>
+      {options}
       <Front tradeOff={tradeOff} choice={{ chosen, onChoose: setChosen }} />
       {chosen === null || point === undefined ? (
         <Plan title={title} heading={main} solution={solution}>
@@ -168,6 +198,29 @@ export function Plans({
         </Plan>
       )}
     </>
+  );
+}
+
+/** The plan of one scenario, in full. Its goal has other numbers than the model as written, so
+ * it is not told in words. */
+function ScenarioPlan({
+  scenario: { id, solution, problem, reasons },
+  title,
+  onModel,
+}: {
+  scenario: PlanScenario;
+  title: RefObject<HTMLHeadingElement | null>;
+  onModel: () => void;
+}) {
+  const heading = `${planHeading(solution.status)} in scenario ${id}`;
+  return (
+    <Plan title={title} heading={heading} solution={solution}>
+      {problem === null ? (
+        <PlanGoal solution={solution} goal={null} reasons={reasons} onModel={onModel} />
+      ) : (
+        <p>No plan was found. {problem}</p>
+      )}
+    </Plan>
   );
 }
 

@@ -5,6 +5,7 @@
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
 import { counted, joined, plural } from "../../../components/counts";
+import { nextName } from "../../../experiment/experiment";
 import { readNumber } from "../../model";
 import { own } from "../../own";
 import { sameValue } from "../../review";
@@ -21,6 +22,7 @@ import {
   segmentsOf,
   setCells,
 } from "./data";
+import { readAmount, tableOf } from "./numbers";
 import {
   constraintsOf,
   followers,
@@ -29,10 +31,10 @@ import {
   newLimits,
   renameDecisions,
   setsOf,
-  tableOf,
   text,
   variablesOf,
 } from "./plan";
+import { planScenarios, scenarioParameters } from "./scenarios";
 
 /** The rows of cells in `clipboard`, or `null` when it is one cell, which its box takes. */
 export function cellsOf(clipboard: string): string[][] | null {
@@ -49,8 +51,10 @@ export function cellsOf(clipboard: string): string[][] | null {
  * as well be a decimal comma, and the plan then says beside the cell that it is no number. */
 const GROUPED = /^[+-]?\d{1,3}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/;
 
-function numberOf(cell: string): unknown {
-  return readNumber(GROUPED.test(cell) ? cell.replace(/,/g, "") : cell);
+const plainDigits = (cell: string) => (GROUPED.test(cell) ? cell.replace(/,/g, "") : cell);
+
+function numberOf(model: Model, cell: string, tables = false): unknown {
+  return readAmount(model, plainDigits(cell), tables);
 }
 
 const OPS: ReadonlyMap<string, string> = new Map([
@@ -101,6 +105,10 @@ export function pasteEdits(model: Model, path: string, cells: string[][]): Paste
   if (list === "constraints") return pasteLimits(model, row, rest.slice(1), cells);
   if (list === "sets") return pasteMembers(model, segmentsOf(path), cells);
   if (list === "tables") return pasteNumbers(model, segmentsOf(path), cells);
+  if (list === "scenarios") return pasteScenarios(model, segmentsOf(path), cells);
+  if (list === "parameters") {
+    return { refused: "Nothing was pasted: the parameters take one cell at a time." };
+  }
   return null;
 }
 
@@ -139,7 +147,7 @@ function pasteNumbers(
     values.flatMap((cell, along) => {
       const at = rowAt(layout, row + down);
       if (across !== null) at.push(across[column + along] ?? "");
-      const value = cell === "" ? undefined : numberOf(cell);
+      const value = cell === "" ? undefined : numberOf(model, cell);
       return sameValue(cellValue(model, id, at), value) || (value === undefined && !at.length)
         ? []
         : [{ names: at, value }];
@@ -205,13 +213,13 @@ function columnsOf(model: Model): string[] {
 const unescaped = (part = ""): string => part.replace(/~1/g, "/").replace(/~0/g, "~");
 
 /** `linear` with the cells of `names` in place; an empty cell takes its coefficient out. */
-function filled(linear: Record<string, unknown>, names: string[], cells: string[]) {
+function filled(model: Model, linear: Record<string, unknown>, names: string[], cells: string[]) {
   const made = new Map(Object.entries(linear));
   names.forEach((name, at) => {
     const cell = cells[at];
     if (cell === undefined) return;
     if (cell === "") made.delete(name);
-    else made.set(name, numberOf(cell));
+    else made.set(name, numberOf(model, cell));
   });
   return Object.fromEntries(made);
 }
@@ -231,7 +239,7 @@ function pasteGoal(model: Model, path: string, cells: string[][]): Paste | null 
   const left = names.slice(start);
   if (across.length > left.length) return tooWide(across.length, left);
   const before = linearOf(model.objective);
-  const linear = filled(before, left, across);
+  const linear = filled(model, before, left, across);
   return {
     label: `paste ${plural(across.length, "cell")} into the goal`,
     edits: sameValue(before, linear)
@@ -285,7 +293,7 @@ function pasteDecisions(model: Model, row: number, field: string[], cells: strin
       const isBound = key === "lower" || key === "upper";
       // A name or a kind cannot be left out, so an empty cell leaves it as it is.
       if (cell === "" && !isBound) return;
-      const value = isBound ? numberOf(cell) : key === "type" ? wordOf(cell) : cell;
+      const value = isBound ? numberOf(model, cell, true) : key === "type" ? wordOf(cell) : cell;
       if (target !== undefined) {
         if (cell === "") delete target[key];
         else target[key] = value;
@@ -316,6 +324,51 @@ function pasteDecisions(model: Model, row: number, field: string[], cells: strin
     label: `paste ${plural(cells.length * width, "cell")} into the decisions`,
     edits: [...renameDecisions(model, names), ...edits, ...appended(model, "variables", fresh)],
   };
+}
+
+/** Fills the scenarios from the cell at `path` on, right and down; rows past the last are added.
+ * An empty cell leaves the parameter as written, and a name as it is. */
+function pasteScenarios(
+  model: Model,
+  [, place = "", field = "id", name = ""]: string[],
+  cells: string[][],
+): Paste | null {
+  const columns = scenarioParameters(model);
+  const from = field === "set" ? 1 + columns.indexOf(name) : 0;
+  const width = widthOf(cells);
+  if (place === "" || (field === "set" && from === 0)) return null;
+  if (from + width > columns.length + 1) return tooWide(width, ["name", ...columns].slice(from));
+  const drawn = planScenarios(model);
+  const names = new Map(drawn.map(({ index, id }) => [index, id]));
+  const edits: Edit[] = [];
+  cells.forEach((line, down) => {
+    const row = drawn.filter(({ index }) => index >= Number(place))[down];
+    const id = (from === 0 && line[0]) || (row?.id ?? nextName([...names.values()], "scenario"));
+    const made = new Map(Object.entries(row?.set ?? {}));
+    line.forEach((cell, along) => {
+      const column = columns[from + along - 1];
+      if (column === undefined) return;
+      if (cell === "") made.delete(column);
+      else made.set(column, readNumber(plainDigits(cell)));
+    });
+    const set = Object.fromEntries(made);
+    if (row === undefined) {
+      // Past every place of the list, where the new ones go in turn.
+      names.set(Number.MAX_SAFE_INTEGER - cells.length + down, id);
+      edits.push({ edit: "set_path", path: "/scenarios/-", value: { id, set } });
+      return;
+    }
+    names.set(row.index, id);
+    const base = `/scenarios/${row.index}`;
+    if (id !== row.id) edits.push({ edit: "set_path", path: `${base}/id`, value: id });
+    if (!sameValue(row.set, set)) edits.push({ edit: "set_path", path: `${base}/set`, value: set });
+  });
+  const after = [...names.values()];
+  const twice = after.find((id, at) => after.indexOf(id) !== at);
+  if (from === 0 && twice !== undefined) {
+    return { refused: `Nothing was pasted: two scenarios would have the name ${twice}.` };
+  }
+  return { label: `paste ${plural(cells.length * width, "cell")} into the scenarios`, edits };
 }
 
 /** A name that a pasted one would share with another decision, if there is one. */
@@ -378,6 +431,7 @@ function pasteLimits(model: Model, row: number, field: string[], cells: string[]
     if (id) changed.id = id;
     const before = linearOf(item);
     const linear = filled(
+      model,
       before,
       names.slice(Math.max(0, from - 1)),
       line.slice(from === 0 ? 1 : 0),
@@ -389,10 +443,10 @@ function pasteLimits(model: Model, row: number, field: string[], cells: string[]
     if (rhs) {
       if (tableOf(item.rhs) !== null) {
         return {
-          refused: `Nothing was pasted: the limit of ${text(item.id)} is a table, which this view does not change.`,
+          refused: `Nothing was pasted: the limit of ${text(item.id)} is a table. To change it, type in its own field.`,
         };
       }
-      changed.rhs = numberOf(rhs);
+      changed.rhs = numberOf(model, rhs, true);
     }
     if (index === null) {
       fresh.push({ ...item, ...changed });

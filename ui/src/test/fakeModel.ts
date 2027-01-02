@@ -319,7 +319,9 @@ function applyPath(
   const head = parts[0] ?? "";
   const reached =
     ["meta", "run", "objectives", "constraints"].includes(head) ||
-    (["variables", "objective", "solver", "sets", "tables", "trade_off"].includes(head) &&
+    (["variables", "objective", "solver", "sets", "tables", "scenarios", "trade_off"].includes(
+      head,
+    ) &&
       model.domain === "optimization") ||
     (head === "time_unit" && model.domain === "system_dynamics") ||
     (head === "experiments" && /^(0|[1-9][0-9]*)$/.test(parts[1] ?? "") && parts[2] === "search");
