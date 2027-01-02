@@ -128,7 +128,7 @@ export interface ProjectEntry {
   template: string | null;
   lesson_step: number | null;
   edited: string | null;
-  problem: "silent" | "missing" | "damaged" | "read_only" | null;
+  problem: "silent" | "missing" | "damaged" | "read_only" | "newer" | null;
 }
 
 /**

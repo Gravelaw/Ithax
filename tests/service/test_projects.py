@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import uuid
 from pathlib import Path, PureWindowsPath
 
@@ -15,8 +16,11 @@ from starlette.testclient import TestClient
 from ithax.engines.registry import select_adapter
 from ithax.model.loading import load_text
 from ithax.model.migration import FORMAT_VERSION
+from ithax.service import projects_store as store
+from ithax.service.commit import RECORD
 from ithax.service.projects_store import (
     LAYOUT_VERSION,
+    MAX_RECORD_BYTES,
     MODEL_FILE,
     PROJECT_FILE,
     PROJECTS_FILE,
@@ -426,8 +430,161 @@ def test_opening_needs_an_absolute_path(
 
 def test_read_project_reads_the_five_fields(tmp_path: Path) -> None:
     record = ProjectRecord(str(uuid.uuid4()), "N", utc_now(), 1, 4)
-    (tmp_path / PROJECT_FILE).write_text(json.dumps(record.__dict__), encoding="utf-8")
+    (tmp_path / PROJECT_FILE).write_text(json.dumps(record.document()), encoding="utf-8")
     assert read_project(tmp_path) == record
+
+
+def rewritten(folder: Path, **changes: object) -> bytes:
+    """``project.json`` of ``folder`` with ``changes``, as another Ithax would leave it."""
+    record = json.loads((folder / PROJECT_FILE).read_text()) | changes
+    (folder / PROJECT_FILE).write_text(json.dumps(record))
+    return (folder / PROJECT_FILE).read_bytes()
+
+
+def test_a_project_of_a_newer_layout_is_refused_and_left_as_it_is(client: TestClient) -> None:
+    """#815: an older Ithax would otherwise read and write a layout that it does not know."""
+    created = client.post("/v1/projects", json={"name": "Shop"}).json()
+    folder, url = Path(created["path"]), f"/v1/projects/{created['id']}"
+    model = client.get(f"{url}/model").json()["model"]
+    # A later layout may also change the fields that this one knows.
+    record = rewritten(folder, layout_version=LAYOUT_VERSION + 1, name={"en": "Shop"})
+    before = (folder / MODEL_FILE).read_bytes()
+
+    listed = client.get("/v1/projects").json()[0]
+    assert (listed["available"], listed["problem"]) == (False, "newer")
+    for response in (
+        client.post("/v1/projects/open", json={"path": str(folder)}),
+        client.get(f"{url}/model"),
+        client.put(f"{url}/model", content=json.dumps(model)),
+        client.patch(url, json={"name": "Other"}),
+        client.get(f"{url}/runs"),
+    ):
+        assert response.status_code == 400
+        assert_error(response.json(), "E186")
+        assert "Update Ithax" in response.json()["error"]["message"]
+    assert (folder / PROJECT_FILE).read_bytes() == record
+    assert (folder / MODEL_FILE).read_bytes() == before
+
+
+def interrupted(folder: Path, layout: int) -> dict[str, bytes]:
+    """A save stopped after its commit record, of an Ithax that writes ``layout``; what the
+    folder then holds."""
+    record = json.loads((folder / PROJECT_FILE).read_text())
+    record |= {"layout_version": layout, "model_revision": 1}
+    model = (folder / MODEL_FILE).read_bytes() + b"\n"
+    record["model_sha256"] = hashlib.sha256(model).hexdigest()
+    (folder / ".a.tmp").write_bytes(model)
+    (folder / ".b.tmp").write_text(json.dumps(record))
+    renames = [[".a.tmp", MODEL_FILE], [".b.tmp", PROJECT_FILE]]
+    (folder / RECORD).write_text(json.dumps({"renames": renames}))
+    return files_of(folder)
+
+
+def files_of(folder: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()}
+
+
+def test_a_save_that_a_newer_ithax_left_unfinished_is_left_to_it(client: TestClient) -> None:
+    """Review of #815: the older one finished it, and so wrote a layout it does not know."""
+    created = client.post("/v1/projects", json={"name": "Shop"}).json()
+    folder, url = Path(created["path"]), f"/v1/projects/{created['id']}"
+    before = interrupted(folder, LAYOUT_VERSION + 1)
+    for response in (
+        client.get(f"{url}/model"),
+        client.patch(url, json={"name": "Other"}),
+        client.post("/v1/projects/open", json={"path": str(folder)}),
+    ):
+        assert response.status_code == 400
+        assert_error(response.json(), "E186")
+        assert "Update Ithax" in response.json()["error"]["message"]
+    listed = client.get("/v1/projects").json()[0]
+    assert (listed["available"], listed["problem"]) == (False, "newer")
+    assert files_of(folder) == before
+
+    interrupted(folder, LAYOUT_VERSION)  # its own is finished
+    assert client.get(f"{url}/model").json()["revision"] == 1
+    assert not (folder / RECORD).exists()
+
+
+def test_a_project_is_looked_at_again_once_a_save_is_finished(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = client.post("/v1/projects", json={"name": "Shop"}).json()
+    interrupted(Path(created["path"]), LAYOUT_VERSION + 1)
+    monkeypatch.setattr(store, "_is_ours", lambda _files: True)
+    assert client.get("/v1/projects").json()[0]["problem"] == "newer"
+
+
+def test_a_save_with_no_project_json_or_an_unreadable_one_is_finished(client: TestClient) -> None:
+    created = client.post("/v1/projects", json={"name": "Shop"}).json()
+    folder = Path(created["path"])
+    for text, problem in (("", None), ("{", "damaged")):
+        pairs = [[".a.tmp", MODEL_FILE], *([[".b.tmp", PROJECT_FILE]] if text else [])]
+        (folder / ".a.tmp").write_bytes((folder / MODEL_FILE).read_bytes())
+        (folder / ".b.tmp").write_text(text)
+        (folder / RECORD).write_text(json.dumps({"renames": pairs}))
+        assert client.get("/v1/projects").json()[0]["problem"] == problem
+        assert not (folder / RECORD).exists()
+
+
+@pytest.mark.parametrize("created", ["2027-01-02T00:00:00.000Z", {"at": 1}])
+def test_a_newer_project_stays_on_a_list_that_is_made_again(
+    client: TestClient, created: object
+) -> None:
+    """Review of #815: it dropped off, as if it were no project."""
+    made = [client.post("/v1/projects", json={"name": name}).json() for name in ("One", "Two")]
+    newer, unnamed = (Path(each["path"]) for each in made)
+    rewritten(newer, layout_version=LAYOUT_VERSION + 1, name=None, created=created)
+    rewritten(unnamed, layout_version=LAYOUT_VERSION + 1, id=7)
+    registry_file(client).write_text("{")
+    (listed,) = client.get("/v1/projects").json()
+    assert (listed["id"], listed["path"]) == (made[0]["id"], str(newer))
+    assert listed["problem"] == "newer"
+
+
+def test_a_copy_does_not_take_the_place_of_a_newer_project_unasked(
+    client: TestClient, tmp_path: Path
+) -> None:
+    made = client.post("/v1/projects", json={"name": "Shop"}).json()
+    shutil.copytree(made["path"], tmp_path / "copy")
+    rewritten(Path(made["path"]), layout_version=LAYOUT_VERSION + 1)
+    response = client.post("/v1/projects/open", json={"path": str(tmp_path / "copy")})
+    assert response.status_code == 400
+    assert response.json()["issues"][0]["path"] == "/as"
+
+
+def test_a_field_this_ithax_does_not_know_is_kept_at_every_save(client: TestClient) -> None:
+    """#815: a later Ithax of the same layout may add a field; an older one must not lose it."""
+    created = client.post("/v1/projects", json={"name": "Shop"}).json()
+    folder, url = Path(created["path"]), f"/v1/projects/{created['id']}"
+    added = {"later": {"colour": "blue", "steps": [1, None]}}
+
+    def kept() -> bool:
+        return bool(json.loads((folder / PROJECT_FILE).read_text())["later"] == added["later"])
+
+    rewritten(folder, **added)
+    model = client.get(f"{url}/model").json()["model"]
+    assert client.put(f"{url}/model", content=json.dumps(model)).status_code == 200
+    assert kept()
+    assert client.patch(url, json={"name": "Other"}).status_code == 200
+    assert kept()
+    (folder / MODEL_FILE).write_text(json.dumps(model | {"description": "changed outside"}))
+    revision = client.get(f"{url}/model").json()["revision"]
+    assert revision == json.loads((folder / PROJECT_FILE).read_text())["model_revision"] == 2
+    assert kept()
+    assert "later" not in client.get("/v1/projects").json()[0]
+
+
+@pytest.mark.parametrize("later", ["x" * (MAX_RECORD_BYTES // 2), [1] * 100_000])
+def test_more_unknown_content_than_can_be_written_back_makes_the_file_unreadable(
+    client: TestClient, later: object
+) -> None:
+    """Also content that is small in the file and passes the limit once it is indented."""
+    created = client.post("/v1/projects", json={"name": "Shop"}).json()
+    folder = Path(created["path"])
+    rewritten(folder, later=later)
+    assert read_project(folder) is None
+    assert client.get("/v1/projects").json()[0]["problem"] == "damaged"
 
 
 def test_the_registry_uses_the_id_it_is_given(tmp_path: Path) -> None:

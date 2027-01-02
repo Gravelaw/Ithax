@@ -20,6 +20,10 @@ available.
 A project folder may come from anyone, so one whose ``data`` or ``runs`` leads out of it by a
 link is refused with E186 at every use (#825): the service writes there.
 
+A project that a later Ithax saved in a layout above ``LAYOUT_VERSION`` is refused with E186 at
+every use, before anything is written there (#815); a field of ``project.json`` that this one does
+not know is kept at every save.
+
 ``open`` and ``take`` meet a project whose id is registered already, a copy, in one of the ways
 of ``COPY_WAYS``: ``copy`` makes it a project of its own, with a new id and new ids for its
 runs (``ithax.service.project_copy``); ``replace`` puts it in the place of the registered one,
@@ -45,7 +49,7 @@ import re
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -55,7 +59,7 @@ from ithax.model.domain import domains
 from ithax.model.issues import Issue
 from ithax.model.migration import FORMAT_VERSION
 from ithax.model.model_file import model_bytes
-from ithax.service.commit import FILE_ERRORS, RECORD, CommitFailed, replay
+from ithax.service.commit import FILE_ERRORS, RECORD, CommitFailed, NotOurs, replay
 from ithax.service.errors import INTERNAL, NOT_FOUND, PROJECT_FOLDER, ServiceError
 from ithax.service.folder_checks import FolderChecks, FolderSilent
 from ithax.service.paths import canonical, same_folder
@@ -82,6 +86,7 @@ __all__ = [
     "ProjectRegistry",
     "default_model",
     "encode_json",
+    "is_newer",
     "project_record",
     "read_project",
     "sha256",
@@ -113,8 +118,8 @@ _FIELDS = ("id", "name", "created", "layout_version", "model_revision")
 COPY_WAYS = ("copy", "replace")
 
 #: What is wrong with a listed project: its folder does not answer, is not there, holds no
-#: project that can be read, or can be read and not written.
-PROBLEMS = ("silent", "missing", "damaged", "read_only")
+#: project that can be read, can be read and not written, or was saved by a later Ithax.
+PROBLEMS = ("silent", "missing", "damaged", "read_only", "newer")
 
 #: What the name of a folder starts with while a project is unpacked there (``arriving``).
 ARRIVING = ".arriving-"
@@ -167,6 +172,13 @@ class ProjectRecord:
     #: The SHA-256 of the ``model.json`` that ``model_revision`` numbers (#811); ``None`` in a
     #: project not saved since the field was added.
     model_sha256: str | None = None
+    #: What else the file holds, written back as it is (#815).
+    rest: Mapping[str, Any] = field(default_factory=dict, hash=False)
+
+    def document(self) -> dict[str, Any]:
+        """The content of ``project.json`` that holds this record."""
+        known = {key: getattr(self, key) for key in (*_FIELDS, "model_sha256")}
+        return {**known, **self.rest}
 
     def listed(self) -> dict[str, Any]:
         """The fields the API shows; the digest is the service's own."""
@@ -187,10 +199,23 @@ def read_project(folder: Path) -> ProjectRecord | None:
     ``layout_version`` from 1 and ``model_revision`` from 0, each at most ``MAX_WHOLE``); a
     ``model_sha256`` that is not a digest is read as absent. A file the
     service could not write back (``ithax.strict_json.read_json``) cannot be read."""
+    return project_record(_content(folder / PROJECT_FILE))
+
+
+def _content(file: Path) -> object:
+    """What ``file``, a ``project.json``, holds; ``None`` when it cannot be read."""
     try:
-        return project_record(read_json_file(folder / PROJECT_FILE, MAX_RECORD_BYTES))
+        return read_json_file(file, MAX_RECORD_BYTES)
     except (OSError, ValueError):  # also a file that could not be written back (PR #36)
         return None
+
+
+def is_newer(loaded: object) -> bool:
+    """Whether the content of a ``project.json`` is of a later layout than this Ithax knows,
+    whatever else such a layout changes (#815)."""
+    return isinstance(loaded, dict) and (
+        whole_in(loaded.get("layout_version"), LAYOUT_VERSION + 1, MAX_WHOLE) is not None
+    )
 
 
 def project_record(loaded: object) -> ProjectRecord | None:
@@ -208,9 +233,29 @@ def project_record(loaded: object) -> ProjectRecord | None:
         return None
     digest = loaded.get("model_sha256")
     known = isinstance(digest, str) and _DIGEST.fullmatch(digest) is not None
+    rest = {key: loaded[key] for key in loaded if key not in (*_FIELDS, "model_sha256")}
+    try:
+        encode_json(rest, MAX_RECORD_BYTES // 2)
+    except ValueError:  # with its indents, the file written back could be over the limit
+        return None
     return ProjectRecord(
-        **{key: loaded[key] for key in _FIELDS}, model_sha256=digest if known else None
+        **{key: loaded[key] for key in _FIELDS}, model_sha256=digest if known else None, rest=rest
     )
+
+
+def _named(folder: Path) -> tuple[str, str] | None:
+    """The id and the time of creation of the project in ``folder``; of one that a later Ithax
+    saved too, whose time may be empty (#815)."""
+    content = _content(folder / PROJECT_FILE)
+    record = project_record(content)
+    if record is not None:
+        return record.id, record.created
+    if not (isinstance(content, dict) and is_newer(content)):
+        return None
+    pid, created = content.get("id"), content.get("created")
+    if not (isinstance(pid, str) and _is_uuid4(pid)):
+        return None
+    return pid, created if isinstance(created, str) else ""
 
 
 def sha256(data: bytes) -> str:
@@ -227,6 +272,29 @@ def write_json(path: Path, value: object) -> None:
 
 def _folder_error(message: str) -> ServiceError:
     return ServiceError(400, PROJECT_FOLDER, message)
+
+
+class NewerProject(ServiceError):
+    """The E186 answer to a use of the project in ``folder`` that a later Ithax saved (#815)."""
+
+    def __init__(self, folder: Path) -> None:
+        super().__init__(
+            400,
+            PROJECT_FOLDER,
+            f"The project in '{folder}' was saved by a newer version of Ithax, in a form that "
+            "this one does not know, so it cannot be used here. Update Ithax to open it.",
+        )
+
+
+def _is_ours(files: Mapping[str, Path]) -> bool:
+    """Whether the save of ``files`` is not a later Ithax's, whose layout it may begin."""
+    file = files.get(PROJECT_FILE)
+    if file is None:
+        return True
+    try:
+        return not is_newer(read_json_file(file, MAX_RECORD_BYTES))
+    except (FileNotFoundError, ValueError):  # in its place already, or nobody's
+        return True
 
 
 def silent(folder: Path) -> ServiceError:
@@ -283,9 +351,9 @@ def _usable(note: Mapping[str, Any]) -> dict[str, Any]:
     """The fields of a stored note that hold what they should: ``opened`` and ``template``
     text, ``lesson_step`` a whole number from 0; anything else is left out (unknown)."""
     kept: dict[str, Any] = {}
-    for field in ("opened", "template"):
-        if isinstance(note.get(field), str):
-            kept[field] = note[field]
+    for key in ("opened", "template"):
+        if isinstance(note.get(key), str):
+            kept[key] = note[key]
     step = whole_in(note.get("lesson_step"), 0, MAX_WHOLE)
     if step is not None:
         kept["lesson_step"] = step
@@ -377,12 +445,13 @@ class ProjectRegistry:
                 if not is_unicode(str(folder)):  # projects.json cannot hold its name
                     _log.warning("%r is left out: its name is not valid Unicode.", str(folder))
                     continue
-                record = None if folder.name.startswith(ARRIVING) else read_project(folder)
-                if record is not None:
+                named = None if folder.name.startswith(ARRIVING) else _named(folder)
+                if named is not None:
+                    pid, created = named
                     is_named = json_text(str(folder)) in text
                     # Not a file's own time, which an import sets to the zip's.
                     changed = folder.stat().st_ctime_ns
-                    found.append((record.created, is_named, changed, record.id, folder))
+                    found.append((created, is_named, changed, pid, folder))
         found.sort(key=lambda item: item[:3])
         return {pid: str(folder) for _, _, _, pid, folder in found}
 
@@ -437,9 +506,13 @@ class ProjectRegistry:
         project's id and new revision, so its listeners hear of it (third review of PR
         #182). E186 too when its files would be written elsewhere (``_keeps_inside``)."""
         _keeps_inside(folder)
+        if is_newer(_content(folder / PROJECT_FILE)):
+            raise NewerProject(folder)
         try:
-            finished = replay(folder)
+            finished = replay(folder, _is_ours)
             replay(folder / "data")
+        except NotOurs:  # the save that makes it a later Ithax's is for that one to finish
+            raise NewerProject(folder) from None
         except CommitFailed:
             raise _folder_error(
                 f"The project folder '{folder}' holds a save that could not be finished, so "
@@ -447,18 +520,12 @@ class ProjectRegistry:
                 f"changed by hand, remove '{RECORD}' from it."
             ) from None
         if finished:
+            if is_newer(_content(folder / PROJECT_FILE)):
+                raise NewerProject(folder)
             record = read_project(folder)
             if record is not None:
                 self._on_replayed(record.id, record.model_revision)
         return folder
-
-    def _settled(self, folder: Path) -> ProjectRecord | None:
-        """``folder``'s record, read once a recorded save there is finished; ``None``
-        when it cannot be read or the save cannot be finished (a listing's not available)."""
-        try:
-            return read_project(self._settle(folder))
-        except ServiceError:
-            return None
 
     # --- reading --------------------------------------------------------------------
 
@@ -507,7 +574,12 @@ class ProjectRegistry:
         if not there:
             return self.view(pid, folder, None, note, "missing")
         problem = None if os.access(folder, os.W_OK) else "read_only"
-        record = self._settled(folder)
+        try:
+            record = read_project(self._settle(folder))
+        except NewerProject:
+            return self.view(pid, folder, None, note, "newer")
+        except ServiceError:
+            record = None
         return self.view(pid, folder, record, note, problem if record else None)
 
     def entries(self) -> list[dict[str, Any]]:
@@ -612,7 +684,7 @@ class ProjectRegistry:
             (folder / "data").mkdir()
             (folder / "runs").mkdir()
             atomic_write(folder / MODEL_FILE, data)
-            write_json(folder / PROJECT_FILE, asdict(record))
+            write_json(folder / PROJECT_FILE, record.document())
         except OSError:
             _log.warning("Creating the project folder %s failed.", folder, exc_info=True)
             raise _folder_error(f"The project folder '{folder}' cannot be written.") from None
@@ -649,8 +721,8 @@ class ProjectRegistry:
         folder = Path(known)
         if self.checks.silent([folder]):  # it may still hold it, so the user is asked
             return known
-        other = read_project(folder)
-        return known if other is not None and other.id == pid else None
+        other = _named(folder)
+        return known if other is not None and other[0] == pid else None
 
     def _is_at(self, known: str, path: Path) -> bool:
         """Whether the registered folder ``known`` is ``path``, which answers; one that does not
@@ -673,7 +745,7 @@ class ProjectRegistry:
         own = replace(record, id=self._new_id(), name=name, created=utc_now())
         try:
             renew_runs(folder, own.id)
-            write_json(folder / PROJECT_FILE, asdict(own))
+            write_json(folder / PROJECT_FILE, own.document())
         except OSError:
             _log.warning("Making %s a separate copy failed.", folder, exc_info=True)
             raise _folder_error(

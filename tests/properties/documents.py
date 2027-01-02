@@ -83,6 +83,7 @@ from ithax.service.projects_store import (
     PROJECT_FILE,
     PROJECTS_FILE,
     ProjectRegistry,
+    _is_ours,
     read_project,
 )
 from ithax.service.recent_findings import RecentFindings
@@ -508,6 +509,8 @@ def _project(folder: Path, raw: bytes) -> bool:
     (folder / PROJECT_FILE).write_bytes(raw)
     found = read_project(folder)
     assert found is None or found.model_revision >= 0
+    # The one that an interrupted save would put in place is read for its layout alone.
+    assert found is None or _is_ours({PROJECT_FILE: folder / PROJECT_FILE})
     return found is not None
 
 
@@ -1163,7 +1166,9 @@ KINDS: dict[str, DocumentKind] = {
         ("ithax.service_protocol:read_service_file",),
     ),
     "project.json": DocumentKind(
-        _in_folder(_project), _always(PROJECT), (f"{_SERVICE}.projects_store:read_project",)
+        _in_folder(_project),
+        _always(PROJECT),
+        (f"{_SERVICE}.projects_store:_content", f"{_SERVICE}.projects_store:_is_ours"),
     ),
     "project's zip": DocumentKind(
         _in_folder(_projects_zip),
