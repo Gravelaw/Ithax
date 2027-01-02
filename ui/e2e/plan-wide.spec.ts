@@ -178,6 +178,8 @@ test("at 200% text a field that takes the focus from the keyboard is clear of th
   };
   await page.getByRole("button", { name: "Remove decision ship" }).focus();
   await page.keyboard.press("Shift+Tab");
+  await clear(page.getByRole("checkbox", { name: "ship may also be 0" }));
+  await page.keyboard.press("Shift+Tab");
   await clear(page.getByRole("textbox", { name: "Upper bound of ship" }));
   await page.keyboard.press("Shift+Tab");
   await clear(page.getByRole("textbox", { name: "Lower bound of ship" }));
