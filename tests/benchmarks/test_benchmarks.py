@@ -98,7 +98,7 @@ BLOCK_MILESTONES = (
         block: "M4"
         for block in ("queue", "batch", "unbatch", "store", "resource_pool", "schedule", "failure")
     }
-    | {"assemble": "M19", "opening_hours": "M21", "assign": "M24"}
+    | {"assemble": "M19", "opening_hours": "M21", "assign": "M24", "measure": "M24"}
 )
 
 # Spec 2 "Benchmark definitions": "Stochastic cases use 100 replications of 200 hours with

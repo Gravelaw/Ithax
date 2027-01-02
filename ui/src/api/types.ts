@@ -359,6 +359,8 @@ export interface ComponentType {
   metrics_from?: string | null;
   /** The measure that each of these settings adds when it is given (issue 819). */
   metrics_if?: Record<string, string>;
+  /** The measures that each of these settings adds when it is given (issue 1172). */
+  metrics_with?: Record<string, string[]>;
   /** The measures also reported for each of the component's item types (issue 1164). */
   metrics_by_type?: string[];
   /** How the type's expression settings are written, when it has one (issue 807). */

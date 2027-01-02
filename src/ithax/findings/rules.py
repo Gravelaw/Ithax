@@ -431,7 +431,8 @@ def _family(metric: str) -> tuple[str, bool]:
     """What has one unit: a wait's or a time in the system's average with its percentiles and
     longest, else the metric alone; and whether ``metric`` is not the average (``familyOf``)."""
     family, _, statistic = metric.rpartition(".")
-    if family.endswith((".wait", ".cycle_time")) and statistic in ("p50", "p90", "p95", "max"):
+    spreads = family.endswith((".wait", ".cycle_time", ".time"))
+    if spreads and statistic in ("p50", "p90", "p95", "max"):
         return f"{family}.mean", True
     return metric, False
 

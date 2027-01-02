@@ -115,6 +115,7 @@ Where they differ from the summary above, these win.
 | `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `wait_target` (time above 0, format 0.23, see "Percentiles"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve"), `types` (format 0.23, see "Item types"), `service_factor` (an expression on the item, format 0.23, see "Item expressions") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
 | `delay` | `in`, `out` | `time` (distribution), optional `time_factor` (an expression on the item, format 0.23, see "Item expressions") | Holds each item for the sampled time; no queue, no capacity limit |
 | `assign` | `in`, `out` | `set` (object of expressions on the item, keyed by attribute, at least one) | Gives each item the attributes of `set`, each calculated, and passes it on at once; format 0.23 (see "Item expressions") |
+| `measure` | `in`, `out` | optional `value` (an expression on the item), `since` (identifier of a `measure`, which may be itself), `time_target` (time above 0, needs `since`) | Measures each item that passes, and passes it on at once; format 0.23 (see "Measures") |
 | `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue`, from format 0.16 `attribute` or, from format 0.23, `least_busy` or `condition`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute`; `conditions` (object keyed by route, each a condition on the item, format 0.23, required for `condition`, see "Item expressions") | Sends each item down one route |
 | `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `wait_target` (time above 0, format 0.23, see "Percentiles"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
 | `batch` | `in`, `out` | `size` (integer), optional `timeout` (time quantity) | Collects `size` items and releases them as one |
@@ -172,14 +173,24 @@ Rules that apply across blocks:
   - A server's `service_factor` and a delay's `time_factor` multiply the time drawn for the item, one from the item's type too; a set-up, a failure and the pool are not multiplied, and `learning_rate` shortens the result as it does any service.
   - The branch rule `condition` sends an item down the first route, in `routes` order, whose condition in `conditions` holds, and down the last when none does; the last needs no condition, and one that it has changes nothing.
   - None of them draws a number, so a model keeps its other draws when one is added.
-  - An `assign` always accepts an item and keeps one that the next block refuses, as a branch does ("Blocking").
+  - An `assign` has room for an item when the block after it has, and calculates when the item goes on to that block ("Blocking"; #1172).
   - An answer that is no finite number, and a factor below 0, end the run with E503, at the first item that gives it.
   - The `if_then_else` of an expression works out only the side it takes, so `if_then_else(size > 0, 10 / size, 0)` has an answer for a size of 0.
     The benchmark "Expressions on items" checks it.
+- **Measures** (#1172; M24a; `docs/decisions/2027-01-02-a-block-that-measures.md`).
+  A `measure` counts the items that pass it, and reports more with each setting it has.
+  With `value` it works the expression out for each item ("Item expressions") and reports its mean, smallest, largest and total; a share is the mean of an expression that is 1 or 0, as `if_then_else(size > 10, 1, 0)`.
+  With `since` it reports the time since the item last came to the measure named there; named by itself, the time of a round.
+  An item that never came there counts in `passed` and has no time; with none that has, the statistics of the time are not defined.
+  An item is observed when it comes, at or after warm-up, also where it came to the other measure before.
+  A batch or an assembly is measured once, with its first unit's attributes and times; each item inside it has come to the measure too, for when it is taken out.
+  It draws nothing, takes no time, and has room for an item when the block after it has ("Blocking"), so that putting one into a model changes none of its other results; an item comes to it when it goes on to that block.
+  The benchmark "Measures" checks it.
 - **Blocking.** If the next block cannot accept an item, the item stays where it is and keeps holding its capacity.
   In M2 only a server with `queue_capacity` can refuse: it accepts an item while a unit is free or fewer than `queue_capacity` items wait (so `queue_capacity` 0 accepts only into a free unit).
   A server whose finished item is refused keeps it on its unit, which stays busy (and counts as busy in `utilization`) until the item moves, or until the unit fails ("Failure"); a delay always accepts and holds a refused item past its sampled time; a branch always accepts and keeps a refused item itself, so the unit upstream of a branch is freed.
   A blocked item moves as soon as space frees at the block that refused it, at that same instant and before any other event due then, blocked items going in the order they were refused (first in, first out).
+  Items only pass through an `assign` and a `measure` (#1172): each refuses an item when the block after it does, and the item then waits as if that block had refused it itself; where such blocks lead round to each other they accept, and the run stops with E196 ("Zero-time loops").
   A source never blocks (see "Source when blocked"); since a branch always accepts, a source feeding a branch never discards.
   Default (AKS-99), confirmed for Phase 1 (2026-11-09 B3).
   From M4 (AKS-105) a full `queue` with `on_full` `block` also refuses, so a server feeding it stays blocked and a source feeding it discards; a `queue` with `discard`, a `batch` and an `unbatch` always accept, so a source feeding one of them never discards.
@@ -192,7 +203,7 @@ Rules that apply across blocks:
   A server without such a unit (closed, off shift or all failed) comes after every other, and among such servers the fewest items decide.
   An item on a failed unit is not counted, as its unit is not.
   On their way are the items the server has refused, which wait for space there, and those a `least_busy` branch has sent at this instant.
-  A `queue` is looked through: its items count as on their way to the block behind it, and so on through each queue in a row; an `assign` is looked through too (#1168).
+  A `queue` is looked through: its items count as on their way to the block behind it, and so on through each queue in a row; an `assign` and a `measure` are looked through too, by `shortest_queue` as well (#1168, #1172).
   At a `store` the items are those without stock, this one included.
   Nothing else is looked through: items inside a `delay` on the way are not counted, and the side panel says so.
   The route is not changed later, when another server frees; a unit whose item waits for its `pool` counts as any other, and a server whose pool has no unit left still counts as free.
@@ -201,7 +212,7 @@ Rules that apply across blocks:
   `probability` draws one number per item, even when only one weight is above 0: a uniform u in [0, 1), and the first route whose running sum of weights, in `routes` order, exceeds u × sum of weights; a route of weight 0 is never chosen.
   `shortest_queue` and `least_busy` draw nothing and ignore `weights`.
   `attribute` and `condition` draw nothing either ("Attributes", "Item expressions").
-  A server's waiting items are its queue, not the items on its units; a delay, an `assign`, a branch and a sink count 0.
+  A server's waiting items are its queue, not the items on its units; a delay, a branch and a sink count 0, and an `assign` and a `measure` count those of the block after them.
   Proposed default (AKS-99), owner to confirm.
   A `queue`'s waiting items are every item it holds; a `batch` and an `unbatch` count 0, having no queue (AKS-105, owner to confirm).
   A `store`'s waiting items are the items waiting for stock, not those that have their unit and are refused by the next block (AKS-106, owner to confirm).
@@ -397,6 +408,9 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | `<sink>.items` | Items reaching the sink after warm-up, every item inside a batch or an assembly counted, where `<sink>.count` and `<sink>.throughput` count the batch or assembly as one; equal to `<sink>.count` without them (#820) |
 | `<server>.state.<state>`, `<pool>.state.<state>` | The share of its units' time in each state ("How a station spends its time"; #820) |
 | `<server>.<type>.wait.<statistic>`; `<sink>.<type>.cycle_time.<statistic>`, `<sink>.<type>.count`, `<sink>.<type>.throughput` | The same over the items of one of the block's `types` ("Item types"; #1164), `.within_target` with a target; an item of no type is in the block's own results only |
+| `<measure>.passed`, `<measure>.rate` | Items that came to the measure at or after warm-up, and that number divided by the period; a batch counts once ("Measures"; #1172) |
+| `<measure>.value.mean`, `.min`, `.max`, `.total` | Over those items, the mean, the smallest, the largest and the sum of `value`, a plain number; without an item the sum is 0 and the others are not defined, nor is a sum beyond the largest float; the sum is kept exactly and rounded once, for it and for the mean |
+| `<measure>.time.<statistic>` | Over those that had come to the measure named in `since`, the time since: `.mean`, `.p50`, `.p90`, `.p95`, `.max`, and with `time_target` `.within_target`, as "Percentiles" says |
 | `<server\|queue>.reneged` | Items that left the block's waiting line when their patience ran out ("Reneging"), counted when they leave, at or after warm-up, divided by the period: a rate, like `discarded`; 0 without `patience` (#353) |
 | `<source>.discarded`, `<queue>.discarded` | Items discarded after warm-up, divided by the period: a rate, like throughput. A source discards an item its next block refuses; a `queue` with `on_full` `discard` an item arriving when it is full; a batch discarded counts once (confirmed at M4, AKS-105; owner to confirm) |
 | `model.wip.mean` | Time-weighted number of items in the system: created and not yet at a sink or discarded |
@@ -519,6 +533,7 @@ Each engine's answer is also checked against its own model, with no known answer
 | Priority, two classes | Two Poisson sources, 0.3/min with `attributes` class 1 and 0.4/min with class 2, into one server, exponential service of mean 1 min, `discipline` `priority` by class → branch `attribute` by class → a sink per class | `exit_high.cycle_time.mean` 120 s and `exit_low.cycle_time.mean` 260 s (waits 1 min and 10/3 min, Cobham's formula), `till.wait.mean` 140 s, `till.utilization` 0.7, `exit_high.throughput` 0.3/min | M19 |
 | Item types | Two Poisson sources, 0.3/min of class 1 and 0.2/min of class 2, into one server with `types` quick and slow, exponential service of mean 30 s and 2 min, `discipline` `priority` by class → a sink with the same `types` | `till.quick.wait.mean` 61.76 s and `till.slow.wait.mean` 137.25 s (Cobham's formula, W0 0.875 min), `till.wait.mean` 91.96 s, `exit.quick.cycle_time.mean` 91.76 s, `exit.slow.cycle_time.mean` 257.25 s, `till.utilization` 0.55, `exit.quick.throughput` 0.3/min | M24a |
 | Expressions on items | Poisson source of 0.9/min with `length` uniform on 0 to 2 → `assign` of `area` = `length * $width`, width 3 → branch `condition` `area >= 2 and area < 4` → server `press`, 30 s × `area`, then delay 1 min × `length` → sink; the others → server `saw`, exponential of mean 15 s × `area` → sink | `press.wait.mean` 38.18 s and `saw.wait.mean` 54.55 s (Pollaczek and Khinchine), `press.utilization` and `saw.utilization` 0.45, `pressed.cycle_time.mean` 188.18 s, `pressed.throughput` 0.3/min |
+| Measures | M/M/1, 0.5/min in and 1/min served, between measures `came` and `served` (`since` `came`, `time_target` 4 min, `value` `size ^ 2`, size uniform on 1 to 3), then a delay of 10 min → sink | `served.time.mean` 2 min, `served.time.p90` 4.605 min, `served.time.within_target` 0.8647, `served.value.mean` 13/3, `served.rate` 0.5/min |
 | Set-ups | An item every 5 min, of type a, b or c with shares 1/2, 1/4, 1/4, into one server of constant 4, 6 and 8 min with a set-up for each pair of types, from 2 to 12 min | One item each 9.75 min (mean service 5.5 min, mean set-up 4.25 min): `exit.throughput` 1/585 per s, half of it a and a quarter c; `machine.state.setup` 0.4359 and `machine.state.working` 0.5641 | M24a |
 | Attribute routing | Poisson arrivals 1/min, `attributes` kind drawn from 1, 2, 2, 2 → branch `attribute` by kind → kind 1 to one sink, kind 2 to another | `exit_one.throughput` 1/4 per min, `exit_two.throughput` 3/4 per min (thinning) | M19 |
 | Arrival rate | A source with `arrival_rate` 75/h from 8 h to 12 h and 48/h from 12 h to 17 h (JaamSim's example: one every 0.8 min to noon and every 1.25 min after) → sink; 100 replications of 24 h, and of 12 h for the noon case, no warm-up | `exit.count` 540 a day (300 + 240) and 300 to noon (JaamSim User Manual 2021-04, section 13.6) | M19 |
@@ -608,6 +623,10 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
   With the length uniform on 0 to 2 m the area A is uniform on 0 to 6 m², so each branch thins the Poisson stream by a share of it, and each server is an M/G/1 queue of Pollaczek and Khinchine, W = λ E[S²]/(2 (1 − ρ)).
   The press has λ = 0.3/min and S uniform on 1 to 2 min, E[S²] = 7/3 min² and ρ = 0.45, so W = 7/11 min; the saw has λ = 0.6/min and S = A X with X exponential of mean 0.25 min, E[S²] = 2 × 0.0625 × 40/3 = 5/3 min² and ρ = 0.45, so W = 10/11 min.
   The walk of 1 min a metre takes 1 min on average, as the lengths that go to the press lie between 2/3 and 4/3 m.
+- **Measures** (#1172).
+  `benchmarks/measures` (seed 1172; the stochastic defaults) as the table says, every row `three_se`.
+  The time in an M/M/1 queue is exponential with the rate μ − λ = 0.5/min: a mean of 2 min, 90% within 2 ln 10 = 4.605 min and 1 − e⁻² within 4 min; the walk after the second measure is not in it.
+  The square of a size uniform on 1 to 3 has the mean 13/3.
 - **Attribute routing** (#358).
   `benchmarks/attribute_routing` (seed 1044; the stochastic defaults) as the table says, every row `three_se`: an `empirical` kind of 1, 2, 2, 2 is 1 with probability 1/4, so the branch thins the Poisson stream into rates of 1/240 and 1/80 per s.
   The engine gave 0.0041465 ± 0.0000080 and 0.0124769 ± 0.0000126.

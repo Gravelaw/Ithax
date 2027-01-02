@@ -313,6 +313,7 @@ def test_spec_5_s_component_types_are_served(
         "metrics_from",
         "metrics_if",
         "metrics_by_type",
+        "metrics_with",
         *(["expression"] if domain == "system_dynamics" else []),
     }
     assert body["metrics_from"] == ("states" if component_type == "population" else None)

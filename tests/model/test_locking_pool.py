@@ -104,6 +104,15 @@ def test_it_looks_past_blocks_that_can_be_full() -> None:
     assert warned(between(clinic(), full, HALL)) == AT_TRIAGE
 
 
+@pytest.mark.parametrize("kind", ["assign", "measure"])
+def test_it_looks_through_blocks_that_items_only_pass(kind: str) -> None:
+    """#1172: such a block holds no item, so it makes no room."""
+    given = {"set": {"seen": "1"}} if kind == "assign" else {}
+    passed = {"id": "passed", "type": kind, "params": given}
+    document = {**between(clinic(), passed), "format_version": "0.23"}
+    assert warned(document) == AT_TRIAGE
+
+
 @pytest.mark.parametrize(
     "block",
     [

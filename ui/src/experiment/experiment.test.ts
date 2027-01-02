@@ -311,6 +311,19 @@ describe("objectives, constraints and the search", () => {
     expect(metricNames(model, componentTypes)).toContain(share);
   });
 
+  it("lists what a measure block reports by what it measures (issue 1172)", () => {
+    const names = (params: Record<string, unknown>) =>
+      metricNames({ components: [{ id: "m", type: "measure", params }] }, componentTypes)
+        .filter((name) => name.startsWith("m."))
+        .map((name) => name.slice(2));
+    expect(names({})).toEqual(["passed", "rate"]);
+    expect(names({ value: "size", since: "n", time_target: "5 min" })).toEqual([
+      ...["passed", "rate", "time.within_target"],
+      ...["value.mean", "value.min", "value.max", "value.total"],
+      ...["time.mean", "time.p50", "time.p90", "time.p95", "time.max"],
+    ]);
+  });
+
   it("lists the measures of each item type (issue 1164)", () => {
     const model = coffeeShop();
     const blocks = model.components as { params: Record<string, unknown> }[];

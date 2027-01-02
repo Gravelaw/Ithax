@@ -119,5 +119,9 @@ describe("expressions on an item", () => {
     expect(routeOrder(branch)?.meaning).toMatch(/first route whose condition it meets/);
     expect(typeLine(assign)).toBe("Assign · area");
     expect(typeLine({ ...assign, params: {} })).toBe("Assign");
+    const measure = { ...assign, type: "measure", params: {} };
+    expect(typeLine(measure)).toBe("Measure · count");
+    const params = { value: "size", since: "came" };
+    expect(typeLine({ ...measure, params })).toBe("Measure · size, time since came");
   });
 });

@@ -174,7 +174,7 @@ export function isState(metric: string): boolean {
 export function isDetail(metric: string): boolean {
   return (
     isState(metric) ||
-    /\.(wait|cycle_time)\.(p50|p90|p95|max)$/.test(metric) ||
+    /\.(wait|cycle_time|time)\.(p50|p90|p95|max)$/.test(metric) ||
     metric === "model.wip.start"
   );
 }
@@ -307,6 +307,20 @@ const STATISTICS: Readonly<Record<string, string>> = {
   "cycle_time.p95": "time in the system that 95% are within",
   "cycle_time.max": "longest time in the system",
   "cycle_time.within_target": "share of times in the system within the target",
+  "time.mean": "average time between the two places",
+  "time.p50": "median time between the two places",
+  "time.p90": "time between the two places that 90% are within",
+  "time.p95": "time between the two places that 95% are within",
+  "time.max": "longest time between the two places",
+  "time.within_target": "share of times between the two places within the target",
+  "value.mean": "average value",
+  "value.min": "smallest value",
+  "value.max": "largest value",
+  "value.total": "total of the values",
+  "value.final": "last value",
+  "value.time_of_max": "time of the largest value",
+  passed: "items that passed",
+  rate: "rate of items passing",
   availability: "availability",
   scheduled_fraction: "scheduled share",
   "state.working": "share of time working",

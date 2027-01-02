@@ -467,9 +467,10 @@ Notes on the rows:
   Results lists the answer of such a domain that is solved once: each key its engine gave, and its value.
   That of `routing` has a plot and tables of its own (`domains/routing.md` "In the app"; #627).
   An annotation does not change what the schema accepts, so the composed schema validates exactly as the static one (AKS-110, owner to confirm).
-- `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807); in the same way `item_expression` for one with an expression on an item, and `condition`, `{grammar, example}`, for one with a condition (#1168).
+- `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if, metrics_with, metrics_by_type}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807); in the same way `item_expression` for one with an expression on an item, and `condition`, `{grammar, example}`, for one with a condition (#1168).
   `metrics_from` names the setting whose entries give more measures, each with the stepped statistics (a population's `states`; spec 5), or is `null`.
   `metrics_if` maps a setting to the measure that it adds when it is given (a server's `wait_target` to `wait.within_target`; #819).
+  `metrics_with` maps a setting to the measures, where they are several, that it adds when it is given (a `measure`'s `value` and `since`; #1172).
   `metrics_by_type` lists the measures that are also reported for each of the component's item types, as `<type>.<measure>` (#1164).
   `description` is one sentence summarising the type's Behaviour in spec 2's "Block reference"; `outputs_from` names the setting whose entries are the output ports (`routes` for a branch) or is `null`, and `inputs_from` the setting whose keys are the input ports (`parts` for an assemble, #354) or is `null`; each setting is `{name, kind, required, ...}` with the keys of the model layer's catalogue that apply to it (`dimension`, `integer`, `many`, `choices`, `refers_to`, `fields`, `keyed_by`, `values`, `required_when`, `minimum`, `exclusive_minimum`, `maximum`, `exclusive_maximum`, `min_items`, `default`), a time default written as a quantity in seconds (`"86400 s"`).
   A type no installed adapter has is 404 with E185 (AKS-110).
@@ -1150,6 +1151,7 @@ Each says its milestone where it is not built yet, and until then the screens do
   An expression on an item and a condition (#1168, spec 2 "Item expressions") have the field of an expression of a stock and flow model, whose menu of names offers the attributes that a source or an `assign` gives and the parameters.
   Conditions are asked for by route; the last says that it takes every other item, and has a field only where the file has a condition for it.
   The panel shows the order of the routes under the rule `condition`, and says what it means.
+  A `measure` (#1172) says on its card what it measures, as "time since came"; Results show its times with the waits and times in the system.
   Results write a type's measure with the type in brackets, "average wait (bread)", and a comparison counts it as a part of its block's.
   The `targets` of an `opening_hours` block are ticked, not typed: a tick box for each block of the model that may be named, and for each name in the file that is no such block, so that it can be taken out.
   The block's card says how many blocks it opens, and a "sets hours" line leads to each.

@@ -72,3 +72,6 @@ a sink.
 On 2027-01-02 (M24a, #1168) it gained `0.23/benchmarks-item_expressions.json`, a benchmark with
 0.23's additions for expressions on items: the block `assign`, the branch rule `condition`,
 `service_factor` on a server and `time_factor` on a delay.
+
+On 2027-01-02 (M24a, #1172) it gained `0.23/benchmarks-measures.json`, a benchmark with 0.23's
+addition of the block `measure`.

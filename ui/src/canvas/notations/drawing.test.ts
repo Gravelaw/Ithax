@@ -49,7 +49,7 @@ function referred({ type, params }: Component): string[] {
     .filter((value): value is string => typeof value === "string");
 }
 
-/** The references of `component` that neither a line nor its place shows, nor a mark. */
+/** The references of `component` that neither a line, its place nor its name shows, nor a mark. */
 function lost(component: Component, { nodes, edges }: Drawn): string[] {
   const { id } = component;
   const node = nodes.find((one) => one.id === id);
@@ -59,7 +59,8 @@ function lost(component: Component, { nodes, edges }: Drawn): string[] {
       ({ source, target }) =>
         (source === id && target === other) || (source === other && target === id),
     );
-    return !joined && node?.parentId !== other && !marked.includes(other);
+    const isNamed = `${node?.ariaLabel} `.includes(` ${other} `);
+    return !joined && node?.parentId !== other && !marked.includes(other) && !isNamed;
   });
 }
 

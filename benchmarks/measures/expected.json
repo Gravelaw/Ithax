@@ -1,0 +1,37 @@
+[
+  {
+    "metric": "served.time.mean",
+    "value": 120.0,
+    "method": "three_se",
+    "source": "The time in an M/M/1 queue is exponential with the rate mu - lambda (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 2.2), here 1 - 0.5 a minute: a mean of 2 min.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "served.time.p90",
+    "value": 276.31021115928553,
+    "method": "three_se",
+    "source": "The time in an M/M/1 queue is exponential with the rate mu - lambda (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 2.2), here 1 - 0.5 a minute: 90% are within 2 ln 10 = 4.605 min.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "served.time.within_target",
+    "value": 0.8646647167633873,
+    "method": "three_se",
+    "source": "The time in an M/M/1 queue is exponential with the rate mu - lambda (Gross and Harris, Fundamentals of Queueing Theory, 3rd ed., section 2.2), here 1 - 0.5 a minute: 1 - exp(-2) are within 4 min.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "served.value.mean",
+    "value": 4.333333333333333,
+    "method": "three_se",
+    "source": "E[X^2] of X uniform from 1 to 3: (27 - 1) / (3 x 2) = 13/3.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "served.rate",
+    "value": 0.008333333333333333,
+    "method": "three_se",
+    "source": "A stable queue passes its arrival rate: 0.5 a minute, 1/120 per second.",
+    "milestone": "M24"
+  }
+]

@@ -718,6 +718,9 @@ E122 /components/2/params/conditions/pay
 E404 /components/1/params/service_factor
   service: In the 'service_factor' setting of 'till', the expression '1 / size +' does not parse at character 11: expected a number, a name or '(' but found the end of the text.
   screen:  Service factor of till cannot be read as a formula, from character 11. Use numbers, names and + - * / ^ with brackets, such as size * 2.
+E404 /components/1/params/value
+  service: In the 'value' setting of 'till', the expression 'size +' does not parse at character 7: expected a number, a name or '(' but found the end of the text.
+  screen:  Value of till cannot be read as a formula, from character 7. Use numbers, names and + - * / ^ with brackets, such as size * 2.
 E123 /components/1/params/set
   service: The 'set' of 'till' has no entry; it needs at least one attribute.
   screen:  till calculates nothing yet. Add an attribute to it.

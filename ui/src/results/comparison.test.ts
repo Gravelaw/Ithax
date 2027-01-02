@@ -6,7 +6,13 @@ import { furtherFindings } from "./report";
 
 type Row = [before: number | null, after: number | null, apart?: boolean, half?: number];
 
-const UNITS: Record<string, string> = { mean: "s", throughput: "1/s", discarded: "1/s" };
+const UNITS: Record<string, string> = {
+  mean: "s",
+  throughput: "1/s",
+  rate: "1/s",
+  passed: "1",
+  discarded: "1/s",
+};
 
 /** Options `base` and `new` with each metric's means, told apart unless said. */
 function options(rows: Record<string, Row>): Summary {
@@ -156,6 +162,14 @@ describe("the headline of a comparison", () => {
       "Option new and option base cannot be compared: no measure has a value in the same repeat " +
         "run of both.",
     );
+  });
+
+  it("counts what passes a measure as no exit (issue 1172)", () => {
+    const hour = 3600;
+    const rows = { "exit.throughput": [60 / hour, 59 / hour] as Row };
+    const seen = { "one.rate": [60 / hour, 60 / hour] as Row, "two.passed": [60, 60] as Row };
+    expect(comparison(options({ ...rows, ...seen }), [])).toBe(comparison(options(rows), []));
+    expect(comparison(options(rows), [])).toMatch(/^Option new cuts the throughput at exit/);
   });
 
   it("judges the items finished and lost over all exits and queues together", () => {

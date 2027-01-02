@@ -41,6 +41,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "transition": {
@@ -85,6 +86,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "stock": {
@@ -111,6 +113,7 @@
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": [],
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
@@ -159,6 +162,7 @@
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": [],
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
@@ -193,6 +197,7 @@
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": [],
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
@@ -257,6 +262,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "stop": {
@@ -335,6 +341,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "vehicle": {
@@ -430,6 +437,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "source": {
@@ -525,6 +533,7 @@
     ],
     "metrics": ["created", "discarded"],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "server": {
@@ -687,6 +696,7 @@
       "wait_target": "wait.within_target",
       "types": "state.setup"
     },
+    "metrics_with": {},
     "metrics_by_type": [
       "wait.mean",
       "wait.p50",
@@ -734,6 +744,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": [],
     "item_expression": {
       "grammar": "Text. Numbers; the item's attributes by name, 0 where it has none; parameters written $id. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
@@ -773,6 +784,61 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
+    "metrics_by_type": [],
+    "item_expression": {
+      "grammar": "Text. Numbers; the item's attributes by name, 0 where it has none; parameters written $id. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
+      "functions": [
+        "min(a, b)",
+        "max(a, b)",
+        "exp(a)",
+        "ln(a)",
+        "abs(a)",
+        "if_then_else(a < b, c, d)"
+      ],
+      "comparisons": ["<=", ">=", "==", "!=", "<", ">"],
+      "example": "if_then_else(size > $large, 2 * size, size)"
+    }
+  },
+  "measure": {
+    "type": "measure",
+    "domain": "process",
+    "engine": "simpy",
+    "description": "Counts the items that pass, on their way; with value, reports the mean, smallest, largest and total of an expression on each item; with since, the time since the item last came to the measure it names.",
+    "inputs": ["in"],
+    "outputs": ["out"],
+    "outputs_from": null,
+    "inputs_from": null,
+    "metrics_from": null,
+    "settings": [
+      {
+        "name": "value",
+        "kind": "item_expression",
+        "required": false
+      },
+      {
+        "name": "since",
+        "kind": "identifier",
+        "required": false,
+        "refers_to": ["measure"]
+      },
+      {
+        "name": "time_target",
+        "kind": "quantity",
+        "required": false,
+        "dimension": "time",
+        "minimum": 0,
+        "exclusive_minimum": true
+      }
+    ],
+    "metrics": ["passed", "rate"],
+    "metrics_if": {
+      "time_target": "time.within_target"
+    },
+    "metrics_with": {
+      "value": ["value.mean", "value.min", "value.max", "value.total"],
+      "since": ["time.mean", "time.p50", "time.p90", "time.p95", "time.max"]
+    },
     "metrics_by_type": [],
     "item_expression": {
       "grammar": "Text. Numbers; the item's attributes by name, 0 where it has none; parameters written $id. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
@@ -858,6 +924,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": [],
     "condition": {
       "grammar": "Text. One comparison between two item expressions, or several joined by 'and' and 'or'; 'and' binds first, and no parentheses stand around a comparison.",
@@ -931,6 +998,7 @@
     "metrics_if": {
       "wait_target": "wait.within_target"
     },
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "batch": {
@@ -962,6 +1030,7 @@
     ],
     "metrics": ["wait.mean", "wait.p50", "wait.p90", "wait.p95", "wait.max"],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "unbatch": {
@@ -977,6 +1046,7 @@
     "settings": [],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "assemble": {
@@ -1005,6 +1075,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "store": {
@@ -1070,6 +1141,7 @@
     ],
     "metrics": ["stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max"],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "resource_pool": {
@@ -1117,6 +1189,7 @@
     ],
     "metrics": ["utilization", "state.working", "state.blocked", "state.off_shift", "state.idle"],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "schedule": {
@@ -1177,6 +1250,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "opening_hours": {
@@ -1233,6 +1307,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "failure": {
@@ -1315,6 +1390,7 @@
     ],
     "metrics": [],
     "metrics_if": {},
+    "metrics_with": {},
     "metrics_by_type": []
   },
   "sink": {
@@ -1379,6 +1455,7 @@
     "metrics_if": {
       "time_target": "cycle_time.within_target"
     },
+    "metrics_with": {},
     "metrics_by_type": [
       "throughput",
       "cycle_time.mean",

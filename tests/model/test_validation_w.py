@@ -642,6 +642,10 @@ SKIPS: dict[str, list[dict[str, Any]]] = {
     "a source feeding a server with a limited queue": [
         server("first", "0.5 min", queue_capacity=3)
     ],
+    "a source feeding one through a measure": [
+        block("seen", "measure"),
+        server("first", "0.5 min", queue_capacity=3),
+    ],
     "a block with an unknown batch size": [block("pack", "batch", size={"$param": "nothing"})],
 }
 
@@ -650,7 +654,7 @@ SKIPS: dict[str, list[dict[str, Any]]] = {
 def test_w201_is_skipped_downstream_of_a_block_that_stops_the_rate(middle: str) -> None:
     """Spec 1 "Validation": stores, timeouts and loss points stop the propagation; so does
     a value that cannot be read."""
-    model = built(batch_model(*SKIPS[middle], service="5 min"))
+    model = built(batch_model(*SKIPS[middle], service="5 min") | {"format_version": "0.23"})
     assert flow_rates(model)["till"] is None
     assert load_issues(model) == []
 

@@ -19,6 +19,7 @@ SPEC_2_TYPES = {
     "server",
     "delay",
     "assign",
+    "measure",
     "branch",
     "batch",
     "unbatch",
