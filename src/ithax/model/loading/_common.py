@@ -4,11 +4,11 @@ model's defaults and the type aliases.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TypeVar
 
-from ithax.model.issues import Issue
+from ithax.model.issues import Issue, quoted
 from ithax.model.model import (
     Model,
     Table,
@@ -20,6 +20,7 @@ from ithax.model.schema import (
     SENSES,
     VARIABLE_TYPES,
 )
+from ithax.model.validation._common import _words
 
 # A seed the file leaves out is drawn from 0 to SEED_LIMIT - 1 (spec 1 "Experiments": chosen
 # at random and recorded in the manifest), so that it fits a signed 64-bit integer.
@@ -144,3 +145,36 @@ def _built(items: Sequence[_T | None]) -> tuple[tuple[_T, ...], tuple[int, ...]]
 def _present(items: Iterable[_T | None]) -> tuple[_T, ...]:
     """The items that were built; each ``None`` stands for one with an issue."""
     return tuple(item for item in items if item is not None)
+
+
+def _show(value: object) -> str:
+    """A JSON value as a message quotes it; never a long or unprintable one."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return quoted(value)
+    if isinstance(value, int) and value.bit_length() > 64:
+        return "a very large whole number"
+    if isinstance(value, int | float):
+        return repr(value)
+    if isinstance(value, list):
+        return "an array"
+    return "an object"
+
+
+def _missing_hint(noun: str, name: str, known: Collection[str], key: str) -> str:
+    """The hint for a name that is not among ``known``, the ids of ``key``."""
+    if not known:
+        return f"The model has no {key}; add a {noun} {quoted(name)} to '{key}'."
+    listed = sorted(known)
+    if len(listed) > _LISTED_NAMES:
+        return f"Correct the name to one of the {key}, or add a {noun} {quoted(name)} to '{key}'."
+    return (
+        f"Correct the name to one of the {key}, {_words(listed)}, or add {quoted(name)} to '{key}'."
+    )
+
+
+# A hint lists at most this many names.
+_LISTED_NAMES = 12

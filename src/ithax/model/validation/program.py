@@ -88,6 +88,7 @@ def program_issues(model: Model) -> list[Issue]:
                 )
             )
     issues += _expression_variable_issues(declared, known)
+    issues += _one_member_issues(declared, known)
     issues += _trade_off_sum_issues(program)
     issues += _scenario_issues(model)
     return issues
@@ -176,8 +177,10 @@ def expression_variables(
 ) -> Iterator[tuple[tuple[Segment, ...], str]]:
     """Each variable a nonlinear expression names (#348), with the path to its node: a
     ``sum``'s third argument is under ``("sum", 2)``, a function's under its name."""
-    if node.name is not None:
-        yield at, node.name
+    if node.kind == "variable":
+        yield at, str(node.name)
+    elif node.kind == "sum_over":
+        yield from expression_variables(node.args[0], (*at, node.kind, "of"))
     elif node.kind in FUNCTIONS:
         yield from expression_variables(node.args[0], (*at, node.kind))
     else:
@@ -195,6 +198,8 @@ def _expression_variable_issues(declared: IndexedProgram, known: set[str]) -> li
         for index, item in enumerate(declared.constraints)
     ]
     issues: list[Issue] = []
+    # One by its own id is over sets: the loader has checked that each has a member there.
+    known = known | {variable.id for variable in declared.variables}
     for at, owner, expression in holders:
         if expression is None:
             continue
@@ -210,6 +215,39 @@ def _expression_variable_issues(declared: IndexedProgram, known: set[str]) -> li
                         f"{_quote(name)}.",
                     )
                 )
+    return issues
+
+
+def _one_member_issues(declared: IndexedProgram, known: set[str]) -> list[Issue]:
+    """W521 (#853) for a constraint with a ``for`` whose expression names one member's decision,
+    ``w[a]``, where the decision is over a set of the ``for``: it is the same in every constraint
+    declared, so that of ``b`` reads ``w[a]`` too."""
+    over = {item.id: item.over for item in declared.variables if item.over}
+    base = declared.aliases
+    issues: list[Issue] = []
+    for position, item in enumerate(declared.constraints):
+        if item.expression is None or not item.over:
+            continue
+        fixed = {base.get(name, name) for name in item.over}
+        for path, name in expression_variables(
+            item.expression, ("constraints", position, "expression")
+        ):
+            variable = name.partition("[")[0]
+            sets = [each for each in over.get(variable, ()) if base.get(each, each) in fixed]
+            if name == variable or name not in known or not sets:
+                continue
+            issues.append(
+                _issue(
+                    "W521",
+                    (*path, "variable"),
+                    f"A 'variable' in the expression of constraint {_quote(item.id)} is "
+                    f"{_quote(name)}, and the constraint has a 'for' over {_quote(sets[0])}: every "
+                    f"one of its constraints reads {_quote(name)}, not its own member's.",
+                    f'Write {{"variable": "{variable}"}} to read the member of each constraint, or '
+                    "keep this if one member is meant for all.",
+                )
+            )
+            break
     return issues
 
 

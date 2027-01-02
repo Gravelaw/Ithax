@@ -20,6 +20,7 @@ found), and for the best one ``objective``, ``gap`` (``null`` when SCIP's is inf
 with no solution these are ``null`` and empty objects. Any number SCIP gives as infinite (its
 ``1e20`` included) is written as ``null``. A nonlinear objective is written as
 SCIP takes it, an extra free variable bounded by the objective's expression (its epigraph).
+What stands under a ``sqrt`` or a ``log`` is given to SCIP as a limit of its own, 0 or more.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from __future__ import annotations
 import json
 import math
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -50,6 +51,15 @@ UNARY: Mapping[str, Callable[[Term], Term]] = {
     "sin": sin,
     "cos": cos,
 }
+#: The same functions of a plain number, which PySCIPOpt would make an expression of.
+OF_NUMBERS: Mapping[str, Callable[[float], float]] = {
+    "exp": math.exp,
+    "log": math.log,
+    "sqrt": math.sqrt,
+    "abs": abs,
+    "sin": math.sin,
+    "cos": math.cos,
+}
 TYPES = {"continuous": "C", "integer": "I", "binary": "B"}
 
 
@@ -70,7 +80,8 @@ def expression(node: object, variables: Mapping[str, Term]) -> Term:
     if kind == "variable":
         return variables[value]
     if kind in UNARY:
-        return UNARY[kind](expression(value, variables))
+        inner = expression(value, variables)
+        return OF_NUMBERS[kind](inner) if isinstance(inner, float) else UNARY[kind](inner)
     if kind == "power" and len(value) == 2 and isinstance(value[1], int | float):
         return expression(value[0], variables) ** float(value[1])
     if kind == "divide" and len(value) == 2:
@@ -82,6 +93,31 @@ def expression(node: object, variables: Mapping[str, Term]) -> Term:
             total = total + part if kind == "sum" else total * part
         return total
     raise ValueError(f"not an expression: {node!r}")
+
+
+def roots(node: object) -> Iterator[object]:
+    """Every part of ``node`` that must be 0 or more for it to have a value: what stands under a
+    ``sqrt`` or a ``log``, or is raised to a power that is no whole number. SCIP can end with no
+    answer, or in an error, where such a part is negative in some of its range (AOPT-8)."""
+    if not isinstance(node, dict):
+        return
+    ((kind, value),) = node.items()
+    if kind in ("sqrt", "log"):
+        yield value
+    elif kind == "power" and not float(value[1]).is_integer():
+        yield value[0]
+    for part in value if isinstance(value, list) else [value]:
+        yield from roots(part)
+
+
+def add_domains(model: Model, program: Mapping[str, Any], variables: Mapping[str, Term]) -> None:
+    """Adds ``roots`` of the whole program as limits, each once; the output leaves them out."""
+    nodes = [item["expression"] for item in (*program["constraints"], program["objective"])]
+    found = {json.dumps(part): part for node in nodes for part in roots(node)}
+    for part in found.values():
+        body = expression(part, variables)
+        if not isinstance(body, float):
+            model.addCons(body >= 0)
 
 
 def reported(model: Model, value: float) -> float | None:
@@ -108,6 +144,7 @@ def build(program: Mapping[str, Any]) -> tuple[Model, dict[str, Any], dict[str, 
             continue
         sense = {"<=": body <= item["rhs"], ">=": body >= item["rhs"], "==": body == item["rhs"]}
         model.addCons(sense[item["op"]], name=item["name"])
+    add_domains(model, program, variables)
     objective = program["objective"]
     goal = expression(objective["expression"], variables)
     epigraph = model.addVar("objective", lb=None)

@@ -5,6 +5,7 @@ on #291)."""
 from __future__ import annotations
 
 import json
+import pickle
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -435,3 +436,36 @@ def test_a_limit_before_scip_finds_a_plan_says_so(
     with pytest.raises(NoPlanInTime) as raised:
         ScipAdapter().run(tmp_path, lambda _: None, threading.Event(), 1)
     assert raised.value.issue.path == path
+
+
+@pytest.mark.parametrize(
+    ("sense", "goal"),
+    [
+        ("minimize", {"log": {"sum": [X, 3]}}),
+        ("maximize", {"divide": [1, {"sqrt": {"sum": [X, 3]}}]}),
+    ],
+)
+def test_a_goal_without_an_end_has_no_best_plan(
+    sense: str, goal: dict[str, Any], tmp_path: Path
+) -> None:
+    """SCIP calls 100,000 the smallest log(x + 3) from -3 on, and 0 the largest 1/sqrt(x + 3)."""
+    document = {
+        "format_version": "0.5",
+        "meta": {"name": "No end"},
+        "domain": "optimization",
+        "variables": [{"id": "x", "type": "continuous", "lower": -3, "upper": 4}],
+        "objective": {"sense": sense, "expression": goal},
+        "constraints": [{"id": "row", "linear": {"x": 1}, "op": "<=", "rhs": 4}],
+    }
+    with pytest.raises(PlanBroken, match="the goal has no value, or no end") as caught:
+        solved(document, tmp_path)
+    assert caught.value.issue.path == "/objective"
+    assert pickle.loads(pickle.dumps(caught.value)).issue == caught.value.issue
+
+
+def test_a_plan_not_proved_best_may_be_better_than_it_says() -> None:
+    given = {**AT_LEAST_4, "objective": {"sense": "minimize", "expression": {"sum": [X]}}}
+    assert _sound(given, {**answer(2.0, "timelimit"), "objective": 2.5})
+    assert not _sound(given, {**answer(2.0, "timelimit"), "objective": 1.5})
+    assert not _sound(given, {**answer(2.0), "objective": 2.5})
+    assert _sound(given, {**answer(2.0), "objective": None})

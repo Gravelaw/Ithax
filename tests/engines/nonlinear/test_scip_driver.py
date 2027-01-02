@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -284,3 +285,40 @@ def test_a_variable_at_scips_infinity_is_written_as_null() -> None:
     assert found["status"] == "optimal"
     assert found["values"] == {"x": None, "y": 0.0}
     assert found["activities"] == {"c": None}
+
+
+def plus(*parts: Any) -> dict[str, Any]:
+    return {"sum": list(parts)}
+
+
+Z = var("z")
+
+
+@pytest.mark.parametrize(
+    ("goal", "best"),
+    [
+        ({"sqrt": plus({"product": [18, Z]}, 3)}, 3**0.5),  # at 0: below it there is no root
+        ({"log": plus({"sqrt": plus(Z, 2)}, 8)}, math.log(8)),  # at -2
+        ({"power": [plus(Z, 1.25), 0.5]}, 0.5),  # at -1
+        (plus({"sqrt": {"abs": Z}}, {"sqrt": 4}), 2),
+    ],
+)
+def test_a_root_is_read_only_where_it_has_a_value(goal: Any, best: float) -> None:
+    """AOPT-8 (the adversarial council of 2026-12-26), over whole numbers from -3 to 4, checked
+    against every one of them."""
+    found = solve(program([variable("z", -3, 4, "integer")], goal, []))
+    assert (found["status"], found["objective"]) == ("optimal", pytest.approx(best, abs=1e-6))
+    assert found["activities"] == {}
+
+
+def test_a_root_in_a_limit_keeps_to_its_range_too() -> None:
+    limit = {"name": "c", "expression": {"sqrt": Z}, "op": "<=", "rhs": 1}
+    found = solve(program([variable("z", -3, 4)], Z, [limit, {**limit, "name": "d"}]))
+    assert found["objective"] == pytest.approx(0, abs=1e-5)
+    assert set(found["activities"]) == {"c", "d"}
+
+
+def test_a_function_of_a_plain_number_is_a_number() -> None:
+    node = {"product": [{"exp": 0}, {"log": 1}, {"cos": 0}, {"sin": 0}, {"abs": -2}]}
+    found = solve(program([variable("z", 0, 1)], plus(Z, node), []))
+    assert found["objective"] == 0

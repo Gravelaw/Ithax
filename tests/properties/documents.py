@@ -344,7 +344,7 @@ VARIED_PLAN: dict[str, Any] = {
         "growth": {"type": "number", "value": 1.1, "min": 0.5, "max": 3},
         "most": {"type": "integer", "value": 40},
     },
-    "sets": {"shops": ["city", "park"]},
+    "sets": {"shops": ["city", "park"], "others": {"alias": "shops"}},
     "tables": {"demand": {"over": ["shops"], "values": {"city": {"$param": "most"}, "park": 9}}},
     "variables": [
         {
@@ -368,7 +368,24 @@ VARIED_PLAN: dict[str, Any] = {
             "terms": [{"variable": "ship"}],
             "op": "<=",
             "rhs": {"$param": "most"},
-        }
+        },
+        {
+            "id": "mixed",
+            "for": ["shops"],
+            "expression": {
+                "sum": [
+                    {"product": [{"$param": "growth"}, {"variable": "ship"}, {"$table": "demand"}]},
+                    {
+                        "sum_over": {
+                            "sets": ["others"],
+                            "of": {"variable": "ship", "index": ["others"]},
+                        }
+                    },
+                ]
+            },
+            "op": "<=",
+            "rhs": 900,
+        },
     ],
     "scenarios": [{"id": "busy", "set": {"growth": 2, "most": 50}}],
 }

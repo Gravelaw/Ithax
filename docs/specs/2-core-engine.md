@@ -950,6 +950,10 @@ SCIP solves by spatial branch and bound, so `optimal` is a proven global optimum
 - **Plan check.** As "Mathematical optimization in the model file" says, for expressions too: a term that is not a coefficient times a variable counts as one with the coefficient 1, and an expression with no value at the plan breaks its constraint.
   A broken plan is solved for once more, with SCIP's `numerics/feastol` at 10⁻⁹; when that plan is broken too, the run fails with E524.
   A plan with an infinite value is not checked.
+  The goal's value is checked at the plan as an equality is, or on the side it may miss when the plan is not proved best: SCIP calls a number of its own the best value of a goal that has no end, such as the smallest `log(x)` from 0 on.
+  Such a goal is E524 at `/objective` (#853).
+- **Where a formula has a value.** What stands under a `sqrt` or a `log`, or is raised to a power that is no whole number, is given to SCIP as a limit of 0 or more, which the results leave out: without it SCIP 10 ends `min sqrt(18z + 3)` over −3 to 4 with no answer (the adversarial council's AOPT-8; #853).
+- **Sets and tables in a formula** are written out as a term's are, before the adapter sees them (spec 1 "Nonlinear expressions"; format 0.23, #853).
 - **Benchmarks.** HS71 (Hock and Schittkowski 1981), the six-hump camel (Dixon and Szegő 1978), a server-count MINLP and a two-of-three-sites MINLP (both enumerated); `pytest -m package` solves HS71 and the server count with the package's own SCIP, offline.
 
 ### Features an engine supports

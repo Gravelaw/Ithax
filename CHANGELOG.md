@@ -19,6 +19,7 @@ Python package (owner decision F7, 2026-11-13).
 - A plan's coefficients, limits, bounds and table cells can name a parameter, and a plan can have
   scenarios: one run solves the plan as written and for each scenario, and says what each changes
   (#835; format 0.23).
+- A plan's formula can sum over a set and read a table or a parameter (#853; format 0.23).
 - A search that ends at the end of its range says so, and a button on Results widens the range and
   runs again. One whose best setting still leaves a growing queue says that no setting tried is an
   answer (#1134).
@@ -122,6 +123,8 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- A plan with a root or a logarithm of something that is negative in part of its range is solved over
+  the rest, and a goal with no end is no longer given a made-up best value (#853).
 - With three options or more, the headline of Results names the best of them and those that cannot be
   told apart from it, whatever the order they were added in (#1136).
 - A model with opening hours, a schedule or an arrival rate by the hour no longer warns that it was

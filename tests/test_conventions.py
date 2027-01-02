@@ -1837,6 +1837,7 @@ REFERENCE_WALKER = SRC / "model" / "references.py"
 PARAM_KEY_READERS = {
     REFERENCE_WALKER,
     SRC / "model" / "loading" / "building.py",
+    SRC / "model" / "loading" / "formulas.py",
     SRC / "model" / "schema.py",  # which format a plan's parameter needs (#835)
 }
 NAME_LISTS = frozenset({"names", "parameters"})

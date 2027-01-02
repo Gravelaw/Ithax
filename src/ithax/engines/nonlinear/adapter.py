@@ -31,7 +31,7 @@ import math
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Mapping, Sequence, Set
 from importlib import metadata
 from pathlib import Path
 from typing import Any, TypeAlias
@@ -297,9 +297,30 @@ def _planned(found: Mapping[str, Any]) -> bool:
     return status_of(found["status"], found["solutions"]) in ("optimal", "feasible")
 
 
+def _goal_holds(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
+    """Whether the value reported is the goal's at the plan, judged as a row is. SCIP
+    bounds a variable of its own by the goal, and where that has no end, as ``log(x)`` near 0, it
+    can call any value of it optimal. A plan that is not proved best may
+    still be better than the value says."""
+    if found["objective"] is None:
+        return True
+    goal = given["objective"]
+    better = "<=" if goal["sense"] == "minimize" else ">="
+    op = "==" if found["status"] == "optimal" else better
+    row = {"expression": goal["expression"], "op": op, "rhs": found["objective"]}
+    return _rows_hold(given, found, [row])
+
+
 def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
     """Whether the plan of the driver's answer meets every bound and row of the input at the
-    values reported. A plan with an infinite value is not judged."""
+    values reported, and its goal is what SCIP says (#853). A plan with an infinite value is not
+    judged."""
+    return _rows_hold(given, found, given["constraints"]) and _goal_holds(given, found)
+
+
+def _rows_hold(
+    given: Mapping[str, Any], found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
+) -> bool:
     values = _reported(given["types"], found["values"])
     known = {name: value for name, value in values.items() if value is not None}
     if len(known) != len(values):
@@ -318,7 +339,7 @@ def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
                 row["op"],
                 row["rhs"],
             )
-            for row in given["constraints"]
+            for row in rows
             if isinstance(row["expression"], dict)
         )
     except (ArithmeticError, ValueError):  # an expression with no value at the plan
@@ -432,7 +453,8 @@ class ScipAdapter(PlanAdapter):
                 raise no_plan()
             # The first solve found a plan, so none from the strict one proves nothing.
             if not (_planned(found) and _sound(given, found)):
-                raise PlanBroken("SCIP")
+                endless = _planned(found) and _rows_hold(given, found, given["constraints"])
+                raise PlanBroken("SCIP", endless=endless)
         atomic_write(output, encode_json(found))
         on_progress(Progress(1.0, "Solved with SCIP"))
 
